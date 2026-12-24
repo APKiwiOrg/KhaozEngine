@@ -19,10 +19,12 @@ LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
 WORLD_PROJECT = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
 RENDER_PROJECT = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
+TILE_PHYSICS_PROJECT = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
 REQUIRED_SUITES = {
     LOADER_PROJECT: "loader",
     RENDER_PROJECT: "managed-render-steep",
     "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
+    TILE_PHYSICS_PROJECT: "managed-tileworld-physics",
     SHOWCASE_PROJECT: "showcase-physics",
     WORLD_PROJECT: "managed-worlddata",
 }
@@ -53,6 +55,9 @@ def managed_projects(root, job=None):
 
 
 def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32"):
+    if job == "physics" and (projects.count(TILE_PHYSICS_PROJECT) != 1
+                             or REQUIRED_SUITES.get(TILE_PHYSICS_PROJECT) != "managed-tileworld-physics"):
+        raise ValueError("The physics job requires the registered tile physics project and suite")
     cache = (fixtures or library) / "CMakeCache.txt"
     if job == "build" and (fixtures or cache.exists()):
         entries = [line.partition("=")[2] for line in cache.read_text(encoding="utf-8").splitlines()

@@ -47,6 +47,8 @@ class recording_pass {
     [[nodiscard]] recording_slot slot() const noexcept { return slot_; }
     [[nodiscard]] virtual pass_access access(const pass_context& context) const = 0;
     virtual void prepare(pass_context& context) = 0;
+    // Builds the sets that hold shared set 0 rows in another order, after every active pass has published its rows.
+    virtual void bind_shared_rows(pass_context&) {}
     virtual void record(pass_context& context) = 0;
     virtual void publish() noexcept {}
     virtual void discard() noexcept {}

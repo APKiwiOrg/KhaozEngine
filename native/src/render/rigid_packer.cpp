@@ -32,8 +32,7 @@ rigid_image pack_instance(const khaoz_render_rigid_instance& source, const khaoz
             image.model[12 + axis] -= view.render_origin[axis];
     }
     std::ranges::copy(source.tint, image.tint.begin());
-    const bool dissolving = source.dissolve > 0.0F || source.dissolve_complement > 0.0F;
-    if (dissolving) {
+    if (dissolves(source)) {
         std::ranges::copy(source.dissolve_edge_color, image.emissive.begin());
         image.dissolve = source.dissolve;
         image.dissolve_edge_width = source.dissolve_edge_width;
@@ -44,6 +43,19 @@ rigid_image pack_instance(const khaoz_render_rigid_instance& source, const khaoz
     image.spec_params = {source.specular, source.shininess, cutoff > 0.0F ? cutoff : 0.0F,
                          static_cast<float>((source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0)};
     return image;
+}
+
+rigid_shadow_source shadow_source(const khaoz_render_rigid_instance& source, const rigid_image& image) noexcept {
+    rigid_shadow_source shadow{};
+    std::ranges::copy(source.transform, shadow.transform.begin());
+    shadow.anchor = {source.anchor_x, source.anchor_y, source.anchor_z};
+    shadow.dissolve = image.dissolve;
+    shadow.kind = cast_kind(source);
+    shadow.complement = image.dissolve_complement > 0.5F;
+    shadow.cut = (source.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0;
+    shadow.anchored = (source.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
+    shadow.moving = (source.flags & KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW) != 0;
+    return shadow;
 }
 
 } // namespace
@@ -113,14 +125,8 @@ void packed_rigid_instances::pack(std::span<const std::byte> records, const khao
         images[slot] = pack_instance(source, view, materials[slots_[i]].alpha_cutoff, reduce_absolute);
         if (collect_motion)
             motion_keys[slot] = source.motion_key;
-        if (collect_shadows) {
-            auto& shadow = shadow_sources[slot];
-            std::ranges::copy(source.transform, shadow.transform.begin());
-            shadow.anchor = {source.anchor_x, source.anchor_y, source.anchor_z};
-            shadow.anchored = (source.flags & KHAOZ_RENDER_RIGID_ANCHORED) != 0;
-            shadow.casts = (source.flags & KHAOZ_RENDER_RIGID_CASTS_SHADOWS) != 0;
-            shadow.moving = (source.flags & KHAOZ_RENDER_RIGID_DYNAMIC_SHADOW) != 0;
-        }
+        if (collect_shadows)
+            shadow_sources[slot] = shadow_source(source, images[slot]);
         const bool shadow_only = (source.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
         const bool culled = (source.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) != 0;
         shadow_only_count += static_cast<uint32_t>(shadow_only);

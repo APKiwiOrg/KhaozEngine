@@ -87,6 +87,7 @@ void rigid_resources::initialize() {
     const auto material_buffer =
         buffer(material, 22, static_cast<uint32_t>(no_emissive.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(material_buffer, 0, no_emissive);
+    bindings_.keep_rows();
 }
 
 gfx::layout_handle rigid_resources::layout() const { return resources_.borrow<resource_layout>(layout_); }
@@ -152,11 +153,10 @@ void rigid_resources::ensure_layout(const program_table& programs) {
 rigid_material_set rigid_resources::create_set(const program_table& programs, const rigid_material_bindings& material,
                                                gfx::sampler_handle sample, const rigid_binding_table& bindings) {
     ensure_layout(programs);
-    const auto shared = bindings.for_material({}, {});
     const auto entries = bindings.for_material(material, sample);
     uint32_t overrides{};
     for (const auto& binding : rigid_binding_owners) {
-        if (entries[binding.slot] != shared[binding.slot])
+        if (entries[binding.slot] != bindings.shared(binding.slot))
             overrides |= UINT32_C(1) << binding.slot;
     }
     return {gpu_.create_set(layout(), entries), overrides};

@@ -2,6 +2,8 @@
 
 #include "gfx/types.hpp"
 
+#include <vector>
+
 namespace khaoz::render {
 
 enum class rigid_binding_owner : uint8_t {
@@ -59,12 +61,21 @@ struct rigid_material_bindings {
 class rigid_binding_table {
   public:
     void publish(rigid_binding_owner owner, uint32_t slot, gfx::resource_binding resource);
+    // The rows so far stay alive with the renderer, so a set may name them after a later row took their slot.
+    void keep_rows() noexcept { kept_ = shared_; }
+    // The resources of the recorded rows that no row names any more and nobody keeps.
+    [[nodiscard]] std::vector<uint64_t> retired_since(const rigid_binding_table& recorded) const;
     [[nodiscard]] uint64_t generation() const noexcept { return generation_; }
+    // The row every rigid set binds at the slot unless its material brings its own.
+    [[nodiscard]] const gfx::resource_binding& shared(uint32_t slot) const { return shared_.at(slot); }
     [[nodiscard]] auto for_material(const rigid_material_bindings& material, gfx::sampler_handle sampler) const
         -> std::array<gfx::resource_binding, rigid_binding_owners.size()>;
 
   private:
-    std::array<gfx::resource_binding, rigid_binding_owners.size()> shared_{};
+    using row_set = std::array<gfx::resource_binding, rigid_binding_owners.size()>;
+
+    row_set shared_{};
+    row_set kept_{};
     uint64_t generation_{};
 };
 

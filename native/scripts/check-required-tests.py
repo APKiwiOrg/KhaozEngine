@@ -5,14 +5,223 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+from pathlib import Path
 import struct
+import sys
 import xml.etree.ElementTree as ET
 
+# Callers load this file with runpy, which leaves this folder off the import path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from native_source import NATIVE
 from native_stage import domain_set
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
+TILE_CONTROL = "40ea63a26253e5a403e07a9e9f2bac171584e76d"
+TILE_TREE = "3b4e191b6492f79e6927414efc2c15cbb841d71a"
+TILE_FAMILIES = (
+    "Protocol", "W0c", "Manifest", "Migration", "Metadata", "Region", "Catalog", "Live", "Identity", "Scope", "Edit",
+    "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
+    "Water", "Clearance", "Channels",
+)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+TILE_RESIDENCY = (11, 12, 13, 14)
+# Opcode, first step, last step, then the executing sides in order.
+TILE_COMMON = (
+    (1, 1, 2, "managed", "native"),
+    (3, 2001, 2042, "managed", "native-header"),
+    (4, 3001, 3001, "managed", "native-header"),
+    (4, 3005, 3006, "managed", "native-header"),
+    (5, 4001, 4069, "managed", "native-metadata"),
+    (6, 5001, 5105, "managed", "native-region"),
+    (7, 6001, 6127, "managed", "native-schema"),
+    (7, 6201, 6255, "managed", "native-catalog"),
+    (8, 7001, 7010, "managed", "native-live"),
+    (9, 8001, 8007, "managed", "native-identity"),
+    (11, 10001, 10003, "managed", "native-patch"),
+    (12, 11001, 11003, "managed", "native-patch"),
+    (13, 12001, 12002, "managed", "native-patch"),
+    (14, 13001, 13002, "managed", "native-patch"),
+)
+TILE_PENDING = (
+    (2, 1001, 1006, "managed"),
+    (4, 3002, 3004, "managed"),
+    (10, 9001, 9015, "managed-contract", "native-patch"),
+    (11, 10101, 10117, "managed-contract", "managed-bridge"),
+)
+TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5ee6131f"
+TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
+TILE_SEGMENTS = (
+    14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
+    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
+)
+# First and last step of each landed segment, one per line.
+TILE_LANDED = (
+    (14001, 14014),
+    (14100, 14115),
+    (15001, 15015),
+    (15100, 15105),
+    (15200, 15207),
+    (15300, 15309),
+    (16001, 16008),
+    (16100, 16114),
+    (16200, 16209),
+    (16300, 16308),
+    (17001, 17012),
+    (17100, 17106),
+    (18001, 18011),
+    (19001, 19009),
+    (19100, 19111),
+    (20001, 20008),
+    (20100, 20109),
+    (20200, 20209),
+    (21001, 21007),
+    (21100, 21109),
+    (22001, 22008),
+    (22100, 22108),
+    (22200, 22207),
+    (22300, 22310),
+    (22400, 22413),
+    (22500, 22509),
+)
+TILE_COMPANIONS = {
+    "managed": {
+        "callbacks": "TileTraceTests.TileTraceMatchesGolden",
+        "residency": "TileTraceTests.TileTraceMatchesGolden",
+        "selection": "TileBridgeTests.EqualCatalogsSwitchClearAndReselectOnOneLineage",
+        "capture": "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase",
+        "unchanged": "TileBridgeTests.UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate",
+        "retirement": "TileBridgeTests.RetirementBetweenComparisonAndBorrowRetriesTheNewPublication",
+        "directEdit": "TileBridgeTests.CleanSaveDoesNotHideDirectChangesAndNarrowReadsCannotExpandThroughAFullHit",
+        "height": "TileBridgeTests.HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair",
+        "recapture": "TileBridgeTests.MatchingRecaptureAdoptsThePendingGenerationExactlyOnce",
+        "adoption": "TileBridgeTests.FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce",
+        "repair": "TileBridgeTests.FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate",
+        "sparse": "TileBridgeTests.KnownOnlyDeletionSurvivesScopedAdoptionAndFailedFullCapture",
+        "reload": "TileResidencyTests.KeyedReloadRequiresHeaderAndRemovesTheAdoptedSourceWithResidencyCause",
+        "layout": "TileLayoutTests.RecordsMatchC11Layout",
+        "refusal": "TilePatchTests.PartialHeightRefusalRetainsFieldAcrossShortRetryAndReleasesEvenWhenTranslationFails",
+        "lineage": "TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
+        "missing": "TileFormatParityTests.ReuseAndMissPrecedeFileIoAndFailedLoadKeepsThePublishedBody",
+        "owner": "TileFormatParityTests.DuplicateOwnerWinsBeforeBrokenThirdCatalog",
+        "canonical": "TileFormatParityTests.CanonicalTreeSurvivesIndependentReconstruction",
+        "migrated": "TileFormatParityTests.LegacyTreeRestoresPlaneHeightBeforeReconstruction",
+        "normalized": "TileFormatParityTests.NoncanonicalLayersNormalizeOnForcedSave",
+        "streaming": "TileFormatParityTests.ComparisonReadsPreserveDirtyOnlySavesAndRollback",
+        "productScope": "TileProductReadTests.NarrowBorrowCannotSpendFullCoverage",
+        "productRefresh": "TileProductReadTests.EarlierPairStaysOnItsPublicationAcrossRefreshAndDisposal",
+        "productAccess": "TileProductReadTests.ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible",
+        "productCheckpoint": "TileProductCheckpointTests.OneBorrowKeepsEveryProductOnTheSameEdit",
+        "strictOwner": "TileLatticeParityTests.StrictOwnerStopsAtKnownUnloaded",
+        "farHeight": "TileLatticeParityTests.HeightsFollowTheLiveReadPastTheLattice",
+        "unsuppliedBase": "TileLowestParityTests.FullDomainIncludesTheUnsuppliedBase",
+        "liveLowest": "TileLowestParityTests.RangesFollowTheLiveScanAcrossSeamsAndLimits",
+        "raisedBox": "TileBoxParityTests.RaisedBoxSkipsGroundLowering",
+        "liveBoxes": "TileBoxParityTests.BoxesFollowTheLivePlacementOfEverySlot",
+        "limitBoxes": "TileBoxParityTests.SuppliedBoxesFollowTheLiveOnesToTheFloatLimits",
+        "heldBoxes": "TileBoxParityTests.HeldBoxesKeepTheirSlotsThroughEdits",
+        "deckOrder": "TilePhysicsRowsParityTests.DeckProjectionUsesStablePlacementOrder",
+        "heldPhysicsRows": "TilePhysicsRowsParityTests.HeldRowsKeepBothPassesThroughEdits",
+        "authoredSplit": "TileCellsParityTests.MissingOverlayKeepsAuthoredDiagonal",
+        "liveCells": "TileCellsParityTests.EveryShapeTurnAndSettingByteMatchesTheLiveCell",
+        "localMesh": "TileMeshParityTests.MeshKeepsOrderedRegionLocalVertices",
+        "liveMesh": "TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
+        "drawnSplit": "TileDrawnParityTests.DrawnHeightDoesNotInterpolateAcrossTheSplit",
+        "liveDrawn": "TileDrawnParityTests.SamplesFollowTheLiveSurfaceAcrossCutsAndSeams",
+        "rayCrossing": "TileGroundRayParityTests.EqualCrossingVisitsZFirst",
+        "liveRays": "TileGroundRayParityTests.RaysFollowTheLivePickAcrossCutsAndSeams",
+        "mapAdmission": "TileMapParityTests.MapRejectsWorldAndReaderWriterSubstitution",
+        "mapCopy": "TileMapParityTests.CopiesKeepTheLiveKeyOrderAndFlagsAfterLaterPatchesAndTeardown",
+        "farWall": "TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
+        "everyFlag": "TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+        "mapRepair": "TileMapBridgeTests.FailedMapCaptureRepairsBeforeReusingAnOldMatch",
+        "mapRefused": "TileMapBridgeTests.RefusedPatchKeepsEveryChangeForTheNextRead",
+        "mapSteps": "TileMapBridgeTests.MirroredEditsAnswerEveryCollisionStepAsTheOracle",
+        "mapUnchanged": "TileMapBridgeTests.EditsThatChangeNothingStayOffTheWriterAndWarmReadsAllocateNothing",
+        "mapRestored": "TileMapBridgeTests.RestoredRegionsKeepTheGenerationThatAlreadyHoldsThem",
+        "mapBorrow": "TileMapBridgeTests.EndedMapReadsCannotReleaseAnotherBorrow",
+        "mapRefresh": "TileMapBridgeTests.ReadersThatWaitForARefreshShareItsPublication",
+        "mapRetry": "TileMapBridgeTests.ReaderCaughtByAnEditRetriesOnTheNewPublication",
+        "hiddenGround": "TileBakeParityTests.FullBakeRetainsHiddenGroundAndDropsSpill",
+        "liveBake": "TileBakeParityTests.EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake",
+        "failedBake": "TileBakeParityTests.FailedBakesNameTheirRegionAndLeaveTheWorldReadable",
+        "onePlane": "TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
+        "liveRebake": "TileRebakeParityTests.EveryRebakeAlongTheSeamsMatchesTheLiveOne",
+        "freeSlot": "TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+        "failedRebake": "TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
+        "keptView": "TileBakeBridgeTests.RebakePreservesPreviouslyReturnedRegions",
+        "installedSteps": "TileBakeBridgeTests.BothBakesInstallEveryStepAsTheOracle",
+        "keptMarks": "TileBakeBridgeTests.FailedRebakesKeepTheMapItsViewAndItsMarks",
+        "refusedRebake": "TileBakeBridgeTests.RebakesThatNeverRanStayApartAndChangeNothing",
+        "resultRelease": "TileBakeBridgeTests.EveryExitReleasesItsResultAndItsMapLease",
+        "installMemory": "TileBakeBridgeTests.InstallAllocatesNothingOnceTheMapHasRoom",
+        "reusedPath": "TilePathWireParityTests.ReusedWorkspaceRejectsTheOldPath",
+        "pathStorage": "TilePathWireParityTests.ShortSharedOrDamagedStorageLeavesTheEarlierPathReadable",
+        "pathScratch": "TilePathBridgeTests.ScratchKeepsPriorPathsAndCumulativeCounters",
+        "pathSteps": "TilePathBridgeTests.PathStepsAnswerAsTheOracleExceptTheLargestWindow",
+        "pathRefused": "TilePathBridgeTests.SearchesWithoutAWindowTakeANewIdAndRefusedOnesChangeNothing",
+        "pathFailedRead": "TilePathBridgeTests.FailedReadsReleaseTheArraysAndTheNextSearchStartsClean",
+        "pathMemory": "TilePathBridgeTests.WarmScratchStopsAllocatingTheSearchArrays",
+        "placementMatrix": "TilePlacementParityTests.MatrixKeepsUnsnappedPortableYaw",
+        "livePlacements": "TilePlacementParityTests.SuppliedPlacementsFollowTheLiveOnesAtEveryTurnAndOffset",
+        "attachedPlacements": "TilePlacementParityTests.AttachedPlacementsFollowTheirSlotThroughCatalogEdits",
+        "walkOverhang": "TileWalkRowsParityTests.OverhangBelongsToItsOriginalSlot",
+        "liveWalkRows": "TileWalkRowsParityTests.RowsFollowTheLivePlacementOfEverySurfaceSlot",
+        "heldWalkRows": "TileWalkRowsParityTests.HeldRowsKeepTheirCatalogThroughEdits",
+        "walkLanding": "TileWalkParityTests.WalkRayKeepsTheNearestCoveredPoint",
+        "liveWalkQueries": "TileWalkParityTests.QueriesFollowTheLiveSurfacesAcrossTurnsAndSeams",
+        "probeForms": "TileProbeParityTests.GenericTurnsAnswerInTheFormsThatThisRuntimeShows",
+        "liveMasks": "TileWaterMaskParityTests.MasksFollowTheLiveCutsAcrossShapesAndDensities",
+        "liveWater": "TileWaterParityTests.BodiesFollowTheLiveCollectionAcrossSeamsAndPlanes",
+        "planFirstUse": "TilePlanParityTests.PlanRetainsFirstUseAcrossCatalogReplacement",
+        "liveSchedules": "TilePlanParityTests.SchedulesFollowTheLoadsOfTheLiveCheck",
+        "ownedClearance": "TileClearanceParityTests.ResultOutlivesItsPlanAndOwnsEveryIdentifier",
+        "farTurns": "TileClearanceParityTests.GenericTurnsFarFromTheOriginMatchTheLiveCheck",
+        "preCallback": "TileClearanceBridgeTests.AcquisitionUsesThePreCallbackWorldAndOwnsEachReturn",
+        "sourceFailures": "TileClearanceBridgeTests.ArgumentFailuresBecomeFindingsAndOthersLeaveAsTheSameObject",
+        "managedOnly": "TileClearanceBridgeTests.WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn",
+        "noDemand": "TileClearanceBridgeTests.AWorldWithoutRulesNeedsASourceButAsksItNothing",
+        "clearanceRelease": "TileClearanceBridgeTests.EveryExitReleasesItsPlanAndItsResult",
+    },
+    "native": {
+        "scope": "TilesPatch",
+        "format": "TilesFormat",
+        "restart": "TilesCatalogFailure",
+        "layout": "TilesLayout",
+        "refusal": "TilesWire",
+        "product": "TilesProductRead",
+        "lattice": "TilesLattice",
+        "lowest": "TilesLowest",
+        "boxes": "TilesBoxes",
+        "physicsRows": "TilesPhysicsRows",
+        "cells": "TilesCells",
+        "mesh": "TilesMesh",
+        "drawn": "TilesDrawn",
+        "groundRay": "TilesGroundRay",
+        "map": "TilesMapAbi",
+        "movement": "TilesMovement",
+        "bake": "TilesBake",
+        "rebake": "TilesRebake",
+        "path": "TilesPath",
+        "pathWire": "TilesPathWire",
+        "placement": "TilesPlacement",
+        "walkRows": "TilesWalkRows",
+        "walk": "TilesWalk",
+        "waterMask": "TilesWaterMask",
+        "water": "TilesWater",
+        "geometry": "TilesGeometry",
+        "solid": "TilesSolid",
+        "probe": "TilesProbe",
+        "plan": "TilesPlan",
+        "clearanceRules": "TilesClearanceRules",
+        "clearance": "TilesClearance",
+    },
+}
+TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
+TILE_STEP_LIST = "required-product-steps.tsv"
+TILE_STEP_FIELDS = ("opcode", "segment", "step", "operation", "case", "pair", "phase")
+TILE_FIELD_WIDTHS = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 2, 7: 4, 8: 8, 9: 4, 10: 8, 11: None, 12: None, 13: 32, 14: 1,
+                     16: None}
 LOADER_CLASS = "KhaozEngine.Tests.Native.NativeLoaderTests."
 GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 COMPUTE_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.SharedComputeRecordingRefusalTests."
@@ -40,10 +249,8 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_SkinnedNormalRoughness",
     "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
-    "Golden3D_Water",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
@@ -138,6 +345,43 @@ P4_MOTION_CASES = {
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraOriginOnlyWhenRecorded(outcome: "{outcome}")'
     for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
+}
+SKINNED_FRAME_CASES = {
+    "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace"
+    f'(scenario: "{scenario}", kept: {kept})'
+    for scenario, kept in (("one skin", 1), ("shared mesh", 2), ("two materials", 2), ("views", 2), ("shadow only", 1),
+                           ("grown bounds", 1), ("culled", 1), ("dissolving", 2), ("cpu skinning", 1), ("far origin", 1),
+                           ("second view", 1), ("static light", 1), ("dynamic light", 1), ("past the light budget", 0),
+                           ("motion turned on", 2))
+}
+SKIN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinTests."
+OPAQUE_SKIN_CASES = {
+    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("hdr", "ldr", "msaa", "supersampled", "occluded", "lights", "cascade", "far_origin", "later_view", "combined")
+    for cpu in ("False", "True")
+} | {
+    SKIN_CLASS + f'SkinsMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: False)'
+    for row in ("arm_per_frame", "arm_per_view")
+} | {
+    SKIN_CLASS + 'ADeformedSnapshotMatchesManagedAndGolden(fixture: "Golden3D_SkinnedNormalRoughness")',
+    SKIN_CLASS + 'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "bone index", cpuSkinning: True)',
+} | {
+    SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}", cpuSkinning: {cpu})'
+    for part in ("cascade", "point light", "temporal", "dropped")
+    for cpu in ("False", "True")
+} | {
+    SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("LastOfManySkinnedDraws_StillRenders", "SecondMesh_AfterAFirstMeshDraw_StillRenders",
+                    "SkinnedWithReflectedBones_StillRasterizes", "SkinnedRendersUnderMatchViewport_LikeRigid",
+                    "TwoInstancesOfSameMesh_EachReadsItsOwnBonePalette", "EachDrawReadsItsOwnBoneSlot_NotTheFirst",
+                    "Limb_BuildsUpdatesDrawsAndUnloadsOnDispose", "MultiInstance_SameMesh_FlagOn",
+                    "CpuVsGpu_BentPose_Parity_AndBonesMatter", "RestPoseIdentity_GpuMatchesCpu",
+                    "TexturedSkinned_CpuVsGpu_Parity", "NormalRoughnessSkinned_CpuVsGpu_Parity",
+                    "SkinnedTube_Renders_AndBendingDeformsIt",
+                    "tube under a ground decal", "tube under a ground decal on the CPU",
+                    "opted out under a shadow map", "opted out under a shadow map on the CPU",
+                    "complementary garment", "complementary garment on the CPU",
+                    "posed garment", "posed garment on the CPU")
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {
@@ -286,6 +530,42 @@ P2_DECAL_CASES = {
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
 }
+WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
+WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
+WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
+P5_WATER_CASES = {
+    WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
+    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
+} | {
+    WATER_CLASS + f'PlanesMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("palette", "atmosphere", "msaa_atmosphere", "hdr_bloom", "ldr_msaa", "supersampled", "below",
+                  "far_origin")
+} | {
+    WATER_CLASS + f"MovingWaterResolvesLikeManaged(preset: {preset}, detail: {detail})"
+    for preset, detail in (("Native", "Display"), ("Quality", "Fine"), ("Balanced", "Display"), ("Performance", "Fine"))
+} | {
+    WATER_CLASS + f"WaterCoversLitShadowedAndDecalledGround(temporal: {temporal})" for temporal in ("True", "False")
+} | {
+    WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
+    for view in ("dropped", "later view")
+} | {
+    WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
+    for part in ("ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
+} | {
+    WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
+    for surface in ("plane", "bounded")
+} | {
+    WATER_CLIPMAP_CLASS + f'AMovingClipmapMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr_msaa", "far_origin", "temporal", "combined")
+} | {
+    WATER_CLIPMAP_CLASS + f'AViewThatNeverDrawsBuildsNoGrid(unrecorded: "{view}")' for view in ("dropped", "refused")
+} | {
+    WATER_CLIPMAP_CLASS + f'TheSwellOnACoarseRingMatchesManaged(subject: "{subject}")'
+    for subject in ("shading", "whitecaps")
+} | {
+    WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
+    for renderer in ("Managed", "Native")
+}
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
 P2_OCCLUSION_CASES = {
     OCCLUSION_CLASS + f'OcclusionMatchesManaged(sceneName: "{scene}")'
@@ -346,7 +626,21 @@ P2_POINT_SHADOW_CASES = {
     for scenario in (
         "static_hdr", "static_ldr", "slot_budget", "soft_face_boundary", "clearances",
         "anchored_origin", "banded_zero_ndl", "combined", "moving_rigid", "ring_resize",
+        "dissolve_static", "dissolve_dynamic", "dissolve_moving", "dissolve_steps",
     )
+}
+DISSOLVE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDissolveTests."
+P3_DISSOLVE_CASES = {
+    DISSOLVE_CLASS + f'DissolveFixturesHoldOnNative(fixture: "{fixture}", cascade: {cascade})'
+    for fixture, cascade in (("holes", 0), ("zero", 0), ("partial shadow", 0), ("partial shadow", 2),
+                             ("partial shadow", 3), ("inverted cutout", 0))
+} | {
+    DISSOLVE_CLASS + "EveryCastKindKeepsItsProgramInEveryCascade(resolution: 512)",
+} | {
+    DISSOLVE_CLASS + f'AMovingDissolveMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("hdr", "ldr", "msaa", "motion", "occluded", "occluded_motion", "resolved", "combined")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
 }
 
 REQUIRED = {
@@ -391,6 +685,9 @@ REQUIRED = {
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
         "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
+    },
+    "managed-tileworld-physics": {
+        "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes",
     },
     "managed-render-steep": {
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
@@ -805,6 +1102,28 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedWaterResourceIsReleasedAndTheRetryDraws(grid: {grid}, fault: {fault}, resources: {resources})"
+            for grid, fault, resources in (("CameraFocused", 110, 3), ("CameraFocused", 114, 5),
+                                           ("CameraFocused", 111, 1), ("CameraFocused", 112, 1),
+                                           ("Clipmap", 114, 5), ("Clipmap", 111, 2), ("Clipmap", 112, 2))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"RefusedWaterGrowthKeepsTheRecordedPlanes(grid: {grid}, creation: {creation})"
+            for grid, creations in (("CameraFocused", 3), ("Clipmap", 4))
+            for creation in range(1, creations + 1)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'AReplacedShadowAtlasLeavesWithTheWaterSetThatNamedIt(grid: {grid}, water: "{water}")'
+            for grid, water in (("CameraFocused", "gone"), ("CameraFocused", "culled"),
+                                ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
             for retried in (40, 32)
             for fault in (75, 106)
@@ -819,6 +1138,19 @@ REQUIRED = {
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 76, creation: 1, refused: "{refused}")'
             for refused in ("later view", "two sizes")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
+            for creation in (4, 5, 6)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("first", "False", 2, 2, 2), ("occluded", "False", 2, 2, 0), ("grown", "False", 2, 2, 0),
+                ("grown lights", "False", 1, 3, 0),
+                ("first", "True", 2, 0, 1), ("occluded", "True", 2, 0, 0), ("grown", "True", 3, 0, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -872,6 +1204,21 @@ REQUIRED = {
             for discard in ("False", "True")
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
+            f"ARefusedDissolvingRouteLeavesTheCascadesForTheRetry(fault: {fault}, creation: {creation})"
+            for fault, creations in ((112, 3), (111, 5))
+            for creation in range(1, creations + 1)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges"
+            f"(fault: {fault}, creation: {creation}, managedCreation: {managed})"
+            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (111, 1, 1))
+        ),
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
+            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4))
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")
@@ -910,12 +1257,14 @@ REQUIRED = {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.VulkanSceneMirrorsSkinnedMeshesAndTheirViews",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmVulkanBackHalfAllocatesNoManagedBytes",
     },
     "managed-metal-render-packet": {
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalFramePreparesAndRecordsAnAnchoredPacket",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneResolvesItsRegisteredProgram",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSupportedAssetsAndKeepsGapLoads",
+        "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.MetalSceneMirrorsSkinnedMeshesAndTheirViews",
         "KhaozEngine.Tests.Render3D.NativeSceneRendererTests.WarmMetalBackHalfAllocatesNoManagedBytes",
     },
     "managed-gpu-render-programs": {
@@ -974,9 +1323,9 @@ METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
-                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | COMBINED_RENDERER_CASES
-                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
+                                  | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
@@ -1043,46 +1392,172 @@ def tile_digest(frames):
     return {"count": len(frames), "digest": hashlib.sha256(b"".join(frames)).hexdigest()}
 
 
+def tile_landed_steps(landed):
+    """Expand the landed segments to (segment, step) rows in registered order."""
+    last_steps = dict(landed)
+    if len(last_steps) != len(landed) or any(
+            first not in TILE_SEGMENTS or last < first or last // 100 != first // 100 for first, last in landed):
+        raise ValueError("Invalid TileWorld landed segment")
+    return [(first, step) for first in TILE_SEGMENTS if first in last_steps
+            for step in range(first, last_steps[first] + 1)]
+
+
+def tile_products(text, landed=TILE_LANDED):
+    """Read the reviewed product steps, refusing a list that differs from the landed segments."""
+    header, *lines = text.split("\n")
+    if header != "\t".join(TILE_STEP_FIELDS) or not lines or lines.pop():
+        raise ValueError("Invalid TileWorld product step header or final line")
+    steps = tile_landed_steps(landed)
+    if len(lines) != len(steps):
+        raise ValueError(f"TileWorld product list has {len(lines)} records for {len(steps)} landed steps")
+    products = []
+    pairs = set()
+    before = None
+    for line, (segment, step) in zip(lines, steps):
+        fields = line.split("\t")
+        if len(fields) != len(TILE_STEP_FIELDS) or any(
+                not field or any(not "!" <= unit <= "~" for unit in field) for field in fields):
+            raise ValueError(f"Invalid TileWorld product step record: {line}")
+        if fields[:3] != [str(number) for number in (step // 1000 + 1, segment, step)]:
+            raise ValueError(f"TileWorld product step differs from landed step {step}: {line}")
+        operation, case, pair, phase = fields[3:]
+        edit = (segment, operation, pair)
+        if before:
+            valid = phase == "after" and edit == before
+            before = None
+        elif phase == "before":
+            valid = pair != "-" and pair not in pairs
+            pairs.add(pair)
+            before = edit
+        else:
+            valid = phase == "control" and pair == "-"
+        if not valid:
+            raise ValueError(f"TileWorld product step breaks its edit pair: {line}")
+        products.append((step, step // 1000 + 1, operation, case, pair, phase))
+    if before:
+        raise ValueError("TileWorld product steps end inside an edit pair")
+    return products
+
+
+def tile_word(data, offset):
+    if offset + 4 > len(data):
+        raise ValueError("Truncated TileWorld frame")
+    return int.from_bytes(data[offset:offset + 4], "little")
+
+
+def tile_frame(data, start=0):
+    """Decode one result frame into its step, encoded fields and end offset."""
+    step, count = tile_word(data, start), tile_word(data, start + 4)
+    if not count:
+        raise ValueError("Missing TileWorld fields")
+    fields = []
+    end = start + 8
+    for _ in range(count):
+        size = tile_word(data, end + 6)
+        kind, presence = data[end + 4:end + 6]
+        value = data[end + 10:end + 10 + size]
+        if kind not in TILE_FIELD_WIDTHS or presence > 1 or len(value) != size:
+            raise ValueError(f"Malformed TileWorld field at step {step}")
+        width = TILE_FIELD_WIDTHS[kind] if presence else 0
+        if width not in (None, size) or presence and (kind == 1 and value[0] > 1 or kind == 16 and size % 2):
+            raise ValueError(f"Malformed TileWorld value at step {step}")
+        if kind == 11:
+            value.decode("utf-8")
+        fields.append(data[end:end + 10 + size])
+        end += 10 + size
+    return step, fields, end
+
+
+def tile_portable(entry):
+    """Decode a declared frame and return the bytes that both runners share."""
+    data = bytes.fromhex(entry["expected"])
+    step, fields, end = tile_frame(data)
+    if end != len(data) or step != entry["step"]:
+        raise ValueError(f"TileWorld expected frame differs from step {entry['step']}")
+    if entry["opcode"] not in TILE_RESIDENCY:
+        return data
+    shared = [field for field in fields if tile_word(field, 0) in (2, 4, 5, 6)]
+    return struct.pack("<II", step, len(shared)) + b"".join(shared)
+
+
+def tile_block(data):
+    return struct.pack("<I", len(data)) + data
+
+
+def tile_record(entry):
+    """Encode one retained identity with its unprojected frame and native replay inputs."""
+    record = struct.pack("<II", entry["step"], entry["opcode"])
+    record += tile_block(bytes.fromhex(entry["input"])) + tile_block(bytes.fromhex(entry["expected"]))
+    for name in TILE_REPLAY_INPUTS:
+        text = entry.get(name)
+        record += bytes([text is not None]) + tile_block((text or "").encode("utf-8"))
+    return record
+
+
+def tile_steps(runs):
+    return [[step, opcode, sides] for opcode, first, last, *sides in runs for step in range(first, last + 1)]
+
+
+def check_tile_declarations(inventory, products):
+    """Compare every declaration with the registry above before any stream is read."""
+    retained, pending = tile_steps(TILE_COMMON), tile_steps(TILE_PENDING)
+    common = retained + [[step, opcode, ["managed", "native-" + TILE_FAMILIES[opcode - 1].lower()]]
+                         for step, opcode, *_ in products]
+    paired, held = (Counter(opcode for _, opcode, _ in steps) for steps in (common, pending))
+    if tuple(paired) != TILE_ACTIVE:
+        raise ValueError("TileWorld product steps differ from the active families")
+    declared = {key: inventory[key] for key in (
+        "control", "tree", "schema", "opcodeVersion", "families", "commonCount", "companions")}
+    for group in ("common", "pending"):
+        declared[group] = [[entry["step"], entry["opcode"], entry["executingSides"]] for entry in inventory[group]]
+    expected = {
+        "control": TILE_CONTROL, "tree": TILE_TREE, "schema": 1, "opcodeVersion": 1, "commonCount": len(common),
+        "families": [{"name": name, "opcode": opcode, "first": max(1, (opcode - 1) * 1000), "last": opcode * 1000 - 1,
+                      "commonCount": paired[opcode], "pendingCount": held[opcode]}
+                     for opcode, name in enumerate(TILE_FAMILIES, 1)],
+        "common": common, "pending": pending, "companions": TILE_COMPANIONS,
+    }
+    for key, value in expected.items():
+        if json.dumps(declared[key], sort_keys=True) != json.dumps(value, sort_keys=True):
+            raise ValueError(f"TileWorld {key} differs from its registration")
+    for entry, (_, _, *reviewed) in zip(inventory["common"][len(retained):], products):
+        if [entry.get(key) for key in TILE_STEP_FIELDS[3:]] != reviewed or not entry.keys().isdisjoint(TILE_REPLAY_INPUTS):
+            raise ValueError(f"TileWorld step {entry['step']} differs from its reviewed record")
+    records = b"".join(map(tile_record, inventory["common"][:len(retained)]))
+    records += b"".join(tile_block(text.encode("utf-8")) for text in inventory["residencyCanonical"])
+    held_records = b"".join(map(tile_record, inventory["pending"]))
+    if (hashlib.sha256(records).hexdigest() != TILE_COMMON_DIGEST
+            or hashlib.sha256(held_records).hexdigest() != TILE_PENDING_DIGEST):
+        raise ValueError("Retained TileWorld records differ from their reviewed bytes")
+
+
 def tile_families(directory, inventory):
+    check_tile_declarations(inventory, tile_products((directory / TILE_STEP_LIST).read_bytes().decode("ascii")))
     common = inventory["common"]
-    header = b"KETT" + struct.pack("<I", 1) + bytes.fromhex(inventory["control"]) + struct.pack("<I", len(common))
+    header = b"KETT" + struct.pack("<I", 1) + bytes.fromhex(TILE_CONTROL) + struct.pack("<I", len(common))
     trace = (directory / "tiles.trace").read_bytes()
     golden = (directory / "tiles.expected").read_bytes()
-    if not trace.startswith(header) or not golden.startswith(header) or inventory["commonCount"] != len(common):
-        raise ValueError("TileWorld stream headers differ from the inventory")
+    if not trace.startswith(header) or not golden.startswith(header):
+        raise ValueError("TileWorld stream headers differ from the registration")
     start = offset = len(header)
-    previous = 0
     families = {}
     digests = []
     for entry in common:
         step, opcode = entry["step"], entry["opcode"]
-        sides = entry["executingSides"]
-        if len(sides) != 2 or sides[0] != "managed" or sides[1].partition("-")[0] != "native":
-            raise ValueError("Unpaired TileWorld command in common trace")
         payload = bytes.fromhex(entry["input"])
         command = struct.pack("<III", step, opcode, len(payload)) + payload
-        if step <= previous or step // 1000 + 1 != opcode or not trace.startswith(command, offset):
+        if not trace.startswith(command, offset):
             raise ValueError("TileWorld trace order or input differs from the inventory")
         offset += len(command)
-        previous = step
-        if int.from_bytes(golden[start:start + 4], "little") != step:
-            raise ValueError("TileWorld golden step differs from the inventory")
-        count = int.from_bytes(golden[start + 4:start + 8], "little")
-        end = start + 8
-        if not count or count > (len(golden) - end) // 10:
-            raise ValueError("Missing TileWorld fields")
-        for _ in range(count):
-            end += 10 + int.from_bytes(golden[end + 6:end + 10], "little")
-            if end > len(golden):
-                raise ValueError("Truncated TileWorld golden")
+        _, _, end = tile_frame(golden, start)
         frame = golden[start:end]
+        if frame != tile_portable(entry):
+            raise ValueError(f"TileWorld golden frame differs from the inventory at step {step}")
         digests.append(f"step {step} {hashlib.sha256(frame).hexdigest()}")
         families.setdefault(str(opcode), []).append(frame)
         start = end
-    required = {str(f["opcode"]): f["commonCount"] for f in inventory["families"] if f["commonCount"]}
-    if (start != len(golden) or offset != len(trace) or not required or
-            {name: len(rows) for name, rows in families.items()} != required):
-        raise ValueError("TileWorld family coverage differs from the inventory")
+    if start != len(golden) or offset != len(trace):
+        raise ValueError("Trailing TileWorld stream data")
     summary = {name: tile_digest(rows) for name, rows in families.items()}
     digest = hashlib.sha256(golden[len(header):]).hexdigest()
     digests.extend(f"family {name} {stats['digest']}" for name, stats in summary.items())
@@ -1113,21 +1588,18 @@ def check_tile_trace(root, side, counts, native):
                 "all": digest, "families": families,
                 "companions": {"callbacks": "passed", "residency": "passed"} if managed else {"scope": "passed"}}
     if not managed:
-        scope = [entry for entry in inventory["pending"] if entry["opcode"] == 10]
-        if [entry["step"] for entry in scope] != list(range(9001, 9016)):
-            raise ValueError("Missing TileWorld publication contract rows")
-        expected["kernel"] = {"10": tile_digest([bytes.fromhex(entry["expected"]) for entry in scope])}
-    if inventory["schema"] != 1 or json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
+        scope = [bytes.fromhex(entry["expected"]) for entry in inventory["pending"] if entry["opcode"] == 10]
+        expected["kernel"] = {"10": tile_digest(scope)}
+    if json.dumps(record, sort_keys=True) != json.dumps(expected, sort_keys=True):
         raise ValueError(f"Invalid TileWorld receipt from {name}")
     prefix = "KhaozEngine.Tests.WorldData." if managed else "worlddata."
-    companions = inventory["companions"][side]
+    companions = dict(TILE_COMPANIONS[side])
     if managed:
         for witness in inventory["pending"]:
             if witness["opcode"] == 2:
                 step = witness["step"]
                 companions[f"w0c{step}"] = f"TileOracleTests.W0cWitnessMatchesFrozenRows(step: {step})"
-    if not record["companions"].keys() <= companions.keys() or any(
-            counts[prefix + case] != 1 for case in companions.values()):
+    if any(counts[prefix + case] != 1 for case in companions.values()):
         raise ValueError(f"Missing or duplicated TileWorld companion for {name}")
     for role in companions:
         record["companions"][role] = "passed"

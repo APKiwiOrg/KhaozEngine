@@ -21,6 +21,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
   Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
+- The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
+  ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
+  placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
+  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
@@ -74,8 +78,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
-  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views), the
-  starfield, solid
+  material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
+  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning (in frames without
+  temporal antialiasing or the MotionVectors view, and without a skin that casts while the scene has shadow
+  maps or shadowed point lights), water planes with procedural waves on the flat, focused and clipmap grids,
+  the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -111,6 +118,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   display size changes, Display is requested or the resolve stops, as the managed renderer does. On a native
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
+- A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
+  The other water parts (the ocean FFT, optics, bathymetry, column light, volumes, caustics and bounded
+  surfaces) refuse as `NativeRendererFeature.Water`. A clipmap plane whose edges are swapped raises
+  `ArgumentException` when the frame is prepared, also when the camera does not see it.
+- Skinned meshes load natively on a native scene. `NativeRendererAssetKind.SkinnedMesh` with
+  `NativeRendererAssetField.BoneCount`, `Source` and `Bounds` names a refused one. With CPU skinning a mesh
+  whose weighted vertex names a bone outside 0 to 127 refuses the draw with `NativeRendererRefusal.SkinBoneIndex`.
 - On a native scene `Scene3D.PassTimingsMs` stays zero, also with `EnableTiming` on, and a `Scene3D.PassObserver`
   sees only the scene begin.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
@@ -142,9 +156,21 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `scene_draw_count` in the record results counts decal, ambient occlusion, outline and resolve draws. A
   record whose occlusion or Fine history resources the device refuses draws the frame without them and
   reports the failure.
+- The native render ABI adds skinned instance, bone palette and skinning settings frame blocks (kinds 25 to
+  27), water settings, look, plane and focus axes blocks (28 to 31), packed images 36 to 41 for skins and
+  water, clipmap diagnostics (21 to 23) and six refusal reasons (46 to 51). The assets ABI adds skinned
+  meshes with `khaoz_assets_skinned_mesh_create` and `khaoz_assets_skinned_mesh_set_bounds`.
+  `khaoz_render_prepare_results` grows from 16 to 24 bytes and `khaoz_render_record_results` from 40 to 64,
+  a breaking size change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
+- Fixed cascade shadows that lost their depth part way through the pass with the managed 3D renderer. On the opt-in
+  C++ Vulkan and Metal candidates the upload for GPU-skinned meshes ended the pass. Over MoltenVK a skinned
+  character cast no cascade shadow, and on Metal its shadow could replace that of a rigid mesh nearer the light.
+  That upload now comes before the pass. On every Vulkan provider, stock included, the first draw of an actor with
+  host coverage ended the pass too, and what drew after it depended on the driver. Such a frame now keeps the
+  depth. Direct3D 11 was never affected, nor was stock Metal. (Closes #2270)
 - Point shadow failure handling changed in both renderers. The last recorded frame's transient demand
   survives Begins that skip rendering, and disabling clears it at Begin. Growth and reshape apply all
   or nothing, so a refused transient part keeps the previous pair, while a lower row count still
@@ -203,7 +229,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 39 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 41 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

@@ -19,7 +19,7 @@ khaoz_status update(khaoz_worldstore_token token, khaoz_tiles_publication_info* 
     if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
         return status;
     refusal_detail error;
-    const auto status = operation(catalog_request{owner->data, token, *info, error, owner->catalog_active});
+    const auto status = operation(catalog_request{owner->data, owner->lineage, *info, error, owner->catalog_active});
     if (status == KHAOZ_OK)
         owner->catalog_active = info->selection == KHAOZ_TILES_BUILDING;
     return input_result(status, error, *refusal);
@@ -53,7 +53,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_load_catalog_source(khaoz_worldstore_token t
         if (!valid)
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         refusal_detail error;
-        const auto status = append_catalog({owner->data, token, *info, error, active}, scope, ordinal, source);
+        const auto status = append_catalog({owner->data, owner->lineage, *info, error, active}, scope, ordinal, source);
         if (status == KHAOZ_OK)
             owner->catalog_active = true;
         return input_result(status, error, *refusal);

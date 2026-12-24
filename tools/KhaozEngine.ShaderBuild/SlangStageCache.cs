@@ -6,133 +6,105 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Threading;
 
 namespace KhaozEngine.ShaderBuild;
 
+/// <summary>Answers a stage from the project's own entries, then from the machine's shared ones, and records each fresh compile in both.</summary>
 internal sealed class SlangStageCache : IDisposable
 {
-    private const int FormatVersion = 1;
-    private const string EntryExtension = ".stage";
-    private readonly string _directory;
+    public const int KeyLength = SHA256.HashSizeInBytes * 2;
+    public const int ContentsLength = 32;
+    private const int FormatVersion = 2;
+    private readonly ProjectStageStore? _project;
+    private readonly SharedStageStore? _shared;
     private readonly StagedSlangSources _sources;
     private readonly string _canonicalSourceRoot;
     private readonly string _context;
-    private readonly FileStream _ownership;
-    // Windows can refuse a rename while another variant has the destination entry open.
-    // https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew
-    private readonly object _entryFiles = new();
     private readonly ConcurrentDictionary<string, string> _dependencyHashes = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, byte> _used = new(StringComparer.Ordinal);
+    private int _projectHits;
+    private int _sharedHits;
 
-    private SlangStageCache(
-        string directory, StagedSlangSources sources, string slangcVersion, string slangc, string archiveSha256, FileStream ownership)
+    private SlangStageCache(ProjectStageStore? project, SharedStageStore? shared,
+        StagedSlangSources sources, string slangcVersion, string archiveSha256)
     {
-        _directory = directory;
+        _project = project;
+        _shared = shared;
         _sources = sources;
         _canonicalSourceRoot = StagedSlangSources.CanonicalDirectory(new DirectoryInfo(sources.Root));
-        _context = Hash(JsonSerializer.SerializeToUtf8Bytes(new CacheContext(
-            FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, slangc, archiveSha256,
-            RuntimeInformation.RuntimeIdentifier, sources.OriginalRoot, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray())));
-        _ownership = ownership;
+        _context = Hash(new CacheContext(
+            FormatVersion, typeof(SlangStageCache).Module.ModuleVersionId, slangcVersion, archiveSha256,
+            RuntimeInformation.RuntimeIdentifier, sources.RelativePaths.Order(StringComparer.Ordinal).ToArray()));
     }
 
-    public static SlangStageCache? Open(string? directory, StagedSlangSources sources, string slangcVersion, ResolvedSlangc slangc)
+    public int ProjectHits => _projectHits;
+    public int SharedHits => _sharedHits;
+
+    public static SlangStageCache? Open(
+        string? projectDirectory, string? sharedRoot, StagedSlangSources sources, string slangcVersion, ResolvedSlangc slangc)
     {
-        if (directory is null || slangc.ArchiveSha256 is not { } archiveSha256)
+        if (slangc.ArchiveSha256 is not { } archiveSha256)
             return null;
-        directory = Path.GetFullPath(directory);
-        Directory.CreateDirectory(directory);
-        FileStream ownership;
+        var project = projectDirectory is null ? null : ProjectStageStore.TryOpen(projectDirectory);
+        var shared = sharedRoot is null ? null : new SharedStageStore(sharedRoot);
+        if (project is null && shared is null)
+            return null;
         try
         {
-            ownership = new FileStream(Path.Combine(directory, ".stage-cache.lock"), FileMode.OpenOrCreate,
-                FileAccess.ReadWrite, FileShare.None);
-        }
-        catch (IOException)
-        {
-            // Another process can skip the cache while its owner publishes and prunes entries.
-            return null;
-        }
-        try
-        {
-            return new SlangStageCache(directory, sources, slangcVersion, slangc.Executable, archiveSha256, ownership);
+            return new SlangStageCache(project, shared, sources, slangcVersion, archiveSha256);
         }
         catch
         {
-            ownership.Dispose();
+            project?.Dispose();
             throw;
         }
     }
 
     public string Key(IEnumerable<string> arguments, bool validated) =>
-        Hash(JsonSerializer.SerializeToUtf8Bytes(new StageKey(_context, validated,
-            arguments.Select(argument => argument == _sources.Root ? "." : argument).ToArray())));
+        Hash(new StageKey(_context, validated, arguments.Select(argument => argument == _sources.Root ? "." : argument).ToArray()));
 
     public CachedStage? Read(string key)
     {
-        var path = EntryPath(key);
-        if (!File.Exists(path))
-            return null;
-        try
+        if (_project?.Read(key, Decode) is { } own)
         {
-            byte[] bytes;
-            lock (_entryFiles)
-                bytes = File.ReadAllBytes(path);
-            if (bytes.Length <= SHA256.HashSizeInBytes)
-                return null;
-            var payload = bytes.AsSpan(SHA256.HashSizeInBytes);
-            if (!bytes.AsSpan(0, SHA256.HashSizeInBytes).SequenceEqual(SHA256.HashData(payload)))
-                return null;
-            var entry = JsonSerializer.Deserialize<CachedStage>(payload);
-            if (entry is null || entry.Key != key || entry.Code is not { Length: > 0 }
-                || string.IsNullOrEmpty(entry.Reflection) || entry.Diagnostics is null
-                || entry.Dependencies is not { Count: > 0 }
-                || entry.Dependencies.Any(dependency =>
-                    !_sources.Contains(dependency.Key) || DependencyHash(dependency.Key) != dependency.Value))
-                return null;
-            _used.TryAdd(path, 0);
-            return entry;
+            Interlocked.Increment(ref _projectHits);
+            return own;
         }
-        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or JsonException)
-        {
+        byte[]? entry = null;
+        if (_shared?.Read(key, Decode, out entry) is not { } stage)
             return null;
-        }
+        _project?.Write(key, entry!);
+        Interlocked.Increment(ref _sharedHits);
+        return stage;
+
+        CachedStage? Decode(byte[] bytes) => StageEntryFile.Decode(bytes, key,
+            (path, hash) => _sources.Contains(path) && DependencyHash(path) == hash);
     }
 
-    public void Write(string key, string source, string depfile, SlangOutput output, string diagnostics)
+    public void Write(string key, string source, string depfile, SlangOutput output, string relativeDiagnostics)
     {
         var dependencies = ReadDependencies(source, depfile);
         if (dependencies is null)
             return;
-        var payload = JsonSerializer.SerializeToUtf8Bytes(new CachedStage(key, dependencies, output.Code, output.Reflection, diagnostics));
-        var bytes = new byte[SHA256.HashSizeInBytes + payload.Length];
-        SHA256.HashData(payload, bytes);
-        payload.CopyTo(bytes.AsSpan(SHA256.HashSizeInBytes));
-        var path = EntryPath(key);
-        lock (_entryFiles)
-            AtomicFile.WriteReplacing(path, bytes);
-        _used.TryAdd(path, 0);
+        var entry = StageEntryFile.Encode(new CachedStage(key, dependencies, output.Code, output.Reflection, relativeDiagnostics));
+        _project?.Write(key, entry);
+        _shared?.Write(key, Hash(dependencies)[..ContentsLength], entry);
     }
 
     public void Prune()
     {
-        foreach (var path in Directory.EnumerateFiles(_directory, "*" + EntryExtension))
-            if (IsKey(Path.GetFileNameWithoutExtension(path)) && !_used.ContainsKey(path))
-                File.Delete(path);
-        foreach (var temporary in Directory.EnumerateFiles(_directory, ".*" + EntryExtension + ".*.tmp"))
-            if (Path.GetFileName(temporary).Split('.') is ["", var key, "stage", var id, "tmp"]
-                && IsKey(key) && Guid.TryParseExact(id, "N", out _))
-                File.Delete(temporary);
+        _project?.Prune();
+        _shared?.PruneWhenDue();
     }
 
-    public void Dispose() => _ownership.Dispose();
+    public void Dispose() => _project?.Dispose();
 
-    private Dictionary<string, string>? ReadDependencies(string source, string depfile)
+    private SortedDictionary<string, string>? ReadDependencies(string source, string depfile)
     {
         var paths = SlangDepfile.Read(depfile);
         if (paths is null)
             return null;
-        var dependencies = new Dictionary<string, string>(StringComparer.Ordinal);
+        var dependencies = new SortedDictionary<string, string>(StringComparer.Ordinal);
         foreach (var path in paths)
         {
             var relative = _sources.RelativeDependencyPath(path, _canonicalSourceRoot);
@@ -149,16 +121,9 @@ internal sealed class SlangStageCache : IDisposable
         return Convert.ToHexString(SHA256.HashData(file));
     });
 
-    private string EntryPath(string key) => Path.Combine(_directory, key + EntryExtension);
-
-    private static bool IsKey(string key) => key.Length == SHA256.HashSizeInBytes * 2 && key.All(Uri.IsHexDigit);
-
-    private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes));
+    private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 
     private sealed record CacheContext(
-        int Format, Guid Tool, string SlangVersion, string Slangc, string ArchiveSha256, string Host, string Root, string[] Sources);
+        int Format, Guid Tool, string SlangVersion, string ArchiveSha256, string Host, string[] Sources);
     private sealed record StageKey(string Context, bool Validated, string[] Arguments);
 }
-
-internal sealed record CachedStage(
-    string Key, Dictionary<string, string> Dependencies, byte[] Code, string Reflection, string Diagnostics);

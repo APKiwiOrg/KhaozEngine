@@ -13,21 +13,22 @@ public static class ShaderBundleBuilder
     public static byte[] Build(string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics)
         => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder);
 
-    internal static void BuildToFile(
+    internal static StageCounts BuildToFile(
         string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        string bundlePath, string? cacheDirectory, bool strictDiagnostics = false)
-        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory,
-            bytes => AtomicFile.WriteReplacing(bundlePath, bytes), strictDiagnostics);
+        string bundlePath, string? cacheDirectory, string? sharedCacheRoot, bool strictDiagnostics = false)
+        => Build(manifestPath, slangc, slangcVersion, environment, diagnostics, RemoveWorkFolder, cacheDirectory, sharedCacheRoot,
+            bytes => AtomicFile.WriteReplacing(bundlePath, bytes), strictDiagnostics).Stages;
 
     internal static byte[] Build(
         string manifestPath, string slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
         Action<string> removeWorkFolder)
         => Build(manifestPath, new ResolvedSlangc(slangc, ArchiveSha256: null), slangcVersion, environment, diagnostics,
-            removeWorkFolder, cacheDirectory: null, publish: null);
+            removeWorkFolder, cacheDirectory: null, sharedCacheRoot: null, publish: null).Bundle;
 
-    private static byte[] Build(
+    private static (byte[] Bundle, StageCounts Stages) Build(
         string manifestPath, ResolvedSlangc slangc, string slangcVersion, Func<string, string?> environment, TextWriter diagnostics,
-        Action<string> removeWorkFolder, string? cacheDirectory, Action<byte[]>? publish, bool strictDiagnostics = false)
+        Action<string> removeWorkFolder, string? cacheDirectory, string? sharedCacheRoot, Action<byte[]>? publish,
+        bool strictDiagnostics = false)
     {
         var manifest = ShaderManifest.Load(manifestPath);
         var degree = ShaderVariantCompiler.GetDegree(environment);
@@ -37,14 +38,14 @@ public static class ShaderBundleBuilder
         {
             var sources = new StagedSlangSources(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, work);
             var stagedManifest = sources.ResolveProgramSources(manifest);
-            using var cache = SlangStageCache.Open(cacheDirectory, sources, slangcVersion, slangc);
+            using var cache = SlangStageCache.Open(cacheDirectory, sharedCacheRoot, sources, slangcVersion, slangc);
             var compiler = new SlangCompiler(slangc.Executable, sources, work, diagnostics, cache);
             var programs = ShaderVariantCompiler.Compile(stagedManifest, degree, diagnostics,
                 (program, variant, buffered) => BuildVariant(compiler, validator, program, variant, buffered), strictDiagnostics);
             var bundle = BundleWriter.Write(slangcVersion, programs);
             publish?.Invoke(bundle);
             cache?.Prune();
-            return bundle;
+            return (bundle, compiler.Counts);
         }
         finally
         {

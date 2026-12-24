@@ -1,14 +1,19 @@
 #include "gpu_draw_shader_fixture.hpp"
 #include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_test_device.hpp"
+#include "render/compute_pipeline.hpp"
+#include "render/frame_pipelines.hpp"
 #include "render/gfx/device.hpp"
 #include "render/gfx/error.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render_dispatch_fixture.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 
@@ -103,6 +108,201 @@ void check_preserving_resolve(const gfx::device& gpu) {
     CHECK(std::ranges::equal(early, late));
 }
 
+struct dispatch_pipelines {
+    gfx::device gpu;
+    khaoz::render::resource_registry resources{gpu};
+    khaoz::render::program_table programs;
+    khaoz::render::frame_pipeline_cache graphics{};
+
+    dispatch_pipelines(gfx::device device, gfx::payload_kind format) : gpu(device), programs(gpu, resources, format) {
+        khaoz::render::test::register_dispatch_programs(programs, format);
+    }
+
+    khaoz::render::compute_pipeline compute(std::string_view id) { return {gpu, programs, resources, id, {}}; }
+    const khaoz::render::frame_pipeline& draw(std::string_view id,
+                                              std::span<const khaoz::render::dynamic_uniform> dynamic = {}) {
+        return graphics.ensure(gpu, programs, resources, {id, {}, dynamic}, {.colors = attachments});
+    }
+    const khaoz::render::frame_pipeline& draw_added(std::string_view id) {
+        constexpr std::array added{gfx::color_attachment{
+            .format = triangle_target.format, .blend = true, .destination_color = gfx::blend_factor::one}};
+        return graphics.ensure(gpu, programs, resources, {id, {}}, {.colors = added});
+    }
+};
+
+std::vector<uint32_t> read_cells(const gfx::device& gpu, gfx::buffer_handle staging, uint32_t count) {
+    const auto owner = gpu.borrow().id();
+    void* mapped{};
+    ok(khaoz_gpu_buffer_map(owner, staging.id(), KHAOZ_GPU_MAP_READ, &mapped, nullptr));
+    REQUIRE(mapped != nullptr);
+    std::vector<uint32_t> cells(count);
+    std::memcpy(cells.data(), mapped, count * sizeof(uint32_t));
+    ok(khaoz_gpu_buffer_unmap(owner, staging.id(), nullptr));
+    return cells;
+}
+
+void check_dispatches_inside_a_pass(dispatch_pipelines& pipelines) {
+    constexpr khaoz::render::test::dispatch_grid earlier{.step = 3};
+    constexpr khaoz::render::test::dispatch_grid grid{.step = 5};
+    constexpr auto layers = grid.layers;
+    constexpr uint32_t slot_bytes = 256;
+    constexpr auto cell_bytes = static_cast<uint32_t>(grid.cells() * sizeof(uint32_t));
+    constexpr gfx::texture_desc layer{grid.width, grid.height, gfx::pixel_format::rgba8_unorm,
+                                      gfx::texture_usage::staging};
+    constexpr gfx::texture_desc stacked{grid.width, grid.height * layers + 1, gfx::pixel_format::rgba8_unorm,
+                                        gfx::texture_usage::render_target};
+    const auto& gpu = pipelines.gpu;
+    const auto seed = pipelines.compute("seed");
+    const auto paint = pipelines.compute("paint");
+    const auto& show = pipelines.draw_added("show");
+
+    const auto parameters = gpu.create_buffer(slot_bytes * 2, gfx::buffer_usage::uniform);
+    const auto cells = gpu.create_buffer(cell_bytes, gfx::buffer_usage::structured_write);
+    const auto copied_cells = gpu.create_buffer(cell_bytes, gfx::buffer_usage::staging);
+    gpu.upload_buffer(cells.borrow(), 0, std::vector<std::byte>(cell_bytes));
+    const auto map = gpu.create_texture({.width = grid.width,
+                                         .height = grid.height,
+                                         .format = gfx::pixel_format::rgba8_unorm,
+                                         .usage = gfx::texture_usage::storage | gfx::texture_usage::sampled,
+                                         .array_layers = layers,
+                                         .is_array = true});
+    const auto sampler = gpu.create_sampler({});
+    const std::array written{gfx::resource_binding{parameters.borrow().id(), slot_bytes, sizeof(grid)},
+                             gfx::resource_binding{cells.borrow().id(), 0, cell_bytes},
+                             gfx::resource_binding{map.borrow().id()}};
+    const auto seed_set = gpu.create_set(seed.layout(0), std::span{written}.first<2>());
+    const auto earlier_set = gpu.create_set(
+        seed.layout(0), std::array{gfx::resource_binding{parameters.borrow().id(), 0, sizeof(grid)}, written[1]});
+    const auto paint_set = gpu.create_set(paint.layout(0), written);
+    const auto show_set =
+        gpu.create_set(show.layout(0), std::array{written[2], gfx::resource_binding{sampler.borrow().id()}});
+    const auto image = gpu.create_texture(stacked);
+    const auto target = gpu.create_framebuffer(std::array{image.borrow()});
+    std::vector<gfx::owned_handle<gfx::object_kind::texture>> copied_layers;
+    copied_layers.reserve(layers);
+    for (uint32_t index = 0; index < layers; ++index)
+        copied_layers.push_back(gpu.create_texture(layer));
+
+    const auto commands = gpu.create_commands();
+    const gfx::recorder record{gpu.borrow(), commands.borrow()};
+    record.begin();
+    record.update_buffer(parameters.borrow(), 0, std::as_bytes(std::span{&earlier, 1}));
+    record.update_buffer(parameters.borrow(), slot_bytes, std::as_bytes(std::span{&grid, 1}));
+    record.set_framebuffer(target.borrow());
+    record.clear_color(0, {0, 0, 1, 1});
+    record.set_scissor(0, {0, 0, grid.width, grid.height * layers});
+    show.bind(record, std::array{gfx::graphics_set_binding{0, show_set.borrow()}});
+    for (const auto cells_set : {earlier_set.borrow(), seed_set.borrow()}) {
+        record.set_compute_pipeline(seed.pipeline());
+        record.set_compute_set(0, cells_set);
+        record.dispatch(grid.width, grid.height, layers);
+        record.set_compute_pipeline(paint.pipeline());
+        record.set_compute_set(0, paint_set.borrow());
+        record.dispatch(grid.width, grid.height, layers);
+        record.draw(3);
+    }
+    for (uint32_t index = 0; index < layers; ++index) {
+        const gfx::texture_copy copy{.width = grid.width, .height = grid.height, .source_layer = index};
+        record.copy_texture(map.borrow(), copied_layers[index].borrow(), &copy);
+    }
+    ok(khaoz_gpu_commands_copy_buffer(gpu.borrow().id(), commands.borrow().id(), cells.borrow().id(), 0,
+                                      copied_cells.borrow().id(), 0, cell_bytes, nullptr));
+    record.end();
+    gpu.submit(commands.borrow());
+    REQUIRE(gpu.drain());
+
+    const auto seeded = read_cells(gpu, copied_cells.borrow(), grid.cells());
+    const auto drawn = gfx::read_rgba(gpu, image.borrow(), stacked);
+    REQUIRE(drawn.size() == size_t{stacked.width} * stacked.height * 4);
+    const auto layer_texels = grid.width * grid.height;
+    for (uint32_t index = 0; index < layers; ++index) {
+        const auto painted = gfx::read_staged_rgba8(gpu, copied_layers[index].borrow(), layer);
+        REQUIRE(painted.size() == size_t{layer_texels} * 4);
+        for (uint32_t texel = 0; texel < layer_texels; ++texel) {
+            const auto cell = index * layer_texels + texel;
+            CAPTURE(cell);
+            CHECK(seeded[cell] == grid.value(cell));
+            CHECK(painted[size_t{texel} * 4] == grid.value(cell));
+            CHECK(drawn[size_t{cell} * 4] == earlier.value(cell) + grid.value(cell));
+        }
+    }
+    constexpr std::array<uint8_t, 4> cleared{0, 0, 255, 255};
+    CHECK(std::ranges::equal(std::span{drawn}.last<4>(), cleared));
+}
+
+template <typename Create> gfx::error graphics_refusal(const Create& create) {
+    try {
+        static_cast<void>(create());
+    } catch (const gfx::error& failure) {
+        return failure;
+    }
+    throw std::runtime_error("The GPU accepted a creation it should refuse");
+}
+
+template <typename Create> uint32_t program_refusal(const Create& create) {
+    try {
+        static_cast<void>(create());
+    } catch (const khaoz::render::frame_program_failure& failure) {
+        return failure.refusal.render.reason;
+    }
+    return KHAOZ_RENDER_REASON_NONE;
+}
+
+void check_refused_compute_pipeline(dispatch_pipelines& pipelines) {
+    const auto& gpu = pipelines.gpu;
+    const auto token = [&](std::string_view id) { return khaoz::render::program_token(pipelines.programs, id, {}); };
+    const auto show = pipelines.resources.borrow<gfx::object_kind::program>(token("show"));
+    const auto paint = pipelines.resources.borrow<gfx::object_kind::compute_program>(token("paint"));
+    const auto draw = graphics_refusal([&] { return gpu.create_pipeline({.program = show, .colors = attachments}); });
+    const auto compute = graphics_refusal([&] { return gpu.create_compute_pipeline(paint, {}); });
+    CHECK(compute.action == draw.action);
+    CHECK(compute.status == draw.status);
+    CHECK(compute.refusal.reason == draw.refusal.reason);
+    CHECK(compute.refusal.reason == KHAOZ_GPU_REASON_PIPELINE_BINDINGS);
+
+    CHECK(program_refusal([&] { return pipelines.compute("show"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+    CHECK(program_refusal([&] { return &pipelines.draw("paint"); }) == KHAOZ_RENDER_REASON_PROGRAM_UNKNOWN);
+}
+
+void check_dynamic_offsets_in_a_later_set(dispatch_pipelines& pipelines) {
+    using khaoz::render::dynamic_uniform;
+    constexpr uint32_t slot_bytes = 256;
+    constexpr gfx::texture_desc pair{2, 1, gfx::pixel_format::rgba8_unorm, gfx::texture_usage::render_target};
+    constexpr std::array<std::array<float, 4>, 2> colors{{{1, 0, 0, 1}, {0, 1, 0, 1}}};
+    const auto& gpu = pipelines.gpu;
+    const auto& tint = pipelines.draw("tint", std::array{dynamic_uniform{1, 0}});
+    const auto uniforms = gpu.create_buffer(slot_bytes * 2, gfx::buffer_usage::uniform);
+    const auto set =
+        gpu.create_set(tint.layout(1), std::array{gfx::resource_binding{uniforms.borrow().id(), 0, sizeof(colors[0])}});
+    const auto image = gpu.create_texture(pair);
+    const auto target = gpu.create_framebuffer(std::array{image.borrow()});
+
+    const auto commands = gpu.create_commands();
+    const gfx::recorder record{gpu.borrow(), commands.borrow()};
+    record.begin();
+    for (uint32_t side = 0; side < colors.size(); ++side)
+        record.update_buffer(uniforms.borrow(), side * slot_bytes, std::as_bytes(std::span{colors[side]}));
+    record.set_framebuffer(target.borrow());
+    for (uint32_t side = 0; side < colors.size(); ++side) {
+        record.set_scissor(0, {side, 0, 1, 1});
+        tint.bind(record, std::array{gfx::graphics_set_binding{1, set.borrow(), side * slot_bytes}});
+        record.draw(3);
+    }
+    record.end();
+    gpu.submit(commands.borrow());
+    REQUIRE(gpu.drain());
+
+    constexpr std::array<uint8_t, 8> red_then_green{255, 0, 0, 255, 0, 255, 0, 255};
+    CHECK(std::ranges::equal(gfx::read_rgba(gpu, image.borrow(), pair), red_then_green));
+
+    for (const auto misnamed : {dynamic_uniform{0, 0}, dynamic_uniform{0, 2}, dynamic_uniform{1, 0}}) {
+        CAPTURE(misnamed.set);
+        CAPTURE(misnamed.binding);
+        CHECK(program_refusal([&] { return &pipelines.draw("show", std::array{misnamed}); }) ==
+              KHAOZ_RENDER_REASON_PROGRAM_MALFORMED);
+    }
+}
+
 #if defined(__APPLE__)
 struct validated_metal_device {
     khaoz_gpu_handle id{};
@@ -168,6 +368,36 @@ TEST_SUITE("RenderGfx") {
             check_triangle(gpu, {.program = program.borrow(), .layouts = layouts, .colors = attachments},
                            uniforms.borrow(), set.borrow());
             gpu.frame_boundary();
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DispatchesAroundADrawWriteWhatTheNextDispatchAndDrawRead") {
+        auto request = khaoz::gpu::test::headless_request();
+        request.validation = KHAOZ_GPU_VALIDATION_SYNC;
+        headless host{request};
+        {
+            dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::spirv};
+            check_dispatches_inside_a_pass(pipelines);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ARefusedComputePipelineReportsLikeAGraphicsOneAndLeavesTheDeviceUsable") {
+        headless host;
+        {
+            dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::spirv};
+            check_refused_compute_pipeline(pipelines);
+            check_dispatches_inside_a_pass(pipelines);
+        }
+        host.verify_and_close();
+    }
+
+    TEST_CASE("DrawsReadTheirOwnUniformSlotFromASetAfterTheFirst") {
+        headless host;
+        {
+            dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::spirv};
+            check_dynamic_offsets_in_a_later_set(pipelines);
         }
         host.verify_and_close();
     }
@@ -277,6 +507,28 @@ TEST_SUITE("RenderGfx") {
 
 #if defined(__APPLE__)
 TEST_SUITE("RenderGfxMetal") {
+    TEST_CASE("DrawsReadTheirOwnUniformSlotFromASetAfterTheFirst") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::msl};
+        check_dynamic_offsets_in_a_later_set(pipelines);
+    }
+
+    TEST_CASE("DispatchesAroundADrawWriteWhatTheNextDispatchAndDrawRead") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::msl};
+        check_dispatches_inside_a_pass(pipelines);
+    }
+
+    TEST_CASE("ARefusedComputePipelineReportsLikeAGraphicsOneAndLeavesTheDeviceUsable") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        dispatch_pipelines pipelines{gfx::device{gfx::device_handle{host.id}}, gfx::payload_kind::msl};
+        check_refused_compute_pipeline(pipelines);
+        check_dispatches_inside_a_pass(pipelines);
+    }
+
     TEST_CASE("PreservingResolveLeavesTheMultisampleSourceAvailable") {
         const validated_metal_device host;
         REQUIRE(host.validation_armed);

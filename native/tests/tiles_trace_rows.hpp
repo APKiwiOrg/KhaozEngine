@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -168,6 +169,9 @@ class row_reader {
   private:
     byte_span pending_;
 };
+
+inline std::int32_t integer(row_reader& input) { return std::bit_cast<std::int32_t>(input.word()); }
+inline float single(row_reader& input) { return std::bit_cast<float>(input.word()); }
 
 inline std::optional<int> field_width(field_type type) {
     switch (type) {

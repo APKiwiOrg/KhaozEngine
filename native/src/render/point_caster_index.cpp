@@ -31,7 +31,9 @@ uint64_t cell_key(cell coordinates) noexcept {
            static_cast<uint64_t>(z + cell_bias);
 }
 
-bool touches(mesh_shadow_bounds sphere, const point_shadow_shape& shape) noexcept {
+} // namespace
+
+bool touches_point_shell(mesh_shadow_bounds sphere, const point_shadow_shape& shape) noexcept {
     const auto from_light = sphere.center - shape.center;
     const float distance_squared = dot(from_light, from_light);
     const float reach = sphere.radius + shape.radius;
@@ -47,8 +49,6 @@ bool touches(mesh_shadow_bounds sphere, const point_shadow_shape& shape) noexcep
             return true;
     return false;
 }
-
-} // namespace
 
 void point_caster_index::reset() noexcept {
     bounds_.clear();
@@ -75,7 +75,7 @@ void point_caster_index::seal() {
 
 void point_caster_index::test(uint32_t index, const point_shadow_shape& shape) {
     ++touch_tests_;
-    if (touches(bounds_[index], shape))
+    if (touches_point_shell(bounds_[index], shape))
         hits_.push_back(index);
 }
 

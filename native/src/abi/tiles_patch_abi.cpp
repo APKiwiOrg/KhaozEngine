@@ -1,19 +1,13 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
-#include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/refusal.hpp"
+#include "worldstore_document.hpp"
 
 namespace {
 using namespace khaoz::worlddata;
 using namespace khaoz::worlddata::tiles;
-
-template <class T> khaoz_status descriptor(const T* input) {
-    if (!sized_descriptor(input))
-        return KHAOZ_ERROR_INVALID_ARGUMENT;
-    return input->abi_version == KHAOZ_NATIVE_ABI_VERSION ? KHAOZ_OK : KHAOZ_ERROR_UNSUPPORTED;
-}
 
 bool overlaps_patch(output_range output, const khaoz_tiles_patch_desc* desc) noexcept {
     if (output.intersects(output_range(desc)))
@@ -65,13 +59,13 @@ khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token token, co
     if (!clear_disjoint_outputs(info, refusal, [&](output_range output) { return overlaps_patch(output, desc); }))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        if (const auto status = descriptor(desc); status != KHAOZ_OK)
+        if (const auto status = check_descriptor(desc); status != KHAOZ_OK)
             return status;
-        std::shared_ptr<document> owner;
+        std::shared_ptr<registered_document> owner;
         if (const auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
         refusal_detail error;
-        const auto status = apply_patch(*owner, scope, {token, *desc, *info}, error);
+        const auto status = apply_patch(owner->data, scope, {owner->lineage, *desc, *info}, error);
         if (!error.admission_reason)
             return status;
         auto summary = admission_failure(*error.admission_reason);
@@ -91,9 +85,9 @@ khaoz_status KHAOZ_CALL khaoz_tiles_check_admission(khaoz_worldstore_token token
     if (!clear_outputs(result, refusal, {output_range(req)}))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        if (const auto status = descriptor(req); status != KHAOZ_OK)
+        if (const auto status = check_descriptor(req); status != KHAOZ_OK)
             return status;
-        if (const auto status = descriptor(&req->context); status != KHAOZ_OK)
+        if (const auto status = check_descriptor(&req->context); status != KHAOZ_OK)
             return status;
         if (req->operation < KHAOZ_TILES_FIELDS || req->operation > KHAOZ_TILES_CATALOG_IDENTITY || req->objects > 1 ||
             req->markers > 1 || req->layers > region_plane::full ||

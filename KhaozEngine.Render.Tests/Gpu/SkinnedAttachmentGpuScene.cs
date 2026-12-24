@@ -35,6 +35,8 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
     MeshHandle _rigid, _floor, _restGarment, _posedGarment;
     Matrix4x4[] _rest = [], _posed = [];
 
+    internal bool Backdrop { get; init; }
+
     internal string Backend => Fixture.Device.Backend.ToString();
     internal TemporalFixture Fixture { get { EnsureScene(); return _fixture!; } }
 
@@ -47,6 +49,8 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
         void DrawFrame(Scene3D scene, int _)
         {
             scene.EffectTimeSeconds = 0;
+            if (Backdrop)
+                scene.Draw(_floor, Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(10, 2, -4), Color.Black);
             if (light != 0)
             {
                 scene.Draw(_floor, Model, new Color(.65f, .65f, .65f, 1));
@@ -79,7 +83,7 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
         }
         // Point shadows allocate at the next Begin after the first request. Compare settled captures in both scenes.
         if (light == 2) _fixture.Frame(DrawFrame);
-        return _fixture.Frame(DrawFrame);
+        return SkinnedFixturePreview.Observe(_fixture.Device, _fixture.Scene, W, H, () => _fixture.Frame(DrawFrame));
     }
 
     void Draw(Scene3D scene, Control control, bool posed, RigidInstanceDraw template)

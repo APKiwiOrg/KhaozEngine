@@ -54,7 +54,7 @@ computed destinations remain isolated. This enforces assembly and restore isolat
 arbitrary file writes from custom build targets. Use a normal build for timing and distribution.
 
 ```bash
-build-slot --label water-prism-census -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release -p:WaterPrismCensus=true --filter FullyQualifiedName~TileWaterPrismCensusTests
+build-slot --kind test --label water-prism-census -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release -p:WaterPrismCensus=true --filter FullyQualifiedName~TileWaterPrismCensusTests
 ```
 
 The sampler memo is reset after the four settling steps. The test records cold authority tick 0, its
@@ -219,8 +219,8 @@ The corpus spans two test assemblies. Tests that change floating point controls 
 name in both.
 
 ```bash
-build-slot --label water-kernel-contract -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release --filter 'Category=WaterKernelContract' --logger 'trx;LogFileName=water-kernel.trx' --results-directory "$CENSUS_RESULTS"
-build-slot --label water-kernel-contract -- dotnet test KhaozEngine.TileWorld.Physics.FloatingPoint.Tests/KhaozEngine.TileWorld.Physics.FloatingPoint.Tests.csproj -c Release --filter 'Category=WaterKernelContract' --logger 'trx;LogFileName=water-kernel-fp.trx' --results-directory "$CENSUS_RESULTS"
+build-slot --kind test --label water-kernel-contract -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release --filter 'Category=WaterKernelContract' --logger 'trx;LogFileName=water-kernel.trx' --results-directory "$CENSUS_RESULTS"
+build-slot --kind test --label water-kernel-contract -- dotnet test KhaozEngine.TileWorld.Physics.FloatingPoint.Tests/KhaozEngine.TileWorld.Physics.FloatingPoint.Tests.csproj -c Release --filter 'Category=WaterKernelContract' --logger 'trx;LogFileName=water-kernel-fp.trx' --results-directory "$CENSUS_RESULTS"
 python3 scripts/check-water-kernel-trx.py "$CENSUS_RESULTS/water-kernel.trx" "$CENSUS_RESULTS/water-kernel-fp.trx"
 ```
 
@@ -243,7 +243,7 @@ gate asserts no single numeric digest across architectures.
 Set `CENSUS_RESULTS` to an absolute capture directory outside the checkout, then record a census test run:
 
 ```bash
-build-slot --label water-prism-census -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release -p:WaterPrismCensus=true --filter FullyQualifiedName~TileWaterPrismCensusTests --logger 'trx;LogFileName=census.trx' --results-directory "$CENSUS_RESULTS"
+build-slot --kind test --label water-prism-census -- dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release -p:WaterPrismCensus=true --filter FullyQualifiedName~TileWaterPrismCensusTests --logger 'trx;LogFileName=census.trx' --results-directory "$CENSUS_RESULTS"
 python3 scripts/regenerate-water-prism-census.py "$CENSUS_RESULTS/census.trx"
 git diff -- KhaozEngine.TileWorld.Physics.Tests/Fixtures/WaterPrismCensusBaseline.json
 ```
@@ -260,8 +260,8 @@ as the evidence of an optimisation. A new golden is not permission to accept cha
 The Release build wrapper stages the host library for the Jolt benchmark worlds.
 
 ```bash
-build-slot --heavy --label water-prism-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
-build-slot --heavy --label water-prism-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --water-prism
+build-slot --kind build --heavy --label water-prism-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
+build-slot --kind run --heavy --label water-prism-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --water-prism
 ```
 
 One invocation uses 8 warm-up and 96 measured authority operations per fixture, each from the same fixed basis.
@@ -277,7 +277,7 @@ The census build refuses to run the timing mode. Shared-machine timings are indi
 ### Paired shared projection timing
 
 ```bash
-build-slot --heavy --label shared-projection-timing -- env DOTNET_TieredCompilation=0 dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release --filter 'FullyQualifiedName~WaterSharedProjectionPairedDiagnosticTests' --logger 'console;verbosity=normal'
+build-slot --kind test --heavy --label shared-projection-timing -- env DOTNET_TieredCompilation=0 dotnet test KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj -c Release --filter 'FullyQualifiedName~WaterSharedProjectionPairedDiagnosticTests' --logger 'console;verbosity=normal'
 ```
 
 `WaterSharedProjectionPairedDiagnosticTests` times the bank-along and shore-traverse advancing histories on four
@@ -308,7 +308,7 @@ does not run this mode or compare elapsed times. Per-trace clocks add overhead a
 comparisons. This diagnostic adds no production timer, probe type or cache.
 
 ```bash
-build-slot --heavy --label query-cost-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
-build-slot --label query-cost-smoke -- dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --quick
-build-slot --heavy --label query-cost-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --timers
+build-slot --kind build --heavy --label query-cost-build -- sh scripts/build-release-tests.sh KhaozEngine.Benchmarks/KhaozEngine.Benchmarks.csproj
+build-slot --kind run --label query-cost-smoke -- dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --quick
+build-slot --kind run --heavy --label query-cost-timing -- env DOTNET_TieredCompilation=0 dotnet KhaozEngine.Benchmarks/bin/Release/net10.0/KhaozEngine.Benchmarks.dll --query-cost --timers
 ```

@@ -289,7 +289,7 @@ compatibility, reference gaps and compact summaries. Native admission and execut
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
 leg and the default filter. It refuses combined coverage inputs, `all`, free-form filters, mutable
-refs and attempts after one. This public repository uses hosted runners exclusively.
+refs and attempts after one. This mode uses GitHub's hosted runners exclusively.
 
 The dispatch-only workflow uses GitHub's T4 larger runners, `gpu-t4-linux` for Linux Vulkan and
 `gpu-t4-windows` for Windows Direct3D 11 and Vulkan. The organization runner group `gpu-bench` admits this
@@ -519,6 +519,104 @@ and upload path. It adds no alternate entrypoint or paid allocation. Each mode r
 execution class. Successful software execution is never performance evidence and does not authorize
 a paid pilot.
 
+## C++ Vulkan run on a real NVIDIA driver
+
+`gpu-hosted-bench.yml` has a mode that runs the C++ Vulkan provider on a T4 under Windows, Linux or both. Software
+drivers hide missing synchronization, timing faults and layout faults, so this is the run that shows them. It spends
+paid minutes and needs the owner's word. Dispatch it from `main` with the commit as `ref`:
+
+```sh
+gh workflow run gpu-hosted-bench.yml --ref main -f ref=<commit SHA> \
+  -f cpp-vulkan-systems=both -f cpp-vulkan-product-run=<Product CI run ID>
+```
+
+The Product CI run must be a successful one that built the native library for the same `native/` tree and still
+retains it, about seven days. A run that reused an earlier result has none. That is usual for a push run on `main` and
+happens in the merge queue too, and then the pull request's own run has it. Name the run whose artifacts include
+`khaoz-native-stage-linux-x64` and `khaoz-native-stage-win-x64`:
+
+```sh
+gh api repos/APKiwiOrg/KhaozEngine/actions/runs/<run ID>/artifacts --paginate --jq '.artifacts[].name'
+```
+
+| System | Rate in USD a minute | Tests stop | Job cap | Largest cost of one pass |
+| --- | ---: | ---: | ---: | ---: |
+| Linux | 0.01753 | minute 50 | 60 min | 1.31 USD |
+| Windows | 0.102 | minute 48 | 55 min | 6.12 USD |
+
+The largest cost counts the 5 minutes that GitHub gives a cancelled job, and on Linux the 10 idle minutes after which
+machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothing limits the number of dispatches.
+
+- **Machines.** Windows runs on `gpu-t4-windows`. Linux runs on a machine.dev on-demand T4 with Ubuntu 22.04, 4 CPUs
+  and 16 GB. No other mode uses machine.dev.
+- **Who can start a machine.** The runner group `gpu-bench` guards `gpu-t4-windows`: GitHub gives it to `main`'s copy
+  of this file only. Nothing of the kind guards machine.dev, whose app serves any workflow of this repository that asks
+  for its label. Two things keep strangers out. A workflow run from an outside contributor's pull request waits for a
+  maintainer's approval (repository setting `all_external_contributors`), so read a changed workflow before approving
+  it. And only an account with write access can push a branch. A test refuses a paid label in every other workflow file
+  and any new job or runner in this one.
+- **Admission.** `main`'s copy has no trigger but a dispatch. The admission and the paid job refuse any ref but `main`
+  and any re-run. The admission also refuses an input of another mode, a branch name as `ref`, and a commit that no
+  branch of this repository contains, because GitHub serves the commits of forks from here as well. The paid job has no
+  token permissions and no secret.
+- **Free first.** `cpp-vulkan-prepare.yml` resolves the library, builds the tests, lists them and packs one archive
+  per system. The paid machine unpacks it, installs the driver and runs. It needs no checkout, SDK or restore. The
+  Linux files are built on Ubuntu 22.04 because a newer one would need a C library the paid machine lacks. The build
+  maps source paths to `/home/runner/ke-hardware/source` and `C:\ke-hardware\source`, and the archive unpacks there,
+  because the tests find their goldens through the path that the compiler recorded.
+- **Adapter first.** The first test opens the C++ provider and fails unless the device reports NVIDIA's vendor ID and
+  the proprietary driver ID, with a driver version. The managed test runs after it are checked for provider, library
+  digest and adapter, and the native device cases for the adapter. A substitution stops the job. The window stage turns
+  a wrong driver or library into a red window. `rings/fixture`, `rings/render-fixture` and the native `Wait` cases bring
+  a Vulkan loader of their own, so they carry no report of their adapter, and the receipt counts them. For them stand
+  the library digests checked at the start and, on Linux, that only NVIDIA's driver manifest is loaded.
+- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
+  goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
+  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
+  job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
+  run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
+- **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
+  test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
+  with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
+  nowhere else.
+- **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors
+  and render origins first, then the passes that store and reload depth. Which test is a GPU fact is read from its
+  attribute in the sources, and the prepare job fails with the name of a fact that matches no discovered test. What is
+  left out is counted by name in the receipt: other backends, the native renderer, cost and bench, diagnostic and
+  fixture tests, the long temporal picture sweeps and the comparison of the committed goldens. A new GPU test class
+  therefore runs without a change to the plan.
+- **Validation.** Rings and compute run under `strict`, the render passes and the window under `sync`, which finds
+  hazards but throws nothing. So an error there is a finding of its own in the verdict, with its ID and test.
+- **Memory.** Each run is a process of its own, and the long ones are split by test class into several. A process is
+  stopped when the machine has less than 1.5 GB left, because the kernel would otherwise kill it and take the
+  runner's service along. It counts as `killed` with its tests not run, and the next one starts. Every run records
+  its peak.
+- **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
+  managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
+  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
+  cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
+  grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
+  scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
+  this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
+- **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. One
+  native case is red on software under Windows as well. It is excused only while it ends the same way, so a crash or a
+  hang in it is a finding.
+- **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
+  that fault, so a green repeat on the managed backend is no proof of a new one. The prepare job reads from the tested
+  tree whether the skin upload is still inside the cascade shadow pass. If it is, a failure is expected and is that
+  issue, and the run is still no pass. If it is not, the test has to pass and a failure is a real finding.
+- **Window.** The C++ backend refuses a window without the present fences of `VK_EXT_swapchain_maintenance1`. The
+  Vulkan loader of Ubuntu 22.04 (1.3.204) does not know the matching `VK_EXT_surface_maintenance1` and hides it from
+  every driver. So the Linux archive carries LunarG's current loader, and every Linux stage uses it. The verdict says
+  when the machine's own loader would have hidden the extension. If the driver itself lacks it, or if neither backend
+  can open a window, the step says `NOT TESTED` and the run is no pass.
+
+`cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
+runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
+schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
+present fences, so a separate job opens the C++ windows from the same archive on Ubuntu 24.04. Rehearse
+the commit before every paid dispatch.
+
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 
 Pull requests targeting `main` use Product CI Scope. Main pushes use the standalone hosted scope
@@ -574,6 +672,29 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
+a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
+4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
+only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
+eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
+and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
+more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
+queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
+The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
+because equal draws with steep crests did not always give equal pixels on an Apple M2 Max. With a steep swell
+managed differed from managed by up to 53/255 on Metal and 8/255 on MoltenVK, at one crest
+pixel with at most one other above 1/255, and most often between the first dense frame on a device and the next.
+Native against managed reached 19/255 at a crest and 57/255 at the rim of the reflected sun. With the settings
+above all 528 repeated frames were equal. The likely cause is that the GPU changes the derivatives at mesh edges
+between frames, which is a guess and not a measurement.
+The clipmap cases move a camera over the snap lines of two clipmap planes with different looks and level counts,
+beside a flat plane, in HDR with bloom, LDR 4x MSAA and temporal frames, 300 km out under a moving render origin,
+and over lit, shadowed and decalled ground. The frames also change the queue order, the ring size and the number
+of planes, draw no water, switch to the focused grid and back, and turn one plane out of view. Each frame compares
+the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
+Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
+swell facet and whitecap checks of the managed renderer on native pixels.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -592,6 +713,29 @@ Six more combined pairs resolve a moving contact under a sky with a blob and gro
 ambient occlusion on, change its strength, cut the camera and switch it off again, with a wider later view
 between two frames. They cover both resolve entries, both history details, three presets and outlines, and
 compare the reset reasons and the resolve uniforms of every frame.
+The dissolve cases run the dissolve fixtures of the managed suite on native: the holes and edge colour, a zero
+dissolve against the plain draw, a partial shadow in the first, third and fourth cascade and an inverted cutout
+caster. One scene mixes every cast kind over four cascades and moves one threshold, one complement and one
+shadow inversion on frames of their own, comparing spans and atlas reuse. Eight rows draw a crossfade with
+decals on it whose threshold moves each frame, in HDR, LDR, 4x MSAA, MotionVectors, ambient occlusion and
+temporal frames, the last with default settings and occlusion. Four point shadow rows compare the raw atlases of
+dissolving casters under static and dynamic lights and moving casters, and the rebuilds of a threshold that
+crosses a signature step.
+The skinned pairs draw eight skins in several poses, among them a view and a displaced view of one mesh, a mapped
+material with a cutoff and a half dissolved skin next to its complement, with blob shadows under them and ground
+decals over them. From the third frame there are twelve, which outgrows the buffers of either skinning arm. The
+rows cover HDR with bloom, LDR, 4x MSAA, supersampling, ambient occlusion, clustered and shadowed point lights,
+received cascades, a far render origin, a second view in one frame and most of these together over six frames.
+Each row runs with GPU and with CPU skinning.
+The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
+Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
+deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
+two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
+anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
+and compare every capture, and the skinned map golden also holds on native with CPU skinning.
+The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
+shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
+managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -600,7 +744,20 @@ The Vulkan fault suite checks that a
 refused target change keeps the previous target generation recordable while its prepared packet
 still ends the capture source, and that refused field replacements preserve the prior distortion
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
-the recorded one in use.
+the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
+draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
+record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
+changes. Both renderers report the same work.
+It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
+live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
+skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
+arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
+buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
+retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
@@ -2197,6 +2354,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
 - **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg
 (`if: failure()`), and the bake evidence rides along in the `goldens-<backend>` bake artifact. Every leg also
@@ -2380,6 +2538,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   rejection to the entry. `MslDiscardTerminationTests` checks every Render3D fragment variant against an
   independent roster, including routes with zero discards. It also checks that the pulled point shadow shader
   exits its entry at every discard.
+  MoltenVK translates SPIR-V itself, and the lit rigid model still leaves that stale memory in its colour targets
+  where a discarded fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box
+  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. The
+  raw atlases of dissolving point shadow casters match there without one.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

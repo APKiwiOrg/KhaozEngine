@@ -6,7 +6,7 @@ namespace KhaozEngine.Render3D
 {
     public sealed partial class Scene3D
     {
-        internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false, RendererKind? renderer = null)
+        internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false, RendererKind? renderer = null, bool keepNativeUploads = false)
         {
             RendererKind selected = RendererSelection.Resolve(renderer);
             if (selected == RendererKind.Managed)
@@ -16,7 +16,7 @@ namespace KhaozEngine.Render3D
             using var construction = new ResourceConstruction(gd.WaitForIdle);
             if (selected == RendererKind.Native)
             {
-                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd, targetOutput));
+                _nativeRenderer = construction.Own(new NativeSceneRenderer(gd, targetOutput, keepNativeUploads));
                 LitReceiverRequirements.RequireSupportedDevice(gd);
                 _nativeRenderer.RegisterPrograms();
             }

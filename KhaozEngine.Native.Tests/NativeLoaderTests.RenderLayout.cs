@@ -18,7 +18,8 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_renderer_desc.size), nameof(khaoz_render_renderer_desc.version),
                  nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend),
                  nameof(khaoz_render_renderer_desc.host_color_count), nameof(khaoz_render_renderer_desc.host_color_formats),
-                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count)]);
+                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count),
+                 nameof(khaoz_render_renderer_desc.flags), nameof(khaoz_render_renderer_desc.reserved)]);
             CheckNativeLayout<khaoz_render_refusal>(native, ref member,
                 [nameof(khaoz_render_refusal.reason), nameof(khaoz_render_refusal.descriptor_value),
                  nameof(khaoz_render_refusal.device), nameof(khaoz_render_refusal.renderer),

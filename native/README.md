@@ -1478,8 +1478,8 @@ A larger slot buffer, new clipmap buffers and the grids in them replace the kept
 record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
 each kept slice it had already written, because the host can still submit its command list. The cascade atlas,
 the static rows of the point shadow atlas and the static atmosphere tables follow the same rule. Recorded
-diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
-view without water has none of the three.
+diagnostics 21 to 23 hold the number of grids a view with water built and, for a renderer that keeps its
+uploads, their vertex and index bytes. A view without water has none of the three.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
@@ -1621,7 +1621,11 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
-in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
+in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
+them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
+(22 and 23), the skin slots (25 and 26) and the last poses (28 and 29). Render3D asks for its paired tests only, so a
+frame of a game copies none of them. The other values have a fixed size, and a record allocates nothing for them.
+Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
 the required and supplied byte counts. The scene raster sample count is one little-endian
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
@@ -1724,8 +1728,8 @@ programs holds the same placeholder the rigid set binds.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
-Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images and the texels of
-the atlas, which are read back between frames.
+Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images on request and the
+texels of the atlas, which are read back between frames.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.

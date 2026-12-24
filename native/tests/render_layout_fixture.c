@@ -16,6 +16,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_render_abi_layout(uint32_t member) {
         OFFSET(renderer_desc, host_color_formats),
         OFFSET(renderer_desc, host_depth_format),
         OFFSET(renderer_desc, host_sample_count),
+        OFFSET(renderer_desc, flags),
+        OFFSET(renderer_desc, reserved),
         SIZE(refusal),
         OFFSET(refusal, reason),
         OFFSET(refusal, descriptor_value),

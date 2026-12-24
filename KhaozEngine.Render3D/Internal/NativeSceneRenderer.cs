@@ -14,9 +14,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal NativeSceneAssets Assets { get; }
     internal ulong Token => _renderer.Token;
 
-    internal NativeSceneRenderer(IGpuDevice device, GpuOutputDescription targetOutput)
+    internal NativeSceneRenderer(IGpuDevice device, GpuOutputDescription targetOutput, bool keepUploads)
     {
-        _renderer = NativeRendererHandle.Create(device, targetOutput);
+        _renderer = NativeRendererHandle.Create(device, targetOutput, keepUploads);
         try { Assets = new NativeSceneAssets(_renderer); }
         catch { _renderer.Dispose(); throw; }
     }

@@ -186,7 +186,7 @@ void outline_pass::record(pass_context& context) {
         if (parts == 0)
             continue;
         masks_.coverage.finish(commands);
-        masks_.coverage.publish(context.diagnostics, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE);
+        context.diagnostics.outline_coverage = masks_.coverage.recorded();
         draws += parts + 1;
         if (group.occluded) {
             commands.set_framebuffer(masks_.visible_only);
@@ -195,8 +195,8 @@ void outline_pass::record(pass_context& context) {
             draws += draw_parts(context, group, visible_);
             masks_.visible.finish(commands);
             masks_.visible_depth.finish(commands);
-            masks_.visible.publish(context.diagnostics, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE);
-            masks_.visible_depth.publish(context.diagnostics, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH);
+            context.diagnostics.outline_visible = masks_.visible.recorded();
+            context.diagnostics.outline_visible_depth = masks_.visible_depth.recorded();
         }
         commands.set_framebuffer(context.host_target);
         fullscreen(commands, *composite_, composite_sets_[index]);

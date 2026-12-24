@@ -211,11 +211,12 @@ void directional_shadow_pass::record(pass_context& context) {
         }
         commands.set_full_scissor();
         ++context.result.recorded_pass_count;
-        context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
-                                    std::as_bytes(std::span{pending_depth_image_}));
+        context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
+                                        std::as_bytes(std::span{pending_depth_image_}));
     }
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL, std::as_bytes(std::span{receivers_}));
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW, std::as_bytes(std::span{&diagnostics_, 1}));
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL,
+                                    std::as_bytes(std::span{receivers_}));
+    context.diagnostics.directional_shadow = diagnostics_;
 }
 
 void directional_shadow_pass::publish() noexcept {

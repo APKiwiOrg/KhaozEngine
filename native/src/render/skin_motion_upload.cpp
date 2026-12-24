@@ -77,7 +77,7 @@ void skin_motion_upload::record(pass_context& context) {
     const auto send = [&](const staged_buffer& buffer, std::span<const std::byte> bytes,
                           khaoz_render_diagnostic_kind kind) {
         upload(context.commands, buffer.buffer(), bytes);
-        context.diagnostics.publish(kind, bytes);
+        context.diagnostics.keep_upload(kind, bytes);
         return bytes.size();
     };
     if (images.skins.deforms_on_cpu) {

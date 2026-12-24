@@ -27,7 +27,7 @@ internal static class PairedRendererParity
         using var managedTarget = factory.CreateFramebuffer(null, managedTexture);
         using var comparisonTarget = factory.CreateFramebuffer(null, comparisonTexture);
         using var managedScene = new Scene3D(device, managedTarget.Outputs, shadows, renderer: RendererKind.Managed);
-        using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer);
+        using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer, keepNativeUploads: true);
         using var commands = factory.CreateCommandList();
         using var managedRecording = compareCascadeUploads || compareUploads is not null || compareBeforePixels is not null
             ? new RecordingGpuCommandList(factory.CreateCommandList()) { CapturePayloads = true }

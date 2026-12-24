@@ -11,6 +11,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -217,6 +218,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
+        AssertNoKeptUploads(scene);
     }
 
     // Every other view is dropped after its preparation, so the measured frame also hands over the skins of one.
@@ -240,6 +242,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(1, scene.LastTemporalDiagnostics.KeyedSkinned);
         Assert.True(scene.LastTemporalDiagnostics.HistoryValid);
         Assert.Equal(0L, allocated);
+        AssertNoKeptUploads(scene);
 
         long Frame(int frame)
         {
@@ -260,6 +263,16 @@ public sealed partial class NativeSceneRendererTests
             return bytes;
         }
     }
+
+    // A scene of a game asks for no copies, and a test that needs them asks when it creates its scene.
+    static void AssertNoKeptUploads(Scene3D scene) => Assert.All(
+        [KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE, KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL,
+         KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS, KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES,
+         KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS, KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS,
+         KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES,
+         KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS, KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES,
+         KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES],
+        (khaoz_render_diagnostic_kind kind) => Assert.Equal(0, scene.CopyNativeRecordedDiagnostics((uint)kind, [])));
 
     static IGpuTexture MakeTarget(IGpuDevice device) =>
         device.Factory.CreateTexture(GpuTextureDescription.Texture2D(

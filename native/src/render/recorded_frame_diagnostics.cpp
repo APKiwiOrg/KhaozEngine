@@ -7,29 +7,29 @@
 
 namespace khaoz::render {
 
-void recorded_frame_diagnostics::publish(uint32_t kind, std::span<const std::byte> bytes) {
-    payloads_.insert_or_assign(kind, std::vector<std::byte>{bytes.begin(), bytes.end()});
+std::optional<recorded_lut> recorded_frame_values::image(uint32_t kind) const noexcept {
+    switch (kind) {
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE:
+        return outline_coverage;
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE:
+        return outline_visible;
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH:
+        return outline_visible_depth;
+    default:
+        return std::nullopt;
+    }
 }
 
-std::span<const std::byte> recorded_frame_diagnostics::payload(uint32_t kind) const noexcept {
-    const auto entry = payloads_.find(kind);
-    if (entry == payloads_.end())
+void recorded_frame_diagnostics::keep_upload(uint32_t kind, std::span<const std::byte> bytes) {
+    if (keeps_uploads_)
+        uploads_.insert_or_assign(kind, std::vector<std::byte>{bytes.begin(), bytes.end()});
+}
+
+std::span<const std::byte> recorded_frame_diagnostics::upload(uint32_t kind) const noexcept {
+    const auto entry = uploads_.find(kind);
+    if (entry == uploads_.end())
         return {};
     return entry->second;
-}
-
-void recorded_frame_diagnostics::publish_image(uint32_t kind, gfx::texture_handle image,
-                                               const gfx::texture_desc& description) {
-    images_.insert_or_assign(kind, recorded_lut{image,
-                                                {.width = description.width,
-                                                 .height = description.height,
-                                                 .format = description.format,
-                                                 .usage = gfx::texture_usage::render_target}});
-}
-
-std::optional<recorded_lut> recorded_frame_diagnostics::image(uint32_t kind) const noexcept {
-    const auto entry = images_.find(kind);
-    return entry == images_.end() ? std::nullopt : std::optional{entry->second};
 }
 
 khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,

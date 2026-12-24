@@ -30,8 +30,16 @@ class late_frame_binding final : public recording_pass {
 };
 
 khaoz_render_renderer_desc recording_description(khaoz_gpu_handle device) {
-    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, KHAOZ_GPU_BACKEND_VULKAN, 1,
-            {KHAOZ_GPU_FORMAT_RGBA8_UNORM},     KHAOZ_RENDER_NO_DEPTH,           1};
+    return {sizeof(khaoz_render_renderer_desc),
+            KHAOZ_RENDER_DESCRIPTOR_VERSION,
+            device,
+            KHAOZ_GPU_BACKEND_VULKAN,
+            1,
+            {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+            KHAOZ_RENDER_NO_DEPTH,
+            1,
+            0,
+            0};
 }
 
 pass_list opaque_recording() {

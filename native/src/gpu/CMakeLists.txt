@@ -8,7 +8,7 @@ target_compile_definitions(khaoz_native_gpu_deps PUBLIC
 target_link_libraries(khaoz_native_gpu_deps PUBLIC ${CMAKE_DL_LIBS})
 target_link_libraries(khaoz_native_objects PRIVATE khaoz_native_gpu_deps)
 target_sources(khaoz_native_objects PRIVATE
-    shader_api.cpp compute_api.cpp frame_boundary_api.cpp device_loss_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
+    shader_api.cpp compute_api.cpp frame_boundary_api.cpp device_loss_api.cpp device_memory_api.cpp capability_api.cpp framebuffer_api.cpp resolve_api.cpp attachment_clear_api.cpp
     timestamp_api.cpp diagnostics_api.cpp diagnostic_json.cpp device_api.cpp legacy_api.cpp
     presentation/window_host.cpp presentation/windowed_api.cpp
     vulkan/gpu_api.cpp vulkan/buffer_api.cpp vulkan/queue_api.cpp

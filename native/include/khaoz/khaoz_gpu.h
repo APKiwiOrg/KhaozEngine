@@ -458,6 +458,28 @@ typedef struct khaoz_gpu_device_counters {
     uint64_t acquire_wait_ns;
 } khaoz_gpu_device_counters;
 
+enum khaoz_gpu_memory_architecture {
+    KHAOZ_GPU_MEMORY_UNKNOWN = 0,
+    KHAOZ_GPU_MEMORY_UNIFIED = 1,
+    KHAOZ_GPU_MEMORY_DISCRETE = 2
+};
+
+/* Payload counts what the caller asked for. committed_bytes counts what the driver gave. Never add them. */
+typedef struct khaoz_gpu_device_memory {
+    uint32_t size;
+    uint32_t version;
+    uint64_t buffer_payload_bytes;
+    uint64_t texture_payload_bytes;
+    /* Staging and uniform ring bytes. They overlap the payload of the same resources. */
+    uint64_t staging_capacity_bytes;
+    uint64_t peak_payload_bytes;
+    uint64_t resource_count;
+    /* Vulkan gives its vkAllocateMemory blocks. Metal gives MTLDevice.currentAllocatedSize. */
+    uint64_t committed_bytes;
+    uint32_t architecture;
+    uint32_t reserved;
+} khaoz_gpu_device_memory;
+
 typedef struct khaoz_gpu_device_info_v2 {
     uint32_t size;
     uint32_t version;
@@ -1062,6 +1084,11 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handl
 /* Vulkan refuses maps too, and every creation except a fence and a framebuffer. Metal still creates and maps. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_loss(khaoz_gpu_handle device, khaoz_gpu_device_loss* loss,
                                                              khaoz_gpu_refusal* refusal);
+/* Initialize size and version before calling. This cold read takes locks. A freed resource leaves the totals once */
+/* the GPU has finished with it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device,
+                                                               khaoz_gpu_device_memory* memory,
+                                                               khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle device, khaoz_gpu_device_info_v2* info,
                                                                khaoz_gpu_refusal* refusal);

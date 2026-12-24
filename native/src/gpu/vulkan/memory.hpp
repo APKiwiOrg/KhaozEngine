@@ -1,5 +1,6 @@
 #pragma once
 
+#include "gpu/memory_ledger.hpp"
 #include "vulkan.hpp"
 
 #include <vk_mem_alloc.h>
@@ -15,11 +16,13 @@ struct buffer_allocation {
     bool upload;
     uint32_t uniform_stride{};
     uint32_t uniform_frames{};
+    // A staging texture's packed texels. Its buffer counts as texture payload.
+    uint64_t texture_payload{};
 };
 
 class buffer {
   public:
-    buffer(VmaAllocator allocator, buffer_allocation request);
+    buffer(VmaAllocator allocator, const std::shared_ptr<gpu::memory_ledger>& ledger, buffer_allocation request);
     ~buffer();
     buffer(const buffer&) = delete;
     buffer& operator=(const buffer&) = delete;
@@ -46,6 +49,7 @@ class buffer {
     VmaAllocator allocator_;
     VmaAllocation allocation_{};
     std::atomic_uint32_t map_state_{};
+    gpu::memory_lease memory_;
 };
 
 } // namespace khaoz::vulkan

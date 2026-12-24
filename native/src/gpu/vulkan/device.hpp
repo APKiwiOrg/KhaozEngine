@@ -194,6 +194,7 @@ class device final : public gpu::backend_device {
     khaoz_gpu_framebuffer_info describe_framebuffer(gpu::framebuffer_query query) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
     std::optional<khaoz_gpu_refusal> take_surface_loss() noexcept override;
+    void read_native_memory(khaoz_gpu_handle owner, khaoz_gpu_device_memory& memory) override;
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording target, const khaoz_gpu_texture_resolve_desc& request) override;

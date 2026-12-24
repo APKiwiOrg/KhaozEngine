@@ -194,6 +194,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         Assert.IsAssignableFrom<IGpuCloseDrain>(device).DrainForClose();
 
         Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
+        GpuMemoryTotals.AssertInvalid(device);
         device.Dispose();
         Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
         var error = Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Error);

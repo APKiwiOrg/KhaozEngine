@@ -2,6 +2,7 @@
 #include "gpu/legacy_vulkan.hpp"
 #include "gpu/presentation/windowed_api.hpp"
 
+#include <array>
 #include <limits>
 #include <new>
 
@@ -9,6 +10,15 @@ using namespace khaoz::gpu;
 using khaoz::vulkan::deliver_validation_on_exit;
 using khaoz::vulkan::device_for;
 using khaoz::vulkan::with_owner;
+
+void khaoz::vulkan::device::read_native_memory(khaoz_gpu_handle, khaoz_gpu_device_memory& memory) {
+    const std::lock_guard lock(mutex);
+    require_operational();
+    std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
+    vmaGetHeapBudgets(allocator, heaps.data());
+    for (const auto& heap : heaps)
+        memory.committed_bytes += heap.statistics.blockBytes;
+}
 
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     gpu::validation_delivery::require_outside(owner);

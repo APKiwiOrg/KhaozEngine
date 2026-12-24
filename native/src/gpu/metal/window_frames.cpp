@@ -290,7 +290,7 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
     }
 
     if (!fallback)
-        fallback = frame_target(pixels, std::make_shared<texture>(device.adapter(), target_desc(pixels)));
+        fallback = frame_target(pixels, device.allocate_texture(target_desc(pixels)));
     const std::lock_guard lock(device.state());
     orphan_ = std::move(fallback);
     target_ = orphan_;

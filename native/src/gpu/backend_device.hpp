@@ -1,9 +1,11 @@
 #pragma once
 
 #include "handles.hpp"
+#include "memory_ledger.hpp"
 #include "query_contract.hpp"
 
 #include <array>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -72,6 +74,11 @@ class backend_device {
     virtual std::optional<khaoz_gpu_refusal> take_surface_loss() noexcept { return std::nullopt; }
     // The registry already holds the first call and its result. A backend adds the driver's own sentence.
     virtual void describe_loss(khaoz_gpu_device_loss&) const noexcept {}
+    const std::shared_ptr<memory_ledger>& memory() const noexcept { return memory_; }
+    // Adds what only the driver or its allocator knows to the ledger's totals.
+    virtual void read_native_memory(khaoz_gpu_handle owner, khaoz_gpu_device_memory&) {
+        refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED, "Device memory totals are unavailable", owner);
+    }
     virtual khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner);
     virtual void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) {
         require_call(owner);
@@ -120,6 +127,9 @@ class backend_device {
     backend_device() = default;
     backend_device(const backend_device&) = delete;
     backend_device& operator=(const backend_device&) = delete;
+
+  private:
+    std::shared_ptr<memory_ledger> memory_{std::make_shared<memory_ledger>()};
 };
 
 inline khaoz_gpu_handle handles::add_device(const std::shared_ptr<backend_device>& device,

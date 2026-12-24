@@ -444,6 +444,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ValidationRequestIsCheckedAgainstTheLaunchEnvironment",
+        "KhaozEngine.Tests.Gpu.MetalMemoryReportGpuTests.MemoryTotalsFollowEachResourceLikeTheControl",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
       ]
     },

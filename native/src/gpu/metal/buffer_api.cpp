@@ -66,6 +66,9 @@ khaoz_status khaoz::metal::legacy::buffer_create(khaoz_gpu_handle owner, const k
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "A ring-backed Metal uniform cannot also have a structured binding");
         auto value = std::make_shared<buffer>(device.adapter(), request, device.frame_count());
+        const bool retained = value->staging || value->stride != 0;
+        value->memory = {device.memory(),
+                         {.buffers = value->logical_size, .capacity = retained ? value->storage->length() : 0}};
         result = registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, value, value->logical_size, value->staging);
     });
 }

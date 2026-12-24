@@ -372,6 +372,10 @@ exclude backing heaps. Committed bytes count each `vkAllocateMemory` result once
 pool chunks and chunks awaiting retirement, until native release. Driver-owned allocations are outside
 that count. Do not add logical payload and committed bytes.
 
+The C++ candidate reports the same fields through one library read. Its payload leaves the count when the library
+frees the resource, after the last submission that uses it. Its committed bytes are the blocks of its Vulkan Memory
+Allocator, which keeps an empty block for reuse.
+
 History and scratch categories, native residency, `VK_EXT_memory_budget` and unified-memory classification
 remain explicitly unavailable. Allocation requirements and heap capacity do not stand in for payload,
 residency or budget. A disposed or lost device returns invalid supported-memory fields. Native extension

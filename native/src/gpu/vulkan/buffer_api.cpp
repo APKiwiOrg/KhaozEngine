@@ -34,7 +34,7 @@ khaoz_status khaoz::vulkan::legacy::buffer_create(khaoz_gpu_handle owner, const 
             allocation.uniform_stride = static_cast<uint32_t>(stride);
         }
         device.require_live();
-        auto value = std::make_shared<khaoz::vulkan::buffer>(device.allocator, allocation);
+        auto value = std::make_shared<khaoz::vulkan::buffer>(device.allocator, device.memory(), allocation);
         const bool staging = value->staging;
         *id = publish_child(device, lock, std::move(value), [&](const auto& child) {
             return registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, child, request.size_bytes, staging);

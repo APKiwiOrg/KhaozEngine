@@ -7,6 +7,7 @@ khaoz_gpu_device_frame_boundary
 khaoz_gpu_device_frame_boundary_with_trace
 khaoz_gpu_device_read_counters
 khaoz_gpu_device_read_loss
+khaoz_gpu_device_read_memory
 khaoz_gpu_device_wait
 khaoz_gpu_device_drain_for_close
 khaoz_gpu_device_destroy

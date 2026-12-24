@@ -34,7 +34,7 @@ namespace KhaozEngine.Tests.Gpu
             var stage = new FrontStage(W, H, 4.5f);
             using var fx = new TemporalFixture(W, H, s => stage.Setup(s, AntiAliasing.Temporal));
             Scene3D scene = fx.Scene;
-            var vulkan = fx.Device as VulkanGpuDevice;
+            var memory = fx.Device as IGpuResourceMemoryDiagnostics;
             output.WriteLine($"{fx.Device.Backend} on {fx.Device.Capabilities.DeviceName}, {W}x{H}, {Cycles} cycles of "
                 + $"{Steps.Length} steps, {FramesPerStep} frames a step");
 
@@ -46,8 +46,8 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Post.Quality.AntiAliasing = entry is null ? AntiAliasing.Off : AntiAliasing.Temporal;
                     scene.Post.Temporal.Upscale = preset;
                     scene.TemporalResolveEntryForTests = entry;
-                    if (entry is null && vulkan is not null)
-                        FinishOffTransition(fx, stage, vulkan);
+                    if (entry is null && memory is not null)
+                        FinishOffTransition(fx, stage, memory);
                     else
                         fx.Frames(FramesPerStep, Draw(stage));
                     Assert.Equal(entry is not null, scene.ResolvedLastRenderForTests);
@@ -65,17 +65,18 @@ namespace KhaozEngine.Tests.Gpu
                     }
                     if (entry is { } e) Assert.Equal(e, renderer.LastEntry);
                 }
-                if (vulkan is null) continue;
+                if (memory is null) continue;
 
                 Assert.Equal(0, scene.TemporalEntryPendingRetirementsForTests);
-                Assert.Equal(0, vulkan.Retired.Count);
-                MemoryReading settled = ReadMemory(vulkan);
+                fx.Device.WaitForIdle();
+                if (fx.Device is VulkanGpuDevice vulkan) Assert.Equal(0, vulkan.Retired.Count);
+                MemoryReading settled = ReadMemory(memory);
                 output.WriteLine($"cycle {c + 1}, settled {settled}");
                 readings.Add(settled);
             }
             scene.TemporalResolveEntryForTests = null;
 
-            if (vulkan is null) return;
+            if (memory is null) return;
 
             Assert.NotEmpty(readings);
             foreach (MemoryReading reading in readings.Skip(1))
@@ -83,12 +84,14 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(readings[0].TextureBytes, reading.TextureBytes);
                 Assert.Equal(readings[0].BufferBytes, reading.BufferBytes);
                 Assert.Equal(readings[0].Resources, reading.Resources);
-                Assert.True(reading.NativeAllocations <= readings[0].NativeAllocations);
-                Assert.True(reading.CommittedBytes <= readings[0].CommittedBytes);
+                if (reading.CommittedBytes is { } committed)
+                    Assert.True(committed <= readings[0].CommittedBytes);
+                if (reading.NativeAllocations is { } allocations)
+                    Assert.True(allocations <= readings[0].NativeAllocations);
             }
         }
 
-        void FinishOffTransition(TemporalFixture fixture, FrontStage stage, VulkanGpuDevice device)
+        void FinishOffTransition(TemporalFixture fixture, FrontStage stage, IGpuResourceMemoryDiagnostics memory)
         {
             Scene3D scene = fixture.Scene;
             var history = scene.TemporalHistory;
@@ -104,45 +107,52 @@ namespace KhaozEngine.Tests.Gpu
                 ("bloom A", post.BloomA), ("bloom B", post.BloomB),
             ];
             var replaced = targets.Where(target => target.Texture is not null)
-                .Select(target => (target.Name, Texture: (VulkanTexture)target.Texture!)).ToArray();
+                .Select(target => (target.Name, Texture: target.Texture!)).ToArray();
+            ulong payload = replaced.Aggregate(0ul, (sum, target) => sum + TexelBytes(target.Texture));
             fixture.Frames(1, Draw(stage));
 
             Assert.False(history.TargetsAllocated);
             Assert.True(scene.TemporalEntryPendingRetirementsForTests >= replaced.Length);
-            MemoryReading held = ReadMemory(device);
-            string backing = string.Join(", ", replaced.Select(target =>
-                $"{target.Name} {target.Texture.Format} {target.Texture.Width}x{target.Texture.Height} "
-                + $"backing 0x{target.Texture.Allocation.Chunk!.Memory:x} {target.Texture.Allocation.Chunk!.Size} bytes"
-                + (target.Texture.Allocation.Chunk!.IsDedicated ? " dedicated" : " pooled")));
+            MemoryReading held = ReadMemory(memory);
 
             // The second boundary seals the batch. The frame's idle wait completes its fence before the third polls it.
-            fixture.Frames(1, Draw(stage));
-            MemoryReading originalSample = ReadMemory(device);
-            int pendingAtOriginalSample = scene.TemporalEntryPendingRetirementsForTests;
-            string stillOwned = string.Join(", ", replaced.Where(target => !target.Texture.IsDisposed)
-                .Select(target => target.Name));
-            fixture.Frames(1, Draw(stage));
+            fixture.Frames(2, Draw(stage));
+            fixture.Device.WaitForIdle();
 
-            MemoryReading released = ReadMemory(device);
-            Assert.All(replaced, target => Assert.True(target.Texture.IsDisposed));
-            Assert.All(replaced.Select(target => target.Texture.Allocation.Chunk!).Where(chunk => chunk.IsDedicated),
-                chunk => Assert.True(chunk.IsDestroyed));
-            Assert.True(released.TextureBytes < held.TextureBytes);
-            output.WriteLine($"off transition replaced {backing}");
-            output.WriteLine($"held {held}, original sample {originalSample} with {pendingAtOriginalSample} "
-                + $"pending scene objects ({stillOwned}), released {released}");
+            MemoryReading released = ReadMemory(memory);
+            Assert.Equal(0, scene.TemporalEntryPendingRetirementsForTests);
+            Assert.True(held.TextureBytes - released.TextureBytes >= payload);
+            if (fixture.Device is VulkanGpuDevice) AssertNativeRelease(replaced);
+            output.WriteLine($"off transition replaced {string.Join(", ", replaced.Select(target => $"{target.Name} "
+                + $"{target.Texture.Format} {target.Texture.Width}x{target.Texture.Height}"))}, {payload} bytes");
+            output.WriteLine($"held {held}, released {released}");
         }
 
-        static MemoryReading ReadMemory(VulkanGpuDevice device)
+        static void AssertNativeRelease((string Name, IGpuTexture Texture)[] replaced)
+            => Assert.All(replaced.Select(target => (VulkanTexture)target.Texture), texture =>
+            {
+                Assert.True(texture.IsDisposed);
+                if (texture.Allocation.Chunk!.IsDedicated) Assert.True(texture.Allocation.Chunk!.IsDestroyed);
+            });
+
+        static ulong TexelBytes(IGpuTexture texture)
+        {
+            Assert.Equal(1u, texture.MipLevels);
+            return (ulong)texture.Width * texture.Height * VulkanStagingLayout.BytesPerTexel(texture.Format);
+        }
+
+        static MemoryReading ReadMemory(IGpuResourceMemoryDiagnostics device)
         {
             var snapshot = device.ReadMemorySnapshot();
-            return new(device.Memory.LiveDeviceAllocations, Count(snapshot.CommittedBytes),
+            // Direct3D 11 reports no committed bytes, and Metal's cover every device of the process.
+            ulong? committed = device is IGpuDevice { Backend: GpuBackendKind.VulkanNative } ? Count(snapshot.CommittedBytes) : null;
+            return new((device as VulkanGpuDevice)?.Memory.LiveDeviceAllocations, committed,
                 Count(snapshot.LogicalTextureBytes), Count(snapshot.LogicalBufferBytes), Count(snapshot.LiveResourceCount));
         }
 
         static ulong Count(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
 
-        readonly record struct MemoryReading(long NativeAllocations, ulong CommittedBytes,
+        readonly record struct MemoryReading(long? NativeAllocations, ulong? CommittedBytes,
             ulong TextureBytes, ulong BufferBytes, ulong Resources);
 
         [GpuFact]

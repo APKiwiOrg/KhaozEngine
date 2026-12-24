@@ -1,10 +1,12 @@
 #pragma once
 
+#include "gpu/memory_ledger.hpp"
 #include "gpu/query_contract.hpp"
 #include "test_checkpoint.hpp"
 
 #include <Metal/Metal.hpp>
 
+#include <array>
 #include <atomic>
 #include <optional>
 
@@ -46,11 +48,13 @@ class timestamp_pool final : public gpu::timestamp_pool {
     uint64_t submitted_at() const noexcept { return submission_ ? submission_->load() : 0; }
     gpu::timestamp_read cached() const noexcept;
     gpu::timestamp_read read(const timestamp_read_context& context);
+    void count_memory(const std::shared_ptr<gpu::memory_ledger>& ledger);
 
   private:
     friend struct timestamp_pool_test_access;
     NS::SharedPtr<MTL::CounterSampleBuffer> samples_;
     NS::SharedPtr<MTL::Buffer> result_, source_, destination_;
+    std::array<gpu::memory_lease, 3> memory_;
     NS::SharedPtr<MTL::SharedEvent> event_;
     std::vector<NS::SharedPtr<MTL::BlitPassDescriptor>> boundaries_;
     std::shared_ptr<timestamp_submission> submission_;

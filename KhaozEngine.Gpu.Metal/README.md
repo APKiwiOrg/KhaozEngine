@@ -558,6 +558,10 @@ Staging ownership stores capacity inline by native handle. Once tracking storage
 high-water mark, repeated native staging creation and release allocate no managed accounting leases,
 including blocks above the arena's native retention cap. Resource-lifetime buffer and texture leases remain.
 
+The C++ candidate reports the same fields through one library read. It counts a resource until the last GPU work that
+uses it has finished. Its Metal command buffers own the setup and recording uploads, so the staging capacity and the
+resource count leave those out, and `Source` says so. The device-wide allocation below includes them.
+
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and
 are separate from logical payload. `hasUnifiedMemory` supplies true, false or unknown provenance.

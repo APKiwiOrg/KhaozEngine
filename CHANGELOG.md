@@ -238,6 +238,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   readings are zero in headless mode. [Native package](native/README.md#gpu-domain)
 - The opt-in C++ Metal candidate exposes the nine device counter readings, so a telemetry session carries its
   GPU columns. [Metal](KhaozEngine.Gpu.Metal/README.md)
+- The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
+  managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
+  [Metal](KhaozEngine.Gpu.Metal/README.md)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)

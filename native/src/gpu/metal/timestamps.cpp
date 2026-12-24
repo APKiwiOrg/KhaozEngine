@@ -98,6 +98,13 @@ timestamp_pool::timestamp_pool(MTL::Device& adapter, const timestamp_support& su
     }
 }
 
+void timestamp_pool::count_memory(const std::shared_ptr<gpu::memory_ledger>& ledger) {
+    const std::array buffers{result_.get(), source_.get(), destination_.get()};
+    std::ranges::transform(buffers, memory_.begin(), [&](const auto* storage) {
+        return gpu::memory_lease{ledger, {.capacity = storage->length()}};
+    });
+}
+
 void timestamp_pool::begin(MTL::Device& adapter, const gpu::timestamp_record_request& request,
                            std::shared_ptr<timestamp_submission> submission) {
     adapter.sampleTimestamps(&cpu_start_, &gpu_start_);
@@ -172,6 +179,7 @@ khaoz_gpu_handle device::create_timestamp_pool(gpu::timestamp_pool_request reque
     require_support(timestamps_, request.owner);
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto pool = std::make_shared<timestamp_pool>(adapter(), timestamps_, request.capacity, timestamp_checkpoints_);
+    pool->count_memory(memory());
     route().require_live();
     return gpu::registry().add(request.owner, KHAOZ_GPU_KIND_TIMESTAMP_POOL,
                                std::static_pointer_cast<gpu::timestamp_pool>(pool));

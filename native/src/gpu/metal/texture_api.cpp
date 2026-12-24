@@ -26,7 +26,7 @@ khaoz_status khaoz::metal::legacy::texture_create(khaoz_gpu_handle owner, const 
     clear_if_present(id);
     return with_device(owner, refusal, [&](auto& device) {
         auto& result = output(id);
-        auto value = std::make_shared<texture>(device.adapter(), descriptor(input));
+        auto value = device.allocate_texture(descriptor(input));
         result = registry().add_memory(owner, KHAOZ_GPU_KIND_TEXTURE, value, 0, value->readback != nullptr);
     });
 }

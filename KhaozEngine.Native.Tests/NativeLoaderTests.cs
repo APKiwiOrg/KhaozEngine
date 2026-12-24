@@ -509,6 +509,17 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_gpu_device_loss.driver_result),
                  nameof(khaoz_gpu_device_loss.driver_call),
                  nameof(khaoz_gpu_device_loss.detail)]);
+            CheckNativeLayout<khaoz_gpu_device_memory>(native, ref member,
+                [nameof(khaoz_gpu_device_memory.size),
+                 nameof(khaoz_gpu_device_memory.version),
+                 nameof(khaoz_gpu_device_memory.buffer_payload_bytes),
+                 nameof(khaoz_gpu_device_memory.texture_payload_bytes),
+                 nameof(khaoz_gpu_device_memory.staging_capacity_bytes),
+                 nameof(khaoz_gpu_device_memory.peak_payload_bytes),
+                 nameof(khaoz_gpu_device_memory.resource_count),
+                 nameof(khaoz_gpu_device_memory.committed_bytes),
+                 nameof(khaoz_gpu_device_memory.architecture),
+                 nameof(khaoz_gpu_device_memory.reserved)]);
             CheckNativeLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
                 [nameof(khaoz_gpu_pipeline_witness_desc.size),
                  nameof(khaoz_gpu_pipeline_witness_desc.version),

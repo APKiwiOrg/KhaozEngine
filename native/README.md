@@ -649,6 +649,12 @@ that has to take its bytes later, and the gauge falls when the claim of that seg
 Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
 headless device.
 
+`khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
+asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
+resource leaves the totals when the library frees it, after the last GPU work that uses it. `committed_bytes` is what
+the driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
+Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan.
+
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
 The device records the adapter's image format and usage profiles at startup. Texture creation

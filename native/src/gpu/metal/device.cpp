@@ -18,6 +18,24 @@ void device::require_call(khaoz_gpu_handle owner) {
     gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);
 }
 
+void device::read_native_memory(khaoz_gpu_handle owner, khaoz_gpu_device_memory& memory) {
+    const device_activity::lease active(activity_);
+    if (!active)
+        gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    memory.committed_bytes = device_->currentAllocatedSize();
+    memory.architecture =
+        gpu::abi_u32(device_->hasUnifiedMemory() ? KHAOZ_GPU_MEMORY_UNIFIED : KHAOZ_GPU_MEMORY_DISCRETE);
+}
+
+std::shared_ptr<texture> device::allocate_texture(const khaoz_gpu_texture_desc& request) {
+    auto value = std::make_shared<texture>(adapter(), request);
+    value->memory = {memory(),
+                     {.textures = gpu::texel_payload(value->desc, value->slices(), value->staging_texel_bytes()),
+                      .capacity = value->readback ? value->readback->storage->length() : 0}};
+    return value;
+}
+
 khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle owner) {
     gpu::validation_delivery::require_outside(owner);
     gpu::registry().inspect(0, owner, KHAOZ_GPU_KIND_DEVICE);

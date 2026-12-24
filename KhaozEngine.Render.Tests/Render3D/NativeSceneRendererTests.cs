@@ -185,6 +185,8 @@ public sealed partial class NativeSceneRendererTests
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+            // Only the first frame builds a clipmap grid.
+            AssertNoKeptUploads(scene);
         }
 
         scene.Begin();

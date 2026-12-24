@@ -5,7 +5,6 @@
 
 #include <cstddef>
 #include <initializer_list>
-#include <map>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -86,8 +85,14 @@ class recorded_frame_diagnostics : public recorded_frame_values {
                       std::span<const recorded_diagnostic_reader> readers) const noexcept;
 
   private:
+    struct kept_upload {
+        uint32_t kind;
+        std::vector<std::byte> bytes;
+    };
+
     bool keeps_uploads_;
-    std::map<uint32_t, std::vector<std::byte>> uploads_;
+    // An empty std::map allocates its head node in the MSVC library, and a vector does not.
+    std::vector<kept_upload> uploads_;
 };
 
 template <auto Value>

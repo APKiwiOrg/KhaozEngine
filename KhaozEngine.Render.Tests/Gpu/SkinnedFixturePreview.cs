@@ -67,9 +67,10 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
                 native[i].Backend, GoldenCompare.EvidenceDir(), output);
     }
 
-    /// <summary>Whether a native trace has these pixels from the managed trace before it.</summary>
+    /// <summary>Whether managed drew this capture of the native trace with the same pixels.</summary>
     internal static bool ManagedDrew(byte[] pixels) =>
-        s_managed is { } managed && managed.Exists(shot => shot.Pixels.AsSpan().SequenceEqual(pixels));
+        s_managed is { } managed && s_trace!.FindIndex(shot => ReferenceEquals(shot.Pixels, pixels)) is >= 0 and var at
+        && at < managed.Count && managed[at].Pixels.AsSpan().SequenceEqual(pixels);
 
     /// <summary>A snapshot of a fixture, added to the trace when there is one.</summary>
     internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)

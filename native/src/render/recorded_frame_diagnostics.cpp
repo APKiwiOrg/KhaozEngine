@@ -21,15 +21,17 @@ std::optional<recorded_lut> recorded_frame_values::image(uint32_t kind) const no
 }
 
 void recorded_frame_diagnostics::keep_upload(uint32_t kind, std::span<const std::byte> bytes) {
-    if (keeps_uploads_)
-        uploads_.insert_or_assign(kind, std::vector<std::byte>{bytes.begin(), bytes.end()});
+    if (!keeps_uploads_)
+        return;
+    std::erase_if(uploads_, [&](const kept_upload& kept) { return kept.kind == kind; });
+    uploads_.push_back({kind, {bytes.begin(), bytes.end()}});
 }
 
 std::span<const std::byte> recorded_frame_diagnostics::upload(uint32_t kind) const noexcept {
-    const auto entry = uploads_.find(kind);
+    const auto entry = std::ranges::find(uploads_, kind, &kept_upload::kind);
     if (entry == uploads_.end())
         return {};
-    return entry->second;
+    return entry->bytes;
 }
 
 khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,

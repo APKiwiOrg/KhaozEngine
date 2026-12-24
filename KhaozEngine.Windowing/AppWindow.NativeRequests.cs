@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using KhaozEngine.Gpu;
 using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -9,79 +10,122 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
-    readonly OwedPlacement _owed = new();
+    /// <summary>A display the window goes to, and whether its centre becomes the windowed position.</summary>
+    readonly record struct TargetDisplay(uint Id, bool Centres);
+
+    /// <summary>What a window takes once it is neither minimized nor maximized. A windowed size or position waits in the bounds.</summary>
+    struct WaitingPlan
+    {
+        public WindowMode? Mode;
+        public TargetDisplay? Display;
+        public bool RestoreAsked;
+        public bool Repeats;
+
+        public readonly bool Any => Mode.HasValue || Display.HasValue;
+    }
+
+    enum NativeRequest { None, Mode, Bounds, Display }
+
+    readonly WindowedBounds _bounds = new();
+    WaitingPlan _waiting;
+    // What the window showed when a plan was applied that it has not answered yet, and the time it has left for that.
+    (Vector2D<int> Size, Vector2D<int> Position) _shownBeforePlan;
+    AnswerTime _planAnswer;
+    // Whether that plan ended an exclusive fullscreen that began in windowed mode, so the system has the window's bounds too.
+    bool _systemPutsBack;
 
     bool NativeWindowMinimized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MINIMIZED);
-    bool NativeWindowCanMove => _nativeWindowKind != GpuWindowKind.Wayland;
+    bool NativeWindowMaximized => HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_MAXIMIZED) &&
+        !HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
+    bool NativeWindowCanMove => WindowHandleKind != GpuWindowKind.Wayland;
     // A request made between the return and the next poll joins what waits, so the later one still wins.
-    bool NativeRequestWaits => NativeWindowMinimized || _owed.Waits;
+    bool NativeRequestWaits => NativeWindowMinimized || _waiting.Any || (_windowMode == WindowMode.Windowed && _bounds.Owes);
+
+    Vector2D<int> NativeSize => new(_nativeMetrics.bounds.width, _nativeMetrics.bounds.height);
+    // SDL gives every Wayland window its display's origin.
+    Vector2D<int> NativePosition => NativeWindowCanMove ? new(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y) : _bounds.Position;
+
+    void FollowNativeWindow()
+    {
+        bool fullscreen = HasNativeFlag(_nativeMetrics, KHAOZ_PLATFORM_WINDOW_FULLSCREEN);
+        if (_windowMode == WindowMode.Windowed && !fullscreen && !NativeWindowMinimized && !NativeWindowMaximized)
+            _bounds.Follow(NativeSize, NativePosition, WindowClock());
+        else _bounds.Elsewhere();
+    }
 
     void RequestNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
     {
-        RefreshNativeFullscreen();
-        bool windowed = WindowMode == WindowMode.Windowed;
-        bool waits = windowed && NativeRequestWaits;
-        bool leavesFullscreen = _windowMode == WindowMode.ExclusiveFullscreen || WindowMode == WindowMode.ExclusiveFullscreen;
-        // Bounds the window already has leave a maximized window as it is, and nothing here tells it from a normal one.
-        bool own = _windowMode == WindowMode.Windowed && !_owed.Waits && HasNativeBounds(size, position);
-        if (own) _owed.AskOwnBounds(size, position);
-        else _owed.Ask(size, position,
-            leavesFullscreen ? OwedSource.FullscreenExit : waits ? OwedSource.Return : OwedSource.None, keepsMonitor: !windowed);
-        if (!windowed || waits) return;
-        // Sent now, these bounds would keep a window at the display's size that the system is about to put back.
-        if (own && _owed.IsLeavingFullscreen(NativeSize, NativePosition)) return;
-
-        if (!own) RestoreMaximizedNativeWindow();
-        if (_windowMode == WindowMode.Windowed && size is { } wantedSize)
-        {
-            SetWindowSize(wantedSize.X, wantedSize.Y, rememberIfInterrupted: !own);
-            size = null;
-        }
-        if (_windowMode == WindowMode.Windowed && position is { } wantedPosition)
-        {
-            SetWindowPosition(wantedPosition.X, wantedPosition.Y, rememberIfInterrupted: !own);
-            position = null;
-        }
-        if (_windowMode == WindowMode.ExclusiveFullscreen && !own)
-            _owed.Ask(size, position, OwedSource.FullscreenExit, keepsMonitor: false);
+        _planAnswer.Stop();
+        TakeNativeBounds(size, position);
     }
 
-    Vector2D<int> NativeSize => new(_nativeMetrics.bounds.width, _nativeMetrics.bounds.height);
-    Vector2D<int> NativePosition => new(_nativeMetrics.bounds.x, _nativeMetrics.bounds.y);
+    void TakeNativeBounds(Vector2D<int>? size, Vector2D<int>? position)
+    {
+        RefreshNativeFullscreen();
+        if (!NativeWindowCanMove) position = null;
+        if (size is null && position is null) return;
+        bool windowed = WindowMode == WindowMode.Windowed;
+        bool waits = !windowed || NativeRequestWaits;
+        // Asked for the bounds it has, a maximized window stays as it is. A window that still answers can lose them again.
+        if (_windowMode == WindowMode.Windowed && !_waiting.Any && !_bounds.Owes &&
+            (!_bounds.Answers || _bounds.Wants(size, position)) &&
+            (size ?? NativeSize) == NativeSize && (position ?? NativePosition) == NativePosition) return;
 
-    bool HasNativeBounds(Vector2D<int>? size, Vector2D<int>? position) =>
-        (size is not { } s || s == NativeSize) && (position is not { } p || !NativeWindowCanMove || p == NativePosition);
+        _bounds.Ask(size, position);
+        if (position.HasValue) _waiting.Display = windowed || _waiting.Display is not { } display ? null : display with { Centres = false };
+        if (waits)
+        {
+            EndNativeWait(NativeRequest.Bounds);
+            return;
+        }
+        RestoreMaximizedNativeWindow();
+        SendNativeBounds();
+    }
+
+    /// <summary>Asks the window for the bounds it is owed.</summary>
+    void SendNativeBounds()
+    {
+        if (_bounds.OwesReturn && NativeWindowCanMove) _bounds.KeepVisible(EnumerateNativeMonitors());
+        var (size, position) = (_bounds.OwedSize, _bounds.OwedPosition);
+        try
+        {
+            if (size is { } s && _windowMode == WindowMode.Windowed) SetNativeWindowSize(s.X, s.Y);
+            if (position is { } p && _windowMode == WindowMode.Windowed) SetNativeWindowPosition(p.X, p.Y);
+            // Windows rescales a window that moves to a display of another scale.
+            if (position.HasValue && size is { } kept && kept != NativeSize && _windowMode == WindowMode.Windowed)
+                SetNativeWindowSize(kept.X, kept.Y);
+        }
+        finally
+        {
+            // Interrupted by fullscreen, the bounds stay owed for its exit.
+            if (_windowMode == WindowMode.Windowed) _bounds.Told(WindowClock());
+            FollowNativeWindow();
+        }
+    }
+
+    // CurrentDisplay gives a maximized or minimized window's own bounds, which are not the windowed ones.
+    bool NativeShowsOwnBounds => _windowMode == WindowMode.Windowed && !_waiting.Any && !_bounds.Owes &&
+        (NativeWindowMaximized || NativeWindowMinimized);
 
     void ApplyNativeDisplay(DisplaySettings settings)
     {
-        var read = CurrentDisplay;
+        var read = WindowedDisplayBounds();
+        _nativeMetrics = ReadNativeMetrics();
         var displays = EnumerateNativeMonitors().Select(monitor => (monitor.X, monitor.Y, monitor.Width, monitor.Height));
         var asked = SnapshotBounds.Asked(settings, _windowMode, NativeFullscreenBounds(), [.. displays]);
-        bool sameSize = (settings.Width, settings.Height) == (read.Width, read.Height);
-        bool samePosition = (settings.X, settings.Y) == (read.X, read.Y);
-        // While a request waits, a part left as CurrentDisplay gave it asks for nothing.
-        bool asksSize = asked.Size && !(sameSize && _owed.Waits);
-        bool asksPosition = asked.Position && !(samePosition && _owed.Waits) && !IsKeptOwnPosition(settings);
-        // The window's own bounds are asked for first, because a new mode changes them.
-        bool own = _windowMode == WindowMode.Windowed && (sameSize || !asksSize) && (samePosition || !asksPosition);
-        if (own) AskBounds();
-        if (settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue) ApplyNativeMode(settings.WindowMode);
-        if (!own) AskBounds();
+        // A part left as CurrentDisplay gave it asks for nothing.
+        bool resizes = asked.Size && (settings.Width, settings.Height) != (read.Width, read.Height);
+        bool moves = asked.Position && (settings.X, settings.Y) != (read.X, read.Y);
+        // One changed bound restores a maximized window, which then takes both.
+        if (NativeShowsOwnBounds && (resizes || moves)) (resizes, moves) = asked;
+        bool changesMode = settings.WindowMode != WindowMode || _nativeOutstandingFullscreen.HasValue;
+        if (changesMode) ApplyNativeMode(settings.WindowMode);
 
-        void AskBounds()
-        {
-            if (!asksSize && !asksPosition) return;
-            Vector2D<int>? size = asksSize ? new(settings.Width, settings.Height) : null;
-            Vector2D<int>? position = null;
-            if (asksPosition)
-            {
-                var shown = CurrentDisplay;
-                var placed = size ?? (shown.WindowMode == WindowMode.Windowed ? new(shown.Width, shown.Height) : _owed.Size);
-                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, placed.X, placed.Y, Monitors);
-                position = new(x, y);
-            }
-            RequestNativeBounds(size, position);
-        }
+        Vector2D<int>? size = resizes ? new(settings.Width, settings.Height) : null;
+        var position = PlaceFrom(settings, asked, moves);
+        // The bounds belong to the same request as the mode.
+        if (!changesMode && (size.HasValue || position.HasValue)) _planAnswer.Stop();
+        TakeNativeBounds(size, position);
     }
 
     // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
@@ -97,129 +141,181 @@ public sealed partial class AppWindow
     {
         var monitors = ReadNativeMonitors();
         if (index < 0 || index >= monitors.Count) return;
+        _planAnswer.Stop();
         RefreshNativeFullscreen();
-        if (NativeRequestWaits) _owed.AskMonitor(monitors[index].Display);
+        if (NativeRequestWaits)
+        {
+            _waiting.Display = new(monitors[index].Display, Centres: true);
+            EndNativeWait(NativeRequest.Display);
+        }
         else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true);
     }
 
     void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres)
     {
-        if (_windowMode == WindowMode.Windowed && NativeWindowCanMove) RestoreMaximizedNativeWindow();
-        var size = WindowedSize;
-        var (x, y) = WindowPlacement.CenterOn(monitor, size.X, size.Y);
+        if (_windowMode == WindowMode.BorderlessFullscreen || (_windowMode == WindowMode.Windowed && NativeWindowCanMove))
+            RestoreMaximizedNativeWindow();
+        var (x, y) = WindowPlacement.CenterOn(monitor, _bounds.Size.X, _bounds.Size.Y);
+        if (centres && NativeWindowCanMove) _bounds.Ask(null, new(x, y));
         if (_windowMode == WindowMode.BorderlessFullscreen)
-        {
             RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));
-            if (centres) _owed.Ask(null, new(x, y), OwedSource.None, keepsMonitor: false);
-        }
-        else if (centres) RequestNativeBounds(null, new(x, y));
-        else if (_windowMode == WindowMode.Windowed) SetWindowPosition(x, y);
+        else if (_windowMode == WindowMode.Windowed && centres) SendNativeBounds();
+        else if (_windowMode == WindowMode.Windowed) SetNativeWindowPosition(x, y);
     }
 
     void RealizeNativeMode(WindowMode mode, (int X, int Y, int W, int H) monitor)
     {
-        ulong interval = _nativeFullscreenInterval;
-        RestoreMaximizedNativeWindow();
-        if (interval != _nativeFullscreenInterval) return;
-        _owed.ReadWindow(NativeSize, NativePosition);
-        // Borderless replaces bounds that are still unknown. Windowed mode leaves them to the system, which puts the window back.
-        if (mode != WindowMode.Windowed)
+        bool windowed = mode == WindowMode.Windowed;
+        ApplyNativePlan(() =>
         {
-            _owed.KeepOwnPosition(NativeSize, NativePosition);
-            _owed.CoverDisplay();
-            _owed.ForgetWindow();
-        }
-        var plan = ComputeWindowModePlan(mode, monitor);
-        RealizeNativePlan(plan with
-        {
-            SetSize = plan.SetSize && _owed.SizeFrom != OwedSource.Window,
-            SetPosition = plan.SetPosition && _owed.PositionFrom != OwedSource.Window,
-        });
+            ulong interval = _nativeFullscreenInterval;
+            SetNativeWindowBorder(windowed);
+            if (interval != _nativeFullscreenInterval) return;
+            if (windowed) SendNativeBounds();
+            else CoverNativeDisplay(ComputeWindowModePlan(mode, monitor));
+        }, () => windowed ? HasWindowedBounds
+            : (NativeSize, NativePosition) == (new Vector2D<int>(monitor.W, monitor.H), new Vector2D<int>(monitor.X, monitor.Y)));
     }
 
-    // SDL's X11 exit can end while the window still has the display's bounds, so its own are read before the entry.
-    void ReadNativeBoundsBeforeEntry()
+    bool HasWindowedBounds => !_bounds.Owes && !_bounds.Answers;
+
+    /// <summary>Applies a plan, and notes what the window showed before it if the window gives no answer.</summary>
+    void ApplyNativePlan(Action plan, Func<bool> arrived)
     {
-        RestoreMaximizedNativeWindow();
-        if (_windowMode == WindowMode.Windowed) _owed.ReadWindow(NativeSize, NativePosition);
+        var before = (NativeSize, NativePosition);
+        bool restored = !NativeWindowMaximized;
+        _planAnswer.Stop();
+        plan();
+        if (WindowHandleKind != GpuWindowKind.X11 || !restored || before != (NativeSize, NativePosition) || arrived()) return;
+        _shownBeforePlan = before;
+        _planAnswer.Start(WindowClock());
+    }
+
+    void CoverNativeDisplay(WindowModePlan plan)
+    {
+        ulong interval = _nativeFullscreenInterval;
+        // Windows rescales a window that moves to a display of another scale, so it grows on the one it covers.
+        // The move after the size stays, because an X11 panel can hold the smaller window off the origin.
+        if (plan.SetPosition) SetNativeWindowPosition(plan.X, plan.Y);
+        if (interval == _nativeFullscreenInterval) SetNativeWindowSize(plan.Width, plan.Height);
+        if (plan.SetPosition && interval == _nativeFullscreenInterval) SetNativeWindowPosition(plan.X, plan.Y);
     }
 
     void SettleNativeWindow()
     {
+        long now = WindowClock();
+        _bounds.Turn(now);
+        _planAnswer.Turn(now);
         ObserveNativeFullscreen();
+        if (NativeWindowMinimized) _waiting.RestoreAsked = false;
         // Only the poll applies what waits. A refresh can run inside a fullscreen edge that has not settled yet.
-        if (!_owed.Waits || _nativeClosed || NativeWindowMinimized) return;
-        ApplyNativeWaiting(_owed.TakeWaiting());
-        _owed.FinishWaiting();
-        SettleNativeExit();
+        if (_nativeClosed || NativeWindowMinimized) return;
+        RepeatUnansweredPlan();
+        if (!NativeRequestWaits || !IsRestoredForPlan()) return;
+        var waiting = _waiting;
+        _waiting = default;
+        ApplyNativeWaiting(waiting);
+        if (waiting.Repeats) _planAnswer.Stop();
     }
 
-    void SettleNativeExit()
+    // X11 can report a window as maximized a turn after its return, and its window manager drops what it was asked for in between.
+    void RepeatUnansweredPlan()
     {
-        if (_windowMode == WindowMode.Windowed) _owed.SettleExit(NativeSize, NativePosition);
+        if (!_planAnswer.Runs) return;
+        if (NativeWindowMaximized)
+        {
+            (_waiting.Mode, _waiting.Repeats) = (WindowMode, true);
+            _bounds.OweUnanswered(putBack: _systemPutsBack && WindowMode == WindowMode.Windowed);
+        }
+        else if (_shownBeforePlan == (NativeSize, NativePosition)) return;
+        _planAnswer.Stop();
     }
 
-    void ApplyNativeWaiting(WaitingRequest waiting)
+    bool IsRestoredForPlan()
     {
+        // Exclusive fullscreen takes a maximized window as it is.
+        if (!NativeWindowMaximized || _waiting.Mode == WindowMode.ExclusiveFullscreen) return true;
+        // Only the compositor moves a Wayland window, so a display alone is no reason to restore one.
+        if (!(_waiting.Mode.HasValue || _bounds.Owes || NativeWindowCanMove)) return true;
+        // An X11 window manager can take longer than SDL waits for it. The window tells when it is done.
+        if (_waiting.RestoreAsked) return false;
+        _waiting.RestoreAsked = true;
+        try { RestoreMaximizedNativeWindow(); }
+        catch (NativeWindowException) { return true; }
+        return !NativeWindowMaximized;
+    }
+
+    /// <summary>Applies what waits for a restored window, because somebody has asked for something else since.</summary>
+    void EndNativeWait(NativeRequest asked)
+    {
+        if (!_waiting.RestoreAsked || NativeWindowMinimized) return;
+        var waiting = _waiting;
+        _waiting = default;
+        ApplyNativeWaiting(waiting, asked);
+    }
+
+    void ApplyNativeWaiting(WaitingPlan waiting, NativeRequest asked = NativeRequest.None)
+    {
+        NativeWindowException? refusal = null;
         var mode = waiting.Mode;
         MonitorInfo? monitor = null;
-        if (waiting.Monitor is { } owed) TryNative(() => monitor = FindNativeMonitor(owed.Display));
-        bool centres = waiting.Monitor is { Centres: true };
-        // Fullscreen covers the display the window is on, and an exclusive window cannot move. Windowed mode sets its own bounds.
-        if (mode != WindowMode.Windowed) TryNative(() => RequestNativeBounds(waiting.Size, waiting.Position));
-        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first) TryNative(() => PlaceNativeOnMonitor(first, centres));
-        if (mode is { } wanted) TryNative(() => ApplyNativeMode(wanted));
+        if (waiting.Display is { } target) TryNative(() => monitor = FindNativeMonitor(target.Id));
+        bool centres = waiting.Display is { Centres: true };
+        // An exclusive window cannot move, so it goes to its display before the entry.
+        if (mode == WindowMode.ExclusiveFullscreen && monitor is { } first)
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(first, centres));
+        if (mode is { } wanted) Take(NativeRequest.Mode, () => ChangeNativeMode(wanted));
+        else if (_windowMode == WindowMode.Windowed && _bounds.Owes)
+            Take(NativeRequest.Bounds, () =>
+            {
+                if (asked != NativeRequest.None) RestoreMaximizedNativeWindow();
+                ApplyNativePlan(SendNativeBounds, () => HasWindowedBounds);
+            });
         if (mode != WindowMode.ExclusiveFullscreen && monitor is { } last &&
             (centres || _windowMode == WindowMode.BorderlessFullscreen))
-            TryNative(() => PlaceNativeOnMonitor(last, centres));
+            Take(NativeRequest.Display, () => PlaceNativeOnMonitor(last, centres));
+        if (refusal is not null) ExceptionDispatchInfo.Throw(refusal);
+
+        // Whoever asked for what waited has gone on, and a refusal thrown from the poll would end the game's loop.
+        void Take(NativeRequest request, Action step)
+        {
+            try { step(); }
+            catch (NativeWindowException failure) { if (request == asked) refusal = failure; }
+        }
     }
 
-    // Whoever asked has gone on, and a refusal thrown from the poll would end the game's loop.
     static void TryNative(Action step)
     {
         try { step(); }
         catch (NativeWindowException) { }
     }
 
-    /// <summary>The window's bounds, or the ones it takes on its return while a request waits.</summary>
-    (int X, int Y, int Width, int Height) NativeDisplayBounds()
+    /// <summary>The bounds of windowed mode, or the window's own while it is maximized or minimized and nothing waits.</summary>
+    (int X, int Y, int Width, int Height) NativeWindowedBounds()
     {
-        var bounds = ReadNativeMetrics().bounds;
-        var own = (X: bounds.x, Y: bounds.y, Width: bounds.width, Height: bounds.height);
-        var mode = WindowMode;
-        if (!_owed.Waits || (mode == WindowMode.ExclusiveFullscreen && _windowMode == mode)) return own;
-
-        var placed = own;
-        if (Takes(_owed.SizeFrom)) (placed.Width, placed.Height) = (_owed.Size.X, _owed.Size.Y);
-        if (NativeWindowCanMove && Takes(_owed.PositionFrom) && _owed.WindowedPosition(CurrentMonitorBounds()) is { } position)
-            (placed.X, placed.Y) = (position.X, position.Y);
-        MonitorInfo? monitor = _owed.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
-        if (mode == WindowMode.Windowed)
-        {
-            if (NativeWindowCanMove && monitor is { } target && _owed.Monitor is { Centres: true })
-                (placed.X, placed.Y) = WindowPlacement.CenterOn(target, placed.Width, placed.Height);
-            return placed;
-        }
-
-        var covered = own;
-        // A borderless window takes a monitor's size even where only the compositor can move it.
-        if (monitor is { } m && (NativeWindowCanMove || mode == WindowMode.BorderlessFullscreen))
-            covered = (m.X, m.Y, m.Width, m.Height);
-        else if (_owed.Mode.HasValue) covered = DisplayHolding(placed);
-        if (covered.Width <= 0 || covered.Height <= 0) return own;
-        return NativeWindowCanMove ? covered : own with { Width = covered.Width, Height = covered.Height };
-
-        // Windowed mode sets every bound it knows, and leaves the ones that come from the window.
-        bool Takes(OwedSource from) => from == OwedSource.Return ||
-            (mode == WindowMode.Windowed && _owed.Mode.HasValue && from != OwedSource.Window);
+        _nativeMetrics = ReadNativeMetrics();
+        FollowNativeWindow();
+        var own = _nativeMetrics.bounds;
+        if (NativeShowsOwnBounds) return (own.x, own.y, own.width, own.height);
+        var (size, position) = (_bounds.Size, _bounds.Position);
+        if (!NativeWindowCanMove) return (own.x, own.y, size.X, size.Y);
+        if (_waiting.Display is not { Centres: true } target || FindNativeMonitor(target.Id) is not { } monitor)
+            return (position.X, position.Y, size.X, size.Y);
+        var (x, y) = WindowPlacement.CenterOn(monitor, size.X, size.Y);
+        return (x, y, size.X, size.Y);
     }
 
-    (int X, int Y, int Width, int Height) DisplayHolding((int X, int Y, int Width, int Height) placed)
+    void WaitForNativeMode(WindowMode mode)
     {
-        if (_owed.PositionFrom != OwedSource.Return || _windowMode != WindowMode.Windowed || !NativeWindowCanMove)
-            return CurrentMonitorBounds();
-        var monitors = Monitors;
-        int index = WindowPlacement.MonitorIndexFor(placed.X, placed.Y, placed.Width, placed.Height, monitors);
-        return index < 0 ? default : (monitors[index].X, monitors[index].Y, monitors[index].Width, monitors[index].Height);
+        // Fullscreen covers the display that holds a position asked for before it.
+        if (mode != WindowMode.Windowed && WindowMode == WindowMode.Windowed && _windowMode == WindowMode.Windowed &&
+            _waiting.Display is null && _bounds.OwedPosition is { } place)
+        {
+            var displays = ReadNativeMonitors();
+            int index = WindowPlacement.MonitorIndexFor(place.X, place.Y, _bounds.Size.X, _bounds.Size.Y,
+                displays.ConvertAll(entry => entry.Monitor));
+            if (index >= 0) _waiting.Display = new(displays[index].Display, Centres: false);
+        }
+        _waiting.Mode = mode;
     }
 }

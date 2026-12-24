@@ -29,9 +29,9 @@
 extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
+extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
 extern "C" void ke_test_set_pixel_density(SDL_Window* window, float density);
-extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #endif
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
@@ -310,6 +310,31 @@ TEST_CASE("WindowAbiLifecycle") {
     CHECK(result.reason == KHAOZ_PLATFORM_REASON_STALE_HANDLE);
     window.handle = nullptr;
     CHECK(SDL_WasInit(0) == 0);
+}
+
+TEST_CASE("WindowAbiMaximizedFlag") {
+    select_driver();
+    Window window;
+    window.create("maximized");
+    SDL_Window* native = SDL_GetWindowFromID(window.route("maximized"));
+    const auto shows = [&](uint32_t flag) {
+        khaoz_platform_metrics metrics{};
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_metrics(window.handle, &metrics, &result) == KHAOZ_OK);
+        return (metrics.flags & flag) != 0;
+    };
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MINIMIZED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_RESTORED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
 }
 
 TEST_CASE("WindowAbiOrderedRetainedBatch") {

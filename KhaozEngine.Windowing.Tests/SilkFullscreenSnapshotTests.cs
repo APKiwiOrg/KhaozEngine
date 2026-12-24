@@ -63,6 +63,31 @@ public sealed class SilkFullscreenSnapshotTests
         AssertBounds((50, 50, 1280, 720), window);
     }
 
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen, false)]
+    [InlineData(WindowMode.ExclusiveFullscreen, false)]
+    [InlineData(WindowMode.BorderlessFullscreen, true)]
+    [InlineData(WindowMode.ExclusiveFullscreen, true)]
+    public void A_snapshot_saved_in_fullscreen_carries_the_windowed_bounds_to_the_next_launch(WindowMode mode, bool minimized)
+    {
+        var last = new SilkPlacementHost();
+        using var closing = last.Open();
+        closing.MoveTo(90, 70);
+        last.Drag(200, 150);
+        last.Stretch(800, 600);
+        closing.WindowMode = mode;
+        if (minimized) last.Minimize();
+        var saved = closing.CurrentDisplay;
+        AssertReports(mode, (200, 150, 800, 600), closing);
+
+        using var window = new SilkPlacementHost().Open();
+        window.ApplyDisplay(saved);
+        window.EnsureVisible();
+        AssertBounds(Covered(0, mode), window);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds((200, 150, 800, 600), window);
+    }
+
     // Windows reports a minimized window far off every monitor and without a size.
     [Theory]
     [InlineData(WindowMode.BorderlessFullscreen)]

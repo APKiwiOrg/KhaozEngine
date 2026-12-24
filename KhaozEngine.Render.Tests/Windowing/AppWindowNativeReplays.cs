@@ -398,6 +398,7 @@ public sealed partial class AppWindowDisposalTests
         window.MoveTo(31, 47);
         window.WindowMode = previous;
         var original = window.CurrentDisplay;
+        var covering = (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight);
         uint id = Window("fullscreen replay");
         int step = 0;
         window.Run(_ =>
@@ -419,7 +420,9 @@ public sealed partial class AppWindowDisposalTests
                     Assert.Equal(WindowMode.ExclusiveFullscreen, window.CurrentDisplay.WindowMode);
                     if (!resizeBeforeEntry && overrideSize) window.Resize(103, 79);
                     if (!resizeBeforeEntry && overridePosition) window.MoveTo(43, 59);
-                    Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    if (previous == WindowMode.Windowed)
+                        Assert.Equal((original.Width, original.Height), (window.WindowWidth, window.WindowHeight));
+                    else AssertBounds(covering, window);
                     Fullscreen(id, false);
                     if (overridePosition != overrideSize)
                         RestoreCompositorBounds(id, 57, 73, 117, 83);
@@ -429,9 +432,8 @@ public sealed partial class AppWindowDisposalTests
                     var restored = window.CurrentDisplay;
                     var windowedBounds = (overridePosition ? 43 : 57, overridePosition ? 59 : 73,
                         overrideSize ? 103 : 117, overrideSize ? 79 : 83);
-                    Assert.Equal(previous == WindowMode.Windowed ? windowedBounds
-                        : (original.X, original.Y, original.Width, original.Height),
-                        (restored.X, restored.Y, restored.Width, restored.Height));
+                    Assert.Equal(windowedBounds, (restored.X, restored.Y, restored.Width, restored.Height));
+                    if (previous != WindowMode.Windowed) AssertBounds(covering, window);
                     window.WindowMode = WindowMode.Windowed;
                     Assert.Equal(windowedBounds, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
                     window.Close();
@@ -606,9 +608,11 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("disposal-from-filter")]
     public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
 
-    [NativeFact]
-    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver() =>
-        Run("shipping", fixture: false);
+    [NativeTheory]
+    [InlineData("shipping", false)]
+    [InlineData("shipping-window-gone", true)]
+    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver(string scenario, bool fixture) =>
+        Run(scenario, fixture: fixture);
 
     internal static void ReplayNativeDisposal()
     {
@@ -724,11 +728,14 @@ public sealed partial class AppWindowDisposalTests
     [NativeFact]
     public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
 
-    internal static void ReplayNativeHandleRefusal()
+    internal static void ReplayNativeHandleRefusal(bool fixture)
     {
-        var unsupported = Assert.ThrowsAny<NotSupportedException>(() => new AppWindow("offscreen", 64, 48));
+        var unsupported = Assert.ThrowsAny<NotSupportedException>(OpenWindow);
         Assert.Equal(NativeWindowHandleFailureReason.NoNativeHandles,
             Assert.IsType<NativeWindowHandleException>(unsupported).Reason);
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+        if (!fixture) return;
+        BindFixture();
+        VerifyNoWindowSurvives();
     }
 }

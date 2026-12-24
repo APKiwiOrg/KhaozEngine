@@ -4,7 +4,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
-using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_platform_reason;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -29,7 +28,6 @@ public sealed partial class AppWindow
 
     readonly nint _nativeWindow;
     bool _nativeClosed;
-    GpuWindowKind _nativeWindowKind;
 
     bool UsesNativeWindow => _nativeWindow != 0;
     unsafe khaoz_platform_window* NativeWindow => (khaoz_platform_window*)_nativeWindow;
@@ -80,10 +78,11 @@ public sealed partial class AppWindow
             var display = ReadNativeDisplay(0);
             var screen = new ScreenMetrics(display.usable_bounds.width, display.usable_bounds.height,
                 display.coordinates_per_point);
-            var (width, height) = FitScaledSize(screen, _owed.Size.X, _owed.Size.Y,
-                sizing.Fraction, sizing.MaxScale);
-            if (width != _owed.Size.X || height != _owed.Size.Y) Resize(width, height);
+            var design = _bounds.Size;
+            var (width, height) = FitScaledSize(screen, design.X, design.Y, sizing.Fraction, sizing.MaxScale);
+            if (width != design.X || height != design.Y) Resize(width, height);
         }
+        RefreshNativeFullscreen();
     }
 
     void BeginNativeDisposal()
@@ -116,7 +115,7 @@ public sealed partial class AppWindow
         khaoz_platform_native_handles handles;
         int status = khaoz_platform_window_native_handles(NativeWindow, &handles);
         CheckNative(status, handles.result, "read presentation handles");
-        _nativeWindowKind = (khaoz_platform_window_kind)handles.kind switch
+        var kind = (khaoz_platform_window_kind)handles.kind switch
         {
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_COCOA => GpuWindowKind.Cocoa,
             khaoz_platform_window_kind.KHAOZ_PLATFORM_WINDOW_KIND_WIN32 => GpuWindowKind.Win32,
@@ -125,7 +124,7 @@ public sealed partial class AppWindow
             _ => throw new NativeWindowHandleException(
                 "The window did not return a recognized presentation handle."),
         };
-        return new GpuWindowHandle(_nativeWindowKind, (nint)handles.window, (nint)handles.display);
+        return new GpuWindowHandle(kind, (nint)handles.window, (nint)handles.display);
     }
 
     unsafe khaoz_platform_metrics ReadNativeMetrics()
@@ -146,64 +145,26 @@ public sealed partial class AppWindow
         khaoz_platform_window_focus(NativeWindow, &result);
     }
 
-    unsafe void SetWindowSize(int width, int height, bool rememberIfInterrupted = false)
+    unsafe void SetNativeWindowSize(int width, int height)
     {
-        if (!UsesNativeWindow)
-        {
-            SilkWindow.Size = new Vector2D<int>(width, height);
-            return;
-        }
         khaoz_platform_result result;
         try
         {
             CheckNative(khaoz_platform_window_set_size(NativeWindow, width, height, &result), result, "resize window");
         }
-        finally
-        {
-            RefreshNativeFullscreen();
-            if (rememberIfInterrupted) _owed.SizeFrom = SourceAfterRequest();
-        }
+        finally { RefreshNativeFullscreen(); }
     }
 
-    unsafe void SetWindowPosition(int x, int y, bool rememberIfInterrupted = false)
+    unsafe void SetNativeWindowPosition(int x, int y)
     {
-        if (!UsesNativeWindow)
-        {
-            SilkWindow.Position = new Vector2D<int>(x, y);
-            return;
-        }
-        if (_nativeWindowKind == GpuWindowKind.Wayland) return;
+        if (!NativeWindowCanMove) return;
 
         khaoz_platform_result result;
         try
         {
             CheckNative(khaoz_platform_window_set_position(NativeWindow, x, y, &result), result, "move window");
         }
-        finally
-        {
-            RefreshNativeFullscreen();
-            if (rememberIfInterrupted) _owed.PositionFrom = SourceAfterRequest();
-        }
-    }
-
-    OwedSource SourceAfterRequest() =>
-        _windowMode == WindowMode.ExclusiveFullscreen ? OwedSource.FullscreenExit : OwedSource.None;
-
-    void RealizeNativePlan(WindowModePlan plan)
-    {
-        if (plan.State == WindowStateTarget.Fullscreen) return;
-        ulong interval = _nativeFullscreenInterval;
-        SetNativeWindowBorder(plan.Border != WindowBorderTarget.Hidden);
-        if (interval != _nativeFullscreenInterval) return;
-        if (plan.Border == WindowBorderTarget.Hidden && plan.SetPosition)
-        {
-            // Windows rescales a window that moves to a display of another scale, so it grows on the one it covers.
-            // The move after the size stays, because an X11 panel can hold the smaller window off the origin.
-            SetWindowPosition(plan.X, plan.Y);
-            if (interval != _nativeFullscreenInterval) return;
-        }
-        if (plan.SetSize) SetWindowSize(plan.Width, plan.Height);
-        if (plan.SetPosition && interval == _nativeFullscreenInterval) SetWindowPosition(plan.X, plan.Y);
+        finally { RefreshNativeFullscreen(); }
     }
 
     // SDL drops a size or position asked of a maximized window.

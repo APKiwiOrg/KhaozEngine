@@ -150,7 +150,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             uint apiVersion = VulkanInstanceVersion.Require(vk);
             if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out VulkanMissingRequirement missing))
-                throw VulkanBackendProvider.ThisMachineCannot(missing);
+                throw VulkanBackendCreationChecks.ThisMachineCannot(missing);
             var enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
 
             VulkanValidationMode validation = key.Validation;

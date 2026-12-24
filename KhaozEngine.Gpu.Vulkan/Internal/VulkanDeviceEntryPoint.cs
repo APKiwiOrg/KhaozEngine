@@ -14,7 +14,7 @@ internal static unsafe class VulkanDeviceEntryPoint
         var create = (delegate* unmanaged<PhysicalDevice, DeviceCreateInfo*, AllocationCallbacks*, Device*, Result>)
             (nint)vk.GetInstanceProcAddr(instance, CreateName);
         if (create == null)
-            throw VulkanBackendProvider.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(CreateName));
+            throw VulkanBackendCreationChecks.ThisMachineCannot(VulkanGlobalEntryPoints.MissingEntryPoint(CreateName));
 
         device = default;
         fixed (DeviceCreateInfo* request = &info)

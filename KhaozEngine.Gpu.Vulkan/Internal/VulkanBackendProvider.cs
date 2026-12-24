@@ -93,7 +93,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         {
             if (Ask() is not { } missing) return true;
 
-            log.Info(UnavailableDescription(missing.Text));
+            log.Info(VulkanBackendCreationChecks.UnavailableDescription(missing.Text));
             return false;
         }
 
@@ -134,9 +134,6 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             return VulkanGpuDevice.CreateHeadless();
         }
 
-        internal static string UnavailableDescription(string missing)
-            => $"The native Vulkan backend is not available on this machine: {missing.TrimEnd('.')}.";
-
         // The probe with the swallow the provider contract demands, in ONE place now that two members need it.
         // Deliberately broad, and the contract requires it: this probe must NEVER throw, because a probe that
         // blows up and a probe that answers no are the same answer to the settings screen and to the fallback
@@ -160,18 +157,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // The machine policy consumes the probe's value, without requiring a native device in tests.
         internal static void RequireMachineSupportForTests(VulkanMissingRequirement? missing)
         {
-            if (missing is { } requirement) throw ThisMachineCannot(requirement);
+            if (missing is { } requirement) throw VulkanBackendCreationChecks.ThisMachineCannot(requirement);
         }
-
-        // The MACHINE-level refusal, and it quotes the probe's own sentence rather than paraphrasing it, so the
-        // three machine states each read as themselves: no loader names the loader, a loader with no driver names
-        // the driver and the package that installs one, and a device below the floor names the requirement. It
-        // must be tellable apart from a refusal about the PACKAGE (a window kind with no surface extension is the
-        // one left, now that every work-breakdown row has landed and no member refuses by naming one) and from
-        // GpuBackendProviderMissingException, which is about the WIRING. That three-way split is decision V-I4.
-        internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(VulkanMissingRequirement missing)
-            => new(missing.Reason, VulkanDriverRemedy.Append(
-                "The native Vulkan backend cannot create a device on this machine: " + missing.Text))
-            { MissingRequirement = missing.Text, Probe = "GpuBackendSelector.IsBackendSupported", DriverPackage = missing.DriverPackage };
     }
 }

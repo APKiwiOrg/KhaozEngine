@@ -7,6 +7,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 /// <summary>Value-only post-probe native Vulkan device admission.</summary>
 internal static class VulkanBackendCreationChecks
 {
+    internal static string UnavailableDescription(string missing)
+        => $"The native Vulkan backend is not available on this machine: {missing.TrimEnd('.')}.";
+
+    /// <summary>The refusal about the machine, which quotes the probe's own sentence so that each missing thing reads as itself.</summary>
+    internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(VulkanMissingRequirement missing)
+        => new(missing.Reason, VulkanDriverRemedy.Append(
+            "The native Vulkan backend cannot create a device on this machine: " + missing.Text))
+        { MissingRequirement = missing.Text, Probe = "GpuBackendSelector.IsBackendSupported", DriverPackage = missing.DriverPackage };
+
     internal static void RequirePinnedAdapterForTests(int chosen, string adapterKey)
     {
         if (chosen >= 0) return;

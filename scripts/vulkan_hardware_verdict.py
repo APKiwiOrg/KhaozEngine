@@ -193,7 +193,9 @@ def reload_text(seen):
     if "error" in seen:
         return cell(seen["error"])
     refused = f", then no more ({seen['refused']})" if seen["refused"] is not None else ""
-    return f"{seen['opened']} instances, {seen['loads']} loads, {seen['unloads']} unloads{refused}"
+    gone = ", ".join(f"{name} {count} times" for name, count in sorted(seen["unloaded"].items()))
+    return (f"{seen['opened']} instances, {seen['loads']} loads and {seen['unloads']} unloads of the driver{refused}, "
+            f"unloaded libraries: {gone or 'none'}")
 
 
 def table(result, kind):

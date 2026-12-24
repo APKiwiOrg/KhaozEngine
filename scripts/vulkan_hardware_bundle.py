@@ -157,8 +157,9 @@ def list_cases(bundle, run):
 
 
 FACT = re.compile(r"[\[,]\s*(?:\w+\.)*(\w*(?:Fact|Theory))\b")
-# Every fact with an attribute of its own opens a device, but for those that only load the native library.
-HEADLESS = "Fact", "Theory", "NativeFact", "NativeTheory"
+# Every fact with an attribute of its own opens a device, but for those of the native library's own suite. That suite's
+# Windows facts are not even discovered on another system.
+HEADLESS = "Fact", "Theory", "NativeFact", "NativeTheory", "WindowsNativeFact"
 CLASS = re.compile(r"\s*(?:\[.*\]\s*)?(?:(?:public|internal|sealed|partial|abstract|static|file|unsafe)\s+)*class (\w+)")
 METHOD = re.compile(r"\bpublic (?:async |unsafe |static |override )*[\w<>\[\]?.]+ (\w+)\s*\(")
 

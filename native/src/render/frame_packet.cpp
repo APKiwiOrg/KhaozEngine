@@ -195,6 +195,8 @@ PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
+PIN_SIZE(water_bathymetry, 24);
+PIN_FIELD(water_bathymetry, half_extents, 16);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);

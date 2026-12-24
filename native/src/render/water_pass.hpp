@@ -41,6 +41,7 @@ class water_pass final : public recording_pass {
         return route == water_route::clipmap ? rings_ : surface_;
     }
     void ensure_buffers(gfx::device gpu, const water_images& water);
+    void release_unread_fields(pass_resources& sets) const;
     void bind_geometry(const gfx::recorder& commands, water_route route) const;
     void draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const;
 
@@ -53,6 +54,9 @@ class water_pass final : public recording_pass {
     water_neutral_resources neutral_;
     surface_program surface_{"water.surface"};
     surface_program rings_{"water.clipmap"};
+    // Textures of water fields: those the recorded sets may name, and those the sets of this record do.
+    std::vector<uint64_t> recorded_fields_;
+    std::vector<uint64_t> fields_;
     gfx::framebuffer_handle framebuffer_;
 };
 

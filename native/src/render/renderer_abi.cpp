@@ -393,6 +393,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                 }};
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
+            frame.water_fields = entry.state->assets.water_fields().lookup();
 
             try {
                 entry.state->resources.collect();

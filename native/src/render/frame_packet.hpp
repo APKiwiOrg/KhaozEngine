@@ -65,6 +65,9 @@ struct frame_packet {
     std::span<const std::byte> water_looks;
     std::span<const std::byte> water_planes;
     std::span<const std::byte> water_focus_axes;
+    khaoz_render_water_bathymetry water_bathymetry{};
+    // The reader of the packet sets it before it packs a frame.
+    water_field_lookup water_fields{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,

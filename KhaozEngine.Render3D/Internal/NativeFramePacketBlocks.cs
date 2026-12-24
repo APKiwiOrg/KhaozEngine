@@ -152,6 +152,9 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.FocusAxes).CopyTo(bytes),
             count: static (in Inputs input) => input.Water.FocusAxes.Length,
             present: static (in Inputs input) => !input.Water.FocusAxes.IsEmpty),
+        Block.Of<khaoz_render_water_bathymetry>(KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Water.Bathymetry),
+            present: static (in Inputs input) => input.Water.HasBathymetry),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

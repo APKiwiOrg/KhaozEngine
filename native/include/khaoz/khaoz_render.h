@@ -158,7 +158,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_SETTINGS = 28,
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
-    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31
+    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34
 };
 
 enum khaoz_render_rigid_flags {
@@ -843,6 +844,13 @@ typedef struct khaoz_render_water_focus_axes {
     float z[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
 } khaoz_render_water_focus_axes;
 
+/* The water depth every plane of the view lies over. The rectangle is absolute. */
+typedef struct khaoz_render_water_bathymetry {
+    uint64_t field_key; /* The caller key of a water bathymetry. */
+    float center[2];
+    float half_extents[2]; /* Positive. */
+} khaoz_render_water_bathymetry;
+
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u,
@@ -1264,7 +1272,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30) and focus axes (31). */
+/* looks (29), planes (30), focus axes (31) and a bathymetry (34). A field key without a live field counts as none. */
 /* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */

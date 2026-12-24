@@ -142,6 +142,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2062,6 +2063,30 @@ internal partial struct khaoz_render_water_focus_axes
 
     [InlineArray(97)]
     public partial struct _z_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_bathymetry
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[2]")]
+    public _center_e__FixedBuffer center;
+
+    [NativeTypeName("float[2]")]
+    public _half_extents_e__FixedBuffer half_extents;
+
+    [InlineArray(2)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _half_extents_e__FixedBuffer
     {
         public float e0;
     }

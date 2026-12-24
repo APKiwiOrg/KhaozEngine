@@ -97,6 +97,9 @@ void water_neutral_resources::abandon() noexcept {
 
 pass_access water_pass::access(const pass_context& context) const {
     const auto& images = context.frame.images;
+    // A view without water lets go of the fields the last one read.
+    if (!images.water.queued)
+        return {.active = !recorded_fields_.empty()};
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
     const std::size_t first = images.environment.has_atmosphere ? 0 : 1;
     std::size_t last = targets.size();
@@ -104,8 +107,7 @@ pass_access water_pass::access(const pass_context& context) const {
         last -= 2;
     else if (!has_directional_shadow(context.frame.shadow))
         --last;
-    return {
-        .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
+    return {.reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1)};
 }
 
 void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
@@ -138,16 +140,33 @@ void water_pass::prepare(pass_context& context) {
         rings_.pipeline = &water_pipeline(context, rings_.id, {.streams = ring_stream, .attributes = ring_attributes});
 }
 
+// The set of a field nothing reads any more would keep its texture alive.
+void water_pass::release_unread_fields(pass_resources& sets) const {
+    std::vector<uint64_t> unread;
+    for (const auto field : recorded_fields_)
+        if (std::ranges::find(fields_, field) == fields_.end())
+            unread.push_back(field);
+    if (!unread.empty())
+        sets.release_sets_naming(unread);
+}
+
 void water_pass::bind_shared_rows(pass_context& context) {
-    if (context.frame.images.water.draws.empty())
+    const auto& water = context.frame.images.water;
+    const auto bathymetry =
+        context.renderer.assets.water_fields().find(KHAOZ_ASSETS_WATER_BATHYMETRY, water.bathymetry_key);
+    fields_.clear();
+    if (bathymetry)
+        fields_.push_back(bathymetry->texels.id());
+    release_unread_fields(context.targets.passes());
+    if (water.draws.empty())
         return;
     auto& rigid = context.renderer.rigid;
     const auto& rows = rigid.bindings();
     const binding field{neutral_.field.borrow().id()};
     const binding point{rigid.point_sampler().id()};
     const auto scene_color =
-        context.frame.images.water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
-    const std::array bindings{field,
+        water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
+    const std::array bindings{bathymetry ? binding{bathymetry->texels.id()} : field,
                               binding{neutral_.linear_clamp.borrow().id()},
                               binding{neutral_.ocean.borrow().id()},
                               binding{rigid.linear_sampler().id()},
@@ -193,11 +212,13 @@ void water_pass::draw_geometry(const gfx::recorder& commands, const water_images
 }
 
 void water_pass::record(pass_context& context) {
+    const auto& water = context.frame.images.water;
+    if (!water.queued)
+        return;
     // Managed counts queued planes as one scene draw whether or not the view reaches one.
     ++context.result.scene_draw_count;
     clipmap_.record_uploads(context);
     const auto& commands = context.commands;
-    const auto& water = context.frame.images.water;
     if (water.draws.empty())
         return;
     upload(commands, slots_.buffer(), water.slots);
@@ -223,6 +244,7 @@ void water_pass::record(pass_context& context) {
 }
 
 void water_pass::publish() noexcept {
+    recorded_fields_.swap(fields_);
     slots_.publish();
     clipmap_.publish();
 }

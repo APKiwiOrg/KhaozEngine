@@ -148,6 +148,21 @@ void pack_look(water_uniform& uniform, const khaoz_render_water_look& look, floa
     uniform.column_albedo = lanes(look.column_albedo);
 }
 
+// The rectangle's corner and reciprocal size, and the world size of one texel.
+struct shore_rows {
+    frame_vec4 rect{};
+    float texel{};
+};
+
+shore_rows pack_shore(const khaoz_render_water_bathymetry& bathymetry, uint32_t resolution) noexcept {
+    const auto& center = bathymetry.center;
+    const auto& half = bathymetry.half_extents;
+    const std::array size{2.0F * half[0], 2.0F * half[1]};
+    const auto texels = static_cast<float>(resolution);
+    return {{center[0] - half[0], center[1] - half[1], 1.0F / size[0], 1.0F / size[1]},
+            managed_max(size[0] / texels, size[1] / texels)};
+}
+
 void append_quad(std::vector<frame_vec3>& vertices, const khaoz_render_water_plane& plane) {
     const auto& center = plane.center;
     const std::array x{center[0] - plane.half_extents[0], center[0] + plane.half_extents[0]};
@@ -174,6 +189,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     clipmaps.clear();
     clipmap_extent = {};
     draws.clear();
+    bathymetry_key = 0;
     column_planes = 0;
     queued = count != 0 || packet.water.parts != 0;
     supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
@@ -183,6 +199,11 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
 
     const view_frustum frustum{packet.view.view_projection};
     const auto frame = pack_frame(packet, view);
+    shore_rows shore;
+    if (const auto field = packet.water_fields(KHAOZ_ASSETS_WATER_BATHYMETRY, packet.water_bathymetry.field_key)) {
+        bathymetry_key = packet.water_bathymetry.field_key;
+        shore = pack_shore(packet.water_bathymetry, field->width);
+    }
     const water_clipmap_shape shape{packet.water};
     const auto origin = xyz(packet.view.render_origin);
     const water_clipmap_viewpoint viewpoint{xyz(packet.view.camera_position) - origin, origin};
@@ -219,7 +240,9 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         auto& uniform = slots[i].uniform;
         uniform = frame;
         pack_look(uniform, look, packet.view.effect_time_seconds);
+        uniform.bathymetry_rect = shore.rect;
         uniform.surf_shape[2] = plane.center[1];
+        uniform.surf_shape[3] = shore.texel;
         if (lights_column(look))
             uniform.column_albedo[3] = view.column_noise;
     }

@@ -1315,7 +1315,8 @@ draws through the focused grid, a row of focus axes (kind 31) with 97 line posit
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
 carry the cell size, ring size and geomorph band all planes share. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
-.NET bit for bit. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
+.NET bit for bit. A bathymetry row (kind 34) names the depth field under the whole view by its key and carries
+its absolute rectangle. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
@@ -1331,6 +1332,11 @@ skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or 
 Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the queue
 index.
 
+Every slot also carries the bathymetry's corner, reciprocal size and texel spacing, with the resolution of the
+live asset. The corner stays absolute, because the shader adds the render origin back before it looks up a depth.
+Shoaling and surf read the field only over the FFT ocean, so procedural water draws the same with and without
+one. A key without a live bathymetry counts as none.
+
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
 snapped to a multiple of twice its cell in absolute space, so a moved render origin changes the vertex
@@ -1344,7 +1350,7 @@ The water pass runs after the ground decals and before the scene color resolve, 
 frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
 and depth writes off, and reads the resolved scene depth. `water.clipmap` does the same from a 28-byte
 vertex, and each program is created for the first frame that draws a plane through it. Planes draw in
-queue order through one set per program whose slot is a dynamic uniform. The sets take the frame, cascade
+queue order through one set per program whose slot is a dynamic uniform and whose first texture is the bathymetry. The sets take the frame, cascade
 and atmosphere rows of the rigid set once every pass has published them, and bind black one-texel textures
 for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and

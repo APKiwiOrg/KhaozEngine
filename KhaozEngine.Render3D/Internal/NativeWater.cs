@@ -12,15 +12,17 @@ namespace KhaozEngine.Render3D.Internal;
 /// <summary>One view's water rows, borrowed from <see cref="NativeWaterCapture"/> until its next capture.</summary>
 internal readonly ref struct NativeWater(in khaoz_render_water_settings settings,
     ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
-    ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes)
+    ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry)
 {
     internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
     internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
     internal readonly ReadOnlySpan<khaoz_render_water_plane> Planes = planes;
     internal readonly ReadOnlySpan<khaoz_render_water_focus_axes> FocusAxes = focusAxes;
+    internal readonly ref readonly khaoz_render_water_bathymetry Bathymetry = ref bathymetry;
     readonly bool _queued = settings.parts != 0;
 
     internal bool IsEmpty => !_queued;
+    internal bool HasBathymetry => _queued && Bathymetry.field_key != 0;
 }
 
 internal sealed class NativeWaterCapture
@@ -31,6 +33,7 @@ internal sealed class NativeWaterCapture
     readonly List<khaoz_render_water_plane> _planes = [];
     readonly List<khaoz_render_water_focus_axes> _focusAxes = [];
     khaoz_render_water_settings _settings;
+    khaoz_render_water_bathymetry _bathymetry;
     uint? _sceneLook;
 
     internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, int boundedCount, in FrameView view, Vector3 eye,
@@ -40,12 +43,17 @@ internal sealed class NativeWaterCapture
         _planes.Clear();
         _focusAxes.Clear();
         _settings = default;
+        _bathymetry = default;
         if (!planes.IsEmpty || boundedCount > 0)
         {
             _settings = PackSettings(in view, post);
             if (!planes.IsEmpty) Require(KHAOZ_RENDER_WATER_PLANES);
             if (boundedCount > 0) Require(KHAOZ_RENDER_WATER_BOUNDED);
-            if (post.Water.Bathymetry is not null) Require(KHAOZ_RENDER_WATER_BATHYMETRY);
+            if (post.Water.Bathymetry is { } bathymetry)
+            {
+                Require(KHAOZ_RENDER_WATER_BATHYMETRY);
+                _bathymetry = PackBathymetry(bathymetry);
+            }
             try
             {
                 foreach (ref readonly var plane in planes) Add(in plane, view.RenderOrigin, eye, post.Water, in environment);
@@ -57,7 +65,7 @@ internal sealed class NativeWaterCapture
             }
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
-            CollectionsMarshal.AsSpan(_focusAxes));
+            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry);
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
@@ -212,6 +220,14 @@ internal sealed class NativeWaterCapture
         Write(row.column_extinction, column.ColumnExtinction);
         Write(row.column_scattering, column.ColumnScattering);
         Write(row.column_albedo, column.ColumnAlbedo);
+        return row;
+    }
+
+    static khaoz_render_water_bathymetry PackBathymetry(WaterBathymetry field)
+    {
+        var row = new khaoz_render_water_bathymetry { field_key = NativeBathymetryKey.Of(field) };
+        Write(row.center, new Vector2(field.CenterX, field.CenterZ));
+        Write(row.half_extents, new Vector2(field.HalfExtentX, field.HalfExtentZ));
         return row;
     }
 

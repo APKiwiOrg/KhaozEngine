@@ -22,7 +22,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     }
 
     (int Width, int Height) _viewport;
-    bool _hasRecordedFrame;
+    bool _hasRecordedFrame, _carriesBathymetry;
 
     internal ulong? LastPacketDigest { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
@@ -65,6 +65,7 @@ internal sealed class NativeSceneRenderer : IDisposable
             lights, in pointClusterView, effects, decals, water);
         var prepared = _renderer.Prepare(packet);
         LastPacketDigest = prepared.packet_digest;
+        _carriesBathymetry = water.HasBathymetry;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
@@ -88,6 +89,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         {
             _hasRecordedFrame = true;
             Assets.CommitGradeLook(retire);
+            if (_carriesBathymetry) Assets.CommitBathymetry(retire);
             Assets.ObserveGradeFailure(retire);
         }
         return result;

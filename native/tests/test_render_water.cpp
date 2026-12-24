@@ -5,13 +5,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace khaoz::render {
 namespace {
 
 template <uint32_t Planes> struct sized_water_packet {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(sized_water_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    // The header counts the first five. A test that needs a field raises the count.
+    std::array<khaoz_render_packet_block, 6> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(sized_water_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(sized_water_packet, settings), sizeof(settings), 1,
          sizeof(settings), 0},
@@ -20,12 +22,15 @@ template <uint32_t Planes> struct sized_water_packet {
         {KHAOZ_RENDER_BLOCK_WATER_PLANES, offsetof(sized_water_packet, planes), sizeof(planes), Planes,
          sizeof(khaoz_render_water_plane), 0},
         {KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES, offsetof(sized_water_packet, axes), sizeof(axes), 1, sizeof(axes), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY, offsetof(sized_water_packet, bathymetry), sizeof(bathymetry), 1,
+         sizeof(bathymetry), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_water_settings settings{};
     std::array<khaoz_render_water_look, 2> looks{};
     std::array<khaoz_render_water_plane, Planes> planes{};
     khaoz_render_water_focus_axes axes{};
+    khaoz_render_water_bathymetry bathymetry{};
 
     sized_water_packet() {
         settings.parts = KHAOZ_RENDER_WATER_PLANES;
@@ -151,6 +156,39 @@ TEST_SUITE("RenderWater") {
         CHECK(phase() == 0.0F);
         decoded.quality.flags |= KHAOZ_RENDER_QUALITY_TEMPORAL_RESOLVE;
         CHECK(phase() == 6.0F);
+    }
+
+    TEST_CASE("PlanesCarryTheFieldsThatAreStillLive") {
+        constexpr uint64_t live = 7;
+        water_packet packet;
+        packet.header.block_count = 6;
+        packet.view.render_origin[0] = 100.0F;
+        packet.bathymetry = {live, {40.0F, -8.0F}, {16.0F, 4.0F}};
+        frame_packet decoded;
+        const auto pack = [&](uint64_t key) {
+            packet.bathymetry.field_key = key;
+            khaoz_render_refusal refusal{};
+            REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            decoded.water_fields.resolve = [](const void*, khaoz_assets_kind kind, uint64_t named) noexcept {
+                return named == live && kind == KHAOZ_ASSETS_WATER_BATHYMETRY
+                           ? std::optional{water_field_facts{64, 64, 0}}
+                           : std::nullopt;
+            };
+            prepared_frame frame;
+            decoded.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            return frame.images.water;
+        };
+        const auto shore = pack(live);
+        CHECK(shore.bathymetry_key == live);
+        for (const auto& slot : shore.slots) {
+            // Absolute, because the shader puts the render origin back before it looks up a depth.
+            CHECK(slot.uniform.bathymetry_rect == frame_vec4{24.0F, -12.0F, 0.03125F, 0.125F});
+            CHECK(slot.uniform.surf_shape[3] == 0.5F);
+        }
+        const auto stale = pack(live + 1);
+        CHECK(stale.bathymetry_key == 0);
+        CHECK(stale.slots.at(0).uniform.bathymetry_rect == frame_vec4{});
+        CHECK(stale.slots.at(0).uniform.surf_shape[3] == 0.0F);
     }
 
     TEST_CASE("AnUnseenPlaneKeepsItsSlotAndTakesNoGeometry") {

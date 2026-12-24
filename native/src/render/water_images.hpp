@@ -3,6 +3,7 @@
 #include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
 #include "water_clipmap.hpp"
+#include "water_field_lookup.hpp"
 
 #include <vector>
 
@@ -63,6 +64,8 @@ struct water_images {
     // Room for the largest grid any queued plane needs, seen or not. Empty without a clipmap plane in view.
     water_clipmap_extent clipmap_extent;
     std::vector<water_draw> draws;
+    // The live bathymetry the slots describe, or zero.
+    uint64_t bathymetry_key{};
     // Queued planes whose look lights the column, seen or not.
     uint32_t column_planes{};
     bool queued{};

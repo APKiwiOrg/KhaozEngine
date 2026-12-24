@@ -236,6 +236,10 @@ public sealed partial class NativeLoaderTests
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
                  nameof(khaoz_render_water_focus_axes.z)]);
+            CheckNativeLayout<khaoz_render_water_bathymetry>(native, ref member,
+                [nameof(khaoz_render_water_bathymetry.field_key),
+                 nameof(khaoz_render_water_bathymetry.center),
+                 nameof(khaoz_render_water_bathymetry.half_extents)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),

@@ -12,6 +12,9 @@ extern "C" {
 #define KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT 128u
 #define KHAOZ_ASSETS_GRADE_ATLAS_BYTES 262144u
 #define KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE 1024u
+#define KHAOZ_ASSETS_WATER_SPECTRUM_MIN_SIDE 32u
+#define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_SIDE 256u
+#define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES 3u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -21,7 +24,8 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_GRADE_LOOK = 5,
     KHAOZ_ASSETS_SKINNED_MESH = 6,
     KHAOZ_ASSETS_WATER_OPTICS = 7,
-    KHAOZ_ASSETS_WATER_BATHYMETRY = 8
+    KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
+    KHAOZ_ASSETS_WATER_SPECTRUM = 9
 };
 
 enum khaoz_assets_field {
@@ -48,7 +52,8 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_BONE_COUNT = 21,
     KHAOZ_ASSETS_SOURCE = 22,
     KHAOZ_ASSETS_BOUNDS = 23,
-    KHAOZ_ASSETS_MODE = 24
+    KHAOZ_ASSETS_MODE = 24,
+    KHAOZ_ASSETS_CASCADE_COUNT = 25
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -124,6 +129,23 @@ typedef struct khaoz_assets_water_bathymetry_desc {
     uint32_t pixel_bytes; /* Exactly resolution times resolution times eight. */
     uint32_t resolution;  /* Texels per side, from 2 to KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE. */
 } khaoz_assets_water_bathymetry_desc;
+
+/* The waves of an FFT ocean at time zero, with what the water shader reads about each cascade. A lane past the */
+/* cascade count is zero. */
+typedef struct khaoz_assets_water_spectrum_desc {
+    uint32_t size;          /* sizeof(khaoz_assets_water_spectrum_desc), in bytes. */
+    uint32_t version;       /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;    /* Nonzero facade identity of one baked sea. */
+    const void* pixels;     /* Cascade by cascade, packed rows of four little-endian binary32 per wave number: the */
+                            /* amplitude and the conjugate of the amplitude of the opposite wave. */
+    uint32_t pixel_bytes;   /* Exactly resolution times resolution times cascade_count times sixteen. */
+    uint32_t resolution;    /* Wave numbers per axis: 32, 64, 128 or 256. */
+    uint32_t cascade_count; /* From 1 to KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES. */
+    float tile_metres[3];   /* The period of each cascade. Positive. */
+    float slope_variance[3];
+    float mean_wave_number[3]; /* Weighted by energy, in radians per metre. */
+    float significant_height;  /* Metres, over every cascade. */
+} khaoz_assets_water_spectrum_desc;
 
 typedef struct khaoz_assets_material_desc {
     uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
@@ -240,12 +262,18 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_bathymetry_create(khaoz_ren
                                                                        khaoz_render_resource_token* field,
                                                                        khaoz_render_refusal* refusal);
 
-/* Remove the packet lookup of an optics field or a bathymetry immediately and retain its texture until release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_spectrum_create(khaoz_renderer_token renderer,
+                                                                     const khaoz_assets_water_spectrum_desc* desc,
+                                                                     khaoz_render_resource_token* field,
+                                                                     khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup of an optics field, a bathymetry or a spectrum immediately and retain its texels until */
+/* release. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_renderer_token renderer,
                                                                      khaoz_render_resource_token field,
                                                                      khaoz_render_refusal* refusal);
 
-/* Synchronous readback of a live optics field or bathymetry into exactly the bytes it was created from. */
+/* Synchronous readback of a live optics field, bathymetry or spectrum into exactly the bytes it was created from. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token renderer,
                                                                 khaoz_render_resource_token field, void* pixels,
                                                                 uint32_t pixel_bytes, khaoz_render_refusal* refusal);

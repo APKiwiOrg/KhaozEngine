@@ -357,9 +357,46 @@ TEST_SUITE("RenderAssets") {
             CHECK(bad_bathymetry([](auto& desc) { desc.pixel_bytes *= 2; }, KHAOZ_ASSETS_PIXEL_BYTES) ==
                   bounds{32, 64});
 
+            const std::vector<float> waves(size_t{32} * 32 * 2 * 4, 1.5F);
+            const khaoz_assets_water_spectrum_desc spectrum{.size = sizeof(khaoz_assets_water_spectrum_desc),
+                                                            .version = KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                            .caller_key = 42,
+                                                            .pixels = waves.data(),
+                                                            .pixel_bytes = 32768,
+                                                            .resolution = 32,
+                                                            .cascade_count = 2,
+                                                            .tile_metres = {250, 60, 0},
+                                                            .slope_variance = {0.5F, 0.25F, 0},
+                                                            .mean_wave_number = {0.125F, 2, 0},
+                                                            .significant_height = 3};
+            const auto bad_spectrum = [&](auto edit, khaoz_assets_field field) {
+                auto desc = spectrum;
+                edit(desc);
+                return refuses(khaoz_assets_water_spectrum_create, desc, KHAOZ_ASSETS_WATER_SPECTRUM, field);
+            };
+            CHECK(bad_spectrum([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            for (const uint32_t side : {16U, 48U, 512U})
+                CHECK(bad_spectrum([=](auto& desc) { desc.resolution = side; }, KHAOZ_ASSETS_WIDTH) ==
+                      bounds{256, side});
+            for (const uint32_t count : {0U, 4U})
+                CHECK(bad_spectrum([=](auto& desc) { desc.cascade_count = count; }, KHAOZ_ASSETS_CASCADE_COUNT) ==
+                      bounds{3, count});
+            CHECK(bad_spectrum([](auto& desc) { desc.cascade_count = 1; }, KHAOZ_ASSETS_PIXEL_BYTES) ==
+                  bounds{16384, 32768});
+
             // One key names a field of each kind.
             ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &first, nullptr));
             ok(khaoz_assets_water_bathymetry_create(scene.renderer, &bathymetry, &floor, nullptr));
+            khaoz_render_resource_token sea{};
+            ok(khaoz_assets_water_spectrum_create(scene.renderer, &spectrum, &sea, nullptr));
+            const auto swell = store.find_spectrum(42).value_or(khaoz::render::water_spectrum{});
+            CHECK(swell.token == sea);
+            CHECK(swell.facts.resolution == 32);
+            CHECK(swell.facts.cascades == 2);
+            CHECK(swell.facts.tile_metres == std::array{250.0F, 60.0F, 0.0F});
+            CHECK(swell.facts.slope_variance == std::array{0.5F, 0.25F, 0.0F});
+            CHECK(swell.facts.mean_wave_number == std::array{0.125F, 2.0F, 0.0F});
+            CHECK(swell.facts.significant_height == 3.0F);
             using identity = std::tuple<khaoz_render_resource_token, uint32_t, uint32_t, uint32_t>;
             const auto live = [&](khaoz_assets_kind kind) {
                 const auto field = store.find(kind, 42);
@@ -390,6 +427,14 @@ TEST_SUITE("RenderAssets") {
                                                 &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.block_kind == KHAOZ_ASSETS_WATER_BATHYMETRY);
             CHECK(refusal.expected == sizeof(read_shore));
+
+            ok(khaoz_assets_water_field_unpublish(scene.renderer, sea, nullptr));
+            CHECK_FALSE(store.find_spectrum(42));
+            std::vector<float> read_waves(waves.size());
+            ok(khaoz_assets_water_field_read(scene.renderer, sea, read_waves.data(), spectrum.pixel_bytes, nullptr));
+            CHECK(read_waves == waves);
+            ok(khaoz_assets_release(scene.renderer, sea, nullptr));
+            expect_stale_release(scene, KHAOZ_ASSETS_WATER_SPECTRUM, sea);
 
             ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, nullptr));
             ok(khaoz_assets_release(scene.renderer, first, nullptr));

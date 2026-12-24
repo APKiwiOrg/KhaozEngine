@@ -756,6 +756,17 @@ enum khaoz_render_water_parts {
     KHAOZ_RENDER_WATER_BOUNDED = 1u << 8u
 };
 
+/* The sea every plane with FFT waves draws, or all zero without one. Its waves follow the frame's effect time. */
+typedef struct khaoz_render_water_ocean {
+    uint64_t spectrum_key;  /* The caller key of a water spectrum. */
+    float choppiness;       /* Not negative. */
+    float depth_metres;     /* Zero or less means deep water. */
+    float foam_gain;        /* Not negative. */
+    float foam_bias;        /* The Jacobian under which foam grows. */
+    float foam_dissipation; /* Not negative, per second. */
+    uint32_t reserved;
+} khaoz_render_water_ocean;
+
 /* The reflected palette is present whatever the background draws. Disc directions are unit vectors to the body. */
 /* Invert the jittered raster view-projection before GPU clip correction. */
 typedef struct khaoz_render_water_settings {
@@ -775,6 +786,7 @@ typedef struct khaoz_render_water_settings {
     int32_t clipmap_ring_cells; /* As requested. The renderer rounds it to a ring it can build. */
     float clipmap_geomorph_band;
     uint32_t reserved;
+    khaoz_render_water_ocean ocean;
 } khaoz_render_water_settings;
 
 enum khaoz_render_water_wave_source { KHAOZ_RENDER_WATER_PROCEDURAL = 0, KHAOZ_RENDER_WATER_FFT_OCEAN = 1 };

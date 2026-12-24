@@ -1352,7 +1352,9 @@ the shadow of a caster widens per metre under water. Plane rows (kind 30) keep q
 and the absolute floor of the body. A plane without a floor says so in a flag of its own. Each names its look and, when it
 draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
-carry the cell size, ring size and geomorph band all planes share. A plane with an optics field names a row
+carry the cell size, ring size and geomorph band all planes share. A frame with a plane whose look has FFT waves
+names the spectrum of its sea there and carries the choppiness, the water depth and the gain, bias and dissipation
+of the foam. A plane with an optics field names a row
 of bindings (kind 35), which holds the key of the field, the absolute corner and reference height of the
 rectangle it covers and its size. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
@@ -1677,8 +1679,8 @@ Readback takes the source description from the caller. Submit writes to the sing
 calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
-The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields and
-bathymetries into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
+bathymetries and ocean spectra into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1701,6 +1703,11 @@ key is a number for its object and the object's revision, because two fresh obje
 Neither field changes once it exists. An edited or replaced bathymetry is a new asset, so its upload never
 waits for the device, and the old one retires after the first record that carried the new one. Unpublishing
 drops the key at once and keeps the texture until the host releases its token.
+
+An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 64, 128 or 256 wave numbers a side,
+with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
+it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
+changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated

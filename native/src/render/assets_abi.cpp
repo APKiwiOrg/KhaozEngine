@@ -185,6 +185,13 @@ khaoz_status KHAOZ_CALL khaoz_assets_water_bathymetry_create(khaoz_renderer_toke
     return create(renderer, KHAOZ_ASSETS_WATER_BATHYMETRY, desc, field, refusal, &asset_store::create_water_bathymetry);
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_water_spectrum_create(khaoz_renderer_token renderer,
+                                                           const khaoz_assets_water_spectrum_desc* desc,
+                                                           khaoz_render_resource_token* field,
+                                                           khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_SPECTRUM, desc, field, refusal, &asset_store::create_water_spectrum);
+}
+
 // The ABI checks the owner and kind of both handles.
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_renderer_token renderer,

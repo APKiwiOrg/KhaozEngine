@@ -13,6 +13,7 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_SKINNED_MESH = 6,
     KHAOZ_ASSETS_WATER_OPTICS = 7,
     KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
+    KHAOZ_ASSETS_WATER_SPECTRUM = 9,
 }
 
 internal enum khaoz_assets_field
@@ -41,6 +42,7 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_SOURCE = 22,
     KHAOZ_ASSETS_BOUNDS = 23,
     KHAOZ_ASSETS_MODE = 24,
+    KHAOZ_ASSETS_CASCADE_COUNT = 25,
 }
 
 internal enum khaoz_assets_reason
@@ -161,6 +163,59 @@ internal unsafe partial struct khaoz_assets_water_bathymetry_desc
 
     [NativeTypeName("uint32_t")]
     public uint resolution;
+}
+
+internal unsafe partial struct khaoz_assets_water_spectrum_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint resolution;
+
+    [NativeTypeName("uint32_t")]
+    public uint cascade_count;
+
+    [NativeTypeName("float[3]")]
+    public _tile_metres_e__FixedBuffer tile_metres;
+
+    [NativeTypeName("float[3]")]
+    public _slope_variance_e__FixedBuffer slope_variance;
+
+    [NativeTypeName("float[3]")]
+    public _mean_wave_number_e__FixedBuffer mean_wave_number;
+
+    public float significant_height;
+
+    [InlineArray(3)]
+    public partial struct _tile_metres_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _slope_variance_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _mean_wave_number_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal partial struct khaoz_assets_material_desc
@@ -352,6 +407,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_water_spectrum_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_water_spectrum_desc *")] khaoz_assets_water_spectrum_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* field, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_water_field_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong field, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -376,4 +435,13 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE 1024u")]
     public const uint KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE = 1024U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_SPECTRUM_MIN_SIDE 32u")]
+    public const uint KHAOZ_ASSETS_WATER_SPECTRUM_MIN_SIDE = 32U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_SIDE 256u")]
+    public const uint KHAOZ_ASSETS_WATER_SPECTRUM_MAX_SIDE = 256U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES 3u")]
+    public const uint KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES = 3U;
 }

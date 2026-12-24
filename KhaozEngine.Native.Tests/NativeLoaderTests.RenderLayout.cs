@@ -159,6 +159,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_ambient_occlusion.strength),
                  nameof(khaoz_render_ambient_occlusion.has_inverse_projection),
                  nameof(khaoz_render_ambient_occlusion.reserved)]);
+            CheckNativeLayout<khaoz_render_water_ocean>(native, ref member,
+                [nameof(khaoz_render_water_ocean.spectrum_key),
+                 nameof(khaoz_render_water_ocean.choppiness),
+                 nameof(khaoz_render_water_ocean.depth_metres),
+                 nameof(khaoz_render_water_ocean.foam_gain),
+                 nameof(khaoz_render_water_ocean.foam_bias),
+                 nameof(khaoz_render_water_ocean.foam_dissipation),
+                 nameof(khaoz_render_water_ocean.reserved)]);
             CheckNativeLayout<khaoz_render_water_settings>(native, ref member,
                 [nameof(khaoz_render_water_settings.parts),
                  nameof(khaoz_render_water_settings.disc_count),
@@ -175,7 +183,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_settings.clipmap_cell_size),
                  nameof(khaoz_render_water_settings.clipmap_ring_cells),
                  nameof(khaoz_render_water_settings.clipmap_geomorph_band),
-                 nameof(khaoz_render_water_settings.reserved)]);
+                 nameof(khaoz_render_water_settings.reserved),
+                 nameof(khaoz_render_water_settings.ocean)]);
             CheckNativeLayout<khaoz_render_water_look>(native, ref member,
                 [nameof(khaoz_render_water_look.deep_color),
                  nameof(khaoz_render_water_look.shallow_color),

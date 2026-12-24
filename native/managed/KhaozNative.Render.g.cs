@@ -373,6 +373,12 @@ internal partial struct khaoz_render_shadow_diagnostics
     [NativeTypeName("uint32_t")]
     public uint has_held_light;
 
+    [NativeTypeName("uint32_t")]
+    public uint skinned_caster_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_draw_calls;
+
     [InlineArray(4)]
     public partial struct _rigid_span_counts_e__FixedBuffer
     {
@@ -2398,6 +2404,8 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 24,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 26,
 }
 
 internal partial struct khaoz_render_atmosphere_counts

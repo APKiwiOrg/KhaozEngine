@@ -32,18 +32,22 @@ cascade_route route_for(shadow_cast_kind kind, bool masked) noexcept {
     return kind == shadow_cast_kind::dissolving ? cascade_route::dissolve : cascade_route::opaque;
 }
 
+gfx::pipeline_desc cascade_caster_pipeline(std::span<const gfx::vertex_stream> streams,
+                                           std::span<const gfx::vertex_attribute> attributes,
+                                           gfx::cull_mode cull) noexcept {
+    return {.streams = streams, .attributes = attributes, .colors = atlas_colors, .depth = atlas_depth, .cull = cull};
+}
+
 void cascade_depth_routes::ensure(pass_context& context, cascade_route route, gfx::buffer_handle cascades) {
     const auto gpu = context.renderer.gpu;
     auto& entry = entries_.at(index(route));
     const bool solid = route == cascade_route::opaque;
     if (entry.cascades.borrow().id() == 0) {
-        const gfx::pipeline_desc description{
-            .streams = caster_streams,
-            .attributes = solid ? std::span<const gfx::vertex_attribute>{solid_caster_attributes}
-                                : std::span<const gfx::vertex_attribute>{dissolving_caster_attributes},
-            .colors = atlas_colors,
-            .depth = atlas_depth,
-            .cull = cuts_out(route) ? gfx::cull_mode::none : gfx::cull_mode::front};
+        const auto description =
+            cascade_caster_pipeline(caster_streams,
+                                    solid ? std::span<const gfx::vertex_attribute>{solid_caster_attributes}
+                                          : std::span<const gfx::vertex_attribute>{dissolving_caster_attributes},
+                                    cuts_out(route) ? gfx::cull_mode::none : gfx::cull_mode::front);
         entry.pipeline = &context.pipeline({programs.at(index(route)), {}, cascade_window}, description);
         entry.cascades =
             gpu.create_set(entry.pipeline->layout(0),

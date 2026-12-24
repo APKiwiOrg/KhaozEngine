@@ -9,6 +9,7 @@ add_library(khaoz_render_objects OBJECT
     asset_store.cpp
     assets_abi.cpp
     cascade_depth_routes.cpp
+    cascade_skins.cpp
     compute_pipeline.cpp
     deformed_skin_pass.cpp
     directional_cascade_images.cpp
@@ -90,7 +91,7 @@ endif()
 set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambient_occlusion_images.cpp frame_packers.cpp ground_decal_images.cpp water_images.cpp water_clipmap.cpp screen_effect_images.cpp rigid_packer.cpp environment_images.cpp directional_cascade_images.cpp directional_cascade_math.cpp
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
-    skin_deform.cpp skinned_packer.cpp
+    skin_deform.cpp skinned_packer.cpp cascade_skins.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")

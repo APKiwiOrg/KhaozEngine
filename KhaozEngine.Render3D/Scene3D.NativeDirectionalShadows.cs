@@ -123,8 +123,9 @@ public sealed partial class Scene3D
             resolutionChanged: (flags & KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED) != 0,
             lightMatrixChanged: (flags & KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED) != 0,
             casterDataChanged: (flags & KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED) != 0,
-            skinnedCasterCount: 0, cascadeCount: (int)native.cascade_count,
-            rigidSpanCounts: native.rigid_span_counts, rigidDrawCalls: (int)native.rigid_draw_calls, skinnedDrawCalls: 0);
+            skinnedCasterCount: (int)native.skinned_caster_count, cascadeCount: (int)native.cascade_count,
+            rigidSpanCounts: native.rigid_span_counts, rigidDrawCalls: (int)native.rigid_draw_calls,
+            skinnedDrawCalls: (int)native.skinned_draw_calls);
 
         if (!rendered) return;
         for (int cascade = 0; cascade < ShadowSettings.MaxCascades; cascade++)
@@ -132,5 +133,14 @@ public sealed partial class Scene3D
             _nativeCascadeSpanCounts[cascade] = native.rigid_span_counts[cascade];
             _cascadeCasterCounts[cascade] = native.cascade_caster_counts[cascade];
         }
+    }
+
+    internal float[] ReadNativeShadowMap()
+    {
+        int bytes = CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS, []);
+        if (bytes == 0) return [];
+        float[] image = new float[bytes / sizeof(float)];
+        CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS, MemoryMarshal.AsBytes(image.AsSpan()));
+        return image;
     }
 }

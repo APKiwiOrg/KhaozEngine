@@ -12,7 +12,6 @@
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
 #include "skinned_geometry_pass.hpp"
-#include "skinned_upload.hpp"
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
@@ -47,7 +46,7 @@ pass_list production_passes(recording_calls& calls) {
     auto decal_upload = std::make_unique<ground_decal_upload>();
     auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
-    auto shadow = std::make_unique<directional_shadow_pass>(buffers);
+    auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins);
     const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
     auto point = std::make_unique<point_shadow_pass>(buffers);
@@ -98,6 +97,12 @@ frame_recording::frame_recording(const khaoz_render_renderer_desc& desc)
 std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const noexcept {
     if (diagnostics_.recorded && calls_.atmosphere != nullptr)
         return calls_.atmosphere->lookup_lut(kind);
+    return std::nullopt;
+}
+
+std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS && calls_.shadows != nullptr)
+        return calls_.shadows->rendered_atlas();
     return std::nullopt;
 }
 

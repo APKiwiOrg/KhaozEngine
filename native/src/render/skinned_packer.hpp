@@ -53,13 +53,11 @@ struct packed_skin {
     uint32_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
-    uint8_t cascades{};
+    uint8_t cascades{}; // Whose view of the sphere keeps the skin. A caster draws into every cascade.
     bool main_pass{};
     bool dissolving{};
 
-    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept {
-        return ((uint32_t{cascades} >> cascade) & 1U) != 0;
-    }
+    [[nodiscard]] bool casts() const noexcept { return kind != shadow_cast_kind::none; }
 };
 
 // A kept skin the CPU cannot deform, because the vertex needs a bone past the palette.

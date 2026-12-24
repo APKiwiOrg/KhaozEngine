@@ -42,6 +42,7 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    [[nodiscard]] std::optional<recorded_lut> cascade_atlas(uint32_t kind) const noexcept;
     [[nodiscard]] std::optional<temporal_count_grid> armed_counts(uint32_t kind) const noexcept;
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();

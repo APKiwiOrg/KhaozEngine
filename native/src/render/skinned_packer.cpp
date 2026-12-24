@@ -154,13 +154,13 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
         ++live_count;
         const bool shadow_only = (row.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) != 0;
         packed_skin skin{.mesh_key = row.mesh_key, .kind = cast_kind(row), .dissolving = dissolves(row)};
-        caster_count += static_cast<uint32_t>(skin.kind != shadow_cast_kind::none);
+        caster_count += static_cast<uint32_t>(skin.casts());
         skin.main_pass = !shadow_only && (row.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) == 0;
         drawn_count += static_cast<uint32_t>(skin.main_pass);
         culled_count += static_cast<uint32_t>(!shadow_only && !skin.main_pass);
         skin.sphere = world_sphere(mesh->bounds, row.transform, fused);
         skin.sphere.radius *= pose_margin;
-        if (skin.kind != shadow_cast_kind::none) {
+        if (skin.casts()) {
             const auto center = skin.sphere.center - origin;
             for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade)
                 if (cascades[cascade].intersects(center, skin.sphere.radius))

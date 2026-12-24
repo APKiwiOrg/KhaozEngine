@@ -10,8 +10,8 @@ pass_access deformed_skin_upload::access(const pass_context& context) const {
 
 void deformed_skin_upload::prepare(pass_context& context) {
     const auto& skins = context.frame.images.skins;
-    vertices_.reserve(context.renderer.gpu, skins.vertices.size());
-    instances_.reserve(context.renderer.gpu, skins.instances.size());
+    vertices_.reserve(context, skins.vertices.size());
+    instances_.reserve(context, skins.instances.size());
 }
 
 void deformed_skin_upload::record(pass_context& context) {

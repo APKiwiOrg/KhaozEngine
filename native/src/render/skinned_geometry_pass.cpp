@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_pass.hpp"
 #include "renderer_state.hpp"
+#include "rest_vertex_layout.hpp"
 #include "skinned_upload.hpp"
 
 #include <algorithm>
@@ -9,39 +10,18 @@
 namespace khaoz::render {
 namespace {
 
-using enum gfx::vertex_format;
-
 constexpr std::string_view skinned_program = "model.skinned";
-constexpr std::string_view palette_set = "model.skinned.palette";
 constexpr std::array dynamic_slots{dynamic_uniform{0, 3}, dynamic_uniform{2, 0}};
-constexpr std::array rest_stream{gfx::vertex_stream{96}};
-constexpr std::array<gfx::vertex_attribute, 7> rest_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {0, 64, float4},
-    {0, 80, float4},
-}};
 
 const frame_pipeline& skinned_pipeline(pass_context& context, bool dissolving) {
     const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
-    gfx::pipeline_desc desc{.streams = rest_stream, .attributes = rest_attributes};
+    gfx::pipeline_desc desc{.streams = rest_streams, .attributes = rest_attributes};
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     return context.pipeline(
         {dissolving ? "model.skinned-dissolve" : skinned_program, layout.key().output.model_variant(), dynamic_slots},
         desc);
-}
-
-// The set of an earlier output variant would keep every buffer alive that this frame replaced.
-gfx::set_handle replace_set(frame_targets& targets, std::string_view name, gfx::layout_handle layout,
-                            std::span<const gfx::resource_binding> bindings) {
-    const auto set = targets.resource_set(name, layout, bindings);
-    targets.passes().release_sets_except(name, bindings);
-    return set;
 }
 
 } // namespace
@@ -63,10 +43,10 @@ void skinned_geometry_pass::bind_shared_rows(pass_context& context) {
     const auto& shared = context.renderer.rigid.bindings();
     const auto row = [&](uint32_t slot) { return shared.shared(slot); };
     const auto& pipeline = any_pipeline();
-    frame_set_ = replace_set(
-        context.targets, skinned_program, pipeline.layout(0),
+    frame_set_ = context.targets.resource_set(
+        skinned_program, pipeline.layout(0),
         std::array{row(0), row(1), row(2), uploads_.header(), row(11), row(12), row(13), row(15), row(16), row(17)});
-    palette_set_ = replace_set(context.targets, palette_set, pipeline.layout(2), std::array{uploads_.palette()});
+    palette_set_ = uploads_.palette_set(context, pipeline.layout(2));
 }
 
 void skinned_geometry_pass::draw(const gfx::recorder& commands, uint32_t index, const packed_skin&,
@@ -74,9 +54,7 @@ void skinned_geometry_pass::draw(const gfx::recorder& commands, uint32_t index, 
     commands.set_resource_set(0, frame_set_, index * static_cast<uint32_t>(sizeof(skin_header_slot)));
     commands.set_resource_set(1, mesh.skinned_set);
     commands.set_resource_set(2, palette_set_, index * skin_palette_bytes);
-    commands.set_vertex_buffer(0, mesh.vertices);
-    commands.set_index_buffer(mesh.indices, mesh.index_format);
-    commands.draw_indexed(mesh.index_count);
+    draw_rest(commands, mesh);
 }
 
 } // namespace khaoz::render

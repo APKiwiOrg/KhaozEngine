@@ -174,9 +174,10 @@ inline auto require_recording(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
     return list->active;
 }
 
-inline auto require_live_recording(const device& owner, command_identity commands) {
+// The caller checked under the same device lock that the device is operational.
+inline auto require_live_recording(command_identity commands) {
     auto work = require_recording(commands.owner, commands.list);
-    owner.require_live();
+    gpu::require_not_lost(commands.owner);
     return work;
 }
 

@@ -59,13 +59,13 @@ khaoz_status khaoz::vulkan::legacy::commands_copy_swapchain_color(khaoz_gpu_hand
     using namespace khaoz::vulkan;
     return with_work(owner, refusal, [&](auto& device, auto& lock) {
         if (device.is_lost())
-            static_cast<void>(require_live_recording(device, {owner, commands}));
+            static_cast<void>(require_live_recording({owner, commands}));
         static_cast<void>(device.require_copyable_frame());
         const command_list_lock serial(device, lock, {owner, commands});
         const auto& frame = device.require_copyable_frame();
         auto target = registry().get<texture>(owner, destination, KHAOZ_GPU_KIND_TEXTURE);
         require_copy_shape(frame, *target, destination);
-        auto work = require_live_recording(device, {owner, commands});
+        auto work = require_live_recording({owner, commands});
         if (work->bound_frame() != frame.presentation)
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_SWAPCHAIN_NOT_BOUND,
                    "The recording must bind the currently acquired image", commands);

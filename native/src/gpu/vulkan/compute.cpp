@@ -270,7 +270,7 @@ void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle comma
     std::unique_lock lock(mutex);
     require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_live_recording(*this, {owner, commands});
+    auto work = require_live_recording({owner, commands});
     auto target = registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
     while_unlocked(lock, [&] {
         const auto active = std::move(work);
@@ -289,7 +289,7 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
     const auto set =
         binding.set == 0 ? nullptr : registry().get<resource_set>(owner, binding.set, KHAOZ_GPU_KIND_RESOURCE_SET);
     require_set_bind(set.get(), binding);
-    require_live();
+    gpu::require_not_lost(owner);
     if (list->active != nullptr && !list->sealed)
         list->active->set_compute_resource_set(binding.slot, set, binding.dynamic_offset);
 }
@@ -300,7 +300,7 @@ gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, kha
     std::unique_lock lock(mutex);
     require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    require_live_recording(*this, {owner, commands})->require_compute_pipeline(commands);
+    require_live_recording({owner, commands})->require_compute_pipeline(commands);
     const auto& limits = physical.properties.limits.maxComputeWorkGroupCount;
     return {limits[0], limits[1], limits[2]};
 }
@@ -312,7 +312,7 @@ void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
     std::unique_lock lock(mutex);
     require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_live_recording(*this, {owner, commands});
+    auto work = require_live_recording({owner, commands});
     work->require_compute_pipeline(commands);
     const auto frame = uniforms.current();
     while_unlocked(lock, [&] {

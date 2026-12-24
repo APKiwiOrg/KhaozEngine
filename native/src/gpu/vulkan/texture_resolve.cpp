@@ -31,7 +31,7 @@ void device::resolve(gpu::resolve_recording target, const khaoz_gpu_texture_reso
     std::unique_lock lock(mutex);
     require_operational();
     const command_list_lock serial(*this, lock, {target.owner, target.commands});
-    auto work = require_live_recording(*this, {target.owner, target.commands});
+    auto work = require_live_recording({target.owner, target.commands});
     while_unlocked(lock, [&] {
         const auto active = std::move(work);
         const auto source = resolve_image(target, request.source);

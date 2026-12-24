@@ -229,7 +229,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 41 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 42 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -288,6 +288,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
 - With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
   then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- **Breaking.** Both Vulkan providers refuse a machine without a Vulkan loader, driver or device with the new
+  `VulkanBackendCreationRefusal.DriverMissing`, and one where the loader or every adapter stays below Vulkan 1.3 with
+  the new `DriverTooOld`. These cases gave `MachineUnsupported`, `PhysicalDevicesMissing`, `EligibleDeviceMissing` or
+  `NativeCallFailed` before. Creation with frozen diagnostic settings keeps its own reasons. Native callers read an
+  adapter's version from `khaoz_gpu_adapter.api_version`. [Refusals](KhaozEngine.Gpu.Vulkan/README.md#refusals)
 - A lost device on the opt-in C++ Vulkan and Metal candidates goes quiet like the managed ones. Submits, uploads,
   waits and presents after the loss throw nothing, the window closes, and one ERROR line and `DeviceLossReason` name
   the first call that failed. Native callers read it with `khaoz_gpu_device_read_loss`.

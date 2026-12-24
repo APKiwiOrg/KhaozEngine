@@ -1,3 +1,4 @@
+#include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_walk_fixture.hpp"
@@ -5,32 +6,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <new>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include <doctest/doctest.h>
-
-namespace {
-thread_local std::size_t scalar_allocations = 0;
-} // namespace
-
-void* operator new(std::size_t bytes) {
-    ++scalar_allocations;
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Count C++ allocations in this test executable.
-    if (void* memory = std::malloc(bytes == 0 ? 1 : bytes))
-        return memory;
-    throw std::bad_alloc();
-}
-
-void operator delete(void* memory) noexcept {
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-malloc): Match this test executable's scalar allocation.
-    std::free(memory);
-}
-
-void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
 
 namespace {
 using namespace khaoz::worlddata;
@@ -48,9 +28,9 @@ counted_read read_counted(const test::product_publication& world, region_coord r
     const region_read_request request{region, 0, 255, world.context.expected_lineage, world.context.expected_binding};
     counted_read read{};
     region_read_refusal refusal{};
-    const auto before = scalar_allocations;
+    const auto before = test::scalar_allocations();
     read.status = read_region_generations(snapshot, request, read.generations, refusal);
-    read.allocations = scalar_allocations - before;
+    read.allocations = test::scalar_allocations() - before;
     return read;
 }
 
@@ -89,7 +69,10 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
     for (const auto& row : worlds) {
         CAPTURE(row.name);
         test::product_document document;
+        const auto before = test::scalar_allocations();
         const auto world = document.publish(row.input);
+        // A counter that nothing moves would pass every check below.
+        REQUIRE(test::scalar_allocations() > before);
         // The first read of a version also proves its facts.
         for (int pass = 0; pass < 2; ++pass)
             for (const auto region : {row.input.residents.front().coord, row.input.residents.back().coord}) {

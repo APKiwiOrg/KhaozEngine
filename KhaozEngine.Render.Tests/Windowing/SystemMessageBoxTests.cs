@@ -21,7 +21,7 @@ public sealed class SystemMessageBoxTests
     [InlineData("message-box-without-library", null)]
     [InlineData("message-box-without-library", "khaoz_native_stale_abi_fixture")]
     public Task Native_message_box_carries_its_text_or_says_why_not(string scenario, string? library) =>
-        RunWithLibrary(scenario, library);
+        RunOnStockHost(scenario, library);
 
     internal static void Replay(string scenario)
     {

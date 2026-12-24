@@ -735,6 +735,26 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Interiors => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.InteriorSources.Contains(pin) ||
+            SourceInventory.ClearanceSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileCollisionBaker.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of collect-interiors -> u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
+            "Command payload of fill-interior -> u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
+            "TileWorldInteriors.Collect, CellSizeFor and LastIssues -> called as they are, over a live document and catalogs of the payload. Generation refuses a checkout whose collector is not the pinned one",
+            "ITileMeshGeometry -> the mesh set of the window, so that a mesh can change without an edit of the document",
+            "TileWorldIssue -> code, tile, and the object id and archetype from the start of the message",
+            "TileInteriorFill.Rebuild -> a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",
+            "Exceptions of GetSettings -> the reason and the region of the native refusal",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

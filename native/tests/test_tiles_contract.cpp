@@ -2,6 +2,7 @@
 #include "doctest_shared_ptr.hpp"
 #include "khaoz/worlddata/read.hpp"
 #include "khaoz/worlddata/terrain_read.hpp"
+#include "khaoz/worlddata/tiles_mesh.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 
 #include <algorithm>
@@ -43,6 +44,8 @@ using triangulate_signature = uint32_t(cell_cut, bool, std::span<lattice_triangl
 using position_signature = vec3(const khaoz::fp::FpScope&, const version&, tile_coord, lattice_point, tile_origin);
 using placement_signature = object_placement(const khaoz::fp::FpScope&, const version&, std::u16string_view, tile_coord,
                                              int32_t, tile_origin);
+using validate_signature = mesh_result(const khaoz::fp::FpScope&, mesh_view);
+using sample_signature = samples_result(const khaoz::fp::FpScope&, const clearance_mesh&, float);
 static_assert(std::is_same_v<decltype(read_region_products), read_signature>);
 static_assert(std::is_same_v<decltype(read_region_generations), generations_signature>);
 static_assert(std::is_same_v<decltype(read_world_description), description_signature>);
@@ -55,6 +58,8 @@ static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
 static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);
 static_assert(std::is_same_v<decltype(lattice_position), position_signature>);
 static_assert(std::is_same_v<decltype(place_object), placement_signature>);
+static_assert(std::is_same_v<decltype(validate_mesh), validate_signature>);
+static_assert(std::is_same_v<decltype(sample_mesh), sample_signature>);
 static_assert(tile_channel::Height == 1 && tile_channel::Ground == 2 && tile_channel::Walk == 4 &&
               tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32 &&
               tile_channel::Objects == 64 && tile_channel::Archetypes == 128 && tile_channel::Cover == 256 &&

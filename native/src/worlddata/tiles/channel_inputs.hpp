@@ -59,4 +59,7 @@ struct channel_inputs {
 /// The same for the world description, which rests on the geometry, the residents and every source block.
 [[nodiscard]] std::uint64_t description_generation(const version& snapshot);
 
+/// The same for the interiors, which rest on the geometry, the catalog, the order and every region body.
+[[nodiscard]] std::uint64_t interiors_generation(const version& snapshot);
+
 } // namespace khaoz::worlddata::tiles

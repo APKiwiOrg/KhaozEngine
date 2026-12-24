@@ -582,7 +582,7 @@ internal static class TileOracleAllowedCalls
         };
     }
 
-    private static readonly HashSet<string> SharedDtoCalls = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> SharedDtoCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.String::IsNullOrWhiteSpace(System.String)->System.Boolean",
         "System.Runtime:System.Nullable`1::.ctor(System.Int32)->System.Void",
@@ -671,5 +671,8 @@ internal static class TileOracleAllowedCalls
         [typeof(ObjectChannelOracle).FullName!] = Plain(ObjectChannelCalls, SharedDtoCalls, StringReads),
         [typeof(CoverSampleOracle).FullName!] = Plain(CoverSampleCalls),
         [typeof(CoverOracle).FullName!] = Plain(CoverCalls, SharedDtoCalls),
+        [typeof(InteriorFillOracle).FullName!] = TileInteriorOracleCalls.AllowsFill,
+        [typeof(InteriorOracle).FullName!] = TileInteriorOracleCalls.AllowsCollect,
+        [typeof(InteriorOracle.Meshes).FullName!] = TileInteriorOracleCalls.AllowsMeshes,
     };
 }

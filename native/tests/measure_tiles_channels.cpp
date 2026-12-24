@@ -6,9 +6,11 @@
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/ground_lattice.hpp"
 #include "worlddata/tiles/height_channel.hpp"
+#include "worlddata/tiles/interior_volumes.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
+#include "worlddata/tiles/region_rows.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
 #include "worlddata/tiles/world_description.hpp"
@@ -192,6 +194,18 @@ std::unique_ptr<float> sample_region(const khaoz::fp::FpScope& scope, const prod
     return outcome.failed() ? nullptr : std::move(density);
 }
 
+/// The same world, where every tile of one region is indoors on plane 0.
+exported_world with_full_room(exported_world world, region_coord region) {
+    const auto found = std::ranges::find(world.regions, region, &std::pair<region_coord, std::string>::first);
+    require(found != world.regions.end(), "The world does not have this region");
+    region_block body;
+    std::uint64_t revision = 0;
+    require(decode_region_rows(found->second, body, revision), "The rows of the region are broken");
+    body.planes.at(0).settings.emplace(interior_fill::max_tiles, tile_setting::Indoors);
+    found->second = encode_region_rows(body);
+    return world;
+}
+
 template <class Build> double microseconds(Build build) {
     const auto start = std::chrono::steady_clock::now();
     const auto channel = build();
@@ -269,6 +283,20 @@ void measure(const std::vector<std::string>& arguments) {
             [&] { return sample_region(scope, view, {required_row(layers.front()), objects->on(0), true}, origin); });
     add_row("world description", [&] {
         return build_world_description(product_view_of(*snapshot, product_need::world), snapshot->generation());
+    });
+    add_row("interiors", [&] {
+        product_outcome outcome;
+        return build_world_interiors(scope, product_view_of(*snapshot, product_need::catalog), snapshot->generation(),
+                                     outcome);
+    });
+    const auto roomy = publish(with_full_room(world, region));
+    const tile_coord middle{region.rx * 64 + 32, region.rz * 64 + 32, 0};
+    const auto fill = std::make_unique<interior_fill>();
+    // Null for a refused fill or one that does not hold the whole room.
+    add_row("fill of 4096 tiles", [&] {
+        region_read_refusal refusal{};
+        const auto status = fill_interior(roomy.snapshot, roomy.lineage, middle, *fill, refusal);
+        return status == KHAOZ_OK && fill->tile_count == interior_fill::max_tiles ? fill.get() : nullptr;
     });
 }
 

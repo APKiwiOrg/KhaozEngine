@@ -161,6 +161,25 @@ TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")
     }
 }
 
+TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
+    std::vector<region_block> residents;
+    for (const std::int32_t rx : {0, 1})
+        residents.emplace_back(test::empty_region({rx, 0}))
+            .planes.front()
+            .settings.emplace(std::size_t{4096}, tile_setting::Indoors);
+    test::product_document document;
+    const auto world = document.publish(test::catalog_world(std::move(residents)));
+    const version_lease snapshot(world.snapshot);
+    const auto fill = std::make_unique<interior_fill>();
+    region_read_refusal refusal{};
+    const auto before = test::scalar_allocations();
+    const auto status = fill_interior(snapshot, world.context.expected_lineage, {5, 5, 0}, *fill, refusal);
+    CHECK(test::scalar_allocations() == before);
+    CHECK(status == KHAOZ_OK);
+    CHECK(fill->tile_count == interior_fill::max_tiles);
+    CHECK(fill->cut_off);
+}
+
 TEST_CASE("ARefusedReadBuildsNothing" * doctest::test_suite("tiles_allocations")) {
     using namespace tile_channel;
     test::product_document document;

@@ -73,6 +73,7 @@ class stamp_history {
                     add(from, {channel, region, plane}, generation_of(read, channel), stale);
             }
         add(from, {channels::description}, description_generation(*snapshot), stale);
+        add(from, {channels::interiors}, interiors_generation(*snapshot), stale);
         CHECK(stale == "");
     }
 

@@ -41,6 +41,7 @@ void replay_catalog_channels(const tile_command& step, row_sink& sink);
 void replay_walk_channels(const tile_command& step, row_sink& sink);
 void replay_object_channels(const tile_command& step, row_sink& sink);
 void replay_cover(const tile_command& step, row_sink& sink);
+void replay_interiors(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -140,6 +141,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_object_channels(step, sink);
     case 240:
         return replay_cover(step, sink);
+    case 241:
+        return replay_interiors(step, sink);
     default:
         return replay_format(step, sink);
     }

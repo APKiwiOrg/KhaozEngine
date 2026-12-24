@@ -1983,7 +1983,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 36 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 37 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2001,7 +2001,7 @@ review its records before generating any fixture. The list is tab separated with
 one record per step in payload order.
 
 The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
-of the 31 registered segments. To land a segment, add one line with its first and last step to the landed
+of the 32 registered segments. To land a segment, add one line with its first and last step to the landed
 list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
 from the list, the inventory and both streams together still fails, because the landed lists name it.
 
@@ -2403,10 +2403,11 @@ but unloaded regions. A query that fails emits its outcome fields instead. In th
 unless the name gives keys, tiles and corners are in world tiles, and a tile that no name covers is void. Queries are for
 region 0 0 and plane 0 unless the name gives others, and `held` marks the world before the edit.
 
-Steps 22001 to 22008 replay the [clearance mesh checks and samples](src/worlddata/tiles/clearance_geometry.hpp), which
-have no C export. The native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and
-`ClearanceSamples`. Their payload is a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y
-and z, then its counted i32 indices. A mesh of operation 2 ends with its counted f32 pitches.
+Steps 22001 to 22008 replay the
+[clearance mesh checks and samples](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp), which have no C export. The
+native side runs the kernel. The managed side runs the shipping `ClearanceMesh` and `ClearanceSamples`. Their payload is
+a u32 operation and the counted meshes. A mesh is its counted positions as f32 x, y and z, then its counted i32 indices.
+A mesh of operation 2 ends with its counted f32 pitches.
 
 | Operation | Result fields |
 | --- | --- |
@@ -2671,6 +2672,35 @@ it with the shipping surface.
 The region of a query is the one that the native side collects the objects for. It takes them from every region of the
 world.
 
+Steps 24100 to 24112 build [world interiors](#world-interiors) and take the
+[five steps of a reader](#from-the-rows-to-an-interior-cut) on their rows. Those steps are in
+[tiles_interior_steps.hpp](tests/tiles_interior_steps.hpp), one function each, over the public headers alone. They are the
+worked example for a renderer. The oracle calls `TileWorldInteriors.Collect` itself, and the generator refuses a checkout
+whose collector is not the pinned one. `Collect` throws as soon as a region stands at an end of the coordinate range, so
+only native tests cover rooms there.
+
+Steps 24113 to 24116 ask the [indoor fill](#indoor-fill). `TileInteriorFill` is internal to the renderer, which this test
+project does not reference, so the oracle is
+[a copy over plain regions](../KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs).
+`TileInteriorFillOracleParityTests` in `KhaozEngine.Render.Tests` compiles the same file and compares it with the shipping
+fill.
+
+| Operation | Payload | Rows |
+| --- | --- | --- |
+| 10 `collect-interiors` | The counted worlds. A world is one of steps 18001 to 18011, then collision, record id key and mesh key of each archetype. The counted mesh sets follow, each with its counted meshes, and a mesh is its key and a mesh of steps 22001 to 22008. Then the windows that each world answers: mesh set, least x and z, cell size and cells | 1 the room count, 2 the roof count, 3 the finding count, 100 to 102, then 103 to 113 for each room, 114 to 130 for each roof and 131 to 136 for each finding |
+| 11 `fill-interior` | The counted worlds of steps 15001 to 15015, then the seeds that each of them answers as tile x, z and plane | 1 the run count, 140 to 149, then 150 to 152 for each run |
+
+| Fields | Value |
+| --- | --- |
+| 100 to 102 | `cell_metres`, then base and step of the height encoding |
+| 103 to 110 | The outline of a room as x and z: southwest, southeast, northeast, northwest |
+| 111 to 113 | Floor and ceiling in metres, then the number of readable roofs |
+| 114 to 130 | A readable roof of the rooms in their order: the matrix row by row, then the number of its samples |
+| 131 to 136 | A finding: the code of the managed issue, object id, archetype key, then tile x, z and plane. A coarse step has zeros and no key |
+| 140 to 142 | The number of the refusal reason, then the region in its key |
+| 143 to 149 | Plane, tile count, bounds as x, z, width and height, then whether the fill was cut off |
+| 150 to 152 | Tiles that follow each other in x: the first x, z and their number |
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
@@ -2736,6 +2766,8 @@ region with the most ground cells. It prints rows with the columns of `tile-read
 are zero because no managed memory is involved.
 The last column is the first build and the time before it an equal second one. A second row for each channel, its
 `warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
+The interiors are those of the whole world. The fill starts in the middle of the chosen region, in a copy of the world
+in which all 4,096 tiles of that region are indoors on plane 0.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3477,8 +3509,9 @@ plane. Both need the catalog, because the kind of a material decides.
 - All tiles are read by z, then x, before the first corner. Corners are read body by body and rectangle by rectangle, by z,
   then x. The first failure in that order is the outcome, and it leaves no body at all. A region without water reads no corner.
 
-`validate_mesh` and `sample_mesh` in [clearance_geometry.hpp](src/worlddata/tiles/clearance_geometry.hpp) repeat
-`ClearanceMesh` and `ClearanceSamples` for the clearance check. They have no C export. A mesh is refused for the first of
+`validate_mesh` and `sample_mesh` in [tiles_mesh.hpp](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp) repeat
+`ClearanceMesh` and `ClearanceSamples` for the clearance check and for a reader of
+[interiors](#from-the-rows-to-an-interior-cut). They have no C export. A mesh is refused for the first of
 these reasons:
 
 | Checked, in this order | Fault | Element |
@@ -3905,9 +3938,11 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
 
-[World interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations only.
-[Ground cover](#ground-cover) has its [two kernels](#cover-kernels) and no builder. Until that exists, the request check
-refuses the bits `Cover` and `CoverFlat` as unknown.
+The rows of [world interiors](#world-interiors) are built in
+[interior_volumes.cpp](src/worlddata/tiles/interior_volumes.cpp), and the [indoor fill](#indoor-fill) is in
+[interior_fill.cpp](src/worlddata/tiles/interior_fill.cpp). `read_world_interiors` and its generation read have
+declarations only. [Ground cover](#ground-cover) has its [two kernels](#cover-kernels) and no builder. Until that exists,
+the request check refuses the bits `Cover` and `CoverFlat` as unknown.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
@@ -4393,7 +4428,8 @@ none.
   or negative, because a live edit is not validated. Add far edges up in 64 bits.
 - `sides` are the same edges in world metres on the lattice of the cells. World Z is the negated tile Z, so `north_z`
   is the smaller one. Use them for outlines and for the touch test. A tile times the tile size is another float for
-  sizes such as 1.2 m.
+  sizes such as 1.2 m. A footprint with a negative size keeps its raw edges, so its `west_x` or `north_z` is the greater
+  one, and the touch test takes them like that.
 - `cell_metres` is `CellSizeFor` of the tile size. A window takes it as its cell size.
 - A volume runs from `lowest_plane` through `top_plane`. `ceiling_y_metres` can be below `floor_y_metres`, when an
   authored upper plane dips under the lower one.
@@ -4404,6 +4440,23 @@ none.
 
 A held handle keeps its rows and text after the lease, the cache and the document are gone. The cache keeps only the
 newest interiors of its document, so `retire` has no bit for them.
+
+##### The interiors builder
+
+[interior_volumes.cpp](src/worlddata/tiles/interior_volumes.cpp) looks at the whole world once. It makes no request check, so
+its caller has to. `interiors_generation` is its stamp.
+
+- Walls are judged against the stored tiles, and only then do all the unsafe ones take their tiles out. Otherwise the wall
+  beside such a tile would be safe or not by the order of their ids.
+- An edge between two tiles belongs to the walls of both, on the same plane only. So a room one tile wide is safe when
+  another wall closes its opposite side.
+- The storeys above a span are looked up in the stored settings. A tile that a wall takes out still keeps the roofs of the
+  room below it away.
+- The cell size starts from the shortest decimal text of the tile size, read back as a double. So tiles of 1.2 m have cells
+  of 0.24 m and not of the next float.
+- The world has ends here. No wall, storey or rectangle goes on at the opposite one. Only the heights past the last tile
+  are those of the first one, as in the Height channel.
+- A region key whose origin wraps puts its tiles where that origin is, as the managed coordinates do.
 
 ##### From the rows to an interior cut
 
@@ -4422,7 +4475,7 @@ of such a record.
    that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
    the source has no mesh, when `validate_mesh` refuses the mesh (no triangle, a partial one, a position that is not
    finite, an index out of range), when that half is below 0.01 m, or when the samples are too many for a managed array.
-   It stays out of all assignments. [`sample_mesh`](src/worlddata/tiles/clearance_geometry.hpp) gives the managed
+   It stays out of all assignments. [`sample_mesh`](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp) gives the managed
    samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
    samples and not the vertices, because a sample between two vertices can round above both.
 3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first
@@ -4467,6 +4520,10 @@ While it runs it can be refused with `ManagedOnlyInputs`, for the first region i
 whose settings layer ends before the tile. The `request` in a refusal holds the expected lineage, and the region and
 plane of the seed. Every status other than `KHAOZ_OK` leaves no tile. The fill has no generation. Run it again when
 the observer moves to another tile and when a new version is opened.
+
+[interior_fill.cpp](src/worlddata/tiles/interior_fill.cpp) uses the rows of the result as the queue of the walk and sorts
+them at the end. The neighbours come as in the managed fill, west, east, then the smaller and the larger z, because in a
+fill that is cut off their order decides which tiles it holds.
 
 #### World description
 

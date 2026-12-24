@@ -608,9 +608,11 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("disposal-from-filter")]
     public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
 
-    [NativeFact]
-    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver() =>
-        Run("shipping", fixture: false);
+    [NativeTheory]
+    [InlineData("shipping", false)]
+    [InlineData("shipping-window-gone", true)]
+    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver(string scenario, bool fixture) =>
+        Run(scenario, fixture: fixture);
 
     internal static void ReplayNativeDisposal()
     {
@@ -726,11 +728,14 @@ public sealed partial class AppWindowDisposalTests
     [NativeFact]
     public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
 
-    internal static void ReplayNativeHandleRefusal()
+    internal static void ReplayNativeHandleRefusal(bool fixture)
     {
-        var unsupported = Assert.ThrowsAny<NotSupportedException>(() => new AppWindow("offscreen", 64, 48));
+        var unsupported = Assert.ThrowsAny<NotSupportedException>(OpenWindow);
         Assert.Equal(NativeWindowHandleFailureReason.NoNativeHandles,
             Assert.IsType<NativeWindowHandleException>(unsupported).Reason);
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+        if (!fixture) return;
+        BindFixture();
+        VerifyNoWindowSurvives();
     }
 }

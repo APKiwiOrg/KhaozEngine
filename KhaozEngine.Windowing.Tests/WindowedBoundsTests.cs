@@ -117,6 +117,28 @@ public sealed class WindowedBoundsTests
         AssertAt(Moved);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_change_while_the_window_answers_the_second_time_is_asked_for_twice_as_well(bool request)
+    {
+        Request(Asked);
+        Turns(10, 25, Shifted);
+        Tell();
+        Turns(3, 25, Shifted);
+        var next = request ? Moved.Position : Asked.Position;
+        if (request) _bounds.Ask(null, next);
+        else
+        {
+            _bounds.OweUnanswered();
+            _bounds.Elsewhere();
+            _bounds.Return();
+        }
+        Tell();
+        Turns(10, 25, (Asked.Size, next + new Vector2D<int>(4, 30)));
+        Assert.Equal(next, _bounds.OwedPosition);
+    }
+
     // SDL places a window by a frame it can miss, and a window manager that never tells it adds that frame every time.
     [Theory]
     [InlineData("nothing", true)]
@@ -237,6 +259,16 @@ public sealed class WindowedBoundsTests
         Tell();
         Turns(10, 25, (Moved.Size, Asked.Position));
         Assert.Equal((Moved.Size, Asked.Position, false), (_bounds.Size, _bounds.Position, _bounds.Owes));
+    }
+
+    [Fact]
+    public void A_window_the_system_puts_back_unasked_owes_no_return()
+    {
+        _bounds.Elsewhere();
+        _bounds.Return(putBack: true);
+        _bounds.Follow(Boot.Size, Boot.Position, _now);
+        _bounds.OweUnanswered();
+        Assert.False(_bounds.Owes);
     }
 
     // GLFW gives a maximized window the size it is asked for. The one it is restored to is the player's change.

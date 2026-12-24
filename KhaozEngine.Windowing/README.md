@@ -691,8 +691,13 @@ count. A window manager that never tells its frame leaves the window one frame l
 position, and the next return asks for the intended one again, so the window is not lower after every trip. The next move
 or requested position ends that. The GLFW host never asks twice, because GLFW places a window by its content.
 
-This has two limits on X11. A drag that starts and ends in the quarter of a second after a return is undone once. A
-window manager that takes longer than that to answer can still leave the window one frame lower.
+This has three limits on X11. A drag that starts and ends in the quarter of a second after a return is undone once. A
+window manager that takes longer than that to answer can still leave the window one frame lower. With a window manager
+that never tells its frame, a game that saves its position and asks for it at the next start opens one frame lower every
+time.
+
+Call `Resize` when the size changes, not in every frame. On X11 each call for a size the window manager refuses starts
+the quarter of a second again, and a window the player drags meanwhile returns from fullscreen to its earlier place.
 
 A mode, monitor, size or position asked of a minimized window waits until the window returns. The Silk host brings
 the window back at once when its mode changes. SDL's restore would take the focus on Windows and X11, even for a

@@ -100,7 +100,8 @@ internal static class PlatformReplayProcess
             case "clipboard": AppWindowDisposalTests.ReplayNativeClipboard(); break;
             case "drawable": AppWindowDisposalTests.ReplayNativeDrawable(); break;
             case "scaled-place": AppWindowDisposalTests.ReplayScaledPlace(); break;
-            case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(); break;
+            case "shipping": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: false); break;
+            case "shipping-window-gone": AppWindowDisposalTests.ReplayNativeHandleRefusal(fixture: true); break;
             case "startup-unsupported-rid": AppWindowDisposalTests.ReplayUnsupportedRid(); break;
             case "startup-load-failed": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.LoadFailed, null); break;
             case "startup-abi-mismatch": AppWindowDisposalTests.ReplayStartupRefusal(NativeWindowBackendStatus.AbiMismatch, NativeTestAbi.Stale); break;

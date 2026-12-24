@@ -13,8 +13,8 @@ test project lands in it with no edit. Metal's `projects-1` isolates MapEditor.T
 Only `rest` is primary and runs the once-per-leg steps. The unsharded Windows isolation pass still takes
 every non-Render project. Single-job Metal runs `projects-1` first, then `rest` with Render.Tests included.
 Every `render-N` shard runs one slice of
-KhaozEngine.Render.Tests. Each backend has its own slice table,
-because the three rasterizers disagree about what is expensive (below). Within a table the slices are an
+KhaozEngine.Render.Tests. Each leg has its own slice table,
+because the rasterizers disagree about what is expensive (below). Within a table the slices are an
 ORDERED FIRST-MATCH partition: a test belongs to the first slice whose rules match it, and the last slice has
 no rules and takes everything the earlier ones did not. Each slice's vstest filter is its own rules ANDed with
 the negation of every earlier slice's rules, so no test can match two slices and no test can match none. A new
@@ -81,6 +81,12 @@ The shapes differ by backend:
     waited for it. Replaying the run's class order reproduces both within 0.2 minutes. The chain's methods are
     now split 15 and 14.5 minutes, and render-1 also takes the TemporalD and TemporalE classes, for an
     estimated 22 and 23 minutes of wall time at the median over random class orders, 27 and 28 at the 90th.
+  * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
+    times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
+    Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each and set the floor, so more
+    slices would not shorten the leg. The other seven take 86 to 98 minutes. Hosted runners differ, the follow lines
+    sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The non-Render projects
+    take 39 minutes together and stay on rest.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """

@@ -1,10 +1,8 @@
 # cross-platform-gpu: desktop GPU test matrix over the three engine-owned native backends (macOS Metal /
-# Windows Direct3D 11 / Linux Vulkan), plus one Vulkan synchronisation-validation job.
+# Windows Direct3D 11 / Linux and Windows Vulkan), plus one Vulkan synchronisation-validation job.
 #
-# THREE LEGS SINCE 18.0.0, not six. The Veldrid incumbent backend was deleted (#687), and the three legs that
-# ran it (`metal`, `direct3d11`, `vulkan`) went with it (#689, https://github.com/APKiwiOrg/KhaozEngine/issues/540).
-# Each surviving leg used to be one half of an A/B pair on one runner. Each is now the only implementation of
-# its API the engine has, and it owns the golden family named after it.
+# FOUR LEGS. metal-native, direct3d11-native and vulkan-native each own the golden family named after them.
+# windows-vulkan-native runs the C++ Vulkan provider on Windows against the family of the Linux leg.
 #
 # GitHub-hosted runners are free for this public repository. The five concurrent macOS jobs
 # shared by the org make the full Metal suite a landing gate. PR runs keep the golden subset.
@@ -15,9 +13,10 @@
 #   metal-native        rest + MapEditor.Tests + 2 render slices = 4 jobs
 #   direct3d11-native   rest + projects-1 + projects-2 + 3 render slices = 6 jobs
 #   vulkan-native       rest + projects-1 + 11 render slices = 13 jobs
-# Each backend has its own slice table, balanced from that backend's measured per-test times. The split lives
+#   windows-vulkan-native   rest + 9 render slices = 10 jobs
+# Each leg has its own slice table, balanced from that leg's measured per-test times. The split lives
 # in scripts/gpu-test-shards.py, which is also the coverage guard: every render shard checks that its
-# backend's slices partition the listed Render.Tests methods exactly once before it runs, and the per-backend
+# leg's slices partition the listed Render.Tests methods exactly once before it runs, and the per-leg
 # `full suite` job fails when a shard is missing or red or when a test assembly ran on no shard or on two.
 # Each shard keeps its leg's instruments (strict validation and serialisation on Vulkan, the pool watch on
 # Windows, the debug layer and the device-evidence detector on Metal), and every evidence artifact carries the
@@ -27,8 +26,8 @@
 # paths still build KhaozEngine.slnx. Reduced solutions explicitly preserve Release on project references
 # and reject Debug output. The build selection does not change test selection or coverage guards.
 #
-# A default dispatch starts 23 backend jobs (4 Metal, 6 Windows, 13 Linux) plus sync.
-# One summary per backend verifies shard coverage.
+# A default dispatch starts 33 backend jobs (4 Metal, 6 Windows Direct3D 11, 13 Linux Vulkan, 10 Windows
+# Vulkan) plus sync. One summary per leg verifies shard coverage.
 #
 # Backend coverage:
 #   * Metal runs on hosted macos-26, pinned so runner-image promotions cannot move the golden gate.
@@ -113,6 +112,13 @@
 #     This bounds devices across test assemblies as well as within each one (#218).
 #     That is most of why this leg's full suite measured 26m36s in run 32579723071. Reduced-selection
 #     runs keep the existing parallel configuration.
+#   * The WINDOWS Vulkan leg (windows-vulkan-native, jobs `windows-latest / vulkan-native / ...`) runs the
+#     whole Windows suite on the C++ provider from a verified Product CI library. It runs on the weekly schedule
+#     and by dispatch only. `weekly` in its `fullSuite` column says so, and `scheduled` there would also put it
+#     on pull requests, merge groups and pushes with the golden subset. The lavapipe it runs on is pinned in
+#     scripts/setup-windows-vulkan-leg.ps1. Its receipt proves the provider, driver and library of every test
+#     host. It arms no validation layer, see docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and
+#     never writes them, so a bake dispatch leaves it out.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
 #     is a separate job rather than a matrix leg because it runs a different suite for a different
 #     reason: the golden subset plus the compute suite under KE_VULKAN_VALIDATION=sync, on the
@@ -126,7 +132,7 @@
 #     coincide on every live leg, because every kind owns the family named after it: direct3d11-native
 #     reads the direct3d11-native files. That is a property of the mapping rather than of the name, and
 #     it is the mapping the goldens follow.
-#   * All three legs are committed and blocking, and they do not carry the same history. macOS Metal's
+#   * Every leg is committed and blocking, and they do not carry the same history. macOS Metal's
 #     runner, Windows WARP and Linux lavapipe are long validated as RASTERIZERS, with months of green runs
 #     behind them under the Veldrid incumbent that used to share each one. The three native BACKENDS block
 #     BY DESIGN rather than by record: each is its backend's continuous exercise (decisions RO3, V-RO1 and
@@ -139,9 +145,9 @@
 #
 # Generating goldens for a NEW scene or backend:
 #   1. Run this workflow manually (Actions -> cross-platform-gpu -> Run workflow) with bake = true.
-#   2. ALL THREE legs render with KE_UPDATE_GOLDENS=1 and upload their own family's grids as artifacts
-#      named goldens-<backend> (e.g. scene2d.<backend>.txt). Every leg is a bake leg since 17.41.0,
-#      because every leg owns the family it verifies. The sync-validation job still sits a bake dispatch
+#   2. The three owning legs render with KE_UPDATE_GOLDENS=1 and upload their own family's grids as artifacts
+#      named goldens-<backend> (e.g. scene2d.<backend>.txt). The Windows Vulkan leg owns no family and sits a
+#      bake out. The sync-validation job still sits a bake dispatch
 #      out: it is a validation instrument over a subset, not a producer of references, and the
 #      vulkan-native matrix leg bakes that family.
 #   3. Download the artifacts, drop the files into KhaozEngine.Render.Tests/Gpu/goldens/, and commit them.
@@ -162,6 +168,8 @@
 #     manifest, and an unpinned physical-device selection could then land on something else entirely without
 #     the leg saying so. The variable has exactly one reader, the native backend's own physical-device
 #     selection. Empty on Windows and macOS.
+#   * Windows Vulkan uses the pinned lavapipe build named above and the same KE_VULKAN_DEVICE=llvmpipe. The
+#     registry selects the driver, because an elevated Vulkan loader ignores VK_DRIVER_FILES.
 #   * Windows D3D11 falls back to WARP (software) automatically when no hardware adapter is present. The leg
 #     does not ride that accident: it pins KE_D3D11_ADAPTER=warp (decision G2), so a runner image that
 #     grows a paravirtual adapter cannot silently change the rasterizer under the golden gate. The variable
@@ -454,7 +462,10 @@ jobs:
           # D3D11AdapterSelection in the native backend package. Empty on macOS and Linux, where blank reads
           # as "let the API pick".
           #
-          # direct3d11-native is the engine's own native D3D11 backend (decision T5), and the only Windows leg
+          # `fullSuite` says when a leg runs. `landing`: every trigger, in full on landings. `scheduled`: every
+          # trigger, in full on the schedule and a dispatch. `weekly`: the schedule and a dispatch only, in full.
+          #
+          # direct3d11-native is the engine's own native D3D11 backend (decision T5), the only one on Windows
           # since 18.0.0. It ran beside a Veldrid incumbent leg on the same runner and the same tier until
           # then, which was the point while there were two implementations of one API to compare. They shared
           # one set of goldens until 17.41.0 (decision I3) and each owned its own after (row 2 of #683), seeded
@@ -489,7 +500,7 @@ jobs:
           # `vulkanValidation` is the tier this leg's FULL suite gates at, and only the full suite: the
           # push-path golden subset runs with validation off, because that path is the fast signal and
           # the layer is expensive. Empty means the leg installs no layer at all, which is every leg but
-          # vulkan-native. `sync`, the second tier, is not a value here: it runs a different SUITE on a
+          # the Linux vulkan-native. `sync`, the second tier, is not a value here: it runs a different SUITE on a
           # different trigger, so it is the separate gpu-vulkan-sync job rather than a second Linux leg.
           # `metal-native` is the engine's own native Metal backend (decision M-T6), and the only macOS leg
           # since 18.0.0. It ran beside a Veldrid incumbent Metal leg on the same runner image and the same
@@ -737,7 +748,7 @@ jobs:
       actions: read
     # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (163 minutes, an unsharded Vulkan dispatch).
     timeout-minutes: 330
-    # All three legs are blocking, with no continue-on-error on any of them. Each verifies its OWN golden
+    # Every leg is blocking, with no continue-on-error on any of them. The three owning legs verify their OWN golden
     # family since 17.41.0, on the rasterizer its deleted incumbent used to share (macOS paravirtual Metal,
     # Windows WARP, Linux Mesa lavapipe), and each blocks by design rather than by record: a native
     # backend's CI leg is its continuous exercise (decisions RO3, V-RO1 and M-T6), so it gates from its first

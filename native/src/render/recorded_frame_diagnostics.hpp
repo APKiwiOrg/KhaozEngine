@@ -95,6 +95,9 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
      }},
     // The renderer reads armed counts from the GPU. Without a sampled record the kind has no payload.
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

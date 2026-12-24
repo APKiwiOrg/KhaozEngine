@@ -1,6 +1,7 @@
 #pragma once
 
 #include "recording_pass.hpp"
+#include "rigid_binding_table.hpp"
 #include "temporal_history.hpp"
 
 namespace khaoz::render {
@@ -36,6 +37,7 @@ class frame_recording {
     khaoz_render_point_shadow_layout configure_point_shadows(renderer_state& renderer,
                                                              const khaoz_render_point_shadow_settings& settings);
     [[nodiscard]] const point_shadow_atlas* point_atlas(bool transient) const noexcept;
+    [[nodiscard]] skin_scene scene_for(const frame_packet& packet, skinned_mesh_lookup meshes) const;
     khaoz_status copy_diagnostics(recorded_diagnostics_copy output, khaoz_render_refusal& refusal) const noexcept {
         return diagnostics_.copy(output, refusal, readers_);
     }
@@ -53,6 +55,7 @@ class frame_recording {
     frame_target_cache targets_;
     temporal_history history_;
     display_post_targets display_;
+    rigid_binding_table rows_;
     khaoz_render_temporal_diagnostics temporal_{};
     recording_calls calls_;
     pass_list passes_;

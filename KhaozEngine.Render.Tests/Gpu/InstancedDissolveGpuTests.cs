@@ -17,6 +17,7 @@ namespace KhaozEngine.Tests.Gpu
     public sealed class InstancedDissolveGpuTests
     {
         const int W = 128, H = 128;
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
 
         // Frame a white box, lit flat by a strong white ambient so every visible face reads well above the
         // background regardless of key/fill direction, and a black background so a discard hole is unambiguous.
@@ -57,11 +58,11 @@ namespace KhaozEngine.Tests.Gpu
             MeshHandle box = default;
             void DoSetup(Scene3D scene) => Setup(scene, out box);
 
-            byte[] solid = Render3DSnapshot.Capture(W, H, DoSetup,
+            byte[] solid = Capture("instanced_solid", W, H, DoSetup,
                 drawFrame: scene => scene.Draw(box, Matrix4x4.Identity, Color.White, Material.None), frames: 1);
 
             var edge = new Color(0f, 1f, 0f, 1f);
-            byte[] dissolved = Render3DSnapshot.Capture(W, H, DoSetup,
+            byte[] dissolved = Capture("instanced_half_dissolved", W, H, DoSetup,
                 drawFrame: scene => scene.Draw(box, Matrix4x4.Identity, Color.White, Material.None,
                     dissolve: 0.5f, edgeWidth: 0.12f, edgeColor: edge), frames: 1);
 
@@ -86,12 +87,12 @@ namespace KhaozEngine.Tests.Gpu
             void DoSetup(Scene3D scene) => Setup(scene, out box);
             var mat = new Material(new Color(0.2f, 0.05f, 0.3f, 1f), 0.4f, 48f);   // exercise the emissive/spec packing
 
-            byte[] plain = Render3DSnapshot.Capture(W, H, DoSetup,
+            byte[] plain = Capture("instanced_plain", W, H, DoSetup,
                 drawFrame: scene => scene.Draw(box, Matrix4x4.Identity, Color.White, mat), frames: 1);
 
             // dissolve 0 through the new overload, with a bright edge colour that MUST be ignored because the gate is
             // threshold > 0 - so the readback has to be byte-for-byte identical to the plain material draw.
-            byte[] zeroDissolve = Render3DSnapshot.Capture(W, H, DoSetup,
+            byte[] zeroDissolve = Capture("instanced_zero_dissolve", W, H, DoSetup,
                 drawFrame: scene => scene.Draw(box, Matrix4x4.Identity, Color.White, mat,
                     dissolve: 0f, edgeWidth: 0.2f, edgeColor: new Color(1f, 0f, 1f, 1f)), frames: 1);
 

@@ -19,10 +19,6 @@ struct height_band {
     float high;
 };
 
-// MathF.Min and MathF.Max return a NaN operand where the std forms can drop it.
-float managed_min(float left, float right) noexcept { return left < right || std::isnan(left) ? left : right; }
-float managed_max(float left, float right) noexcept { return left > right || std::isnan(left) ? left : right; }
-
 float unit(float value) noexcept { return std::clamp(value, 0.0F, 1.0F); }
 
 float bounding_radius(const khaoz_render_ground_decal& decal) noexcept {

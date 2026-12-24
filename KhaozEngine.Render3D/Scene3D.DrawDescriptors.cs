@@ -92,6 +92,7 @@ namespace KhaozEngine.Render3D
             ComposeBonesIntoSlot(_boneMatrices, slot, boneMatrices, entry.InverseBind);
             _skinnedInstances.Add(in draw);
             RecordSkinnedMotion(in draw, slot, boneMatrices.Length);
+            NotePacketMotion(in draw);
             RecordCoverageDraw(coverage, draw, false);
         }
 

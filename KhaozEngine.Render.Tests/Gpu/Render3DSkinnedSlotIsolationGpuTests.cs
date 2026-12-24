@@ -28,7 +28,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var tube = SkinnedMeshBuilder.BuildTube(0.5f, 4f, 8, 8, 6, Axis.Z);
             SkinnedMeshHandle h = preview.Scene.LoadSkinnedMesh(tube);
             preview.Scene.Camera.Frame(new Vector3(0, 0, 2f), new Vector3(4f, 4f, 5f));
@@ -39,17 +39,17 @@ namespace KhaozEngine.Tests.Gpu
             Matrix4x4[] rest = tube.RestPose;
 
             // Reference: a single rest draw renders this many opaque px.
-            byte[] refPx = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] refPx = preview.Capture(s => s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint));
             int refOpaque = OpaqueCount(refPx);
             Assert.True(refOpaque > 100, $"rest reference should render, got {refOpaque}");
 
             foreach (int n in new[] { 2, 8, 37 })
             {
-                byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s =>
+                byte[] px = preview.Capture(s =>
                 {
                     s.DrawSkinned(h, offscreen, Matrix4x4.Identity, Tint);                 // slot 0: off-screen
                     for (int i = 1; i < n; i++) s.DrawSkinned(h, rest, Matrix4x4.Identity, Tint); // slots 1..n-1: on-screen rest
-                }).Handle, W, H);
+                });
                 int opaque = OpaqueCount(px);
                 // The n-1 rest draws overlap at the origin, so a correct render is ~refOpaque. If the dynamic offset
                 // is stuck at slot 0, every draw reads the off-screen pose and opaque collapses toward 0.

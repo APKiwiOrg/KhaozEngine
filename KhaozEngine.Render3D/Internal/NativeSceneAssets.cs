@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
@@ -14,7 +15,6 @@ internal enum NativeResourceGap
     StaleMesh,
     Texture,
     Prop,
-    Skinned,
     Splat,
     TileGround,
     ProgressiveUpload,
@@ -22,7 +22,7 @@ internal enum NativeResourceGap
 
 internal readonly record struct NativeMeshResource(ulong Token, NativeResourceGap Gap);
 
-internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
+internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
 {
     readonly Dictionary<int, TextureAsset> _textures = new();
     readonly Dictionary<MeshHandle, MeshAsset> _meshes = new();
@@ -59,18 +59,8 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
     MeshAsset BuildMesh(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
     {
         if (upload.Gap != NativeResourceGap.None) return new(0, 0, [], upload.Gap);
-        var maps = upload.Maps;
-        TextureAsset? albedo = null, normal = null, roughness = null, emissive = null;
-        if ((maps.Albedo.IsValid && !_textures.TryGetValue(maps.Albedo.ListIndex, out albedo)) ||
-            (maps.Normal.IsValid && !_textures.TryGetValue(maps.Normal.ListIndex, out normal)) ||
-            (maps.Roughness.IsValid && !_textures.TryGetValue(maps.Roughness.ListIndex, out roughness)) ||
-            (maps.Emissive.IsValid && !_textures.TryGetValue(maps.Emissive.ListIndex, out emissive)))
-            return new(0, 0, [], NativeResourceGap.Texture);
-
-        TextureAsset?[] textures = (albedo ?? normal ?? roughness ?? emissive) is null
-            ? [] : [albedo, normal, roughness, emissive];
-        ulong material = renderer.CreateMaterial(albedo?.Token ?? 0, alphaCutoff, normal?.Token ?? 0,
-            roughness?.Token ?? 0, emissive?.Token ?? 0, maps.EmissiveFactor);
+        if (!TryResolveMaps(upload.Maps, out var textures)) return new(0, 0, [], NativeResourceGap.Texture);
+        ulong material = CreateMaterial(textures, upload.Maps.EmissiveFactor, alphaCutoff);
         try
         {
             ReadOnlySpan<byte> indices = upload.Indices16 is null
@@ -79,8 +69,7 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
             ulong key = ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
             ulong mesh = renderer.CreateMesh(key, material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
                 upload.Format, indices);
-            foreach (var texture in textures)
-                if (texture is not null) texture.References++;
+            KeepTextures(textures);
             return new(mesh, material, textures, NativeResourceGap.None);
         }
         catch
@@ -90,12 +79,51 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
         }
     }
 
+    bool TryResolveMaps(in Scene3D.SurfaceMaps maps, out TextureAsset?[] textures)
+    {
+        textures = [];
+        TextureAsset? albedo = null, normal = null, roughness = null, emissive = null;
+        if ((maps.Albedo.IsValid && !_textures.TryGetValue(maps.Albedo.ListIndex, out albedo)) ||
+            (maps.Normal.IsValid && !_textures.TryGetValue(maps.Normal.ListIndex, out normal)) ||
+            (maps.Roughness.IsValid && !_textures.TryGetValue(maps.Roughness.ListIndex, out roughness)) ||
+            (maps.Emissive.IsValid && !_textures.TryGetValue(maps.Emissive.ListIndex, out emissive)))
+            return false;
+        if ((albedo ?? normal ?? roughness ?? emissive) is not null)
+            textures = [albedo, normal, roughness, emissive];
+        return true;
+    }
+
+    ulong CreateMaterial(TextureAsset?[] textures, Vector3 emissiveFactor, float alphaCutoff) => textures.Length == 0
+        ? renderer.CreateMaterial(0, alphaCutoff, factor: emissiveFactor)
+        : renderer.CreateMaterial(textures[0]?.Token ?? 0, alphaCutoff, textures[1]?.Token ?? 0,
+            textures[2]?.Token ?? 0, textures[3]?.Token ?? 0, emissiveFactor);
+
+    static void KeepTextures(TextureAsset?[] textures)
+    {
+        foreach (var texture in textures)
+            if (texture is not null) texture.References++;
+    }
+
+    void DropTextures(TextureAsset?[] textures, GpuRetireQueue retire)
+    {
+        foreach (var texture in textures)
+            if (texture is not null && --texture.References == 0 && texture.Unloaded)
+                retire.Retire(new AssetRetirement(renderer, texture.Token));
+    }
+
+    static bool HasUnloadedTexture(TextureAsset?[] textures)
+    {
+        foreach (var texture in textures)
+            if (texture is { Unloaded: true }) return true;
+        return false;
+    }
+
     internal NativeMeshResource MeshResource(MeshHandle handle)
     {
         if (!_meshes.TryGetValue(handle, out var resource)) return new(0, NativeResourceGap.StaleMesh);
-        foreach (var texture in resource.Textures)
-            if (texture is { Unloaded: true }) return new(0, NativeResourceGap.Texture);
-        return new(resource.Mesh, resource.Gap);
+        return HasUnloadedTexture(resource.Textures)
+            ? new(0, NativeResourceGap.Texture)
+            : new(resource.Mesh, resource.Gap);
     }
 
     internal void UnpublishMesh(MeshHandle handle)
@@ -108,9 +136,7 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
     {
         if (!_meshes.Remove(handle, out var asset) || asset.Mesh == 0) return;
         retire.Retire(new AssetRetirement(renderer, asset.Mesh, asset.Material));
-        foreach (var texture in asset.Textures)
-            if (texture is not null && --texture.References == 0 && texture.Unloaded)
-                retire.Retire(new AssetRetirement(renderer, texture.Token));
+        DropTextures(asset.Textures, retire);
     }
 
     internal void RetireTexture(int slot, GpuRetireQueue retire)
@@ -204,6 +230,7 @@ internal sealed class NativeSceneAssets(NativeRendererHandle renderer)
     internal void Clear()
     {
         _meshes.Clear();
+        _skins.Clear();
         _textures.Clear();
         _recordedGrade = _preparedGrade = default;
     }

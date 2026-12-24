@@ -105,8 +105,9 @@ public sealed partial class Scene3D
             if (!_skinnedSlots.IsValid(instance.Mesh.Index, instance.Mesh.Generation) ||
                 _skinnedMeshes[instance.Mesh.Index] is not { } mesh) continue;
 
-            var gap = NativeResource(instance.Mesh).Gap;
-            features.AddResourceGap(gap == NativeResourceGap.ManagedRenderer ? NativeResourceGap.Skinned : gap);
+            // Every live skin declares this, and native refuses only what it cannot draw from its own packet rows.
+            features.Add(Skinning);
+            features.AddResourceGap(NativeResource(instance.Mesh).Gap);
             features.AddWhen(instance.Dissolving, Dissolve);
             features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }

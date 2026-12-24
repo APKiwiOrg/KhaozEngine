@@ -34,6 +34,8 @@ public sealed partial class Scene3D
     public void DrawWater(in WaterSurfaceMesh surface)
     {
         ArgumentNullException.ThrowIfNull(surface.Look);
+        if (_nativeRenderer is not null && _framePrepared)
+            throw new InvalidOperationException("Queue water before Scene3D.PrepareFrame().");
         if (!_slots.IsValid(surface.Mesh.Index, surface.Mesh.Generation) || !_water.HasBoundedDomain(surface.Mesh))
             throw new ArgumentException("Water requires a published mesh and its original domain.", nameof(surface));
         ValidateWaterTransform(surface.LocalTransform);

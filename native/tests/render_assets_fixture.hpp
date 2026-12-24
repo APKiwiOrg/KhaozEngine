@@ -83,10 +83,27 @@ inline auto rigid_reflection() {
     return result;
 }
 
-inline void register_rigid(khaoz_renderer_token renderer, bool metal,
+// Set 1 of model.skinned.
+inline auto skinned_reflection() {
+    constexpr std::array<uint32_t, 13> kinds{KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY,
+                                             KHAOZ_GPU_RESOURCE_SAMPLER,           KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY, KHAOZ_GPU_RESOURCE_SAMPLER,
+                                             KHAOZ_GPU_RESOURCE_UNIFORM_BUFFER};
+    std::array<khaoz_gpu_shader_binding_v2, kinds.size()> result{};
+    std::array<uint32_t, 3> slots{};
+    for (uint32_t index = 0; index < result.size(); ++index) {
+        result[index] = reflected_binding(index, kinds[index], KHAOZ_GPU_SHADER_FRAGMENT, slots);
+        result[index].set = 1;
+    }
+    return result;
+}
+
+inline void register_model(khaoz_renderer_token renderer, std::string_view id, bool metal,
                            std::span<const khaoz_gpu_shader_binding_v2> reflected) {
     program_fixture program;
-    constexpr std::string_view id = "model.rigid";
     program.record.key = {id.data(), nullptr, static_cast<uint32_t>(id.size()), 0};
     program.record.bindings = reflected.data();
     program.record.binding_count = static_cast<uint32_t>(reflected.size());
@@ -96,6 +113,11 @@ inline void register_rigid(khaoz_renderer_token renderer, bool metal,
         table.payload_kind = KHAOZ_GPU_SHADER_PAYLOAD_MSL;
     }
     ok(khaoz_render_programs_register(renderer, &table, nullptr, 0, nullptr));
+}
+
+inline void register_rigid(khaoz_renderer_token renderer, bool metal,
+                           std::span<const khaoz_gpu_shader_binding_v2> reflected) {
+    register_model(renderer, "model.rigid", metal, reflected);
 }
 
 inline khaoz::render::renderer_state& resolve(khaoz_renderer_token token) {
@@ -149,6 +171,73 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
             static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
             format};
+}
+
+constexpr auto rest_vertices = [] {
+    std::array<std::byte, size_t{96} * 3> bytes{};
+    bytes.front() = std::byte{0x31};
+    bytes.back() = std::byte{0x62};
+    return bytes;
+}();
+constexpr std::array<uint16_t, 6> skin_indices{0, 1, 2, 2, 1, 0};
+constexpr uint32_t skin_bones = 5;
+constexpr uint64_t first_skin_key = first_mesh_key;
+
+inline khaoz_assets_skinned_mesh_desc skin_request(khaoz_render_resource_token material,
+                                                   uint64_t key = first_skin_key) {
+    return {sizeof(khaoz_assets_skinned_mesh_desc),
+            KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+            material,
+            0,
+            key,
+            rest_vertices.data(),
+            3,
+            96,
+            sizeof(rest_vertices),
+            skin_bones,
+            skin_indices.data(),
+            6,
+            sizeof(skin_indices),
+            KHAOZ_GPU_INDEX_UINT16,
+            {1, 2, 3, 4},
+            0};
+}
+
+inline void expect_stale_release(const assets_fixture& scene, khaoz_assets_kind kind,
+                                 khaoz_render_resource_token token) {
+    khaoz_render_refusal refusal{};
+    CHECK(khaoz_assets_release(scene.renderer, token, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+    CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
+    CHECK(refusal.expected == 0);
+    CHECK(refusal.actual == token);
+    CHECK(refusal.block_kind == kind);
+    CHECK(refusal.renderer == scene.renderer);
+    CHECK(refusal.device == resolve(scene.renderer).gpu.borrow().id());
+}
+
+inline void expect_mapped_buffer(const gfx::device& gpu, gfx::buffer_handle staging, std::span<const std::byte> bytes) {
+    const auto device = gpu.borrow().id();
+    void* mapped{};
+    ok(khaoz_gpu_buffer_map(device, staging.id(), KHAOZ_GPU_MAP_READ, &mapped, nullptr));
+    REQUIRE(mapped != nullptr);
+    CHECK(std::ranges::equal(bytes, std::span{static_cast<const std::byte*>(mapped), bytes.size()}));
+    ok(khaoz_gpu_buffer_unmap(device, staging.id(), nullptr));
+}
+
+inline void expect_buffer(const gfx::device& gpu, gfx::buffer_handle source, std::span<const std::byte> bytes) {
+    const auto size = static_cast<uint32_t>(bytes.size());
+    const auto staging = gpu.create_buffer(size, gfx::buffer_usage::staging);
+    const auto commands = gpu.create_commands();
+    const auto device = gpu.borrow().id();
+    const gfx::recorder recording{gpu.borrow(), commands.borrow()};
+    recording.begin();
+    ok(khaoz_gpu_commands_copy_buffer(device, commands.borrow().id(), source.id(), 0, staging.borrow().id(), 0, size,
+                                      nullptr));
+    recording.end();
+    gpu.submit(commands.borrow());
+    REQUIRE(gpu.drain());
+
+    expect_mapped_buffer(gpu, staging.borrow(), bytes);
 }
 
 struct texel_readback {

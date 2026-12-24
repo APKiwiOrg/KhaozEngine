@@ -9,21 +9,68 @@ namespace {
 
 using namespace row_codec;
 
-template <class Visit> void layers(auto& plane, const Visit& visit) {
+struct layer_row {
+    u32 field;
+    unsigned bit;
+
+    [[nodiscard]] bool covered_by(const region_plane& plane) const noexcept { return (plane.coverage & bit) != 0; }
+};
+
+/// Each layer with its field and its bit of the coverage, in the order of the rows.
+template <class Visit> void each_layer(const Visit& visit) {
+    visit(layer_row{6, 1}, &region_plane::heights);
+    visit(layer_row{7, 2}, &region_plane::underlay);
+    visit(layer_row{8, 4}, &region_plane::overlay);
+    visit(layer_row{9, 8}, &region_plane::overlay_shape);
+    visit(layer_row{10, 16}, &region_plane::overlay_rotation);
+    visit(layer_row{11, 32}, &region_plane::settings);
+}
+
+template <class Visit> void covered_layers(auto& plane, const Visit& visit) {
     if (plane.coverage > region_plane::full)
         throw invalid_manifest_row{};
-    if ((plane.coverage & 1U) != 0)
-        visit(6, plane.heights);
-    if ((plane.coverage & 2U) != 0)
-        visit(7, plane.underlay);
-    if ((plane.coverage & 4U) != 0)
-        visit(8, plane.overlay);
-    if ((plane.coverage & 8U) != 0)
-        visit(9, plane.overlay_shape);
-    if ((plane.coverage & 16U) != 0)
-        visit(10, plane.overlay_rotation);
-    if ((plane.coverage & 32U) != 0)
-        visit(11, plane.settings);
+    each_layer([&](layer_row row, auto values) {
+        if (row.covered_by(plane))
+            visit(row.field, plane.*values);
+    });
+}
+
+void require_tags(const std::optional<manifest_text_rows>& tags) {
+    if (!tags)
+        return;
+    static_cast<void>(narrow(tags->size()));
+    std::ranges::for_each(*tags, require_text);
+}
+
+/// Refuses every body that encode_region_rows refuses.
+void require_rows(const region_block& body) {
+    if (body.planes.empty())
+        throw invalid_manifest_row{};
+    static_cast<void>(narrow(body.planes.size()));
+    for (const auto& plane : body.planes)
+        covered_layers(plane, [](u32, const auto& values) {
+            if (values)
+                static_cast<void>(layer_bytes(*values));
+        });
+    const auto require_items = [](const auto& items, auto text) {
+        static_cast<void>(narrow(items.size()));
+        for (const auto& item : items)
+            if (item) {
+                require_text((*item).*text);
+                require_tags(item->tags);
+            }
+    };
+    if (body.objects_covered)
+        require_items(body.objects, &region_object::archetype_id);
+    if (body.markers_covered)
+        require_items(body.markers, &manifest_marker::name);
+}
+
+bool same_plane(const region_plane& lhs, const region_plane& rhs) {
+    bool same = lhs.coverage == rhs.coverage;
+    each_layer(
+        [&](layer_row row, auto values) { same = same && (!row.covered_by(lhs) || lhs.*values == rhs.*values); });
+    return same;
 }
 
 } // namespace
@@ -46,7 +93,7 @@ std::string encode_region_rows(const region_block& value) {
     out.number(4, narrow(value.planes.size()));
     for (const auto& plane : value.planes) {
         out.number(5, plane.coverage);
-        layers(plane, [&](u32 id, const auto& data) { out.layer(id, data); });
+        covered_layers(plane, [&](u32 id, const auto& data) { out.layer(id, data); });
     }
     out.number(12, value.objects_covered);
     if (value.objects_covered) {
@@ -81,6 +128,14 @@ std::string encode_region_rows(const region_block& value) {
     return out.finish();
 }
 
+bool same_region_rows(const region_block& lhs, const region_block& rhs) {
+    require_rows(lhs);
+    require_rows(rhs);
+    return lhs.coord == rhs.coord && std::ranges::equal(lhs.planes, rhs.planes, same_plane) &&
+           lhs.objects_covered == rhs.objects_covered && (!lhs.objects_covered || lhs.objects == rhs.objects) &&
+           lhs.markers_covered == rhs.markers_covered && (!lhs.markers_covered || lhs.markers == rhs.markers);
+}
+
 bool decode_region_rows(std::string_view bytes, region_block& value, std::uint64_t& revision) {
     try {
         reader in(bytes);
@@ -90,9 +145,9 @@ bool decode_region_rows(std::string_view bytes, region_block& value, std::uint64
         for (auto n = in.count(4); n != 0; --n) {
             auto& plane = decoded.planes.emplace_back();
             plane.coverage = in.number<u8>(5);
-            layers(plane, [&]<typename T>(u32 id, std::optional<std::vector<T>>& data) {
+            covered_layers(plane, [&]<typename T>(u32 id, std::optional<layer<T>>& data) {
                 if (const auto payload = in.layer(id))
-                    data = layer_values<T>(*payload);
+                    data = decode_layer<T>(*payload);
             });
         }
         decoded.objects_covered = in.number<bool>(12);

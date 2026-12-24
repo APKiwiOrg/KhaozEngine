@@ -1,6 +1,7 @@
 #pragma once
 
 #include "abi/utf8.hpp"
+#include "layer.hpp"
 #include "manifest.hpp"
 
 #include <bit>
@@ -48,6 +49,28 @@ inline u32 narrow(std::size_t size) {
     return static_cast<u32>(size);
 }
 
+/// Refuses a text that no row can hold.
+inline void require_text(const nullable_manifest_text& value) {
+    if (!value)
+        return;
+    if (const auto* units = std::get_if<std::u16string>(&*value)) {
+        if (units->size() > std::numeric_limits<u32>::max() / 2)
+            throw invalid_manifest_row{};
+        return;
+    }
+    const auto& bytes = std::get<std::string>(*value);
+    if (!abi::valid_utf8(bytes))
+        throw invalid_manifest_row{};
+    static_cast<void>(narrow(bytes.size()));
+}
+
+/// The length of a layer in its row.
+template <class T> u32 layer_bytes(const layer<T>& values) {
+    if (values.size() > std::numeric_limits<u32>::max() / sizeof(T))
+        throw invalid_manifest_row{};
+    return static_cast<u32>(values.size() * sizeof(T));
+}
+
 template <typename T>
 using bits = std::conditional_t<sizeof(T) == 8, std::uint64_t,
                                 std::conditional_t<sizeof(T) == 4, u32, std::conditional_t<sizeof(T) == 2, u16, u8>>>;
@@ -61,33 +84,28 @@ class writer {
     }
 
     void string(u32 id, const nullable_manifest_text& value) {
+        require_text(value);
         if (!value) {
             header(id, scalar::utf8, false, 0);
             return;
         }
         if (const auto* units = std::get_if<std::u16string>(&*value)) {
-            if (units->size() > std::numeric_limits<u32>::max() / 2)
-                throw invalid_manifest_row{};
             header(id, scalar::raw_utf16_le, true, narrow(units->size() * 2));
             for (const auto unit : *units)
                 append(static_cast<u16>(unit));
             return;
         }
         const auto& bytes = std::get<std::string>(*value);
-        if (!abi::valid_utf8(bytes))
-            throw invalid_manifest_row{};
         header(id, scalar::utf8, true, narrow(bytes.size()));
         bytes_ += bytes;
     }
 
-    template <class T> void layer(u32 id, const std::optional<std::vector<T>>& values) {
+    template <class T> void layer(u32 id, const std::optional<tiles::layer<T>>& values) {
         if (!values) {
             header(id, scalar::bytes, false, 0);
             return;
         }
-        if (values->size() > std::numeric_limits<u32>::max() / sizeof(T))
-            throw invalid_manifest_row{};
-        header(id, scalar::bytes, true, narrow(values->size() * sizeof(T)));
+        header(id, scalar::bytes, true, layer_bytes(*values));
         for (const auto value : *values)
             append(std::bit_cast<bits<T>>(value));
     }

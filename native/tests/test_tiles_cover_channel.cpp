@@ -595,7 +595,8 @@ TEST_SUITE("tiles_cover_channel") {
               KHAOZ_TILES_OUTCOME_INVALID_OPERATION);
         CHECK(failure_of([](world_input& world) { add_null_object(world, east); }).kind ==
               KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
-        const auto cut = failure_of([](world_input& world) { plane_of(world, home, 1).underlay->resize(1); });
+        const auto cut =
+            failure_of([](world_input& world) { plane_of(world, home, 1).underlay.emplace(1, cover::soil_key); });
         CHECK(cut.kind == KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE);
         CHECK((cut.region == home && cut.plane == 1));
     }

@@ -161,7 +161,7 @@ struct validation {
     }
 
     template <class T>
-    bool layer(const plane_dto& dto, i32 plane, std::size_t index, std::optional<std::vector<T>>& destination) const {
+    bool layer(const plane_dto& dto, i32 plane, std::size_t index, std::optional<tiles::layer<T>>& destination) const {
         const auto text = file_text(dto[index]);
         if (!text)
             return true;
@@ -169,7 +169,7 @@ struct validation {
         const layer_byte_field field{layer_names[index], input.source_name, plane};
         const auto error = decode_layer_base64(*text, field, 4096 * sizeof(T), bytes);
         if (!error) {
-            destination = layer_values<T>(bytes);
+            destination = decode_layer<T>(bytes);
             return true;
         }
         refusal.plane = plane;

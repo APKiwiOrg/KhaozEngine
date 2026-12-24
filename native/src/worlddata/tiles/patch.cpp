@@ -159,7 +159,7 @@ void stage_body(transaction& tx, const version& previous, region_block& body, st
         fields.planes.push_back(plane.coverage);
     const auto coord = body.coord;
     const auto* old = find_region(previous, coord);
-    const bool changed = !old || encode_region_rows(region_block(*old)) != encode_region_rows(body);
+    const bool changed = !old || !same_region_rows(*old, body);
     const auto key = tile_key(canonical_kind, coord);
     if (changed)
         tx.replace(tile_key(region_kind, coord), std::move(body), cause);

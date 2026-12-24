@@ -46,6 +46,8 @@ struct manifest_marker {
     std::int32_t z = 0;
     std::int32_t plane = 0;
     std::optional<manifest_text_rows> tags;
+
+    bool operator==(const manifest_marker&) const = default;
 };
 
 struct manifest {

@@ -48,7 +48,7 @@ bool is_astray(const version_entry& entry) noexcept {
     return body && holds_stray(*body);
 }
 
-template <class T> bool is_whole(const std::optional<std::vector<T>>& layer) noexcept {
+template <class T> bool is_whole(const std::optional<layer<T>>& layer) noexcept {
     return !layer || layer->size() >= region_tiles;
 }
 

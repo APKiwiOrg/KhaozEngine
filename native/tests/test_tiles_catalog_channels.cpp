@@ -203,12 +203,12 @@ region_block marked_ground(region_coord coord, const ground_marks& marks = {}) {
     constexpr std::size_t tile_count = 4096;
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
-    auto& heights = plane.heights.emplace(tile_count, std::int16_t{100});
-    auto& underlay = plane.underlay.emplace(tile_count, std::uint16_t{9});
+    plane.heights.emplace(tile_count, std::int16_t{100});
+    plane.underlay.emplace(tile_count, std::uint16_t{9});
     if (marks.raised)
-        heights.at(*marks.raised) = 180;
+        test::set_tile(plane.heights, *marks.raised, 180);
     if (marks.wet)
-        underlay.at(*marks.wet) = 4;
+        test::set_tile(plane.underlay, *marks.wet, 4);
     return body;
 }
 

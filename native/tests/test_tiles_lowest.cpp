@@ -152,7 +152,7 @@ region_block uneven(region_coord coord, std::int32_t seed) {
     for (std::size_t i = 0; i < heights.size(); ++i)
         heights[i] = static_cast<std::int16_t>((static_cast<std::int32_t>(i) * 37 + seed * 211) % 991 + 50);
     auto body = test::empty_region(coord);
-    body.planes.front().heights = std::move(heights);
+    body.planes.front().heights.emplace(heights);
     return body;
 }
 

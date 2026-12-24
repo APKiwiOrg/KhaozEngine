@@ -108,21 +108,45 @@ struct published_world {
     std::uint64_t lineage, binding;
 };
 
-published_world publish(const exported_world& world) {
-    std::vector<khaoz_tiles_patch_region> regions;
-    for (const auto& [coord, rows] : world.regions) {
-        khaoz_tiles_patch_region region{};
-        region.rx = coord.rx;
-        region.rz = coord.rz;
-        region.action = KHAOZ_TILES_UPSERT;
-        region.rows = bytes_of(rows);
-        region.row_bytes = static_cast<std::uint32_t>(rows.size());
-        region.ordinal = static_cast<std::uint32_t>(regions.size());
-        regions.push_back(region);
-    }
+khaoz_tiles_patch_region row_of(const std::pair<region_coord, std::string>& stored, std::size_t ordinal) {
+    const auto& [coord, rows] = stored;
+    khaoz_tiles_patch_region region{};
+    region.rx = coord.rx;
+    region.rz = coord.rz;
+    region.action = KHAOZ_TILES_UPSERT;
+    region.rows = bytes_of(rows);
+    region.row_bytes = static_cast<std::uint32_t>(rows.size());
+    region.ordinal = static_cast<std::uint32_t>(ordinal);
+    return region;
+}
+
+khaoz_tiles_patch_desc empty_patch() {
     khaoz_tiles_patch_desc patch{};
     patch.byte_size = static_cast<std::uint32_t>(sizeof(patch));
     patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
+    return patch;
+}
+
+khaoz_tiles_publication_info apply(khaoz_worldstore_token document, const khaoz_tiles_patch_desc& patch) {
+    khaoz_tiles_publication_info info{};
+    khaoz_tiles_refusal refusal{};
+    require(khaoz_tiles_apply_patch(document, &patch, &info, &refusal) == KHAOZ_OK && refusal.present == 0,
+            "A patch was refused");
+    return info;
+}
+
+struct opened_world {
+    khaoz_worldstore_token document;
+    khaoz_tiles_publication_info info;
+};
+
+opened_world open_world(const exported_world& world) {
+    std::vector<khaoz_tiles_patch_region> regions;
+    regions.reserve(world.regions.size());
+    for (const auto& stored : world.regions)
+        regions.push_back(row_of(stored, regions.size()));
+    auto patch = empty_patch();
     patch.header = bytes_of(world.header);
     patch.header_bytes = static_cast<std::uint32_t>(world.header.size());
     patch.catalog = bytes_of(world.catalog);
@@ -131,17 +155,17 @@ published_world publish(const exported_world& world) {
     patch.catalog_action = KHAOZ_TILES_UPSERT;
     patch.regions = regions.data();
     patch.region_count = static_cast<std::uint32_t>(regions.size());
-    patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
     patch.all_residents = patch.has_order_cause = 1;
     patch.order_cause = KHAOZ_WORLDSTORE_EDIT;
 
     const khaoz_worldstore_document_desc desc{sizeof(desc), KHAOZ_NATIVE_ABI_VERSION};
     khaoz_worldstore_token document{};
     require(khaoz_worldstore_create_document(&desc, &document) == KHAOZ_OK, "No document");
-    khaoz_tiles_publication_info info{};
-    khaoz_tiles_refusal refusal{};
-    require(khaoz_tiles_apply_patch(document, &patch, &info, &refusal) == KHAOZ_OK && refusal.present == 0,
-            "The world was refused");
+    return {document, apply(document, patch)};
+}
+
+published_world publish(const exported_world& world) {
+    const auto [document, info] = open_world(world);
     khaoz_worldstore_lease_info lease{};
     std::shared_ptr<const version> snapshot;
     require(khaoz_worldstore_lease_current(document, &lease) == KHAOZ_OK &&
@@ -211,15 +235,21 @@ std::vector<planar_point> points_of(const khaoz::fp::FpScope& scope, const cover
     return points;
 }
 
-/// The same world, where every tile of one region is indoors on plane 0.
-exported_world with_full_room(exported_world world, region_coord region) {
+/// The coordinate and the rows of one region.
+auto& stored_region(auto& world, region_coord region) {
     const auto found = std::ranges::find(world.regions, region, &std::pair<region_coord, std::string>::first);
     require(found != world.regions.end(), "The world does not have this region");
+    return *found;
+}
+
+/// The same world, where every tile of one region is indoors on plane 0.
+exported_world with_full_room(exported_world world, region_coord region) {
+    auto& rows = stored_region(world, region).second;
     region_block body;
     std::uint64_t revision = 0;
-    require(decode_region_rows(found->second, body, revision), "The rows of the region are broken");
+    require(decode_region_rows(rows, body, revision), "The rows of the region are broken");
     body.planes.at(0).settings.emplace(interior_fill::max_tiles, tile_setting::Indoors);
-    found->second = encode_region_rows(body);
+    rows = encode_region_rows(body);
     return world;
 }
 
@@ -235,6 +265,25 @@ template <class Build> double microseconds(Build build) {
 template <class Build> void add_row(std::string_view name, Build build) {
     const double first = microseconds(build), second = microseconds(build);
     std::cout << name << "\tnative\tkernel\t1\t" << second << '\t' << second * 1000 << "\t0\t" << first << '\n';
+}
+
+/// One patch that brings a region of the world again as it is, which publishes nothing.
+void measure_unchanged_region(const exported_world& world, region_coord region) {
+    const auto [document, first] = open_world(world);
+    const auto row = row_of(stored_region(world, region), 0);
+    auto patch = empty_patch();
+    patch.lineage = first.lineage;
+    patch.expected_base = first.generation;
+    patch.prior_binding = first.binding;
+    patch.regions = &row;
+    patch.region_count = 1;
+    // The first patch that covers one region alone publishes that coverage.
+    patch.expected_base = apply(document, patch).generation;
+    add_row("patch of an unchanged region", [&, token = document] {
+        auto info = std::make_unique<khaoz_tiles_publication_info>(apply(token, patch));
+        return info->generation == patch.expected_base ? std::move(info) : nullptr;
+    });
+    khaoz_worldstore_destroy_document(document);
 }
 
 /// Both batches, the read of one that the cache holds, and what the objects, the lattice and the samples take of one.
@@ -363,6 +412,7 @@ void measure(const std::vector<std::string>& arguments) {
         return build_world_interiors(scope, product_view_of(*snapshot, product_need::catalog), snapshot->generation(),
                                      outcome);
     });
+    measure_unchanged_region(world, region);
     const auto roomy = publish(with_full_room(world, region));
     const tile_coord middle{region.rx * 64 + 32, region.rz * 64 + 32, 0};
     const auto fill = std::make_unique<interior_fill>();

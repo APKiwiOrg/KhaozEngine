@@ -78,9 +78,9 @@ region_block pools_at(region_coord coord, const std::vector<std::size_t>& tiles)
     auto body = test::empty_region(coord);
     auto& plane = body.planes.front();
     plane.heights.emplace(tile_count, std::int16_t{100});
-    auto& underlay = plane.underlay.emplace(tile_count, std::uint16_t{0});
+    plane.underlay.emplace(tile_count);
     for (const auto tile : tiles)
-        underlay.at(tile) = 4;
+        test::set_tile(plane.underlay, tile, 4);
     return body;
 }
 
@@ -94,7 +94,7 @@ test::product_input water_world(std::vector<region_block> residents) {
 /// A pool of two rectangles before a higher one of a single tile, and a region whose settings end before its water.
 test::product_input two_pool_world() {
     auto pools = pools_at(home, {tile_index(1, 2), tile_index(2, 2), tile_index(1, 3), tile_index(6, 3)});
-    pools.planes.front().heights.emplace(tile_count, std::int16_t{100}).at(tile_index(7, 4)) = 187;
+    test::set_tile(pools.planes.front().heights, tile_index(7, 4), 187);
     auto cut = pools_at(broken, {tile_index(5, 0), tile_index(1, 2)});
     cut.planes.front().settings.emplace(5, std::uint8_t{0});
     return water_world({std::move(pools), std::move(cut)});
@@ -201,7 +201,8 @@ TEST_SUITE("tiles_water") {
         test::product_document document;
         const auto alone = document.publish(input);
         auto& beyond = input.residents.emplace_back(test::empty_region(north));
-        beyond.planes.front().heights.emplace(tile_count, std::int16_t{-100})[tile_index(21, 0)] = 187;
+        beyond.planes.front().heights.emplace(tile_count, std::int16_t{-100});
+        test::set_tile(beyond.planes.front().heights, tile_index(21, 0), 187);
         const auto joined = document.publish(input);
         input.residents.pop_back();
         input.header.regions.emplace().emplace_back(manifest_region{north.rx, north.rz, std::string("AbC")});

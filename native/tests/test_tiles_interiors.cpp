@@ -273,13 +273,14 @@ constexpr std::size_t region_tiles = 4096;
 
 /// Marks tiles as indoors, by their place in the region.
 void put_room(region_block& body, std::size_t plane, const tile_rect& room) {
-    auto& settings = body.planes.at(plane).settings;
-    if (!settings)
-        settings.emplace(region_tiles, std::uint8_t{0});
-    for (std::int32_t z = room.z; z < room.z + room.height; ++z)
-        for (std::int32_t x = room.x; x < room.x + room.width; ++x)
-            settings->at(test::tile_index(static_cast<std::size_t>(x), static_cast<std::size_t>(z))) =
-                tile_setting::Indoors;
+    test::change_layer(body.planes.at(plane).settings, [&](std::vector<std::uint8_t>& settings) {
+        if (settings.empty())
+            settings.resize(region_tiles);
+        for (std::int32_t z = room.z; z < room.z + room.height; ++z)
+            for (std::int32_t x = room.x; x < room.x + room.width; ++x)
+                settings.at(test::tile_index(static_cast<std::size_t>(x), static_cast<std::size_t>(z))) =
+                    tile_setting::Indoors;
+    });
 }
 
 region_object placed(std::int64_t id, std::string_view key, tile_coord tile, std::int32_t rotation = 0) {
@@ -458,8 +459,8 @@ TEST_SUITE("tiles_interiors") {
         auto sunken = level(home, 1000, {}, 2);
         put_room(sunken, 0, {10, 10, 2, 2});
         put_room(sunken, 0, {20, 10, 2, 2});
-        auto& upper = sunken.planes[1].heights.emplace(region_tiles, std::int16_t{1300});
-        upper[test::tile_index(11, 11)] = -300;
+        sunken.planes[1].heights.emplace(region_tiles, std::int16_t{1300});
+        test::set_tile(sunken.planes[1].heights, test::tile_index(11, 11), -300);
         auto east = level({far_region, 0}, -9000, {}, 2), south = level({0, -far_region}, -9000, {}, 2);
         put_room(east, 0, {5, 10, 1, 1});
         put_room(south, 0, {10, 5, 1, 1});

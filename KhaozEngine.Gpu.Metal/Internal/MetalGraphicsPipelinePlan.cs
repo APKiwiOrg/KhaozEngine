@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 
 namespace KhaozEngine.Gpu.Metal.Internal
@@ -52,7 +53,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         /// <summary>The Label carried by shader validation refusals from this row. The seam gives a pipeline no name of its own, so
         /// there is nothing more specific to say. Structured refusal properties carry the diagnostic counts.</summary>
-        internal const string Label = "A native Metal graphics pipeline";
+        internal const string Label = CppMetalFactory.GraphicsPipelineLabel;
 
         /// <summary>The compiled shader set, which is where the functions and the binding table come from.</summary>
         internal MetalShaderSet Shaders { get; }

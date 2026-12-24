@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 namespace KhaozEngine.Gpu.Metal.Internal
 {
@@ -30,8 +31,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// </summary>
     internal sealed partial class MetalCommandList
     {
-        internal const string ComputeSetRecordingOperation = "Binding a compute resource set";
-
         // BOTH ARMS ARE BUILT IN THE CONSTRUCTOR rather than initialised here, because they need the DEVICE's
         // reported buffer-offset alignment and a field initialiser cannot see a constructor parameter. See
         // MetalBindRecords.RequireOffsetAligned for why it is the device's number rather than M-M3's 256.
@@ -78,12 +77,12 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// not feed a draw, which is the seam's own split and Metal's too, since the two reach different
         /// encoders.</remarks>
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set)
-            => RecordSet(_computeBinds, slot, set, 0, ComputeSetRecordingOperation);
+            => RecordSet(_computeBinds, slot, set, 0, CppMetalCommands.ComputeSetRecordingOperation);
 
         /// <inheritdoc/>
         /// <remarks>The compute arm of the offset-carrying overload.</remarks>
         public void SetComputeResourceSet(uint slot, IGpuResourceSet set, uint dynamicOffset)
-            => RecordSet(_computeBinds, slot, set, dynamicOffset, ComputeSetRecordingOperation);
+            => RecordSet(_computeBinds, slot, set, dynamicOffset, CppMetalCommands.ComputeSetRecordingOperation);
 
         /// <summary>
         /// THE PRE-DRAW HOOK, GRAPHICS ARM (clause 2). Flushes every dirty slot into

@@ -7,6 +7,9 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe partial class CppMetalCommands
 {
+    internal const string ComputeSetRecordingOperation = "Binding a compute resource set";
+    internal const string DispatchRecordingOperation = "Dispatching compute work";
+
     public void SetComputePipeline(IGpuComputePipeline p)
     {
         const string command = nameof(SetComputePipeline);
@@ -25,7 +28,7 @@ internal sealed unsafe partial class CppMetalCommands
     {
         const string command = nameof(SetComputeResourceSet);
         ulong device = Owner.RequireHandle();
-        const string recording = MetalCommandList.ComputeSetRecordingOperation;
+        const string recording = ComputeSetRecordingOperation;
         ulong list = RequireHandle(recording);
         ulong resource = set is null ? 0 : BoundResource<CppMetalSet>(set, nameof(set), "resource set", command, recording);
         khaoz_gpu_refusal refusal;
@@ -49,7 +52,7 @@ internal sealed unsafe partial class CppMetalCommands
         }
 
         string operation = (khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_NOT_RECORDING
-            ? MetalCommandList.DispatchRecordingOperation
+            ? DispatchRecordingOperation
             : command;
         Check(status, in refusal, operation, kind: "command list");
     }

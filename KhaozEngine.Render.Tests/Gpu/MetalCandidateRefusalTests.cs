@@ -93,7 +93,7 @@ public sealed class MetalCandidateRefusalTests
             (nameof(IGpuCommandList.SetVertexBuffer), geometry, missing => commands.SetVertexBuffer(0, missing ? null! : geometry)),
             (nameof(IGpuCommandList.SetIndexBuffer), geometry,
                 missing => commands.SetIndexBuffer(missing ? null! : geometry, GpuIndexFormat.UInt16)),
-            (MetalCommandList.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
+            (CppMetalCommands.ComputeSetRecordingOperation, set, missing => commands.SetComputeResourceSet(0, missing ? null! : set)),
         ];
         // A bind the last recording accepted is refused again once it ended.
         commands.Begin();

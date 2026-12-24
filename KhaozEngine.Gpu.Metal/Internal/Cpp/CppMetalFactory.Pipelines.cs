@@ -9,10 +9,11 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 internal sealed unsafe partial class CppMetalFactory
 {
+    internal const string GraphicsPipelineLabel = "A native Metal graphics pipeline";
+
     public IGpuPipeline CreateGraphicsPipeline(in GpuPipelineDescription d)
     {
         const string command = nameof(CreateGraphicsPipeline);
-        const string label = MetalGraphicsPipelinePlan.Label;
         ulong owner = device.RequireHandle();
         var shaders = RequireResource<CppMetalShaderSet>(d.ShaderSet, "shaders", "shader set", command);
         ulong program = shaders.RequireOwner(device, command, "shaders");
@@ -27,11 +28,11 @@ internal sealed unsafe partial class CppMetalFactory
         }
 
         GpuShaderBindingCheck.RequireMatches(shaders.Program, descriptions);
-        shaders.Table.RequireLayoutShape(descriptions, label);
-        MetalVertexPlan.RequireNoCollision(d.VertexLayouts?.Count ?? 0, shaders.Table, label);
+        shaders.Table.RequireLayoutShape(descriptions, GraphicsPipelineLabel);
+        MetalVertexPlan.RequireNoCollision(d.VertexLayouts?.Count ?? 0, shaders.Table, GraphicsPipelineLabel);
         MetalVertexStream[] streams = MetalVertexPlan.Build(d.VertexLayouts, out var attributes);
         var state = new MetalGraphicsIdentityState(streams, attributes, MetalPipelineSpecs.ResolveState(d),
-            MetalPipelineSpecs.ResolveColourAttachments(d, label), MetalPipelineSpecs.ResolveDepthFormat(d.Outputs),
+            MetalPipelineSpecs.ResolveColourAttachments(d, GraphicsPipelineLabel), MetalPipelineSpecs.ResolveDepthFormat(d.Outputs),
             MetalPipelineSpecs.ResolveStencilFormat(d.Outputs), d.Outputs.SampleCount);
         string identityLayout = MetalPipelineIdentity.LayoutDescriptions(descriptions);
         var diagnostics = new MetalPipelineDiagnostics(shaders.Evidence,

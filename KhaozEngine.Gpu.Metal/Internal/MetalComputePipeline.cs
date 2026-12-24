@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 
 namespace KhaozEngine.Gpu.Metal.Internal
@@ -65,7 +66,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         }
 
         /// <summary>The Label carried by shader validation refusals from this half of the row.</summary>
-        internal const string Label = "A native Metal compute pipeline";
+        internal const string Label = CppMetalFactory.ComputePipelineLabel;
 
         /// <inheritdoc/>
         public IDeviceLiveness Owner => _liveness;

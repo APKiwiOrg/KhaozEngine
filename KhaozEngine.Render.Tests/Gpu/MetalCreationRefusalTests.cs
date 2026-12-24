@@ -75,7 +75,7 @@ public sealed class MetalCreationRefusalTests
         Assert.Equal("family below floor", machine.MissingRequirement);
         Assert.Equal(GpuBackendKind.MetalNative, machine.Backend);
         Assert.IsAssignableFrom<NotSupportedException>(machine);
-        var platform = MetalBackendProvider.PlatformRefusalForTests("headless");
+        var platform = CppMetalProvider.PlatformRefusalForTests("headless");
         Assert.Equal(MetalBackendCreationRefusal.OperatingSystemUnsupported, platform.Reason);
         Assert.Equal("headless", platform.CreationPath);
         Assert.Equal("macOS", platform.RequiredOperatingSystem);

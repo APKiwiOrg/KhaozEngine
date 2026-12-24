@@ -1,6 +1,7 @@
 using System;
 using System.Threading;
 using KhaozEngine.Diagnostics;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 
 namespace KhaozEngine.Gpu.Metal.Internal
 {
@@ -74,14 +75,14 @@ namespace KhaozEngine.Gpu.Metal.Internal
             string? missing = Ask();
             if (missing is null) return true;
 
-            log.Info(UnavailableDescription(missing));
+            log.Info(CppMetalProvider.UnavailableDescription(missing));
             return false;
         }
 
         /// <inheritdoc/>
         public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
         {
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("windowed");
+            if (!KhaozEngineMetal.IsPlatformSupported) throw CppMetalProvider.PlatformRefusalForTests("windowed");
 
             // THE MACHINE IS ASKED BEFORE ANYTHING IS BUILT, so a Mac that cannot run this backend hears about
             // the device rather than about the window. Phase 3 shipped this the other way round once and the
@@ -115,16 +116,13 @@ namespace KhaozEngine.Gpu.Metal.Internal
 
         public GpuProviderDevice CreateHeadless()
         {
-            if (!KhaozEngineMetal.IsPlatformSupported) throw PlatformRefusalForTests("headless");
+            if (!KhaozEngineMetal.IsPlatformSupported) throw CppMetalProvider.PlatformRefusalForTests("headless");
 
             string? missing = _machineAnswer.Value;
             RequireMachineSupportForTests(missing);
 
             return MetalGpuDevice.CreateHeadless();
         }
-
-        internal static string UnavailableDescription(string missing)
-            => $"The native Metal backend is not available on this machine: {missing.TrimEnd('.')}.";
 
         // The probe with the swallow the provider contract demands, in ONE place now that two members need it.
         // Deliberately broad, and the contract requires it: this probe must NEVER throw, because a probe that
@@ -167,18 +165,5 @@ namespace KhaozEngine.Gpu.Metal.Internal
         // makes it windowed, and handing back one that cannot present would be worse than saying so. Both
         // creation paths are real now, so the only two refusals left are the two that describe the WORLD (this
         // operating system, and this machine) rather than the state of the package.
-
-        // The off-macOS refusal, and it is a PLATFORM answer rather than either of the other two. Registration
-        // is safe on every OS on purpose (M-I4), so this is what a consumer that registered unconditionally and
-        // then named the backend anyway gets to read.
-        internal static MetalBackendCreationPlatformException PlatformRefusalForTests(string path)
-            => new(MetalBackendCreationRefusal.OperatingSystemUnsupported, $"The native Metal backend cannot create a {path} device on this operating system, which has "
-                + "no Metal. Registration is safe everywhere and reports the backend as unsupported off macOS, "
-                + "so read GpuBackendSelector.IsBackendSupported (or KhaozEngineMetal.IsPlatformSupported) "
-                + "before naming this backend.")
-            {
-                CreationPath = path,
-                RequiredOperatingSystem = "macOS",
-            };
     }
 }

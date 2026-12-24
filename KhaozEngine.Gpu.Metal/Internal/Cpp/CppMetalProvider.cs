@@ -21,7 +21,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         }
         catch (Exception error)
         {
-            DeviceLog.Info(MetalBackendProvider.UnavailableDescription((error.InnerException ?? error).Message));
+            DeviceLog.Info(UnavailableDescription((error.InnerException ?? error).Message));
             return false;
         }
     }
@@ -59,7 +59,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
     static GpuProviderDevice Open(bool observe, MetalHeadlessDiagnosticSettings? frozen = null,
         bool captureIdentity = false, bool probing = false)
     {
-        if (!OperatingSystem.IsMacOS()) throw MetalBackendProvider.PlatformRefusalForTests("headless");
+        if (!OperatingSystem.IsMacOS()) throw PlatformRefusalForTests("headless");
         CppMetalCreationRefusal.RequireNativeLibrary(nameof(CreateHeadless));
         int framesInFlight = MetalFramesInFlight.Default;
         if (frozen is not null)
@@ -109,6 +109,19 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
             throw;
         }
     }
+
+    internal static string UnavailableDescription(string missing)
+        => $"The native Metal backend is not available on this machine: {missing.TrimEnd('.')}.";
+
+    internal static MetalBackendCreationPlatformException PlatformRefusalForTests(string path)
+        => new(MetalBackendCreationRefusal.OperatingSystemUnsupported, $"The native Metal backend cannot create a {path} device on this operating system, which has "
+            + "no Metal. Registration is safe everywhere and reports the backend as unsupported off macOS, "
+            + "so read GpuBackendSelector.IsBackendSupported (or KhaozEngineMetal.IsPlatformSupported) "
+            + "before naming this backend.")
+        {
+            CreationPath = path,
+            RequiredOperatingSystem = "macOS",
+        };
 
     static uint FrozenDiagnosticFeatures(MetalHeadlessDiagnosticSettings? settings)
     {

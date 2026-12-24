@@ -89,12 +89,10 @@ public sealed class NativeRendererWaterVolumeTests(ITestOutputHelper output)
                 {
                     var (renderer, light, water) = (scene.LastFrameRenderer, scene.PointLightClusters, scene.WaterVolumeClusters);
                     scene.Begin();
-                    scene.Post.Water.UnderwaterCaustics = unrecorded == "refused";
+                    if (unrecorded == "refused") RefusedNativeView.Request(scene);
                     draw(step, new(Path[step].Records == 0 ? Bodies.Mixed : Bodies.Cave, Lights: 9));
                     scene.PrepareFrame(Width, Height);
-                    if (unrecorded == "refused" && renderer == RendererKind.Native)
-                        NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                    scene.Post.Water.UnderwaterCaustics = false;
+                    if (unrecorded == "refused") RefusedNativeView.Refuse(device, scene, renderer, Width, Height);
                     Assert.Equal((light, water), (scene.PointLightClusters, scene.WaterVolumeClusters));
                     scene.Begin();
                 }

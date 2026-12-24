@@ -134,7 +134,8 @@ internal sealed class NativeWaterCapture
         else if (!_numbers.TryAdd(look, next)) return _numbers[look];
 
         var effective = plane.Look?.ResolveInto(_effective, scene) ?? scene;
-        RequireLookParts(in plane, effective);
+        if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
+        if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
         var row = PackLook(effective);
         if ((environment.flags & (uint)KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0)
             environment.sample.horizon_color[..].CopyTo(row.horizon_color);
@@ -143,13 +144,6 @@ internal sealed class NativeWaterCapture
         _throwsCaustics |= throwsCaustics;
         _dimsReceivers |= effective.UnderwaterSunlight || effective.WaterColumnLight || throwsCaustics;
         return next;
-    }
-
-    void RequireLookParts(in WaterPlane plane, WaterSettings effective)
-    {
-        if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
-        if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
-        if (WaterCausticPlan.Participates(in plane, effective)) Require(KHAOZ_RENDER_WATER_CAUSTICS);
     }
 
     static khaoz_render_water_settings PackSettings(in FrameView view, PixelPostProcessSettings post)

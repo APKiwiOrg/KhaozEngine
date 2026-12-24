@@ -79,12 +79,10 @@ public sealed class NativeRendererWaterClipmapTests(ITestOutputHelper output)
                 }
                 var renderer = scene.LastFrameRenderer;
                 scene.Begin();
-                scene.Post.Water.UnderwaterCaustics = unrecorded == "refused";
+                if (unrecorded == "refused") RefusedNativeView.Request(scene);
                 draw((int)Frame.Crowded);
                 scene.PrepareFrame(Width, Height);
-                if (unrecorded == "refused" && renderer == RendererKind.Native)
-                    NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                scene.Post.Water.UnderwaterCaustics = false;
+                if (unrecorded == "refused") RefusedNativeView.Refuse(device, scene, renderer, Width, Height);
                 scene.Begin();
                 draw(frame);
             };

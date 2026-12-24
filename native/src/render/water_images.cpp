@@ -11,7 +11,8 @@ namespace {
 
 constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
                                     KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
-                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES;
+                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES |
+                                    KHAOZ_RENDER_WATER_CAUSTICS;
 
 struct view_frustum {
     std::array<frame_vec4, 6> planes;

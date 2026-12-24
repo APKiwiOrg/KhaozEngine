@@ -157,7 +157,7 @@ public sealed partial class NativeSceneRendererTests
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
         var bed = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]));
-        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: -1,
+        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true, UnderwaterCaustics = true }, floorY: -1,
             optics: new WaterOpticsBinding(bed, new Vector3(-8f, 0f, -8f), new Vector2(16f)));
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
         var lamp = new Vector3(.5f, 3f, .5f);
@@ -203,6 +203,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
+        Assert.NotEqual(0, scene.WaterCausticDiagnostics.DrawnPlanes);
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(0L, drawBytes);

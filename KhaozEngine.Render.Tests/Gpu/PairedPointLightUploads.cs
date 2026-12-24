@@ -40,7 +40,9 @@ internal static class PairedPointLightUploads
     static byte[] ReadUpload(Scene3D managed, RecordingGpuCommandList recording, khaoz_render_image_kind kind)
     {
         var buffer = Assert.IsAssignableFrom<IGpuBuffer>(managed.ManagedFrameUploadBuffer(kind));
-        var matches = recording.Uploads.Where(upload => ReferenceEquals(upload.Buffer, buffer)).ToArray();
+        // The window of the caustics is a second upload to the buffer of the water bodies.
+        var matches = recording.Uploads.Where(upload => ReferenceEquals(upload.Buffer, buffer)
+            && !(kind == KHAOZ_RENDER_IMAGE_WATER_VOLUMES && upload.Offset == PairedWaterCaustics.WindowOffset)).ToArray();
         if (matches.Length == 0) return [];
         var write = Assert.Single(matches);
         Assert.Equal(0u, write.Offset);

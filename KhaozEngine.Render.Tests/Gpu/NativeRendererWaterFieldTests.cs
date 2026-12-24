@@ -105,12 +105,10 @@ public sealed class NativeRendererWaterFieldTests(ITestOutputHelper output)
                     var unread = scene.LoadWaterOpticsTriangles(Facets());
                     scene.Begin();
                     water.Bathymetry = never;
-                    water.UnderwaterCaustics = unrecorded == "refused";
+                    if (unrecorded == "refused") RefusedNativeView.Request(scene);
                     draw(step, new(Bed.Facets, Bed.Lattice, Shore: true), [default, bed, unread]);
                     scene.PrepareFrame(Width, Height);
-                    if (unrecorded == "refused" && renderer == RendererKind.Native)
-                        NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                    water.UnderwaterCaustics = false;
+                    if (unrecorded == "refused") RefusedNativeView.Refuse(device, scene, renderer, Width, Height);
                     scene.UnloadWaterOpticsField(unread);
                     scene.Begin();
                 }

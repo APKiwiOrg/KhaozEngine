@@ -20,7 +20,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     [NativeRendererCandidateTheory]
     [InlineData("ocean")]
-    [InlineData("caustics")]
     [InlineData("bounded")]
     public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
     {
@@ -191,7 +190,6 @@ public sealed class NativeRendererWaterRefusalTests
         switch (part)
         {
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
-            case "caustics": water.UnderwaterCaustics = true; break;
             case "bounded":
                 byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
                 var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
@@ -203,7 +201,6 @@ public sealed class NativeRendererWaterRefusalTests
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
-        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS,
         "bounded" => KHAOZ_RENDER_WATER_BOUNDED,
         _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
     };

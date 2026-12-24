@@ -78,6 +78,12 @@ std::vector<uint8_t> read_r32(const device& gpu, texture_handle source, const te
     return read_pixels(gpu, source, source_desc, 4);
 }
 
+std::vector<uint8_t> read_rg16(const device& gpu, texture_handle source, const texture_desc& source_desc) {
+    if (source_desc.format != pixel_format::rg16_float)
+        throw std::invalid_argument("Motion readback requires RG16F pixels");
+    return read_pixels(gpu, source, source_desc, 4);
+}
+
 std::vector<uint8_t> read_staged_rgba8(const device& gpu, texture_handle staging, const texture_desc& staging_desc) {
     if (staging_desc.format != pixel_format::rgba8_unorm || staging_desc.usage != texture_usage::staging)
         throw std::invalid_argument("Staged readback requires an RGBA8 staging texture");

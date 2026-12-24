@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -99,6 +100,19 @@ public sealed partial class Scene3D
             ao_strength = hasAo ? ao.Strength : 0,
             fused_transforms = NativeFrameMath.FusedTransforms,
         };
+    }
+
+    /// <summary>The motion target of the last recorded native view, empty when that view wrote no motion. For tests.</summary>
+    internal MotionTargetReadback ReadNativeMotionTarget()
+    {
+        const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET;
+        var halves = new ushort[CopyNativeRecordedDiagnostics(kind, []) / sizeof(ushort)];
+        if (halves.Length == 0) return new([], 0, 0);
+        CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(halves.AsSpan()));
+        var motion = new Vector2[halves.Length / 2];
+        for (int i = 0; i < motion.Length; i++)
+            motion[i] = new((float)BitConverter.UInt16BitsToHalf(halves[2 * i]), (float)BitConverter.UInt16BitsToHalf(halves[2 * i + 1]));
+        return new(motion, _currentFrameView.Width, _currentFrameView.Height);
     }
 
     void PublishNativeTemporalDiagnostics(NativeSceneRenderer native)

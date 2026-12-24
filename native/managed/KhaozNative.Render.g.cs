@@ -2449,6 +2449,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
 }
 
 internal enum khaoz_render_water_column_path

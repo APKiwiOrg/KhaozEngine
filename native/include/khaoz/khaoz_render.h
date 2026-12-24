@@ -1081,7 +1081,9 @@ enum khaoz_render_diagnostic_kind {
     /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30
 };
 
 /* How a record made the scene color before water readable. */

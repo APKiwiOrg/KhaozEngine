@@ -995,7 +995,8 @@ When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` run
 own ASan and UBSan library, repeats the candidate test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
-occlusion, and the combined point shadow scenario. A run without a native build skips the job.
+occlusion, the combined point shadow scenario, the character scene and the combined casting skins, both
+in each skinning arm. A run without a native build skips the job.
 
 The same job runs the `gpu-driver` CTest roster on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only

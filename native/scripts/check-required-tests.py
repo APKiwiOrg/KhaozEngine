@@ -435,7 +435,11 @@ HIGHLIGHT_CASES = {
     for fixture in ("reused scene", "both arms", "reused poses")
 }
 CHARACTER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCharacterTests."
-CHARACTER_CASES = {
+CHARACTER_SCENE_CASES = {
+    CHARACTER_CLASS + f'ACharacterSceneMatchesManagedOnEveryFrame(image: "{image}", cpuSkinning: {cpu})'
+    for image, cpu in (("resolved", "False"), ("resolved", "True"), ("msaa", "False"))
+}
+CHARACTER_CASES = CHARACTER_SCENE_CASES | {
     CHARACTER_CLASS + f'AttachmentSetsHoldOnNative(fixture: "{fixture}")'
     for fixture in ("parts at rest", "posed parts", "moving parts", "parts without a shadow", "replaced mesh",
                     "replaced caller", "reused garment")
@@ -445,9 +449,6 @@ CHARACTER_CASES = {
                     "crowded lamps on a CPU skin", "caster that vanishes", "caster that stays", "moving casters, hard",
                     "moving casters, soft", "caster gone before its row", "casters in an aged scene", "half dissolved prop",
                     "half dissolved prop, fine history")
-} | {
-    CHARACTER_CLASS + f'ACharacterSceneMatchesManagedOnEveryFrame(image: "{image}", cpuSkinning: {cpu})'
-    for image, cpu in (("resolved", "False"), ("resolved", "True"), ("msaa", "False"))
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -801,8 +802,10 @@ REQUIRED = {
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
-    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | {
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | CHARACTER_SCENE_CASES | {
         case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
+    } | {
+        case for case in SKIN_SHADOW_CASES if '(row: "combined", ' in case
     },
     "loader": {
         LOADER_CLASS + case for case in (

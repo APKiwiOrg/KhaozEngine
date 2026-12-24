@@ -602,6 +602,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                 'preset: Performance, entry: "fused", outline: False',
                                 'preset: Native, entry: "fine", outline: True',
                                 'preset: Quality, entry: "fine", outline: False')),
+            *(f"KhaozEngine.Tests.Gpu.NativeRendererCharacterTests.ACharacterSceneMatchesManagedOnEveryFrame({arguments})"
+              for arguments in ('image: "resolved", cpuSkinning: False', 'image: "resolved", cpuSkinning: True',
+                                'image: "msaa", cpuSkinning: False')),
+            *("KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests.CastingSkinsMatchManagedMapsAndPixels"
+              f'(row: "combined", cpuSkinning: {cpu})' for cpu in ("False", "True")),
         ]
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
         for missing in cases:

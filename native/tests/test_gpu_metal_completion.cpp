@@ -6,6 +6,7 @@
 #include "gpu_test_device.hpp"
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <chrono>
 #include <future>
@@ -939,16 +940,24 @@ TEST_SUITE("GpuMetal") {
         khaoz_gpu_refusal loss{};
         auto entered_or_mapped = dispatch_semaphore_create(0);
         completion_wait_test_access::observe(*delayed, entered_or_mapped);
+        std::atomic_bool returned{};
         auto map = std::async(std::launch::async, [&] {
             const auto status =
                 khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, &loss);
+            returned = true;
             dispatch_semaphore_signal(entered_or_mapped);
             return status;
         });
         dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
         const bool waited = completion_wait_test_access::was_observed(*delayed);
         candidate->route().publish(2);
-        const bool ended_by_loss = map.wait_for(schedule_guard) == std::future_status::ready;
+        // One wait can still begin on a check from before the loss. A second one has ignored it.
+        for (uint32_t waits = 0; waits < 2 && !returned; ++waits) {
+            completion_wait_test_access::observe(*delayed, entered_or_mapped);
+            dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
+        }
+        const bool ended_by_loss = returned;
+        completion_wait_test_access::observe(*delayed, nullptr);
         delayed->signal();
         const auto status = map.get();
         dispatch_release(entered_or_mapped);

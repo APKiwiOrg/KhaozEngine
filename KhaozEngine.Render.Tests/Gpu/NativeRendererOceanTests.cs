@@ -194,14 +194,14 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
     }
 
     readonly record struct Step(int Seed, int Resolution = 64, int Cascades = 2, WaterGridMode Grid = CameraFocused,
-        bool Dry = false, bool Unseen = false, float Jump = 0f);
+        bool Dry = false, bool Unseen = false, float Jump = 0f, float Choppiness = 1.2f);
 
     // Managed predicts nothing across a jump, so the two last frames compare exactly while the foam meets both ends of its step.
     static readonly Step[] Path =
     [
         new(4), new(3), new(3), new(3), new(4), new(4), new(3), new(3, 128), new(3, 128), new(3, 128, 3), new(3, 128, 3),
         new(3, Grid: Clipmap), new(3, Grid: Clipmap), new(3, Grid: Clipmap, Dry: true), new(3, Grid: Clipmap, Dry: true),
-        new(3, Grid: Clipmap), new(3, Grid: Clipmap, Unseen: true), new(3, Grid: Clipmap), new(3),
+        new(3, Grid: Clipmap), new(3, Grid: Clipmap, Unseen: true), new(3, Grid: Clipmap), new(3), new(3, Choppiness: -1f),
         new(3, Jump: 60f), new(3, Jump: -30f),
     ];
 
@@ -251,7 +251,7 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
             {
                 var water = scene.Post.Water;
                 var sea = water.SeaState;
-                (sea.Seed, sea.CascadeResolution, sea.CascadeCount) = (step.Seed, step.Resolution, step.Cascades);
+                (sea.Seed, sea.CascadeResolution, sea.CascadeCount, sea.Choppiness) = (step.Seed, step.Resolution, step.Cascades, step.Choppiness);
                 water.WaveSource = step.Dry ? WaterWaveSource.Procedural : WaterWaveSource.FftOcean;
                 draw(frame, new(step.Grid, Lake: step.Dry || step.Unseen, Unseen: step.Unseen));
                 // The wave time of the ocean stands while it is off. The foam of the next one grows by one step all the same.

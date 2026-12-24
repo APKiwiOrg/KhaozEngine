@@ -43,10 +43,10 @@ clipmap grids the last recorded view with water built, as the managed renderer d
 never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses a `WaterSurfaceMesh`.
 The native FFT ocean is evolved for `EffectTimeSeconds` of the frame that draws it, in that frame's command list. It never
 waits for the GPU, so `LastWaterStats` reports no stall. The managed renderer evolves the waves of a frame one frame
-ahead and assumes that the last step repeats. At even steps they draw the same sea, except that the second managed frame
-of a run repeats the waves of the first, because no step is known yet. After an uneven step the two can differ by up to
-0.1 s of wave time. The foam grows only with recorded views, so a view that is prepared and never drawn
-leaves it alone. The managed renderer counts such a view as a step.
+ahead and assumes that the last step repeats, but at most 0.1 s. At even steps up to that length they draw the same sea,
+except that the second managed frame of a run repeats the waves of the first, because no step is known yet. After an
+uneven step and at longer steps the managed waves can be up to 0.1 s off. The foam grows only with recorded views, so a
+view that is prepared and never drawn leaves it alone. The managed renderer counts such a view as a step.
 Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
 loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
 prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves

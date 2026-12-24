@@ -6473,15 +6473,16 @@ the native renderer, which allocates while it records. GPU allocation failures a
       `FftOcean` (a plane may override its own source via `WaterLook`, above) and stays idle when none do, so a
       scene defaulting to `Procedural` with one ocean plane still gets a real ocean and a scene defaulting to
       `FftOcean` with every plane overridden away from it pays for none. On the managed renderer the first frame of a
-      sea, a changed sea and a step of more than 0.1 s cost one GPU stall whatever the cascade count and resolution,
-      measured at about 0.3 ms on Metal at the defaults and under 1 ms at resolution 256. The native renderer never
-      stalls for it. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
+      sea, a changed sea and a frame more than 0.1 s from the predicted time cost one GPU stall whatever the cascade
+      count and resolution, measured at about 0.3 ms on Metal at the defaults and under 1 ms at resolution 256. The
+      native renderer never stalls for it. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
       per-frame cost does not depend on it.
     - **Deterministic.** The same seed at the same elapsed time produces bitwise-identical maps, so a frozen-time
       frame is reproducible and testable.
     - **The wave clock is `EffectTimeSeconds`.** The native renderer draws the waves of exactly that time. The managed one
-      prepares them a frame ahead and assumes the last step repeats, so in the second frame of a run and after an uneven
-      step it can show them up to 0.1 s off. Foam grows over the drawn frames on both and by at most 0.1 s per frame.
+      prepares them a frame ahead and assumes the last step repeats, but at most 0.1 s. So in the second frame of a run, after
+      an uneven step and at steps above 0.1 s it can show them up to 0.1 s off. Foam grows over the drawn frames on both
+      and by at most 0.1 s per frame.
     - **The sampling frame** (since 16.5.0) is a second group on the same `WaterSeaState`, all opt-in and all
       defaulting to the exact identity, so a scene that sets none of it renders byte-identically to 16.4.0. It
       changes only WHERE each world position reads the cascade maps, never the spectrum or the maps themselves, so

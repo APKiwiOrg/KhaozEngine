@@ -120,9 +120,7 @@ internal static class OceanReferenceMaps
     internal static float[] Sample(float[] rgba, int channel, int[] texels)
         => [.. texels.Select(texel => rgba[texel * 4 + channel])];
 
-    /// <summary>Compare a produced channel against the reference, scaled to the channel's own magnitude. The
-    /// tolerance is set by the map format: rgba16f carries an 11-bit significand, so about 5e-4 of relative
-    /// error before anything the kernels do is even considered.</summary>
+    /// <summary>Compares a produced channel with the reference, scaled to the channel's own magnitude.</summary>
     internal static void AssertClose(float[] expected, float[] actual, string what)
     {
         Assert.Equal(expected.Length, actual.Length);

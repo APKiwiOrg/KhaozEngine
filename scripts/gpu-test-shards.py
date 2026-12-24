@@ -484,6 +484,9 @@ def cmd_expand(_args):
         entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""
         if entry["primary"]:
             systems.add(entry["os"])
+        # Only an unfiltered suite of the Vulkan leg holds the FXC tests. Every other selection needs the step.
+        entry["fxc"] = "1" if entry["osPrimary"] and entry["os"] == "windows-latest" and (
+            entry["leg"] != WINDOWS_VULKAN or entry["testFilter"] != FULL_FILTER) else ""
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")

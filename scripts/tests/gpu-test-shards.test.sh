@@ -80,28 +80,45 @@ lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines(
 assert lines["physics-rids"] == '["win-x64"]' and lines["candidate"] == "false", lines
 rows = [e for e in json.loads(lines["matrix"])["include"] if e["primary"] == "1"]
 for e in rows:
-    print(e["leg"], e["full"], e["provider"] or "-", e["osPrimary"] or "-", bool(e["vulkanEvidence"]), e["providerSuffix"] or "-")
+    print(e["leg"], e["full"], e["provider"] or "-", e["osPrimary"] or "-", e["fxc"] or "-", bool(e["vulkanEvidence"]), e["providerSuffix"] or "-")
 PY
 }
 for event in pull_request push merge_group; do
-  check "today only Direct3D 11 runs on $event" "direct3d11-native False - 1 False -" "$(windows_legs scheduled weekly $event)"
-  check "with the tiers swapped only Windows Vulkan runs on $event" "windows-vulkan-native False candidate 1 True -" \
+  check "today only Direct3D 11 runs on $event" "direct3d11-native False - 1 1 False -" "$(windows_legs scheduled weekly $event)"
+  check "with the tiers swapped only Windows Vulkan runs on $event" "windows-vulkan-native False candidate 1 1 True -" \
     "$(windows_legs weekly scheduled $event)"
 done
 for tiers in "scheduled weekly" "weekly scheduled"; do
   # shellcheck disable=SC2086
-  check "the schedule runs both in full with the tiers $tiers" "direct3d11-native True - 1 False -
-windows-vulkan-native True candidate - True -" "$(windows_legs $tiers schedule)"
+  check "the schedule runs both in full with the tiers $tiers" "direct3d11-native True - 1 1 False -
+windows-vulkan-native True candidate - - True -" "$(windows_legs $tiers schedule)"
 done
 windows_providers() { # legs input, Vulkan implementation. Echoes the Windows Vulkan leg's providers and job suffixes
   printf '[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"weekly"}]' \
     | EVENT=workflow_dispatch BAKE=false RENDER_FILTER=FullyQualifiedName~X WANT=$1 VULKAN_IMPLEMENTATION=$2 python3 "$PLAN" expand 2>/dev/null \
     | python3 -c 'import json,sys; print(*(e["provider"]+"/"+e["providerSuffix"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"]))'
 }
+fxc_jobs() { # render filter, Vulkan implementation, legs. Echoes the jobs that run FXC validation as its own step
+  printf '%s' "$3" | EVENT=workflow_dispatch BAKE=false RENDER_FILTER=$1 WANT=windows-vulkan-native VULKAN_IMPLEMENTATION=$2 python3 "$PLAN" expand 2>/dev/null \
+    | python3 -c 'import json,sys; print(*(e["leg"]+e["providerSuffix"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"] if e["fxc"]))'
+}
+alone='[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"weekly"}]'
+check "the whole Vulkan suite holds the FXC tests" "" "$(fxc_jobs '' control "$alone")"
+check "a filtered Vulkan run keeps the FXC step" windows-vulkan-native "$(fxc_jobs 'FullyQualifiedName~TemporalEntryIdentityGpuTests' control "$alone")"
+check "a filtered comparison runs the FXC step once" windows-vulkan-native-control "$(fxc_jobs 'FullyQualifiedName~DumpFoliageOpaqueDisassembly' both "$alone")"
+check "a filtered full dispatch runs the FXC step on Direct3D 11 alone" direct3d11-native "$(fxc_jobs 'FullyQualifiedName~Golden' control "$LEGS")"
+check "the foliage dump upload runs where its FXC step runs" "True True" "$(python3 - "$here/../../.github/workflows/cross-platform-gpu.yml" <<'PY'
+import re, sys
+steps = open(sys.argv[1]).read().split("\n      - name: ")
+conditions = [re.search(r"^        if: (.*)$", next(step for step in steps if step.startswith(name)), re.M)[1]
+              for name in ("Shader FXC validation", "Upload bundled foliage DXBC capture")]
+print(*("matrix.fxc == '1'" in re.split(r" && ", condition) for condition in conditions))
+PY
+)"
 check "both providers run when the leg is picked alone" "control/-control candidate/-candidate" "$(windows_providers windows-vulkan-native both)"
 check "the leg picked alone defaults to the candidate" "candidate/" "$(windows_providers windows-vulkan-native control)"
 check "a full comparison keeps the Windows leg on the candidate" "candidate/" "$(windows_providers all both)"
-check "a bake keeps Direct3D 11 alone" "direct3d11-native True - 1 False -" "$(windows_legs weekly scheduled workflow_dispatch true)"
+check "a bake keeps Direct3D 11 alone" "direct3d11-native True - 1 1 False -" "$(windows_legs weekly scheduled workflow_dispatch true)"
 check "a run that would have no leg is refused" refused "$(windows_legs weekly weekly pull_request)"
 
 echo "expand: a Product CI call picks one leg"

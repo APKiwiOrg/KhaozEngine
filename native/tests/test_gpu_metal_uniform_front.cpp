@@ -69,12 +69,14 @@ struct window_scene {
     window_scene& operator=(const window_scene&) = delete;
 
     // The first draw to the window submits what the list recorded before it.
-    void clear_window(khaoz_gpu_handle list) const {
+    void clear_window(khaoz_gpu_handle list) const { ok(try_clear_window(list, nullptr)); }
+
+    khaoz_status try_clear_window(khaoz_gpu_handle list, khaoz_gpu_refusal* refusal) const {
         auto frame = record<khaoz_gpu_presentation_snapshot>();
         ok(khaoz_gpu_device_read_presentation(owner, &frame, nullptr));
         ok(khaoz_gpu_commands_set_framebuffer(owner, list, frame.framebuffer, nullptr, nullptr));
         auto clear = record<khaoz_gpu_color_clear_desc>();
-        ok(khaoz_gpu_commands_clear_color(owner, list, &clear, nullptr));
+        return khaoz_gpu_commands_clear_color(owner, list, &clear, refusal);
     }
 
     NS::SharedPtr<NS::AutoreleasePool> pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
@@ -377,6 +379,28 @@ TEST_SUITE("GpuMetalWindowFrames") {
         const auto seen = scene.painted();
         CHECK(seen[0] == red);
         CHECK(seen[1] == white);
+    }
+
+    TEST_CASE("MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused") {
+        const window_scene window;
+        const uniform_scene scene(window.owner, shaders());
+        const auto mapped = scene.buffer({.usage = KHAOZ_GPU_BUFFER_STAGING});
+        const auto copied = scene.buffer({.usage = KHAOZ_GPU_BUFFER_VERTEX});
+        scene.write_now(0, white);
+        const auto list = scene.begin();
+        ok(khaoz_gpu_commands_copy_buffer(window.owner, list, mapped, 0, copied, 0, sizeof(uniform_color), nullptr));
+        scene.write(list, 0, red);
+        void* data{};
+        ok(khaoz_gpu_buffer_map(window.owner, mapped, KHAOZ_GPU_MAP_READ, &data, nullptr));
+        khaoz_gpu_refusal refusal{};
+        CHECK(window.try_clear_window(list, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_USED_WHILE_MAPPED);
+        ok(khaoz_gpu_buffer_unmap(window.owner, mapped, nullptr));
+        window.clear_window(list);
+        scene.bind_target(list);
+        scene.draw(list, 0, 0);
+        scene.submit(list);
+        CHECK(scene.painted()[0] == red);
     }
 
     TEST_CASE("MetalSplitWindowFrameKeepsItsUniformWritesInOrder") {

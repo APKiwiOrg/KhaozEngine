@@ -76,6 +76,13 @@ void check_writes_behind_a_use(const uniform_scene& scene) {
         CHECK(seen[0] == red);
         CHECK(seen[1] == green);
     }
+    SUBCASE("A copy wrote the range") {
+        scene.fill(list, 0, green);
+        scene.write(list, 0, blue);
+        scene.draw(list, 0, 0);
+        scene.submit(list);
+        CHECK(scene.painted()[0] == blue);
+    }
     SUBCASE("A write behind a use covered the range") {
         scene.draw(list, 0, 0);
         std::array<uniform_color, 1 + uniform_scene::slot_bytes / sizeof(uniform_color)> both{};

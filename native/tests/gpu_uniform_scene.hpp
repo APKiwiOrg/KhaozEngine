@@ -111,6 +111,13 @@ class uniform_scene {
         copy(list, uniform, slot * slot_bytes, column);
     }
 
+    // Writes the slot with a buffer copy.
+    void fill(khaoz_gpu_handle list, uint32_t slot, const uniform_color& value) const {
+        const auto source = buffer({.usage = KHAOZ_GPU_BUFFER_VERTEX});
+        ok(khaoz_gpu_buffer_update(owner, source, 0, value.data(), sizeof(value), nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(owner, list, source, 0, uniform, slot * slot_bytes, sizeof(value), nullptr));
+    }
+
     void submit(khaoz_gpu_handle list) const {
         ok(khaoz_gpu_commands_end(owner, list, nullptr));
         ok(khaoz_gpu_submit(owner, list, nullptr, 0, nullptr));

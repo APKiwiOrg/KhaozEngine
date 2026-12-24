@@ -2,12 +2,26 @@
 #include "buffer_copy_dependencies.hpp"
 #include "device.hpp"
 
+#include <algorithm>
+#include <span>
+
 namespace khaoz::vulkan {
 
-bool uniform_front::admits(const buffer& target, const VkBufferCopy& write) {
-    for (const auto& use : noted_)
+void uniform_front::make_room() {
+    if (noted_.size() < most_notes)
+        noted_.resize(std::max(noted_.size() * 2, most_notes / 16));
+    else
+        mark_noted();
+}
+
+void uniform_front::mark_noted() {
+    for (const auto& use : std::span(noted_).first(noted_count_))
         used_.mark(use.target, use.begin, use.end);
-    noted_.clear();
+    noted_count_ = 0;
+}
+
+bool uniform_front::admits(const buffer& target, const VkBufferCopy& write) {
+    mark_noted();
     return !used_.any(&target, write.dstOffset, write.dstOffset + write.size);
 }
 
@@ -41,6 +55,7 @@ void uniform_front::copy(VkCommandPool pool, const buffer& source, const buffer&
 
 void uniform_front::seal() {
     noted_ = {};
+    noted_count_ = 0;
     used_ = {};
     if (commands_ == VK_NULL_HANDLE)
         return;

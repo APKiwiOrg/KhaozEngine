@@ -16,7 +16,9 @@ class uniform_front {
 
     // The range counts from the start of the allocation, so the frame segment is in it.
     void note_use(const buffer& target, uint32_t offset, uint32_t length) {
-        noted_.push_back({&target, offset, offset + length});
+        if (noted_count_ == noted_.size())
+            make_room();
+        noted_[noted_count_++] = {&target, offset, offset + length};
     }
 
     bool admits(const buffer& target, const VkBufferCopy& write);
@@ -25,17 +27,22 @@ class uniform_front {
     VkCommandBuffer commands() const noexcept { return commands_; }
 
   private:
+    static constexpr std::size_t most_notes = 4096;
+
     struct noted_use {
         const buffer* target;
         uint32_t begin;
         uint32_t end;
     };
 
+    void make_room();
+    void mark_noted();
     void begin(VkCommandPool pool);
 
     device& owner_;
-    // Draws only append here. The next write marks them, so a recording without one never pays for it.
+    // Draws append here, because marking each use as it comes would cost every draw.
     std::vector<noted_use> noted_;
+    std::size_t noted_count_{};
     gpu::uniform_slots used_;
     gpu::uniform_slots unordered_;
     VkCommandBuffer commands_{};

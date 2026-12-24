@@ -59,6 +59,23 @@ TEST_SUITE("GpuWait") {
         vulkan.device.verify_and_close();
     }
 
+    TEST_CASE("UniformWriteStaysBehindAUseThatThousandsOfDrawsFollowed") {
+        vulkan_scene vulkan;
+        const auto& scene = vulkan.scene;
+        const auto list = scene.begin();
+        scene.write(list, 0, red);
+        scene.draw(list, 0, 0);
+        for (uint32_t draw = 0; draw < 5000; ++draw)
+            scene.draw(list, 3, 1 + draw % 2);
+        scene.write(list, 0, green);
+        scene.draw(list, 1, 0);
+        scene.submit(list);
+        const auto seen = scene.painted();
+        CHECK(seen[0] == red);
+        CHECK(seen[1] == green);
+        vulkan.device.verify_and_close();
+    }
+
     TEST_CASE("OverlappingUniformWritesLandInTheirOrder") {
         vulkan_scene vulkan;
         check_overlapping_writes(vulkan.scene);

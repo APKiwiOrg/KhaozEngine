@@ -1365,6 +1365,7 @@ COCOA_TESTS = {
     "gpu.Metal.MetalListsOfOneWindowFrameSubmitWithoutAWait",
     "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWritesInOrder",
     "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite",
+    "gpu.Metal.MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused",
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",

@@ -22428,15 +22428,15 @@ not isolated blocking time. A headless device with no swapchain reports zero for
 acquire fields.
 
 The C++ Metal device fills the same nine channels. Seven readings can differ from the managed device. Without a
-window, a submit waits and raises `BackpressureStallCount` when more lists are open than the ring has segments and
-submitted work still uses the uniform bytes the list writes. With a window every open list has a segment of its
-own, so no submit waits there. The device defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
-same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
-`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
-swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
-without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
-`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
-presents once more and raises `FramesBegun` by one.
+window, a submit waits and raises `BackpressureStallCount` when more lists are open than the ring has segments
+and submitted work still uses the uniform bytes the list writes. With a window every open list has a segment of
+its own, so no submit waits there. The device defers a device-level write only for a segment where unfinished GPU
+work or an earlier deferred write touches the same bytes, and that can be the current segment too. A deferred
+write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
+drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
+acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
+minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
+attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.

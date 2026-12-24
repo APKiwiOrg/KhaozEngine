@@ -180,6 +180,7 @@ if(BUILD_TESTING)
             MetalUniformWriteReachesAnOlderOpenList MetalUniformWriteRefusesBytesAnOlderPrefixHasRead
             MetalListsOfOneWindowFrameSubmitWithoutAWait MetalSplitWindowFrameKeepsItsUniformWritesInOrder
             MetalSplitWindowFrameKeepsItsUniformWriteFromADeviceWrite
+            MetalSplitWindowFrameKeepsItsUniformWriteWhenTheFirstPartIsRefused
             MetalCocoaNonzeroHiddenExtentRendersAndSameSizeRestoreAcquires
             MetalCocoaBackingScaleChangeRenewsTheDrawableAndKeepsTheExtent
             MetalCocoaHostResizeChangesTheExtentOnlyWhenRequested
@@ -479,6 +480,7 @@ if(BUILD_TESTING)
         foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
             UniformWritesAheadOfTheirDrawsKeepOnePass UniformWriteBehindAUseStaysBehindIt
             UniformWriteBehindAUseInANewFrameSegmentStaysBehindIt
+            UniformWriteStaysBehindAUseThatThousandsOfDrawsFollowed
             OverlappingUniformWritesLandInTheirOrder RecordedUniformWriteWinsOverDeviceWrites
             DroppedListLeavesItsUniformWritesOut ListsRecordedTogetherKeepTheirOwnUniforms
             DeviceUniformWritesToBusySegmentsApplyInArrivalOrder

@@ -696,11 +696,10 @@ counts each busy inactive segment whose write the GPU queue orders after earlier
 outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
 `khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update also waits and counts one
 when submitted work still reads the written bytes of the only segment, or of a segment that an unsubmitted
-recording holds. A submit does the same for [the uniform writes it lands](#recorded-uniform-writes), only without
-a window. Otherwise a device-level update counts each segment that has to take its bytes later, and the gauge falls when the
-claim of that segment writes them or when the buffer is released first.
-Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
-headless device.
+recording holds. A submit does the same for [the uniform writes it lands](#recorded-uniform-writes), only
+without a window. Otherwise a device-level update counts each segment that has to take its bytes later, and
+the gauge falls when the claim of that segment writes them or when the buffer is released first. Each atomic
+reading is whole. Frames begun and swapchain acquisition readings are zero on a headless device.
 
 `khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
 asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
@@ -1116,7 +1115,7 @@ write in its place.
 - Vulkan records the copies into a second command buffer of the recording's pool, which the same queue submit runs
   first. One barrier orders them after earlier submissions, one orders the recording after them, and one comes
   between two copies that share a slot. List timestamps don't cover them. A draw appends 16 bytes for each uniform
-  range it moves to, and the next uniform write reads that list.
+  range it moves to. The next uniform write marks the slots of that list, or the draw that finds 4096 entries in it.
 
 Without a window more lists can be open than the ring has segments. A Metal submit then waits while submitted work
 still uses a range it is about to write. With a window each open recording reserves its segment and has waited for

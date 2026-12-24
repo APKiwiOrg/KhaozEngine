@@ -152,7 +152,13 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         refuse_texture_format_usage(desc);
     VmaAllocationCreateInfo request_memory{};
     request_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),
+    const auto payload = texel_payload(desc, layers, texel_bytes_);
+    const bool own_memory = payload >= (attachment || storage ? own_target_memory_bytes : own_memory_bytes);
+    check(create_with_memory(request_memory, own_memory,
+                             [&](const VmaAllocationCreateInfo& memory) {
+                                 return vmaCreateImage(owner.allocator, &image, &memory, &handle, &allocation_,
+                                                       nullptr);
+                             }),
           {"vmaCreateImage", "Could not allocate a texture"});
 
     try {
@@ -190,7 +196,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         vmaDestroyImage(owner.allocator, handle, allocation_);
         throw;
     }
-    memory_ = {owner.memory(), {.textures = texel_payload(desc, layers, texel_bytes_)}};
+    memory_ = {owner.memory(), {.textures = payload}};
 }
 
 texture::~texture() {

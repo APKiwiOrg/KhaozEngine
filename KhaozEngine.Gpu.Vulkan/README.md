@@ -1251,6 +1251,9 @@ are all defensive:
 - **Every failure is a colder start and nothing else.** No file, an unreadable one, a full disk, a directory that
   cannot be created: all of them fall back to compiling. That best-effort construction is the measurement's own
   kill switch, so there is nothing to turn off.
+- **A cache that cannot be saved says so in one warning** with the step, the reason and the file, and never fails the
+  close. A lost device and a cache nothing was compiled into stay quiet. A driver may write fewer bytes than the size
+  it named before, and exactly the written ones are saved when they start with a header of this device.
 - **A driver that refuses an accepted blob gets ONE retry with no seed, and the file it refused is deleted.** The
   retry rescues the run, because without it a single file a driver dislikes would leave the process with no cache
   at all for its whole life. The delete rescues the launches after it: the entry is otherwise only replaced by a

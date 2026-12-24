@@ -1070,7 +1070,7 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | --- | --- | --- | --- |
 | X11 | Ubuntu x64 and arm64, Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Xlib |
 | Wayland | Ubuntu x64 and arm64, Weston nested on Xvfb | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, Wayland |
-| Win32 | Windows x64 desktop | Mesa lavapipe 26.2.4 | Silk.NET GLFW and engine SDL3, HWND |
+| Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
 Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
@@ -1213,6 +1213,12 @@ to write the scratch grids. The paired suite uses the directory for comparison w
 The ARM64 headless job installs the pinned Vulkan runtime packages. If the Ubuntu snapshot
 cannot serve them, the installer tries the same versions from Ubuntu's signed ports archive.
 The loader, ICD, layer and original manifest hashes must match before qualification starts.
+
+The headless driver is lavapipe 26.0.3 with LLVM 21 on ARM64 and 26.1.5 with LLVM 22.1.8 on Windows. Do not move
+either to Mesa 26.2.4, 26.2.5 or 26.2.6. That lavapipe writes a pipeline cache header of 32 bytes and reports 20,
+so no Vulkan device can save its cache and the pipeline cache tests fail. Mesa brought this in with
+[ec071eb2](https://gitlab.freedesktop.org/mesa/mesa/-/commit/ec071eb25d7fd923e836569277da6c5e81030444) and fixed it
+in 26.2.7 with [2e189872](https://gitlab.freedesktop.org/mesa/mesa/-/commit/2e1898729c9cb2c614e2027f61c2fc4702d200a6).
 
 The elevated Windows loader selects the pinned ICD and validation layer through the 64-bit
 registry. The bake and each Windows suite shard require a loader witness for both manifests and
@@ -1520,7 +1526,7 @@ dependency. [Window NativeAOT issue](https://github.com/APKiwiOrg/KhaozEngine/is
 | --- | --- | --- |
 | `linux-x64-x11` and `linux-x64-wayland` | `ubuntu-26.04` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
 | `linux-arm64-x11` and `linux-arm64-wayland` | `ubuntu-26.04-arm` | Xlib on Xvfb and Wayland on nested Weston, Mesa lavapipe 26.2.4 |
-| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.2.4 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
+| `win32-lavapipe` and `win32-swiftshader` | `windows-2025` | HWND with Mesa lavapipe 26.1.5 or SwiftShader 5.0.0.1, one ICD per 64-bit registry profile |
 | `cocoa` | `macos-26` arm64 | Cocoa and C++ Metal with API validation |
 
 Each cell opens a real stock `AppWindow` with the exact pinned C++ provider. It clears
@@ -1896,9 +1902,9 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
 reads, and the receipt refuses every device that reports another version or compiler. The window-system
-probe and the headless routes use 26.2.4 from the same publisher. On that version 58 temporal and precision
-test cases fail with both providers on Windows x64, and 57 of them on Linux arm64 too
-([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
+probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
+LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
+Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
 
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both

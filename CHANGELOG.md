@@ -349,6 +349,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- Both Vulkan backends save the pipeline cache of a driver that writes fewer bytes than the size it named, and warn
+  once with the step and the reason when a cache cannot be saved.
+  [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#pipelines-no-render-pass-two-dynamic-states-and-a-disk-cache-that-validates-its-own-header)
 - `AppWindow` lends its SDL window to the C++ Vulkan or Metal device, and Direct3D 11 gets the native handles. The
   device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.

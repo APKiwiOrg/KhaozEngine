@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -85,7 +86,9 @@ public sealed partial class CandidateTests
         VerifyWindowFrameFixture(WindowFrameFixture.HeldAcquire, device =>
         {
             SubmitWithSeededCache(device);
+            using var log = new LogCapture();
             VerifyWindowCloseRetry(Assert.IsType<CppGpuWindowDevice>(device), NativeLibraryGate.Require(), heldAcquire: true);
+            Assert.Equal(1, log.Count(LogLevel.Warn, nameof(VulkanPipelineCacheSave)));
         });
         Assert.Empty(Directory.GetFiles(cache.Path));
 
@@ -131,6 +134,7 @@ public sealed partial class CandidateTests
     [InlineData(true)]
     public void PipelineCacheOfALostDeviceIsNeverWritten(bool lostWhileClosing)
     {
+        using var log = new LogCapture();
         using var fixture = new CandidateFixture();
         using var cache = new PipelineCacheFolder();
         using (var device = Open())
@@ -150,6 +154,7 @@ public sealed partial class CandidateTests
                 device.Submit(commands);
             }
         }
+        Assert.Equal(0, log.Count(LogLevel.Warn, nameof(VulkanPipelineCacheSave)));
         Assert.Empty(Directory.GetFiles(cache.Path));
     }
 

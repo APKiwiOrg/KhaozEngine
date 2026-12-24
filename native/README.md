@@ -2948,7 +2948,7 @@ requirements. The scheme spells nonfinite numbers independently of the JSON writ
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, canonical bytes, map flags and hash text. Destination buffers
+file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
@@ -3736,7 +3736,7 @@ load. The native writer takes the new publication's lineage from the registered 
 Replaying a patch with both fields zero after a live publication returns
 `KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
 lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
-Region ordinals count resident upserts in enumeration order.
+Region ordinals count upserted and retained residents in enumeration order.
 The live header lists hashes only for unloaded regions and carries a copy of the
 streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
@@ -3788,6 +3788,39 @@ The native writer stages the complete patch before creating drafts and publishes
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
 
+A layer can be in native memory before a patch names it. `khaoz_tiles_layer_create` makes a buffer of elements with one
+or two bytes, zeroed or with a copy of the given values, and returns its token and the address of its values. Every
+length is allowed whose bytes fit 32 bits, and a layer without elements has an address as well. The caller may write
+through the address until the first patch that names the token. After that nobody may write it, not even while the token
+lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
+unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives.
+
+`khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The
+buffer stays with the versions that share it and goes with its last holder. A token that is zero, was released or was
+never handed out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`.
+`khaoz_tiles_layer_usage` counts the living buffers of the process, their bytes and their holders. A token is one holder,
+and so is each layer of a stored region. Versions that share the whole region count once.
+
+The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
+hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane
+instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
+fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
+A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
+layer can have any length, as in rows. No other row of a patch has a table.
+
+A patch takes its own share of each buffer before it stages anything, so a token can be released while the patch runs. It
+also checks every record before that. One that is invalid makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even beside a
+stale token. Only a patch that is otherwise valid is `KHAOZ_ERROR_STALE_HANDLE`. Another family, lineage or base is refused
+before the records are read, and a contradiction with the base after them.
+
+`KHAOZ_TILES_RETAIN` says that a region is resident in the base and has not changed. Only a patch of all residents on a
+nonzero base can say it, in either kind of patch. The row has its ordinal and a cause that counts for nothing. It has no
+rows, no canonical bytes, no table and no source action. The base has to cover the whole region. A scoped patch covers
+only the regions it names, so no other region can be retained on top of it. A region that the base does not cover returns
+`KHAOZ_TILES_INCOMPLETE_SCOPE` with the coordinate. A retained region counts as a resident in the order, against a header
+that lists it as unloaded and against a source hash that nobody removed. Its body, its canonical digest and their
+generations stay, and its coverage is what a full copy of the same content would get.
+
 `khaoz_tiles_check_admission` checks a single lease against the document's read lineage
 and the operation's dependencies. A scoped refresh withdraws global access even if
 the selected raw bytes match. An unexamined region cannot establish absence. An
@@ -3827,9 +3860,10 @@ changes one. An edited layer is a new buffer, so an older version keeps the valu
 frees a buffer, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
 different things.
 
-A patch sends the layers of a region as bytes, so all of them arrive in new buffers. The region counts as changed when any
-row would differ from the stored ones, apart from the generation. Two layers in one buffer are equal without a look at
-their values. The buffers of a patch go with it when the region is unchanged or when nothing is published.
+A patch that sends the layers of a region as bytes brings all of them in new buffers, and one that names tokens shares the
+buffers of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
+generation. Two layers in one buffer are equal without a look at their values. When the region is unchanged or nothing is
+published, the patch leaves no holder behind.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.

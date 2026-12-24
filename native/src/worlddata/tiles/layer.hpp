@@ -24,6 +24,10 @@ struct layer_usage {
 /// Three numbers read one after the other, so another thread can change one in between.
 [[nodiscard]] layer_usage measure_layers() noexcept;
 
+/// How often the whole process has compared two layers by their values so far.
+[[nodiscard]] std::size_t value_comparisons() noexcept;
+void count_value_comparison() noexcept;
+
 /// One holder of a block, which goes with the last of them on whichever thread that is.
 class layer_share {
   public:
@@ -100,7 +104,10 @@ template <layer_element T> class layer {
 
     /// By the buffer first, and by the values only when there are two.
     friend bool operator==(const layer& lhs, const layer& rhs) noexcept {
-        return lhs.data() == rhs.data() || std::ranges::equal(lhs, rhs);
+        if (lhs.data() == rhs.data())
+            return true;
+        count_value_comparison();
+        return std::ranges::equal(lhs, rhs);
     }
 
   private:

@@ -21,6 +21,7 @@ worlddata.TilesCatalog
 worlddata.TilesCatalogFailure
 worlddata.TilesLive
 worlddata.TilesPatch
+worlddata.TilesKeptRegions
 worlddata.TilesFormat
 worlddata.TilesLineage
 worlddata.TilesContract
@@ -34,6 +35,8 @@ worlddata.TilesCache
 worlddata.TilesAllocations
 worlddata.TilesFlights
 worlddata.TilesLayer
+worlddata.TilesLayerAbi
+worlddata.TilesSharedPatch
 worlddata.TilesRead
 worlddata.TilesLattice
 worlddata.TilesLowest

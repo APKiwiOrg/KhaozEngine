@@ -319,8 +319,15 @@ enum khaoz_tiles_refusal_field {
     KHAOZ_TILES_FIELD_FOLIAGE_EXPECTED_COUNT = 101,  /* i64 */
 };
 
-enum khaoz_tiles_action { KHAOZ_TILES_KEEP = 0, KHAOZ_TILES_REMOVE = 1, KHAOZ_TILES_UPSERT = 2 };
-enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2 };
+/* A retained region is resident in the base and has not changed. Only a patch of all residents can say so. */
+enum khaoz_tiles_action {
+    KHAOZ_TILES_KEEP = 0,
+    KHAOZ_TILES_REMOVE = 1,
+    KHAOZ_TILES_UPSERT = 2,
+    KHAOZ_TILES_RETAIN = 3
+};
+/* A trusted patch brings the layers of a region in its rows, and a shared one as tokens in a table of its planes. */
+enum khaoz_tiles_patch_tag { KHAOZ_TILES_TRUSTED_LIVE = 2, KHAOZ_TILES_SHARED_LIVE = 3 };
 enum khaoz_tiles_selection { KHAOZ_TILES_NONE = 0, KHAOZ_TILES_BUILDING = 1, KHAOZ_TILES_COMPLETE = 2 };
 enum khaoz_tiles_membership {
     KHAOZ_TILES_UNKNOWN = 0,
@@ -361,6 +368,16 @@ typedef struct khaoz_tiles_read_context {
     uint64_t expected_binding;
 } khaoz_tiles_read_context;
 
+/* The tokens stand in the bit order of both masks: heights, underlay, overlay, overlay shape, overlay rotation and */
+/* settings. A layer that is covered and not present is unallocated. Its token is zero. */
+typedef struct khaoz_tiles_shared_plane {
+    khaoz_worldstore_token layers[6];
+    uint8_t coverage;
+    uint8_t presence;
+    uint8_t reserved[6];
+} khaoz_tiles_shared_plane;
+
+/* Only an upserted region of a shared patch has planes. Its rows leave the fields 6 to 11 out. */
 typedef struct khaoz_tiles_patch_region {
     int32_t rx;
     int32_t rz;
@@ -373,7 +390,17 @@ typedef struct khaoz_tiles_patch_region {
     uint8_t source_action;
     uint8_t cause;
     uint8_t reserved;
+    const khaoz_tiles_shared_plane* planes;
+    uint32_t plane_count;
+    uint32_t reserved2;
 } khaoz_tiles_patch_region;
+
+/* A buffer has one holder in its token and one in every layer of a stored region that shares it. */
+typedef struct khaoz_tiles_layer_counts {
+    uint64_t buffers;
+    uint64_t bytes;
+    uint64_t holders;
+} khaoz_tiles_layer_counts;
 
 typedef struct khaoz_tiles_patch_desc {
     uint32_t byte_size;
@@ -1419,8 +1446,18 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_region_counts* counts,
                                                           khaoz_tiles_refusal* refusal);
 
-/* Region rows carry layer and list coverage. Ordinals count resident upserts in enumeration order. */
+/* Makes a buffer for one layer, zeroed or with a copy of the values, and gives its token and a pointer to write it. */
+/* An element has one or two bytes. Write only before the first patch that names the token, and only while it lives. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size, uint32_t count, const void* values,
+                                                           khaoz_worldstore_token* layer, void** data);
+/* Release each token once, on any thread. The publications that share the buffer keep it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer);
+/* Counts the living buffers of the process, their bytes and their holders. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts);
+
+/* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
 /* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */
+/* A shared patch with a token that no longer lives is KHAOZ_ERROR_STALE_HANDLE, unless its records are invalid. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_apply_patch(khaoz_worldstore_token document,
                                                           const khaoz_tiles_patch_desc* desc,
                                                           khaoz_tiles_publication_info* info,

@@ -16,6 +16,7 @@ struct living_layers {
     std::atomic<std::size_t> buffers{0}, bytes{0}, holders{0};
 };
 constinit living_layers living;
+constinit std::atomic<std::size_t> comparisons{0};
 
 struct block_deleter {
     std::size_t bytes;
@@ -50,6 +51,10 @@ void* zeroed_block(std::size_t bytes) {
 layer_usage measure_layers() noexcept {
     return {living.buffers.load(relaxed), living.bytes.load(relaxed), living.holders.load(relaxed)};
 }
+
+std::size_t value_comparisons() noexcept { return comparisons.load(relaxed); }
+
+void count_value_comparison() noexcept { comparisons.fetch_add(1, relaxed); }
 
 // A shared_ptr that cannot allocate its count runs the deleter, so nothing is left behind.
 layer_share::layer_share(void* block, std::size_t bytes) : block_(block, block_deleter{bytes}) {

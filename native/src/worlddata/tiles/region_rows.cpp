@@ -1,30 +1,15 @@
 #include "region_rows.hpp"
 
+#include "layer_list.hpp"
 #include "row_codec.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace khaoz::worlddata::tiles {
 namespace {
 
 using namespace row_codec;
-
-struct layer_row {
-    u32 field;
-    unsigned bit;
-
-    [[nodiscard]] bool covered_by(const region_plane& plane) const noexcept { return (plane.coverage & bit) != 0; }
-};
-
-/// Each layer with its field and its bit of the coverage, in the order of the rows.
-template <class Visit> void each_layer(const Visit& visit) {
-    visit(layer_row{6, 1}, &region_plane::heights);
-    visit(layer_row{7, 2}, &region_plane::underlay);
-    visit(layer_row{8, 4}, &region_plane::overlay);
-    visit(layer_row{9, 8}, &region_plane::overlay_shape);
-    visit(layer_row{10, 16}, &region_plane::overlay_rotation);
-    visit(layer_row{11, 32}, &region_plane::settings);
-}
 
 template <class Visit> void covered_layers(auto& plane, const Visit& visit) {
     if (plane.coverage > region_plane::full)
@@ -71,6 +56,48 @@ bool same_plane(const region_plane& lhs, const region_plane& rhs) {
     each_layer(
         [&](layer_row row, auto values) { same = same && (!row.covered_by(lhs) || lhs.*values == rhs.*values); });
     return same;
+}
+
+/// Reads the rows of a body. The caller adds the layers of each plane, whose coverage has been read.
+template <class AddLayers>
+bool decode_rows(std::string_view bytes, region_block& value, std::uint64_t& revision, const AddLayers& add_layers) {
+    try {
+        reader in(bytes);
+        region_block decoded;
+        decoded.coord = {in.number<i32>(1), in.number<i32>(2)};
+        const auto observed = in.number<std::uint64_t>(3);
+        const auto planes = in.count(4);
+        for (u32 index = 0; index < planes; ++index) {
+            auto& plane = decoded.planes.emplace_back();
+            plane.coverage = in.number<u8>(5);
+            add_layers(in, index, plane);
+        }
+        decoded.objects_covered = in.number<bool>(12);
+        if (decoded.objects_covered) {
+            for (auto n = in.count(13); n != 0; --n) {
+                auto& item = decoded.objects.emplace_back();
+                if (in.number<bool>(14))
+                    item = region_object{in.number<i64>(15), in.string(16),      in.number<i32>(17), in.number<i32>(18),
+                                         in.number<i32>(19), in.number<i32>(20), in.tags(21)};
+            }
+        }
+        decoded.markers_covered = in.number<bool>(23);
+        if (decoded.markers_covered) {
+            for (auto n = in.count(24); n != 0; --n) {
+                auto& item = decoded.markers.emplace_back();
+                if (in.number<bool>(25))
+                    item = manifest_marker{in.string(26), in.number<i32>(27), in.number<i32>(28), in.number<i32>(29),
+                                           in.tags(30)};
+            }
+        }
+        if (!in.done() || decoded.planes.empty())
+            return false;
+        value = std::move(decoded);
+        revision = observed;
+        return true;
+    } catch (const invalid_manifest_row&) {
+        return false;
+    }
 }
 
 } // namespace
@@ -137,45 +164,26 @@ bool same_region_rows(const region_block& lhs, const region_block& rhs) {
 }
 
 bool decode_region_rows(std::string_view bytes, region_block& value, std::uint64_t& revision) {
-    try {
-        reader in(bytes);
-        region_block decoded;
-        decoded.coord = {in.number<i32>(1), in.number<i32>(2)};
-        const auto observed = in.number<std::uint64_t>(3);
-        for (auto n = in.count(4); n != 0; --n) {
-            auto& plane = decoded.planes.emplace_back();
-            plane.coverage = in.number<u8>(5);
-            covered_layers(plane, [&]<typename T>(u32 id, std::optional<layer<T>>& data) {
-                if (const auto payload = in.layer(id))
-                    data = decode_layer<T>(*payload);
-            });
-        }
-        decoded.objects_covered = in.number<bool>(12);
-        if (decoded.objects_covered) {
-            for (auto n = in.count(13); n != 0; --n) {
-                auto& item = decoded.objects.emplace_back();
-                if (in.number<bool>(14))
-                    item = region_object{in.number<i64>(15), in.string(16),      in.number<i32>(17), in.number<i32>(18),
-                                         in.number<i32>(19), in.number<i32>(20), in.tags(21)};
-            }
-        }
-        decoded.markers_covered = in.number<bool>(23);
-        if (decoded.markers_covered) {
-            for (auto n = in.count(24); n != 0; --n) {
-                auto& item = decoded.markers.emplace_back();
-                if (in.number<bool>(25))
-                    item = manifest_marker{in.string(26), in.number<i32>(27), in.number<i32>(28), in.number<i32>(29),
-                                           in.tags(30)};
-            }
-        }
-        if (!in.done() || decoded.planes.empty())
-            return false;
-        value = std::move(decoded);
-        revision = observed;
-        return true;
-    } catch (const invalid_manifest_row&) {
+    return decode_rows(bytes, value, revision, [](reader& in, std::size_t, region_plane& plane) {
+        covered_layers(plane, [&]<typename T>(u32 id, std::optional<layer<T>>& data) {
+            if (const auto payload = in.layer(id))
+                data = decode_layer<T>(*payload);
+        });
+    });
+}
+
+bool decode_shared_region_rows(std::string_view bytes, std::span<const region_plane> planes, region_block& value,
+                               std::uint64_t& revision) {
+    region_block decoded;
+    const auto share = [&](reader&, std::size_t index, region_plane& plane) {
+        if (index >= planes.size() || plane.coverage != planes[index].coverage)
+            throw invalid_manifest_row{};
+        plane = planes[index];
+    };
+    if (!decode_rows(bytes, decoded, revision, share) || decoded.planes.size() != planes.size())
         return false;
-    }
+    value = std::move(decoded);
+    return true;
 }
 
 } // namespace khaoz::worlddata::tiles

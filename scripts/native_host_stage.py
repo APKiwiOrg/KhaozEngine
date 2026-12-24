@@ -79,7 +79,8 @@ def host_build_command(rid, recipe, native, work, build, domains, archive_cache)
         setup = NATIVE.parent / "scripts/build-native-host-windows.ps1"
         return ["pwsh", "-NoProfile", "-File", str(setup),
                 sys.executable, builder, rid, preset, str(build), domain_list, cmake, ninja,
-                str(archive_cache), target["msvc_component"], target["msvc_arch"]]
+                str(archive_cache), target["msvc_component"], target["msvc_arch"],
+                target["msvc_toolset"]]
     return [*command, "--cmake", cmake, "--ninja", ninja, "--archive-cache", str(archive_cache)]
 
 

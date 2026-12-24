@@ -234,6 +234,15 @@ TEST_SUITE("worldstore") {
         REQUIRE(removed->entries().size() == 1);
         CHECK(removed->entries().front().key == center);
         CHECK(product_generation(inputs, *removed) == removed->generation());
+
+        // Any key of a kind asks for the whole kind, a removed block included.
+        doc.draft<sample_block>(unrelated, change_cause::edit);
+        const auto last = doc.publish();
+        CHECK(second->newest_change(neighbour) == second->generation());
+        CHECK(last->newest_change(center) == removed->generation());
+        CHECK(last->newest_change(unrelated) == last->generation());
+        CHECK(last->newest_change({1, 1, 0, 0, 0}) == 0);
+        CHECK(last->newest_change({2, 2, 0, 0, 0}) == 0);
     }
 
     TEST_CASE("ProductIsReusedWhenInputsUnchanged") {

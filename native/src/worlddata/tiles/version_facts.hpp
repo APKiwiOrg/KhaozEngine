@@ -30,7 +30,7 @@ struct stray_objects {
 [[nodiscard]] bool holds_stray(const region_block& body) noexcept;
 
 /// The same for any stored body, apart from the region keys that a writer is about to replace.
-[[nodiscard]] bool stores_stray(const version& snapshot, const std::set<block_key>& replaced = {});
+[[nodiscard]] bool stores_stray(const version& snapshot, const std::set<block_key>& replaced);
 
 /// Whether every region body holds every plane of the world, with no short layer and no empty object slot. When it does
 /// not, a caller checks the regions it needs one by one.

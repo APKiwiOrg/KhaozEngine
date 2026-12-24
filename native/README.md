@@ -2630,7 +2630,7 @@ A version never changes, so what a read has proved about it stays true. The vers
 again, so every refusal keeps its reason and its place in the order. Two threads that prove a fact at the same time only
 do the work twice. A new publication starts without any bit, even when it shares every block. The first fact is steps 2
 and 3 of the check, which therefore run once per version. The other steps run on every call. The remaining facts are for
-the [region reads](#tile-region-read-interface-v1), which have declarations only.
+the [request check](#region-requests) and the [generations](#generations) of the region reads.
 
 | Fact | Holds when | Otherwise |
 | --- | --- | --- |
@@ -3597,8 +3597,10 @@ samples the surface, notifies observers and builds instance matrices.
 
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
-The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
-generation reads, the world description and the cache have declarations only. The lattice position and the two
+The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The generation read and the check
+that every region read makes are in [region_request.cpp](src/worlddata/tiles/region_request.cpp), and the blocks behind
+each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read, the world
+description and the cache have declarations only. The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The rows of the Walk
 channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
@@ -3612,13 +3614,29 @@ invalid. A refusal identifies the request, reason and offending block key when p
 An absent plane, missing target, wrong family, wrong lineage, incomplete coverage,
 wrong catalog, unreadable region and reentry have distinct reasons.
 
+#### Region requests
+
+`check_region_request` makes the check for both reads, and each step runs only when the ones before it pass:
+
+| Reason | Refused when | Key |
+| --- | --- | --- |
+| `InvalidMask` | The mask is zero or has an unknown bit. | None |
+| `WrongFamily` | The version holds no tile world. | None |
+| `WrongLineage` | It belongs to another document. | None |
+| `IncompleteCoverage` | The publication has a gap, or a block contradicts its residents, its unloaded regions or its stray objects. | The region with the gap, or the block. A gap of the whole publication has none. |
+| `WrongCatalog` | No catalog is selected, or not the expected one. This holds for every mask, also for one without a catalog channel. | None |
+| `AbsentPlane` | The world has no such plane. | None |
+| `MissingTarget` | The region is unloaded or absent. | The requested region |
+| `ManagedOnlyInputs` | A region that a requested channel reads is unreadable. | The first such region |
+
 An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
 A resident region is readable for a channel when all of these hold:
 
 - It holds plane zero and the requested plane.
 - Each layer that the channel reads on the requested plane is absent or has at least 4,096 values. So are the heights
   of plane zero, if the channel reads heights.
-- No object slot is null, if the channel reads the objects of that region.
+- No object slot is null, if the channel reads the objects of that region. Walk and Objects read those of the requested
+  region, and Reach those of every region it looks in.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
@@ -3645,6 +3663,45 @@ header or the catalog. Every status other than `KHAOZ_OK` leaves all generations
 whether packed rows are still current, compare for equality with the generations they were
 packed from, for the same lineage, region and plane. A channel's generation does not depend on
 which other channels the mask asks for, so generations read with different masks compare.
+
+#### Generations
+
+The generation of a channel is the newest change of the blocks that its rows rest on. A removed block counts with its
+removal, and one that never existed counts as zero. `inputs_of` gives the list for the stamp, the request check and the
+builder of a channel, so that they cannot drift apart:
+
+| Channel | Blocks |
+| --- | --- |
+| Height | Geometry, region and source blocks of the ring. The source tells an unloaded region from an absent one. |
+| Ground | Geometry, region blocks of the ring |
+| Water | Geometry, catalog, region blocks of the requested region and of the centre, east, north, northeast and northwest of the ring |
+| Materials, Archetypes | Catalog |
+| Walk, Objects | Geometry, catalog, region blocks of the ring when near, otherwise every region block |
+| Reach | Geometry, catalog, the strays block, region blocks of the ring when near, otherwise every region block |
+| World description | Geometry, order, every source block |
+
+The **ring** is the requested region and the regions of the tiles at -1, 0 and 64 from its origin on both axes. Halos and
+fallback steps end inside them. The steps wrap like the kernels do, so at the ends of the coordinate range the ring holds
+the other end of the world. A region whose origin wraps onto another one lists itself and the regions around that origin.
+Water needs no region to the west or south, because its rim starts at its own tiles. Only the northwest corner looks west,
+into the northwest region, while the north one is missing.
+
+The height under an object is sampled at its anchor in float world coordinates, which far from zero round by whole
+regions. A deck can also be longer than a region. So for Walk, Objects and Reach the ring is enough only when a request is
+**near**:
+
+- Both region coordinates are within 32,768 of zero, and the version is compact.
+- For Walk and Objects, the requested region holds no stray object. For Reach, no region does.
+
+Then a sampled tile is at most one off, and with the west and south fallback it lies at most 62 tiles before the
+region and 61 past it. A deck reaches no further. The limit of 4,096 tiles that the public walk queries put on their
+search plays no part here.
+
+Whether a request is near depends only on its coordinates and on blocks that are in both lists. So when two versions use
+different lists, one of the shared blocks changed between them, and rows that differ always have different generations.
+Anything else that chooses a list would need a new proof.
+
+#### Products and rows
 
 Each requested slot independently retains an immutable channel and all storage behind
 its spans. Disabled slots are empty. Keep the handle while using any row or text.
@@ -3765,9 +3822,9 @@ refusal holds the expected lineage, and its other fields are zero. The cache kee
 document, so `retire` has no bit for it.
 
 `resident` and `known_unloaded` are each sorted by z, then x. They say nothing about the document's own order. The
-generation changes when a region is created, loads, unloads or is deleted, and when the plane count or the tile size
-changes. It can also change when no field does, for example with the plane height. An edit inside a region leaves it
-alone.
+generation comes from `description_generation`. It changes when a region is created, loads, unloads or is deleted, and
+when the plane count or the tile size changes. It can also change when no field does, for example with the plane height.
+An edit inside a region leaves it alone.
 
 #### When to open a read
 

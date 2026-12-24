@@ -58,6 +58,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/patch.cpp
     tiles/product_read.cpp
     tiles/version_facts.cpp
+    tiles/channel_inputs.cpp
+    tiles/region_request.cpp
     tiles/collision_bake.cpp
     tiles/collision_rebake.cpp
     tiles/collision_map.cpp
@@ -149,6 +151,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/walk_rows.cpp
     tiles/walk_queries.cpp
     tiles/version_facts.cpp
+    tiles/channel_inputs.cpp
+    tiles/region_request.cpp
     tiles/water_bodies.cpp
     tiles/clearance_geometry.cpp
     tiles/clearance_solid.cpp
@@ -166,6 +170,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_boxes.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_physics_rows.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
@@ -265,6 +270,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_map_abi.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_movement.cpp"
@@ -334,6 +340,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
     khaoz_add_doctest(worlddata.TilesFacts 7 --test-suite=tiles_facts)
+    khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
     khaoz_add_doctest(worlddata.TilesMap 7 --test-suite=tiles_map)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
     khaoz_add_doctest(worlddata.TilesMovement 3 --test-suite=tiles_movement)
@@ -414,6 +421,18 @@ if(BUILD_TESTING)
     endif()
     khaoz_add_doctest(worlddata.TilesCatalogFailure 1 TARGET khaoz_native_tiles_catalog_failure_tests
         --test-suite=tiles_catalog_failure)
+
+    add_executable(khaoz_native_tiles_allocation_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp")
+    target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
+    endif()
+    khaoz_add_doctest(worlddata.TilesAllocations 1 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_allocations)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

@@ -7,6 +7,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Tests.Gpu.HighlightStage;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
 using static KhaozEngine.Tests.Gpu.NativeRendererMotionTests;
 
@@ -17,48 +18,56 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
 {
-    const int Width = 160, WideWidth = 208, Height = 112, FewHulls = 4, ManyHulls = 7;
+    const int Width = 160, WideWidth = 208, Height = 112;
 
-    // The third frame outgrows the four slots of a first buffer.
+    // The first frames fill the four slots of a first buffer, and the third outgrows it. The group that draws last
+    // moves on with every frame, so the masks of each kind are compared once.
     [NativeRendererCandidateTheory]
     [InlineData("ldr")]
     [InlineData("bloom")]
     [InlineData("msaa")]
+    [InlineData("supersampled")]
+    [InlineData("pixelated")]
+    [InlineData("fixed")]
     [InlineData("motion")]
     [InlineData("resolved")]
     [InlineData("upscaled")]
     [InlineData("origin")]
     [InlineData("later view")]
-    public void HullsMatchManagedOnEveryOutput(string row)
+    [InlineData("debug view")]
+    [InlineData("combined")]
+    public void HighlightsMatchManagedOnEveryOutput(string row)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         bool later = row == "later view", repeatCompared = false;
-        string name = "silhouettes_" + row.Replace(' ', '_');
+        string name = "highlights_" + row.Replace(' ', '_');
         var repeats = new Dictionary<Scene3D, RepeatView>();
         int observed = 0;
         PairedRendererParity.Run(device, name, Width, Height, scene =>
         {
-            var stage = new Stage(scene, row);
+            var stage = new HighlightStage(scene, row);
             return frame =>
             {
                 if (later && frame == 1)
                 {
-                    // More hulls than the first view held, so the repeat grows the slots inside one Begin.
-                    stage.DrawHulls(frame, FewHulls);
+                    // More rows than the first view held, so the repeat grows every buffer inside one Begin.
+                    stage.DrawHighlights(frame, FewHulls, FewGroups);
                     scene.PrepareFrame(WideWidth, Height);
                     repeats[scene] = RecordRepeat(device, scene, WideWidth, Height);
                     scene.Begin();
                 }
-                stage.Draw(frame, frame < 2 ? FewHulls : ManyHulls);
+                stage.Draw(frame, frame < 2 ? FewHulls : ManyHulls, frame < 2 ? FewGroups : ManyGroups);
             };
-        }, output, compareGolden: false, frames: 4, compareEveryFrame: true, repeatRender: frame => later && frame == 1,
+        }, output, compareGolden: false, frames: 8, compareEveryFrame: true, repeatRender: frame => later && frame == 1,
             shadows: new ShadowSettings { Mode = ShadowMode.Off }, compareBeforePixels: (managed, native, trace) =>
             {
                 repeatCompared |= CompareRepeats(device, name + "_repeat", repeats, managed, native, WideWidth, Height, output);
-                Assert.Equal(observed++ < 2 ? FewHulls : ManyHulls, PairedHighlights.CompareHulls(managed, native, trace));
+                bool few = observed++ < 2;
+                Assert.Equal(few ? FewHulls : ManyHulls, PairedHighlights.CompareHulls(managed, native, trace));
+                Assert.Equal(DrawnBy(few ? FewGroups : ManyGroups), PairedHighlights.CompareOutlines(device, managed, native, trace));
                 Assert.Equal(row == "msaa" ? 4 : 1, native.RenderTargetSampleCount);
-                Assert.Equal(row is "motion" or "resolved" or "upscaled", native.TemporalActive);
+                Assert.Equal(row is "motion" or "resolved" or "upscaled" or "debug view" or "combined", native.TemporalActive);
                 if (native.TemporalActive)
                     PairedSkinMotion.RequireSameBits(managed.ReadMotionTargetForTests(), native.ReadNativeMotionTarget());
             });
@@ -72,28 +81,32 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
     [InlineData("every mesh unloaded")]
     [InlineData("dropped")]
     [InlineData("refused")]
+    [InlineData("skinned part")]
     [InlineData("resized")]
+    [InlineData("samples changed")]
     public void AFrameDrawsTheHighlightsManagedDraws(string path)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         int refused = 0;
         var unloaded = new List<int>();
-        PairedRendererParity.Run(device, "highlights_" + path.Replace(' ', '_'), Width, Height, scene =>
+        PairedRendererParity.Run(device, "highlight_paths_" + path.Replace(' ', '_'), Width, Height, scene =>
         {
-            var stage = new Stage(scene, "ldr");
+            var stage = new HighlightStage(scene, "ldr");
             return frame =>
             {
                 bool between = frame == 1;
                 unloaded.Clear();
-                if (between && path is "dropped" or "refused")
+                if (between && path is "dropped" or "refused" or "skinned part")
                 {
-                    stage.Draw(frame + 5, ManyHulls);
+                    stage.Draw(frame + 5, ManyHulls, ManyGroups);
                     if (path == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (path == "skinned part") stage.DrawSkinnedOutline();
                     scene.PrepareFrame(Width, Height);
-                    if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native)
+                    if (path != "dropped" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        Refuse(device, scene, Width, Height, path == "refused"
+                            ? NativeRendererFeature.DisplayBillboards : NativeRendererFeature.TargetOutlines);
                         refused++;
                     }
                     scene.Begin();
@@ -103,104 +116,73 @@ public sealed class NativeRendererHighlightTests(ITestOutputHelper output)
                     scene.Post.RenderScale = RenderScale.FixedInternal;
                     (scene.Post.RenderWidth, scene.Post.RenderHeight) = (120, 84);
                 }
-                stage.Draw(frame, between && path is "none for a frame" or "every mesh unloaded" ? 0 : FewHulls);
-                if (between && path is "mesh unloaded" or "every mesh unloaded") unloaded.AddRange(stage.DrawUnloadedHulls());
+                if (path == "samples changed")
+                    scene.Post.Quality.AntiAliasing = between ? AntiAliasing.Msaa(4) : AntiAliasing.Off;
+                bool none = between && path is "none for a frame" or "every mesh unloaded";
+                stage.Draw(frame, none ? 0 : FewHulls, none ? 0 : FewGroups);
+                if (between && path is "mesh unloaded" or "every mesh unloaded")
+                    unloaded.AddRange(stage.DrawUnloaded(frame, besideLiveParts: !none));
             };
         }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
             shadows: new ShadowSettings { Mode = ShadowMode.Off }, compareBeforePixels: (managed, native, trace) =>
-                PairedHighlights.CompareHulls(managed, native, trace, [.. unloaded]));
-        Assert.Equal(path == "refused" ? 1 : 0, refused);
+            {
+                PairedHighlights.CompareHulls(managed, native, trace, [.. unloaded]);
+                PairedHighlights.CompareOutlines(device, managed, native, trace);
+            });
+        Assert.Equal(path is "refused" or "skinned part" ? 1 : 0, refused);
         CheckValidation(device);
     }
 
     [NativeRendererCandidateTheory]
     [InlineData("hull")]
     [InlineData("hull queue")]
+    [InlineData("grouped parts")]
+    [InlineData("samples")]
+    [InlineData("near wall")]
+    [InlineData("close wall")]
+    [InlineData("widths")]
+    [InlineData("cutout")]
+    [InlineData("two-sided sheet")]
+    [InlineData("sizes and upscale")]
+    [InlineData("dissolved part")]
+    [InlineData("border over a wall")]
+    [InlineData("ring on a covering wall")]
+    [InlineData("two groups")]
+    [InlineData("conifer")]
+    [InlineData("attached parts")]
+    [InlineData("attached parts reused")]
     public void HighlightFixturesHoldOnNative(string fixture)
     {
         var hulls = new SilhouetteGoldenTests();
+        var outlines = new TargetOutlineGoldenTests();
         SkinnedFixturePreview.HoldOnNative("highlight_" + fixture.Replace(' ', '_'), fixture switch
         {
             "hull" => hulls.Golden3D_Silhouette_BoxHull,
             "hull queue" => hulls.Begin_clears_the_silhouette_queue,
+            "grouped parts" => outlines.Golden3D_TargetOutline_GroupedPartsDrawOnlyOutsideTargetCoverage,
+            "samples" => outlines.Golden3D_TargetOutline_Msaa4AndSsaa2KeepTheRimOutsideBaselineCoverage,
+            "near wall" => outlines.Golden3D_TargetOutline_NearWallSuppressesTheOcclusionCutAndDestinationLeak,
+            "close wall" => outlines.Golden3D_TargetOutline_MsaaCloseDepthWallReceivesNoOutlinePixels,
+            "widths" => outlines.Golden3D_TargetOutline_MinimumWidthIsVisibleAndFractionalWidthAddsCoverage,
+            "cutout" => outlines.Golden3D_TargetOutline_AlphaCutoutHoleIsARealSilhouetteHole,
+            "two-sided sheet" => outlines.Golden3D_TargetOutline_BackfacingSheetMatchesTheModelsTwoSidedCoverage,
+            "sizes and upscale" => outlines.Golden3D_TargetOutline_TouchesTheSilhouetteAtTwoSizesAndLowResolutionUpscale,
+            "dissolved part" => outlines.Golden3D_TargetOutline_FullyDissolvedPartDoesNotEnlargeTheUnionEnvelope,
+            "border over a wall" => outlines.Golden3D_TargetOutline_ThroughGeometryDrawsTheUnoccludedBorderOverANearWall,
+            "ring on a covering wall" => outlines.Golden3D_TargetOutline_ThroughGeometryRingsATargetAWallHidesCompletely,
+            "two groups" => outlines.Golden3D_TargetOutline_MultipleGroupsKeepTheirOwnGeometryAndColor,
+            "conifer" => new TargetOutlinePerspectiveGoldenTests()
+                .Golden3D_TargetOutline_ConiferRimTouchesItsWholeSilhouetteAsTheCameraCreeps,
+            "attached parts" => () => Attached(tests => tests.Borrowed_descriptors_render_the_same_outline_as_literal_controls()),
+            "attached parts reused" => () => Attached(tests =>
+                tests.Reused_scene_matches_fresh_scene_after_pose_shadow_and_outline_changes()),
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);
-    }
 
-    internal sealed class Stage
-    {
-        static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
-        static readonly Color[] Rims = [new(.9f, .2f, .15f, 1f), new(.2f, .5f, 1f, .6f), new(1f, .8f, .1f, .8f)];
-
-        readonly Scene3D _scene;
-        readonly Vector3 _origin;
-        readonly MeshHandle _floor, _box, _cone;
-
-        internal Stage(Scene3D scene, string row)
+        void Attached(Action<RigidAttachmentSetGoldenTests> run)
         {
-            _scene = scene;
-            var post = scene.Post;
-            if (row is "resolved" or "upscaled")
-                NativeRendererResolveTests.Resolving(scene, row == "upscaled" ? TemporalUpscale.Performance : TemporalUpscale.Native);
-            else
-            {
-                post.UseSmoothPreset();
-                post.RenderScale = RenderScale.MatchViewport;
-                post.Background = BackgroundMode.Solid;
-                post.Quality.AntiAliasing = row == "msaa" ? AntiAliasing.Msaa(4) : AntiAliasing.Off;
-            }
-            scene.ForceTemporalForTests = row == "motion";
-            _origin = row == "origin" ? FarOrigin : Vector3.Zero;
-            scene.RenderOrigin = _origin;
-            post.Hdr.Enabled = row != "ldr";
-            post.Bloom.Enabled = row == "bloom";
-            scene.Camera.Azimuth = .55f;
-            _floor = scene.LoadMesh(MeshPrimitives.Tile(30f, .1f));
-            _box = scene.LoadMesh(MeshPrimitives.Box());
-            _cone = scene.LoadMesh(MeshPrimitives.Cone(.6f, 1.2f, 7));
+            using var scene = new RigidAttachmentGpuScene();
+            run(new RigidAttachmentSetGoldenTests(scene, output));
         }
-
-        internal void Draw(int frame, int hulls)
-        {
-            _scene.Camera.Frame(_origin + new Vector3(frame * .05f, .5f, 0f), new Vector3(5f, 2f, 5f));
-            _scene.EffectTimeSeconds = frame / 30f;
-            _scene.Draw(_floor, World(0f, -.05f, 0f), new Color(.45f, .5f, .42f));
-            for (int i = 0; i < ManyHulls; i++)
-            {
-                var model = new RigidInstanceDraw(Mesh(i), Placement(i, frame))
-                {
-                    Tint = new Color(.3f + i % 3 * .2f, .4f, .6f - i % 4 * .1f), Motion = MotionKey.From((ulong)i + 1),
-                };
-                _scene.Draw(i % 4 == 3 ? model with { Dissolve = .45f, DissolveEdgeWidth = .08f, DissolveEdgeColor = Color.White } : model);
-            }
-            // Hides one side of the first two targets and of their hulls.
-            _scene.Draw(_box, Matrix4x4.CreateScale(.4f, 1.8f, .4f) * World(.9f, .8f, 1.3f), new Color(.1f, .3f, .8f));
-            DrawHulls(frame, hulls);
-        }
-
-        /// <summary>Draws hulls of two widths, of which each second one lies over the one before.</summary>
-        internal void DrawHulls(int frame, int count)
-        {
-            for (int i = 0; i < count; i++)
-                _scene.DrawMeshSilhouette(Mesh(i), Placement(i, frame), Rims[i % Rims.Length], i % 2 == 0 ? .05f : .16f);
-        }
-
-        /// <summary>Draws two hulls of a mesh that is gone before the frame is prepared, and returns their places in the queue.</summary>
-        internal int[] DrawUnloadedHulls()
-        {
-            int first = _scene.SilhouetteDrawCount;
-            var mesh = _scene.LoadMesh(MeshPrimitives.Box(.7f));
-            for (int i = 0; i < 2; i++) _scene.DrawMeshSilhouette(mesh, World(i, 1.5f, 0f), Rims[i], .1f);
-            _scene.UnloadMesh(mesh);
-            return [first, first + 1];
-        }
-
-        MeshHandle Mesh(int index) => index % 3 == 2 ? _cone : _box;
-
-        Matrix4x4 Placement(int index, int frame) => Matrix4x4.CreateScale(.7f + index % 3 * .15f)
-            * Matrix4x4.CreateRotationY(.4f * index + .06f * frame)
-            * World((index / 2 - 1.2f) * 1.3f + index % 2 * .55f, .5f + .04f * frame, .5f - index % 2 * .6f);
-
-        Matrix4x4 World(float x, float y, float z) => Matrix4x4.CreateTranslation(_origin + new Vector3(x, y, z));
     }
 }

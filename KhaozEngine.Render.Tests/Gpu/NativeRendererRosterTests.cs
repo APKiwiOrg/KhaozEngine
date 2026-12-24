@@ -126,8 +126,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         {
             box = scene.LoadMesh(MeshPrimitives.Box());
             SetInteriorCut(scene);
-        }, (scene, _) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true }),
-            shadows: null, feature);
+        }, (scene, _) =>
+        {
+            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true });
+            scene.DrawMeshSilhouette(box, Matrix4x4.Identity, Color.White, .1f, cutInsideInteriors: true);
+            scene.DrawMeshOutlineDissolved(scene.BeginMeshOutline(Color.White, 2f), box, Matrix4x4.Identity, .4f,
+                dissolveComplement: false, cutInsideInteriors: true);
+        }, shadows: null, feature);
     }
 
     static void SetInteriorCut(Scene3D scene) => scene.InteriorCut = InteriorHeightFieldBuilder.Build([new InteriorVolume

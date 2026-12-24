@@ -18,7 +18,8 @@ waves, on either grid, at the same point of the frame, after the ground decals a
 resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy and
 dims the lit receivers under water. It refuses a frame that uses the FFT ocean, caustics or bounded water.
 Rigid and skinned meshes write their motion natively, whichever way the skins are deformed. Mesh silhouettes draw at
-the same point of the frame, after the opaque copy and before the depth and normal resolve.
+the same point of the frame, after the opaque copy and before the depth and normal resolve. Target outlines of rigid
+parts draw over the displayed image and under the lines, as in the managed renderer.
 
 ## The flow
 

@@ -41,7 +41,7 @@ public sealed class RigidAttachmentGpuScene : IDisposable
         EnsureScene();
         Configure(_fixture!.Scene, shadows);
         Matrix4x4[] palette = posed ? _posed! : _rest!;
-        return _fixture.Frame((scene, _) =>
+        return SkinnedFixturePreview.Observe(_fixture.Device, _fixture.Scene, W, H, () => _fixture.Frame((scene, _) =>
         {
             if (shadows) scene.Draw(_floor, Matrix4x4.CreateTranslation(10, -2, 0), new Color(.65f, .65f, .65f, 1));
             if (control)
@@ -70,7 +70,7 @@ public sealed class RigidAttachmentGpuScene : IDisposable
                     new RigidInstanceDraw(default, Matrix4x4.Identity), draws);
                 foreach (RigidInstanceDraw draw in draws) scene.DrawMeshOutline(group, draw.Mesh, draw.World);
             }
-        });
+        }));
     }
 
     internal byte[] MotionFrame(float modelX, bool replacement, MotionKey key)

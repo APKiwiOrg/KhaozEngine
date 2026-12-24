@@ -403,14 +403,18 @@ SKIN_MOTION_CASES = {
 }
 HIGHLIGHT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererHighlightTests."
 HIGHLIGHT_CASES = {
-    HIGHLIGHT_CLASS + f'HullsMatchManagedOnEveryOutput(row: "{row}")'
-    for row in ("ldr", "bloom", "msaa", "motion", "resolved", "upscaled", "origin", "later view")
+    HIGHLIGHT_CLASS + f'HighlightsMatchManagedOnEveryOutput(row: "{row}")'
+    for row in ("ldr", "bloom", "msaa", "supersampled", "pixelated", "fixed", "motion", "resolved", "upscaled", "origin",
+                "later view", "debug view", "combined")
 } | {
     HIGHLIGHT_CLASS + f'AFrameDrawsTheHighlightsManagedDraws(path: "{path}")'
-    for path in ("none for a frame", "mesh unloaded", "every mesh unloaded", "dropped", "refused", "resized")
+    for path in ("none for a frame", "mesh unloaded", "every mesh unloaded", "dropped", "refused", "skinned part", "resized",
+                 "samples changed")
 } | {
     HIGHLIGHT_CLASS + f'HighlightFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("hull", "hull queue")
+    for fixture in ("hull", "hull queue", "grouped parts", "samples", "near wall", "close wall", "widths", "cutout",
+                    "two-sided sheet", "sizes and upscale", "dissolved part", "border over a wall", "ring on a covering wall",
+                    "two groups", "conifer", "attached parts", "attached parts reused")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1283,7 +1287,8 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedHighlightLeavesNothingBehindAndTheRetryDraws"
             f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
-            for frame, buffers, images, sets, pipelines in (("first", 1, 0, 2, 1), ("grown", 1, 0, 1, 0))
+            for frame, buffers, images, sets, pipelines in (
+                ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

@@ -1354,6 +1354,13 @@ one, which the producer takes so that it matches .NET bit for bit. Part rows (ki
 transform with the exact integer anchor of a rigid row, the dissolve pair and the kind of mesh. Prepare refuses a range
 that ends outside the part rows with `OUTLINE_PART_RANGE` and names the group.
 
+TargetOutlines (28) needs at least one part, and every part that would draw must be rigid. A live skinned part refuses
+the frame, and so does an occlusion value the header does not name. A part whose mesh is gone or that has dissolved
+completely draws nothing, and a group left without a part costs nothing. The parts that draw take consecutive 256-byte
+slots (image kind 44) in submission order, with the unjittered view-projection, because the border goes over the
+resolved image. Each group that draws has a 48-byte composite uniform (kind 45). Record uploads the slots once, before
+the first mask.
+
 The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
 `outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
 dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and

@@ -35,7 +35,8 @@ Overlays, silhouettes, outlines, foliage and coverage require live meshes to con
 Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
-`DrawMeshSilhouette` draws natively in every output the renderer admits.
+`DrawMeshSilhouette` and target outlines of rigid parts draw natively in every output the renderer admits. A group with
+a live skinned part refuses the frame with `TargetOutlines` unless that part has dissolved completely.
 Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fog and motion frames.
 `WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
 its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
@@ -229,7 +230,7 @@ temporal anti-aliasing, with and without ambient occlusion, and no temporal sett
 frame contains still can be: coverage, foliage, splat ground, tile ground
 and terrain,
 an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
-target outlines, display fills, depth-tested lines, and the asset gaps above.
+a target outline with a live skinned part, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

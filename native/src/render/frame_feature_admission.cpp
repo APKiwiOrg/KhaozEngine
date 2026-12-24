@@ -152,6 +152,11 @@ constexpr std::array frame_feature_rules{
                        .producer = "outline.silhouette and outline.silhouette-motion",
                        .available_for = has_silhouettes},
     frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_TARGET_OUTLINES,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.outlines.queued; },
+        .producer = "outline.rigid-full, outline.rigid-visible and outline.composite",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.outlines.supported; }},
+    frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
             [](const prepared_frame& frame) noexcept { return frame.post.background == KHAOZ_RENDER_BACKGROUND_SKY; },

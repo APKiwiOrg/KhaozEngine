@@ -2,6 +2,7 @@
 
 #include "p1_recording_passes.hpp"
 #include "staged_buffer.hpp"
+#include "water_bounded_draws.hpp"
 #include "water_clipmap_buffers.hpp"
 #include "water_ocean_pass.hpp"
 
@@ -57,11 +58,13 @@ class water_pass final : public recording_pass {
     gfx::owned_handle<gfx::object_kind::buffer> grid_indices_;
     water_clipmap_buffers clipmap_;
     water_neutral_resources neutral_;
-    std::array<surface_program, 4> programs_{
-        {{"water.surface"}, {"water.triangle"}, {"water.clipmap"}, {"water.clipmap-triangle"}}};
+    bounded_water_draws bounded_;
+    std::array<surface_program, 5> programs_{
+        {{"water.surface"}, {"water.triangle"}, {"water.clipmap"}, {"water.clipmap-triangle"}, {"water.bounded"}}};
+    gfx::set_handle bounded_set_;
     // The set of each draw, empty when its optics field was unpublished after the frame was prepared.
     std::vector<gfx::set_handle> sets_;
-    // Textures of water fields: those the recorded sets may name, and those the sets of this record do.
+    // Water fields and domains: those the recorded sets may name, and those the sets of this record do.
     std::vector<uint64_t> recorded_fields_;
     std::vector<uint64_t> fields_;
     gfx::framebuffer_handle framebuffer_;

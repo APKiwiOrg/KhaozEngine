@@ -1468,8 +1468,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
 /* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36) and bounded water */
 /* surfaces (61). */
-/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. An ocean */
-/* plane whose spectrum key has no live spectrum refuses the record with KHAOZ_ASSETS_REASON_STALE. */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. Nor is */
+/* a bounded surface whose mesh is gone or holds no domain. Ocean water whose spectrum key has no live spectrum */
+/* refuses the record with KHAOZ_ASSETS_REASON_STALE. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */

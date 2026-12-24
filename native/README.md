@@ -1472,7 +1472,13 @@ field, and all sets are replaced when a row they share changes. The sets take th
 rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
 map when it has an ocean plane, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
-`recorded_draw_count` by one per plane the view reaches.
+`recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
+
+Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
+model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
+the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
+not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
 Directly before the water pass, a frame with such a plane copies the scene color, whether or not the

@@ -165,6 +165,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
+- Fixed cascade shadows that lost their depth part way through the pass with the managed 3D renderer. On the opt-in
+  C++ Vulkan and Metal candidates the upload for GPU-skinned meshes ended the pass. Over MoltenVK a skinned
+  character cast no cascade shadow, and on Metal its shadow could replace that of a rigid mesh nearer the light.
+  That upload now comes before the pass. On every Vulkan provider, stock included, the first draw of an actor with
+  host coverage ended the pass too, and what drew after it depended on the driver. Such a frame now keeps the
+  depth. Direct3D 11 was never affected, nor was stock Metal. (Closes #2270)
 - Point shadow failure handling changed in both renderers. The last recorded frame's transient demand
   survives Begins that skip rendering, and disabling clears it at Begin. Growth and reshape apply all
   or nothing, so a refused transient part keeps the previous pair, while a lower row count still

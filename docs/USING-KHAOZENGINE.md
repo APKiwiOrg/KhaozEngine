@@ -27720,7 +27720,7 @@ Group intervals contain children and their durations must not be added as extra 
 | `opaque.coverage` | Pulled final-surface colour/depth draw, with fused motion metadata when the MRT is active |
 | `shadow.cascade.coverage` | Pulled final-surface cascade draws, occurrence is cascade index |
 | `shadow.directional` | Whole executed cascade recording, or one skipped subtree when cached or inactive |
-| `shadow.directional.setup`, `.skinned-uploads`, `.finish` | Atlas clear, cascade uniforms and foliage uploads, GPU-skinned shadow slots, final scissor restoration |
+| `shadow.directional.skinned-uploads`, `.setup`, `.finish` | GPU-skinned shadow slots before the atlas binds, then foliage uploads, cascade uniforms and atlas clear, final scissor restoration |
 | `shadow.cascade.rigid` | Rigid and CPU-skinned segment, occurrence is cascade index |
 | `shadow.cascade.setup`, `.cpu-skinned` | Cascade bind and CPU-skinned draws, occurrence is cascade index |
 | `shadow.rigid.opaque`, `.cutout`, `.dissolve` | Consecutive same-route spans in original order, occurrence is segment encounter index across cascades |

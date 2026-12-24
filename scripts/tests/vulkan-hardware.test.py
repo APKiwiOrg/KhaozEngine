@@ -20,10 +20,10 @@ from vulkan_hardware_bundle import copy_layer, gpu_facts, remaining, split, writ
 from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
 from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, GRID_URL, HARDWARE, IDLE, LAYER_MISSING, MEMORY,
-                                  NAMED, OTHER_MODES, OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED,
-                                  AdmissionRefusal, Run, admit, elsewhere, matrix_row, on_a_branch, open_issues, required, runs,
-                                  step_minutes, windows)
+from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, GRID_URL, HARDWARE, IDLE, LAYER_MISSING,
+                                  LOST_ALONE, MEMORY, NAMED, OTHER_MODES, OWNER_TEST, REHEARSAL, ROUTES, STAGES,
+                                  SUBMIT_LOSS, SYSTEMS, TRACE, TRACED, WATCHED, AdmissionRefusal, Run, admit, elsewhere,
+                                  matrix_row, on_a_branch, open_issues, required, runs, step_minutes, windows)
 from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
                                  adapter_problems, begin, count_reloads, ends_of, keep_gpu_on, open_window, recheck,
                                  run_cache, run_native, run_tests, run_window, share, stage, unrecorded, window_seconds)
@@ -182,10 +182,11 @@ class WorkflowTests(unittest.TestCase):
         self.assertLessEqual({run.started_by for run in runs("")}, set(STAGES))
 
     def test_what_a_pass_has_to_finish_comes_first_with_its_time_measured_without_any_saving(self):
-        # Minutes on the first paid Tesla T4, where every device started the GPU anew. The memory runs are not measured.
+        # Minutes on the first paid Tesla T4, where every device started the GPU anew. The memory runs and two of
+        # the losses are not measured.
         needed = {"rings/contracts": 7.1, "window/smoke": 0.5, "cache/pipelines": 1, "rings/render-fixture": 0.4,
                   "passes/memory": 1, "passes/memory-managed": 1, "compute/render": 2.3, "rings/render": 3.8,
-                  "rings/native": 5.1, "rings/fixture": 5.1, "rings/loss": 1.2}
+                  "rings/native": 5.1, "rings/fixture": 5.1, "rings/loss": 1.6}
         planned = {f"{run.stage}/{run.group or run.name}": run.minutes for run in
                    sorted(runs(""), key=lambda run: STAGES.index(run.started_by)) if run.stage != "adapter"}
         self.assertEqual(list(planned)[:len(needed)], list(needed))
@@ -569,12 +570,15 @@ class MachineTests(unittest.TestCase):
         fixture = next(run for run in planned if run.name == "fixture")
         self.assertEqual({name for name, run in losses.items() if not run.unloads}, {"loss-faulted-count-kept"})
         self.assertEqual(losses["loss-faulted-count"].selection, losses["loss-faulted-count-kept"].selection)
-        self.assertEqual(len({run.selection for run in losses.values()}), 6)
+        self.assertEqual(len({run.selection for run in losses.values()}), 8)
+        for backend in ("cpp", "managed"):
+            self.assertIn(f'~.{LOST_ALONE}&DisplayName~backend: "{backend}"', losses[f"loss-alone-{backend}"].selection)
         self.assertLess(planned.index(fixture), min(map(planned.index, losses.values())))
-        for name in (OWNER_TEST, SUBMIT_LOSS):
+        for name in (OWNER_TEST, SUBMIT_LOSS, LOST_ALONE):
             self.assertIn(f"FullyQualifiedName!~.{name}", fixture.selection)
             self.assertTrue(any(f"FullyQualifiedName~.{name}" in run.selection for run in losses.values()))
         for run, kept, dumped in ((fixture, "1", False), (losses["loss-submit"], None, True),
+                                  (losses["loss-alone-cpp"], None, True), (losses["loss-alone-managed"], None, True),
                                   (losses["loss-faulted-count-kept"], "1", True)):
             with self.subTest(run=run.name):
                 self.assertEqual(environment(self.bundle, run, HARDWARE, self.root).get(KEEP_DRIVER), kept)
@@ -603,7 +607,7 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(record["stacks"], {"driver_kept": False, "crashes": crashes})
 
     def test_the_processes_of_a_group_count_once_in_their_step(self):
-        self.assertEqual(sum(run.minutes for run in runs("") if run.group == "loss"), 7 * 3)
+        self.assertEqual(sum(run.minutes for run in runs("") if run.group == "loss"), 9 * 3)
         named = {(run.stage, run.group or run.name): run.minutes for run in runs("") if run.started_by == "passes"}
         self.assertEqual(step_minutes("passes"), sum(named.values()))
 
@@ -1006,6 +1010,18 @@ class MachineTests(unittest.TestCase):
         reference.write_text(json.dumps({"unfinished": ["Tests.Golden.Late"]}))
         compare = replace(self.bundle.runs[0], stage="goldens", name="compare-2", golden="compare")
         self.assertEqual(unrecorded(self.bundle, compare), ["Tests.Golden.Late"])
+        reference.write_text(json.dumps({"unfinished": [f"Tests.{TRACED}", "Tests.Golden.Late"]}))
+        self.assertEqual(unrecorded(self.bundle, compare), [f"Tests.{TRACED}", "Tests.Golden.Late", f"Tests.{TRACE}"])
+
+    def test_the_trace_of_a_golden_scene_compares_with_the_reference_of_its_own_machine(self):
+        planned = {run.name: run for run in runs("FullyQualifiedName~.Golden&Category!=Diagnostic") if run.stage == "goldens"}
+        self.assertNotIn(TRACE, planned["reference"].selection)
+        self.assertTrue(planned["compare"].selection.startswith(
+            f"(FullyQualifiedName~.Golden&Category!=Diagnostic|(FullyQualifiedName~.{TRACE}))&"))
+        # Its picture comes from the process with the same number.
+        rows = [["Render.Tests", f"Tests.Gpu.{method}", method, method] for method in (TRACE, TRACED, "WaterGoldenTests.Water")]
+        dealt = [[row[1] for row in part] for _, part in split(planned["compare"], rows)]
+        self.assertEqual(dealt, [[f"Tests.Gpu.{TRACE}", f"Tests.Gpu.{TRACED}"], ["Tests.Gpu.WaterGoldenTests.Water"]])
 
     def test_the_workflow_cannot_make_a_run_write_the_committed_goldens(self):
         with patch.dict("os.environ", {"KE_UPDATE_GOLDENS": "1", "KE_VULKAN_GOLDEN_RECORD": "1"}):
@@ -1142,6 +1158,15 @@ class VerdictTests(unittest.TestCase):
                     with self.subTest(reason=reason, kind=kind, passed=passed):
                         self.setUp()
                         self.evidence(kind, stopped=f"{reason}, and more about it", passed=passed)
+                        # The test that names the adapter ran too.
+                        folder = self.folder / f"{ARTIFACTS[kind]}linux"
+                        facts, record = (json.loads((folder / name).read_text())
+                                         for name in ("bundle.json", "rings/render/run.json"))
+                        facts["runs"].insert(0, {**facts["runs"][0], "stage": "adapter", "name": "report"})
+                        facts["selected"]["adapter/report"] = 1
+                        self.write(folder / "bundle.json", facts)
+                        self.write(folder / "adapter/report/run.json",
+                                   {**record, "stage": "adapter", "run": "report", "outcomes": {"Passed": 1}})
                         receipt = self.judge(kind)
                         self.assertEqual((receipt["good"], receipt["systems"][0]["conclusion"]), (False, conclusion))
                         self.assertIn(f"Conclusion: **{conclusion}**, {reason}, and more about it. Tests that ran before "

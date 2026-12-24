@@ -91,13 +91,18 @@ public sealed unsafe class TilePatchTests
         var initial = TilePatchWriter.Apply(token, image, Standalone(image), 0);
         var swapped = TilePatchWriter.Apply(other, image, Standalone(image), 0);
         Assert.Equal(initial.Info.generation, swapped.Info.generation);
-        Assert.Equal(token, initial.Info.lineage);
+        Assert.NotEqual(0UL, initial.Info.lineage);
+        Assert.NotEqual(token, initial.Info.lineage);
+        Assert.NotEqual(swapped.Info.lineage, initial.Info.lineage);
         Assert.NotEqual(0UL, initial.Info.binding);
         using var held = Lease(token, out var old);
         var catalog = Request(initial, KHAOZ_TILES_CATALOG);
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Assert.Throws<TileAdmissionException>(() =>
             Check(old.lease, Request(swapped, KHAOZ_TILES_CATALOG))).Reason);
+        Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Assert.Throws<TileAdmissionException>(() =>
+            Publish(a, swapped, old.generation)).Reason);
         var unchanged = Publish(a, initial, old.generation);
+        Assert.Equal(initial.Info.lineage, unchanged.Info.lineage);
         Assert.Equal(initial.Info.generation, unchanged.Info.generation);
         Assert.Equal(initial.Info.binding, unchanged.Info.binding);
         Assert.Equal(KHAOZ_TILES_STALE_BASE, Assert.Throws<TileAdmissionException>(() =>

@@ -1,5 +1,6 @@
 """Check required native results and the selected domain through the lint wiring."""
 
+from collections import Counter
 from contextlib import contextmanager
 import hashlib
 from io import BytesIO, StringIO
@@ -9,6 +10,7 @@ from pathlib import Path
 import re
 import runpy
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -44,6 +46,7 @@ WORLD_CLASS = "KhaozEngine.Tests.WorldData."
 MANAGED_TRACE = WORLD_CLASS + "TileTraceTests.TileTraceMatchesGolden"
 NATIVE_TRACE = "worlddata.TilesTrace"
 TILES = SCRIPTS.parent / "tests/fixtures/tiles"
+TILE_HEADER_SIZE = 32
 CTEST_NAMES = ["abi.AbiHeaderIsC11", "khaoz_native_abi"]
 TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
@@ -72,16 +75,122 @@ def results(suite, names, skipped=None):
     return root
 
 
-def trace_report(side, names, skipped=None, change=None, target=None):
+DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
+PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
+PRODUCT_STEPS = [
+    "opcode\tsegment\tstep\toperation\tcase\tpair\tphase",
+    "15\t14001\t14001\tregion-of\tsigned-seam\t-\tcontrol",
+    "15\t14001\t14002\tarea\tbelow-limit\tarea-edge\tbefore",
+    "15\t14001\t14003\tarea\tat-limit\tarea-edge\tafter",
+    "15\t14100\t14100\tread-corner\tlegacy-owner\t-\tcontrol",
+    "",
+]
+
+
+def tile_faults():
+    """Name each single corruption of a loaded inventory."""
+    def step(value):
+        return lambda inventory: next(
+            entry for entry in inventory["common"] + inventory["pending"] if entry["step"] == value)
+
+    def flip(entry, name, digit):
+        text = list(entry[name])
+        text[digit] = "0" if text[digit] == "1" else "1"
+        entry[name] = "".join(text)
+
+    first, second, header, patch = step(1), step(2), step(2001), step(10001)
+    witness, repeat, product = step(1001), step(1002), step(14013)
+
+    def managed(inventory):
+        return inventory["companions"]["managed"]
+
+    return {
+        "control": lambda r: r.update(control="0" + r["control"][1:]),
+        "tree": lambda r: r.update(tree="0" + r["tree"][1:]),
+        "schema": lambda r: r.update(schema=2),
+        "opcode version": lambda r: r.update(opcodeVersion=2),
+        "unused family name": lambda r: r["families"][23].update(name="Channel"),
+        "unused family bound": lambda r: r["families"][23].update(last=24999),
+        "family common count": lambda r: r["families"][23].update(commonCount=1),
+        "family pending count": lambda r: r["families"][1].update(pendingCount=5),
+        "total count": lambda r: r.update(commonCount=429),
+        "partial registry": lambda r: r["families"].pop(),
+        "duplicate common step": lambda r: second(r).update(step=1),
+        "duplicate pending step": lambda r: repeat(r).update(step=1001),
+        "pending opcode": lambda r: witness(r).update(opcode=3),
+        "pending payload": lambda r: flip(witness(r), "input", 1),
+        "paired payload": lambda r: flip(header(r), "input", 1),
+        "native input": lambda r: header(r).update(nativeInput="{}"),
+        "native side": lambda r: header(r).update(executingSides=["managed", "native-metadata"]),
+        "managed only": lambda r: first(r).update(executingSides=["managed"]),
+        "swapped sides": lambda r: first(r).update(executingSides=["native", "managed"]),
+        "unprojected frame byte": lambda r: flip(patch(r), "expected", 37),
+        "projected frame byte": lambda r: flip(patch(r), "expected", 59),
+        "pending frame byte": lambda r: flip(witness(r), "expected", -1),
+        "residency input": lambda r: r["residencyCanonical"].reverse(),
+        "product side": lambda r: product(r).update(executingSides=["managed", "native-ground"]),
+        "product operation": lambda r: product(r).update(operation="square-sum"),
+        "product case": lambda r: product(r).update(case="at-limit"),
+        "product pair": lambda r: product(r).update(pair="area-corner"),
+        "product phase": lambda r: product(r).update(phase="after"),
+        "product payload": lambda r: flip(product(r), "input", -1),
+        "product frame byte": lambda r: flip(product(r), "expected", -1),
+        "product native input": lambda r: product(r).update(nativeInput="{}"),
+        "product live canonical": lambda r: product(r).update(liveCanonical="{}"),
+        "product live input": lambda r: product(r).update(liveInput="00"),
+        "dropped companion": lambda r: managed(r).pop("capture"),
+        "renamed companion": lambda r: managed(r).update(capture=managed(r)["selection"]),
+        "added companion": lambda r: managed(r).update(extra=managed(r)["selection"]),
+    }
+
+
+def rebuild_tile_digests(tiles):
+    """Rewrite tiles.sha256 to match whatever tiles.expected holds."""
+    golden = (tiles / "tiles.expected").read_bytes()
+    lines, families = [], {}
+    start = TILE_HEADER_SIZE
+    while start < len(golden):
+        step, _, end = REQUIRED_TEST_GATE["tile_frame"](golden, start)
+        lines.append(f"step {step} {hashlib.sha256(golden[start:end]).hexdigest()}")
+        families.setdefault(step // 1000 + 1, bytearray()).extend(golden[start:end])
+        start = end
+    lines += [f"family {opcode} {hashlib.sha256(frames).hexdigest()}" for opcode, frames in families.items()]
+    lines += [f"all {hashlib.sha256(golden[TILE_HEADER_SIZE:]).hexdigest()}", ""]
+    (tiles / "tiles.sha256").write_text("\n".join(lines))
+
+
+def drop_tile_step(tiles, step):
+    """Remove one command from every fixture and recompute the counts and digests."""
+    path = tiles / "inventory.json"
+    inventory = json.loads(path.read_bytes())
+    index, entry = next((i, row) for i, row in enumerate(inventory["common"]) if row["step"] == step)
+    del inventory["common"][index]
+    inventory["commonCount"] -= 1
+    inventory["families"][entry["opcode"] - 1]["commonCount"] -= 1
+    path.write_text(json.dumps(inventory))
+
+    count = struct.pack("<I", inventory["commonCount"])
+    payload = bytes.fromhex(entry["input"])
+    command = struct.pack("<III", step, entry["opcode"], len(payload)) + payload
+    for name, record in (("tiles.trace", command), ("tiles.expected", bytes.fromhex(entry["expected"]))):
+        stream = (tiles / name).read_bytes()
+        rows = stream[TILE_HEADER_SIZE:]
+        if rows.count(record) != 1:
+            raise ValueError(f"Expected one {name} record for step {step}")
+        (tiles / name).write_bytes(stream[:TILE_HEADER_SIZE - 4] + count + rows.replace(record, b""))
+    rebuild_tile_digests(tiles)
+
+
+def trace_report(side, names, skipped=None, change=None, target=None, tiles=TILES):
     managed = side == "managed"
     case = MANAGED_TRACE if managed else NATIVE_TRACE
     report = results("managed" if managed else "ctest", names, skipped)
     if case not in names:
         return report
-    raw = (TILES / "inventory.json").read_bytes()
+    raw = (tiles / "inventory.json").read_bytes()
     fixture = json.loads(raw)
-    counts = {str(row["opcode"]): row["commonCount"] for row in fixture["families"] if row["commonCount"]}
-    hashes = [line.split() for line in (TILES / "tiles.sha256").read_text().splitlines()]
+    hashes = [line.split() for line in (tiles / "tiles.sha256").read_text().splitlines()]
+    counts = Counter(str(int(row[1]) // 1000 + 1) for row in hashes if row[0] == "step")
     record = {
         "case": case, "side": side, "schema": 1, "inventory": hashlib.sha256(raw).hexdigest(),
         "families": {row[1]: {"count": counts[row[1]], "digest": row[2]} for row in hashes if row[0] == "family"},
@@ -835,6 +944,145 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
                     CHECK_RESULTS(report, suite, domains)
 
+    @contextmanager
+    def tile_gate(self):
+        """Copy the fixtures and yield their folder with a check that runs the real gate over them."""
+        with tempfile.TemporaryDirectory() as temp:
+            native = Path(temp)
+            tiles = native / "tests/fixtures/tiles"
+            shutil.copytree(TILES, tiles)
+            shutil.copytree(SCRIPTS.parent / "ci/required-ctest", native / "ci/required-ctest")
+
+            def check(side, cases):
+                suite, domains = ("ctest", "worlddata") if side == "native" else ("managed-worlddata", "")
+                return CHECK_RESULTS(trace_report(side, cases, tiles=tiles), suite, domains, native)
+
+            yield tiles, check
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_corrupted_declaration_behind_a_matching_receipt(self, _output):
+        with self.tile_gate() as (tiles, check):
+            original = (tiles / "inventory.json").read_bytes()
+            for side in ("native", "managed"):
+                cases = trace_cases(side)
+                for fault, corrupt in tile_faults().items():
+                    inventory = json.loads(original)
+                    (tiles / "inventory.json").write_text(json.dumps(inventory))
+                    self.assertEqual(check(side, cases), len(cases))
+                    corrupt(inventory)
+                    (tiles / "inventory.json").write_text(json.dumps(inventory))
+                    recorded = [case for case in cases
+                                if fault != "dropped companion" or case != WORLD_CLASS + DROPPED_COMPANION]
+                    with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
+                        check(side, recorded)
+                (tiles / "inventory.json").write_bytes(original)
+                (tiles / "required-product-steps.tsv").write_text("\n".join(PRODUCT_STEPS))
+                with self.subTest(side=side, fault="unlanded product steps"), self.assertRaises(ValueError):
+                    check(side, cases)
+                shutil.copy(TILES / "required-product-steps.tsv", tiles)
+                self.assertEqual(check(side, cases), len(cases))
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_stream_that_differs_from_an_intact_inventory(self, _output):
+        trace, golden = ((TILES / name).read_bytes() for name in ("tiles.trace", "tiles.expected"))
+        _, _, frame_end = REQUIRED_TEST_GATE["tile_frame"](golden, TILE_HEADER_SIZE)
+        faults = {
+            "command payload": ("tiles.trace", trace, TILE_HEADER_SIZE + 12, 1),
+            "command step": ("tiles.trace", trace, TILE_HEADER_SIZE, 2),
+            "expected frame byte": ("tiles.expected", golden, frame_end - 1, 1),
+        }
+        with self.tile_gate() as (tiles, check):
+            rebuild_tile_digests(tiles)
+            self.assertEqual((tiles / "tiles.sha256").read_bytes(), (TILES / "tiles.sha256").read_bytes())
+            for side in ("native", "managed"):
+                cases = trace_cases(side)
+                for fault, (name, stream, offset, bit) in faults.items():
+                    changed = bytearray(stream)
+                    changed[offset] ^= bit
+                    (tiles / name).write_bytes(changed)
+                    rebuild_tile_digests(tiles)
+                    with self.subTest(side=side, fault=fault), self.assertRaises(ValueError):
+                        check(side, cases)
+                    (tiles / name).write_bytes(stream)
+                    rebuild_tile_digests(tiles)
+                    self.assertEqual(check(side, cases), len(cases))
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_worlddata_refuses_a_reviewed_row_missing_from_every_rebuilt_fixture(self, _output):
+        reviewed = REQUIRED_TEST_GATE["tile_products"]((TILES / "required-product-steps.tsv").read_text())
+        after = next(row for row in reviewed if row[-1] == "after")
+        shortened = [row for row in reviewed if row != after]
+        with self.tile_gate() as (tiles, check):
+            drop_tile_step(tiles, after[0])
+            for side in ("native", "managed"):
+                cases = trace_cases(side)
+                with patch.dict(CHECK_RESULTS.__globals__, tile_products=lambda _text: shortened):
+                    self.assertEqual(check(side, cases), len(cases))
+                with self.subTest(side=side), self.assertRaises(ValueError):
+                    check(side, cases)
+
+    def test_reviewed_product_steps_hold_exactly_the_landed_segments(self):
+        def read(landed, *lines):
+            return [step for step, *_ in REQUIRED_TEST_GATE["tile_products"]("\n".join([*lines, ""]), landed)]
+
+        def at(step, line):
+            fields = line.split("\t")
+            return "\t".join([*fields[:2], str(step), *fields[3:]])
+
+        header, control, before, after, corner, _ = PRODUCT_STEPS
+        seam, corners = PRODUCT_SEGMENTS
+        one, two, three = ((14001, 14001),), ((14001, 14002),), (seam,)
+        filled = [at(step, control) for step in range(14001, 14101)]
+        whole = [header, control, before, after, corner]
+        accepted = {
+            "both segments": (PRODUCT_SEGMENTS, whole, [14001, 14002, 14003, 14100]),
+            "landed lines in merge order": ((corners, seam), whole, [14001, 14002, 14003, 14100]),
+            "later segment landed first": ((corners,), [header, corner], [14100]),
+            "full hundred": (((14001, 14099),), [header, *filled[:-1]], list(range(14001, 14100))),
+            "nothing landed": ((), [header], []),
+        }
+        for name, (landed, lines, steps) in accepted.items():
+            with self.subTest(accepted=name):
+                self.assertEqual(read(landed, *lines), steps)
+        shipped = REQUIRED_TEST_GATE["tile_products"]((TILES / "required-product-steps.tsv").read_text())
+        declared = json.loads((TILES / "inventory.json").read_bytes())["common"]
+        first = REQUIRED_TEST_GATE["TILE_SEGMENTS"][0]
+        self.assertEqual([step for step, *_ in shipped], [row["step"] for row in declared if row["step"] >= first])
+
+        faults = {
+            "missing landed segment": (PRODUCT_SEGMENTS, [header, control, before, after]),
+            "unlanded segment": (three, [header, control, before, after, corner]),
+            "truncated tail": (PRODUCT_SEGMENTS, [header, control, corner]),
+            "extra step": (PRODUCT_SEGMENTS, [header, control, before, after, at(14004, control), corner]),
+            "segments out of order": (PRODUCT_SEGMENTS, [header, corner, control, before, after]),
+            "unregistered landed segment": (((14050, 14050),), [header, control.replace("14001", "14050")]),
+            "landed segment past its hundred": (((14001, 14100),), [header, *filled]),
+            "segment landed twice": ((seam, seam), [header, control, before, after]),
+            "no header": (one, [control]),
+            "renamed column": (one, [header.replace("case", "name"), control]),
+            "carriage return": (one, [header, control + "\r"]),
+            "blank record": (two, [header, control, ""]),
+            "missing column": (one, [header, control.removesuffix("\tcontrol")]),
+            "unknown opcode": (one, [header, control.replace("15\t", "16\t")]),
+            "wrong segment": (one, [header, control.replace("\t14001\t14001", "\t14100\t14001")]),
+            "padded step": (one, [header, at("014001", control)]),
+            "missing step": (two, [header, control, at(14003, control)]),
+            "repeated step": (two, [header, control, control]),
+            "unknown phase": (one, [header, control.replace("control", "during")]),
+            "paired control": (one, [header, control.replace("\t-\t", "\tarea-edge\t")]),
+            "unnamed pair": (three, [header, control, *(row.replace("area-edge", "-") for row in (before, after))]),
+            "reordered pair": (three, [header, control, at(14002, after), at(14003, before)]),
+            "open pair": (two, [header, control, before]),
+            "split pair": (three, [header, control, before, at(14003, control)]),
+            "changed operation": (three, [header, control, before, after.replace("\tarea\t", "\tfloor-mod\t")]),
+            "reused pair": (((14001, 14005),), [header, control, before, after, at(14004, before), at(14005, after)]),
+        }
+        for fault, (landed, lines) in faults.items():
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                read(landed, *lines)
+        with self.assertRaises(ValueError):
+            REQUIRED_TEST_GATE["tile_products"](header, ())
+
     def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         cases_by_project = {
@@ -859,6 +1107,44 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                         runner["run_managed_tests"]([project], root, root)
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
+
+    @patch("sys.stdout", new_callable=StringIO)
+    def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
+        runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
+        suites = runner["REQUIRED_SUITES"]
+        project = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
+        suite = "managed-tileworld-physics"
+        case = "KhaozEngine.Tests.TileWorld.Physics.TileAuthoredProjectionTests.AuthoredRowsMatchPinnedPosesAndShapes"
+        registered = runner["managed_projects"](SCRIPTS.parents[1], "physics")
+        self.assertEqual(registered.count(project), 1)
+        self.assertEqual(suites[project], suite)
+        others = [name for name in registered if name != project]
+        self.assertTrue(others)
+
+        def write_report(args, **kwargs):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(report).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            def run(projects):
+                runner["run_managed_tests"](projects, Path(temp), job="physics")
+
+            report = results("managed", [case, "unrelated passing case"])
+            run(registered)
+            for projects in ([], others, [*registered, project]):
+                with self.subTest(projects=projects), self.assertRaises(ValueError):
+                    run(projects)
+            for mapped in (None, "managed"):
+                with self.subTest(mapped=mapped), patch.dict(suites), self.assertRaises(ValueError):
+                    suites.pop(project)
+                    if mapped:
+                        suites[project] = mapped
+                    run(registered)
+            for report in (results("managed", ["unrelated passing case"]),
+                           results("managed", [case, "unrelated passing case"], skipped=case)):
+                with self.subTest(report=ET.tostring(report)), self.assertRaises(ValueError):
+                    run(registered)
 
     def test_every_registered_managed_project_runs_in_one_product_job(self):
         managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["managed_projects"]

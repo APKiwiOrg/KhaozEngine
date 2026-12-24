@@ -1,0 +1,238 @@
+using System;
+using KhaozEngine.Windowing;
+using Xunit;
+
+namespace KhaozEngine.Tests.Windowing;
+
+public sealed class SilkWindowPlacementTests
+{
+    [Theory]
+    [InlineData("normal", WindowMode.BorderlessFullscreen)]
+    [InlineData("normal", WindowMode.ExclusiveFullscreen)]
+    [InlineData("maximized", WindowMode.BorderlessFullscreen)]
+    [InlineData("minimized", WindowMode.BorderlessFullscreen)]
+    [InlineData("minimized from maximized", WindowMode.BorderlessFullscreen)]
+    public void A_window_returns_from_fullscreen_to_where_the_player_left_it(string state, WindowMode mode)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        foreach (var (x, y) in new[] { (200, 150), (320, 90) })
+        {
+            host.Drag(x, y);
+            if (state.EndsWith("maximized", StringComparison.Ordinal)) host.Maximize();
+            if (state.StartsWith("minimized", StringComparison.Ordinal)) host.Minimize();
+            window.WindowMode = mode;
+            AssertBounds(Covered(0, mode), window);
+            window.WindowMode = WindowMode.Windowed;
+            AssertBounds(At(x, y), window);
+        }
+
+        // Windowed mode again is no trip, so it leaves the window where the player has moved it.
+        host.Drag(400, 200);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(400, 200), window);
+        // From one fullscreen mode to the other the place stays known.
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.WindowMode = WindowMode.ExclusiveFullscreen;
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(400, 200), window);
+    }
+
+    [Fact]
+    public void A_position_the_game_set_wins_over_where_the_player_left_the_window()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        window.MoveTo(200, 150);
+        host.Drag(320, 90);
+        ReturnsThroughBorderless(At(200, 150), window);
+
+        window.ApplyDisplay(window.CurrentDisplay with { X = 260, Y = 180 });
+        window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+        host.Drag(320, 90);
+        ReturnsThroughBorderless(At(260, 180), window);
+
+        window.MoveToMonitor(1);
+        host.Drag(320, 90);
+        ReturnsThroughBorderless(Centred(1), window);
+
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.MoveTo(200, 150);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(200, 150), window);
+    }
+
+    // The monitor's centre is the one for the windowed size, not for the size that covers it.
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void A_monitor_chosen_in_fullscreen_centres_the_windowed_size(WindowMode mode)
+    {
+        using var window = new SilkPlacementHost().Open();
+        window.WindowMode = mode;
+        window.MoveToMonitor(1);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(Centred(1), window);
+    }
+
+    [Theory]
+    [InlineData("apply")]
+    [InlineData("apply maximized")]
+    [InlineData("apply minimized")]
+    [InlineData("apply borderless")]
+    [InlineData("ensure visible")]
+    [InlineData("ensure visible minimized")]
+    [InlineData("revert")]
+    public void The_windows_own_position_handed_back_is_not_one_the_game_set(string request)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        if (request != "revert") window.MoveTo(500, 400);
+        host.Drag(200, 150);
+        if (request.EndsWith("maximized", StringComparison.Ordinal)) host.Maximize();
+        if (request.EndsWith("minimized", StringComparison.Ordinal)) host.Minimize();
+        var shown = window.CurrentDisplay;
+        switch (request)
+        {
+            case "apply borderless":
+                window.ApplyDisplay(shown with { WindowMode = WindowMode.BorderlessFullscreen });
+                break;
+            case "revert":
+                window.WindowMode = WindowMode.BorderlessFullscreen;
+                window.ApplyDisplay(shown);
+                break;
+            case "ensure visible" or "ensure visible minimized":
+                window.EnsureVisible();
+                break;
+            default:
+                // The size is chosen in a menu, and the position is the one the snapshot was read with.
+                window.ApplyDisplay(shown with { Width = 640, Height = 480 });
+                break;
+        }
+        ReturnsThroughBorderless(At(200, 150), window);
+
+        host.Drag(320, 90);
+        ReturnsThroughBorderless(At(320, 90), window);
+    }
+
+    // The window's own position is a request once it, or the new size beside it, would leave the window off the monitor.
+    [Fact]
+    public void A_window_that_would_be_off_the_monitor_is_moved_back()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.Drag(-620, 150);
+        window.EnsureVisible();
+        AssertBounds(At(0, 150), window);
+
+        host.Drag(-560, 150);
+        window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
+        AssertBounds(At(-560, 150), window);
+        window.ApplyDisplay(window.CurrentDisplay with { Width = 500, Height = 400 });
+        AssertBounds((0, 150, 500, 400), window);
+    }
+
+    [Fact]
+    public void A_window_whose_own_place_is_unknown_is_centred_on_the_monitor_it_covers()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        // The restore of a maximized window is not answered in time, so nobody has seen its place.
+        host.Drag(2000, 100);
+        host.Maximize();
+        host.AnswersLate = true;
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        host.Answer();
+        Assert.Equal(HostWindowState.Normal, window.HostState.State);
+        AssertBounds(Covered(1, WindowMode.BorderlessFullscreen), window);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(Centred(1), window);
+
+        // Exclusive fullscreen leaves a maximized window as it is.
+        host.Drag(200, 150);
+        host.Maximize();
+        window.WindowMode = WindowMode.ExclusiveFullscreen;
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(Centred(0), window);
+    }
+
+    // Its bounds are then those of the window that left fullscreen, but the player has moved it since.
+    [Theory]
+    [InlineData("minimized", WindowMode.BorderlessFullscreen)]
+    [InlineData("maximized without a title bar", WindowMode.BorderlessFullscreen)]
+    [InlineData("maximized without a title bar", WindowMode.ExclusiveFullscreen)]
+    public void A_window_that_looks_as_it_did_in_fullscreen_keeps_no_older_place(string state, WindowMode mode)
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.Drag(200, 150);
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        if (state == "minimized") host.Minimize();
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(200, 150), window);
+
+        host.Drag(320, 90);
+        if (state == "minimized") host.Minimize();
+        else host.Maximize(titled: false);
+        window.WindowMode = mode;
+        window.WindowMode = WindowMode.Windowed;
+        // Silk puts a window that entered exclusive fullscreen maximized back at that place.
+        var (x, y, _, _) = Covered(0, WindowMode.BorderlessFullscreen);
+        AssertBounds(mode == WindowMode.ExclusiveFullscreen ? At(x, y - SilkPlacementHost.TitleBar) : At(320, 90), window);
+    }
+
+    // The window manager answers after the call, so the window still has its old size when the position is checked.
+    [Fact]
+    public void A_position_is_checked_with_the_size_asked_for_beside_it()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.AnswersLate = true;
+        window.ApplyDisplay(window.CurrentDisplay with { X = -700, Y = 150, Width = 1200, Height = 800 });
+        host.Answer();
+        AssertBounds((-700, 150, 1200, 800), window);
+    }
+
+    [Fact]
+    public void A_window_still_on_its_way_back_keeps_the_place_it_is_going_to()
+    {
+        var host = new SilkPlacementHost();
+        using var window = host.Open();
+        host.Drag(200, 150);
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        host.AnswersLate = true;
+        window.WindowMode = WindowMode.Windowed;
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        host.Answer();
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(At(200, 150), window);
+    }
+
+    static void ReturnsThroughBorderless((int X, int Y, int Width, int Height) expected, AppWindow window)
+    {
+        window.WindowMode = WindowMode.BorderlessFullscreen;
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(expected, window);
+    }
+
+    internal static (int X, int Y, int Width, int Height) At(int x, int y) => (x, y, 640, 480);
+
+    // Silk's borderless window covers the work area, and its exclusive one the whole monitor.
+    internal static (int X, int Y, int Width, int Height) Covered(int monitor, WindowMode mode)
+    {
+        var (full, work) = SilkPlacementHost.Monitors[monitor];
+        var bounds = mode == WindowMode.ExclusiveFullscreen ? full : work;
+        return (bounds.Origin.X, bounds.Origin.Y, bounds.Size.X, bounds.Size.Y);
+    }
+
+    static (int X, int Y, int Width, int Height) Centred(int monitor)
+    {
+        var (x, y, width, height) = Covered(monitor, WindowMode.BorderlessFullscreen);
+        var centre = WindowPlacement.CenterOn(new MonitorInfo(monitor, "", x, y, width, height), 640, 480);
+        return At(centre.X, centre.Y);
+    }
+
+    internal static void AssertBounds((int X, int Y, int Width, int Height) expected, AppWindow window) =>
+        Assert.Equal(expected, (window.WindowX, window.WindowY, window.WindowWidth, window.WindowHeight));
+}

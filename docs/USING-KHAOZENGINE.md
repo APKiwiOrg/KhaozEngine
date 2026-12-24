@@ -397,6 +397,10 @@ DisplaySettings s = app.Display.CurrentDisplay with { PresentMode = PresentMode.
 app.Display.ApplyDisplay(s);
 ```
 
+The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
+window, and `ApplyDisplay` does not take those as the windowed ones. It knows them by the position, so when you change
+or clear that in fullscreen, set the windowed size too.
+
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
 framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable). **Mac/Metal caveat,
@@ -431,6 +435,7 @@ foreach (MonitorInfo m in app.Display.Monitors)   // drive a monitor dropdown (i
 app.Display.MoveToMonitor(1);                      // centre on / cover monitor 1
 
 // Persist on exit: CurrentDisplay carries position (X/Y) alongside size + mode + present.
+// In fullscreen those are the screen's bounds, so save the windowed size before that if the game needs it back.
 DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to settings.json
 
 // Restore on boot: ApplyDisplay clamps a stale position on-screen before moving, so a saved
@@ -438,6 +443,10 @@ DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to sett
 app.Display.ApplyDisplay(saved);
 // (or call app.Display.EnsureVisible() after any restore to re-clamp explicitly.)
 ```
+
+A window returns from a fullscreen mode to the position the game set with `MoveTo`, `MoveToMonitor` or a changed
+position in `ApplyDisplay`. If the game set none, it returns to where it was, also after the player has dragged it. The
+[Windowing README](../KhaozEngine.Windowing/README.md) names the cases where it is centred instead.
 
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /
@@ -514,7 +523,10 @@ mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMo
 serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
 through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
-`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that.
+`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
+fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
+windowed mode returns to the size and position the window was created with. That needs the same screen, connected and
+unchanged. On the GLFW host a moved taskbar or Dock already changes it. The saved bounds then become the windowed ones.
 
 The one thing to add is the override flag:
 
@@ -14767,9 +14779,11 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
 the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-is used only for comparisons, including streaming reconstruction, ordered catalog loads and
-scheme 2 world, catalog and combined identities.
-Games continue to read and edit the managed document.
+is used only for comparisons, including streaming reconstruction, ordered catalog loads,
+scheme 2 world, catalog and combined identities, and the
+[derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
+water and clearance.
+Games continue to read and edit the managed document, and every public query answers from it.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };

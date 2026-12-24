@@ -91,6 +91,128 @@ internal static class SourceInventory
             "1e477cb32f420bc10eb1fee496c4c219e477c2f0ff256b877a792423441154f2"),
     ];
 
+    internal static readonly Pin[] CoordinateSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldSpace.cs", "270f0877f26eb4369242b4b015420e8be4908bcf",
+            "4da046a66e8b9491291dc5a08e3afc626fdbbb699df2227a57a2d6b898756029"),
+        new("KhaozEngine.TileWorld/TilePathfinder.cs", "e8b254f3ecc2208cc23357fdc453f36abab873db",
+            "d3a501aed4b27f921f415791154cebd9dfd9a2a83d2c1a50a08e248042af61ea"),
+    ];
+
+    internal static readonly Pin[] LatticeSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldDocument.HeightReads.cs", "4f0d650dff615d9b66039e919886a5534db7b06e",
+            "d109289099861164095e77d136ff4c64ec13455b16a57e073d952795783d3854"),
+        new("KhaozEngine.TileWorld/TileCornerHeightRead.cs", "2f0384c828f43a3c383cc7265e4344756e701452",
+            "f466893db0bb0399c449bd636ed2e42b7dea782a620338f4e9d7fa9bb9250739"),
+    ];
+
+    internal static readonly Pin[] CellSources =
+    [
+        new("KhaozEngine.TileWorld/TileGroundTriangles.cs", "e49b705bdad719c6ee6402155d1cba16f621d908",
+            "44829dc1109fba410dd8d0efe893f5faa75c9b86772b8c086cfd3e8894eaf301"),
+        new("KhaozEngine.TileWorld/TileTriangulation.cs", "d4b987ceb927eac4458dc4c3d054b5d37946c84c",
+            "361396de91c7859d05c1e8e745be612c7c623b8d84381f8e7a08ca27d6e0ee67"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs", "3a8a9a86448e93ee3b67bb3323a42898b8a7792b",
+            "785f6f8d2320636f2cb2ebed9c565c0cdab30d1d1123740df5fd0814c24b561b"),
+    ];
+
+    internal static readonly Pin[] MeshSources =
+    [
+        new("KhaozEngine.TileWorld/TileGroundMesh.cs", "816ac72da66ff7357d7c2ffa070e651275624c05",
+            "d543397c471ed32d2a808229ef35c4957b45d0526246b3b48409bfbd101186c0"),
+    ];
+
+    internal static readonly Pin[] DrawnSources =
+    [
+        new("KhaozEngine.TileWorld/TileGroundHeight.cs", "761313fd4c217b3f914a76a010bd85806e49a3d4",
+            "7515c03aef19f88c9f722135b319546dbf84f6f081f4fbe0a58f42f4bc0bffe7"),
+        new("KhaozEngine.TileWorld/DrawnGroundTriangle.cs", "53f443e4f3dcd65da8d349cb389a74dbe6d469b3",
+            "63f9eaf2a7b33c98d4a60ce2a96ed76f341e9e19ab34fef5d913d1bddcf29e5d"),
+        new("KhaozEngine.TileWorld/DrawnGroundEvaluation.cs", "2e518f3b1baba8896e2030fe9eefbd304cb43230",
+            "c65336932513bf1a63bdba0835d1702f7466f620bfcedb825564d452128d5b9c"),
+    ];
+
+    internal static readonly Pin[] GroundRaySources =
+    [
+        new("KhaozEngine.TileWorld/TileRaycast.cs", "66a733c5254b2cd2eecf7402a95d0a916842ee22",
+            "89db021070a304505892f11a14653e6dbd5d84b6e0d873de8768d7226f8c72fa"),
+    ];
+
+    internal static readonly Pin[] CollisionSources =
+    [
+        new("KhaozEngine.TileWorld/TileCollisionMap.cs", "8cb3c5d61f24c97094e77957c9990456401f5547",
+            "812ccc9dff482d2c4f263c23aeab931fe9e763cb746a97b30d436a681d8bd7ad"),
+        new("KhaozEngine.TileWorld/TileCollisionFlags.cs", "941d1085dd97dd5178e54f57ba7716e3d94e1c8a",
+            "cc4277164ca251c1154a9373e67d0aac38275cbbd2581da2915c5f1570297c14"),
+    ];
+
+    internal static readonly Pin[] MovementSources =
+    [
+        new("KhaozEngine.TileWorld/TileCollision.cs", "a4d0b83941a608eef24b3f0da1f7a6d8e8e3a817",
+            "ca95887097a1b30e39ab375f2246b5ad2fe6d6fa5a3a357c6249c3f5872e1981"),
+        new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "8c2c8769e9f7e05d9c3763a3d679e278277299b1",
+            "1651e8aff32402d6ffabacc874dc207a23b95dd79f7903c9c61efe1c098999c9"),
+    ];
+
+    internal static readonly Pin[] WalkSources =
+    [
+        new("KhaozEngine.TileWorld/TileWalkSurfaces.cs", "d8050e7400eb2062b50803aa7294a1c924b62523",
+            "53b690dee2f8ea71892152a7fd9ba02b76bce9061f55cd258b360d4fe85fc4a8"),
+    ];
+
+    internal static readonly Pin[] WalkRaySources =
+    [
+        new("KhaozEngine.Primitives/RayMath.cs", "c92e3cff1eb7a4bb7cc781aa5c55fb6521f9dcfb",
+            "c1bc1ff10a6cbf5b73b366332aa2005dff88b252a46f1ca76762af97d2a3d962"),
+    ];
+
+    internal static readonly Pin[] WaterSources =
+    [
+        new("KhaozEngine.TileWorld/TileWaterBodies.cs", "a3d6b2f773d28bdae34b303a3bc3acfbea7b84ca",
+            "32204f9aac92aa616ecbf5fc9a16fe701fd6827229767d1a16ecbb5cd2b05760"),
+    ];
+
+    internal static readonly Pin[] ClearanceSources =
+    [
+        new("KhaozEngine.Primitives/Clearance/ClearanceMesh.cs", "cd32e32173d8e7d7dcd7eaaa26cacfa794a33590",
+            "b0e02f769aab8b7aef6ae78a3ca611e591143e55c5c20e8de5ecd9bcb51f493b"),
+        new("KhaozEngine.Primitives/Clearance/ClearanceSamples.cs", "bac8fd89da48e1bc2dc9440f83b2bcf2fdc292ab",
+            "268bef9ee8bb25aa40aaa44c917f5c621e604343e473b978da0814821c68977b"),
+    ];
+
+    internal static readonly Pin[] BoxSources =
+    [
+        new("KhaozEngine.TileWorld/TileColliderBounds.cs", "cb0880b8015fcea45865bdaa4a0d1f9dfcac4cec",
+            "e54a1d1246cc4a3e7622e3ceab117b73ceaad4d8b6f5df76c35f1d6cd625d01b"),
+        new("build/FloatUlp.cs", "d404865584abe480cd541dff4604356d6acc1305",
+            "11a0ed33a9327706a2b347bd26e14b86ecc7f75d08b493ebfda0952262f34b81"),
+    ];
+
+    internal static readonly Pin[] PhysicsRowSources =
+    [
+        new("KhaozEngine.TileWorld.Physics/TileColliderKind.cs", "32f1e7641fbf113a3787f368c081d7fff273692e",
+            "61c28f44a55172325f4ec2089e47fa77f4b8de69d1122d7bda05104579a624cb"),
+    ];
+
+    internal static readonly Pin[] SolidSources =
+    [
+        new("KhaozEngine.Primitives/Clearance/ClearanceSolid.cs", "e1c33a6d326dba11bc952c647b9726e9ad914551",
+            "ca09892147e35e434d26087949de8d21a85afd6852936c5d57a7c46114f0f810"),
+    ];
+
+    internal static readonly Pin[] ProbeSources =
+    [
+        new("KhaozEngine.Primitives/Clearance/ClearanceProbe.cs", "611dd01131eb99a141a8bbafeea8afc397ee8292",
+            "c4d546eba9d71b47b7369d3bc27fb7c3d18a83f1a4f0516010e2267601e63256"),
+    ];
+
+    internal static readonly Pin[] PlanSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldClearance.cs", "3325a72013fd728bcef4db90c72872a3104c2b8e",
+            "2dc0d52a09ed10b455a0bda6d921772b202e51d026c71e6104d33c8146195878"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -121,6 +243,23 @@ internal static class SourceInventory
         .. RegionSources,
         .. CatalogSchemaSources,
         .. CatalogSources,
+        .. CoordinateSources,
+        .. LatticeSources,
+        .. CellSources,
+        .. MeshSources,
+        .. DrawnSources,
+        .. GroundRaySources,
+        .. CollisionSources,
+        .. MovementSources,
+        .. WalkSources,
+        .. WalkRaySources,
+        .. BoxSources,
+        .. PhysicsRowSources,
+        .. WaterSources,
+        .. ClearanceSources,
+        .. SolidSources,
+        .. ProbeSources,
+        .. PlanSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

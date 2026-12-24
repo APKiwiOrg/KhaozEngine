@@ -3,6 +3,9 @@
 #include "../store/version.hpp"
 #include "region.hpp"
 
+#include <array>
+#include <string_view>
+
 namespace khaoz::worlddata::tiles {
 
 enum tile_kind : uint8_t {
@@ -21,6 +24,10 @@ enum tile_kind : uint8_t {
 };
 
 constexpr block_key tile_key(tile_kind kind, region_coord coord = {}) { return {2, kind, coord.rx, coord.rz, 0}; }
+
+/// Refusal field names in layer mask bit order.
+inline constexpr std::array<std::string_view, 6> layer_names{"heights",      "underlay",        "overlay",
+                                                             "overlayShape", "overlayRotation", "settings"};
 
 enum class family : uint8_t { tiles, map };
 
@@ -52,6 +59,12 @@ template <class T> struct tile_block final : block {
     T value{};
 };
 using admission_block = tile_block<admission>;
+
+template <class T> [[nodiscard]] const T* tile_part(const version& snapshot, tile_kind kind, region_coord coord = {}) {
+    const auto* stored = dynamic_cast<const tile_block<T>*>(snapshot.find(tile_key(kind, coord)));
+    return stored ? &stored->value : nullptr;
+}
+
 using requirement = khaoz_tiles_requirement;
 
 struct admission_result {

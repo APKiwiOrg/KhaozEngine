@@ -16,6 +16,7 @@ internal static class StartupFailureProcess
     internal const string Title = "Broken Game";
     internal const string Shown = "shown", GameHandler = "handler", GameCatch = "catch", Problem = "problem";
 
+    static readonly StartupFailureSurroundings Desktop = new(true, false, false, StandardStreamKind.Device, StandardStreamKind.Device);
     static string s_folder = "";
 
     internal static int Run(string scenario, string folder)
@@ -29,7 +30,7 @@ internal static class StartupFailureProcess
         }
 
         if (scenario != "real-surroundings")
-            StartupFailureMessage.ReadSurroundings = static () => new(true, false, StandardStreamKind.Device, StandardStreamKind.Device);
+            StartupFailureMessage.ReadSurroundings = static () => Desktop;
         if (scenario != "without-crash-file") ArmCrashFile();
         AppDomain.CurrentDomain.UnhandledException += static (_, _) => Report(GameHandler);
 

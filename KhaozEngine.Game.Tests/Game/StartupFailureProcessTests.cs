@@ -59,15 +59,16 @@ public sealed class StartupFailureProcessTests
     }
 
     [Theory]
-    [InlineData(false, null, "SDL_VIDEO_DRIVER", "Pipe", "Pipe")]
-    [InlineData(true, "true", "SDL_VIDEODRIVER", "File", "Device")]
-    public async Task The_surroundings_come_from_the_system(bool shell, string? ci, string driverVariable, string output, string error)
+    [InlineData(false, null, "0", "SDL_VIDEO_DRIVER", "Pipe", "Pipe")]
+    [InlineData(true, "true", "5", "SDL_VIDEODRIVER", "File", "Device")]
+    public async Task The_surroundings_come_from_the_system(bool shell, string? ci, string frames, string driverVariable,
+        string output, string error)
     {
-        Ending ending = await Play("surroundings", shell, new() { ["CI"] = ci, ["SDL_VIDEO_DRIVER"] = null, [driverVariable] = "offscreen" });
+        Ending ending = await Play("surroundings", shell, new() { ["CI"] = ci, ["KE_MAX_FRAMES"] = frames, [driverVariable] = "offscreen" });
 
         Assert.Equal(0, ending.ExitCode);
         Assert.Equal($"{nameof(StartupFailureSurroundings)} {{ Desktop = False, ContinuousIntegration = {ci is not null}, "
-            + $"Output = {output}, Error = {error} }}", Assert.Single(ending.Report));
+            + $"FrameLimited = {frames != "0"}, Output = {output}, Error = {error} }}", Assert.Single(ending.Report));
     }
 
     sealed record Ending(int ExitCode, string[] CrashFiles, string[] Report);
@@ -87,7 +88,7 @@ public sealed class StartupFailureProcessTests
             // The native host checks the size before it loads or opens anything, so no child ever has a window.
             start.Environment["KE_WINDOW_PROVIDER"] = "native";
             start.Environment["DISPLAY"] = ":0";
-            foreach (string variable in new[] { "CI", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER" }) start.Environment.Remove(variable);
+            foreach (string variable in new[] { "CI", "KE_MAX_FRAMES", "SDL_VIDEO_DRIVER", "SDL_VIDEODRIVER" }) start.Environment.Remove(variable);
             foreach (var (name, value) in environment ?? []) start.Environment[name] = value;
 
             using Process game = Process.Start(start) ?? throw new InvalidOperationException("The game did not start.");

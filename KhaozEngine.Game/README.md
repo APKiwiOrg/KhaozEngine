@@ -166,9 +166,9 @@ wire `KhaozEngine.Diagnostics.CrashHandler` for the richer `game.log` path. See
 `GameApp` shows the player one error box of the operating system, after the crash file is written. The box says what is
 wrong (the graphics driver, missing game files, or a general text), what helps and where the crash file is. The texts are
 the `startup.failure.*` keys of `StartupFailureStrings`, resolved through `LocalizationContext.Catalog` with an English
-fallback like `BootStrings`. A game that catches the failure and goes on, a CI run, a run without a desktop and a run
-whose output goes to a file, a pipe or a socket show nothing. `GameAppOptions.SuppressStartupFailureMessage = true` turns
-it off (default off). See [docs/USING-KHAOZENGINE.md](../docs/USING-KHAOZENGINE.md) "When the window or the graphics can't
+fallback like `BootStrings`. A game that catches the failure and goes on, a CI run, a run with `KE_MAX_FRAMES`, a run
+without a desktop and a run whose output goes to a file, a pipe or a socket show nothing.
+`GameAppOptions.SuppressStartupFailureMessage = true` turns it off (default off). See [docs/USING-KHAOZENGINE.md](../docs/USING-KHAOZENGINE.md) "When the window or the graphics can't
 start" for each case and for Linux.
 
 **Point-space UI pass** (since 10.12.0, for DPI-aware crisp UI): `GameApp` exposes a per-frame

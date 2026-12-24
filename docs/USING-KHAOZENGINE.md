@@ -268,6 +268,7 @@ such as one in `OnLoad` or in a frame, shows none.
 **It stays silent** where no player would see it:
 
 - `CI` is set.
+- `KE_MAX_FRAMES` is a positive number, so the run would end by itself.
 - There is no desktop. That is a Windows service, a Mac session without graphics access such as SSH, Linux without
   `DISPLAY` and `WAYLAND_DISPLAY`, or `SDL_VIDEO_DRIVER` set to `offscreen` or `dummy`.
 - Standard output or standard error goes to a file, a pipe or a socket. Node, for example, captures a program through

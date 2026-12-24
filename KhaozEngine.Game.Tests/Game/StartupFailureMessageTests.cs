@@ -51,22 +51,23 @@ public sealed class StartupFailureMessageTests
     }
 
     [Theory]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Missing), true)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), true)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Journal), true)]
-    [InlineData(true, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
-    [InlineData(false, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
-    [InlineData(false, true, true, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.File), nameof(StandardStreamKind.Device), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.File), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Pipe), nameof(StandardStreamKind.Missing), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Pipe), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Socket), nameof(StandardStreamKind.Journal), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Socket), false)]
-    [InlineData(false, true, false, nameof(StandardStreamKind.Unknown), nameof(StandardStreamKind.Device), false)]
-    public void Only_a_player_at_a_desktop_gets_a_message(bool suppressed, bool desktop, bool continuousIntegration,
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Missing), true)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), true)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Journal), true)]
+    [InlineData(true, true, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
+    [InlineData(false, false, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
+    [InlineData(false, true, true, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
+    [InlineData(false, true, false, true, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.Device), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.File), nameof(StandardStreamKind.Device), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Device), nameof(StandardStreamKind.File), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Pipe), nameof(StandardStreamKind.Missing), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Missing), nameof(StandardStreamKind.Pipe), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Socket), nameof(StandardStreamKind.Journal), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Journal), nameof(StandardStreamKind.Socket), false)]
+    [InlineData(false, true, false, false, nameof(StandardStreamKind.Unknown), nameof(StandardStreamKind.Device), false)]
+    public void Only_a_player_at_a_desktop_gets_a_message(bool suppressed, bool desktop, bool continuousIntegration, bool frameLimited,
         string output, string error, bool expected)
-        => Assert.Equal(expected, new StartupFailureSurroundings(desktop, continuousIntegration,
+        => Assert.Equal(expected, new StartupFailureSurroundings(desktop, continuousIntegration, frameLimited,
             Enum.Parse<StandardStreamKind>(output), Enum.Parse<StandardStreamKind>(error)).HasPlayer(suppressed));
 
     static VulkanBackendCreationUnsupportedException Refusal(VulkanBackendCreationRefusal reason) => new(reason, "engine words");

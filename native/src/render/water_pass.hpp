@@ -40,7 +40,7 @@ class water_pass final : public recording_pass {
     [[nodiscard]] const surface_program& program(water_route route) const noexcept {
         return route == water_route::clipmap ? rings_ : surface_;
     }
-    void ensure_buffers(gfx::device gpu, const water_images& water);
+    void ensure_buffers(pass_context& context, const water_images& water);
     void bind_geometry(const gfx::recorder& commands, water_route route) const;
     void draw_geometry(const gfx::recorder& commands, const water_images& water, const water_draw& draw) const;
 

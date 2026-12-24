@@ -108,8 +108,9 @@ pass_access water_pass::access(const pass_context& context) const {
         .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
 }
 
-void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
-    slots_.reserve(gpu, water.slots.size());
+void water_pass::ensure_buffers(pass_context& context, const water_images& water) {
+    const auto gpu = context.renderer.gpu;
+    slots_.reserve(context, water.slots.size());
     if (!water.quads.empty()) {
         ensure_indices(gpu, quad_indices_, quad_side);
         quads_.ensure(gpu, static_cast<uint32_t>(water.quads.size() / water_quad_vertices));
@@ -127,7 +128,7 @@ void water_pass::prepare(pass_context& context) {
         return;
     const auto gpu = context.renderer.gpu;
     neutral_.ensure(gpu);
-    ensure_buffers(gpu, water);
+    ensure_buffers(context, water);
     clipmap_.prepare(gpu, water);
     auto& targets = context.targets;
     framebuffer_ = targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth));
@@ -164,12 +165,9 @@ void water_pass::bind_shared_rows(pass_context& context) {
                               rows.shared(0),
                               binding{scene_color.id()},
                               binding{neutral_.point_clamp.borrow().id()}};
-    for (auto* program : {&surface_, &rings_}) {
+    for (auto* program : {&surface_, &rings_})
         if (program->pipeline != nullptr)
             program->set = context.targets.resource_set(program->id, program->pipeline->layout(0), bindings);
-        // The set of a program that sits this frame out would keep a replaced slot buffer alive.
-        context.targets.passes().release_sets_except(program->id, bindings);
-    }
 }
 
 void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {

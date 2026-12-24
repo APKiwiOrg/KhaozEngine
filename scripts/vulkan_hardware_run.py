@@ -13,6 +13,7 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
+from vulkan_crash_stack import STACK_SECONDS, capture
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
 from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, FENCE, HARDWARE, IDLE, NAMED, ROUTES, WATCHED,
                                   windows)
@@ -37,6 +38,8 @@ SOFTWARE_SECONDS = 90
 # A case with a process of its own that hangs may take the first of these. A native one that has less than the second left
 # is not started.
 CASE_SECONDS, SHORTEST_CASE = 60, 15
+# The first crash may also have to install the debugger. After it a stack takes about a second.
+LATER_STACK_SECONDS = 15
 # What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
 WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
@@ -58,6 +61,7 @@ class Session:
         self.bundle = bundle
         self.path = bundle.evidence / "session.json"
         self.state = json.loads(self.path.read_text(encoding="utf-8")) if self.path.is_file() else None
+        self.stack_seconds = STACK_SECONDS
 
     def save(self):
         write(self.path, self.state)
@@ -249,9 +253,16 @@ def run_tests(session, run, seconds=None, extra=()):
     else:
         started = time.monotonic()
         env = {**environment(bundle, run, session.kind, folder, validation=bool(record["validation"])), **dict(extra)}
-        ending = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
-                        show=RESULT_LINE.match)
-        elapsed = time.monotonic() - started
+        command, limit = test_command(bundle, run, folder, seconds), seconds + GRACE_SECONDS
+        if run.dumps:
+            taken = capture(command, env, folder, limit, session.stack_seconds, show=RESULT_LINE.match)
+            ending, elapsed = taken["ending"], taken["seconds"]
+            record["stacks"] = {key: taken[key] for key in ("driver_kept", "crashes", "error") if key in taken}
+            if taken["crashes"]:
+                session.stack_seconds = LATER_STACK_SECONDS
+        else:
+            ending = launch(command, env, folder / "run.log", limit, show=RESULT_LINE.match)
+            elapsed = time.monotonic() - started
         record.update(outcomes(bundle, run, folder))
         ended = ending.how
         if ended == "finished" and (set(record["unfinished"]) - set(without)

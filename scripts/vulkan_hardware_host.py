@@ -91,10 +91,6 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
         env["KE_VULKAN_VALIDATION"] = run.validation
     if run.assembly == CANDIDATE:
         env["KE_NATIVE_TESTS"] = "1"
-    if run.dumps and folder is not None:
-        # The small dump and the report hold the stacks of all threads.
-        env.update(DOTNET_DbgEnableMiniDump="1", DOTNET_DbgMiniDumpType="1", DOTNET_EnableCrashReport="1",
-                   DOTNET_DbgMiniDumpName=str(folder / "crash-%p.dmp"))
     if run.loader == "fixture":
         env["KE_NATIVE_TESTS"] = "1"
         env["KHAOZ_NATIVE_VULKAN_LOADER"] = str(bundle.tools / "native/libkhaoz_gpu_wait_fixture.so")

@@ -22,6 +22,8 @@ KEPT_DUMP_MB = 200
 VSTEST = "vstest.console.dll"
 # vstest keeps what a test host writes to its error stream out of the console, and the Vulkan loader writes there.
 HOST_ERROR = "Test host standard error line: "
+# As far as the machine allows. Asking for more than its hard limit would keep the command from starting at all.
+WITH_DUMPS = "sh", "-c", 'ulimit -S -c "$(ulimit -H -c)"; exec "$@"', "sh"
 FRAME = re.compile(r"^#(\d+)\s+(?:(0x[0-9a-f]+) in )?(<signal handler called>|\S+)")
 GDB = ("set pagination off", "set width 0", "set print frame-arguments none", "set backtrace past-main on",
        "echo == crashing thread\\n", "bt 64", "echo == registers\\n", "info registers",
@@ -154,7 +156,7 @@ def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=N
         env = {**env, "VK_LOADER_DEBUG": "all", "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
         started = time.monotonic()
         with dumps_in(scratch) as problem:
-            ending = launch(["prlimit", "--core=unlimited", *command], env, folder / "run.log", seconds, cwd=cwd, show=show)
+            ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, cwd=cwd, show=show)
         elapsed = round(time.monotonic() - started, 1)
         crashes, deadline = [], time.monotonic() + stack_seconds
         for dump in sorted(scratch.glob("core.*")):

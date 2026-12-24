@@ -1,6 +1,7 @@
 """Check that a native stack names the right place of a crash."""
 
 from pathlib import Path
+import resource
 import subprocess
 import sys
 import tempfile
@@ -9,7 +10,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vulkan_crash_stack
-from vulkan_crash_stack import crashing_frames, dumps_in, library_events, place, unloaded_code
+from vulkan_crash_stack import WITH_DUMPS, crashing_frames, dumps_in, library_events, place, unloaded_code
 
 LOADED = """\
      77:	file=libGLX_nvidia.so.0 [0];  dynamically loaded by /opt/libvulkan.so.1 [0]
@@ -79,6 +80,14 @@ class CorePatternTests(unittest.TestCase):
             with patch.object(vulkan_crash_stack, "CORE_PATTERN", pattern), \
                     patch.object(vulkan_crash_stack, "sudo", side_effect=refused), dumps_in("/tmp/dumps") as problem:
                 self.assertIsNotNone(problem)
+
+    def test_a_machine_that_limits_core_dumps_still_runs_the_test(self):
+        program = "import resource; print(resource.getrlimit(resource.RLIMIT_CORE)[0])"
+        for hard in (0, 4096):
+            with self.subTest(hard=hard):
+                done = subprocess.run([*WITH_DUMPS, sys.executable, "-c", program], capture_output=True, text=True,
+                                      preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, hard)))
+                self.assertEqual(str(hard), done.stdout.strip())
 
 
 if __name__ == "__main__":

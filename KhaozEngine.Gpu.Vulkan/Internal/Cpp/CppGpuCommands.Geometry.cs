@@ -14,21 +14,26 @@ internal sealed unsafe partial class CppGpuCommands
     public void SetVertexBuffer(uint slot, IGpuBuffer b, uint offsetBytes)
     {
         const string context = "a native Vulkan vertex buffer bind";
-        var buffer = RequireGeometryBuffer(b, context);
+        var resource = RequireGeometryBuffer(b, context);
+        ulong owner = Owner.Handle, commands = Handle, buffer = resource.Handle;
+        if (_bindings.HasVertices(slot, buffer, offsetBytes)) return;
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_commands_set_vertex_buffer(Owner.Handle, Handle, buffer.Handle, slot, offsetBytes, &refusal);
+        int status = khaoz_gpu_commands_set_vertex_buffer(owner, commands, buffer, slot, offsetBytes, &refusal);
         CheckGeometryBind(status, in refusal, nameof(SetVertexBuffer), context);
+        _bindings.NoteVertices(slot, buffer, offsetBytes);
     }
 
     public void SetIndexBuffer(IGpuBuffer b, GpuIndexFormat fmt)
     {
         const string context = "a native Vulkan index buffer bind";
-        var buffer = RequireGeometryBuffer(b, context);
+        var resource = RequireGeometryBuffer(b, context);
+        ulong owner = Owner.Handle, commands = Handle, buffer = resource.Handle;
+        if (_bindings.HasIndices(buffer, fmt)) return;
         var format = fmt == GpuIndexFormat.UInt16 ? KHAOZ_GPU_INDEX_UINT16 : KHAOZ_GPU_INDEX_UINT32;
         khaoz_gpu_refusal refusal;
-        int status = khaoz_gpu_commands_set_index_buffer(Owner.Handle, Handle, buffer.Handle, (uint)format, 0,
-            &refusal);
+        int status = khaoz_gpu_commands_set_index_buffer(owner, commands, buffer, (uint)format, 0, &refusal);
         CheckGeometryBind(status, in refusal, nameof(SetIndexBuffer), context);
+        _bindings.NoteIndices(buffer, fmt);
     }
 
     public void DrawIndexed(uint indexCount, uint instanceCount, uint indexStart, int vertexOffset, uint instanceStart)

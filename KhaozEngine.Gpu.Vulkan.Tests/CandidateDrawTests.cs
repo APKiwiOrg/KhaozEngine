@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -80,10 +81,13 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuBackendKind.VulkanNative, unbound.Backend);
 
         commands.SetPipeline(pipeline);
+        commands.SetPipeline(pipeline);
         var framebuffer = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
         Assert.Equal(GpuBoundFramebufferRefusal.FramebufferNotBound, framebuffer.Reason);
         Assert.Equal(nameof(IGpuCommandList.Draw), framebuffer.Command);
         commands.End();
+        outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetPipeline(pipeline));
+        Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, outside.Reason);
         AssertValidated(device);
     }
 
@@ -121,6 +125,40 @@ public sealed partial class CandidateTests
         device.Submit(commands);
 
         Assert.Equal(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 }, GpuReadback.ToRgba(device, target, 2, 1));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void AManagedBindReplacesTheSetThatNativeCodeBound()
+    {
+        const uint second = 256;
+        using var device = (CppGpuDevice)Open();
+        var factory = device.Factory;
+        using var shaders = factory.CreateShaders(GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-uniform"));
+        using var layout = factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("tint", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
+        using var constants = factory.CreateBuffer(new(second + 16, GpuBufferUsage.UniformBuffer));
+        using var managed = factory.CreateResourceSet(new(layout, new GpuBufferRange(constants, 0, 16)));
+        using var native = factory.CreateResourceSet(new(layout, new GpuBufferRange(constants, second, 16)));
+        using var pipeline = factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var target = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var commands = factory.CreateCommandList();
+
+        commands.Begin();
+        commands.UpdateBuffer(constants, 0, new Vector4(1, 0, 0, 1));
+        commands.UpdateBuffer(constants, second, new Vector4(0, 1, 0, 1));
+        commands.SetFramebuffer(framebuffer);
+        commands.SetPipeline(pipeline);
+        commands.SetGraphicsResourceSet(0, managed);
+        NativeGpuRecording.BindGraphicsSet(device.Handle, ((CppGpuCommands)commands).Handle, ((CppGpuResourceSet)native).Handle);
+        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+        commands.SetGraphicsResourceSet(0, managed);
+        commands.Draw(3);
+        commands.End();
+        device.Submit(commands);
+
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, GpuReadback.ToRgba(device, target, 1, 1));
         AssertValidated(device);
     }
 

@@ -20,9 +20,11 @@ internal sealed unsafe partial class CppGpuCommands
             ArgumentNullException.ThrowIfNull(p);
             handle = Require<CppGpuPipeline>(p, "pipeline", "a native Vulkan graphics pipeline bind", "graphics pipeline").HandleForBinding;
         }
+        if (_bindings.HasPipeline(handle)) return;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_pipeline(owner, commands, handle, &refusal);
         CheckRendering(status, in refusal, nameof(SetPipeline), context, "pipeline");
+        _bindings.NotePipeline(handle);
     }
 
     public void SetGraphicsResourceSet(uint slot, IGpuResourceSet set) => SetGraphicsResourceSet(slot, set, 0);
@@ -32,9 +34,11 @@ internal sealed unsafe partial class CppGpuCommands
         ulong commands = Handle;
         ulong owner = Owner.Handle;
         ulong resource = set is null ? 0 : Require<CppGpuResourceSet>(set, nameof(set), "a native Vulkan bind", "resource set").Handle;
+        if (_bindings.HasSet(slot, resource, dynamicOffset)) return;
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_commands_set_graphics_resource_set(owner, commands, resource, slot, dynamicOffset, &refusal);
         Check(status, in refusal, nameof(SetGraphicsResourceSet), nameof(set));
+        _bindings.NoteSet(slot, resource, dynamicOffset);
     }
 
     public void SetScissorRect(uint index, uint x, uint y, uint w, uint h)

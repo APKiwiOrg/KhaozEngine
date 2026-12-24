@@ -25,6 +25,7 @@ internal sealed unsafe partial class CppMetalCommands
 
     void ResetRenderState()
     {
+        _bindings.Reset();
         _framebuffer = 0;
         _stores = default;
         _scissor = null;
@@ -90,8 +91,10 @@ internal sealed unsafe partial class CppMetalCommands
         ulong device = Owner.RequireHandle();
         ulong list = RequireHandle(command);
         ulong id = BoundResource<CppMetalPipeline>(p, "pipeline", "graphics pipeline", command);
+        if (_bindings.HasPipeline(id)) return;
         khaoz_gpu_refusal refusal;
         CheckRender(khaoz_gpu_commands_set_pipeline(device, list, id, &refusal), in refusal, command);
+        _bindings.NotePipeline(id);
         bool scissorEnabled = ((CppMetalPipeline)p).ScissorEnabled;
         _scissorDirty |= _scissorEnabled != scissorEnabled;
         _scissorEnabled = scissorEnabled;

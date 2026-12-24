@@ -2029,6 +2029,10 @@ sampled and storage textures, and samplers. Layout visibility follows the declar
 Both providers report the adapter's per-stage storage buffer limit through
 `GpuCapabilities.MaxFragmentStorageBuffers`.
 
+The candidate's managed command list leaves out a graphics bind of what the recording last bound to the same
+slot. After recording into that list through the native GPU ABI, call
+`(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` before the next managed bind.
+
 Candidate graphics pipeline creation checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
 formats from its output description and shares a pipeline layout with the same ordered set layouts.

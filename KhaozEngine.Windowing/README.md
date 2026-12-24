@@ -592,8 +592,9 @@ An X11 window manager can report that only after the host has sent the request t
 drops the request then. So the host restores a window that is reported as maximized within a quarter of a second, and
 sends the request once more. A window the player maximizes in that time is restored once as well. While the window
 manager leaves the window maximized, the request waits until somebody asks for something else. Then both go to the window
-at once, and only a refusal of the new request is thrown. Exclusive fullscreen needs no restore, so it never waits for
-one.
+at once, and a refusal is thrown only for what was asked for last. The windowed size and position go with the windowed
+mode, so when that waits or is asked for, their refusal counts as the mode's. Exclusive fullscreen needs no restore, so
+it never waits for one.
 
 While a request waits, `WindowMode` and `CurrentDisplay` report what the window will have, so a game can save that
 snapshot. `WindowWidth`, `WindowHeight`, `WindowX` and `WindowY` still report the window. Exclusive fullscreen takes

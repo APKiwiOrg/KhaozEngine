@@ -32,7 +32,7 @@ The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
-Native rigid draws support clustered point lights and point shadows through both HDR and LDR.
+Rigid and skinned draws take clustered point lights and point shadows natively through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
 `DrawMeshSilhouette` and target outlines of rigid and skinned parts draw natively in every output the renderer admits.
@@ -93,7 +93,7 @@ draw of that view causes too. If the camera's origin setter throws during that r
 still restores its own state, logs the second failure and reports the first. Calling
 `PrepareFrame()` without a size does nothing for a native scene.
 
-`SceneDebugView.MotionVectors` displays rigid motion after the final blit and before display lines.
+`SceneDebugView.MotionVectors` displays the motion of rigid and skinned draws after the final blit and before display lines.
 It activates jitter and a single-sample motion target. An MSAA request then resolves to FXAA. The first
 view fixes the jitter sequence, debug mode and primary dimensions. Each later view uses its own camera
 and internal size with that frame's previous view. `LastTemporalDiagnostics` reports the first view's
@@ -176,10 +176,10 @@ Textures with other mip policies, props, splat and tile ground, and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
-The native frame draws rigid meshes with material maps and directional cascaded shadows,
+The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
 the key, ambient and fill colors at the absolute camera altitude and uses the same sky-view LUT for
-the background and rigid fog. Directional indirect lighting uses all nine irradiance coefficients.
+the background and the fog of the meshes. Directional indirect lighting uses all nine irradiance coefficients.
 With atmosphere disabled and no authored irradiance it uses the scene ambient color in every
 direction. Fog samples the directional key-shadow atlas when aerial shadow
 samples are enabled. `Scene3D.LastShadowPassDiagnostics` reports the directional

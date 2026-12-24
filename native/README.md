@@ -1131,7 +1131,7 @@ The physical atmosphere record carries transport settings and the producer's sam
 camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
 The producer evaluates this sample with the managed math before prepare. Native packs the
 384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
-recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
+recording shadows and the lit draws, rigid and skinned. The packet includes nine RGB irradiance coefficients for
 directional indirect lighting. For directional mode without an atmosphere, block 6 can carry
 authored coefficients even without a sky. Absent or all-zero coefficients in that case select
 ambient RGB divided by the constant basis value 0.282095 in coefficient zero. An active
@@ -1160,8 +1160,8 @@ Each row starts at `(count - 1) * 4` and has `count` active depths. Store the ho
 between the live sun and the direction reported by the last successful directional diagnostic.
 Positive infinity selects immediate adoption when there is no held direction. Render3D computes
 the split depths and angle with the same routines as the managed renderer. The
-opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
-writing the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
+opaque pass clears the scene attachments and draws the rigid instances. The skins follow after the blob shadows.
+Both sample the atlas and write the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
 the directional atlas. It rebuilds transmittance and multiple scattering when the physical
 settings change and draws sky-view on every enabled recording. MSAA resolves raster depth color
 and normals before the far-depth background draw, then resolves scene color after the last
@@ -1173,11 +1173,11 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
-For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings (kind 18).
+For single-sample motion of rigid and skinned draws set `QUALITY_MOTION` and supply temporal settings (kind 18).
 Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
-slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
-attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
+slot 4 and clears white. Rigid draws use `model.rigid-motion` and skins the motion programs above, with variant
+`visibility4` for the fifth attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
 blit and before lines. Temporal sizing on its own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions

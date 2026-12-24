@@ -131,9 +131,19 @@ VkLayerProperties layer_properties() {
     return {};
 }
 
+constexpr int support_probe = 1;
+
+// The C++ backend asks for a driver with an instance of its own while it refuses a window.
+bool probes_driver(const VkInstanceCreateInfo& info) {
+    const auto* application = info.pApplicationInfo;
+    return application != nullptr && application->pApplicationName != nullptr
+        && std::strcmp(application->pApplicationName, "KhaozEngine driver probe") == 0;
+}
+
 void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     FILE* log = receipt();
     if (log == nullptr) return;
+    const int intent = probes_driver(info) ? support_probe : purpose;
     bool validation = false;
     for (uint32_t index = 0; index < info.enabledLayerCount; ++index)
         validation |= std::strcmp(info.ppEnabledLayerNames[index], layer_name) == 0;
@@ -149,7 +159,7 @@ void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     const auto layer = validation ? layer_properties() : VkLayerProperties{};
     std::fprintf(log, "{\"kind\":\"instance\",\"instance\":%" PRIuPTR ",\"purpose\":%d,"
                      "\"layer\":%s,\"sync\":%s,\"disabled\":%s,\"layer_spec\":%u,\"layer_version\":%u}\n",
-                 id(instance), purpose, validation ? "true" : "false", sync ? "true" : "false",
+                 id(instance), intent, validation ? "true" : "false", sync ? "true" : "false",
                  disabled ? "true" : "false", layer.specVersion, layer.implementationVersion);
     std::fclose(log);
 }

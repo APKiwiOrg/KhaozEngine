@@ -8,7 +8,13 @@ without adding anything, and a game that references `KhaozEngine.Gpu` on its own
 in the past tense: what it did is what this backend was built to reproduce or to diverge from, and that
 reasoning is what makes the code readable. Nothing selects it any more.
 
-> **Status: BUILT, CONTINUOUSLY EXERCISED, AND THE DEFAULT ON LINUX SINCE 17.40.0. Registration, probe, headless and
+**A game runs the C++ backend in `khaoz_native`.** `KhaozEngineVulkan.Register()` seats it, and
+[The C++ backend](#the-c-backend) and [Layering](#layering) say what it does. The status block and
+the sections on the instance, the ring, the descriptors and the pipelines describe the managed provider, which
+stays in this package as the control of the comparison suites. No public call registers it. Where the two
+differ, the section says so.
+
+> **Status: BUILT, CONTINUOUSLY EXERCISED, AND THE DEFAULT ON WINDOWS AND LINUX. Registration, probe, headless and
 > windowed devices, the completion timeline, the memory allocator, the command list's lifecycle, the uniform
 > ring, the resource factory, the descriptors, the bind flush, dynamic rendering, the shader path, the
 > pipelines, the swapchain, the barrier tracker, the capability, counter and diagnostics reads, the draw,
@@ -84,10 +90,10 @@ reasoning is what makes the code readable. Nothing selects it any more.
 > `vulkan-native` goldens on lavapipe, with `KE_VULKAN_REQUIRED=1` so a row that needs a native device
 > cannot go quietly dormant, and both tiers of the validation gate ride it, `strict` on the scheduled full suite
 > and `sync` on a separate golden-and-compute job.
-> **THE DEFAULT ON LINUX SINCE 17.40.0.** The OS probe answers `GpuBackendKind.VulkanNative` there now, so a game that
-> references this package and calls `Register()` gets it without naming anything. The flip was taken by
-> DECISION on 2026-08-22, ahead of the field-evidence gates the rollout still had open, and the dated addendum
-> in section 17 of the design records which of them remain open as issues. Since 18.0.0 the package is CARRIED
+> **THE DEFAULT ON WINDOWS AND LINUX.** The OS probe answers `GpuBackendKind.VulkanNative` there, so a game that
+> references this package and calls `Register()` gets it without naming anything. On Windows nothing falls back
+> to Direct3D 11: a machine that cannot run this backend refuses with a [reason](#refusals), and
+> `KE_GRAPHICS_BACKEND=d3d11-native` is the way back. Since 18.0.0 the package is CARRIED
 > by the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas rather than being opt-in, and `AppWindow` plus
 > both snapshot hosts call `GpuBackends.RegisterResolvedIfUnregistered()`, so a repinned game needs no
 > new call of its own. A game that references `KhaozEngine.Gpu` outside the umbrellas still calls
@@ -98,16 +104,19 @@ reasoning is what makes the code readable. Nothing selects it any more.
 > Two of the five rollout gates are still open and still carry an instrument: gate 3's `sync` validation job and
 > gate 5's human windowed pass, which no CI leg can stand in for. The flip did not close them.
 
-## Windowed candidate
+## The C++ backend
 
-The C++ candidate's application comparison runs on the Silk.NET GLFW host and on the engine's SDL host, on X11,
+The C++ backend's application comparison runs on the Silk.NET GLFW host and on the engine's SDL host, on X11,
 Wayland and Win32. The [hosted profile table](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) records the driver
-pairs that require matched `AppWindow` receipts. Public registration selects the managed provider.
-The `desktop-packed` harness pins `vulkan-native` and calls `CandidateStartup.RegisterPinned()` before
-opening a device. This selects the C++ implementation shipped in `KhaozEngine.Native` with window
-presentation enabled. The API pin alone keeps the registered provider. The
+pairs that require matched `AppWindow` receipts. Public registration selects the C++ backend shipped in
+`KhaozEngine.Native`. The
 [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) binds the Windows packed golden,
-Showcase and presentation results to those package bytes. D3D11 is the Windows default.
+Showcase and presentation results to those package bytes.
+
+Creation runs on the thread that owns the window, and present, resize and close run on the thread that
+created the device. `AppWindow` uses one thread for all of them. With vsync on, a late frame is shown at once
+where the driver offers `FIFO_RELAXED`, which can tear. With vsync off the backend takes mailbox, then
+immediate. In borderless fullscreen the driver may take the display exclusively.
 
 The host creates, pumps and destroys the OS window on the owner thread. Vulkan borrows the HWND and its
 actual HINSTANCE, the Xlib display and XID, or the Wayland display and surface. The owner keeps the pair
@@ -124,15 +133,13 @@ The SDL comparison witnesses the same on a leased window, the generations each s
 unfinished GPU work after a queued present, and a second window in the same process. A close under a present that is
 still held is proven by the native test `WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive`.
 The M4 lease publishes a new sequence on restore, expose and pixel size changes, including same-size restore.
-An `AppWindow` on the SDL host passes its platform window token, and the candidate leases that window through
+An `AppWindow` on the SDL host passes its platform window token, and the C++ backend leases that window through
 the platform registry instead of borrowing its handles. A resize or a restore from minimized takes one presentation
 generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
 destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
 inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
-close result. On a driver without KHR or EXT swapchain maintenance the candidate opens on the
+close result. On a driver without KHR or EXT swapchain maintenance the C++ backend opens on the
 [present queue idle fallback](../native/README.md#gpu-domain) and logs the managed provider's warning. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
-T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
-intact. T9 owns packaged native proof and the Windows player run.
 
 ## The spec
 
@@ -161,8 +168,9 @@ consumer that merely reads it compile against the Vulkan binding.
 
 Registering is a fact about your app's WIRING and says nothing about the hardware. Whether the machine can run
 the backend is the separate question `GpuBackendSelector.IsBackendSupported` answers, through this package's own
-functional probe: a Vulkan loader, a throwaway instance at the 1.3 floor, then every physical device read
-against section 5.2's four hard requirements (apiVersion at or above 1.3, `dynamicRendering`,
+functional probe. The C++ backend answers by opening a headless device and closing it, so ask before the frame
+loop starts. The managed provider reads the same requirements off a Vulkan loader, a throwaway instance at the
+1.3 floor, then every physical device read against section 5.2's four hard requirements (apiVersion at or above 1.3, `dynamicRendering`,
 `synchronization2`, `timelineSemaphore`) and section 4.1's three further reads (a host-visible `HOST_COHERENT`
 memory type, `maxDescriptorSetUniformBuffersDynamic` at or above what the shipped pipeline layouts spend, and,
 on the windowed path, a graphics family that presents). The instance is destroyed before the answer comes back,
@@ -189,8 +197,8 @@ Keeping those two questions apart is decision V-I4, and here it bites harder tha
 request that fails on a machine falls back to whatever `GpuBackendSelector.ProbeOS` answers for the platform
 and reports `FallbackAfterFailure`, which in a log line looks a great deal like a forgotten registration, and
 there is nothing to fall back to when the request already IS that default. `GpuBackendSelector.IncumbentFor`
-and the incumbent Vulkan backend it mapped to were both deleted in 18.0.0, so there is exactly one Vulkan
-implementation and one default per platform.
+and the incumbent Vulkan backend it mapped to were both deleted in 18.0.0, so there is exactly one live Vulkan
+kind and one default per platform.
 
 A forgotten REGISTRATION throws `GpuBackendProviderMissingException` rather than falling back, whoever asked,
 with one exception: a PLAYER'S STORED CHOICE (`GpuBackendSelection.CameFromStoredPreference`) falls back and
@@ -1235,7 +1243,7 @@ are all defensive:
   clean teardown, and a refused seed is exactly where a launch is likely to end without one, so the same blob
   would be read, seeded and refused once per launch for as long as it survived.
 
-**The C++ candidate reads and writes the same file under the same rules.** It seeds the native cache before the
+**The C++ backend reads and writes the same file under the same rules.** It seeds the native cache before the
 device is handed out and writes it back on close, after the submitted work has finished. A lost device writes
 nothing, and neither does a cold run that created no pipeline. A window close that was refused does not write when
 it is tried again, so a run whose GPU work outlasts the first close does not save its new pipelines.
@@ -1660,11 +1668,15 @@ paragraph prescribes.
 
 ## Environment controls
 
+**`KHAOZ_NATIVE_VULKAN_LOADER` names the Vulkan loader library** the C++ backend opens. Unset, it opens
+`vulkan-1.dll` on Windows and `libvulkan.so.1` on Linux. It is for tests and diagnosis, and the named library
+runs with the rights of the game.
+
 **`KE_VULKAN_DEVICE` selects a physical device.** Use `llvmpipe`, `discrete`, `integrated`, `cpu`, a zero-based
 enumeration index or a case-insensitive substring of the device name. Unset chooses among the devices that meet
 the backend's requirements. On Windows it takes the first discrete GPU, then the first other GPU, then a CPU
 device. Elsewhere it takes the first one in the driver's order, which `DRI_PRIME` and the Mesa device selection
-layer control. The managed backend and the C++ candidate share the rule. A request that cannot be honoured warns
+layer control. The managed backend and the C++ backend share the rule. A request that cannot be honoured warns
 with the enumeration and uses that default instead. An explicit index never bypasses the capability requirements.
 
 **`KE_VULKAN_VALIDATION` selects a validation level.** Unset or `0` disables validation. `1` enables
@@ -1673,12 +1685,12 @@ controlled engine point. `sync` adds synchronization validation and reports haza
 are case-insensitive and trimmed. `false`, `no` and `off` also disable validation, while `true`, `yes` and `on`
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
-The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. It
+The C++ backend does the same for headless and windowed devices and reports that validation is not armed. It
 asks the Vulkan loader for its layers, so a layer that is installed but cannot start is still refused with
 `MessengerUnavailable`.
 
-The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
-know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
+The C++ backend chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
+know the extension, such as Homebrew's 1.4.370, rejects them. The C++ backend reports those two messages as
 warnings, so they do not raise the error count or latch `strict`. It matches the exact VUID and the rejected
 structure type. The same VUID for any other structure is still an error.
 
@@ -1730,7 +1742,7 @@ presenting with no wait semaphore is the specification violation the mode exists
 reports it on every present and buries whatever else it found. Both variables set together WARN and both stay
 on, because turning a diagnostic session into a startup failure is the wrong trade.
 
-The C++ candidate has only the semaphore acquire. A windowed device warns that `stall` has no effect there.
+The C++ backend has only the semaphore acquire. A windowed device warns that `stall` has no effect there.
 
 Unlike the frames-in-flight knob this one keeps a SECOND IMPLEMENTATION alive, so it is REMOVED at rollout gate
 4 and the losing path deleted with it, whichever way the measurement goes. A switch that outlives its bet is how
@@ -1934,25 +1946,23 @@ KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)   (its subject 
 KhaozEngine.Gpu.Vulkan -> Veldrid*                            (never, asserted two ways)
 ```
 
-The internal headless candidate uses the native GPU domain for buffer and texture transfers,
+The C++ backend uses the native GPU domain for buffer and texture transfers,
 samplers, compiled graphics and compute programs, submission and readback. It uses the same negative-height
-viewport as the managed provider and reports `ClipSpaceYInverted` as false. The candidate uses the
+viewport as the managed provider and reports `ClipSpaceYInverted` as false. The C++ backend uses the
 SPIR-V entry point emitted by the shader build and applies the Vulkan float-controls policy for
 [precise vertex and compute stages](../docs/SHADERS.md#precise-compute-math).
 `SupportsShaderFloatControls` reports binary32 float controls independently of `SupportsCompute`.
 The shared shader request observer sees bundle payloads and
-refused legacy attempts at candidate factory ingress, so the textured scene's bundle-only guard
+refused legacy attempts at the factory of the C++ backend, so the textured scene's bundle-only guard
 covers both Vulkan providers. See [the native package](../native/README.md#gpu-domain)
 for supported texture formats, validation and runtime requirements.
 
-The candidate validates windowed requests through the native bridge. Win32, Xlib and Wayland use the
+The C++ backend validates windowed requests through the native bridge. Win32, Xlib and Wayland use the
 [foreign-window admission route](../native/README.md#gpu-domain) on the window owner thread.
 The Win32 bridge resolves the actual HINSTANCE. Host preparation and native admission run outside the
 context lifecycle gate. The caller keeps the borrowed window alive, and drawable availability comes from
 the host. Hidden or unconfigured windows are unavailable even when the planned extent is positive.
-The admission-only candidate returns `CandidateHeadlessOnly` after releasing the surface, device and
-lease. Admission submits no work. The desktop qualification provider opens the swapchain instead.
-The candidate's internal frame fixture exposes a stable, borrowed `SwapchainFramebuffer` with one
+The C++ backend exposes a stable, borrowed `SwapchainFramebuffer` with one
 single-sample color output. It binds the acquired image at recording time and uses the ordinary
 `Present()` boundary to queue presentation and acquire the next image. A sealed recording targeting
 an earlier image raises `VulkanPresentationException` with its recorded and current publication
@@ -1963,9 +1973,9 @@ It uses an orphan of the same color format while the drawable is suspended or th
 Entering the suspended state refreshes capture support from the surface without creating a swapchain.
 The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.Gpu/README.md#igpuswapchaincapture).
 Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
-own list. The candidate materializes a pending clear before copying. A superseded binding reports
+own list. The C++ backend materializes a pending clear before copying. A superseded binding reports
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
-The candidate close drain waits for submitted commands up to the native window close budget.
+The C++ backend close drain waits for submitted commands up to the native window close budget.
 It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
 ordinary refusal. Definitive close retains all outstanding presentation ownership until graphics work and
 the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance.
@@ -1976,11 +1986,11 @@ On MoltenVK close retires completed timestamp submissions without allocating a f
 `Timeout` result token. A timestamp fence
 timeout reports `vkWaitForFences` with the same result token. A post-drain registry
 allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
-the window while close is pending and retries the candidate when the owner thread calls `Dispose()` again.
+the window while close is pending and retries the C++ backend when the owner thread calls `Dispose()` again.
 
 Headless `Present()` advances the uniform segment and releases retired resources once their
 submissions complete. The next recorded uniform write uses the segment opened by `Present()`.
-The candidate leaves queued setup work alone and waits only if the next uniform segment is busy.
+The C++ backend leaves queued setup work alone and waits only if the next uniform segment is busy.
 Even when idle, `Present()` checks for device loss and reports it through `Diagnostics.IsDeviceLost`.
 `Present()` throws `ObjectDisposedException` after disposal. Headless `ResizeSwapchain()`
 has no effect, including during teardown.
@@ -1989,24 +1999,24 @@ Compiled compute requests reach the shared native shader contract for payload va
 Bindings use logical descriptor sets and slots. Distinct SPIR-V slots can share a reflected
 Metal index. Malformed requests report `ShaderValidationArgumentException` with the relevant
 [shader refusal identifiers](../KhaozEngine.Gpu/README.md#refusals).
-The headless candidate reports `SupportsCompute` and checks the compute entry's local size
+The headless C++ backend reports `SupportsCompute` and checks the compute entry's local size
 against the program and adapter limits.
 Compute pipelines use the same ordered layout cache as graphics. A compute bind ends any open
 rendering scope. Draws and dispatches order conflicting accesses to resources in their active
 sets. Storage images expose a mip-zero view covering all array layers, including for store-only
 textures. The recording transitions the view to general layout before shader access.
 
-Engine test hosts opt into provider selection before discovery with `KE_VULKAN_TEST_PROVIDER=control`
-or `candidate`. Each value runs in its own process, including the textured golden. The published
-TestKit and application registration use the managed provider by default. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
+Engine test hosts choose the provider before discovery with `KE_VULKAN_TEST_PROVIDER`. `control` is the
+managed provider and `candidate` the C++ backend, each in its own process, including the textured golden.
+Unset, the engine's tests, the published TestKit and applications use the C++ backend. See [cross-platform testing](../docs/CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml)
 for the hosted selector, stage checks and receipts.
-The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
+The non-packable friend assembly `KhaozEngine.Gpu.Qualification` opens the C++ backend for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-startup-qualification).
 
 If Vulkan rejects an immediate buffer update for host or device memory exhaustion,
-the candidate releases the upload's command pool, staging storage and buffer reference
+the C++ backend releases the upload's command pool, staging storage and buffer reference
 before returning the error. The caller can retry without an intervening drain.
 
-A candidate write map waits for the staging resource's last submitted use before exposing
+A write map of the C++ backend waits for the staging resource's last submitted use before exposing
 host memory. The wait targets that submission and runs outside the device lock.
 Both Vulkan providers refuse fenced readback on an explicitly mapped staging resource with
 `AlreadyMapped`, the active map mode and requested mode `Read`. Resetting a fence detaches its
@@ -2015,16 +2025,16 @@ unreset while an outstanding read depends on it.
 The managed Vulkan write map has no GPU wait, so callers using it must avoid overlapping
 GPU access themselves.
 
-Candidate resource sets allocate pooled descriptors for uniforms, structured buffer windows,
+Resource sets of the C++ backend allocate pooled descriptors for uniforms, structured buffer windows,
 sampled and storage textures, and samplers. Layout visibility follows the declared shader stages.
 Both providers report the adapter's per-stage storage buffer limit through
 `GpuCapabilities.MaxFragmentStorageBuffers`.
 
-Candidate graphics pipeline creation checks the compiled program's bindings against the
+Graphics pipeline creation in the C++ backend checks the compiled program's bindings against the
 declared resource layouts before calling native code. The Vulkan pipeline uses dynamic-rendering
 formats from its output description and shares a pipeline layout with the same ordered set layouts.
 
-The candidate reports color and depth attachment usage combinations under
+The C++ backend reports color and depth attachment usage combinations under
 `GpuCapabilities.AttachmentUsages`. Its sparse MSAA mask intersects the render target format
 and usage queries with the adapter's framebuffer sample limits. Pipelines and framebuffer
 attachments use the requested sample count. Texture
@@ -2033,7 +2043,7 @@ entire attachment. Framebuffers use mip zero and layer zero of their attachments
 clears fold into dynamic-rendering load operations and an open pass clears its attachments
 in command order. Color attachments can be copied to staging for readback.
 
-The candidate retains textures referenced by an open setup recording. Disposing the texture
+The C++ backend retains textures referenced by an open setup recording. Disposing the texture
 revokes its public handle immediately. The setup recording keeps the image alive until
 a release point collects it after completion. Device teardown releases images in setup
 recordings it never submitted. A device-level buffer update submits its own recording
@@ -2041,7 +2051,7 @@ and retains its destination through completion. Render3D's shared construction r
 drains before releasing resources because the managed Vulkan provider still needs that
 ordering. [Issue #1997](https://github.com/APKiwiOrg/KhaozEngine/issues/1997)
 
-The candidate reads its implemented capabilities and physical storage-buffer byte range
+The C++ backend reads its implemented capabilities and physical storage-buffer byte range
 from the native device. On Vulkan portability-subset adapters, sampler LOD bias is
 available when the device advertises and enables `samplerMipLodBias`. Both
 `ResolveTexture` overloads end rendering and resolve color mip zero and layer zero,
@@ -2050,7 +2060,7 @@ The destination must be a single-sample image with matching dimensions and forma
 The shadow map capability requires a sampled `R32Float` color attachment and a
 `D32FloatS8UInt` depth attachment.
 
-The candidate supports timestamp pools on the selected graphics queue when its counter has 1 to
+The C++ backend supports timestamp pools on the selected graphics queue when its counter has 1 to
 64 valid bits and the device supplies a finite positive tick period. A pool has one unresolved
 batch. Use the submission's completion fence to poll it. A terminal result is repeatable until
 the next batch. Final-on-End writes after pending clears, rendering and layout restoration.
@@ -2077,12 +2087,12 @@ before continuing from a successful check. A failed final `native-read-after` ch
 the completed enumeration and its counts. An enumeration that has already failed
 returns its original failure before this final check. The pipeline retains its immutable
 construction identity at creation, and an available native
-report carries that capture identity. The C++ candidate reads the report through source-generated JSON
+report carries that capture identity. The C++ backend reads the report through source-generated JSON
 metadata, so it works in NativeAOT publishes and with reflection-based serialization turned off. The
 report is the same either way. Vulkan refuses runtime invocation capture with a
 `VulkanFeatureException` that carries the request and diagnostic reason.
 
-Candidate compute compiler reads retain the typed BackendUnavailable refusal.
+Compute compiler reads of the C++ backend retain the typed BackendUnavailable refusal.
 
 Both Vulkan providers enable `imageCubeArray` on adapters that support it. Unsupported
 adapters refuse cube-array images with `TextureFormatUsageUnsupported`. Upload and copy
@@ -2095,7 +2105,7 @@ Both factories check device sample support, nonzero dimensions and layer counts,
 and format conversion before checking cube geometry, mip limits or cached adapter profiles.
 Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
 Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
-The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+The C++ backend also aligns every staging mip to four bytes. If that padding takes the allocation above
 `uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
 
 A copy between a staging buffer and an image requires a single-sample image. Both providers report
@@ -2107,11 +2117,11 @@ whole copy's shape mismatch, a disposed list, a closed recording, a mip level or
 lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
 records nothing and leaves a pending render pass open. An upload checks its subresource, region and
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
-Both providers check for an open staging map before testing fence completion. The candidate reads the
+Both providers check for an open staging map before testing fence completion. The C++ backend reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
+Both providers check device disposal first. After device loss, the C++ backend can report a staging usage
 refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
+A short upload to a released texture can also outrank the C++ backend's loss refusal. The managed provider
 checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
 a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
 
@@ -2128,7 +2138,7 @@ transfer blits. Single-level images and staging textures report `MipChainRequire
 Depth upload and copy operate on the depth aspect. Barriers transition both aspects of combined
 depth and stencil formats. Both providers use the transferred depth texel size for staging rows and uploads.
 
-The candidate checks the compiled vertex entry point's input locations and numeric types
+The C++ backend checks the compiled vertex entry point's input locations and numeric types
 during pipeline creation. SPIR-V vertex input array lengths use the default values of scalar
 integer and Boolean specialization expressions. An array length that requires a construct
 outside those expressions throws `VulkanFeatureException` with
@@ -2140,7 +2150,7 @@ current framebuffer output, resource sets, sampled attachments and required vert
 Vertex offsets and strides must align to the vertex format's component size. On portability
 adapters each matched stream must meet the adapter's stride alignment and cover its matched
 attributes.
-The candidate checks non-indexed vertex windows and both forms' instance windows against
+The C++ backend checks non-indexed vertex windows and both forms' instance windows against
 the bound stream. Indexed vertex values, after applying the signed base vertex, must address
 valid elements in every per-vertex stream. The caller supplies valid indices, including
 indices written by the GPU.
@@ -2176,15 +2186,20 @@ including when consumer code initializes them. Neither source mutation nor a cas
 change the captured diagnostics.
 
 Both Vulkan providers tell a machine without a usable driver apart by the reason alone, on the
-headless and on the window path. A message on screen can pick its text from this table.
+headless and on the window path. A message on screen can pick its text from this table. The reason
+stands on `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`.
 
 | `VulkanBackendCreationRefusal` | What the machine lacks | What helps |
 |---|---|---|
 | `DriverMissing` | A Vulkan loader, a driver behind the loader, or a device behind the driver. | Install the graphics driver from the maker of the GPU. On Linux install the Vulkan driver package of the distribution. |
-| `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. If the newest driver stays below 1.3, the GPU cannot run the engine. |
+| `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. If the newest one does not help, the GPU is too old for Vulkan 1.3. On Windows that is NVIDIA before the GTX 745, 750 and 900 series (so also the GTX 760 to 780 Ti), AMD before the RX 400 series and Intel before the 6th generation Core. On Linux also update the Vulkan loader package of the distribution, such as `libvulkan1` or `vulkan-icd-loader`. |
 | `EligibleDeviceMissing` | A feature or limit. An adapter reaches Vulkan 1.3 and is refused for something else. | Update the graphics driver. If the refusal stays, the GPU cannot run the engine. |
-| `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader. |
+| `WindowInstanceExtensionMissing`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported` or `WindowAdaptersRejected` | A way to show the picture. A driver is there and cannot present to this window. | Update the graphics driver. |
+| `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader on Windows. On Linux reinstall the Vulkan loader package of the distribution. |
 | `NativeLibraryUnavailable` | The engine's own `khaoz_native` library. | Reinstall the game. |
+
+The managed control provider reports `EligibleDeviceMissing` for a window that no adapter can present
+to. It is the only one that names a `DriverPackage`.
 
 `MissingRequirement` and `CandidateRejections` hold the details for a log. A stored backend choice can
 fail before the platform default does. `GpuNoUsableBackendException.FallbackFailure` then holds the
@@ -2218,7 +2233,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationStateException` or `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses a machine whose adapters are all ineligible although one of them reaches Vulkan 1.3. | `CandidateCount`, `CandidateNames` and `CandidateRejections`, or `MissingRequirement` and `Probe` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CocoaSurfaceUnsupported` | Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer. | `WindowKind`, `RequiredTranslationLayer`, `RequiredExtension` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses a Vulkan loader that lacks a required command or fails before it names an adapter. | `MissingRequirement` names the missing command when applicable, `Probe` |
-| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverMissing` | Refuses a machine without a Vulkan loader, a loader without a driver, or a driver without a device. | `MissingRequirement`, `Probe` and `DriverPackage`, or `PhysicalDeviceCount` |
+| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverMissing` | Refuses a machine without a Vulkan loader, a loader without a driver, or a driver without a device. | `MissingRequirement` and `Probe`, or `PhysicalDeviceCount`. `DriverPackage` from the managed provider when a loader is there. |
 | `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverTooOld` | Refuses a Vulkan loader below version 1.3, or a machine where no adapter reaches it. | `MissingRequirement` and `Probe`, or `CandidateCount`, `CandidateNames` and `CandidateRejections` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.WindowKindUnsupported` | Refuses a window kind with no supported Vulkan surface extension. | `WindowKind` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.DeadWithoutLossRecord` | Refuses mapping a dead device whose token has no latched driver loss. | `LossReason` |
@@ -2228,19 +2243,18 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanInstanceUnsupportedException`, `VulkanInstanceRefusal.ConfigurationIncompatible` | Refuses acquiring an instance configuration not satisfied by the live process-wide instance. | `LiveWindowed`, `LiveWindowKind`, `LiveValidationMode`, `RequestedWindowed`, `RequestedWindowKind`, `RequestedValidationMode` |
 | `VulkanInstanceStateException`, `VulkanInstanceRefusal.FactoryReturnedNull` | Refuses an instance factory that returns no instance. | No additional identifiers |
 | `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a Vulkan or allocator call returning an error result. | `Call`, `ResultCode`, `ResultToken` |
-| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. | `Call`, `ResultCode` |
-| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
-| `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |
-| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Retains the borrowed window while GPU ownership is unresolved. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed candidate detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses an operation after device loss. | `Call`, `ResultCode` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses an operation when the device cannot proceed. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a submit that uses an armed completion fence. | `Call`, `FenceHandle` |
+| `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a drain when the wait was inconclusive. | `Call` |
+| `VulkanResultException`, `VulkanResultRefusal.PresentationCloseInconclusive` | Retains the borrowed window while GPU ownership is unresolved. | `Call`, `ResultCode`, `ResultToken`, `DeviceHandle`, `WindowKind`. A failed detach reports `detach_device` with no native result. A failed managed surface release after device destruction reports `vkDestroySurfaceKHR` with no device handle. |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
 | `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind` |
-| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the C++ backend's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses creation with frozen diagnostic settings when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
@@ -2251,8 +2265,8 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBufferBindingException`, `VulkanBufferBindingRefusal.RequiredUsageMissing` | Refuses binding a Vulkan buffer without the required native usage declaration. | `ParamName`, `Usage`, `RequiredUsage`, `Context` |
 | `VulkanBufferCopyException`, `VulkanBufferCopyRefusal.EmptyCopy` | Refuses an empty VkBufferCopy region. | `ParamName`, `ActualValue`, `Side`, `SizeBytes` |
 | `VulkanDescriptorLimitException`, `VulkanDescriptorLimitRefusal.DynamicUniformLimitExceeded` | Refuses a pipeline layout exceeding the device dynamic uniform descriptor limit. | `LimitName`, `RequestedCount`, `Limit`, `SetLayoutCount` |
-| `VulkanDescriptorLimitException`, `VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded` | Refuses a candidate pipeline exceeding a set, descriptor or resource budget. | `LimitName`, `RequestedCount`, `Limit`, `Stage` for per-stage limits |
-| `VulkanFeatureException`, `VulkanFeatureRefusal.ColorAttachmentBlendUnsupported` | Refuses candidate pipeline blending on a color format without blend support. | `FeatureName`, `Format`, `AttachmentIndex` |
+| `VulkanDescriptorLimitException`, `VulkanDescriptorLimitRefusal.PipelineDescriptorLimitExceeded` | Refuses a pipeline exceeding a set, descriptor or resource budget. | `LimitName`, `RequestedCount`, `Limit`, `Stage` for per-stage limits |
+| `VulkanFeatureException`, `VulkanFeatureRefusal.ColorAttachmentBlendUnsupported` | Refuses pipeline blending on a color format without blend support. | `FeatureName`, `Format`, `AttachmentIndex` |
 | `VulkanLayoutArgumentException`, `VulkanLayoutRefusal.ImageHandleMissing` | Refuses a layout transition for a staging or null image handle. | `ParamName`, `Image` |
 | `VulkanLayoutStateException`, `VulkanLayoutRefusal.NoSingleLayout` | Refuses querying one layout for a range spanning narrower tracked pieces. | `Image`, `CoveredRangeCount`, `BaseMip`, `MipCount`, `BaseLayer`, `LayerCount` |
 | `VulkanLayoutStateException`, `VulkanLayoutRefusal.PartialOverlap` | Refuses partially overlapping tracked subresource rectangles that neither contain one another. | `Image`, `RequestedBaseMip`, `RequestedMipCount`, `RequestedBaseLayer`, `RequestedLayerCount`, `TrackedBaseMip`, `TrackedMipCount`, `TrackedBaseLayer`, `TrackedLayerCount` |

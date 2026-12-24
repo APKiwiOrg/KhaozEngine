@@ -209,13 +209,15 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
             case KHAOZ_GPU_REASON_DRIVER when selecting
                 && Marshal.PtrToStringUTF8((nint)refusal.driver_call) == VulkanInstanceVersion.EntryPoint:
                 throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.QueryFailed(refusal.driver_result));
+            case KHAOZ_GPU_REASON_DRIVER:
+                throw CppGpuCall.NativeFailure(in refusal, VulkanDriverRemedy.Append(CppGpuCall.Message(operation)));
             case KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT:
                 throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.MissingExport());
             case KHAOZ_GPU_REASON_LOADER_VERSION:
                 throw VulkanBackendProvider.ThisMachineCannot(VulkanInstanceVersion.BelowFloor(refusal.invalid_value));
             case KHAOZ_GPU_REASON_NO_DRIVER:
                 throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.DriverMissing,
-                    CppGpuCall.Message(operation))
+                    VulkanDriverRemedy.Append(CppGpuCall.Message(operation)))
                 {
                     MissingRequirement = CppVulkanStartup.MissingDriver,
                     Probe = "GpuBackendSelector.IsBackendSupported",

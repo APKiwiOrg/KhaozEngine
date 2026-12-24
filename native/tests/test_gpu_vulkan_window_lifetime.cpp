@@ -97,6 +97,52 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
               (abi_u32(KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN) | abi_u32(KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE)));
     }
 
+    TEST_CASE("WindowOpenTellsAMissingDriverFromAMissingWindowExtension") {
+        window_driver driver;
+        khaoz_gpu_reason reason{};
+        std::vector expected{step::acquire, step::release};
+        SUBCASE("no driver behind the loader") {
+            driver.surface_extensions = false;
+            driver.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
+            reason = KHAOZ_GPU_REASON_NO_DRIVER;
+        }
+        SUBCASE("a driver without window support") {
+            driver.surface_extensions = false;
+            reason = KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION;
+            expected.insert(expected.begin() + 1, {step::instance, step::destroy_instance});
+        }
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] {
+                  device refused{3};
+                  refused.open(driver.request(), driver.lease(), window_driver::loader);
+              }) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == reason);
+        CHECK(refusal.driver_result == driver.instance_result);
+        const auto actual = driver.recorded_lifecycle();
+        CHECK(std::vector(actual.begin(), actual.end()) == expected);
+    }
+
+    TEST_CASE("DeviceSelectionTellsNoDeviceFromAFailedDeviceList") {
+        window_driver driver;
+        khaoz_gpu_reason reason{KHAOZ_GPU_REASON_NO_DEVICES};
+        SUBCASE("the loader fails the count") {
+            driver.adapter_count = 0;
+            driver.count_result = VK_ERROR_INITIALIZATION_FAILED;
+        }
+        SUBCASE("the loader counts zero") { driver.adapter_count = 0; }
+        SUBCASE("the list fails after a count") {
+            driver.list_result = VK_ERROR_INITIALIZATION_FAILED;
+            reason = KHAOZ_GPU_REASON_DRIVER;
+        }
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] {
+                  device refused{3};
+                  refused.open(driver.request(), driver.lease(), window_driver::loader);
+              }) != KHAOZ_OK);
+        CHECK(refusal.reason == reason);
+        CHECK(refusal.driver_result == driver.list_result);
+    }
+
     TEST_CASE("WindowSelectorDeclineIgnoresAnOtherwiseRejectedName") {
         window_driver driver;
         driver.first_has_swapchain = false;

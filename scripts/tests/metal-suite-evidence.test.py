@@ -299,7 +299,7 @@ class ReceiptTests(unittest.TestCase):
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
                outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False):
         provider_name, default_case_type, device_category = {
-            "candidate": ("CppMetalProvider", "CppMetalDevice", "MetalCandidateDevice"),
+            "candidate": ("CppMetalProvider", "CppMetalDevice", "CppMetalDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
         }[provider]
         proof = {"device": case_type or default_case_type, "adapter": "Apple GPU", "deviceClass": case_class,

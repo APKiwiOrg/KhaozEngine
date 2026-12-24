@@ -170,12 +170,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // one left, now that every work-breakdown row has landed and no member refuses by naming one) and from
         // GpuBackendProviderMissingException, which is about the WIRING. That three-way split is decision V-I4.
         internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(VulkanMissingRequirement missing)
-            => new(missing.Reason, "The native Vulkan backend cannot create a device on this machine: " + missing.Text
-                + ". This is a statement about the MACHINE rather than about the package, which returns a real "
-                + "device on both its headless and its windowed path wherever the probe answers yes. It is the "
-                + "same question GpuBackendSelector.IsBackendSupported answers without creating anything, asked "
-                + "here so a machine that cannot run the backend refuses instead of failing partway into "
-                + "creation.")
+            => new(missing.Reason, VulkanDriverRemedy.Append(
+                "The native Vulkan backend cannot create a device on this machine: " + missing.Text))
             { MissingRequirement = missing.Text, Probe = "GpuBackendSelector.IsBackendSupported", DriverPackage = missing.DriverPackage };
     }
 }

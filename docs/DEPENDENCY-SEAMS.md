@@ -1851,8 +1851,8 @@ ordering, and Metal uses a serial compute encoder and hazard-tracked buffers
 submit boundary and a wait. The ordering contract adds no explicit barrier member or capability flag.
 It registers under `GpuBackendKind.VulkanNative`, which landed in
 `17.32.0`, so the backend is selectable by name (`KE_GRAPHICS_BACKEND=vulkan-native`) and a machine that cannot
-run it arrives through the reported fallback. **Since 17.40.0 the OS probe selects it on Linux**, and since
-18.0.0 there is nothing behind it: a process that has not referenced the package has no provider to select and
+run it refuses with a typed reason. **The OS probe selects it on Windows and Linux**, and
+there is nothing behind it: a process that has not referenced the package has no provider to select and
 fails to create a device
 ([#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723) is the consumer-side shape of that). The
 `vulkan-native` CI leg verifies the committed `vulkan-native` goldens on lavapipe, a byte-identical copy of the
@@ -1867,11 +1867,10 @@ KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)
 ```
 
-The opt-in headless C++ candidate calls the shared native interop assembly through friend access.
-It supports transfers, staging readback, eligible color mip chains, and single-sample graphics draws
-with color and depth attachments. Compute, timestamps and presentation stay with the managed provider.
-Its checked ABI and staged runtime are documented in [the native package](../native/README.md).
-
+The backend a game runs is C++ in `KhaozEngine.Native`. The package reaches it through the shared native
+interop assembly by friend access. `Silk.NET.Vulkan` belongs to the managed provider, which the package keeps
+as the control of the comparison suites. No public call registers it.
+The checked ABI and staged runtime are documented in [the native package](../native/README.md).
 
 Two things differ from the Direct3D 11 instance, and both are worth knowing before reading one package as a
 template for the other.
@@ -1928,7 +1927,7 @@ is measured against.
 ```
 KhaozEngine.Gpu.Metal -> KhaozEngine.Gpu           (the only direction, for the third time)
 KhaozEngine.Gpu.Metal -> KhaozEngine.Diagnostics   (the probe's log lines, same as both siblings)
-KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ candidate)
+KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ backend)
 KhaozEngine.Gpu.Metal -> (no direct third-party package)
 ```
 
@@ -1960,13 +1959,15 @@ package.
 
 ### GPU backend packages and decision P2
 
-The Vulkan and Metal adapters reach their C++ candidates through the GPU C ABI in the
-same-version `KhaozEngine.Native` package. The backend token still chooses the API. Stock
-registration keeps the managed Vulkan and Objective-C Metal implementations. The unpackaged
-`KhaozEngine.Gpu.Qualification` host registers a candidate before the first probe, preserves an
-existing registration and refuses a provider mismatch. The `desktop-packed` dispatch verifies
-that choice against exact feed bytes. The [Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt)
-joins the same-tree evidence. D3D11 is the Windows default.
+The Vulkan and Metal packages reach their C++ backends through the GPU C ABI in the
+same-version `KhaozEngine.Native` package. The backend token chooses the API, and registration
+seats the C++ backend. The managed Vulkan and Objective-C Metal providers stay inside the packages
+as controls for the comparison suites and have no public registration. The unpackaged
+`KhaozEngine.Gpu.Qualification` host opens the stock route or pins a C++ backend before the first
+probe, preserves an existing registration and refuses a provider mismatch. The `desktop-packed`
+dispatch verifies that choice against exact feed bytes. The
+[Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt) joins the same-tree evidence.
+Vulkan is the default on Windows and Linux and Metal on macOS. Direct3D 11 stays a choice on Windows.
 
 The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
 by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes

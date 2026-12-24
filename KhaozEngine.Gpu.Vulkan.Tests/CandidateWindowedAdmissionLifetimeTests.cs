@@ -60,6 +60,14 @@ public sealed partial class CandidateTests
         });
     }
 
+    [NativeTheory]
+    [Trait("VulkanFixture", "Window")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManagedWindowCreationNamesTheMissingDriver(bool driverWithoutDevice)
+        => WithWindowFixture(driverWithoutDevice ? 10u : 9u, create => Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, CreationReason(
+            Record.Exception(() => new CppVulkanProvider(createWindow: create).CreateForWindow(WindowRequest())))));
+
     static GpuWindowedDeviceRequest WindowRequest()
         => new(new(GpuWindowKind.X11, 1, 2), 320, 240, true);
 

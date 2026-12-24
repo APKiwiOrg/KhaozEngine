@@ -182,6 +182,7 @@ class ReceiptTests(unittest.TestCase):
         for scenario, changes, reason in (
                 ("missing-loader", dict(reason="MachineUnsupported"), "PROBE_REQUIREMENT"),
                 ("missing-driver", dict(reason="DriverTooOld"), "PROBE_REQUIREMENT"),
+                ("missing-driver-window", dict(reason="WindowInstanceExtensionMissing"), "PROBE_REQUIREMENT"),
                 ("unsupported-device", dict(reason="DriverTooOld"), "PROBE_ADAPTERS"),
                 ("d3d11-only", adapters | dict(reason="DriverTooOld"), None),
                 ("d3d11-only", dict(family=adapters["family"], reason="DriverMissing", physicalDeviceCount=0), None),

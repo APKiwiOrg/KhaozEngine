@@ -181,7 +181,7 @@ def presentation_probe(raw, scenario):
 def probes(directory, rid, identity):
     sid = "1" * 32
     cases = ("warp", "d3d11-only") if rid == "win-x64" else (
-        "missing-loader", "missing-driver", "unsupported-device", "unsupported-rid",
+        "missing-loader", "missing-driver", "missing-driver-window", "unsupported-device", "unsupported-rid",
         "presentation-headless", "presentation-refused")
     session = dict(id=sid, rid=rid, package=identity["package"], image=identity["libraries"][rid]["sha256"], processes={})
     for index, scenario in enumerate(cases, 1):
@@ -212,7 +212,7 @@ def probes(directory, rid, identity):
             cause.update(missingRequirement="Loader unavailable")
             raw.update(missingLoader=True, loader="absent-loader", loaderRequirement="Loader unavailable")
         else:
-            raw.update(missingDriver=True, icd="absent-icd.json" if scenario == "missing-driver" else None)
+            raw.update(missingDriver=True, icd="absent-icd.json" if scenario.startswith("missing-driver") else None)
         path = write(directory / (scenario + ".json"), raw)
         session["processes"][scenario] = dict(sha256=sha256(path), exit=0 if scenario in ("warp", "presentation-headless") else 2)
     write(directory / "session.json", session)

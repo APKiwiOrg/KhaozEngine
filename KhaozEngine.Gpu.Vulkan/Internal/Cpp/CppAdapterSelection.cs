@@ -34,7 +34,8 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
         if (_error is not null) ExceptionDispatchInfo.Throw(_error);
         if (reason == VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined && adapterKey is not null)
             VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
-        throw new VulkanBackendCreationStateException(VulkanBackendCreationChecks.AdapterRule(_candidates, reason), message)
+        throw new VulkanBackendCreationStateException(VulkanBackendCreationChecks.AdapterRule(_candidates, reason),
+            VulkanDriverRemedy.Append(message))
         {
             WindowKind = kind,
             AdapterKey = adapterKey,

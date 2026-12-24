@@ -30,7 +30,7 @@ internal static unsafe partial class CppVulkanWindowedDevice
             selection.RefuseWindowAdapter(adapter, kind, message);
         if (reason == KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION)
             throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.WindowInstanceExtensionMissing,
-                message)
+                VulkanDriverRemedy.Append(message))
             {
                 WindowKind = kind,
                 RequiredExtension = refusal.invalid_value == 1 ? "VK_KHR_surface"

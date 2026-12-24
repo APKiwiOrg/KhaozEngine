@@ -19,7 +19,7 @@ internal static unsafe class CppMetalWindowedDevice
     {
         var window = host.Device.Window;
         if (!OperatingSystem.IsMacOS())
-            throw Unsupported(CandidateHeadlessOnly, window.Kind, "The Metal candidate can create headless devices.");
+            throw Unsupported(CandidateHeadlessOnly, window.Kind, "The native Metal backend creates windowed devices only on macOS.");
         if (window.Kind != GpuWindowKind.Cocoa)
             throw new MetalBackendCreationArgumentException(WindowKindUnsupported, "Metal requires a Cocoa window.", "kind")
             {

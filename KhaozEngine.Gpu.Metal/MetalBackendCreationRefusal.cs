@@ -21,7 +21,7 @@ public enum MetalBackendCreationRefusal
     EligibleDeviceMissing,
     /// <summary>Refuses a Metal device that cannot create its native command queue.</summary>
     CommandQueueUnavailable,
-    /// <summary>The Metal candidate cannot create a swapchain for the requested window.</summary>
+    /// <summary>The Metal backend cannot create a swapchain for the requested window.</summary>
     CandidateHeadlessOnly,
     /// <summary>The loaded native library does not contain the Metal backend.</summary>
     CandidateUnavailable,

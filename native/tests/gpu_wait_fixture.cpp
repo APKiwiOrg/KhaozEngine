@@ -123,7 +123,7 @@ bool hold_idle{};
 bool idle_entered{};
 bool hold_wait{};
 bool wait_entered{};
-bool no_devices{};
+std::optional<VkResult> no_devices;
 bool reject_adapters{};
 bool reject_next_adapters{};
 bool limit_adapter_version{};
@@ -485,9 +485,9 @@ void report_validation_error(VkInstance instance) {
 VKAPI_ATTR VkResult VKAPI_CALL enumerate_devices(VkInstance instance, uint32_t* count, VkPhysicalDevice* devices) {
     {
         std::lock_guard lock(control);
-        if (std::exchange(no_devices, false)) {
+        if (const auto answer = std::exchange(no_devices, std::nullopt)) {
             *count = 0;
-            return VK_SUCCESS;
+            return *answer;
         }
     }
     const auto enumerate = find_instance<PFN_vkEnumeratePhysicalDevices>(instance, "vkEnumeratePhysicalDevices");
@@ -1612,7 +1612,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         report_validation_error(latest_instance());
         break;
     case gpu_fixture_command::no_devices:
-        no_devices = true;
+        // What the Khronos loader answers when its drivers report no device.
+        no_devices = VK_ERROR_INITIALIZATION_FAILED;
+        break;
+    case gpu_fixture_command::empty_device_list:
+        no_devices = VK_SUCCESS;
         break;
     case gpu_fixture_command::reject_adapters:
         reject_next_adapters = true;

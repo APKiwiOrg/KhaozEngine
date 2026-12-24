@@ -33,11 +33,24 @@ its own approval and frozen workload, as described in
 | OS      | Backend the OS probe picks            | `GpuBackendKind`   | golden file suffix       | retired member (18.0.0)                            | software rasterizer (CI) |
 | ------- | ------------------------------------- | ------------------ | ------------------------ | -------------------------------------------------- | ------------------------ |
 | macOS   | Metal (`KhaozEngine.Gpu.Metal`)       | `MetalNative`      | `.metal-native.txt`      | `Metal`, named by `KE_GRAPHICS_BACKEND=metal`      | none, a real Apple GPU   |
-| Windows | Direct3D 11 (`KhaozEngine.Gpu.D3D11`) | `Direct3D11Native` | `.direct3d11-native.txt` | `Direct3D11`, named by `KE_GRAPHICS_BACKEND=d3d11` | WARP (auto fallback)     |
+| Windows | Vulkan (`KhaozEngine.Gpu.Vulkan`)     | `VulkanNative`     | `.vulkan-native.txt`     | `Vulkan`, named by `KE_GRAPHICS_BACKEND=vulkan`    | Mesa lavapipe            |
 | Linux   | Vulkan (`KhaozEngine.Gpu.Vulkan`)     | `VulkanNative`     | `.vulkan-native.txt`     | `Vulkan`, named by `KE_GRAPHICS_BACKEND=vulkan`    | Mesa lavapipe            |
 
-Public Vulkan registration uses the managed provider. The [native package README](../native/README.md#gpu-domain)
-describes the separate opt-in C++ candidate and its Product CI textured-scene gate.
+Both backends are C++ in the `khaoz_native` library of `KhaozEngine.Native`, which ships for `win-x64`,
+`linux-x64`, `linux-arm64` and `osx-arm64`. On `osx-x64`, `win-arm64` and musl, creation refuses with
+`NativeLibraryUnavailable`. The [native package README](../native/README.md#gpu-domain) describes the library.
+The managed Vulkan and Objective-C Metal providers stay in the packages as controls for the comparison suites.
+
+Direct3D 11 (`KhaozEngine.Gpu.D3D11`, `Direct3D11Native`, `.direct3d11-native.txt`) is a choice on Windows, by a
+stored preference or `KE_GRAPHICS_BACKEND=d3d11-native`. The retired member is `Direct3D11`, named by
+`KE_GRAPHICS_BACKEND=d3d11`, and the software rasterizer is WARP.
+
+**Windows needs a graphics driver with Vulkan 1.3**, timeline semaphores, synchronization2 and dynamic
+rendering. Windows has no software Vulkan driver, so a PC without a driver from the maker of its GPU does not
+start, where Direct3D 11 ran on WARP. The engine does not fall back to Direct3D 11. The refusal reaches the
+game with a [reason to act on](../KhaozEngine.Gpu.Vulkan/README.md#refusals), and its text names the driver and
+the variable.
+
 Veldrid backends were retired in `18.0.0` after the OS probe switched to the engine's backends in `17.40.0`.
 Their four `GpuBackendKind` values (`Metal`, `Vulkan`, `Direct3D11`, `OpenGL`) remain in the append-only enum
 for saved preferences. An old environment token selects the corresponding current backend and warns.
@@ -62,11 +75,9 @@ Backend selection is centralized in `KhaozEngine.Gpu.GpuBackendSelector`:
 
 - `Select()` reads the `KE_GRAPHICS_BACKEND` env override (`metal-native` / `vulkan-native` / `d3d11-native`,
   case-insensitive, with `mtl-native`, `vk-native` and `direct3d11-native` as aliases), otherwise probes the OS
-  (macOS → `MetalNative`, Windows → `Direct3D11Native`, Linux/other → `VulkanNative`). The four retired tokens
+  (macOS → `MetalNative`, Windows, Linux and others → `VulkanNative`). The four retired tokens
   (`metal` / `vulkan` / `d3d11` / `direct3d11` / `gl` / `opengl`) still PARSE, and run the native successor.
-  **The OS probe names the three ENGINE-OWNED backends since 17.40.0.** That flip was taken by decision on
-  2026-08-22, ahead of the field-evidence gates each rollout still had open, and the dated addendum in each
-  design's rollout record says which of them remain open as issues. There is exactly ONE default per platform
+  There is exactly ONE default per platform
   since `18.0.0`, which is what makes the fallback guard in `GpuDeviceContext` a complete statement: the second
   map that used to sit beside the probe, `GpuBackendSelector.IncumbentFor(os)`, was deleted with the backend it
   named, so a failed creation, a stored preference for a retired member and an unrecognized override all land
@@ -103,7 +114,8 @@ Three paths reach a retired member and each answers differently, on purpose:
 - **A stored `UserPreference`** for a retired member self-heals to that API's own native backend, the same
   `NativeReplacementFor` map the token takes, and reports `FallbackAfterFailure` with the retired member on
   `RequestedBackend`. That is the signal a consuming game already acts on, and acting on it clears the setting,
-  which is the only thing that gets the player off a dead choice permanently. It is rejected AHEAD of
+  which is the only thing that gets the player off a dead choice permanently. On Windows a stored `Direct3D11`
+  therefore gives one start on Direct3D 11, and the next one runs Vulkan. It is rejected AHEAD of
   `GpuBackendProviders.Require`, because `Require` throws by contract and a saved settings file must never be
   able to make the engine throw at boot. Where the replacement has no package on this OS (a stored
   `Direct3D11` on a Mac), creation falls back to the platform default and warns rather than throwing.
@@ -122,9 +134,10 @@ Letting a player pick a backend means letting them pick one their machine cannot
 caused it lives inside the client that then will not start. Two mechanisms, and both are needed:
 
 - **`GpuBackendSelector.IsBackendSupported` / `SupportedBackends()`** are a FUNCTIONAL probe, not a guess: the
-  question is routed to the backend's own registered provider, which loads its library, creates an instance,
-  enumerates physical devices, and for Vulkan checks the required surface extensions. A game's settings UI must
-  offer only what `SupportedBackends()` returns. A result is cached against the provider that produced it, so it
+  question is routed to the backend's own registered provider. The C++ Vulkan and Metal backends open a whole
+  device to answer, so ask before the frame loop starts. A game's settings UI must
+  offer only what `SupportedBackends()` returns. On Windows it lists Direct3D 11 only when that provider is
+  registered, which an ordinary start does only for a stored or pinned choice. A result is cached against the provider that produced it, so it
   lasts the process lifetime and is re-probed when a different provider instance is registered for that
   backend. No RETIRED member
   is ever reported supported, `OpenGL` included, so a dropdown built from this list cannot hand a player a new
@@ -1014,11 +1027,14 @@ The smoke's `--physical` mode logs logical and framebuffer size, monitor, VSync 
 the target desktop with its actual window-system tag and hardware ICD. Use V to change VSync, Space to
 change colour, F11 to toggle borderless fullscreen and Escape to close. Move the window between physical
 monitors or change the display's refresh or scaling while it runs. Record the active driver, adapter and
-validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
+validation state with the receipt. [Vulkan host lease and support boundary](../KhaozEngine.Gpu.Vulkan/README.md#the-c-backend)
 
-### Desktop candidate startup qualification
+### Desktop startup qualification
 
-The internal, non-packable `KhaozEngine.Gpu.Qualification` assembly registers the C++ candidate in
+The internal, non-packable `KhaozEngine.Gpu.Qualification` assembly starts a device in two ways.
+`StockStartup` uses the engine's own registration and selection, as a game does. It refuses a process with
+`KE_GRAPHICS_BACKEND` set or a provider already registered.
+`CandidateStartup` registers the C++ provider in
 the existing GPU API slot before the first device or support probe. Set `KE_GRAPHICS_BACKEND` to
 `vulkan-native` or `metal-native` and call `CandidateStartup.RegisterPinned()` at process startup.
 An existing registration retains its slot. A later explicit registration also takes precedence.
@@ -1047,6 +1063,7 @@ process from the packaged feed. Gate 3 requires them by the names below.
 | Startup case | Required `desktop-packed` check |
 | --- | --- |
 | Unsupported runtime on `linux-musl-x64`, through both the Vulkan wrapper and the native gate | `refusals/unsupported-rid` |
+| X11 window on a loader without a driver | `refusals/missing-driver-window` |
 | Windows session where only Direct3D 11 opens, with its WARP control | `refusals/d3d11-only` |
 | Adapter that opens headlessly and refuses X11 presentation, with per-adapter findings | `refusals/presentation-refused` |
 | Vulkan window on Win32, X11 or Wayland with armed validation and zero errors | `window/win32-*` and `window/linux-*` |
@@ -1241,9 +1258,14 @@ qualification-only mismatch provider registered in the pinned slot. That process
 returns the typed `WrongProvider` reason, pin and both provider identities.
 Per-RID artifacts keep the restore, publish, startup, asset and negative receipts.
 
-The NativeAOT cells treat trim and AOT diagnostics as errors. The Vulkan and Metal
-candidates use source-generated JSON for their graphics pipeline witnesses in both modes. The Vulkan
-candidate reads pipeline compiler reports through the same source-generated context.
+The NativeAOT cells treat trim and AOT diagnostics as errors. The C++ Vulkan and Metal
+backends use source-generated JSON for their graphics pipeline witnesses in both modes. The Vulkan
+backend reads pipeline compiler reports through the same source-generated context.
+
+Known gap: the stock start is not qualified under NativeAOT on Windows. Direct3D 11 is reachable from a
+stock start there, and six Vortice generics behind it are not trim safe. The win-x64 NativeAOT cell is
+published without the stock start, and the gate lists the gap in its result. No game publishes that
+way. The gap ends when the Direct3D 11 backend is removed.
 
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.
@@ -1261,10 +1283,11 @@ and loaded library digest and ABI when loading is possible. Each session binds t
 nupkg and published image to the manifest, the raw receipt digests and the exit codes.
 
 Linux x64 exercises a missing loader, a loader with no compatible ICD, and lavapipe with
-the test loader's adapter rejection enabled. The last case requires named rejected adapters
-and matching reasons. The host processes must have distinct IDs. An isolated Alpine
-runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
-loading a native image. It has a separate PID namespace.
+the test loader's adapter rejection enabled. The loader without an ICD runs once headlessly
+and once with an X11 window, because it also lists no window extension. The last case
+requires named rejected adapters and matching reasons. The host processes must have distinct
+IDs. An isolated Alpine runtime runs the same managed publish to verify the nested
+`UnsupportedRid` refusal before loading a native image. It has a separate PID namespace.
 
 For the adapter rejection and the presentation pair, the job lists the files installed
 by `mesa-vulkan-drivers:amd64`. The launcher copies the package's ICD manifest into
@@ -1288,8 +1311,8 @@ the display and the SHA-256 digests of the fixture, ICD manifest and driver. A m
 profile blocks qualification. Successful window jobs use their own unmodified drivers.
 
 A fresh Windows runner leaves system Vulkan discovery intact.
-In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned Vulkan
-candidate must refuse with a specific unsupported requirement, zero physical devices or
+In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned C++ Vulkan
+backend must refuse with a specific unsupported requirement, zero physical devices or
 an identified set of rejected adapters. A machine that opens Vulkan cannot qualify this
 case. Neither a separate WARP job nor the hardware player verdict can replace it.
 
@@ -1340,7 +1363,7 @@ package and feed manifest. A Boolean schema or JSON `null` baseline fails the co
 For a Jolt comparison, measure two full builds with identical non-physics inputs, build recipes,
 SDKs, compression and publish options. Keep the raw reports and manifests from both runs.
 When unrelated inputs differ, label the result as a whole-package delta. A diagnostic build
-with fewer domains cannot qualify the shipping candidate.
+with fewer domains cannot qualify the shipping package.
 
 #### Packed Windows Vulkan goldens
 
@@ -1442,27 +1465,30 @@ analyzer and generated IDs, compiler references, published dependencies, room as
 image and notices. The stock head keeps its normal backend registrations.
 
 The private head checks the pinned player and feed manifests, Native archive and inventory,
-published files, loaded assemblies and native ABI before window creation. It registers the C++
-Vulkan candidate before constructing the app and verifies the selected provider and live device
-on the Win32 window. It refuses loader overrides and forced ICDs. Startup refusals
+published files, loaded assemblies and native ABI before window creation. It starts on the engine's
+own registration and selection, refuses a backend pin or a provider somebody else registered, and
+verifies that the C++ Vulkan provider and device run on the Win32 window. It refuses loader overrides
+and forced ICDs. Startup refusals
 and capture failures leave structured reasons in `showcase.json`. The first refused assembly
 identity survives unloading. The player checks it before opening and again at receipt completion.
 
-The same package runs on both window hosts. `KE_WINDOW_PROVIDER` has to be `silk` or `native`, and
-the player refuses an unset or other value. The host in the receipt is read from the opened window,
+The same package runs on both window hosts. `--window-host` names the one a run checks, and the player
+refuses a `KE_WINDOW_PROVIDER` that does not fit it. `stock` leaves the host to the engine, as a game
+does. The host in the receipt is read from the opened window,
 and the route from asking for a second lease on it. The player refuses with `WindowHost` when they
 do not match the request.
 
-| `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` |
-| --- | --- | --- |
-| `silk` | `silk` | `borrowed-handles` |
-| `native` | `sdl` | `platform-window` |
+| `--window-host` | `KE_WINDOW_PROVIDER` | `windowHost` | `windowRoute` |
+| --- | --- | --- | --- |
+| `stock` | unset | the engine's default | the route of that host |
+| `silk` | `silk` | `silk` | `borrowed-handles` |
+| `sdl` | `native` | `sdl` | `platform-window` |
 
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once per host, each in its own process, and both have to
-pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock` and once on the other window host, each in
+its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
@@ -1475,19 +1501,29 @@ reads those. The other host adds its name, which today gives `showcase-sdl.json`
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
-goldens. In Windows Git Bash replace `<player-dir>` with the absolute extraction directory
-(for example `C:/KhaozEngine/qualification/player`). Replace each other placeholder with the
-same-named field of the verified job's `handoff.json`. Keep the digest values from that independent
-artifact. Do not regenerate them from the install being tested. Run all steps below once per host
-from the same directory. The first command is the Silk host and the second is SDL. They differ only in
-`KE_WINDOW_PROVIDER`.
+goldens. Open PowerShell in the extraction directory and start the player as a game starts, with no
+`KE_*` variable set:
 
-```bash
-KE_WINDOW_PROVIDER=silk KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
-KE_WINDOW_PROVIDER=native KE_GRAPHICS_BACKEND=vulkan-native '<player-dir>/KhaozEngine.Showcase.exe' --profile hardware --provider cpp-vulkan --engine-commit '<commit>' --native-package '<nativePackage>' --package-sha256 '<packageSha256>' --manifest-sha256 '<manifestSha256>' --player-sha256 '<playerSha256>'
+```powershell
+.\KhaozEngine.Showcase.exe --profile hardware --window-host stock --engine-commit <commit> --native-package <nativePackage> --package-sha256 <packageSha256> --manifest-sha256 <manifestSha256> --player-sha256 <playerSha256>
 ```
 
-Leave `KE_MAX_FRAMES`, `KE_SHOWCASE_ROOM`, `KE_RUNTIME_IMAGE_CODEC` and driver overrides unset.
+The job's build step prints this command as its last line with the values filled in. They are the
+same-named fields of the verified job's `handoff.json`. Keep the digest values from that independent
+artifact. Do not regenerate them from the install being tested.
+
+The player refuses a hardware run with any other `KE_*` variable than the one its window host needs, and
+names them all. A blank `KE_GRAPHICS_BACKEND` counts as set. `VK_SDK_PATH` and other `VK_*` variables may
+stay, except those that force a loader, a driver or a layer. The receipt records every one that is set.
+Arguments, variables and the files are checked before a window opens. A missing driver and the driver facts
+the receipt needs only show after it opened, and end the run before the first capture. The last console
+line says what is wrong and what to do. The exception stands above it, and `errors` in `showcase.json`
+holds the reasons.
+
+To check a named window host as well, repeat all steps below with `--window-host silk` after
+`$env:KE_WINDOW_PROVIDER = 'silk'`, or with `--window-host sdl` after `$env:KE_WINDOW_PROVIDER = 'native'`.
+`Remove-Item Env:KE_WINDOW_PROVIDER` brings back the stock run.
+
 The hardware profile starts at the menu and refuses software devices. Enter the 3D overworld,
 walk, orbit the camera and check the textured props and UI. Stay in the room. Take one F12
 screenshot at each step below, waiting for the saved toast before continuing. Keep moving
@@ -1534,15 +1570,15 @@ Linux. Give it the player directory from the verified job, the receipt in the ru
 `checks/<launch>/` folder and the independent handoff digest. On Windows it decodes with the player's
 own library. Elsewhere it takes the library for that machine from the Native package in the player
 directory, after checking the package's hash. Both give the same pixels, which `image.VisualDecode` pins
-on every runtime. Pass `--host silk` or `--host sdl` for the run being checked. The checker refuses a
-receipt with no host with `WINDOW_HOST`, as it does one from the other host. The wrong route gives
+on every runtime. A stock run needs no `--host`. Pass `--host silk` or `--host sdl` for a run that named its
+host. The checker refuses a receipt from another host with `WINDOW_HOST` and the wrong route with
 `WINDOW_ROUTE`.
 
-```bash
-python3 -B scripts/run-packed-gpu-showcase.py check --host silk --player '<player-dir>' --receipt '<receipt-path>' --player-sha256 '<playerSha256>'
+```powershell
+python -B scripts/run-packed-gpu-showcase.py check --player <player-dir> --receipt <receipt-path> --player-sha256 <playerSha256>
 ```
 
-On Windows the command is `python` instead of `python3`.
+On macOS and Linux the command is `python3` instead of `python`.
 
 Each hosted Showcase run must request and observe `Sync` and show the synchronization feature
 on the actual Vulkan instance. Windows validates the capture and records the SHA-256 of
@@ -1552,8 +1588,9 @@ and presentation outcomes, then checks the digest without loading a Windows deco
 ### Gate 3 receipt
 
 Gate 3 covers presentation and distribution. The API pin and the implementation selection
-are separate. The packed hosts register the C++ provider explicitly. Stock registration uses the
-managed Vulkan and Objective-C Metal backends, and D3D11 is the Windows default. Windows
+are separate. The headless cells start once on the engine's own registration, which has to give the C++
+Vulkan backend on Windows and Linux and the C++ Metal backend on macOS, and once with that API pinned.
+The window cells pin it. Windows
 hardware acceptance uses the [packaged Showcase](#packed-windows-showcase) separately.
 
 Gate 3 qualifies one window host, the stock one that `AppWindow` opens when `KE_WINDOW_PROVIDER` is
@@ -2617,7 +2654,7 @@ This release delivers the **verification mechanism**, not a finished cross-platf
 1. **Windowed-app native bundling (mostly resolved).** The headless golden tests use `CreateHeadless`
    (no window), so they need no windowing natives. The stock window provider uses Silk.NET.Windowing (GLFW), which
    bundles its natives per-RID across desktop, so a shipped windowed game needs no hand-bundled SDL2 (no
-   `brew install sdl2` on macOS). The [SDL3 candidate](../KhaozEngine.Windowing/README.md#native-desktop-provider)
+   `brew install sdl2` on macOS). The [SDL3 provider](../KhaozEngine.Windowing/README.md#native-desktop-provider)
    uses the platform domain in the native RID asset. The remaining work is run-verifying the windowed path on Windows/Linux hardware (the headless matrix
    above does not open a window).
 2. **There is no OpenGL backend and there is not going to be one.** The engine never wrote one, the incumbent's

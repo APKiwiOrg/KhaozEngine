@@ -470,8 +470,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
         static PhysicalDevice[] EnumeratePhysicalDevices(Vk vk, Instance instance)
         {
-            uint count = 0;
-            Result counted = vk.EnumeratePhysicalDevices(instance, &count, null);
+            Result counted = VulkanPhysicalDeviceReader.Count(vk, instance, out uint count);
             if (counted != Result.Success && counted != Result.Incomplete)
                 VulkanResultCodes.Require(counted, "vkEnumeratePhysicalDevices");
 

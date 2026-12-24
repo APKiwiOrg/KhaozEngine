@@ -14,20 +14,20 @@ makes the code readable. Nothing selects it any more.
 > capability read, the device-loss latch and the debug-layer pump. Everything the sixteen rows before it built is
 > joined up and reachable.
 >
-> **THE DEFAULT ON WINDOWS SINCE 17.40.0.** The OS probe answers `GpuBackendKind.Direct3D11Native` there now, so a
-> game gets it without naming anything. The flip was taken by DECISION on 2026-08-22, ahead of the
-> field-evidence gates the rollout still had open, and the dated addendum in section 17 of the design records
-> which of them remain open as issues. Since 18.0.0 the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas
+> **A CHOICE ON WINDOWS, NOT THE DEFAULT.** The OS probe answers `GpuBackendKind.VulkanNative` there. A game
+> gets this backend from a stored preference of `Direct3D11Native`, and a player or tester from
+> `KE_GRAPHICS_BACKEND=d3d11-native`, which is also the way back for a PC whose driver cannot run Vulkan 1.3.
+> Nothing falls back to it. The `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas
 > carry this package, and `AppWindow` plus both snapshot hosts call
-> `GpuBackends.RegisterResolvedIfUnregistered()`, so a repinned game needs no new call. A game that
-> references `KhaozEngine.Gpu` outside the umbrellas still calls `KhaozEngineD3D11.Register()` itself, and a
-> default with nothing registered throws `GpuBackendProviderMissingException` rather than falling back to
-> anything. `GpuBackendKind.Direct3D11` named the Veldrid backend that 18.0.0 deleted and is a RETIRED token
+> `GpuBackends.RegisterResolvedIfUnregistered()`, which registers it when it is the stored or pinned choice.
+> A stored choice that cannot run falls back to Vulkan with a WARN. A game that
+> references `KhaozEngine.Gpu` outside the umbrellas calls `KhaozEngineD3D11.Register()` itself.
+> `GpuBackendKind.Direct3D11` named the Veldrid backend that 18.0.0 deleted and is a RETIRED token
 > now: a `KE_GRAPHICS_BACKEND=d3d11` token or a stored user preference is redirected onto `Direct3D11Native`
-> with a WARN, and naming the kind in code throws `GpuBackendRetiredException`.
+> with a WARN, and naming the kind in code throws `GpuBackendRetiredException`. The redirected preference
+> reports `FallbackAfterFailure`, so a game that clears its setting on that report starts on Vulkan next time.
 >
-> It is also still reachable by naming it anywhere: `KE_GRAPHICS_BACKEND=direct3d11-native`, or an
-> explicit `GpuBackendKind.Direct3D11Native`. The `direct3d11-native` CI leg exists now and is blocking: it
+> The `direct3d11-native` CI leg exists now and is blocking: it
 > verifies the `direct3d11-native` goldens on a pinned WARP adapter and runs the WARP parity `[GpuFact]` on
 > its full-suite triggers. Its first recorded evidence, and the five rollout gates that decide the default flip,
 > are https://github.com/APKiwiOrg/KhaozEngine/issues/460, where gate M1 is still open. What was checked before that leg existed still holds
@@ -58,12 +58,11 @@ registered throws `GpuBackendProviderMissingException` naming the line that fixe
 another backend. A run that quietly used a backend other than the one it was ASKED for would report its frame
 times, its telemetry session header and its golden images under the wrong name.
 
-Since 17.40.0 the case where nobody named it is different, because the OS probe answers `Direct3D11Native` on
-Windows, and since 18.0.0 nobody has to make the call: the `Game2D` and `Game3D` umbrellas carry this package,
-and `AppWindow` plus both snapshot hosts call `GpuBackends.RegisterResolvedIfUnregistered()` before they
-create anything. A default with no provider registered at all throws `GpuBackendProviderMissingException` too,
-since `GpuBackendSource.DefaultProviderMissing` was retired at 18.0.0 with the backend it used to fall back to
-and nothing produces it any more. A stored PREFERENCE with no provider is the one case that still falls back,
+A game on the `Game2D` or `Game3D` umbrella does not have to make the call for a stored or pinned choice:
+`AppWindow` and both snapshot hosts call `GpuBackends.RegisterResolvedIfUnregistered()` before they
+create anything. A settings screen that offers Direct3D 11 to a player who runs Vulkan calls
+`KhaozEngineD3D11.Register()` first, because `SupportedBackends()` lists registered kinds only.
+A stored PREFERENCE with no provider is the one case that falls back,
 because a settings file outlives the build that wrote it.
 
 ## What the machine probe checks

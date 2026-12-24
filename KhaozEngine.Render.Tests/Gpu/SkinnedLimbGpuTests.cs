@@ -23,7 +23,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             preview.Scene.Camera.Frame(new Vector3(0, 0, 2f), new Vector3(4f, 4f, 5f));
 
             var limb = new SkinnedLimb(preview.Scene, radius: 0.5f, length: 4f, ringSegments: 10, radialSegments: 10,
@@ -31,12 +31,12 @@ namespace KhaozEngine.Tests.Gpu
             Assert.NotEqual(0, limb.Handle.Generation); // a real GPU mesh was uploaded
 
             limb.Update(Vector3.Zero, Vector3.UnitZ, Vector3.UnitY, 1.3f);
-            byte[] px = GpuReadback.ToRgba(gd, preview.Capture(s => limb.Draw(s, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] px = preview.Capture(s => limb.Draw(s, Matrix4x4.Identity, Tint));
             Assert.True(OpaqueCount(px) > 100, $"limb should render opaque pixels, got {OpaqueCount(px)}");
 
             limb.Dispose();
             // After Dispose the handle is stale; DrawSkinned with it is a no-op, so the frame is empty.
-            byte[] empty = GpuReadback.ToRgba(gd, preview.Capture(s => s.DrawSkinned(limb.Handle, limb.Bones, Matrix4x4.Identity, Tint)).Handle, W, H);
+            byte[] empty = preview.Capture(s => s.DrawSkinned(limb.Handle, limb.Bones, Matrix4x4.Identity, Tint));
             Assert.True(OpaqueCount(empty) == 0, $"disposed limb must not render, got {OpaqueCount(empty)}");
         }
     }

@@ -25,6 +25,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     bool _hasRecordedFrame;
 
     internal ulong? LastPacketDigest { get; private set; }
+    internal (int Drawn, int Culled) PreparedSkins { get; private set; }
 
     internal ReadOnlySpan<byte> LastPacket => _writer.Packet;
 
@@ -58,11 +59,13 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals)
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water)
     {
-        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines, out _,
-            lights, in pointClusterView, effects, decals);
-        LastPacketDigest = _renderer.Prepare(packet);
+        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
+            lights, in pointClusterView, effects, decals, water);
+        var prepared = _renderer.Prepare(packet);
+        LastPacketDigest = prepared.packet_digest;
+        PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
 
@@ -74,6 +77,9 @@ internal sealed class NativeSceneRenderer : IDisposable
             throw _renderer.CreateRefusal(NativeRendererRefusal.FrameNotPrepared,
                 "Call PrepareFrame with the recording viewport size before drawing this native view.");
     }
+
+    internal NativeRendererException CreateLaterWaterRefusal() => _renderer.CreateRefusal(
+        NativeRendererRefusal.LaterWaterView, "Draw one view with water in each Begin.", NativeRendererFeature.Water);
 
     internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
     {
@@ -93,6 +99,9 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal bool TryReadTemporalCounts(out khaoz_render_temporal_counts counts) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS, out counts);
+
+    internal bool TryReadClipmapRebuilds(out uint rebuilds) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS, out rebuilds);
 
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);

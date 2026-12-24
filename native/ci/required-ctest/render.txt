@@ -1,5 +1,7 @@
 render.Abi.Descriptors
 render.Cpu.Packers
+render.Cpu.SkinnedPacker
+render.Cpu.SkinDeform
 render.Cpu.GroundDecals
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades
@@ -12,6 +14,7 @@ render.Device.Loss
 render.Device.Gfx
 render.Device.Programs
 render.Device.Resources
+render.Device.SkinnedAssets
 render.Device.Destroy
 render.Device.Limits
 render.Device.Assets
@@ -23,3 +26,4 @@ render.Cpu.RigidBindingTable
 render.Device.RecordingPass
 render.Device.PointCasterIndex
 render.Device.PointFaceRing
+render.Cpu.Water

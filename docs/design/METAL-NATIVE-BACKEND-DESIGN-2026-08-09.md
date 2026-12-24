@@ -842,7 +842,8 @@ loads them through another encoder in unobserved rendering, captures and readbac
 the whole depth/stencil attachment before drawing. An unchanged frame reuses colour and never reads working
 depth. Undefined bytes with no reader cannot influence any output, so discarding these planes preserves
 determinism. The default remains Store for every attachment without this proof. A pass observer may
-record encoder-ending timestamp markers, so observed rendering retains working depth and stencil.
+record encoder-ending timestamp markers, so observed rendering retains working depth and stencil. So does a
+frame with a covered actor, whose first cascade draw ends the pass on Vulkan.
 
 The folded resolve remains separate work. `MTLStoreActionStoreAndMultisampleResolve` changes what the
 producing pass writes, and `scene3d_hdr_msaa` is a committed golden in this family.

@@ -45,6 +45,8 @@ struct point_shadow_request {
 point_shadow_request make_point_shadow_request(const point_shadow_source& source,
                                                const khaoz_render_frame_view& view) noexcept;
 int compare_shadow_distance(float a, float b) noexcept;
+// Static requests first by key, then dynamic ones by distance.
+bool point_request_less(const point_shadow_request& a, const point_shadow_request& b) noexcept;
 bool valid_point_shadow_settings(const khaoz_render_point_shadow_settings& settings) noexcept;
 
 struct point_face_cell {

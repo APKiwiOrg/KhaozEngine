@@ -652,7 +652,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. See the
+native provider requirements, supported features and refusal details. Of the water features below,
+the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -6782,7 +6783,10 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame.
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
+refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
+while the scene has shadow maps or shadowed point lights. The
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world
 scene (3,894 rigid instances, 24 characters at 13.6k vertices and 48 bones, four cascades at 2048) on one
@@ -27737,7 +27741,7 @@ Group intervals contain children and their durations must not be added as extra 
 | `opaque.coverage` | Pulled final-surface colour/depth draw, with fused motion metadata when the MRT is active |
 | `shadow.cascade.coverage` | Pulled final-surface cascade draws, occurrence is cascade index |
 | `shadow.directional` | Whole executed cascade recording, or one skipped subtree when cached or inactive |
-| `shadow.directional.setup`, `.skinned-uploads`, `.finish` | Atlas clear, cascade uniforms and foliage uploads, GPU-skinned shadow slots, final scissor restoration |
+| `shadow.directional.skinned-uploads`, `.setup`, `.finish` | GPU-skinned shadow slots before the atlas binds, then foliage uploads, cascade uniforms and atlas clear, final scissor restoration |
 | `shadow.cascade.rigid` | Rigid and CPU-skinned segment, occurrence is cascade index |
 | `shadow.cascade.setup`, `.cpu-skinned` | Cascade bind and CPU-skinned draws, occurrence is cascade index |
 | `shadow.rigid.opaque`, `.cutout`, `.dissolve` | Consecutive same-route spans in original order, occurrence is segment encounter index across cascades |

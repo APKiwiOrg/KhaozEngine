@@ -4,6 +4,7 @@
 #include "render/frame_feature_admission.hpp"
 #include "render/frame_packet_blocks.hpp"
 #include "render/recorded_frame_diagnostics.hpp"
+#include "render_skin_packet_fixture.hpp"
 
 #if defined(__unix__) || defined(__APPLE__)
 #include "gpu_wait_control.hpp"
@@ -91,7 +92,7 @@ struct renderer_refusal_expectation {
 
 void check_packet_refusal(khaoz_renderer_token renderer, const void* packet, uint32_t size,
                           const packet_refusal_expectation& expected) {
-    khaoz_render_prepare_results results{1, 1, 1};
+    khaoz_render_prepare_results results{1, 1, 1, 1, 1};
     khaoz_render_refusal refusal{};
     CHECK(khaoz_render_prepare(renderer, packet, size, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(refusal.reason == expected.reason);
@@ -494,7 +495,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_TEMPORAL_RESOLVE_SETTINGS + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -607,9 +608,12 @@ TEST_SUITE("RenderPacket") {
         for (const auto& subject : frame_packet_blocks) {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
-            for (const auto& row : frame_packet_blocks)
-                if (row.required && &row != &subject)
+            for (const auto& row : frame_packet_blocks) {
+                const bool named =
+                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES && row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
+                if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
+            }
 
             const auto make_packet = [&](uint32_t gap, uint32_t revision) {
                 const auto table_size = static_cast<uint32_t>(sizeof(khaoz_render_packet_header) +
@@ -630,6 +634,22 @@ TEST_SUITE("RenderPacket") {
                         environment.flags = KHAOZ_RENDER_ENVIRONMENT_SKY;
                         environment.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
                         std::memcpy(bytes.data() + offset, &environment, sizeof(environment));
+                    }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_skinned_instance, first_bone), 0,
+                                    2 * sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SETTINGS) {
+                        khaoz_render_water_settings water{};
+                        water.parts = UINT32_MAX;
+                        water.disc_count = KHAOZ_RENDER_MAX_SKY_DISCS;
+                        std::memcpy(bytes.data() + offset, &water, sizeof(water));
+                    }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_PLANES) {
+                        khaoz_render_water_plane plane{};
+                        plane.center[0] = 3.0F;
+                        plane.focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
+                        plane.clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
+                        std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
                     }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
@@ -659,6 +679,60 @@ TEST_SUITE("RenderPacket") {
                     CHECK(std::ranges::equal(row->payload.bytes(decoded),
                                              std::span{*packet}.subspan(block.offset, block.size)));
                 }
+            }
+        }
+    }
+
+    TEST_CASE("SkinnedRowsCheckTheirBonesAgainstThePaletteAndTheirMesh") {
+        using namespace khaoz::render;
+        static constexpr uint64_t live = 7;
+        static constexpr uint32_t mesh_bones = 4;
+        constexpr uint64_t stale = 8;
+        const skinned_mesh_lookup meshes{nullptr, [](const void*, uint64_t key) noexcept {
+                                             return key == live
+                                                        ? std::optional{skinned_mesh_facts{mesh_bones, 0.0F, {}}}
+                                                        : std::nullopt;
+                                         }};
+        struct bone_case {
+            uint64_t key;
+            uint32_t first;
+            uint32_t count;
+            khaoz_render_reason reason;
+            uint64_t expected;
+            uint64_t actual;
+        };
+        constexpr uint32_t palette = test::skin_packet::palette_bones;
+        constexpr std::array cases{
+            bone_case{live, palette - mesh_bones, mesh_bones, KHAOZ_RENDER_REASON_NONE, 0, 0},
+            bone_case{live, palette - mesh_bones + 1, mesh_bones, KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, palette,
+                      palette + 1},
+            bone_case{live, UINT32_MAX, mesh_bones, KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, palette,
+                      uint64_t{UINT32_MAX} + mesh_bones},
+            bone_case{live, 0, mesh_bones - 1, KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, mesh_bones, mesh_bones - 1},
+            bone_case{stale, 0, KHAOZ_RENDER_MAX_SKIN_BONES + 1, KHAOZ_RENDER_REASON_SKIN_BONE_COUNT,
+                      KHAOZ_RENDER_MAX_SKIN_BONES, KHAOZ_RENDER_MAX_SKIN_BONES + 1},
+            bone_case{stale, 0, mesh_bones - 1, KHAOZ_RENDER_REASON_NONE, 0, 0},
+        };
+        for (const auto& subject : cases) {
+            CAPTURE(subject.first);
+            CAPTURE(subject.count);
+            test::skin_packet packet;
+            packet.rows[0].mesh_key = live;
+            packet.rows[0].bone_count = mesh_bones;
+            packet.rows[1].mesh_key = subject.key;
+            packet.rows[1].first_bone = subject.first;
+            packet.rows[1].bone_count = subject.count;
+            frame_packet decoded;
+            khaoz_render_refusal refusal{};
+            const bool accepted = read_frame_packet(&packet, sizeof(packet), decoded, refusal, meshes);
+            CHECK(accepted == (subject.reason == KHAOZ_RENDER_REASON_NONE));
+            CHECK(refusal.reason == subject.reason);
+            CHECK(refusal.expected == subject.expected);
+            CHECK(refusal.actual == subject.actual);
+            if (!accepted) {
+                CHECK(refusal.descriptor_value == 1);
+                CHECK(refusal.block_index == 1);
+                CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES);
             }
         }
     }
@@ -765,7 +839,7 @@ TEST_SUITE("RenderDeviceLoss") {
         REQUIRE(info.legacy.device_lost == 1);
 
         const packet_fixture packet;
-        khaoz_render_prepare_results prepared{1, 1, 1};
+        khaoz_render_prepare_results prepared{1, 1, 1, 1, 1};
         khaoz_render_refusal refusal{};
         CHECK(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE);

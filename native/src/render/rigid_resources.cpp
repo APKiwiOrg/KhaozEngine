@@ -87,6 +87,7 @@ void rigid_resources::initialize() {
     const auto material_buffer =
         buffer(material, 22, static_cast<uint32_t>(no_emissive.size()), gfx::buffer_usage::uniform);
     gpu_.upload_buffer(material_buffer, 0, no_emissive);
+    bindings_.keep_rows();
 }
 
 gfx::layout_handle rigid_resources::layout() const { return resources_.borrow<resource_layout>(layout_); }

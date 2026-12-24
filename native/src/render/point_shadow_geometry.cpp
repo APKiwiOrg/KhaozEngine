@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <limits>
 #include <span>
+#include <tuple>
 
 namespace khaoz::render {
 namespace {
@@ -97,6 +98,16 @@ int compare_shadow_distance(float a, float b) noexcept {
     if (a > b)
         return 1;
     return static_cast<int>(std::isnan(b)) - static_cast<int>(std::isnan(a));
+}
+
+bool point_request_less(const point_shadow_request& a, const point_shadow_request& b) noexcept {
+    if (a.is_static() != b.is_static())
+        return a.is_static();
+    if (!a.is_static()) {
+        if (const int distance = compare_shadow_distance(a.distance_squared, b.distance_squared); distance != 0)
+            return distance < 0;
+    }
+    return std::tie(a.key, a.source->index) < std::tie(b.key, b.source->index);
 }
 
 bool valid_point_shadow_settings(const khaoz_render_point_shadow_settings& settings) noexcept {

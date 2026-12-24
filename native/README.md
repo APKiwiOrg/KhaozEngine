@@ -3877,6 +3877,9 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). No read uses them yet. There
 is no renderer C export or change to the managed TileWorld routes.
 
+[Ground cover](#ground-cover), [world interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations
+only. Until the cover builder exists, the request check refuses the bits `Cover` and `CoverFlat` as unknown.
+
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
 Before any lookup, including a cache hit, the contract requires a complete resident
@@ -3897,10 +3900,15 @@ before it pass:
 | `WrongFamily` | The version holds no tile world. | None |
 | `WrongLineage` | It belongs to another document. | None |
 | `IncompleteCoverage` | The publication has a gap, or a block contradicts its residents, its unloaded regions or its stray objects. | The region with the gap, or the block. A gap of the whole publication has none. |
+| `IncompleteCoverage` | A Cover bit is set and the publication left the foliage settings out. | The foliage block |
 | `WrongCatalog` | No catalog is selected, or not the expected one. This holds for every mask, also for one without a catalog channel. | None |
 | `AbsentPlane` | The world has no such plane. | None |
 | `MissingTarget` | The region is unloaded or absent. | The requested region |
+| `ManagedOnlyInputs` | A Cover bit is set and a [setting](#what-refuses-a-batch) stops the whole batch. | The geometry or the foliage block |
 | `ManagedOnlyInputs` | A region that a requested channel reads is unreadable. | The first such region |
+
+The first row that applies gives the reason and the key. A world without its foliage settings and with the wrong catalog
+is `IncompleteCoverage`, and a bad layer comes before an unreadable region.
 
 An unreadable region has the reason `ManagedOnlyInputs`, because only the managed read may still answer there.
 A resident region is readable for a channel when all of these hold:
@@ -3910,6 +3918,9 @@ A resident region is readable for a channel when all of these hold:
   of plane zero, if the channel reads heights.
 - No object slot is null, if the channel reads the objects of that region. Walk and Objects read those of the requested
   region, and Reach those of every region it looks in.
+
+For a Cover bit, the planes of the foliage layers take the place of the requested one, every layer of them counts, and
+the objects are those of every region of the world.
 
 The region and generation reads check this before any build, for every region that a requested channel depends on.
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
@@ -3949,9 +3960,11 @@ builder of a channel, so that they cannot drift apart:
 | Ground | Geometry, region blocks of the ring |
 | Water | Geometry, catalog, region blocks of the requested region and of the centre, east, north, northeast and northwest of the ring |
 | Materials, Archetypes | Catalog |
+| Cover, CoverFlat | Geometry, catalog, the foliage and strays blocks, region blocks of the ring when no object or door clearance from outside it can reach the region, otherwise every region block |
 | Walk, Objects | Geometry, catalog, region blocks of the ring when near, otherwise every region block |
 | Reach | Geometry, catalog, the strays block, region blocks of the ring when near, otherwise every region block |
 | World description | Geometry, order, every source block |
+| World interiors | Geometry, catalog, order, every region block |
 
 The **ring** is the requested region and the regions of the tiles at -1, 0 and 64 from its origin on both axes. Halos and
 fallback steps end inside them. The steps wrap like the kernels do, so at the ends of the coordinate range the ring holds
@@ -3992,6 +4005,8 @@ with the same generation. A build in flight finishes for its callers and is not 
 Materials and Archetypes are whole-catalog channels. For one catalog binding every request returns the same shared
 product, whichever region and plane it names. `retire` names no binding, so either bit drops that channel's products
 of every binding for every region.
+
+Cover and CoverFlat belong to a region and to no plane. `retire` drops the region's batch whichever plane it names.
 
 A region covers 64 by 64 tiles. Its signed integer tile origin and float32 metres per
 tile define the local frame. East is +X, up is +Y and north is negative world Z.
@@ -4058,6 +4073,7 @@ Archetypes depends on no region or plane. Its rows hold the values of each recor
 | Materials 32 | The whole effective catalog. Rows sorted by lookup key for binary search. The editable record id is separate. Rows carry kind, name, color, texture paths, source name and file provenance, scale, relief, feather, anti-tiling, steep companion and threshold presence. `steep_material_key` is a lookup key in the same channel, never a record id. `texture_repeats_per_metre` counts texture repeats per world metre and is unrelated to `tile_origin.metres_per_tile`. Catalog value edits leave id-only Ground reusable. |
 | Objects 64 | One row per object of the requested plane in slot order, objects whose key does not resolve included. `object_slot` counts as in Walk. A row without an archetype has `placement.resolved` false and keeps its slot, id, key, tile and raw rotation. Other placements are those of [`place_object`](#placement-by-archetype-key) for the object's own key, and `origin` is the one their anchors were scaled with. Tags, the solid flag and door clearance are not in the row. They belong to ground cover placement, which reads the managed document. The generation changes with the catalog, the scale and every corner height that an anchor was sampled from. Under a large footprint those corners can lie in a neighbouring or diagonal region. |
 | Archetypes 128 | One row per key that an object can resolve, sorted by the UTF-16 units of the key. An empty key can never resolve, so its row is left out. A catalog with a null lookup key is [refused before it is copied](../KhaozEngine.TileWorld/TileCatalogRows.cs). `size_x` and `size_z` are the footprint in tiles before any turn. Slice `tags` by element offset and count. A missing tag list and an empty one both give `tag_count` zero. A null tag inside a list keeps its element with `present` false. |
+| Cover 256, CoverFlat 512 | One batch per region over the foliage layers of the whole document, with smooth or with flat ground normals. Instances, layers and model keys are described under [ground cover](#ground-cover). |
 
 #### Ground cells and triangles
 
@@ -4151,6 +4167,189 @@ are the pair of the walk formulas above, but a walk row snaps them for a quarter
 
 The function throws `std::out_of_range` when a resolved archetype stands on a plane that the document
 or a sampled region lacks, or over heights that end early.
+
+#### Ground cover
+
+`Cover` is the batch of a view with `SmoothNormals` and `CoverFlat` the one of a view without. The option changes
+`normal` and, through the root offset of a layer, `position`. All other values, the number of rows and their order are
+the same.
+
+- **One batch per region.** Layers of different planes can alternate in the document, and the managed view draws them
+  as one batch in that order. So a batch holds every layer, whichever plane the request names. The plane only has to
+  exist, or the read is refused with `AbsentPlane` as for every other bit. Every plane gives the same shared product
+  and the same generation. Ask once per region: a reader that asks per plane draws the batch once per plane.
+- **Equal generations.** Both channels rest on the same blocks, so in one version their generations are equal. Tell
+  them apart by the bit and never by the generation.
+- **Foliage is one block.** An edit of any layer, its density included, changes the cover generation of every region.
+
+| Table | How a reader finds its rows | Empty |
+| --- | --- | --- |
+| `instances` | In the order of the document. The rows of one layer are its `instance_offset` and `instance_count`. | A region without cover |
+| `layers` | By the `layer` of an instance, which is also its number in `TileWorldDocument.FoliageLayers`. A layer without an instance here keeps its row, with the offset where the next ones start. | A document without foliage layers |
+| `models` | By the `model` of an instance, which counts over the whole table. The models of one layer are its `model_offset` and `model_count`, in the layer's own order. A layer always has one. | A document without foliage layers |
+
+Offsets count elements. An empty batch is a channel without rows and not a failure.
+
+Inside a layer the rows keep the scan order of `GroundCoverDistribution`, lattice Z and then X. They are not sorted by
+`thinning_rank`. So a reader that thins skips each row whose rank is not below its limit, and does not stop at the
+first one.
+
+| Column | Reader |
+| --- | --- |
+| `position` | The distance of the [thinning](../KhaozEngine.Terrain.Render3D/GroundCoverRenderer.cs), the bounds of a batch, the matrix |
+| `normal`, `scale`, `yaw_radians` | The matrix. The normal has unit length and points up, the scale is uniform and positive, and the yaw is from 0 up to one turn. |
+| `thinning_rank` | Quality and distance thinning |
+| `model` | Mesh parts, motion and shadow of the model. A key that the catalog lacks keeps its rows, and nothing is drawn for them. |
+| `layer`, `instance_offset`, `instance_count` | A walk over one layer, and whether it is empty here |
+| `model_offset`, `model_count` | Which layer a model belongs to. Equal keys have equal ranges, so a model that two layers share is bound once. |
+
+A layer's id, plane, density, spacing, scale range, root offset, allowed underlays, exclusions, door clearance and
+edge fade are not in the table. Their effect is in the rows. Today's view reads the plane and the clearance again only
+to mark regions dirty, which the generation replaces.
+
+**Positions are float32 world metres,** unlike the rows of the other channels, because the managed distribution
+computes its lattice, its jitter and the thinning distance there. Do not add the origin of the region. Far from zero
+they are as coarse as the managed ones. The root offset moves a position along the normal, so it can lie just outside
+the region.
+
+##### Instance matrix
+
+`cover_transform` scales, turns about Y, tilts the Y axis onto the normal and moves to the position, for row vectors.
+It has to equal `SurfaceTransform` of the [managed evaluator](../KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs)
+in every bit.
+
+Portable arithmetic cannot do that, because the managed matrix differs between platforms. `Matrix4x4.CreateRotationY`
+takes sine and cosine from the C library of the platform, and .NET fuses the sums of a matrix product where the
+processor can. The native function takes the portable sine and cosine, so that all platforms draw the same matrix, and
+fuses the same sums. Few matrices then differ, in their last bits. This bound replaces the equal bits once the
+renderer accepts it:
+
+- M11, M12, M13, M31, M32 and M33 differ by at most four times the distance from `scale` to the next larger float.
+- Every other element has equal bits.
+
+The distance belongs to the scale and not to the element, because the two products of an element can cancel and leave
+a value whose own last place is far smaller.
+
+##### What refuses a batch
+
+The managed build throws at the first bad layer and then has no cover for the region. So one bad layer refuses the
+whole batch, before a generation or a finished product is returned. The checks run in this order:
+
+1. The tile size is outside 0.001 to 1,000 metres. Far outside, a ground normal loses its upward part in float and the
+   managed build throws. The key is the geometry block.
+2. A layer has a setting that the constructor of [`TileFoliageLayer`](../KhaozEngine.TileWorld/TileFoliageLayer.cs)
+   refuses, it stands on a plane that the world lacks, or its lattice over the region leaves the signed 32-bit
+   addresses or has more than 4,000,000 of them. The key is the foliage block. A live patch takes the settings as they
+   come, a density of the wrong length included, so this check cannot rely on the publisher.
+3. A region is unreadable. That is any region of the world with a null object slot, because the managed build visits
+   every object, or one under the batch with a short layer. A null slot far away leaves the generation as it was, so
+   after its repair a held batch is current again.
+
+A document without foliage layers has an empty batch, and none of these three can refuse it. An object footprint is
+measured in 64 bits, so one that ends past the last tile is cut there, while the managed rectangle throws.
+
+#### World interiors
+
+`read_world_interiors` returns what `TileWorldInteriors.Collect` derives from the document, for the whole world. It
+knows no window and no mesh, because both belong to the renderer. It is no channel of a region, since an empty world
+has no region to ask for. Such a world gives a product without rows. `read_world_interiors_generation` returns the
+generation without a build, as `read_region_generations` does.
+
+Both use the statuses and the refusal type of the region reads, so a renderer has one path for all of them. The
+`request` in a refusal holds the expected lineage and binding, and its other fields are zero. The checks run in this
+order, and the first that applies wins:
+
+| Reason | Refused when | Key |
+| --- | --- | --- |
+| `WrongFamily`, `WrongLineage` | As for a region | None |
+| `IncompleteCoverage` | As for a region. Missing foliage settings do not matter here. | The region or the block |
+| `WrongCatalog` | As for a region | None |
+| `ManagedOnlyInputs` | The tile size is outside 0.001 to 1,000 metres. | The geometry block |
+| `ManagedOnlyInputs` | A region lacks a plane of the world, has a null object slot, a height layer with fewer than 4,096 values or a settings layer with any other number than 4,096, or stores a roof on a plane that the world lacks. | The first such region |
+
+Settings are stricter than for a region, because the managed collector walks the whole layer. It puts surplus values
+on the tiles north of the region.
+
+| Table | Order and how a reader finds its rows | Empty |
+| --- | --- | --- |
+| `volumes` | By z, then x of the first tile of each rectangle | No indoor tile that is safe |
+| `roof_references` | `roof_offset` and `roof_count` of a volume, in the order of the volumes. Each value is an element of `roofs`. | No volume has a roof. A volume without one has the count zero. |
+| `roofs` | By object id, equal ids in the order of the document. Roofs that no volume names are in it, because an unreadable one is still reported. | No object resolves to a roof |
+| `unsafe_walls` | One row per wall object that takes its tile out of the interior, ordered as the roofs. Two walls on a tile are two rows. | Every wall is safe |
+
+- `tiles` and the footprint of a roof are world tiles. The footprint starts at `anchor_tile`, and its size can be zero
+  or negative, because a live edit is not validated. Add far edges up in 64 bits.
+- `sides` are the same edges in world metres on the lattice of the cells. World Z is the negated tile Z, so `north_z`
+  is the smaller one. Use them for outlines and for the touch test. A tile times the tile size is another float for
+  sizes such as 1.2 m.
+- `cell_metres` is `CellSizeFor` of the tile size. A window takes it as its cell size.
+- A volume runs from `lowest_plane` through `top_plane`. `ceiling_y_metres` can be below `floor_y_metres`, when an
+  authored upper plane dips under the lower one.
+- `archetype_key` is what the object stores. `archetype_id` is the id inside the record that the key resolves to. A
+  live edit can make them differ, and an edited id can be null, which is absent. `mesh` can be absent or empty, and
+  both mean no mesh.
+- `local_to_world` is `TileObjectPlacement.LocalToWorld` bit for bit, in float32 world metres.
+
+A held handle keeps its rows and text after the lease, the cache and the document are gone. The cache keeps only the
+newest interiors of its document, so `retire` has no bit for them.
+
+##### From the rows to an interior cut
+
+These steps give a renderer the result of `Collect`. Line numbers are those of
+[TileWorldInteriors.cs](../KhaozEngine.TileWorld/TileWorldInteriors.cs) unless another file is named.
+
+1. **Check the window** (line 51). It needs a finite corner, a finite and positive cell size, 1 to 4,096 cells and a
+   far corner that is finite and beyond the first. Its cell size is for sampling the meshes (step 2). A row touches the
+   window when `west_x` and `north_z` are at most its far corner and `east_x` and `south_z` are at least its near one,
+   so an edge that only touches counts (lines 266 to 271). `InteriorLattice.Corner` gives the far corner.
+2. **Load each mesh key once per collection** (lines 166 to 189), for all roofs in order. Ask the mesh source again in
+   every collection, because a file can be exported again without an edit of the document, and no generation shows
+   that. Sample a mesh at half the cell size of the window. A roof is unreadable when its key is absent or blank, when
+   the source has no mesh, or when that half is below 0.01 m. It stays out of all assignments.
+   [`sample_mesh`](src/worlddata/tiles/clearance_geometry.hpp) gives the managed samples. The highest point of a
+   readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the samples and not the vertices,
+   because a sample between two vertices can round above both.
+3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). The base is the lowest
+   floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof that no volume names does
+   not count, and a distant room without a roof does. No volume gives 0 and 0. The step is 0.01 m up to a range of
+   655.35 m, and the range divided by 65,534 above it. A top below the base, or one that is not finite, has no
+   encoding. The managed collector throws there.
+4. **Only then cut by the window** (lines 75 to 82 and 251 to 257). Keep the volumes whose `sides` touch it, in order,
+   each with its readable roofs in order. The outline is southwest, southeast, northeast, northwest. A volume whose
+   ceiling is below its floor stays in the result, and [the field
+   builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) throws on it (lines 27 and 28).
+5. **Report in this order** (lines 97 to 102, 157 to 159 and 181 to 182): each touching unsafe wall, then the first
+   touching unreadable roof per `archetype_id`, then an encoding step above 0.01 m. Test the touch before the id, or a
+   distant roof hides a near one.
+
+`Collect` runs again when the window moves or the generation changes. The generation follows every region block, so
+any edit and any region that loads changes it. Today's view compares a digest of the interior inputs first ([lines 111
+and 128 to 144](../KhaozEngine.TileWorld.Render3D/TileWorldView.InteriorCut.cs)). Here a reader compares the tables,
+the cell size and the text of the new product with those it holds and keeps its field when they are equal.
+
+#### Indoor fill
+
+`fill_interior` finds the room around an observer, as
+[`TileInteriorFill`](../KhaozEngine.TileWorld.Render3D/TileInteriorFill.cs) does. It takes a held lease, the expected
+lineage and the tile of the observer. The result owns its rows, so the caller keeps it without a handle. The call uses
+no cache and allocates nothing.
+
+- The fill goes over tiles with the `Indoors` setting that share an edge, on the plane of the seed. Two rooms that
+  meet at a corner are two rooms.
+- `tiles` holds the first `tile_count` tiles by z, then x, for a binary search. The rest of the array has no meaning.
+  `bounds` is the smallest rectangle around them.
+- `cut_off` is set when the fill holds 4,096 tiles and reaches one more. A room of exactly 4,096 tiles is complete, so
+  do not read the flag off the count. A fill that is cut off holds the same tiles as the managed one. A roof over any
+  other tile stays visible.
+- A seed that is not indoors, or whose region is unloaded or absent, gives `KHAOZ_OK` with no tile and empty bounds. A
+  seed on a plane that the world lacks is refused with `AbsentPlane`.
+- The fill ends at the last tile of the world and does not wrap.
+
+It checks `WrongFamily`, `WrongLineage`, `IncompleteCoverage` and `AbsentPlane` in this order and needs no catalog.
+While it runs it can be refused with `ManagedOnlyInputs`, for the first region it reaches that lacks the plane or
+whose settings layer ends before the tile. The `request` in a refusal holds the expected lineage, and the region and
+plane of the seed. Every status other than `KHAOZ_OK` leaves no tile. The fill has no generation. Run it again when
+the observer moves to another tile and when a new version is opened.
 
 #### World description
 

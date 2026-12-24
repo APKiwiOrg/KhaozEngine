@@ -327,7 +327,7 @@ TEST_SUITE("tiles_channels") {
     }
 
     TEST_CASE("EveryRefusalNamesItsReasonAndItsRegion") {
-        constexpr region_generations stale{1, 2, 3, 4, 5, 6, 7, 8};
+        constexpr region_generations stale{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
         const region_read_refusal old{{}, refused::ReentrantRead, true, tile_key(map_kind)};
         for (const auto& world : test::requests::request_worlds()) {
             CAPTURE(world.name);

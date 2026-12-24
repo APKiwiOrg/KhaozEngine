@@ -110,6 +110,8 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           & "$env:BUNDLE_ROOT/source/native/probes/window-system/setup-windows.ps1" "$env:RUNNER_TEMP/vulkan-profile"
+          # The script puts the SDK on PATH. The loader would find the layer there if the archive's own does not load.
+          Clear-Content $env:GITHUB_PATH
           $drivers = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
           New-Item -Path $drivers -Force | Out-Null
           $manifest = (Resolve-Path "$env:RUNNER_TEMP/vulkan-profile/mesa/lavapipe.json").Path

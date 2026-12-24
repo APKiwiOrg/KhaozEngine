@@ -686,12 +686,14 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 `cpp-vulkan-rehearsal.yml` runs the same archive and stages with lavapipe on free Ubuntu 22.04 and Windows Server 2022
 runners, and passes only if the adapter is llvmpipe. Its evidence and receipt carry `REHEARSAL` in their names and a
 schema of their own, and the verdict of the paid mode does not accept them. The lavapipe of Ubuntu 22.04 lacks the
-present fences, so both rounds of windows there prove the queue idle route. A separate job opens the same windows from
-the same archive on Ubuntu 24.04, where the driver and both loaders have the fences and each window has to use them. A
-window that stays closed or takes another route fails the rehearsal. That job also runs the contract tests, the cache
-and memory runs and the simulated losses. It ends long before the other two, and GitHub gives out a log only when its
-job ends. lavapipe saves the header of a pipeline cache and never a pipeline, so on software the cache run shows that
-the file is written and taken back, and no gain in time. Rehearse the commit before every paid dispatch.
+present fences, so both rounds of windows there prove the queue idle route. The Windows setup puts the Vulkan SDK on
+`PATH`, and the workflow takes it off again, because the loader would find the SDK's validation layer there if the
+archive's own did not load. A separate job opens the same windows from the same archive on Ubuntu 24.04, where the
+driver and both loaders have the fences and each window has to use them. A window that stays closed or takes another
+route fails the rehearsal. That job also runs the contract tests, the cache and memory runs and the simulated losses.
+It ends long before the other two, and GitHub gives out a log only when its job ends. lavapipe saves the header of a
+pipeline cache and never a pipeline, so on software the cache run shows that the file is written and taken back, and
+no gain in time. Rehearse the commit before every paid dispatch.
 
 ## CI matrix (`.github/workflows/cross-platform-gpu.yml`)
 

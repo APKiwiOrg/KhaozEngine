@@ -1577,16 +1577,20 @@ The `window` scenario above names the host and the backend by `KE_WINDOW_PROVIDE
 published player in a new process with neither variable, as a game starts. The run draws, resizes and closes
 like the first one, and `stock-window.json` has the same fields. The host, the route, the provider, the device
 and the source of the choice come from the opened window. `environment` lists the `KE_*` and `VK_*` variables
-that the player found. The cell fails with:
+that the player found. The cell fails with one of these reasons, or with a reason of the `window` checks:
 
 | Reason | Cause |
 | --- | --- |
-| `WINDOW_HOST` or `WINDOW_ROUTE` | The engine opened another host than SDL, or the backend took another route to the window. |
-| `STOCK_DEFAULT` | The provider or the device is not the C++ one of the system, or a pin chose the backend. |
-| `STOCK_VARIABLE` | One of the two variables was set. A blank value counts. |
-| `STOCK_ENVIRONMENT` | The receipt does not hold the variables of this start. |
-| `PLAYER_EXIT` | The player refused the start or its run failed. `refusal` names why no window opened, or the provider and device when the device is a managed one. |
+| `WINDOW_HOST` | The engine opened another host than SDL, and the run passed there. `actual` names it. |
+| `PLAYER_EXIT` | The player refused the start or its run failed. The refusal names what the player wrote. |
 | `PLAYER_RECEIPT` | The player ended before it wrote its receipt. |
+| `STOCK_VARIABLE` | One of the two variables was set. A blank value counts. |
+
+`PLAYER_EXIT` carries the `refusal` of the player when no window stayed open. Its family is `StockDefault`, with the
+provider and the device, when the engine opened a managed device. When the run failed after the window opened,
+`host`, `route`, `provider` and `device` say on what, and `failure` or `closeFailure` names the exception. An SDL
+window whose backend took another route ends this way too. The checker also has the reasons `WINDOW_ROUTE`, `STOCK_DEFAULT` and `STOCK_ENVIRONMENT`. No
+receipt of today's player reaches them, because the player fails first or lists its own variables.
 
 The two Win32 cells skip `stock-window`, because the [Showcase](#packed-windows-showcase) starts the stock host
 on Windows. `cell.json` and the job summary give that reason. `SKIPPED` in

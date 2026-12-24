@@ -74,8 +74,17 @@ def check_success(report, exit_code, rid, mode, version, abi, image, digest, val
     check_features(started, runtime.get("gpu"), rid, validation_requested)
 
 
+def player_account(report):
+    """What the player recorded about a start that failed, so that the refusal of the cell names it."""
+    started, window = report.get("started") or {}, (report.get("packed") or {}).get("window") or {}
+    account = {"refusal": report.get("refusal"), "host": window.get("windowHost"), "route": window.get("windowRoute"),
+               "failure": window.get("failure"), "closeFailure": window.get("closeFailure"),
+               "provider": (started.get("provider") or {}).get("type"), "device": (started.get("device") or {}).get("type")}
+    return {name: value for name, value in account.items() if value is not None}
+
+
 def check_startup(report, exit_code, rid, *, window=False, stock=False):
-    require(exit_code == 0, "PLAYER_EXIT", actual=exit_code, refusal=report.get("refusal"))
+    require(exit_code == 0, "PLAYER_EXIT", actual=exit_code, **player_account(report))
     require(report.get("schema") == 1, "RECEIPT_SCHEMA", actual=report.get("schema"))
     return check_provider(report, rid, window=window, stock=stock)
 

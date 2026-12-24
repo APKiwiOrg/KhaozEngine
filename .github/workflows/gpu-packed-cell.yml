@@ -127,7 +127,7 @@ jobs:
           sw_vers | tee "$RUNNER_TEMP/packed-provisioning.log"
           [[ "$(sw_vers -productVersion)" == 26.* && "$(uname -m)" == arm64 ]]
           bash scripts/run-packed-gpu-window-profiles.sh
-      - name: 'Test: every window cell started on the engine defaults'
+      - name: 'Test: every window cell started on the engine defaults or skips it by name'
         if: inputs.window-profiles != ''
         shell: bash
         run: |

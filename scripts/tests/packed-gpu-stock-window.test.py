@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import runpy
+import shlex
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -18,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import packed_gpu_stock_window as stock_window
 from packed_gpu_assets import CellRefusal, LIBRARIES, read_json
 from packed_gpu_gate_cells import opened, stock, write
+from packed_gpu_gate_workflows import Document
 from packed_gpu_stock_window import SCENARIO, SKIPPED, check_stock_window, check_system
 from packed_gpu_window import PROFILES, WINDOW_HOSTS
 
@@ -25,6 +27,7 @@ CELL = importlib.import_module("run-packed-gpu-cell")
 FIXTURE = runpy.run_path(str(Path(__file__).with_name("packed-gpu-window.test.py")))
 WINDOWS = {"win32-lavapipe", "win32-swiftshader"}
 LAUNCH = "KE_PACKED_WINDOW_LAUNCH"
+LAST_STEP = "Test: every window cell started on the engine defaults or skips it by name"
 
 
 class StockWindowTests(unittest.TestCase):
@@ -81,12 +84,21 @@ class StockWindowTests(unittest.TestCase):
                 with self.subTest(profile=name, path=path, value=value):
                     self.refusal(reason, lambda: check_stock_window(changed, 0, *expected))
 
-    def test_a_player_that_opened_no_window_is_refused_with_its_own_reason(self):
+    def test_a_player_that_failed_is_refused_with_what_it_wrote(self):
+        opened_device = "KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuWindowDevice"
+        for refusal in (dict(family="NativeWindowException", reason="LibraryUnavailable"),
+                        dict(family="StockDefault", device="KhaozEngine.Gpu.Vulkan.Internal.VulkanGpuDevice")):
+            report, expected = self.fixture("linux-x64-x11")
+            report["packed"]["window"] = None
+            report.update(started=None, refusal=refusal)
+            with self.subTest(family=refusal["family"]):
+                found = self.refusal("PLAYER_EXIT", lambda: check_stock_window(report, 2, *expected))
+                self.assertEqual(dict(actual=2, refusal=refusal), found)
         report, expected = self.fixture("linux-x64-x11")
-        report["packed"]["window"] = None
-        report.update(started=None, refusal=dict(family="NativeWindowException", reason="LibraryUnavailable"))
-        found = self.refusal("PLAYER_EXIT", lambda: check_stock_window(report, 2, *expected))
-        self.assertEqual("LibraryUnavailable", found["refusal"]["reason"])
+        report["packed"]["window"].update(windowRoute="borrowed-handles", failure="InvalidOperationException")
+        found = self.refusal("PLAYER_EXIT", lambda: check_stock_window(report, 1, *expected))
+        self.assertEqual(("sdl", "borrowed-handles", "InvalidOperationException", opened_device),
+                         tuple(found.get(key) for key in ("host", "route", "failure", "device")))
 
     def run_cell(self, name, change=lambda report: None):
         """Run a window cell whose player answers from fixtures and records the variables it was started with."""
@@ -178,6 +190,12 @@ class StockWindowTests(unittest.TestCase):
                 write(evidence / "cell.json", cell)
                 if name in WINDOWS:
                     continue
+                launch = evidence / f"{SCENARIO}-profile.json"
+                record = read_json(launch)
+                write(launch, record | {"profile": "win32-lavapipe"})
+                with self.subTest(profile=name, launch="of another cell"):
+                    self.assertEqual(name, self.refusal("WINDOW_PROFILE", check)["expected"])
+                write(launch, record)
                 receipt = evidence / f"{SCENARIO}.json"
                 original = receipt.read_text()
                 write(receipt, read_json(evidence / "window.json"))
@@ -208,11 +226,24 @@ class StockWindowTests(unittest.TestCase):
     def test_every_hosted_window_job_ends_with_that_command(self):
         roster = runpy.run_path(str(Path(__file__).with_name("packed-gpu-gate-roster.test.py")))
         jobs = [job for job in roster["jobs"](roster["PACKED"]) if "/ gpu-packed-" in job.name and job.runner]
-        checked = {job.name: [step.runs for step in job.steps if step.name == "Test: every window cell started on the engine defaults"]
-                   for job in jobs}
-        windows = {name for name in checked if name.endswith("packed window profiles")}
+        tests = {job.name: [(step.name, step.runs) for step in job.steps
+                            if step.runs is not False and (step.name or "").startswith("Test: ")] for job in jobs}
+        windows = {name for name in tests if name.endswith("packed window profiles")}
         self.assertEqual(len(LIBRARIES), len(windows))
-        self.assertEqual({name: [name in windows] for name in checked}, checked)
+        for name, steps in tests.items():
+            with self.subTest(job=name):
+                if name in windows:
+                    self.assertEqual((LAST_STEP, True), steps[-1])
+                else:
+                    self.assertNotIn(LAST_STEP, dict(steps))
+        workflow = "gpu-packed-cell.yml"
+        steps = Document(workflow, roster["WORKFLOWS"][workflow]).read()["jobs"]["packed"]["steps"]
+        step, = [step for step in steps if step.get("name") == LAST_STEP]
+        # Only `shell: bash` sets pipefail, without which tee hides the refusal.
+        self.assertEqual({"name", "if", "shell", "run"}, step.keys())
+        self.assertEqual("bash", step["shell"])
+        self.assertEqual(["python", "-B", "scripts/packed_gpu_stock_window.py", "$KE_PACKED_WORK", "$KE_PACKED_FEED",
+                          "$KE_PACKED_RID", "|", "tee", "-a", "$GITHUB_STEP_SUMMARY"], shlex.split(step["run"]))
 
 
 if __name__ == "__main__":

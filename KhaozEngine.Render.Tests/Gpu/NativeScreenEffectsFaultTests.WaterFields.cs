@@ -157,7 +157,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     public void FieldsLiveAsLongAsManagedKeepsThem(int extent)
     {
         var managed = Walk(RendererKind.Managed);
-        Assert.Equal([1, 1, 0, 0, 0, 0, 0, 0], managed.ConvertAll(step => step.Images));
+        Assert.Equal([1, 1, 0, 0, 0, 0, 0, 0, 1, 0], managed.ConvertAll(step => step.Images));
         Assert.Equal(managed, Walk(RendererKind.Native));
 
         List<(int Images, WaterOpticsStats Stats)> Walk(RendererKind renderer)
@@ -186,6 +186,17 @@ public sealed partial class NativeScreenEffectsFaultTests
             Settle(null);
             Count();
             Assert.Equal(0, rig.Created(DelayImageFailure, () => Settle(wide)));
+            Count();
+            var last = scene.LoadWaterOpticsField(Lattice());
+            Settle(wide, last);
+            Count();
+            // No frame draws water again, so the frames without any have to let go of the field.
+            scene.UnloadWaterOpticsField(last);
+            for (int i = 0; i < 4; i++)
+            {
+                rig.Record(_ => basin.DrawFloor());
+                rig.Live();
+            }
             Count();
             rig.Close();
             return steps;
@@ -246,12 +257,15 @@ public sealed partial class NativeScreenEffectsFaultTests
             _facets = scene.LoadWaterOpticsTriangles(Facets());
         }
 
+        internal void DrawFloor() => _scene.Draw(_floor, Matrix4x4.CreateTranslation(_scene.Camera.Target - Vector3.UnitY),
+            new Color(.7f, .5f, .3f));
+
         internal void Draw(Bed sea, Bed pond, WaterBathymetry? shore, WaterOpticsHandle lattice = default)
         {
             var at = _scene.Camera.Target;
             _scene.EffectTimeSeconds = .5f;
             _scene.Post.Water.Bathymetry = shore;
-            _scene.Draw(_floor, Matrix4x4.CreateTranslation(at - Vector3.UnitY), new Color(.7f, .5f, .3f));
+            DrawFloor();
             Water(at - Vector3.UnitX, 1.5f, null, sea);
             Water(at + new Vector3(1f, .05f, 0f), 1f, _still, pond);
             Water(at + new Vector3(0f, .1f, 1.5f), .5f, _still, Bed.None);

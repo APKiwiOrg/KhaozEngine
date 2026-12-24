@@ -133,9 +133,17 @@ public sealed class NativeRendererWaterRefusalTests
                 "before the preparation" => () => scene.PrepareFrame(Width, Height),
                 _ => () => Record(device, scene, target),
             });
+            // A producer without that check gets the frame without the plane.
+            uint? without = renderer == RendererKind.Native && gone == "before the record"
+                ? LibraryDraws(device, scene, target) : null;
             var live = scene.LoadWaterOpticsField(bed);
             scene.Begin();
             Draw(live);
+            if (without is { } draws)
+            {
+                scene.PrepareFrame(Width, Height);
+                Assert.Equal(draws + 1, LibraryDraws(device, scene, target));
+            }
             Record(device, scene, target);
             scene.UnloadWaterOpticsField(live);
         }
@@ -151,6 +159,23 @@ public sealed class NativeRendererWaterRefusalTests
             optics: new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f))));
 
         static void Refused(Action use) => Assert.Throws<ArgumentException>(use);
+    }
+
+    /// <summary>Records the prepared view without the checks of the scene and returns how many draws it holds.</summary>
+    static unsafe uint LibraryDraws(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
+    {
+        khaoz_render_record_results results;
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+        {
+            khaoz_render_refusal refusal;
+            Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_render_record(scene.NativeRendererTokenForTests,
+                ((INativeGpuToken)commands).NativeToken, ((INativeGpuToken)target).NativeToken, &results, &refusal));
+            (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+        return results.recorded_draw_count;
     }
 
     static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)

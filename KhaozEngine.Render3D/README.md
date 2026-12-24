@@ -43,12 +43,13 @@ never drawn and a refused draw leave it alone. A frame refuses with `Water` when
 `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
 Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
 loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
-prepared or recorded. `WaterOpticsStats` counts as on the managed renderer. The recording draws the inputs that
-`PrepareFrame` captured, so a water or output setting changed after it waits for the next frame and is not refused.
-`Post.Water.Bathymetry` is uploaded natively at the preparation that first sees it, and again when its `Revision` or
-the object changes. An edit uploads a new texture and retires the old one after the next recorded view with water, so it
-never waits for the device. Switching the same field off and on again uploads nothing. Procedural waves read no
-bathymetry, so a field shows in the picture only with the FFT ocean.
+prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves
+no retired bytes. The recording draws the inputs that `PrepareFrame` captured, so a water or output setting changed
+after it waits for the next frame and is not refused. `Post.Water.Bathymetry` is uploaded natively at the preparation
+that first sees it, and again when its `Revision` or the object changes. An edit uploads a new texture and retires the
+old one after the first recorded view that carries the new one, so it never waits for the device. Switching the same
+field off and on again uploads nothing. Procedural waves read no bathymetry, so a field shows in the picture only with
+the FFT ocean.
 `WaterColumnLight` draws natively for a plane whose `FloorY` equals its `SurfaceY`, and
 `WaterColumnLightDiagnostics` reports it as the managed renderer does. Any deeper or unbounded body also dims
 the lit receivers under it, which the native renderer cannot do yet, so such a plane refuses with `Water`.

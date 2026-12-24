@@ -657,7 +657,7 @@ def qualified_package(scratch, destination, rid, entry, origin):
 
 
 def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, native=NATIVE, gpu_suite=None,
-                 physics_qualification=None, gpu_package=None, gpu_product_run=None):
+                 physics_qualification=None, gpu_package=None, gpu_product_run=None, gpu_run=None):
     if gpu_product_run:
         run_id, branch = gpu_product_run
         runs = [{"databaseId": run_id, "headSha": source["commit"], "headBranch": branch,
@@ -665,7 +665,8 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
     else:
         merged = merged_heads(source["native_inputs"], native)
         runs = (run for run in successful_runs() if trusted_run(run, native)
-                and producer_candidate(run, source["native_inputs"], native, merged))
+                and producer_candidate(run, source["native_inputs"], native, merged)
+                and gpu_run in (None, run["databaseId"]))
     for run in runs:
         run_id = run["databaseId"]
         pull_request = run["event"] == "pull_request"
@@ -729,12 +730,15 @@ def hosted_stage(cache, domains, source, *, verify_repository=False, rid=None, n
             return cache
     if gpu_product_run:
         raise StageUnavailable(f"Product CI run {run_id} cannot qualify {branch} at {source['commit']}.")
+    if gpu_run:
+        raise StageUnavailable(f"Product CI run {gpu_run} has no available stage for {source['native_inputs']}.")
     if gpu_package:
         raise StageUnavailable(f"No successful Product CI run has the requested package for tree {source['tree']}.")
     raise StageUnavailable(f"No successful Product CI run has an available stage for {source['native_inputs']}.")
 
 
-def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None):
+def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_package=None, gpu_product_run=None,
+            gpu_run=None):
     source = pack_source_identity()
     domains = domain_set(subprocess.check_output(
         [sys.executable, "-B", str(NATIVE_SCRIPTS / "check-native-abi.py"), "--list-domains"], text=True,
@@ -742,7 +746,7 @@ def resolve(explicit, *, hosted_only=False, gpu_suite=None, rid=None, gpu_packag
     if hosted_only:
         destination = Path(tempfile.mkdtemp(prefix="verified-native-stage-")) / "stage"
         return hosted_stage(destination, domains, source, verify_repository=True, gpu_suite=gpu_suite, rid=rid,
-                            gpu_package=gpu_package, gpu_product_run=gpu_product_run)
+                            gpu_package=gpu_package, gpu_product_run=gpu_product_run, gpu_run=gpu_run)
     if explicit:
         return check_stage(Path(explicit).resolve(strict=True), domains, source)
     cache_home = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
@@ -777,6 +781,8 @@ def main():
     parser.add_argument("--gpu-suite-package", type=Path, help="Keep the matching verified Native nupkg at this path")
     parser.add_argument("--gpu-suite-product-run", nargs=2, metavar=("RUN_ID", "BRANCH"),
                         help="Require this successful Product CI dispatch and exact checkout")
+    parser.add_argument("--gpu-suite-run", type=int, metavar="RUN_ID",
+                        help="Take the stage from this successful Product CI run with the checkout's native inputs")
     args = parser.parse_args()
     stage = args.current_physics_stage or args.retained_physics_stage
     if (args.rid or args.checkout or args.same_run_stage or args.allow_local_build or args.physics_qualification
@@ -793,6 +799,8 @@ def main():
         parser.error("--single-rid requires GPU suite qualification")
     if args.gpu_suite_package and (not args.single_rid or args.gpu_suite_rid != "osx-arm64"):
         parser.error("The GPU package output requires a single qualified osx-arm64 stage")
+    if args.gpu_suite_run and (not args.single_rid or args.gpu_suite_product_run):
+        parser.error("--gpu-suite-run requires a single qualified GPU stage and no --gpu-suite-product-run")
     gpu_product_run = None
     if args.gpu_suite_product_run:
         run_id, branch = args.gpu_suite_product_run
@@ -822,7 +830,7 @@ def main():
         else:
             stage = resolve(explicit, hosted_only=args.hosted_only, gpu_suite=gpu_suite,
                             rid=args.gpu_suite_rid if args.single_rid else None, gpu_package=args.gpu_suite_package,
-                            gpu_product_run=gpu_product_run)
+                            gpu_product_run=gpu_product_run, gpu_run=args.gpu_suite_run)
             print(stage.as_posix())
     except GitHubTransientFailure as error:
         print(f"native-stage: {error}", file=sys.stderr)

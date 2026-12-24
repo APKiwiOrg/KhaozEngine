@@ -17,13 +17,16 @@ Installs the `ke-tileedit` command. The tool package includes `khaoz_native` und
 
 ## Wiring into an MCP client
 
-Register it as an MCP server. For a source run, point `KhaozNativeLibPath` at the directory containing the
-host library with the [worlddata domain](../native/README.md#world-data-domain). Replace the example's stage and
-RID with your own. The build copies the library into the tool output.
+Register it as an MCP server. For a source run, build the
+[native library for source runs](../native/README.md#library-for-source-runs) first. Its worlddata domain opens the tile
+world and its gpu domain draws the renders. Replace `/path/to/KhaozEngine` with the absolute path of the checkout and
+`macos-arm64` with the preset of your host.
 
 ```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
+claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/KhaozEngine/native/out/build/macos-arm64
 ```
+
+To edit without renders, a library with the [worlddata domain](../native/README.md#world-data-domain) is enough.
 
 Against the packaged tool, once installed globally:
 
@@ -44,7 +47,7 @@ Equivalent `.mcp.json` entry (repo-local form):
   "mcpServers": {
     "ke-tileedit": {
       "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
+      "args": ["run", "--project", "/path/to/KhaozEngine/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/KhaozEngine/native/out/build/macos-arm64"]
     }
   }
 }

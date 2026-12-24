@@ -89,22 +89,7 @@ namespace KhaozEngine.Game
         /// </summary>
         public WindowMode WindowMode;
 
-        /// <summary>
-        /// Whether the window takes keyboard focus and comes to the foreground when it is created. <c>null</c> (the
-        /// default) and <c>true</c> both mean yes, which is what every build has done. <c>false</c> creates it with
-        /// the GLFW <c>FOCUSED</c> and <c>FOCUS_ON_SHOW</c> hints off, so the window appears without stealing the
-        /// keyboard from whatever the developer is typing in. Being nullable, a default-constructed struct and a
-        /// <see cref="For"/> result both keep focus on, and a caller opts out explicitly.
-        /// <para>Applied at window creation, so it is honoured on the default window. A custom
-        /// <see cref="WindowFactory"/> must forward it itself (the <see cref="AppWindow"/> constructor takes it as
-        /// its last argument).</para>
-        /// <para><b>macOS caveat.</b> The window does not take keyboard focus, but the PROCESS can still come to the
-        /// front on the first window of a run: GLFW's cocoa init finishes launching the app as a regular UI
-        /// application and macOS activates it, and neither GLFW 3.4 nor the cocoa hints Silk exposes has a lever for
-        /// that. Expect a quiet window and a possible one-time app activation. See
-        /// <c>docs/USING-KHAOZENGINE.md</c>.</para>
-        /// <para><c>KE_WINDOW_FOCUS=0</c> overrides this for a run.</para>
-        /// </summary>
+        /// <summary>Whether the window takes the keyboard when it opens, which null means too. A custom <see cref="WindowFactory"/> passes it on itself.</summary>
         public bool? FocusOnLaunch;
 
         /// <summary>
@@ -153,11 +138,7 @@ namespace KhaozEngine.Game
         /// </summary>
         public string? WindowIconPath;
 
-        /// <summary>
-        /// Optional explicit, already-decoded icon images (e.g. 16/32/48 px) for GLFW to pick from per DPI. Takes
-        /// priority over <see cref="WindowIconPath"/>. Each is mapped to a <see cref="WindowIcon"/> and applied via
-        /// <see cref="AppWindow.SetIcon"/> (Windows/Linux runtime icon; no-op on macOS).
-        /// </summary>
+        /// <summary>Decoded window icons in several sizes, such as 16, 32 and 48 pixels, which win over <see cref="WindowIconPath"/>.</summary>
         public IReadOnlyList<ImageRgba>? WindowIcons;
 
         /// <summary>

@@ -121,11 +121,8 @@ surface_admission inspect_surface(const VolkInstanceTable& api, const surface_ca
     result.mode_count = static_cast<uint32_t>(modes.size());
     if (!has_window_format(formats) || modes.empty())
         result.reason = KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE;
-    else if (candidate.completion.required) {
+    else if (candidate.completion.requested)
         result.fence_extension = present_fence_extension(api, candidate);
-        if (result.fence_extension == nullptr)
-            result.reason = KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION;
-    }
     return result;
 }
 
@@ -137,8 +134,6 @@ const char* surface_rejection(khaoz_gpu_reason reason) noexcept {
         return "No queue family presents to this surface";
     case KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE:
         return "This surface needs a usable color format and present mode";
-    case KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION:
-        return "The window needs swapchain maintenance present fences";
     default:
         return nullptr;
     }

@@ -68,7 +68,7 @@ public sealed class NativeCreationGuardTests
     [Fact]
     public void VulkanEligibilityRefusalKeepsEveryCandidateAndItsIndependentReason()
     {
-        VulkanPhysicalDeviceInfo[] candidates = [new("device A", VulkanPhysicalDeviceClass.Discrete, false, false, "feature absent"), new("device B", VulkanPhysicalDeviceClass.Integrated, false, false, null)];
+        VulkanPhysicalDeviceInfo[] candidates = [new("device A", VulkanPhysicalDeviceClass.Discrete, false, false, "feature absent", 1u << 22), new("device B", VulkanPhysicalDeviceClass.Integrated, false, false, null, VulkanDeviceRequirements.MinimumApiVersion)];
         var refusal = Assert.Throws<VulkanBackendCreationStateException>(() => VulkanBackendCreationChecks.RequireEligibleDeviceForTests(false, candidates));
         Assert.Equal(VulkanBackendCreationRefusal.EligibleDeviceMissing, refusal.Reason);
         Assert.Equal(2, refusal.CandidateCount);

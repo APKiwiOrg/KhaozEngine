@@ -92,9 +92,9 @@ cap Metal - `FrameCap.Auto` (the default) does that. The engine warns once only 
 free-run with vsync on Metal.
 
 **Launch placement** (since 18.14.0), the creation-time half of the above. `GameAppOptions.FocusOnLaunch` (a
-`bool?`, null and true both mean focus) creates the window with the GLFW `FOCUSED` and `FOCUS_ON_SHOW` hints off
-when false, so it appears without stealing the keyboard. On macOS that holds for the keyboard, but the process
-can still become the active app on the first window of a run, which no GLFW hint controls.
+`bool?`, null and true both mean focus) shows the window without activating it when false, so it appears without
+stealing the keyboard. On macOS that holds for the keyboard, but the process can still become the active app on the
+first window of a run, which macOS decides.
 `GameAppOptions.InitialMonitor` (`Saved` by default and so no engine action, else `Primary` / `Rightmost` /
 `Leftmost` / `At(index)`) is applied by `Run` after `OnLoad`, so an explicit choice beats a position the game
 restored at boot, and it works on a custom `WindowFactory` window too. `KE_WINDOW_MONITOR` and `KE_WINDOW_FOCUS`
@@ -112,7 +112,7 @@ Set `GameAppOptions.WindowIconPath` (a PNG) or `WindowIcons` (explicit decoded `
 wins over the path) for the runtime window/taskbar icon; `GameApp` decodes via `Render2D.ImageRgba`
 and applies it through `AppWindow.SetIcon` while the window is still hidden, then shows it, so the Windows
 taskbar button is born with the icon. Windows/Linux get the live title-bar/taskbar icon. On macOS
-`SetIcon` is a no-op (GLFW can't set the Dock icon), so when `WindowIconPath` is set `GameApp` also feeds that
+`SetIcon` is a no-op (a macOS window has no icon of its own), so when `WindowIconPath` is set `GameApp` also feeds that
 PNG to `AppWindow.SetMacDockIcon` to set the Cocoa Dock / Cmd-Tab icon at runtime (fixes the generic document
 icon on an unbundled `dotnet run`). The Windows `.exe` icon stays a per-game `<ApplicationIcon>`.
 
@@ -129,7 +129,7 @@ instance of the game to run at a time. `GameApp`'s constructor claims a named OS
 set throws). If another instance already holds the key, this process asks it to come to the foreground, logs
 one line, and exits cleanly (code 0) without ever constructing a window. The owning instance listens for that
 foreground request on a background thread and drives the actual OS focus call (`AppWindow.RequestForeground`)
-from inside its own `Run` frame loop, since GLFW is not thread-safe for that call off the main thread. See
+from inside its own `Run` frame loop, since a window takes calls only on the thread that owns it. See
 `KhaozEngine.App`'s README ("SingleInstanceGuard") for how this composes with a forced `AppRelaunch.Restart`
 and resolves the auto-updater's relaunch-stacking gap (`KhaozEngine.Updates`), so a post-update relaunch that
 lands on a still-running sibling self-resolves instead of stacking a third window.

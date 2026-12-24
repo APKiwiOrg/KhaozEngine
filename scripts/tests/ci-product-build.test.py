@@ -326,7 +326,8 @@ def check_resolver_checkout_history():
     consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
     problems = []
     for name in ('ci', 'cross-platform-gpu', 'gpu-vulkan-sync', 'terrain-format', 'physics-rebase-perf',
-                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance'):
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance',
+                 'cpp-vulkan-prepare'):
         workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
         assert consumers.search(workflow), name
         for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
@@ -941,7 +942,8 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         software = [row for row in rows if row['backend'] != 'metal-native']
         assert len(metal) == len(metal_shards) and {row['shard'] for row in metal} == metal_shards, event
         assert all(row['full'] == (event != 'pull_request') for row in metal), event
-        assert {row['backend'] for row in software} == {'direct3d11-native', 'vulkan-native'}
+        assert {row['leg'] for row in software} == {'windows-vulkan-native', 'vulkan-native'}, event
+        assert {row['provider'] for row in rows} == {'stock'} and values['fxc'] == 'true', event
         assert len(software) == 2 and all(row['shard'] == '' and not row['full'] for row in software), event
         assert [row['backend'] for row in json.loads(values['sharded'])] == (
             ['metal-native'] if event == 'merge_group' else []), event

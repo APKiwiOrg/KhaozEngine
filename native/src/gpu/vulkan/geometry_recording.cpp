@@ -9,7 +9,7 @@ void recording::set_vertex_buffer(uint32_t slot, const std::shared_ptr<buffer>& 
     if (binding.resource == resource && binding.offset == offset)
         return;
 
-    buffers.insert(resource);
+    list_buffer(resource);
     binding = {resource, offset, true};
 }
 
@@ -18,7 +18,7 @@ void recording::set_index_buffer(const std::shared_ptr<buffer>& resource, VkInde
     if (binding.resource == resource && binding.offset == offset && geometry_.index_format == format)
         return;
 
-    buffers.insert(resource);
+    list_buffer(resource);
     binding = {resource, offset, true};
     geometry_.index_format = format;
 }

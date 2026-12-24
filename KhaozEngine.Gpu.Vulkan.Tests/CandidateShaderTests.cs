@@ -252,8 +252,8 @@ public sealed partial class CandidateTests
         {
             Assert.Same(entered, await Task.WhenAny(entered, creation));
             fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-            var loss = Assert.Throws<VulkanResultException>(() => device.Submit(commands));
-            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+            device.Submit(commands);
+            Assert.True(device.Diagnostics.IsDeviceLost);
         }
         finally
         {
@@ -263,7 +263,7 @@ public sealed partial class CandidateTests
         }
 
         Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, failure.Reason);
-        Assert.Equal(nameof(IGpuResourceFactory.CreateShaders), failure.Call);
+        Assert.Equal("vkQueueSubmit2", failure.Call);
         Assert.Equal(-4, failure.ResultCode);
         AssertValidated(device);
     }

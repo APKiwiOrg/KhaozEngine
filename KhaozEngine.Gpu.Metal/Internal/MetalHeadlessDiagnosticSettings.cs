@@ -15,7 +15,9 @@ internal sealed record MetalHeadlessDiagnosticSettings(GpuPipelineDiagnosticRequ
     internal GpuEffectiveDiagnosticConfiguration EffectiveConfiguration(ulong registryId, bool debugLayer, string? stageCache)
     {
         string key = "registry:" + registryId.ToString("x16", CultureInfo.InvariantCulture);
-        if (AdapterKey is { } pinned && pinned != key) throw new InvalidOperationException("The Metal registry ID differs from the frozen adapter.");
+        if (AdapterKey is { } pinned && pinned != key)
+            throw new MetalBackendCreationStateException(MetalBackendCreationRefusal.PinnedAdapterUnavailable,
+                "The Metal registry ID differs from the frozen adapter.") { AdapterKey = pinned };
         GpuDiagnosticOption[] cache = stageCache is null ? [] : [new("cache.msl", stageCache)];
         return new(GpuBackendKind.MetalNative, key, "Metal driver version unavailable, OS=" + Environment.OSVersion.VersionString,
             Diagnostics, Diagnostics.CompilerMetadata, false, debugLayer, Validation.ShaderValidationArmed, false, false, 0,

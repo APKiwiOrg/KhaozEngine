@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -30,7 +31,8 @@ public sealed partial class AppWindowDisposalTests
 
     internal static void ReplayPlacement(string scenario)
     {
-        using var window = CreateWindow("placement replay");
+        using var window = CreateWindow("placement replay",
+            kind: scenario is "place-late" or "place-unknown" ? GpuWindowKind.X11 : default);
         EnableFullscreenControls();
         AddScaledDisplay(1);
         if (scenario == "place-refused-entry") DeferFullscreenEntry(false);
@@ -86,12 +88,14 @@ public sealed partial class AppWindowDisposalTests
                 break;
             case "place-set":
                 window.MoveTo(90, 70);
-                Drag(200, 150);
                 ReturnsThroughBorderless(window, At(90, 70));
+                Drag(200, 150);
+                ReturnsThroughBorderless(window, At(200, 150));
                 window.ApplyDisplay(window.CurrentDisplay with { X = 130, Y = 110 });
                 window.ApplyDisplay(window.CurrentDisplay with { FrameCapHz = 30 });
-                Drag(200, 150);
                 ReturnsThroughBorderless(window, At(130, 110));
+                Drag(200, 150);
+                ReturnsThroughBorderless(window, At(200, 150));
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.MoveTo(170, 120);
                 window.WindowMode = WindowMode.Windowed;
@@ -160,25 +164,25 @@ public sealed partial class AppWindowDisposalTests
                 Drag(monitors[1].X + 60, 40);
                 LosePlace();
                 window.WindowMode = WindowMode.Windowed;
-                AssertBounds(Centred(monitors[1]), window);
+                AssertBounds(At(monitors[1].X + 60, 40), window);
                 window.ServiceWindow();
                 LosePlace();
-                // The system moves it to the other display. Assigned again there, the mode shows no place of its own.
+                // The system moves it to the other display, which is not where the player left it.
                 RestoreCompositorBounds(id, monitors[0].X, monitors[0].Y, monitors[0].Width, monitors[0].Height);
                 window.ServiceWindow();
                 window.WindowMode = WindowMode.BorderlessFullscreen;
                 window.WindowMode = WindowMode.Windowed;
-                AssertBounds(Centred(monitors[0]), window);
-                Drag(monitors[1].X + 60, 40);
+                AssertBounds(At(monitors[1].X + 60, 40), window);
+                Drag(monitors[1].X + 90, 70);
                 LosePlace();
                 Minimized(id, true);
                 window.WindowMode = WindowMode.Windowed;
-                ReturnsTo(Centred(monitors[1]), window, id);
+                ReturnsTo(At(monitors[1].X + 90, 70), window, id);
                 LosePlace();
                 window.WindowMode = WindowMode.ExclusiveFullscreen;
                 window.WindowMode = WindowMode.Windowed;
                 AnswerRequests(id);
-                AssertBounds(Centred(monitors[1]), window);
+                AssertBounds(At(monitors[1].X + 90, 70), window);
                 break;
             case "place-late":
                 window.WindowMode = WindowMode.BorderlessFullscreen;
@@ -323,11 +327,12 @@ public sealed partial class AppWindowDisposalTests
         // The player moves the window between two turns.
         void Drag(int x, int y)
         {
+            Settle(window);
             RestoreCompositorBounds(id, x, y, 400, 300);
             window.ServiceWindow();
         }
 
-        // Borderless mode comes before the system has put the window back, so nobody has seen its own place.
+        // Borderless mode comes before the system has put the window back, so the window never shows its place there.
         void LosePlace()
         {
             EnterSystemFullscreen(id);
@@ -346,5 +351,49 @@ public sealed partial class AppWindowDisposalTests
             var (x, y) = WindowPlacement.CenterOn(monitor, 400, 300);
             return (x, y, 400, 300);
         }
+    }
+
+    [NativeFact]
+    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
+
+    internal static void ReplayScaledPlace()
+    {
+        using var first = CreateWindow("first");
+        EnableFullscreenControls();
+        var fit = (Fraction: 0.75f, MaxScale: 2f);
+        (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (170, 140, 640, 480);
+
+        using (var plain = CreateWindow("plain", width: 400, height: 300)) AssertBounds(placedBySdl, plain);
+        using (var tall = CreateWindow("tall", width: 800, height: 600))
+        {
+            AssertBounds((90, 100, 800, 600), tall);
+            tall.InitialMonitor = InitialMonitor.Primary;
+            tall.ApplyLaunchPlacement();
+            AssertBounds((90, 100, 800, 600), tall);
+        }
+        using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
+            AssertBounds(placedBySdl with { Width = 640, Height = 480 }, wayland);
+        // GameApp asks for its mode before the first turn, while X11 still has time to answer the opening place.
+        using (var x11 = CreateWindow("x11", kind: GpuWindowKind.X11, width: 400, height: 300, fit: fit))
+        {
+            AssertBounds(centred, x11);
+            x11.Show();
+            ReturnsThroughBorderless(x11, centred);
+        }
+
+        using var window = CreateWindow("scaled", width: 400, height: 300, fit: fit);
+        AssertBounds(centred, window);
+        window.Show();
+        ReturnsThroughBorderless(window, centred);
+        // The centre holds only until the window system has answered, so a later drag wins.
+        RestoreCompositorBounds(Window("scaled"), 200, 150, 640, 480);
+        window.ServiceWindow();
+        ReturnsThroughBorderless(window, (200, 150, 640, 480));
+        window.MoveTo(90, 70);
+        ReturnsThroughBorderless(window, (90, 70, 640, 480));
+
+        // Larger than the usable bounds, a window keeps its left edge and its title bar inside them.
+        using var large = CreateWindow("large", width: 950, height: 700, fit: fit);
+        AssertBounds((40, 100, 950, 700), large);
     }
 }

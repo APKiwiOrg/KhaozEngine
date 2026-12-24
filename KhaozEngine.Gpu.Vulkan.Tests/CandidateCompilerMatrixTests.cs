@@ -211,6 +211,7 @@ public sealed partial class CandidateTests
                 Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, other.Reason);
                 Assert.Equal((int)Result.ErrorDeviceLost, driver.ResultCode);
                 Assert.Equal(driver.ResultCode, other.ResultCode);
+                Assert.Equal(driver.Call, other.Call);
             }
     }
 }

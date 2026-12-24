@@ -5,6 +5,7 @@
 #include "gpu_mipmap_observer.hpp"
 #include "gpu_pipeline_executable_profile.hpp"
 #include "gpu_portability_profile.hpp"
+#include "gpu_present_fence_profile.hpp"
 #include "gpu_recorded_command_witness.hpp"
 #include "gpu_setup_lifetime_observer.hpp"
 #include "gpu_timestamp_wait_profile.hpp"
@@ -116,15 +117,18 @@ std::thread::id teardown_thread;
 bool retirement_entered{};
 bool permit_retirement{};
 bool lose_submit{};
+bool lose_command_pool{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
 bool hold_idle{};
 bool idle_entered{};
 bool hold_wait{};
 bool wait_entered{};
-bool no_devices{};
+std::optional<VkResult> no_devices;
 bool reject_adapters{};
 bool reject_next_adapters{};
+bool limit_adapter_version{};
+bool limit_next_adapter_version{};
 bool require_sync_validation{};
 bool require_validation_off{};
 bool hold_submit{};
@@ -138,6 +142,9 @@ bool disable_float_controls{};
 bool hold_shader_creation{};
 bool shader_creation_entered{};
 bool fail_shader_creation{};
+bool refuse_cache_seed{};
+VkPipelineCache graphics_cache{};
+VkPipelineCache compute_cache{};
 bool fail_device_creation{};
 bool fail_instance_version{};
 bool omit_instance_version{};
@@ -479,9 +486,9 @@ void report_validation_error(VkInstance instance) {
 VKAPI_ATTR VkResult VKAPI_CALL enumerate_devices(VkInstance instance, uint32_t* count, VkPhysicalDevice* devices) {
     {
         std::lock_guard lock(control);
-        if (std::exchange(no_devices, false)) {
+        if (const auto answer = std::exchange(no_devices, std::nullopt)) {
             *count = 0;
-            return VK_SUCCESS;
+            return *answer;
         }
     }
     const auto enumerate = find_instance<PFN_vkEnumeratePhysicalDevices>(instance, "vkEnumeratePhysicalDevices");
@@ -533,6 +540,8 @@ VKAPI_ATTR void VKAPI_CALL core_features(VkPhysicalDevice device, VkPhysicalDevi
 VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties_out) {
     const auto query = trampoline<PFN_vkGetPhysicalDeviceProperties2>("vkGetPhysicalDeviceProperties2");
     query(device, properties_out);
+    if (limit_adapter_version)
+        properties_out->properties.apiVersion = VK_API_VERSION_1_2;
     for (auto* extension = static_cast<VkBaseOutStructure*>(properties_out->pNext); extension != nullptr;
          extension = extension->pNext) {
         if (timestamps.needs_idle() && extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES) {
@@ -554,6 +563,8 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
     const auto query = trampoline<PFN_vkGetPhysicalDeviceProperties>("vkGetPhysicalDeviceProperties");
     query(device, result);
     portability.apply(*result);
+    if (limit_adapter_version)
+        result->apiVersion = VK_API_VERSION_1_2;
     if (advertise_four_samples) {
         constexpr auto four = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
         result->limits.framebufferColorSampleCounts |= four;
@@ -812,6 +823,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
             return VK_ERROR_INITIALIZATION_FAILED;
     }
     reject_adapters = std::exchange(reject_next_adapters, false);
+    limit_adapter_version = std::exchange(limit_next_adapter_version, false);
     disable_float_controls = std::exchange(disable_next_float_controls, false);
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
     active_compute_limit = std::exchange(next_compute_limit, compute_limit::none);
@@ -872,6 +884,16 @@ bool refuse_creation(creation_kind& kind) {
     return kind.refuse();
 }
 
+VKAPI_ATTR VkResult VKAPI_CALL create_pipeline_cache(VkDevice device, const VkPipelineCacheCreateInfo* desc,
+                                                     const VkAllocationCallbacks* allocator, VkPipelineCache* cache) {
+    {
+        const std::lock_guard lock(control);
+        if (desc->initialDataSize != 0 && std::exchange(refuse_cache_seed, false))
+            return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    return find<PFN_vkCreatePipelineCache>(device, "vkCreatePipelineCache")(device, desc, allocator, cache);
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
                                                const VkGraphicsPipelineCreateInfo* infos,
                                                const VkAllocationCallbacks* allocator, VkPipeline* result) {
@@ -883,6 +905,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
     if (status != VK_SUCCESS || count == 0)
         return status;
     std::lock_guard lock(control);
+    graphics_cache = cache;
     last_pipeline = {std::bit_cast<uint64_t>(infos->layout), 0, 0, 0, 0};
     for (auto* entry = static_cast<const VkBaseInStructure*>(infos->pNext); entry != nullptr; entry = entry->pNext) {
         if (entry->sType != VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO)
@@ -898,6 +921,17 @@ VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache 
         break;
     }
     return status;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_compute(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                              const VkComputePipelineCreateInfo* infos,
+                                              const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    {
+        const std::lock_guard lock(control);
+        compute_cache = cache;
+    }
+    return find<PFN_vkCreateComputePipelines>(device, "vkCreateComputePipelines")(device, cache, count, infos,
+                                                                                  allocator, result);
 }
 
 VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRenderingInfo* rendering) {
@@ -1125,6 +1159,43 @@ template <witnessed Command, class... Args> PFN_vkVoidFunction witness(void(VKAP
     return entry_point<PFN_vkVoidFunction>(&witnessed_command<Command, Args...>);
 }
 
+enum class counted : uint8_t {
+    draw,
+    set_viewport,
+    set_scissor,
+};
+
+constexpr std::array counted_names{
+    "vkCmdDraw",
+    "vkCmdSetViewport",
+    "vkCmdSetScissor",
+};
+
+void count_recorded_command() {
+    std::lock_guard lock(control);
+    recorded_commands.count();
+}
+
+template <counted Command, class... Args> VKAPI_ATTR void VKAPI_CALL counted_command(Args... args) {
+    count_recorded_command();
+    const auto* name = counted_names.at(static_cast<size_t>(Command));
+    trampoline<void(VKAPI_PTR*)(Args...)>(name)(args...);
+}
+
+template <counted Command, class... Args> PFN_vkVoidFunction count(void(VKAPI_PTR* /*signature*/)(Args...)) {
+    return entry_point<PFN_vkVoidFunction>(&counted_command<Command, Args...>);
+}
+
+PFN_vkVoidFunction count_draw_state(std::string_view symbol) {
+    if (symbol == "vkCmdDraw")
+        return count<counted::draw>(PFN_vkCmdDraw{});
+    if (symbol == "vkCmdSetViewport")
+        return count<counted::set_viewport>(PFN_vkCmdSetViewport{});
+    if (symbol == "vkCmdSetScissor")
+        return count<counted::set_scissor>(PFN_vkCmdSetScissor{});
+    return nullptr;
+}
+
 PFN_vkVoidFunction witness_transfer(std::string_view symbol) {
     if (symbol == "vkCmdCopyImage")
         return witness<witnessed::copy_image>(PFN_vkCmdCopyImage{});
@@ -1141,6 +1212,7 @@ VKAPI_ATTR void VKAPI_CALL bind_vertex_buffers(VkCommandBuffer command, uint32_t
                                                const VkBuffer* buffers, const VkDeviceSize* offsets) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (geometry_observer.armed && first == 0 && count != 0) {
             geometry_observer.vertex = buffers[0];
             geometry_observer.lifetime.vertex_live = true;
@@ -1153,6 +1225,7 @@ VKAPI_ATTR void VKAPI_CALL bind_index_buffer(VkCommandBuffer command, VkBuffer b
                                              VkIndexType format) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (geometry_observer.armed) {
             geometry_observer.index = buffer;
             geometry_observer.lifetime.index_live = true;
@@ -1201,6 +1274,11 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
 
 VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
                                                    const VkAllocationCallbacks* allocator, VkCommandPool* pool) {
+    {
+        const std::lock_guard lock(control);
+        if (std::exchange(lose_command_pool, false))
+            return VK_ERROR_DEVICE_LOST;
+    }
     const auto result = find<PFN_vkCreateCommandPool>(device, "vkCreateCommandPool")(device, desc, allocator, pool);
     if (result == VK_SUCCESS) {
         std::lock_guard lock(control);
@@ -1249,9 +1327,10 @@ VKAPI_ATTR void VKAPI_CALL update_descriptors(VkDevice device, uint32_t count, c
 VKAPI_ATTR void VKAPI_CALL bind_descriptors(VkCommandBuffer command, VkPipelineBindPoint point, VkPipelineLayout layout,
                                             uint32_t first, uint32_t count, const VkDescriptorSet* sets,
                                             uint32_t offset_count, const uint32_t* offsets) {
-    if (point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0) {
+    {
         std::lock_guard lock(control);
-        if (material_samplers)
+        recorded_commands.count();
+        if (material_samplers && point == VK_PIPELINE_BIND_POINT_GRAPHICS && first == 0 && count != 0)
             material_samplers->bind(command, sets[0]);
     }
     trampoline<PFN_vkCmdBindDescriptorSets>("vkCmdBindDescriptorSets")(command, point, layout, first, count, sets,
@@ -1263,6 +1342,7 @@ VKAPI_ATTR void VKAPI_CALL draw_indexed(VkCommandBuffer command, uint32_t indice
                                         uint32_t first_index, int32_t vertex_offset, uint32_t first_instance) {
     {
         std::lock_guard lock(control);
+        recorded_commands.count();
         if (material_samplers)
             material_samplers->draw(command, first_instance, instances);
     }
@@ -1347,12 +1427,14 @@ void park_compute_recording() {
 VKAPI_ATTR void VKAPI_CALL bind_pipeline(VkCommandBuffer command, VkPipelineBindPoint point, VkPipeline pipeline) {
     if (point == VK_PIPELINE_BIND_POINT_COMPUTE)
         park_compute_recording();
+    count_recorded_command();
     trampoline<PFN_vkCmdBindPipeline>("vkCmdBindPipeline")(command, point, pipeline);
 }
 
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters): Vulkan fixes the dispatch parameter order.
 VKAPI_ATTR void VKAPI_CALL dispatch_compute(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t z) {
     park_compute_recording();
+    count_recorded_command();
     trampoline<PFN_vkCmdDispatch>("vkCmdDispatch")(command, x, y, z);
 }
 
@@ -1383,6 +1465,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(copy_buffer_to_image);
     if (const auto transfer = witness_transfer(symbol); transfer != nullptr)
         return transfer;
+    if (const auto draw_state = count_draw_state(symbol); draw_state != nullptr)
+        return draw_state;
     if (symbol == "vkCmdBindVertexBuffers")
         return entry_point<PFN_vkVoidFunction>(bind_vertex_buffers);
     if (symbol == "vkCmdBindIndexBuffer")
@@ -1423,8 +1507,12 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(create_sampler);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkCreatePipelineCache")
+        return entry_point<PFN_vkVoidFunction>(create_pipeline_cache);
     if (symbol == "vkCreateGraphicsPipelines")
         return entry_point<PFN_vkVoidFunction>(create_graphics);
+    if (symbol == "vkCreateComputePipelines")
+        return entry_point<PFN_vkVoidFunction>(create_compute);
     if (executables.enabled() && symbol == "vkGetPipelineExecutablePropertiesKHR")
         return entry_point<PFN_vkVoidFunction>(executable_properties);
     if (executables.enabled() && symbol == "vkGetPipelineExecutableStatisticsKHR")
@@ -1485,6 +1573,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::lose_next_counter_read:
         lose_counter = true;
         break;
+    case gpu_fixture_command::lose_next_command_pool:
+        lose_command_pool = true;
+        break;
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;
         break;
@@ -1530,10 +1621,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         report_validation_error(latest_instance());
         break;
     case gpu_fixture_command::no_devices:
-        no_devices = true;
+        // What the Khronos loader answers when its drivers report no device.
+        no_devices = VK_ERROR_INITIALIZATION_FAILED;
+        break;
+    case gpu_fixture_command::empty_device_list:
+        no_devices = VK_SUCCESS;
         break;
     case gpu_fixture_command::reject_adapters:
         reject_next_adapters = true;
+        break;
+    case gpu_fixture_command::limit_adapter_version:
+        limit_next_adapter_version = true;
         break;
     case gpu_fixture_command::require_sync_validation:
         require_sync_validation = true;
@@ -1628,6 +1726,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_next_device_creation:
         fail_device_creation = true;
+        break;
+    case gpu_fixture_command::refuse_next_pipeline_cache_seed:
+        refuse_cache_seed = true;
         break;
     case gpu_fixture_command::fail_next_shader_creation:
         fail_shader_creation = true;
@@ -1886,6 +1987,11 @@ extern "C" __attribute__((visibility("default"))) float gpu_fixture_sampler_lod_
     return portability.sampler_bias();
 }
 
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_pipelines_share_cache() {
+    const std::lock_guard lock(control);
+    return graphics_cache != VK_NULL_HANDLE && graphics_cache == compute_cache ? 1 : 0;
+}
+
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {
     std::lock_guard lock(control);
     return recorded_commands.disarm();
@@ -2017,6 +2123,10 @@ VKAPI_ATTR VkResult VKAPI_CALL no_present_queue(VkPhysicalDevice, uint32_t, VkSu
 }
 
 PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
+    using khaoz::gpu::test::hidden_present_fences;
+    // Held submissions would stall a real window, so this profile bypasses every other interception.
+    if (hidden_present_fences::requested())
+        return system_driver().ready() ? hidden_present_fences::dispatch(system_driver(), instance, name) : nullptr;
     const std::string_view symbol{name};
     if (symbol == "vkEnumerateInstanceVersion") {
         if (std::exchange(omit_instance_version, false))

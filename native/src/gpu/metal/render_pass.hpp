@@ -37,6 +37,7 @@ class render_pass {
     bool has_pending_color_clear_for(const texture& target) const noexcept;
     khaoz_gpu_attachment_clear_state attachment_clear_state() const noexcept;
     void finish(recording& work);
+    bool open() const noexcept { return bool(encoder_); }
     uint64_t epoch() const noexcept { return epoch_; }
     void close() noexcept;
 

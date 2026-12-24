@@ -240,7 +240,12 @@ namespace KhaozEngine.Gpu.Internal
         /// </para>
         /// </summary>
         internal static bool TryWriteAtomic(string path, ReadOnlySpan<byte> bytes)
+            => TryWriteAtomic(path, bytes, out _);
+
+        /// <summary>The same write, which also hands out what the file system refused it with.</summary>
+        internal static bool TryWriteAtomic(string path, ReadOnlySpan<byte> bytes, out Exception? failure)
         {
+            failure = null;
             if (bytes.IsEmpty) return false;
 
             string temp = string.Empty;
@@ -256,6 +261,7 @@ namespace KhaozEngine.Gpu.Internal
             }
             catch (Exception ex) when (IsRecoverable(ex))
             {
+                failure = ex;
                 if (temp.Length != 0) TryDelete(temp);
                 return false;
             }

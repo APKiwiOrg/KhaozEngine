@@ -263,8 +263,10 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
     }
 
     drawable_image acquired;
-    if (pixels.available)
+    if (pixels.available) {
+        const gpu::measured_wait call{device.counters() != nullptr ? &device.counters()->acquires : nullptr};
         acquired = next_cocoa_drawable(attachment_.layer());
+    }
     device.route().require_live();
 
     if (acquired.texture && acquired.texture->width() == pixels.width && acquired.texture->height() == pixels.height &&
@@ -288,7 +290,7 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
     }
 
     if (!fallback)
-        fallback = frame_target(pixels, std::make_shared<texture>(device.adapter(), target_desc(pixels)));
+        fallback = frame_target(pixels, device.allocate_texture(target_desc(pixels)));
     const std::lock_guard lock(device.state());
     orphan_ = std::move(fallback);
     target_ = orphan_;

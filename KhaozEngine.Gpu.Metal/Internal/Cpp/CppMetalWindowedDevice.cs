@@ -19,7 +19,7 @@ internal static unsafe class CppMetalWindowedDevice
     {
         var window = host.Device.Window;
         if (!OperatingSystem.IsMacOS())
-            throw Unsupported(CandidateHeadlessOnly, window.Kind, "The Metal candidate can create headless devices.");
+            throw Unsupported(CandidateHeadlessOnly, window.Kind, "The native Metal backend creates windowed devices only on macOS.");
         if (window.Kind != GpuWindowKind.Cocoa)
             throw new MetalBackendCreationArgumentException(WindowKindUnsupported, "Metal requires a Cocoa window.", "kind")
             {
@@ -43,19 +43,22 @@ internal static unsafe class CppMetalWindowedDevice
 
     static GpuProviderDevice Open(in GpuWindowHostRequest host, NativeCreate create, bool observeIdentity = false)
     {
-        NativeGpuApi.Require();
-        var request = BuildRequest(in host);
-        using var observation = CppMetalIdentity.Observe(ref request.startup.legacy, observeIdentity);
+        CppMetalCreationRefusal.RequireNativeLibrary(Operation, host.Device.Window.Kind);
+        int framesInFlight = CppMetalStartup.ReportRequest(CppMetalProvider.DeviceLog, presenting: true);
+        var request = BuildRequest(in host, framesInFlight);
+        using var observation = CppMetalIdentity.Observe(ref request.startup.legacy,
+            observeIdentity || CppMetalStartup.ReadsDeviceClass);
         ulong token;
         khaoz_gpu_refusal refusal;
         int status = create(&request, &token, &refusal);
         if (status != 0)
-            throw ProjectRefusal(in refusal, NativeGpuApi.Message(Operation));
+            throw ProjectRefusal(in refusal, NativeGpuApi.Message(Operation), status);
 
         try
         {
             var device = new CppMetalWindowDevice(token) { ObservedIdentity = observation.Identity };
             device.InitializePresentation();
+            CppMetalStartup.ReportOpened(CppMetalProvider.DeviceLog, framesInFlight, device.ObservedIdentity.DeviceClass);
             return new(device, null, null);
         }
         catch
@@ -66,7 +69,8 @@ internal static unsafe class CppMetalWindowedDevice
         }
     }
 
-    internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host)
+    internal static khaoz_gpu_device_windowed_desc BuildRequest(in GpuWindowHostRequest host,
+        int framesInFlight = MetalFramesInFlight.Default)
     {
         var device = host.Device;
         bool platform = host.PlatformWindow != 0;
@@ -99,18 +103,26 @@ internal static unsafe class CppMetalWindowedDevice
                     version = KHAOZ_GPU_DESCRIPTOR_VERSION,
                 },
                 backend = (uint)khaoz_gpu_backend.KHAOZ_GPU_BACKEND_METAL,
-                frames_in_flight = (uint)MetalFramesInFlight.FromEnvironment(out _, presenting: true),
+                frames_in_flight = (uint)framesInFlight,
             },
         };
     }
 
-    internal static Exception ProjectRefusal(in khaoz_gpu_refusal refusal, string message)
+    internal static Exception ProjectRefusal(in khaoz_gpu_refusal refusal, string message,
+        int status = (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED)
     {
         const GpuWindowKind kind = GpuWindowKind.Cocoa;
         return (khaoz_gpu_reason)refusal.reason switch
         {
             KHAOZ_GPU_REASON_WINDOW_PRESENTATION_UNAVAILABLE => Unsupported(CandidateHeadlessOnly, kind, message),
             KHAOZ_GPU_REASON_WINDOW_PLATFORM_LEASE_UNAVAILABLE => Unsupported(PlatformWindowLeaseUnavailable, kind, message),
+            KHAOZ_GPU_REASON_WINDOW_KIND or KHAOZ_GPU_REASON_WINDOW_KIND_UNSUPPORTED =>
+                new MetalBackendCreationArgumentException(WindowKindUnsupported, message, "kind")
+                {
+                    ActualWindowKind = WindowKind(refusal.actual_kind),
+                    RequiredWindowKind = kind,
+                    Operation = Operation,
+                },
             KHAOZ_GPU_REASON_WINDOW_THREAD => WindowArgument(WindowOwnerThreadRequired, message),
             KHAOZ_GPU_REASON_WINDOW_HANDLES => WindowArgument(InvalidWindowHandles, message),
             KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING => WindowArgument(ContentViewMissing, message,
@@ -128,17 +140,25 @@ internal static unsafe class CppMetalWindowedDevice
                     WindowKind = kind,
                     Operation = Operation,
                 },
-            KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE or KHAOZ_GPU_REASON_BACKEND_UNAVAILABLE
-                => Unsupported(CandidateUnavailable, kind, message),
+            KHAOZ_GPU_REASON_WINDOW_COCOA_UNAVAILABLE => Unsupported(CandidateUnavailable, kind, message),
             KHAOZ_GPU_REASON_DESCRIPTOR or KHAOZ_GPU_REASON_INVALID_ARGUMENT =>
                 new MetalBackendCreationArgumentException(InvalidWindowedOptions, message, "request")
                 {
                     WindowKind = kind,
                     Operation = Operation,
                 },
-            _ => new InvalidOperationException(message),
+            _ => CppMetalCreationRefusal.Project(status, in refusal, message, Operation, kind),
         };
     }
+
+    static GpuWindowKind? WindowKind(uint kind) => (khaoz_gpu_window_kind)kind switch
+    {
+        khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_WIN32 => GpuWindowKind.Win32,
+        khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_XLIB => GpuWindowKind.X11,
+        khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_WAYLAND => GpuWindowKind.Wayland,
+        khaoz_gpu_window_kind.KHAOZ_GPU_WINDOW_COCOA => GpuWindowKind.Cocoa,
+        _ => null,
+    };
 
     static MetalBackendCreationArgumentException WindowArgument(MetalBackendCreationRefusal reason, string message,
         string? nativeOperation = null) => new(reason, message, "window")

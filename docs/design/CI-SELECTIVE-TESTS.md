@@ -279,10 +279,22 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all three full suites. Direct3D 11 and Vulkan run
-the golden subset on pull requests, merge groups and pushes. Metal also uses the golden subset on
-pull requests. It runs the full suite in four shards on merge groups and in one job on a selected push.
-Each merge-group shard is required by the Metal `full suite` summary. See the
+The weekly GPU schedule and explicit dispatch run all four full suites.
+
+| Leg | Pull request | Merge group | Selected push | Weekly and dispatch |
+| --- | --- | --- | --- | --- |
+| `metal-native` | golden subset | full suite, four shards | full suite, one job | full suite |
+| `vulkan-native` | golden subset | golden subset | golden subset | full suite and sync validation |
+| `windows-vulkan-native` | golden subset | golden subset | golden subset | full suite |
+| `windows-latest / FXC shader validation` | yes | yes | yes | yes |
+| `direct3d11-native` | no | no | no | full suite |
+
+The [Windows Vulkan leg](../CROSS-PLATFORM.md#windows-vulkan-leg) holds the Windows place on the landing path,
+because Vulkan is the backend a Windows game opens. The FXC check of the shaders for Direct3D 11 needs no
+device. It has its own job beside the first Windows leg of a run, so neither waits for the other, and the full
+Windows suites leave its tests out. `CI passed` needs the whole called GPU workflow, so every job in it is
+required, and a new one needs no list entry. Each merge-group shard is required by the Metal `full suite`
+summary. See the
 [GPU matrix](../CROSS-PLATFORM.md#ci-matrix-githubworkflowscross-platform-gpuyml) for test filters.
 
 GitHub Actions runs data for 165 runs from 2026-12-07 18:00 through 2026-12-09 01:30 UTC measured a
@@ -347,11 +359,18 @@ The push after a reused landing reuses the group the same way as after any landi
 passing merge-group run is at the pushed SHA. Pull requests, pushes, schedules and dispatches never
 use this lookup.
 
+Every automatic run tests the stock provider, the one `Register()` seats, which is C++ on Vulkan and Metal.
+The job sets no provider variable, as in a game. It takes a verified Product CI library, because a library
+built on the test runner has no GPU domain, and fails without one.
+
 Manual Metal runs on `macos-26` can select `control`, `candidate` or `both` with
 `metalImplementation`. The candidate receipt requires a verified Product CI `osx-arm64` asset.
 See [Metal provider comparison](../CROSS-PLATFORM.md#metal-provider-comparison).
 
 Manual Vulkan runs can also select `control`, `candidate` or `both` with `vulkanImplementation`.
+A dispatch with `planFor` set to `pull_request` or `merge_group` plans the jobs of that trigger, to try the
+landing shape on a branch. It refuses every other changed input that the trigger does not have, and writes no
+qualification record.
 The provider tag partitions the strict shards, sync subset and artifacts. Candidate rows stage
 a native library from a verified same-repository Product CI stage whose recipe and native
 inputs match the checkout. Before no-build discovery and testing, the probe clears the MSBuild
@@ -365,7 +384,7 @@ support probes, pre-device creation refusals and validation fixtures have distin
 The discovery inventory preserves full xUnit names and case IDs before the adapter clips names for
 display. Serializable theory arguments expose each expected row before execution. Skip approvals
 match the exact assembly, method and reason. Consumer-shaped WorldMap GUI tests
-run on stock registration in both arms and appear as control-only outcomes. The receipt reports
+run on stock registration in both arms. The receipt names the provider that their witness test saw. It reports
 known stock validation findings with the filed issue, test and exact VUID. The cap and callback
 counts keep other validation errors failing the check. The candidate receipt records the first
 typed refusal, its wrapper chain and the parity family and owner from the roster. Failed tests

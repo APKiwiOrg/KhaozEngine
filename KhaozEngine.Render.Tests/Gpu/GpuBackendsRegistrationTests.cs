@@ -1,6 +1,9 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.D3D11.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -29,33 +32,58 @@ namespace KhaozEngine.Tests.Gpu
             GpuBackendKind.MetalNative, GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative,
         };
 
-        /// <summary>
-        /// THE FIX, on the case that produced it: a stored preference for a native this platform does not
-        /// default to leaves that native REGISTERED. Before this, boot registered the platform's own kind and
-        /// the very next call asked for the preference and was told to add a package the umbrella already ships.
-        /// <para>
-        /// Driven with the preference the caller actually holds rather than through the environment, because
-        /// that is the shape <c>AppWindow</c> passes and the shape the bug lived in: the registration used to
-        /// resolve without the preference at all.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void ItRegistersTheStoredPreference_NotOnlyThePlatformDefault()
+        /// <summary>A native this platform does not default to is registered beside the default when a stored preference or the environment asks for it.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ItRegistersTheRequestedNative_BesideThePlatformDefault(bool byVariable)
         {
             GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-            GpuBackendKind foreign = ANativeOtherThan(platform);
+            (GpuBackendKind foreign, string token) = OperatingSystem.IsWindows()
+                ? (GpuBackendKind.Direct3D11Native, "d3d11-native")
+                : OperatingSystem.IsMacOS()
+                    ? (GpuBackendKind.VulkanNative, "vulkan-native")
+                    : (GpuBackendKind.MetalNative, "metal-native");
+            Assert.NotEqual(platform, foreign);
 
             using var _ = new RegistryScope(_natives);
-            using var env = new EnvScope(GpuBackendSelector.EnvVarName, null);
+            using var env = new EnvScope(GpuBackendSelector.EnvVarName, byVariable ? token : null);
             Unregister(_natives);
 
-            GpuBackendKind? answer = GpuBackends.RegisterResolvedIfUnregistered(foreign);
+            GpuBackendKind? answer = GpuBackends.RegisterResolvedIfUnregistered(byVariable ? null : foreign);
 
             Assert.Equal(GpuBackends.CanRegisterHere(foreign) ? foreign : platform, answer);
             Assert.Equal(GpuBackends.CanRegisterHere(foreign), GpuBackendProviders.IsRegistered(foreign));
             // The fallback target, always, because a resolved kind that fails on this machine has to land
             // somewhere. Registering the request alone would turn one refusal into two.
             Assert.True(GpuBackendProviders.IsRegistered(platform));
+        }
+
+        [Fact]
+        public void ThePlatformDefault_IsTheCppProvider_AndRegistersNoDirect3D11()
+        {
+            GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+            using var _ = new RegistryScope(_natives);
+            Unregister(_natives);
+
+            Assert.Equal(platform, GpuBackends.RegisterPlatformDefault());
+
+            Assert.IsType(platform == GpuBackendKind.MetalNative ? typeof(CppMetalProvider) : typeof(CppVulkanProvider),
+                GpuBackendProviders.Require(platform));
+            Assert.False(GpuBackendProviders.IsRegistered(GpuBackendKind.Direct3D11Native));
+        }
+
+        [Fact]
+        public void RegisterAll_SeatsTheStockProviderOfEveryNative()
+        {
+            using var _ = new RegistryScope(_natives);
+            Unregister(_natives);
+
+            GpuBackends.RegisterAll();
+
+            Assert.IsType<CppMetalProvider>(GpuBackendProviders.Require(GpuBackendKind.MetalNative));
+            Assert.IsType<CppVulkanProvider>(GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
+            Assert.IsType<D3D11BackendProvider>(GpuBackendProviders.Require(GpuBackendKind.Direct3D11Native));
         }
 
         /// <summary>
@@ -121,13 +149,9 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CanRegisterHere_IsTrueForVulkanEverywhere_AndOtherwiseOnlyForThisPlatformsOwn()
         {
-            GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-
-            foreach (GpuBackendKind kind in _natives)
-            {
-                Assert.Equal(kind == GpuBackendKind.VulkanNative || kind == platform,
-                    GpuBackends.CanRegisterHere(kind));
-            }
+            Assert.True(GpuBackends.CanRegisterHere(GpuBackendKind.VulkanNative));
+            Assert.Equal(OperatingSystem.IsMacOS(), GpuBackends.CanRegisterHere(GpuBackendKind.MetalNative));
+            Assert.Equal(OperatingSystem.IsWindows(), GpuBackends.CanRegisterHere(GpuBackendKind.Direct3D11Native));
 
             foreach (GpuBackendKind retired in new[]
             {
@@ -137,9 +161,6 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(GpuBackends.CanRegisterHere(retired));
             }
         }
-
-        static GpuBackendKind ANativeOtherThan(GpuBackendKind platform)
-            => platform == GpuBackendKind.VulkanNative ? GpuBackendKind.MetalNative : GpuBackendKind.VulkanNative;
 
         static void Unregister(IEnumerable<GpuBackendKind> kinds)
         {

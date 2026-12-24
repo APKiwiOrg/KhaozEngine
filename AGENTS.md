@@ -39,7 +39,7 @@ directly. Keep this root short enough to load with global guidance. Detailed rep
 
 ## Binding engine contracts
 
-- `AppWindow` is the only class that touches raw Silk.NET or GLFW input. All other code reads
+- `AppWindow` is the only class that touches a window host's raw input. All other code reads
   `InputState` through `InputManager` and `Pointer`, including hit tests.
 - New behavior gets a headless test in the matching area test project. Test projects reference only
   the engine projects they use and keep namespaces under `KhaozEngine.Tests.*`.

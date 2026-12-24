@@ -113,6 +113,15 @@ def matrix():
                           rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
+    leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
+    base = f"{runner} / vulkan-native"
+    for scope in SHARDS["shards"](leg):
+        yield Row("all", f"windows-vulkan/candidate/{scope}", f"{base} / {scope}", "win-x64", "candidate", "off",
+                  (f"shard-report-{leg}-{scope}", f"vulkan-suite-{leg}-{scope}"),
+                  ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
+    yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
+    yield Row("all", "fxc", f"{runner} / FXC shader validation", "win-x64", tier="FXC",
+              steps=("Shader FXC validation and Vortice struct sizes (no device)",), runner=runner)
 
 
 def references(route, rid):
@@ -159,7 +168,7 @@ def required_rows():
     rows = [*product(), *matrix(), *distribution()]
     for route, rid in HEADLESS.items():
         rows.extend(references(route, rid))
-        for scope in [*SHARDS["shards"]("vulkan-native"), "sync"]:
+        for scope in [*SHARDS["shards"](SHARDS["HEADLESS_LEGS"][rid]), "sync"]:
             rows.append(Row(route, scope, f"{route} / Test: Vulkan headless {rid} / {scope}", rid, "paired",
                             "sync" if scope == "sync" else "strict",
                             (f"vulkan-headless-{rid}-{scope}", f"vulkan-headless-summary-{rid}-{scope}"),

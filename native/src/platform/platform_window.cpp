@@ -63,6 +63,8 @@ khaoz_platform_metrics Window::metrics() {
         result.flags |= KHAOZ_PLATFORM_WINDOW_FOCUSED;
     if ((flags & SDL_WINDOW_MINIMIZED) != 0)
         result.flags |= KHAOZ_PLATFORM_WINDOW_MINIMIZED;
+    if ((flags & SDL_WINDOW_MAXIMIZED) != 0)
+        result.flags |= KHAOZ_PLATFORM_WINDOW_MAXIMIZED;
     if ((flags & SDL_WINDOW_HIDDEN) == 0)
         result.flags |= KHAOZ_PLATFORM_WINDOW_VISIBLE;
     if ((flags & SDL_WINDOW_FULLSCREEN) != 0)

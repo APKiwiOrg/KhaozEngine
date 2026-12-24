@@ -1106,9 +1106,9 @@ module or lacks required operands reports `SpirvInstructionMalformed` with `Labe
 
 Pipeline construction identity records the bundled source and the backend's effective input.
 Vulkan records the bundled SPIR-V (`khaozengine.bundle-spirv/1`) as the source, the SPIR-V handed to the
-driver (`spirv.bytes/1`) as the artifact. Managed Vulkan includes the program id and variant in its
-compiler flags. The per-device module cache keys on the bytes passed to the driver, including declared
-float controls for precise compute. The candidate also keys on the entry point and precision flag.
+driver (`spirv.bytes/1`) as the artifact. The managed control provider includes the program id and variant
+in its compiler flags. The per-device module cache keys on the bytes passed to the driver, including declared
+float controls for precise compute. The C++ backend also keys on the entry point and precision flag.
 A bundled compute pipeline records a `compute` stage with entry point `main` and all three workgroup
 dimensions. Its code-generation digest records the applied precision policy.
 

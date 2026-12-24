@@ -22,9 +22,7 @@ public sealed partial class CandidateTests
         var settings = control.ResolveHeadlessSettings(new(false, false));
         using var selected = control.CreateHeadless(settings).Device;
         var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(selected).DiagnosticConfiguration;
-        IGpuHeadlessDiagnosticProvider provider = candidate
-            ? Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate())
-            : control;
+        IGpuHeadlessDiagnosticProvider provider = candidate ? new CppVulkanProvider() : control;
 
         using var device = provider.CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
         using var pool = device.Factory.CreateTimestampPool(3);
@@ -147,8 +145,8 @@ public sealed partial class CandidateTests
         Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands).FinishTimestampsOnEnd(pool, 0);
         commands.End();
         fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-        var loss = Assert.Throws<VulkanResultException>(() => device.Submit(commands, fence));
-        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
+        device.Submit(commands, fence);
+        Assert.True(device.Diagnostics.IsDeviceLost);
 
         ulong[] ticks = [37];
         var refusal = Assert.Throws<GpuTimestampStateException>(() => pool.TryResolve(fence, ticks, out _));
@@ -186,6 +184,36 @@ public sealed partial class CandidateTests
             report.Identity);
     }
 
+    [NativeTheory]
+    [InlineData(null, false)]
+    [InlineData("1", true)]
+    public unsafe void OrdinaryCreationHonoursTheStatisticsVariable(string? value, bool requested)
+    {
+        uint windowFeatures = uint.MaxValue;
+        var provider = new CppVulkanProvider(createWindow: (request, _, refusal) =>
+        {
+            windowFeatures = request->startup.diagnostic_features;
+            *refusal = new() { reason = (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_THREAD };
+            return (int)khaoz_status_code.KHAOZ_ERROR_WRONG_OWNER;
+        });
+        string? previous = Environment.GetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName);
+        Environment.SetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName, value);
+        try
+        {
+            using var device = provider.CreateHeadless().Device;
+            var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
+            Assert.Equal(new GpuPipelineDiagnosticRequest(requested, false), configuration.Requested);
+            var report = ReadGraphicsReport(device, LoadCompiledProgram());
+            Assert.Equal(requested, report.Reason != nameof(GpuDiagnosticAvailabilityReason.NotRequested));
+
+            using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
+            Assert.Throws<VulkanBackendCreationUnsupportedException>(() =>
+                provider.CreateForWindow(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true)));
+            Assert.Equal(requested ? (uint)khaoz_gpu_diagnostic_feature.KHAOZ_GPU_DIAGNOSTIC_COMPILER_METADATA : 0u, windowFeatures);
+        }
+        finally { Environment.SetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName, previous); }
+    }
+
     [NativeFact]
     public void FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter()
     {
@@ -193,7 +221,7 @@ public sealed partial class CandidateTests
         var controlProvider = new VulkanBackendProvider();
         using var control = controlProvider.CreateHeadless(controlProvider.ResolveHeadlessSettings(request)).Device;
         var expected = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control).DiagnosticConfiguration;
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var frozen = provider.ResolveHeadlessSettings(request).WithAdapter(expected.AdapterKey);
         using var device = provider.CreateHeadless(frozen).Device;
         var actual = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
@@ -240,7 +268,7 @@ public sealed partial class CandidateTests
         using var fixture = new CandidateFixture();
         fixture.Invoke(feature ? CandidateFixture.Command.AdvertisePipelineExecutables
             : CandidateFixture.Command.OmitPipelineExecutableFeature);
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var baseline = provider.ResolveHeadlessSettings(new(false, false));
         using var device = provider.CreateHeadless(baseline.WithDiagnostics(new(true, false))).Device;
         var configuration = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(device).DiagnosticConfiguration;
@@ -436,7 +464,7 @@ public sealed partial class CandidateTests
     [InlineData(true)]
     public void FrozenDiagnosticRefusalIdentifiesRuntimeInvocations(bool compilerMetadata)
     {
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var request = new GpuPipelineDiagnosticRequest(compilerMetadata, true);
         var baseline = provider.ResolveHeadlessSettings(new(false, false));
         var fromResolve = Assert.Throws<VulkanFeatureException>(() => provider.ResolveHeadlessSettings(request));

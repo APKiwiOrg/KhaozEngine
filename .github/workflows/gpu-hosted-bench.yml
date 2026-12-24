@@ -4,9 +4,12 @@
 # Vulkan. The Windows and Linux legs of cross-platform-gpu.yml run on software rasterizers (WARP and lavapipe), so
 # they prove output and never speed.
 #
-# BILLING: GPU runners are larger runners, billed per minute even on this public repo. So this workflow runs on
-# workflow_dispatch only, each runner is capped at one machine, and the org runner group `gpu-bench` admits this
-# file on main and nothing else. A dispatch names the ref to test, so the file never has to live on a branch.
+# BILLING: GPU runners are billed per minute even on this public repo. So this workflow runs on workflow_dispatch only.
+# A dispatch names the ref to test, so the file never has to live on a branch. GitHub guards its own larger runners,
+# gpu-t4-windows and gpu-t4-linux: the org runner group `gpu-bench` admits this file on main and nothing else, and each
+# is capped at one machine. It does not guard the machine.dev T4 of the C++ Vulkan mode, which any workflow in this
+# repository can ask for by its label. What keeps strangers out there is that a run from an outside contributor's pull
+# request waits for a maintainer's approval, and that nobody else can push a branch without write access.
 #
 # THE ADAPTER IS PINNED to the NVIDIA device on both APIs, and Vulkan is required on the Vulkan legs
 # (KE_VULKAN_REQUIRED). Direct3D 11 takes a name substring, and its adapter is named "NVIDIA Tesla T4". Vulkan's
@@ -77,15 +80,27 @@ on:
         default: ''
         type: string
 
+      cpp-vulkan-systems:
+        description: Systems of the C++ Vulkan run on the T4, none keeps the other modes
+        type: choice
+        options: [none, linux, windows, both]
+        default: none
+      cpp-vulkan-product-run:
+        description: Successful Product CI run whose native library the C++ Vulkan run uses, ref is then a full SHA
+        required: false
+        default: ''
+        type: string
+
 permissions:
   contents: read
 
 # No concurrency group. A group keeps one run pending and cancels any older pending run when a newer one queues,
-# which dropped a dispatched run (36553965942). Each GPU runner is capped at one machine, so jobs already queue for a
-# free runner, and every dispatch runs in turn.
+# which dropped a dispatched run (36553965942). Each of GitHub's GPU runners is capped at one machine, so jobs already
+# queue for a free runner, and every dispatch runs in turn. machine.dev starts a machine for each job.
 
 jobs:
   legs:
+    if: inputs.cpp-vulkan-product-run == '' && inputs.cpp-vulkan-systems == 'none'
     runs-on: ubuntu-latest
     # Twice the slowest completed job in the newest 100 runs, read 2026-11-19 (3 minutes), rounded up.
     timeout-minutes: 10
@@ -356,7 +371,8 @@ jobs:
       - uses: ./.github/actions/physics-test-stage
         with:
           world-data: 'true'
-          allow-host-build: 'true'
+          # A host build has no gpu domain, and the Vulkan legs open the C++ backend.
+          allow-host-build: ${{ matrix.backend == 'direct3d11-native' }}
 
       - name: Build (Windows)
         if: runner.os == 'Windows'
@@ -766,3 +782,237 @@ jobs:
           name: renderer-perf-${{ matrix.leg }}
           path: ${{ runner.temp }}/renderer-perf
           if-no-files-found: warn
+
+  # The C++ Vulkan backend on the T4, Linux on a machine.dev machine and Windows on GitHub's. It shares no job with the
+  # modes above, and setting any of their inputs with it is refused. Everything up to the paid job runs on free
+  # machines. docs/CROSS-PLATFORM.md explains the mode.
+  cpp-vulkan-admission:
+    if: inputs.cpp-vulkan-product-run != '' || inputs.cpp-vulkan-systems != 'none'
+    name: Scope / C++ Vulkan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      systems: ${{ steps.admit.outputs.systems }}
+      matrix: ${{ steps.admit.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          # Every branch, because the commit to test has to be on one of them.
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: admit
+        shell: bash
+        env:
+          FILTER: ${{ inputs.filter }}
+          LEGS: ${{ inputs.legs }}
+          COVERAGE_COST_UNIT: ${{ inputs.coverage-cost-unit }}
+          COVERAGE_PERF_UNIT: ${{ inputs.coverage-perf-unit }}
+          COVERAGE_PERF_MANIFEST_SHA256: ${{ inputs.coverage-perf-manifest-sha256 }}
+          COVERAGE_PERF_WORKLOAD_SHA: ${{ inputs.coverage-perf-workload-sha }}
+          RENDERER_PERF_UNIT: ${{ inputs.renderer-perf-unit }}
+          RENDERER_PERF_MANIFEST_SHA256: ${{ inputs.renderer-perf-manifest-sha256 }}
+          RENDERER_PERF_WORKLOAD_SHA: ${{ inputs.renderer-perf-workload-sha }}
+          TESTED_REF: ${{ inputs.ref }}
+          CPP_VULKAN_PRODUCT_RUN: ${{ inputs.cpp-vulkan-product-run }}
+          CPP_VULKAN_SYSTEMS: ${{ inputs.cpp-vulkan-systems }}
+          WORKFLOW_EVENT: ${{ github.event_name }}
+          WORKFLOW_REF: ${{ github.ref }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+          WORKFLOW_RUN_ATTEMPT: ${{ github.run_attempt }}
+        run: python3 -B scripts/vulkan-hardware.py admit >> "$GITHUB_OUTPUT"
+
+  cpp-vulkan-prepare:
+    needs: cpp-vulkan-admission
+    name: C++ Vulkan
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/cpp-vulkan-prepare.yml
+    with:
+      ref: ${{ inputs.ref }}
+      product-run: ${{ inputs.cpp-vulkan-product-run }}
+      systems: ${{ needs.cpp-vulkan-admission.outputs.systems }}
+
+  cpp-vulkan-hardware:
+    needs: [cpp-vulkan-admission, cpp-vulkan-prepare]
+    # GitHub does not limit who may ask for machine.dev's runner, so main's copy of this file has to. A re-run of failed
+    # jobs would skip the admission.
+    if: >-
+      github.run_attempt == 1 && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && github.repository == 'APKiwiOrg/KhaozEngine'
+    name: C++ Vulkan / ${{ matrix.system }} T4
+    runs-on: ${{ matrix.runner }}
+    # The stages stop by themselves at matrix.clock. This cap is for a machine that hangs.
+    timeout-minutes: ${{ matrix.cap }}
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.cpp-vulkan-admission.outputs.matrix) }}
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    env:
+      BUNDLE_ROOT: ${{ matrix.root }}
+      BUNDLE_SHA256: ${{ needs.cpp-vulkan-prepare.outputs[matrix.system] }}
+    steps:
+      - name: Start the clock (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        run: echo "JOB_BEGAN=$(date +%s)" >> "$GITHUB_ENV"
+      - name: Start the clock (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 1
+        run: |
+          "JOB_BEGAN=$([DateTimeOffset]::UtcNow.ToUnixTimeSeconds())" |
+            Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: cpp-vulkan-bundle-${{ matrix.system }}
+          path: ${{ runner.temp }}
+      - name: Unpack the verified archive (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          echo "$BUNDLE_SHA256  $RUNNER_TEMP/cpp-vulkan-linux.tar.gz" | sha256sum -c -
+          mkdir -p "$BUNDLE_ROOT"
+          tar -xzf "$RUNNER_TEMP/cpp-vulkan-linux.tar.gz" -C "$BUNDLE_ROOT"
+      - name: Unpack the verified archive (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 8
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archive = Join-Path $env:RUNNER_TEMP 'cpp-vulkan-windows.tar.gz'
+          $actual = (Get-FileHash -Algorithm SHA256 $archive).Hash.ToLowerInvariant()
+          if ($actual -cne $env:BUNDLE_SHA256) { throw "The archive has SHA-256 $actual, not $env:BUNDLE_SHA256" }
+          New-Item -ItemType Directory $env:BUNDLE_ROOT | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf $archive -C $env:BUNDLE_ROOT
+          exit $LASTEXITCODE
+      - name: Check the native library
+        timeout-minutes: 3
+        run: ${{ matrix.tool }} begin hardware --minutes ${{ matrix.clock }} --since ${{ env.JOB_BEGAN }}
+
+      # 14 of 17 past installs took 3 to 4 minutes. Three machines with slow disks took 14, 51 and 58, so a slow
+      # one is given up here and the adapter check then ends the job.
+      - name: Install the GRID driver (Windows)
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          GRID_URL: ${{ matrix.driver }}
+          GRID_SHA256: ${{ matrix.driver-sha256 }}
+        run: |
+          $ErrorActionPreference = 'Continue'
+          $ProgressPreference = 'SilentlyContinue'
+          & nvidia-smi
+          $model = (& nvidia-smi --query-gpu=driver_model.current --format=csv,noheader) -join ''
+          Write-Host "driver model: $model"
+          if ($model -match 'TCC') {
+            $exe = Join-Path $env:RUNNER_TEMP 'grid.exe'
+            Invoke-WebRequest -Uri $env:GRID_URL -OutFile $exe -UseBasicParsing
+            Write-Host "$(Get-Date -Format HH:mm:ss) downloaded"
+            $actual = (Get-FileHash -Algorithm SHA256 $exe).Hash.ToLowerInvariant()
+            if ($actual -cne $env:GRID_SHA256) { throw "The GRID driver has SHA-256 $actual, not $env:GRID_SHA256" }
+            $p = Start-Process -FilePath $exe -ArgumentList '-s', '-noreboot', '-clean', '-noeula' -Wait -PassThru
+            Write-Host "$(Get-Date -Format HH:mm:ss) GRID installer exit code: $($p.ExitCode)"
+            Start-Sleep -Seconds 15
+            & nvidia-smi
+            Get-CimInstance Win32_VideoController | Format-List Name, DriverVersion, Status
+          }
+      - name: Install the Vulkan loader and a virtual display (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          nvidia-smi || true
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libvulkan1 xauth xvfb libx11-6 libxcursor1 libxext6 \
+            libxfixes3 libxi6 libxinerama1 libxrandr2 libxss1
+      # The machine also carries llvmpipe, so only the NVIDIA driver is loaded.
+      - name: Load only the NVIDIA Vulkan driver (Linux)
+        if: runner.os == 'Linux'
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          icd=""
+          for f in /usr/share/vulkan/icd.d/nvidia_icd*.json /etc/vulkan/icd.d/nvidia_icd*.json; do
+            if [ -f "$f" ]; then icd="$f"; break; fi
+          done
+          if [ -z "$icd" ]; then echo "::error::no NVIDIA Vulkan ICD manifest on this runner"; exit 1; fi
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+
+      - id: adapter
+        name: 'Test: adapter and driver of the C++ provider'
+        timeout-minutes: 8
+        run: ${{ matrix.tool }} adapter
+      - name: 'Test: uniform rings, uploads, copies, maps, fences and threads'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 16
+        run: ${{ matrix.tool }} rings
+      - name: 'Test: compute, storage buffers and timestamps'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 6
+        run: ${{ matrix.tool }} compute
+      - name: 'Test: shadow, skinning, culling and every other render pass'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 29
+        run: ${{ matrix.tool }} passes
+      - name: 'Test: goldens against the managed backend on this GPU'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 13
+        run: ${{ matrix.tool }} goldens
+      - name: 'Test: a window on screen'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 5
+        run: ${{ matrix.tool }} window
+      - name: 'Test: temporal resolve'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 17
+        run: ${{ matrix.tool }} temporal
+      - name: 'Test: red tests again on the managed backend'
+        if: ${{ !cancelled() && steps.adapter.outcome == 'success' }}
+        timeout-minutes: 7
+        run: ${{ matrix.tool }} recheck
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        timeout-minutes: 3
+        with:
+          name: cpp-vulkan-hardware-evidence-${{ matrix.system }}
+          path: ${{ matrix.root }}/evidence
+          if-no-files-found: warn
+          retention-days: 7
+
+  cpp-vulkan-verdict:
+    name: 'Test: verdict'
+    needs: [cpp-vulkan-admission, cpp-vulkan-hardware]
+    if: ${{ !cancelled() && needs.cpp-vulkan-hardware.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: cpp-vulkan-hardware-evidence-*
+          path: ${{ runner.temp }}/evidence
+      - name: Say what each red result means
+        shell: bash
+        env:
+          SYSTEMS: ${{ needs.cpp-vulkan-admission.outputs.systems }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/evidence"
+          python3 -B scripts/vulkan-hardware.py verdict hardware "$SYSTEMS" "$RUNNER_TEMP/evidence" \
+            "$RUNNER_TEMP/cpp-vulkan-hardware-receipt.json"
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: always()
+        with:
+          name: cpp-vulkan-hardware-receipt
+          path: ${{ runner.temp }}/cpp-vulkan-hardware-receipt.json
+          if-no-files-found: warn
+          retention-days: 30

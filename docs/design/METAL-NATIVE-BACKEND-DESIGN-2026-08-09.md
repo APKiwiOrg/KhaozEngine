@@ -842,7 +842,8 @@ loads them through another encoder in unobserved rendering, captures and readbac
 the whole depth/stencil attachment before drawing. An unchanged frame reuses colour and never reads working
 depth. Undefined bytes with no reader cannot influence any output, so discarding these planes preserves
 determinism. The default remains Store for every attachment without this proof. A pass observer may
-record encoder-ending timestamp markers, so observed rendering retains working depth and stencil.
+record encoder-ending timestamp markers, so observed rendering retains working depth and stencil. So does a
+frame with a covered actor, whose first cascade draw ends the pass on Vulkan.
 
 The folded resolve remains separate work. `MTLStoreActionStoreAndMultisampleResolve` changes what the
 producing pass writes, and `scene3d_hdr_msaa` is a committed golden in this family.
@@ -4670,7 +4671,7 @@ Filed as issues when this spec lands, not discovered later.
 - **MF7.** `StorageModeManaged` with `didModifyRange:` for discrete Intel Mac GPUs, triggered by a consumer
   report from one (9.1).
 - **MF8.** Prefer a discrete GPU by default on a dual-GPU Mac, with its own change note, once the soak's A/B no
-  longer needs one variable (5). Phase 3's VF3 with a different noun.
+  longer needs one variable (5). The Vulkan backends already do so on Windows.
 - **MF9.** The unaligned-`CopyBuffer` compute shim, triggered by a consumer reaching the named throw (9.3).
 - **MF10.** Argument buffers, reopened by a consumer binding many distinct material sets per frame, which today
   means a texture-array atlas the splat terrain cannot express (8.4). Same trigger as phase 3's VF5, and they

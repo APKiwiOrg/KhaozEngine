@@ -220,8 +220,13 @@ khaoz_status KHAOZ_CALL khaoz_platform_window_restore(khaoz_platform_window* win
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_bordered(khaoz_platform_window* window, uint32_t bordered,
                                                            khaoz_platform_result* result) {
-    return window_control(window, result,
-                          [=](SDL_Window* native) { return SDL_SetWindowBordered(native, bordered != 0); });
+    return owner_window_operation(window, result, [=](Window& live, khaoz_platform_result& detail) -> khaoz_status {
+        if (!SDL_SetWindowBordered(live.native, bordered != 0))
+            return sdl_failure(detail);
+        // SDL reports no event for a border.
+        khaoz::platform::runtime().update_display_sleep();
+        return KHAOZ_OK;
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_platform_window_set_fullscreen(khaoz_platform_window* window, uint32_t fullscreen,

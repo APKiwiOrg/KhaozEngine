@@ -43,6 +43,12 @@ struct window_driver {
     bool idle_attempted{};
     bool swapchain_enabled{};
     bool maintenance{true};
+    bool surface_extensions{true};
+    bool surface_formats{true};
+    VkResult instance_result{VK_SUCCESS};
+    uint32_t adapter_count{2};
+    VkResult count_result{VK_SUCCESS};
+    VkResult list_result{VK_SUCCESS};
     VkPhysicalDeviceType first_device_type{VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU};
     VkDriverId first_driver_id{VK_DRIVER_ID_MAX_ENUM};
     VkFormat window_format{VK_FORMAT_B8G8R8A8_UNORM};
@@ -80,6 +86,12 @@ struct window_driver {
 
     static VKAPI_ATTR VkResult VKAPI_CALL instance_extensions(const char*, uint32_t* count,
                                                               VkExtensionProperties* out) {
+        if (!current->surface_extensions) {
+            *count = 1;
+            if (out != nullptr)
+                extension(*out, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+            return VK_SUCCESS;
+        }
         *count = current->maintenance ? 4u : 2u;
         if (out != nullptr) {
             extension(out[0], VK_KHR_SURFACE_EXTENSION_NAME);
@@ -94,9 +106,15 @@ struct window_driver {
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
                                                           const VkAllocationCallbacks*, VkInstance* out) {
+        if (current->instance_result != VK_SUCCESS)
+            return current->instance_result;
         const std::span enabled{desc->ppEnabledExtensionNames, desc->enabledExtensionCount};
-        if (std::ranges::find(enabled, std::string_view("VK_KHR_surface")) == enabled.end() ||
-            std::ranges::find(enabled, std::string_view("VK_KHR_xlib_surface")) == enabled.end())
+        if (!current->surface_extensions) {
+            // A loader ignores a portability driver unless the instance asks for it.
+            if ((desc->flags & abi_u32(VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)) == 0)
+                return VK_ERROR_INCOMPATIBLE_DRIVER;
+        } else if (std::ranges::find(enabled, std::string_view("VK_KHR_surface")) == enabled.end() ||
+                   std::ranges::find(enabled, std::string_view("VK_KHR_xlib_surface")) == enabled.end())
             return VK_ERROR_EXTENSION_NOT_PRESENT;
         current->record(step::instance);
         *out = window_token<VkInstance>(1);
@@ -108,12 +126,12 @@ struct window_driver {
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL enumerate_adapters(VkInstance, uint32_t* count, VkPhysicalDevice* out) {
-        *count = 2;
-        if (out != nullptr) {
-            out[0] = first();
-            out[1] = second();
-        }
-        return VK_SUCCESS;
+        *count = current->adapter_count;
+        if (out == nullptr)
+            return current->count_result;
+        out[0] = first();
+        out[1] = second();
+        return current->list_result;
     }
 
     static VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice gpu, VkPhysicalDeviceProperties* out) {
@@ -346,7 +364,7 @@ struct window_driver {
         if (symbol == "vkGetPhysicalDeviceSurfaceSupportKHR")
             return command(surface_support);
         if (symbol == "vkGetPhysicalDeviceSurfaceFormatsKHR")
-            return command(formats);
+            return current->surface_formats ? command(formats) : nullptr;
         if (symbol == "vkGetPhysicalDeviceSurfacePresentModesKHR")
             return command(modes);
         if (symbol == "vkGetPhysicalDeviceFormatProperties")

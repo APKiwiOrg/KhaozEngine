@@ -27,7 +27,7 @@ internal unsafe partial class CppMetalDevice
         khaoz_gpu_refusal refusal;
         uint completed;
         int status = khaoz_gpu_device_wait(device, ulong.MaxValue, &completed, &refusal);
-        if (HandleOrZero != 0 && !IsLost(in refusal))
+        if (HandleOrZero != 0)
             Check(status, in refusal, nameof(WaitForIdle));
     }
 
@@ -85,7 +85,7 @@ internal unsafe partial class CppMetalDevice
         fixed (byte* first = data)
         {
             int status = khaoz_gpu_buffer_update(device, buffer, offsetBytes, first, (uint)data.Length, &refusal);
-            if (!IsLost(in refusal)) Check(status, in refusal, nameof(UpdateBuffer), nameof(b), "buffer");
+            Check(status, in refusal, nameof(UpdateBuffer), nameof(b), "buffer");
         }
     }
 
@@ -124,6 +124,7 @@ internal unsafe partial class CppMetalDevice
         {
             int status = khaoz_gpu_buffer_try_read(device, buffer, fence, offsetBytes, data,
                 (uint)destination.Length, &completed, &refusal);
+            NoteLoss(in refusal);
             if (IsLost(in refusal))
                 throw new ObjectDisposedException(nameof(CppMetalDevice), NativeGpuApi.Message(nameof(TryReadBuffer)));
             if (refusal.reason is (uint)KHAOZ_GPU_REASON_RANGE or (uint)KHAOZ_GPU_REASON_ALIGNMENT)

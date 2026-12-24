@@ -38,6 +38,9 @@ WINDOWS_JOBS = {"win-x64": ("windows-2025", "win32-lavapipe win32-swiftshader"),
                 "linux-arm64": ("ubuntu-26.04-arm", "linux-arm64-x11 linux-arm64-wayland"),
                 "osx-arm64": ("macos-26", "cocoa")}
 VULKAN_SCOPES = ["rest", "projects-1", "render-1", *(f"render-{n}" for n in range(3, 13)), "sync"]
+WINDOWS_VULKAN_SCOPES = ["rest", *(f"render-{n}" for n in range(1, 10))]
+HEADLESS_SCOPES = {"linux-arm64": VULKAN_SCOPES,
+                   "win-x64": ["rest", "projects-1", *(f"render-{n}" for n in range(1, 14)), "sync"]}
 
 
 class Campaign:
@@ -231,6 +234,8 @@ class Campaign:
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
         self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
+        self.job("all", WINDOWS_RUNNER + " / FXC shader validation",
+                 ["Shader FXC validation and Vortice struct sizes (no device)"], runner=WINDOWS_RUNNER)
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
                 ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"]),
@@ -275,6 +280,16 @@ class Campaign:
                         uploads.append(report)
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
+        leg = "windows-vulkan-native"
+        for scope in WINDOWS_VULKAN_SCOPES:
+            name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
+            samples.vulkan(folder/name, scope, "candidate", self.stage("win-x64"), ordinary=True,
+                           filename="vulkan-suite.json", tier="off", leg=leg)
+            samples.shard(folder/name, folder/report/f"{leg}-{scope}.json", leg, scope)
+            self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / {scope}",
+                     ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
+                     [report, name], WINDOWS_RUNNER)
+        self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
 
     def headless(self, route, rid):
         folder = self.root / route
@@ -290,7 +305,7 @@ class Campaign:
                      ["Test: packed golden host refuses substituted assemblies"],
                      uploads=["windows-packed-vulkan-goldens"], runner=WINDOWS_RUNNER)
         else:
-            for scope in VULKAN_SCOPES:
+            for scope in HEADLESS_SCOPES[rid]:
                 samples.pair(folder, scope, self.stage(rid), frozen)
                 self.job(route, prefix+f" / Test: Vulkan headless {rid} / {scope}", ["Run both Vulkan providers"],
                          [f"vulkan-headless-{rid}-{scope}", f"vulkan-headless-summary-{rid}-{scope}"], RUNNERS[rid])

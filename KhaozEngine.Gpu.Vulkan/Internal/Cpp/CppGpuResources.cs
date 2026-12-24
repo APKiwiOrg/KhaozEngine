@@ -22,12 +22,15 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
         }
     }
 
+    protected void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null,
+        string kind = "buffer") => Owner.Check(status, in refusal, operation, paramName, kind);
+
     internal static T Require<T>(object resource, string paramName, string operation, string? resourceKind = null)
         where T : CppGpuResource
     {
         ArgumentNullException.ThrowIfNull(resource, paramName);
         return resource as T ?? throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.ForeignBackend,
-            "The resource is not part of the native Vulkan candidate.", paramName)
+            "The resource is not part of the native Vulkan backend.", paramName)
         {
             ExpectedBackend = GpuBackendKind.VulkanNative,
             ActualType = resource.GetType(),

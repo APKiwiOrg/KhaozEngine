@@ -70,9 +70,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// THE ENGINE HALF CANNOT ASSERT THAT DEVICE-FREE, and this is the one clause on this interface with no
         /// test above it. <see cref="D3D11Swapchain"/>'s tests drive a fake surface, which records that the release
         /// came before the resize and refuses the wrong order by name, but a fake has no context and therefore no
-        /// bindings to inspect, so "the context's reference went too" is invisible to every <c>[Fact]</c>. The
-        /// executable evidence is a real window resize on the WARP leg, once the wiring row gives the swapchain a
-        /// caller.
+        /// bindings to inspect, so "the context's reference went too" is invisible to every device-free test. The
+        /// evidence is the real window resize in <c>Direct3D11_follows_an_SDL_window_through_its_life</c>.
         /// </para>
         /// </summary>
         void ReleaseAttachments();

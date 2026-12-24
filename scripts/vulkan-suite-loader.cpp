@@ -131,9 +131,19 @@ VkLayerProperties layer_properties() {
     return {};
 }
 
+constexpr int support_probe = 1;
+
+// The C++ backend asks for a driver with an instance of its own while it refuses a window.
+bool probes_driver(const VkInstanceCreateInfo& info) {
+    const auto* application = info.pApplicationInfo;
+    return application != nullptr && application->pApplicationName != nullptr
+        && std::strcmp(application->pApplicationName, "KhaozEngine driver probe") == 0;
+}
+
 void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     FILE* log = receipt();
     if (log == nullptr) return;
+    const int intent = probes_driver(info) ? support_probe : purpose;
     bool validation = false;
     for (uint32_t index = 0; index < info.enabledLayerCount; ++index)
         validation |= std::strcmp(info.ppEnabledLayerNames[index], layer_name) == 0;
@@ -149,9 +159,16 @@ void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     const auto layer = validation ? layer_properties() : VkLayerProperties{};
     std::fprintf(log, "{\"kind\":\"instance\",\"instance\":%" PRIuPTR ",\"purpose\":%d,"
                      "\"layer\":%s,\"sync\":%s,\"disabled\":%s,\"layer_spec\":%u,\"layer_version\":%u}\n",
-                 id(instance), purpose, validation ? "true" : "false", sync ? "true" : "false",
+                 id(instance), intent, validation ? "true" : "false", sync ? "true" : "false",
                  disabled ? "true" : "false", layer.specVersion, layer.implementationVersion);
     std::fclose(log);
+}
+
+std::string json_text(const char* text) {
+    std::string value(text);
+    for (char& letter : value)
+        if (letter == '"' || letter == '\\' || static_cast<unsigned char>(letter) < 0x20) letter = '_';
+    return value;
 }
 
 void record_driver(VkPhysicalDevice physical, VkDevice device) {
@@ -167,10 +184,13 @@ void record_driver(VkPhysicalDevice physical, VkDevice device) {
     std::fprintf(log, "{\"kind\":\"device\",\"handle\":%" PRIuPTR ",\"physical\":%" PRIuPTR ",\"purpose\":%d,"
                      "\"session\":%" PRId64 ",\"vendor\":%u,\"device\":%u,\"driver_id\":%u,\"driver_version\":%u,"
                      "\"api_version\":%u,"
-                     "\"color_samples\":%u,\"depth_samples\":%u}\n",
+                     "\"color_samples\":%u,\"depth_samples\":%u,\"device_type\":%u,\"name\":\"%s\","
+                     "\"driver_name\":\"%s\",\"driver_info\":\"%s\"}\n",
                  id(device), id(physical), purpose, session, info.properties.vendorID, info.properties.deviceID,
                  static_cast<unsigned>(driver.driverID), info.properties.driverVersion, info.properties.apiVersion,
-                 info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts);
+                 info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts,
+                 static_cast<unsigned>(info.properties.deviceType), json_text(info.properties.deviceName).c_str(),
+                 json_text(driver.driverName).c_str(), json_text(driver.driverInfo).c_str());
     std::fclose(log);
 }
 }

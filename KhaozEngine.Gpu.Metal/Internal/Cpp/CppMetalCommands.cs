@@ -11,6 +11,8 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
     : CppMetalResource(owner, handle, "command list"), IGpuCommandList, IGpuCommandListTimestampEnd, INativeGpuToken,
       IGpuCommandListNativeRecording
 {
+    readonly NativeGpuBindings _bindings = new();
+
     ulong INativeGpuToken.NativeToken => HandleOrZero;
 
     public void Begin()
@@ -23,6 +25,7 @@ internal sealed unsafe partial class CppMetalCommands(CppMetalDevice owner, ulon
 
     public void End()
     {
+        _bindings.Reset();
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_end(Owner.RequireHandle(), RequireHandle(nameof(End)), &refusal),
             in refusal, nameof(End), kind: "command list");

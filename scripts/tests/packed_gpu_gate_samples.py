@@ -78,14 +78,17 @@ def shard(directory, target, backend, scope):
     write(target, dict(backend=backend, shard=scope, outcome="success", assemblies=totals))
 
 
-def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.json", tier="strict", exceptions=False):
+def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.json", tier="strict", exceptions=False,
+           leg="vulkan-native"):
     prefix = "vulkan-" if ordinary else ""
     obs = folder / (prefix + "observations")
     obs.mkdir(parents=True)
     native = stage["sha256"] if provider == "candidate" else None
     mode = "sync" if scope == "sync" else tier
-    methods = set(map(tuple, VK["required"].get(scope, [])))
-    theories = {row["method"]: row["suffixes"] for row in VK["required_theory_rows"].get(scope, [])}
+    required, required_theories = V["EVIDENCE"]["required_rows"](VK, scope, leg)
+    # A shard can hold no required row, and its suite still runs something.
+    methods = set(map(tuple, required)) or {(RENDER, "Example.Ordinary")}
+    theories = {row["method"]: row["suffixes"] for row in required_theories}
     methods.update((RENDER, name) for name in theories)
     if scope == "focused":
         methods.update(entry for group in VK["required"].values() for entry in map(tuple, group) if entry[0] == RENDER)
@@ -96,10 +99,16 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
     if exceptions:
         methods.update([(RENDER, "Example.Optional"), (RENDER, skip["methods"][0])])
     roots, records = {}, []
+    adapter, version = "llvmpipe", 1
+    if leg == V["EVIDENCE"]["WINDOWS"]:
+        pin = V["EVIDENCE"]["PIN"]
+        adapter, version = f"llvmpipe ({pin['compiler']}, 256 bits)", pin["driver_version"]
     for assembly, method in sorted(methods):
         root = roots.setdefault(assembly, ET.Element(TRX + "TestRun"))
         for suffix in theories.get(method, [""]):
-            stdout = "" if assembly in VK["control_only_hosts"] else "KE_VULKAN_TEST_HOST 1"
+            stdout = "KE_VULKAN_TEST_HOST 1"
+            if assembly in VK["stock_hosts"]:
+                stdout = "KE_GPU_STOCK_PROVIDER " + V["EVIDENCE"]["PROVIDERS"]["stock"][0]
             outcome, message = "Passed", ""
             if exceptions and method == skip["methods"][0] and provider == "candidate":
                 stdout, outcome, message = "", "NotExecuted", skip["reason"]
@@ -109,23 +118,25 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
             records.append(trx_case(root, assembly, method, suffix, len(records), stdout, outcome=outcome, message=message))
     for assembly, root in roots.items():
         ET.ElementTree(root).write(folder / (assembly + ".trx"))
-        if assembly in VK["control_only_hosts"]:
+        if assembly in VK["stock_hosts"]:
             continue
         name = assembly + "-1"
-        trace = V["lifetime"](1, sync=mode == "sync", mode=3 if mode == "sync" else 2)
+        armed = mode != "off"
+        trace = V["lifetime"](1, sync=mode == "sync", mode=3 if mode == "sync" else 2, layer=armed)
         trace[0]["layer_version"] = 1
-        trace[3].update(driver_version=1, api_version=1)
+        next(event for event in trace if event["kind"] == "device").update(driver_version=version, api_version=1)
         events = "".join(json.dumps(row) + "\n" for row in trace)
         (obs / "vulkan-1.jsonl").write_text(events)
         (obs / (name + ".audit.jsonl")).write_text(events)
-        write(obs / (name + ".pumps.json"), [V["pump"](1, mode.title())])
+        write(obs / (name + ".pumps.json"), [V["pump"](1, mode.title())] if armed else [])
         backend, device = V["EVIDENCE"]["PROVIDERS"][provider]
-        write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter="llvmpipe", Armed=True,
+        write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter=adapter, Armed=armed,
               Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5))
     discovery = folder / (prefix + "discovery.jsonl")
     discovery.write_text("".join(records))
     differential = not ordinary and scope not in ("probe", "contracts")
-    receipt = V["EVIDENCE"]["receipt"](provider, obs, folder, discovery, native, mode, scope, VK, differential=differential)
+    receipt = V["EVIDENCE"]["receipt"](provider, obs, folder, discovery, native, mode, scope, VK, differential=differential,
+                                       leg=leg)
     if differential:
         receipt.update(test_exit=int(exceptions))
     source = stage["consumer_source"]
@@ -215,10 +226,11 @@ def pair(folder, scope, stage, frozen):
     summary = folder / name.replace("headless-", "headless-summary-")
     write(directory / "profile.json", PROFILE)
     (directory / "loader-witness.log").write_text("witness")
+    leg = SHARDS["HEADLESS_LEGS"][stage["rid"]]
     for provider in ("control", "candidate"):
-        vulkan(directory / provider, scope, provider, stage, exceptions=scope == "render-10")
+        vulkan(directory / provider, scope, provider, stage, exceptions=scope == "render-10", leg=leg)
         if scope != "sync":
-            shard(directory / provider, directory / provider / "shard.json", "vulkan-native", scope)
+            shard(directory / provider, directory / provider / "shard.json", leg, scope)
             (summary / provider).mkdir(parents=True)
             shutil.copyfile(directory / provider / "shard.json", summary / provider / "shard.json")
         if scope == "rest":

@@ -33,7 +33,7 @@ def replay(saved, actual):
 
 
 def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False, differential=False,
-           filename="suite.json", windows=False):
+           filename="suite.json", windows=False, leg=SHARDS["LINUX_VULKAN"]):
     prefix = "vulkan-" if ordinary else ""
     report = read_json(directory / filename)
     native = library if provider == "candidate" else None
@@ -42,14 +42,15 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
             "VULKAN_IDENTITY")
     actual = VK["receipt"](provider, directory / (prefix + "observations"), directory,
                            directory / (prefix + "discovery.jsonl"), native, tier, scope, VULKAN,
-                           differential=differential, windows=windows)
+                           differential=differential, windows=windows, leg=leg)
     replay(report, actual)
     failed = report["outcomes"].get("Failed", 0)
     require(report["test_exit"] == int(bool(failed)) if differential else not failed, "TEST_EXIT")
     device, *driver = EVIDENCE["device_identity"](report)
+    required, theories = VK["required_rows"](VULKAN, scope, leg)
     return dict(device=device, driver=driver, counts=report["outcomes"], skipped=report["skipped"],
                 known=report["known_control_findings"], injected=report["expected_validation_errors"],
-                required=VULKAN["required"].get(scope, []), theories=VULKAN["required_theory_rows"].get(scope, []))
+                required=required, theories=theories)
 
 
 def metal(directory, row, scope, stage):
@@ -127,6 +128,9 @@ def matrix(row, archives, identity, metal_stage):
                     gap="The WARP job records test results without a per-shard adapter or driver witness.")
     source = identity["source"]
     digest = identity["libraries"][row.platform]["sha256"]
+    if api == "windows-vulkan":
+        return vulkan(directory, provider, row.tier, scope, source, digest, ordinary=True, filename="vulkan-suite.json",
+                      windows=True, leg=SHARDS["WINDOWS_VULKAN"])
     result = vulkan(directory, provider, row.tier, scope, source, digest, ordinary=True, filename="vulkan-suite.json")
     result["probe"] = vulkan(directory / "vulkan-probe", provider, row.tier, "probe", source, digest,
                              filename="probe.json")["counts"]
@@ -194,7 +198,7 @@ def headless(row, archives, identity, frozen):
     results = {}
     for provider in PROVIDERS:
         results[provider] = vulkan(directory / provider, provider, row.tier, row.name, source, library,
-                                   differential=True, windows=windows)
+                                   differential=True, windows=windows, leg=SHARDS["HEADLESS_LEGS"][row.platform])
         if row.name != "sync":
             shard = read_json(directory / provider / "shard.json")
             require(shard["outcome"] == "success" and shard["shard"] == row.name

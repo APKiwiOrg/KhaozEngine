@@ -15,7 +15,7 @@ class recorded_command_witness {
         armed_ = true;
     }
 
-    // Copies, blits and resolves in the high half, every recorded command in the low half.
+    // Copies, blits and resolves in the high half. The low half adds barriers, binds, dynamic state and draws.
     uint32_t disarm() {
         armed_ = false;
         return std::exchange(transfers_, 0) << 16u | std::exchange(commands_, 0);

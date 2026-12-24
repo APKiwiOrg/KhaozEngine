@@ -57,7 +57,7 @@ def fixture_library(rid):
 def fixture_toolchain(recipe, rid):
     values = recipe["toolchain"].copy()
     if not rid.startswith("linux-"):
-        values.update(compiler_version="1.2.3.4",
+        values.update(compiler_version="19.44.35222.0" if rid == "win-x64" else "1.2.3.4",
                       image="macos26 20261123.0526.1" if rid == "osx-arm64" else "win25-vs2026 20261123.321.1")
     return values
 

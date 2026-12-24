@@ -22085,8 +22085,9 @@ else.
 configuration including Release, and on `VK_ERROR_DEVICE_LOST` the call's name and the result are latched
 immediately, the device's liveness token flips so every later resource release is a no-op instead of a call
 against freed memory, and the reason reaches you two ways: an ERROR line in the session log naming the site, and
-the `deviceLossReason` field of the telemetry session header. Nothing you write has to catch anything, and there
-is no recovery path: a lost device stays lost, which is what the liveness token makes safe.
+the `deviceLossReason` field of the telemetry session header. A frame that records, uploads, submits and presents
+has nothing to catch. Creating or mapping a resource on the lost device throws. There is no recovery path: a lost
+device stays lost, which is what the liveness token makes safe.
 
 The opt-in C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
 and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window

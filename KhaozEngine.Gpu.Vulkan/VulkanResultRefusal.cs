@@ -9,9 +9,9 @@ public enum VulkanResultRefusal
     CompletionFenceArmed,
     /// <summary>Refuses completion of a drain when the wait was inconclusive.</summary>
     CompletionWaitInconclusive,
-    /// <summary>Refuses work against a lost candidate device.</summary>
+    /// <summary>Refuses work against a lost device.</summary>
     CandidateDeviceLost,
-    /// <summary>Refuses a candidate operation when the device cannot proceed.</summary>
+    /// <summary>Refuses an operation when the device cannot proceed.</summary>
     CandidateDeviceFaulted,
     /// <summary>Window close stayed incomplete and retained the host lease.</summary>
     PresentationCloseInconclusive,

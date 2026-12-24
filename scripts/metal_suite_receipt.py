@@ -12,7 +12,7 @@ from vulkan_suite_results import discoveries, reconcile, result_rows
 
 ROSTER = json.loads(Path(__file__).with_name("metal-suite-roster.json").read_text())
 PROVIDERS = {"control": ("MetalBackendProvider", "MetalGpuDevice"), "candidate": ("CppMetalProvider", "CppMetalDevice")}
-DEVICE_DIAGNOSTICS = {"control": "MetalGpuDevice", "candidate": "MetalCandidateDevice"}
+DEVICE_DIAGNOSTICS = {"control": "MetalGpuDevice", "candidate": "CppMetalDevice"}
 OPEN_FIELDS = ("device", "adapter", "deviceClass", "appleFamily", "validationClass",
                "apiValidationRequested", "shaderValidationRequested", "captureRequested")
 COMPLETE = {"Passed", "Failed"}

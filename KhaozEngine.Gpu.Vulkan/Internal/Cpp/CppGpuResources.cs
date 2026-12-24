@@ -27,7 +27,7 @@ internal abstract unsafe class CppGpuResource(CppGpuDevice owner, ulong handle, 
     {
         ArgumentNullException.ThrowIfNull(resource, paramName);
         return resource as T ?? throw new GpuResourceOwnershipArgumentException(GpuResourceOwnershipRefusal.ForeignBackend,
-            "The resource is not part of the native Vulkan candidate.", paramName)
+            "The resource is not part of the native Vulkan backend.", paramName)
         {
             ExpectedBackend = GpuBackendKind.VulkanNative,
             ActualType = resource.GetType(),

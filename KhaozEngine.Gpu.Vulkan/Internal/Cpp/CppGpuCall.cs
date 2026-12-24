@@ -9,7 +9,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal static unsafe class CppGpuCall
 {
     internal static VulkanFeatureException Unsupported(string feature, string? deviceName = null)
-        => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan candidate does not provide {feature}.")
+        => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan backend does not provide {feature}.")
         { FeatureName = feature, DeviceName = deviceName };
 
     internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null,

@@ -175,7 +175,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
 
                 candidates[i] = new VulkanPhysicalDeviceInfo(
                     reads[i].Facts.DeviceName, reads[i].Class, reads[i].IsLlvmpipe,
-                    MeetsRequirements: rejection is null, RejectionReason: rejection);
+                    MeetsRequirements: rejection is null, RejectionReason: rejection, ApiVersion: reads[i].Facts.ApiVersion);
             }
 
             int chosen;

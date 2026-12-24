@@ -40,6 +40,11 @@ public static class PlayerAdvice
     {
         VulkanStartupRefusal { Reason: VulkanBackendCreationRefusal.NativeLibraryUnavailable } or NativeStartupRefusal
             => $"The engine's own library khaoz_native.dll did not load ({Name(refusal)}). {UnpackAgain}",
+        VulkanStartupRefusal { Reason: VulkanBackendCreationRefusal.DriverMissing }
+            => $"Windows has no graphics driver with a Vulkan device ({Name(refusal)}). {UpdateDriver}",
+        VulkanStartupRefusal { Reason: VulkanBackendCreationRefusal.DriverTooOld } old
+            => $"The graphics driver is older than Vulkan 1.3 ({Name(refusal)}). Found: {Missing(old)}. {UpdateDriver} "
+                + "If the newest driver is refused too, this graphics card cannot run the engine.",
         VulkanStartupRefusal vulkan
             => $"Vulkan did not start ({Name(refusal)}). Missing: {Missing(vulkan)}. {UpdateDriver}",
         VulkanDriverStartupRefusal driver

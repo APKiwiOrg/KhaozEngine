@@ -31627,12 +31627,13 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 ### Native Vulkan creation and device refusals
 
-For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsupported` with
-`MissingRequirement` and `Probe` when the loader is missing, the instance-version query fails, or
-the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
-`vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
-`ResultToken`. A missing version export or a reported version below 1.3 still gives
-`MachineUnsupported` with frozen settings. A loader missing `vkGetInstanceProcAddr` gives
+Both Vulkan providers report `DriverMissing` for a machine without a loader, driver or device and
+`DriverTooOld` when the loader or every adapter is below Vulkan 1.3. The
+[table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals) says what the player can do
+about each reason. Parameterless `CreateHeadless()` reports a failed instance-version query as
+`MachineUnsupported`. `CreateHeadless(settings)` reports it as `NativeCallFailed` with `Call`,
+`ResultCode` and `ResultToken`, a missing loader as `LoaderUnavailable` and a loader without a device
+as `PhysicalDevicesMissing`. A loader missing `vkGetInstanceProcAddr` gives
 `MachineUnsupported` on either path. A successful version check can also produce that refusal
 if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
 `vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.

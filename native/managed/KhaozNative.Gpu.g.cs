@@ -327,7 +327,7 @@ internal unsafe partial struct khaoz_gpu_adapter
     public uint window_reason;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint api_version;
 
     [InlineArray(16)]
     public partial struct _persistent_id_e__FixedBuffer

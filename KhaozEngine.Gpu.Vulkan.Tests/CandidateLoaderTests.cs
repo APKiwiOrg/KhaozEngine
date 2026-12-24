@@ -201,7 +201,7 @@ public sealed partial class CandidateTests
     static VulkanBackendCreationUnsupportedException MissingLoaderRefusal(IGpuBackendProvider provider)
     {
         var error = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, error.Reason);
+        Assert.Equal(VulkanBackendCreationRefusal.DriverMissing, error.Reason);
         Assert.Equal("GpuBackendSelector.IsBackendSupported", error.Probe);
         Assert.StartsWith(VulkanSupportProbe.NoLoaderResolved, error.MissingRequirement);
         Assert.Null(error.DriverPackage);

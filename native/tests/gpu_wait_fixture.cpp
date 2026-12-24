@@ -126,6 +126,8 @@ bool wait_entered{};
 bool no_devices{};
 bool reject_adapters{};
 bool reject_next_adapters{};
+bool limit_adapter_version{};
+bool limit_next_adapter_version{};
 bool require_sync_validation{};
 bool require_validation_off{};
 bool hold_submit{};
@@ -536,6 +538,8 @@ VKAPI_ATTR void VKAPI_CALL core_features(VkPhysicalDevice device, VkPhysicalDevi
 VKAPI_ATTR void VKAPI_CALL properties(VkPhysicalDevice device, VkPhysicalDeviceProperties2* properties_out) {
     const auto query = trampoline<PFN_vkGetPhysicalDeviceProperties2>("vkGetPhysicalDeviceProperties2");
     query(device, properties_out);
+    if (limit_adapter_version)
+        properties_out->properties.apiVersion = VK_API_VERSION_1_2;
     for (auto* extension = static_cast<VkBaseOutStructure*>(properties_out->pNext); extension != nullptr;
          extension = extension->pNext) {
         if (timestamps.needs_idle() && extension->sType == VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES) {
@@ -557,6 +561,8 @@ VKAPI_ATTR void VKAPI_CALL core_properties(VkPhysicalDevice device, VkPhysicalDe
     const auto query = trampoline<PFN_vkGetPhysicalDeviceProperties>("vkGetPhysicalDeviceProperties");
     query(device, result);
     portability.apply(*result);
+    if (limit_adapter_version)
+        result->apiVersion = VK_API_VERSION_1_2;
     if (advertise_four_samples) {
         constexpr auto four = khaoz::gpu::abi_u32(VK_SAMPLE_COUNT_4_BIT);
         result->limits.framebufferColorSampleCounts |= four;
@@ -815,6 +821,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
             return VK_ERROR_INITIALIZATION_FAILED;
     }
     reject_adapters = std::exchange(reject_next_adapters, false);
+    limit_adapter_version = std::exchange(limit_next_adapter_version, false);
     disable_float_controls = std::exchange(disable_next_float_controls, false);
     limit_pipeline_descriptors = std::exchange(limit_next_pipeline_descriptors, false);
     active_compute_limit = std::exchange(next_compute_limit, compute_limit::none);
@@ -1601,6 +1608,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::reject_adapters:
         reject_next_adapters = true;
+        break;
+    case gpu_fixture_command::limit_adapter_version:
+        limit_next_adapter_version = true;
         break;
     case gpu_fixture_command::require_sync_validation:
         require_sync_validation = true;

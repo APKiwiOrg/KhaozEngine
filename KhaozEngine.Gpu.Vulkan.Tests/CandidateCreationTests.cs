@@ -127,8 +127,7 @@ public sealed partial class CandidateTests
         var provider = new CppVulkanProvider();
         fixture.Invoke(CandidateFixture.Command.NoDevices);
         var error = Assert.Throws<VulkanBackendCreationStateException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanBackendCreationRefusal.PhysicalDevicesMissing, error.Reason);
-        Assert.Equal(0u, error.PhysicalDeviceCount);
+        Assert.Equal((VulkanBackendCreationRefusal.DriverMissing, 0u), (error.Reason, error.PhysicalDeviceCount));
 
         using var device = provider.CreateHeadless().Device;
         AssertValidated(device);

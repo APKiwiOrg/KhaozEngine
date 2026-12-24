@@ -131,19 +131,19 @@ def refusal(directory, scenario, identity):
             require(row["family"] == family and row["reason"] == expected and row["runtimeIdentifier"] == runtime
                     and row["actualAbi"] is None and row["expectedAbi"] == identity["abi"], "PROBE_RID")
         result["cause"] = "UnsupportedRid"
-    elif scenario == "unsupported-device" or (scenario == "d3d11-only" and reason == "EligibleDeviceMissing"):
-        require(state and reason == "EligibleDeviceMissing" and valid_rejected_candidates(cause),
+    elif scenario == "unsupported-device" or (scenario == "d3d11-only" and reason in ("EligibleDeviceMissing", "DriverTooOld")):
+        require(state and (reason == "EligibleDeviceMissing" or scenario == "d3d11-only") and valid_rejected_candidates(cause),
                 "PROBE_ADAPTERS")
         names, rejections = cause["candidateNames"], cause["candidateRejections"]
         if scenario == "unsupported-device":
             require(Path(raw.get("loader") or "").name == "libkhaoz_gpu_wait_fixture.so"
                     and any("llvmpipe" in name.lower() for name in names), "PROBE_ADAPTERS")
         result.update(rejected=names, reasons=rejections)
-    elif scenario == "d3d11-only" and reason == "PhysicalDevicesMissing":
-        require(state and type(cause["physicalDeviceCount"]) is int and cause["physicalDeviceCount"] == 0, "PROBE_COUNT")
+    elif scenario == "d3d11-only" and state and reason == "DriverMissing":
+        require(type(cause["physicalDeviceCount"]) is int and cause["physicalDeviceCount"] == 0, "PROBE_COUNT")
         result["physical_devices"] = 0
     else:
-        require(unsupported and reason == "MachineUnsupported" and cause["probe"] == "GpuBackendSelector.IsBackendSupported"
+        require(unsupported and reason == "DriverMissing" and cause["probe"] == "GpuBackendSelector.IsBackendSupported"
                 and cause["missingRequirement"] and cause["driverPackage"] is cause["loaderExceptionType"] is None,
                 "PROBE_REQUIREMENT")
         missing_loader = (raw["missingLoader"] is True and raw["missingDriver"] is False

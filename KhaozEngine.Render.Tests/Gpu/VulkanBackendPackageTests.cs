@@ -55,10 +55,8 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void TheProbe_AnswersWithAReason_OnWhateverMachineThisIs()
         {
-            string? missing = TryProbe();
-
-            if (missing is null) return;   // this machine can run the native Vulkan backend
-            Assert.False(string.IsNullOrWhiteSpace(missing));
+            if (TryProbe() is not { } missing) return;   // this machine can run the native Vulkan backend
+            Assert.False(string.IsNullOrWhiteSpace(missing.Text));
         }
 
         /// <summary>
@@ -91,10 +89,9 @@ namespace KhaozEngine.Tests.Gpu
             var ex = Assert.Throws<VulkanBackendCreationUnsupportedException>(
                 () => provider.CreateForWindow(default));
 
-            if (TryProbe() is not null)
+            if (TryProbe() is { } missing)
             {
-                Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, ex.Reason);
-                Assert.Equal(TryProbe(), ex.MissingRequirement);
+                Assert.Equal(missing, new(ex.Reason, ex.MissingRequirement!, ex.DriverPackage));
             }
             else
             {
@@ -140,24 +137,21 @@ namespace KhaozEngine.Tests.Gpu
         public void HeadlessCreation_BuildsARealDevice_OrFailsAboutTheMachine()
         {
             var provider = new VulkanBackendProvider();
-            string? missing = TryProbe();
-
-            if (missing is not null)
+            if (TryProbe() is { } missing)
             {
                 // NOT an InvalidOperationException, which is what a creation that skipped the probe raises. That
                 // type is reserved for the genuinely surprising case, a machine that answered yes and then failed
                 // anyway, and its message says so in as many words.
                 var ex = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => provider.CreateHeadless());
 
-                Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, ex.Reason);
-                Assert.Equal(missing, ex.MissingRequirement);
+                Assert.Equal(missing, new(ex.Reason, ex.MissingRequirement!, ex.DriverPackage));
                 Assert.Equal("GpuBackendSelector.IsBackendSupported", ex.Probe);
                 Assert.IsAssignableFrom<NotSupportedException>(ex);
                 // The row-4 refusal is retired from this path. A message naming 514 here would mean the device
                 // row did not actually wire itself in.
                 Assert.DoesNotContain("514", ex.Message, StringComparison.Ordinal);
 
-                if (missing.Contains(VulkanSupportProbe.NoDriverInstalled, StringComparison.Ordinal))
+                if (missing.Text.Contains(VulkanSupportProbe.NoDriverInstalled, StringComparison.Ordinal))
                 {
                     // MACHINE STATE TWO: a loader with nothing behind it, the ordinary state of a bare CI runner
                     // and of most servers. The refusal has to name the DRIVER rather than the loader, because
@@ -167,7 +161,7 @@ namespace KhaozEngine.Tests.Gpu
                     Assert.Contains(VulkanSupportProbe.NoDriverInstalled, ex.MissingRequirement, StringComparison.Ordinal);
                     Assert.Equal("mesa-vulkan-drivers", ex.DriverPackage);
                 }
-                else if (missing.Contains(VulkanSupportProbe.NoLoaderResolved, StringComparison.Ordinal))
+                else if (missing.Text.Contains(VulkanSupportProbe.NoLoaderResolved, StringComparison.Ordinal))
                 {
                     // MACHINE STATE ONE: no libvulkan at all, which is every macOS machine this is written on.
                     Assert.Contains(VulkanSupportProbe.NoLoaderResolved, ex.MissingRequirement, StringComparison.Ordinal);
@@ -321,7 +315,7 @@ namespace KhaozEngine.Tests.Gpu
         // P/Invoke layer is a "no" here too rather than a red test. Reaching past the provider is deliberate: the
         // rows above compare the two, and comparing them through the same catch is what makes the comparison mean
         // something on a machine where the probe cannot even ask.
-        static string? TryProbe()
+        static VulkanMissingRequirement? TryProbe()
         {
             try
             {
@@ -329,7 +323,8 @@ namespace KhaozEngine.Tests.Gpu
             }
             catch (Exception ex)
             {
-                return "the probe threw " + ex.GetType().Name + ", which the provider reports as unsupported";
+                return new(VulkanBackendCreationRefusal.MachineUnsupported,
+                    "the probe threw " + ex.GetType().Name + ", which the provider reports as unsupported");
             }
         }
     }

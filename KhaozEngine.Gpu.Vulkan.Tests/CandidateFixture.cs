@@ -69,6 +69,7 @@ internal sealed partial class CandidateFixture : IDisposable
         ZeroExecutableStatistics = 88,
         MalformedExecutableStatistic = 89,
         RefuseNextPipelineCacheSeed = 114,
+        LimitAdapterVersion = 115,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

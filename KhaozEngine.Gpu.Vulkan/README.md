@@ -2175,12 +2175,27 @@ where the guard has those values. Mapping-state and staging-usage refusals stay 
 including when consumer code initializes them. Neither source mutation nor a cast of the exposed list can
 change the captured diagnostics.
 
-Both Vulkan providers report `MachineUnsupported` from parameterless `CreateHeadless()` when
-the loader is missing, the version query fails, or the loader cannot meet the Vulkan 1.3 floor.
-The refusal carries `MissingRequirement` and `Probe` for selection and fallback. Frozen settings
-preserve a negative version-query result as `NativeCallFailed` with `Call`, `ResultCode` and
-`ResultToken`. A missing version export or a reported version below 1.3 gives `MachineUnsupported`
-on that path too.
+Both Vulkan providers tell a machine without a usable driver apart by the reason alone, on the
+headless and on the window path. A message on screen can pick its text from this table.
+
+| `VulkanBackendCreationRefusal` | What the machine lacks | What helps |
+|---|---|---|
+| `DriverMissing` | A Vulkan loader, a driver behind the loader, or a device behind the driver. | Install the graphics driver from the maker of the GPU. On Linux install the Vulkan driver package of the distribution. |
+| `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. If the newest driver stays below 1.3, the GPU cannot run the engine. |
+| `EligibleDeviceMissing` | A feature or limit. An adapter reaches Vulkan 1.3 and is refused for something else. | Update the graphics driver. If the refusal stays, the GPU cannot run the engine. |
+| `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader. |
+| `NativeLibraryUnavailable` | The engine's own `khaoz_native` library. | Reinstall the game. |
+
+`MissingRequirement` and `CandidateRejections` hold the details for a log. A stored backend choice can
+fail before the platform default does. `GpuNoUsableBackendException.FallbackFailure` then holds the
+exception of the platform default with its reason.
+
+Creation with frozen diagnostic settings reports `LoaderUnavailable` for a missing loader and
+`PhysicalDevicesMissing` for a loader that names no device. It preserves a negative version-query
+result as `NativeCallFailed` with `Call`, `ResultCode` and `ResultToken`. The managed control
+provider also reports a loader without a driver there as `NativeCallFailed`, and its adapter refusals
+arrive as the first entry of `GpuDiagnosticFailureException.Failures`. The other reasons of the table
+are the same.
 
 Both creation paths report `MachineUnsupported` if the loader lacks `vkGetInstanceProcAddr`,
 or if the version check succeeds and the loader lacks `vkCreateInstance`,
@@ -2199,10 +2214,12 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
 | `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.PinnedAdapterUnavailable` | Refuses a pinned Vulkan adapter that is absent or ineligible. | `AdapterKey` |
-| `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.PhysicalDevicesMissing` | Refuses a native Vulkan loader with no physical devices after the support probe. | `PhysicalDeviceCount` |
-| `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses native Vulkan creation when every candidate is ineligible. | `CandidateCount`, `CandidateNames`, `CandidateRejections` |
+| `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.PhysicalDevicesMissing` | Refuses creation with frozen diagnostic settings when the Vulkan loader names no device. | `PhysicalDeviceCount` |
+| `VulkanBackendCreationStateException` or `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses a machine whose adapters are all ineligible although one of them reaches Vulkan 1.3. | `CandidateCount`, `CandidateNames` and `CandidateRejections`, or `MissingRequirement` and `Probe` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CocoaSurfaceUnsupported` | Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer. | `WindowKind`, `RequiredTranslationLayer`, `RequiredExtension` |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses Vulkan creation if the machine probe, version check or required global command check fails. | `MissingRequirement` names the missing command when applicable, `Probe`, `DriverPackage` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses a Vulkan loader that lacks a required command or fails before it names an adapter. | `MissingRequirement` names the missing command when applicable, `Probe` |
+| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverMissing` | Refuses a machine without a Vulkan loader, a loader without a driver, or a driver without a device. | `MissingRequirement`, `Probe` and `DriverPackage`, or `PhysicalDeviceCount` |
+| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverTooOld` | Refuses a Vulkan loader below version 1.3, or a machine where no adapter reaches it. | `MissingRequirement` and `Probe`, or `CandidateCount`, `CandidateNames` and `CandidateRejections` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.WindowKindUnsupported` | Refuses a window kind with no supported Vulkan surface extension. | `WindowKind` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.DeadWithoutLossRecord` | Refuses mapping a dead device whose token has no latched driver loss. | `LossReason` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.LossLatched` | Refuses mapping after a native device loss was latched. | `LossReason`, `LossSite`, `ResultCode` |
@@ -2226,7 +2243,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the candidate's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |
 | `VulkanValidationException`, `VulkanValidationRefusal.MessengerUnavailable` | Refuses validation-enabled CI instance creation without a debug-utils messenger. | `Site` |
-| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses native instance creation when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
+| `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.LoaderUnavailable` | Refuses creation with frozen diagnostic settings when the Vulkan loader cannot be resolved. | `LoaderExceptionType`, `Probe` |
 | `ShaderValidationArgumentException`, `ShaderValidationRefusal.SpirvLengthInvalid` | Refuses an incomplete five-word SPIR-V header or a partial word before rewriting or module creation. | `ParamName`, `ByteLength`, `WordBytes` |
 | `VulkanVertexInputException`, `VulkanVertexInputRefusal.InstanceDivisorUnsupported` | Refuses an instance divisor that the enabled Vulkan core vertex input cannot express. | `ParamName`, `InstanceStepRate`, `Slot`, `MaximumStepRate` |
 | `VulkanResourceSetRingException`, `VulkanResourceSetRingRefusal.RingBufferUsedAsStorage` | Refuses a ring-backed uniform buffer through a storage binding that cannot apply its frame base. | `ParamName`, `ElementName`, `Binding`, `ResourceKind` |

@@ -187,7 +187,7 @@ def probes(directory, rid, identity):
     for index, scenario in enumerate(cases, 1):
         abi = identity["abi"]
         loaded = dict(runtimeIdentifier=rid, sha256=session["image"], expectedAbi=abi, actualAbi=abi)
-        cause = dict(family="VulkanBackendCreationUnsupportedException", reason="MachineUnsupported",
+        cause = dict(family="VulkanBackendCreationUnsupportedException", reason="DriverMissing",
                      probe="GpuBackendSelector.IsBackendSupported", missingRequirement="A compatible Vulkan driver",
                      driverPackage=None, loaderExceptionType=None)
         report = dict(schema=1, pin="vulkan-native", backend="VulkanNative", runtimeMode="JIT", refusal=cause, started=None)

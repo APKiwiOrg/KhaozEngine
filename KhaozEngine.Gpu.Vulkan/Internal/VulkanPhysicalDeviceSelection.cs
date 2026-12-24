@@ -68,12 +68,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// <param name="RejectionReason">Why it was rejected, or null when it was not. Quoted in the failure a
     /// machine with no eligible device produces, because on a two-device machine the interesting information is
     /// usually why the OTHER one was turned away.</param>
+    /// <param name="ApiVersion">The packed Vulkan version the device supports.</param>
     internal readonly record struct VulkanPhysicalDeviceInfo(
         string Name,
         VulkanPhysicalDeviceClass Class,
         bool IsLlvmpipe,
         bool MeetsRequirements,
-        string? RejectionReason)
+        string? RejectionReason,
+        uint ApiVersion)
     {
         /// <summary>Decision V-G2's telemetry read: <c>deviceType == Cpu || driverID == MesaLlvmpipe</c>, landing
         /// in the EXISTING <c>softwareAdapter</c> field rather than in a new one.</summary>

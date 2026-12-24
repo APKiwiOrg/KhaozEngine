@@ -202,4 +202,5 @@ enum class gpu_fixture_command : uint8_t {
     delay_pipeline_failure,
     limit_color_attachments,
     refuse_next_pipeline_cache_seed,
+    limit_adapter_version,
 };

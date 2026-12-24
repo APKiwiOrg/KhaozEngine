@@ -79,7 +79,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_adapter, adapter_class),
         offsetof(khaoz_gpu_adapter, software_adapter),
         offsetof(khaoz_gpu_adapter, window_reason),
-        offsetof(khaoz_gpu_adapter, reserved),
+        offsetof(khaoz_gpu_adapter, api_version),
         sizeof(khaoz_gpu_buffer_desc),
         offsetof(khaoz_gpu_buffer_desc, size),
         offsetof(khaoz_gpu_buffer_desc, version),

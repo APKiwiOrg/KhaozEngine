@@ -21,10 +21,12 @@ namespace KhaozEngine.Tests.Gpu
     {
         static VulkanPhysicalDeviceInfo Eligible(string name, VulkanPhysicalDeviceClass kind,
             bool llvmpipe = false)
-            => new(name, kind, llvmpipe, MeetsRequirements: true, RejectionReason: null);
+            => new(name, kind, llvmpipe, MeetsRequirements: true, RejectionReason: null,
+                ApiVersion: VulkanDeviceRequirements.MinimumApiVersion);
 
         static VulkanPhysicalDeviceInfo Ineligible(string name, VulkanPhysicalDeviceClass kind, string why)
-            => new(name, kind, IsLlvmpipe: false, MeetsRequirements: false, RejectionReason: why);
+            => new(name, kind, IsLlvmpipe: false, MeetsRequirements: false, RejectionReason: why,
+                ApiVersion: VulkanDeviceRequirements.MinimumApiVersion);
 
         static readonly VulkanPhysicalDeviceInfo[] TwoGpusAndLlvmpipe =
         [

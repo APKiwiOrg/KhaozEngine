@@ -45,8 +45,8 @@ namespace KhaozEngine.Tests.Gpu
         const ulong MoverKey = 71;
 
         [GpuTheory]
-        [InlineData(TemporalUpscale.Native)]
-        [InlineData(TemporalUpscale.Quality)]
+        [LavapipeEntryRuleData(TemporalUpscale.Native)]
+        [LavapipeEntryRuleData(TemporalUpscale.Quality)]
         [InlineData(TemporalUpscale.Performance)]
         public void Both_entry_points_write_the_same_history_on_every_frame(TemporalUpscale preset)
         {
@@ -58,20 +58,21 @@ namespace KhaozEngine.Tests.Gpu
         /// resolve writes, so they still write the same history. The outline is magenta, a colour nothing else in the
         /// walk has, and the same walk with the outline off is the control: the history must hold the outline's
         /// colour where the control holds next to none of it, so the fact shows the pass drew.</summary>
-        [GpuFact]
-        public void Both_entry_points_write_the_same_history_with_the_edge_outline_on()
+        [GpuTheory]
+        [LavapipeEntryRuleData(TemporalUpscale.Quality)]
+        public void Both_entry_points_write_the_same_history_with_the_edge_outline_on(TemporalUpscale preset)
         {
-            var without = Compare(TemporalUpscale.Quality, outline: false);
-            var with = Compare(TemporalUpscale.Quality, outline: true);
-            without.State.Report(output, "Quality perspective outline False");
-            with.State.Report(output, "Quality perspective outline True");
+            var without = Compare(preset, outline: false);
+            var with = Compare(preset, outline: true);
+            without.State.Report(output, $"{preset} perspective outline False");
+            with.State.Report(output, $"{preset} perspective outline True");
             output.WriteLine($"  outline-coloured history pixels on the last frame: {with.OutlinePixels} with the outline, "
                 + $"{without.OutlinePixels} without");
             Assert.True(with.OutlinePixels >= MinOutlinePixels
                 && with.OutlinePixels >= OutlineOverControl * Math.Max(1, without.OutlinePixels),
                 $"the outline left {with.OutlinePixels} outline-coloured history pixels against {without.OutlinePixels} without it");
-            without.State.AssertWithinBound("Quality perspective outline False");
-            with.State.AssertWithinBound("Quality perspective outline True");
+            without.State.AssertWithinBound($"{preset} perspective outline False");
+            with.State.AssertWithinBound($"{preset} perspective outline True");
         }
 
         // The outline's colour and how much of it the history must hold over the control. First estimates, printed.

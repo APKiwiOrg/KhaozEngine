@@ -155,8 +155,10 @@ TEST_CASE("OriginalRootUsesInvariantOrdinalCasingAcrossHostUnicodeVersions" * do
     const auto read = [&](std::string_view text) {
         return parse_manifest_header(scope, {manifest_input_tag::original, text, "world.json"}, decoded, detail);
     };
-    CHECK(read(R"({"formatVersion":1,"id":"ok","\uA7CE":0,"\uA7CF":1})") == KHAOZ_OK);
-    CHECK(read(R"({"formatVersion":1,"id":"ok","\u1C89":0,"\u1C8A":1})") == KHAOZ_ERROR_INVALID_ARGUMENT);
+    constexpr std::string_view distinct = R"({"formatVersion":1,"id":"ok","\uA7CE":0,"\uA7CF":1})";
+    constexpr std::string_view same = R"({"formatVersion":1,"id":"ok","\u1C89":0,"\u1C8A":1})";
+    CHECK(read(distinct) == KHAOZ_OK);
+    CHECK(read(same) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(detail.untyped == refusal_detail::untyped_failure::duplicate_root_key);
     CHECK_FALSE(detail.reason.has_value());
 }

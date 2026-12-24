@@ -171,6 +171,12 @@ namespace KhaozEngine.Tests.Gpu
                 // The level the pump's warnings arrive at, and the one the module initializer's floor admits.
                 Assert.True(pumpLogger.IsEnabled(LogLevel.Warn));
             }
+            else if (!string.IsNullOrEmpty(VulkanSuiteObservation.EvidenceDirectory))
+            {
+                // The suite receipt gives a host without a validation layer its own console sink.
+                Assert.True(Log.IsConfigured);
+                Assert.True(pumpLogger.IsEnabled(LogLevel.Warn));
+            }
             else if (!MetalValidationConsoleLogging.IsArmed(MetalValidationConsoleLogging.ArmedTier()))
             {
                 Assert.False(Log.IsConfigured);

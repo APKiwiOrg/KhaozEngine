@@ -1086,7 +1086,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handl
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_loss(khaoz_gpu_handle device, khaoz_gpu_device_loss* loss,
                                                              khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. This cold read takes locks. A freed resource leaves the totals once */
-/* the GPU has finished with it. */
+/* the GPU has finished with it. On Metal a texture and its staging bytes can leave them at the release. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_gpu_device_read_memory(khaoz_gpu_handle device, khaoz_gpu_device_memory* memory,
                                                                khaoz_gpu_refusal* refusal);
 /* Initialize size and version before calling. Failure leaves the record untouched. */

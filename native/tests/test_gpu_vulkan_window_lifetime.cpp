@@ -99,18 +99,20 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
 
     TEST_CASE("WindowOpenTellsAMissingDriverFromAMissingWindowExtension") {
         window_driver driver;
-        khaoz_gpu_reason reason{};
-        std::vector expected{step::acquire, step::release};
+        driver.surface_extensions = false;
+        khaoz_gpu_reason reason{KHAOZ_GPU_REASON_NO_DEVICES};
+        std::vector expected{step::acquire, step::instance, step::destroy_instance, step::release};
         SUBCASE("no driver behind the loader") {
-            driver.surface_extensions = false;
             driver.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
             reason = KHAOZ_GPU_REASON_NO_DRIVER;
+            expected = {step::acquire, step::release};
         }
-        SUBCASE("a driver without window support") {
-            driver.surface_extensions = false;
-            reason = KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION;
-            expected.insert(expected.begin() + 1, {step::instance, step::destroy_instance});
+        SUBCASE("a driver without window support") { reason = KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION; }
+        SUBCASE("a driver without a device, and the loader fails the count") {
+            driver.adapter_count = 0;
+            driver.count_result = VK_ERROR_INITIALIZATION_FAILED;
         }
+        SUBCASE("a driver without a device, and the loader counts zero") { driver.adapter_count = 0; }
         khaoz_gpu_refusal refusal{};
         CHECK(call(&refusal, [&] {
                   device refused{3};

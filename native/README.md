@@ -656,8 +656,9 @@ headless device.
 
 `khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
 asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
-resource leaves the totals when the library frees it, after the last GPU work that uses it. `committed_bytes` is what
-the driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
+resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
+buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
+driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
 Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan
 device still answers when its window close gave up or a submit had an unknown outcome. A Metal device refuses with
 `KHAOZ_GPU_REASON_STALE` once its close has started, also when that close gave up.

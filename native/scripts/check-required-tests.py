@@ -54,7 +54,7 @@ TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
     20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
-    24001,
+    24001, 24021,
     24100,
 )
 # First and last step of each landed segment, one per line.
@@ -90,6 +90,7 @@ TILE_LANDED = (
     (23200, 23216),
     (23300, 23317),
     (24001, 24020),
+    (24021, 24029),
     (24100, 24116),
 )
 TILE_COMPANIONS = {
@@ -228,6 +229,7 @@ TILE_COMPANIONS = {
         "walkChannels": "TilesWalkChannels",
         "objectChannels": "TilesObjectChannels",
         "cover": "TilesCover",
+        "coverChannel": "TilesCoverChannel",
         "interiors": "TilesInteriors",
     },
 }

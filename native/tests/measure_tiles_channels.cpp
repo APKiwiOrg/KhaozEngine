@@ -1,15 +1,20 @@
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "worlddata/terrain/cover.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
+#include "worlddata/tiles/channel_cache.hpp"
 #include "worlddata/tiles/channel_inputs.hpp"
+#include "worlddata/tiles/cover_channel.hpp"
 #include "worlddata/tiles/cover_objects.hpp"
+#include "worlddata/tiles/cover_settings.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
-#include "worlddata/tiles/ground_lattice.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/interior_volumes.hpp"
+#include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/reach_channel.hpp"
+#include "worlddata/tiles/region_request.hpp"
 #include "worlddata/tiles/region_rows.hpp"
 #include "worlddata/tiles/walk_channel.hpp"
 #include "worlddata/tiles/water_channel.hpp"
@@ -34,6 +39,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -164,34 +170,45 @@ region_coord chosen_region(const exported_world& world, const product_view& view
         ->first;
 }
 
-/// One layer with every rule on, over ground of any kind.
-foliage_rows measured_layers(const tile_origin& origin) {
+/// One plant for each square metre of the world, with every rule on, over ground of any kind.
+foliage_rows measured_layers(float tile_size) {
+    constexpr float edge = 2147483648.0F;
     foliage_rows layers;
     auto& layer = layers.emplace_back().emplace();
-    const auto metres = origin.metres_per_tile;
-    layer.origin_x = static_cast<float>(origin.x) * metres;
-    layer.origin_z = -static_cast<float>(std::int64_t{origin.z} + 64) * metres;
-    layer.cell_size = metres * 32.0F;
+    layer.id = std::string("measured");
+    layer.origin_x = layer.origin_z = -edge * tile_size;
+    layer.cell_size = edge * tile_size;
     layer.width = layer.height = 3;
     layer.density.emplace(9, std::byte{255});
+    layer.spacing = layer.scale_min = layer.scale_max = 1.0F;
+    layer.archetypes.emplace().emplace_back(foliage_archetype{std::string("grass"), 1.0F});
     layer.door_clearance = layer.edge_fade = 1.5F;
     return layers;
 }
 
-/// Samples the middle of each tile of a region.
-std::unique_ptr<float> sample_region(const khaoz::fp::FpScope& scope, const product_view& view,
-                                     const cover_source& surface, const tile_origin& origin) {
-    constexpr std::int32_t edge = 64;
-    product_outcome outcome;
-    auto density = std::make_unique<float>(0.0F);
-    for (std::int32_t z = 0; z < edge; ++z)
-        for (std::int32_t x = 0; x < edge; ++x) {
-            const auto metres = origin.metres_per_tile;
-            const planar_point middle{(static_cast<float>(origin.x + x) + 0.5F) * metres,
-                                      -(static_cast<float>(origin.z + z) + 0.5F) * metres};
-            *density += sample_cover(scope, view, surface, middle, outcome).density;
+/// A world without foliage gets a layer.
+void add_foliage(exported_world& world) {
+    manifest header;
+    require(decode_manifest_rows(world.header, header), "The header cannot be read");
+    if (header.foliage_layers && !header.foliage_layers->empty())
+        return;
+    header.foliage_action = block_action::replace;
+    header.foliage_layers = measured_layers(header.tile_size);
+    world.header = encode_manifest_rows(header);
+}
+
+/// The points of one layer that fall in the region.
+std::vector<planar_point> points_of(const khaoz::fp::FpScope& scope, const cover_area& area,
+                                    const manifest_foliage& layer) {
+    std::vector<planar_point> points;
+    const auto scan = required_row(lattice_over(scope, area, layer.spacing));
+    for (auto z = scan.first_z; z <= scan.last_z; ++z)
+        for (auto x = scan.first_x; x <= scan.last_x; ++x) {
+            const auto candidate = terrain::make_cover_candidate(scope, {x, z, layer.seed}, layer.spacing);
+            if (area.holds({candidate.world_x, candidate.world_z}))
+                points.push_back({candidate.world_x, candidate.world_z});
         }
-    return outcome.failed() ? nullptr : std::move(density);
+    return points;
 }
 
 /// The same world, where every tile of one region is indoors on plane 0.
@@ -220,8 +237,78 @@ template <class Build> void add_row(std::string_view name, Build build) {
     std::cout << name << "\tnative\tkernel\t1\t" << second << '\t' << second * 1000 << "\t0\t" << first << '\n';
 }
 
+/// Both batches, the read of one that the cache holds, and what the objects, the lattice and the samples take of one.
+void measure_cover(const khaoz::fp::FpScope& scope, const published_world& world, region_coord region) {
+    const auto& snapshot = *world.snapshot;
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    const auto& layers = foliage_of(snapshot);
+    const auto batch = [&](bool smooth) {
+        return [&, smooth] {
+            product_outcome outcome;
+            return build_cover_channel(scope, view, snapshot.generation(), region, smooth, outcome);
+        };
+    };
+    add_row("cover channel", batch(true));
+    add_row("cover flat channel", batch(false));
+    channel_cache cache;
+    require(cache.bind_lineage(snapshot), "Another document");
+    const auto read = [&]() -> std::shared_ptr<const cover_channel> {
+        const region_read_request request{region, 0, tile_channel::Cover, world.lineage, world.binding};
+        region_read_refusal refusal{};
+        std::shared_ptr<const cover_channel> found;
+        if (check_cover_request(scope, world.snapshot, request, refusal) != KHAOZ_OK ||
+            cache.find_or_build<cover_channel>(
+                cache_key(request.mask, region), channel_generation(scope, snapshot, request, request.mask), snapshot,
+                [&](const version&, std::uint64_t) { return batch(true)(); }, found) != KHAOZ_OK)
+            return nullptr;
+        return found;
+    };
+    const auto built = read();
+    require(built != nullptr, "The first read of a channel failed");
+    std::cerr << built->instances.size() << " plants in " << built->layers.size() << " layers\n";
+    add_row("cover warm read", read);
+
+    const auto collect = [&](const product_view& from, std::span<const region_coord> searched) {
+        product_outcome outcome;
+        auto objects =
+            std::make_unique<cover_objects>(collect_cover_objects(scope, from, layers, region, searched, outcome));
+        return outcome.failed() ? nullptr : std::move(objects);
+    };
+    const auto area = area_of(scope, view, region);
+    const auto scan = [&] {
+        auto points = std::make_unique<std::vector<std::vector<planar_point>>>();
+        for (const auto& layer : layers)
+            points->push_back(points_of(scope, area, required_row(layer)));
+        return points;
+    };
+    const auto points = scan();
+    const auto sample = [&](const cover_objects& objects) {
+        product_outcome outcome;
+        auto density = std::make_unique<float>(0.0F);
+        for (std::size_t i = 0; i < layers.size(); ++i) {
+            const auto& layer = required_row(layers[i]);
+            for (const auto at : points->at(i))
+                *density += sample_cover(scope, view, {layer, objects.on(layer.plane), true}, at, outcome).density;
+        }
+        return outcome.failed() ? nullptr : std::move(density);
+    };
+    const auto inputs = inputs_of(scope, snapshot, region, tile_channel::Cover);
+    const auto searched = inputs.regions.searched(view);
+    const auto objects = collect(view, searched);
+    add_row("cover objects", [&] { return collect(view, searched); });
+    add_row("cover lattice", scan);
+    add_row("cover samples", [&] { return sample(*objects); });
+
+    auto crowded = *objects;
+    for (auto& plane : crowded.planes)
+        for (std::int32_t door = 0; door < 10'000; ++door)
+            plane.doors.push_back({area.max_x + 1000.0F + static_cast<float>(door), area.max_z});
+    add_row("cover samples with 10000 far doors", [&] { return sample(crowded); });
+}
+
 void measure(const std::vector<std::string>& arguments) {
-    const auto world = read_world(arguments.at(0));
+    auto world = read_world(arguments.at(0));
+    add_foliage(world);
     const auto published = publish(world);
     const auto& snapshot = published.snapshot;
     const khaoz::fp::FpScope scope;
@@ -267,20 +354,7 @@ void measure(const std::vector<std::string>& arguments) {
     add_channel("archetypes", tile_channel::Archetypes, [&] {
         return build_archetypes_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
     });
-    const auto view = product_view_of(*snapshot, product_need::catalog);
-    const auto origin = region_origin(view, region);
-    const auto layers = measured_layers(origin);
-    const auto ring = ring_around(region);
-    const auto collected = [&] {
-        product_outcome outcome;
-        auto objects =
-            std::make_unique<cover_objects>(collect_cover_objects(scope, view, layers, region, ring.named(), outcome));
-        return outcome.failed() ? nullptr : std::move(objects);
-    };
-    add_row("cover objects", collected);
-    const auto objects = collected();
-    add_row("cover samples",
-            [&] { return sample_region(scope, view, {required_row(layers.front()), objects->on(0), true}, origin); });
+    measure_cover(scope, published, region);
     add_row("world description", [&] {
         return build_world_description(product_view_of(*snapshot, product_need::world), snapshot->generation());
     });

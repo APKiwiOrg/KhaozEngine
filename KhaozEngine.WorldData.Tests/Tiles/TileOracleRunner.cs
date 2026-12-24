@@ -55,6 +55,7 @@ internal static class TileOracleRunner
         TileOpcode.Channels when input.Step >= WaterChannelOracle.First => WaterChannelOracle.Evaluate(input),
         TileOpcode.Channels => GroundChannelOracle.Evaluate(input),
         TileOpcode.Cover when input.Step >= InteriorOracle.First => InteriorOracle.Evaluate(input),
+        TileOpcode.Cover when input.Step >= CoverChannelOracle.First => CoverChannelOracle.Evaluate(input),
         TileOpcode.Cover => CoverOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
@@ -126,6 +127,7 @@ internal static class TileOracleRunner
         .. ReachChannelOracle.Cases(),
         .. ObjectChannelOracle.Cases(),
         .. CoverOracle.Cases(),
+        .. CoverChannelOracle.Cases(),
         .. InteriorOracle.Cases(),
     ];
 

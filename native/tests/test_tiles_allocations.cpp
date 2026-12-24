@@ -1,10 +1,15 @@
 #include "common/fp_scope.hpp"
 #include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_cover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
+#include "worlddata/tiles/channel_cache.hpp"
+#include "worlddata/tiles/channel_inputs.hpp"
+#include "worlddata/tiles/cover_channel.hpp"
 #include "worlddata/tiles/cover_surface.hpp"
+#include "worlddata/tiles/region_request.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
@@ -261,4 +266,41 @@ TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocat
     CHECK(test::scalar_allocations() == before);
     CHECK_FALSE(outcome.failed());
     CHECK((smooth.density > 0.0F && flat.density > 0.0F));
+}
+
+TEST_CASE("ACurrentBatchIsFoundWithoutAnAllocation" * doctest::test_suite("tiles_allocations")) {
+    // The long solid keeps the ring from being enough, so the second world asks every region.
+    for (const std::int32_t side : {1, 100}) {
+        CAPTURE(side);
+        test::product_document document;
+        auto input = test::cover::planted_world({{0, 0}, {3, 0}}, {test::cover::grass_on(), test::cover::grass_on(1)});
+        input.catalog.emplace().archetypes.push_back(test::cover::cover_archetype("beam", {side, 1}));
+        const auto world = document.publish(input);
+        const version_lease snapshot(world.snapshot);
+        const khaoz::fp::FpScope scope;
+        channel_cache cache;
+        REQUIRE(cache.bind_lineage(*snapshot));
+        const auto request = request_of(world.context, {0, 0}, 0, tile_channel::Cover);
+        const auto key = cache_key(tile_channel::Cover, request.region);
+        const auto make = [&](const version& source, std::uint64_t stamp) {
+            product_outcome outcome;
+            return build_cover_channel(scope, product_view_of(source, product_need::catalog), stamp, request.region,
+                                       true, outcome);
+        };
+        std::shared_ptr<const cover_channel> built, again;
+        for (const bool warm : {false, true}) {
+            CAPTURE(warm);
+            region_read_refusal refusal{};
+            const auto before = test::scalar_allocations();
+            const auto status = check_cover_request(scope, snapshot, request, refusal);
+            const auto generation = channel_generation(scope, *snapshot, request, tile_channel::Cover);
+            CHECK(test::scalar_allocations() == before);
+            REQUIRE(status == KHAOZ_OK);
+            auto& found = warm ? again : built;
+            const auto looked = cache.find_or_build<cover_channel>(key, generation, *snapshot, make, found);
+            CHECK((test::scalar_allocations() == before) == warm);
+            CHECK(looked == KHAOZ_OK);
+        }
+        CHECK((again == built && !built->instances.empty()));
+    }
 }

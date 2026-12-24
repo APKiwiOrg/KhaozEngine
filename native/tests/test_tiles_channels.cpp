@@ -4,6 +4,7 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_channel_edits.hpp"
 #include "tiles_channel_rows.hpp"
+#include "tiles_cover_edits.hpp"
 #include "tiles_filed_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
@@ -71,6 +72,13 @@ class stamp_history {
                 const auto read = admitted_read(snapshot, request_of(context, region, plane, every_channel));
                 for (const auto channel : channels::region_channels)
                     add(from, {channel, region, plane}, generation_of(read, channel), stale);
+            }
+        for (const auto region : from.view.order)
+            for (const auto channel : channels::cover_channels) {
+                const auto request = request_of(context, region, 0, channel);
+                region_read_refusal refusal{};
+                REQUIRE(check_cover_request(scope, snapshot, request, refusal) == KHAOZ_OK);
+                add(from, {channel, region}, channel_generation(scope, *snapshot, request, channel), stale);
             }
         add(from, {channels::description}, description_generation(*snapshot), stale);
         add(from, {channels::interiors}, interiors_generation(*snapshot), stale);
@@ -186,7 +194,7 @@ struct small_footprint {
 TEST_SUITE("tiles_channels") {
     TEST_CASE("ChangedRowsAlwaysChangeTheGeneration") {
         SUBCASE("by an edit of the live world") {
-            for (const auto& script : channels::edit_scripts())
+            for (const auto& script : channels::all_edit_scripts())
                 run(script);
         }
         SUBCASE("by a region from a file") { run_filed_region(); }

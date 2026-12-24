@@ -225,6 +225,22 @@ internal static class SourceInventory
             "09cbd1f96616a8ec64fb8d81f1940cd553df04aa1d0fe42862d54d4224ee6456"),
     ];
 
+    internal static readonly Pin[] CoverChannelSources =
+    [
+        new("KhaozEngine.TileWorld.Render3D/TileCoverBuildInput.cs", "00efb15c329cc8b93b8bf6a25f83f4e3db2e2e36",
+            "69425c2a76099196fdd26b5f20db506836ee6dd3a225699708ced39e771275ad"),
+        new("KhaozEngine.TileWorld/TileFoliageLayer.cs", "33c6ec3b0a84e9873cee1ef65ff1d3dfe6ddc7b8",
+            "5e01865c1669af45039a9c8caba478e053c1a5050481f9cd3c0a5ffa0eb7ca9a"),
+        new("KhaozEngine.Terrain/GroundCoverDistribution.cs", "cdbf58145933b41ceeb4f04cb796772d82bb2ddb",
+            "ac7ea1bb3b35a6212a696ea3763efee5795e2f8d0d0f7e6186c132ef55387481"),
+        new("KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs", "3aed2ac8fbc248a9934282c80b2a27039562815c",
+            "65ae8bd09d46bf42e377e8e469f6c895739c9459b8a8fc939b0154fd8f207bce"),
+        new("KhaozEngine.Terrain/GroundCoverTrace.cs", "156455b60ff32b805f36ac7c0d3fd7ed56ace742",
+            "c30d2e17bb900f7f4c0b021b63c4ad5f0a18d81622ce68cff6dfc4aa2119ee01"),
+        new("native/src/worlddata/terrain/cover.cpp", "3ed544b6ba8ed3262aa8d5ea95e83602a41073d8",
+            "c2b946d89040fa61a7a80dad92b0889f5515d6ac9255c4d39f35cb5e8730d994"),
+    ];
+
     internal static readonly Pin[] InteriorSources =
     [
         new("KhaozEngine.TileWorld/TileWorldInteriors.cs", "3c742e62324c4a49a9215a71c01a39e8f851ce9f",
@@ -297,6 +313,7 @@ internal static class SourceInventory
         .. ProbeSources,
         .. PlanSources,
         .. CoverSources,
+        .. CoverChannelSources,
         .. InteriorSources,
     ];
 

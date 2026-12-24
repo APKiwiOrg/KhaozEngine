@@ -15,7 +15,21 @@ struct tile_window {
     std::int32_t west, south, width, height;
 };
 
-/// The tiles that a sample in the area of a region asks for, whose edges are float world metres.
+/// The world metres of a region. North has the smaller z, and the two far edges belong to the next region.
+struct cover_area {
+    float min_x, min_z, max_x, max_z;
+
+    /// Two opposite edges can round to the same value.
+    [[nodiscard]] bool empty() const noexcept { return min_x == max_x || min_z == max_z; }
+    [[nodiscard]] bool holds(planar_point at) const noexcept {
+        return at.x >= min_x && at.x < max_x && at.z >= min_z && at.z < max_z;
+    }
+};
+
+/// The last region of an axis goes on to one past the last tile, where the managed far edge wraps.
+[[nodiscard]] cover_area area_of(const fp::FpScope& scope, const product_view& view, region_coord region) noexcept;
+
+/// The tiles that a sample in the area of a region asks for.
 [[nodiscard]] tile_window sampled_window(const fp::FpScope& scope, const product_view& view,
                                          region_coord region) noexcept;
 
@@ -34,11 +48,16 @@ class tile_bits {
     std::vector<bool> bits_;
 };
 
+/// Rounds as Vector2.Distance does.
+[[nodiscard]] float planar_distance(const fp::FpScope& scope, planar_point from, planar_point to) noexcept;
+
 /// What keeps the layers of one plane away from a region.
 struct cover_exclusions {
     std::int32_t plane;
+    /// The largest one of the layers on this plane.
+    float door_clearance;
     tile_bits solid, roofed;
-    /// World metres.
+    /// World metres of the doors within that clearance of some point of the region.
     std::vector<planar_point> doors;
 };
 

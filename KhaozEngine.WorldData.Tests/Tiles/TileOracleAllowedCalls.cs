@@ -293,6 +293,26 @@ internal static class TileOracleAllowedCalls
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
     };
 
+    private static readonly HashSet<string> CoverBatchCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.ArgumentException::.ctor(System.String)->System.Void",
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.Math::Min(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Max(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::get_UnitZ()->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateScale(System.Single)->System.Numerics.Matrix4x4",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateRotationY(System.Single)->System.Numerics.Matrix4x4",
+    };
+
+    private static readonly HashSet<string> CoverChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
     private static readonly HashSet<string> DrawnCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
@@ -671,6 +691,8 @@ internal static class TileOracleAllowedCalls
         [typeof(ObjectChannelOracle).FullName!] = Plain(ObjectChannelCalls, SharedDtoCalls, StringReads),
         [typeof(CoverSampleOracle).FullName!] = Plain(CoverSampleCalls),
         [typeof(CoverOracle).FullName!] = Plain(CoverCalls, SharedDtoCalls),
+        [typeof(CoverBatchOracle).FullName!] = Plain(CoverBatchCalls),
+        [typeof(CoverChannelOracle).FullName!] = Plain(CoverChannelCalls, SharedDtoCalls),
         [typeof(InteriorFillOracle).FullName!] = TileInteriorOracleCalls.AllowsFill,
         [typeof(InteriorOracle).FullName!] = TileInteriorOracleCalls.AllowsCollect,
         [typeof(InteriorOracle.Meshes).FullName!] = TileInteriorOracleCalls.AllowsMeshes,

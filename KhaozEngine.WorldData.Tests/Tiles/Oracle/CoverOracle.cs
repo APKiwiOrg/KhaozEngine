@@ -14,6 +14,8 @@ internal static class CoverOracle
 {
     internal const uint First = 24001, SampleOperation = 1;
     private const int Size = 64, Full = 0, Diagonal = CellsOracle.Half, WaterKey = 4, Unlisted = 7, Indoors = 2, SolidKind = 1;
+    /// <summary>A sample reads the cells and corners of 16 tiles.</summary>
+    private const int TapSide = 4;
     private const int Last = int.MaxValue / Size, Least = int.MinValue / Size;
     private const float Edge = 2147483648f;
 
@@ -25,9 +27,9 @@ internal static class CoverOracle
     internal readonly record struct Query(Key Region, int Layer, bool Smooth, float X, float Z);
 
     /// <summary>A model has a key of one letter.</summary>
-    private readonly record struct Kind(char Key, int SizeX, int SizeZ, int Collision, bool Roof, string?[]? Tags);
+    internal readonly record struct Kind(char Key, int SizeX, int SizeZ, int Collision, bool Roof, string?[]? Tags);
 
-    private readonly record struct Item(char Key, int X, int Z, int Rotation, int Plane, string?[]? Tags);
+    internal readonly record struct Item(char Key, int X, int Z, int Rotation, int Plane, string?[]? Tags);
 
     private readonly record struct Spot(float X, float North);
 
@@ -424,7 +426,7 @@ internal static class CoverOracle
         return scenes;
     }
 
-    private static Scene ReadScene(in TileCommand input, ref int at)
+    internal static Scene ReadScene(in TileCommand input, ref int at)
     {
         PlacementOracle.Scene placed = PlacementOracle.ReadScene(input, ref at);
         var collisions = new int[placed.Archetypes.Length];
@@ -461,7 +463,7 @@ internal static class CoverOracle
     }
 
     /// <summary>The objects of all regions whose key names an archetype.</summary>
-    private static Placed[] Found(Scene scene)
+    internal static Placed[] Found(Scene scene)
     {
         var found = new Placed[0];
         for (int region = 0; region < scene.ObjectTags.Length; region++)
@@ -487,7 +489,8 @@ internal static class CoverOracle
         try
         {
             Layer layer = scene.Layers[query.Layer];
-            Ground ground = Around(scene, layer.Plane, query);
+            float tileSize = scene.Placed.World.Heights.TileSize;
+            Ground ground = Around(scene, layer.Plane, (int)MathF.Floor(query.X / tileSize) - 1, (int)MathF.Floor(-query.Z / tileSize) - 1, TapSide);
             return Fields(SampleDetailed(new(ground, layer, objects, query.Smooth), query.X, query.Z));
         }
         catch (Exception error)
@@ -496,13 +499,10 @@ internal static class CoverOracle
         }
     }
 
-    /// <summary>The 16 tiles whose cells and corners a sample can read.</summary>
-    private static Ground Around(Scene scene, int plane, Query query)
+    /// <summary>The cells and corners of a square of tiles, whose far coordinates wrap.</summary>
+    internal static Ground Around(Scene scene, int plane, int west, int south, int side)
     {
-        const int side = 4;
         Cells world = scene.Placed.World;
-        float tileSize = world.Heights.TileSize;
-        int west = (int)MathF.Floor(query.X / tileSize) - 1, south = (int)MathF.Floor(-query.Z / tileSize) - 1;
         var tiles = new Tile[side * side];
         for (int i = 0; i < tiles.Length; i++)
         {
@@ -517,7 +517,7 @@ internal static class CoverOracle
         var waters = new int[count];
         for (int i = scene.Materials.Length - 1; i >= 0; i--)
             if (scene.Materials[i].Kind == 1) waters[--count] = scene.Materials[i].Key;
-        return new(tileSize, west, south, side, tiles, waters);
+        return new(world.Heights.TileSize, west, south, side, tiles, waters);
     }
 
     private static bool IsResident(Cells world, Key region)
@@ -534,9 +534,9 @@ internal static class CoverOracle
     ];
 
     /// <summary>Full density over the whole world, for soil and water, with the two switches on.</summary>
-    private static Layer Everywhere() => new(0, -Edge, -Edge, Edge, 3, 3, Solid(9), [Soil, WaterKey], true, true, 0f, 0f);
+    internal static Layer Everywhere() => new(0, -Edge, -Edge, Edge, 3, 3, Solid(9), [Soil, WaterKey], true, true, 0f, 0f);
 
-    private static byte[] Solid(int length)
+    internal static byte[] Solid(int length)
     {
         var density = new byte[length];
         for (int i = 0; i < length; i++) density[i] = byte.MaxValue;
@@ -557,12 +557,12 @@ internal static class CoverOracle
 
     private static Layer Open() => Everywhere() with { AllowedUnderlays = new int[0] };
 
-    private static Kind[] Usual() =>
+    internal static Kind[] Usual() =>
         [new('s', 1, 1, SolidKind, false, null), new('r', 1, 1, 0, true, null), new('d', 1, 1, 0, false, ["door"])];
 
-    private static uint[] Earth(uint[] heights) => Plane(heights, Filled(Soil), Unset(), Unset(), Unset(), Unset());
+    internal static uint[] Earth(uint[] heights) => Plane(heights, Filled(Soil), Unset(), Unset(), Unset(), Unset());
 
-    private static Item Put(char key, int x, int z, int rotation = 0, int plane = 0) => new(key, x, z, rotation, plane, null);
+    internal static Item Put(char key, int x, int z, int rotation = 0, int plane = 0) => new(key, x, z, rotation, plane, null);
 
     private static Item Tagged(char key, int x, int z, params string?[] tags) => new(key, x, z, 0, 0, tags);
 
@@ -584,7 +584,7 @@ internal static class CoverOracle
 
     private static uint[] PointIn(int rx, int rz, float x, float z, uint smooth = 1) => [Word(rx), Word(rz), 0, smooth, Bits(x), Bits(z)];
 
-    private static uint[] World(uint[] document, Kind[] kinds, Item[][] items, params Layer[] layers) =>
+    internal static uint[] World(uint[] document, Kind[] kinds, Item[][] items, params Layer[] layers) =>
         World(document, kinds, items, new Key[0], layers);
 
     private static uint[] World(uint[] document, Kind[] kinds, Item[][] items, Key[] unloaded, params Layer[] layers)

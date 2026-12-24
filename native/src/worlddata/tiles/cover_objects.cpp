@@ -52,10 +52,16 @@ bool is_door(const nullable_manifest_text& tag) {
 
 bool has_door(const std::optional<manifest_text_rows>& tags) { return tags && std::ranges::any_of(*tags, is_door); }
 
+/// Rounding keeps the order of distances, so no point of the area is closer than the one that its edges clamp to.
+bool reaches(const fp::FpScope& scope, planar_point door, float clearance, const cover_area& area) noexcept {
+    const planar_point nearest{std::clamp(door.x, area.min_x, area.max_x), std::clamp(door.z, area.min_z, area.max_z)};
+    return planar_distance(scope, nearest, door) < clearance;
+}
+
 void add_object(const fp::FpScope& scope, const placement& placed, float tile_size, cover_objects& into) {
     const auto& [archetype, object] = placed;
     const auto area = footprint(archetype, object);
-    for (auto& [plane, solid, roofed, doors] : into.planes) {
+    for (auto& [plane, clearance, solid, roofed, doors] : into.planes) {
         if (archetype.is_roof && object.plane > plane)
             roofed.mark(area);
         if (object.plane != plane)
@@ -69,19 +75,30 @@ void add_object(const fp::FpScope& scope, const placement& placed, float tile_si
 
 } // namespace
 
+cover_area area_of(const fp::FpScope& scope, const product_view& view, region_coord region) noexcept {
+    const auto [x, z, metres] = region_origin(view, region);
+    const auto end_of = [](std::int32_t origin) { return static_cast<float>(std::int64_t{origin} + region_edge); };
+    return {tile_to_world_x(scope, static_cast<float>(x), metres), tile_to_world_z(scope, end_of(z), metres),
+            tile_to_world_x(scope, end_of(x), metres), tile_to_world_z(scope, static_cast<float>(z), metres)};
+}
+
 tile_window sampled_window(const fp::FpScope& scope, const product_view& view, region_coord region) noexcept {
-    const auto origin = region_origin(view, region);
-    const auto tile_at = [&](std::int64_t edge) {
-        const float metres = tile_to_world_x(scope, static_cast<float>(edge), origin.metres_per_tile);
-        return truncate_i32(std::floor(world_to_tile_x(scope, metres, origin.metres_per_tile)));
-    };
-    const auto run_from = [&](std::int32_t first_tile) {
-        const auto first = tile_at(first_tile), last = tile_at(std::int64_t{first_tile} + region_edge);
+    const auto area = area_of(scope, view, region);
+    const float metres = view.geometry.tile_size;
+    const auto between = [](float first_edge, float last_edge) {
+        const auto first = truncate_i32(std::floor(first_edge)), last = truncate_i32(std::floor(last_edge));
         return tile_run{wrap_add(first, -1), static_cast<std::int32_t>(std::int64_t{last} - first + 3)};
     };
-    const auto [west, width] = run_from(origin.x);
-    const auto [south, height] = run_from(origin.z);
+    const auto [west, width] =
+        between(world_to_tile_x(scope, area.min_x, metres), world_to_tile_x(scope, area.max_x, metres));
+    const auto [south, height] =
+        between(world_to_tile_z(scope, area.max_z, metres), world_to_tile_z(scope, area.min_z, metres));
     return {west, south, width, height};
+}
+
+float planar_distance(const fp::FpScope&, planar_point from, planar_point to) noexcept {
+    const float x = from.x - to.x, z = from.z - to.z;
+    return std::sqrt(x * x + z * z);
 }
 
 tile_bits::tile_bits(const tile_window& window)
@@ -115,10 +132,13 @@ cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view
                                     product_outcome& outcome) {
     const tile_bits clear(sampled_window(scope, view, region));
     cover_objects found;
-    for (const auto& layer : layers) {
-        const auto plane = required_row(layer).plane;
-        if (std::ranges::find(found.planes, plane, &cover_exclusions::plane) == found.planes.end())
-            found.planes.push_back({plane, clear, clear, {}});
+    for (const auto& row : layers) {
+        const auto& layer = required_row(row);
+        const auto known = std::ranges::find(found.planes, layer.plane, &cover_exclusions::plane);
+        if (known == found.planes.end())
+            found.planes.push_back({layer.plane, layer.door_clearance, clear, clear, {}});
+        else
+            known->door_clearance = std::max(known->door_clearance, layer.door_clearance);
     }
     for (const auto coord : searched) {
         const auto* body = view.resident(coord);
@@ -130,6 +150,10 @@ cover_objects collect_cover_objects(const fp::FpScope& scope, const product_view
                 add_object(scope, {*archetype, *object}, view.geometry.tile_size, found);
         }
     }
+    const auto area = area_of(scope, view, region);
+    for (auto& taken : found.planes)
+        std::erase_if(taken.doors,
+                      [&](planar_point door) { return !reaches(scope, door, taken.door_clearance, area); });
     return found;
 }
 

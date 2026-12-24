@@ -355,6 +355,15 @@ opcode	segment	step	operation	case	pair	phase
 25	24001	24018	sample-cover	no-underlay-layer-an-unloaded-region-an-absent-one-and-an-underlay-layer-of-one-tile	-	control
 25	24001	24019	sample-cover	tiles-of-0.00005-metres-whose-cross-products-are-too-short	-	control
 25	24001	24020	sample-cover	points-past-both-ends-of-both-axes-then-one-inside	-	control
+25	24021	24021	build-cover	layers-on-planes-1-0-1-2-and-1-over-a-patch-of-slopes-with-shared-models-an-empty-layer-a-plane-without-ground-a-root-offset-and-both-normals-then-cut-at-half-quality	-	control
+25	24021	24022	build-cover	a-document-without-layers	-	control
+25	24021	24023	build-cover	a-plant-exactly-on-the-north-edge-alone-under-a-solid-under-a-roof-and-faded-from-the-next-tile-first-near-then-with-every-region-named	-	control
+25	24021	24024	build-cover	a-plant-at-the-west-edge-of-region-15-with-1.2-metre-tiles-alone-under-a-solid-under-a-roof-and-faded-from-the-next-tile-first-near-then-with-every-region-named	-	control
+25	24021	24025	build-cover	tiles-of-1.2-metres-west-and-south-of-zero-with-doors-of-the-next-region-inside-and-exactly-at-the-clearance	-	control
+25	24021	24026	lay-lattice	the-last-region-inside-the-signed-32-bit-addresses-and-one-step-beyond-at-both-ends-of-both-axes	-	control
+25	24021	24027	lay-lattice	4000000-candidates-and-one-row-or-column-more-then-other-tile-sizes	-	control
+25	24021	24028	lay-lattice	edges-that-round-to-one-float-with-a-usable-and-an-unusable-spacing-then-the-last-region-of-each-axis	-	control
+25	24021	24029	transform-cover	level-ground-both-sides-of-the-reference-axis-tilts-to-every-side-both-ends-of-scale-and-yaw-and-two-yaws-with-another-portable-sine	-	control
 25	24100	24100	collect-interiors	one-room-with-its-lowest-corner-at-each-end-then-two-at-a-corner-then-two-ls-then-none-with-windows-on-each-side-and-a-cell-past-it	-	control
 25	24100	24101	collect-interiors	rooms-over-each-region-border-then-over-all-four-around-the-origin-then-in-a-far-negative-region-then-in-one-whose-origin-wraps	-	control
 25	24100	24102	collect-interiors	three-storeys-then-a-gap-in-the-middle-then-a-tile-above-the-span-then-a-storey-under-the-top-plane-each-with-roofs	-	control

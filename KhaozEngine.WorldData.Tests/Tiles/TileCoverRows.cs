@@ -34,7 +34,7 @@ internal static class TileCoverRows
         }
     }
 
-    private static TileWorldCatalogs Apply(TileWorldDocument live, CoverOracle.Scene scene)
+    internal static TileWorldCatalogs Apply(TileWorldDocument live, CoverOracle.Scene scene)
     {
         int[] keys = [.. scene.Placed.Archetypes.Select(model => model.Key)];
         var catalogs = TilePlacementParityTests.Apply(live, scene.Placed, TileWorldCatalogs.Merge(
@@ -58,11 +58,11 @@ internal static class TileCoverRows
         layer.Width, layer.Height, layer.Density, 1, 1f, 1f, 1f, 0f, [new("grass", 1f)], layer.AllowedUnderlays.Select(key => (ushort)key),
         layer.ExcludeIndoors, layer.ExcludeSolidObjects, layer.DoorClearance, layer.EdgeFade);
 
-    private static Layer Values(TileFoliageLayer layer) => new(layer.Plane, layer.OriginX, layer.OriginZ, layer.CellSize, layer.Width,
+    internal static Layer Values(TileFoliageLayer layer) => new(layer.Plane, layer.OriginX, layer.OriginZ, layer.CellSize, layer.Width,
         layer.Height, layer.CopyDensity(), [.. layer.AllowedUnderlays], layer.ExcludeIndoors, layer.ExcludeSolidObjects, layer.DoorClearance,
         layer.EdgeFade);
 
-    private static Placed[] Objects(TileWorldDocument live, TileWorldCatalogs catalogs) =>
+    internal static Placed[] Objects(TileWorldDocument live, TileWorldCatalogs catalogs) =>
     [
         .. from placed in live.AllObjects()
            let model = catalogs.Archetype(placed.ArchetypeId)
@@ -77,9 +77,7 @@ internal static class TileCoverRows
         try
         {
             int west = (int)MathF.Floor(query.X / live.TileSize) - 1, south = (int)MathF.Floor(-query.Z / live.TileSize) - 1;
-            var tiles = Enumerable.Range(0, Side * Side).Select(i => Cell(live, west + i % Side, south + i / Side, layer.Plane)).ToArray();
-            int[] waters = [.. catalogs.Materials.Where(row => row.Value.Kind == GroundMaterialKind.Water).Select(row => (int)row.Key)];
-            return CoverOracle.Fields(SampleDetailed(new(new(live.TileSize, west, south, Side, tiles, waters), Values(layer), objects, query.Smooth),
+            return CoverOracle.Fields(SampleDetailed(new(Around(live, catalogs, west, south, Side, layer.Plane), Values(layer), objects, query.Smooth),
                 query.X, query.Z));
         }
         catch (Exception error)
@@ -87,6 +85,10 @@ internal static class TileCoverRows
             return TileOutcomeRows.Failure(error);
         }
     }
+
+    internal static Ground Around(TileWorldDocument live, TileWorldCatalogs catalogs, int west, int south, int side, int plane) =>
+        new(live.TileSize, west, south, side, [.. Enumerable.Range(0, side * side).Select(i => Cell(live, west + i % side, south + i / side, plane))],
+            [.. catalogs.Materials.Where(row => row.Value.Kind == GroundMaterialKind.Water).Select(row => (int)row.Key)]);
 
     private static Tile Cell(TileWorldDocument live, int x, int z, int plane) => new(live.GetRegion(RegionCoord.Of(x, z)) is not null,
         live.GetUnderlay(x, z, plane), live.GetOverlay(x, z, plane), (int)live.GetOverlayShape(x, z, plane), live.GetOverlayRotation(x, z, plane),

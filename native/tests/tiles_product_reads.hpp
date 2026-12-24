@@ -19,6 +19,9 @@ inline constexpr std::array<std::uint32_t, 8> region_channels{
     tiles::tile_channel::Reach,   tiles::tile_channel::Water,     tiles::tile_channel::Materials,
     tiles::tile_channel::Objects, tiles::tile_channel::Archetypes};
 inline constexpr std::uint32_t every_channel = 255;
+/// The public reads refuse these two.
+inline constexpr std::array<std::uint32_t, 2> cover_channels{tiles::tile_channel::Cover,
+                                                             tiles::tile_channel::CoverFlat};
 
 /// One value for each slot, in the order of region_channels.
 template <class Value> using slot_values = std::array<Value, 8>;

@@ -17,7 +17,8 @@ from packed_gpu_window_launch import configure_linux_session, manifest_image
 
 HEADLESS = "presentation-headless"
 PRESENTATION = "presentation-refused"
-LINUX_REFUSALS = ("missing-loader", "missing-driver", "unsupported-device")
+MISSING_DRIVER = ("missing-driver", "missing-driver-window")
+LINUX_REFUSALS = ("missing-loader", *MISSING_DRIVER, "unsupported-device")
 LINUX_HOST = (*LINUX_REFUSALS, HEADLESS, PRESENTATION)
 CASES = {"linux-x64": (*LINUX_REFUSALS, "unsupported-rid", PRESENTATION),
          "win-x64": ("d3d11-only",)}
@@ -152,7 +153,7 @@ def refusal(directory, scenario, identity):
                           and cause["missingRequirement"] == "A compatible Vulkan driver")
         if scenario == "missing-loader":
             require(missing_loader and Path(raw.get("loader") or "").name == "absent-loader", "PROBE_LOADER")
-        elif scenario == "missing-driver":
+        elif scenario in MISSING_DRIVER:
             require(missing_driver and raw["loader"] is None and Path(raw.get("icd") or "").name == "absent-icd.json", "PROBE_DRIVER")
         else:
             require(missing_driver or missing_loader, "PROBE_REQUIREMENT")
@@ -174,13 +175,18 @@ def private_lavapipe_icd(work, manifest, listing):
     return private
 
 
+def stock_window(env, upstream):
+    session = {}
+    configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, session)
+    env["KE_WINDOW_PROVIDER"] = WINDOW_HOSTS[packed_gpu_window.STOCK_HOST]
+    return session["display"]
+
+
 def presentation_environment(env, upstream):
-    display = {}
-    configure_linux_session(PROFILES["linux-x64-x11"], env, upstream, display)
+    display = stock_window(env, upstream)
     driver = manifest_image(Path(env["VK_DRIVER_FILES"]), "ICD")
-    provider = WINDOW_HOSTS[packed_gpu_window.STOCK_HOST]
-    env.update(KE_WINDOW_PROVIDER=provider, KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
-    return dict(display=display["display"], sessionType="x11", provider=provider, denyPresent="1",
+    env.update(KE_GPU_FIXTURE_NO_PRESENT_QUEUE="1", KE_PACKED_WINDOW_DRIVER=driver["path"])
+    return dict(display=display, sessionType="x11", provider=env["KE_WINDOW_PROVIDER"], denyPresent="1",
                 loaderSha256=sha256(Path(env["KHAOZ_NATIVE_VULKAN_LOADER"])),
                 icdSha256=sha256(Path(env["VK_DRIVER_FILES"])), driverSha256=driver["sha256"])
 
@@ -205,8 +211,10 @@ def launch_probes(work, command, env, manifest_path, manifest, rid, image):
             profile.update(KE_GRAPHICS_BACKEND="direct3d11-native", KE_D3D11_ADAPTER="warp")
         elif scenario == "missing-loader":
             profile["KHAOZ_NATIVE_VULKAN_LOADER"] = str(work / "absent-loader")
-        elif scenario == "missing-driver":
+        elif scenario in MISSING_DRIVER:
             profile["VK_DRIVER_FILES"] = str(work / "absent-icd.json")
+            if scenario == "missing-driver-window":
+                stock_window(profile, os.environ)
         elif scenario in ("unsupported-device", HEADLESS, PRESENTATION):
             profile.update(KHAOZ_NATIVE_VULKAN_LOADER=os.environ["KE_REJECTION_FIXTURE"], VK_DRIVER_FILES=str(icd))
             if scenario in (HEADLESS, PRESENTATION):

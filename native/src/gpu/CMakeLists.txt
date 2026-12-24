@@ -82,6 +82,7 @@ if(BUILD_TESTING)
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
     foreach(case WindowSelectionRanksOnlyAdmittedAdapters WindowLogicalDeviceUsesOneQueueForCombinedFamilies
         WindowAdmissionReportsMixedAdapterRejections WindowSelectorDeclineIgnoresAnOtherwiseRejectedName
+        WindowOpenTellsAMissingDriverFromAMissingWindowExtension DeviceSelectionTellsNoDeviceFromAFailedDeviceList
         WindowDeviceDestroyRequiresTheOwnerThread WindowOpenUnwindsTheDeviceSurfaceInstanceAndLease
         VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics)
         khaoz_add_doctest("gpu.Abi.${case}" 1

@@ -71,15 +71,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             + "expected state, and installing mesa-vulkan-drivers, which brings the lavapipe software "
             + "rasterizer, is what makes the native Vulkan backend real there";
 
-        /// <summary>
-        /// Null when this machine can run the native Vulkan backend, or a sentence saying what is missing, phrased
-        /// for a log line a player or a tester will read. Never returns an empty string, so null is the only "yes".
-        /// <para>
-        /// The caller swallows exceptions: the provider contract says the probe must NEVER throw, because "we
-        /// could not even ask" and "no" are the same answer to the settings screen and the fallback that consume
-        /// it. The probe reports the requirement when the loader is missing or below the version floor.
-        /// </para>
-        /// </summary>
+        /// <summary>What this machine lacks to run the native Vulkan backend, or null when it can run it.</summary>
         internal static VulkanMissingRequirement? MissingRequirement(LibraryLoader? loader = null)
         {
             Vk vk;
@@ -168,8 +160,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // because on a two-device machine the interesting information is usually why the OTHER one was rejected.
         static VulkanMissingRequirement? MissingRequirementAcrossDevices(Vk vk, Instance instance)
         {
-            uint deviceCount = 0;
-            Result counted = vk.EnumeratePhysicalDevices(instance, &deviceCount, null);
+            Result counted = VulkanPhysicalDeviceReader.Count(vk, instance, out uint deviceCount);
             if (counted != Result.Success && counted != Result.Incomplete)
             {
                 return Unusable("the physical devices could not be enumerated (vkEnumeratePhysicalDevices returned "

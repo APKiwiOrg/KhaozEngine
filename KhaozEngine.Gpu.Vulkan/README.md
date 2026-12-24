@@ -2176,15 +2176,20 @@ including when consumer code initializes them. Neither source mutation nor a cas
 change the captured diagnostics.
 
 Both Vulkan providers tell a machine without a usable driver apart by the reason alone, on the
-headless and on the window path. A message on screen can pick its text from this table.
+headless and on the window path. A message on screen can pick its text from this table. The reason
+stands on `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`.
 
 | `VulkanBackendCreationRefusal` | What the machine lacks | What helps |
 |---|---|---|
 | `DriverMissing` | A Vulkan loader, a driver behind the loader, or a device behind the driver. | Install the graphics driver from the maker of the GPU. On Linux install the Vulkan driver package of the distribution. |
-| `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. If the newest driver stays below 1.3, the GPU cannot run the engine. |
+| `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. On Linux also update the Vulkan loader package of the distribution, such as `libvulkan1` or `vulkan-icd-loader`. If the newest driver stays below 1.3, the GPU cannot run the engine. |
 | `EligibleDeviceMissing` | A feature or limit. An adapter reaches Vulkan 1.3 and is refused for something else. | Update the graphics driver. If the refusal stays, the GPU cannot run the engine. |
-| `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader. |
+| `WindowInstanceExtensionMissing`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported` or `WindowAdaptersRejected` | A way to show the picture. A driver is there and cannot present to this window. | Update the graphics driver. |
+| `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader on Windows. On Linux reinstall the Vulkan loader package of the distribution. |
 | `NativeLibraryUnavailable` | The engine's own `khaoz_native` library. | Reinstall the game. |
+
+The managed control provider reports `EligibleDeviceMissing` for a window that no adapter can present
+to. It is the only one that names a `DriverPackage`.
 
 `MissingRequirement` and `CandidateRejections` hold the details for a log. A stored backend choice can
 fail before the platform default does. `GpuNoUsableBackendException.FallbackFailure` then holds the
@@ -2218,7 +2223,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationStateException` or `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.EligibleDeviceMissing` | Refuses a machine whose adapters are all ineligible although one of them reaches Vulkan 1.3. | `CandidateCount`, `CandidateNames` and `CandidateRejections`, or `MissingRequirement` and `Probe` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CocoaSurfaceUnsupported` | Refuses Cocoa presentation because the native Vulkan package does not carry the Metal translation layer. | `WindowKind`, `RequiredTranslationLayer`, `RequiredExtension` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.MachineUnsupported` | Refuses a Vulkan loader that lacks a required command or fails before it names an adapter. | `MissingRequirement` names the missing command when applicable, `Probe` |
-| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverMissing` | Refuses a machine without a Vulkan loader, a loader without a driver, or a driver without a device. | `MissingRequirement`, `Probe` and `DriverPackage`, or `PhysicalDeviceCount` |
+| `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverMissing` | Refuses a machine without a Vulkan loader, a loader without a driver, or a driver without a device. | `MissingRequirement` and `Probe`, or `PhysicalDeviceCount`. `DriverPackage` from the managed provider when a loader is there. |
 | `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, `VulkanBackendCreationRefusal.DriverTooOld` | Refuses a Vulkan loader below version 1.3, or a machine where no adapter reaches it. | `MissingRequirement` and `Probe`, or `CandidateCount`, `CandidateNames` and `CandidateRejections` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.WindowKindUnsupported` | Refuses a window kind with no supported Vulkan surface extension. | `WindowKind` |
 | `VulkanDeviceMapException`, `VulkanDeviceMapRefusal.DeadWithoutLossRecord` | Refuses mapping a dead device whose token has no latched driver loss. | `LossReason` |

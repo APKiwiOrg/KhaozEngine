@@ -57,4 +57,30 @@ inline buffer_copy_dependencies prepare_buffer_copy(buffer_copy_endpoints endpoi
     return dependencies;
 }
 
+inline void order_memory(const VolkDeviceTable& api, VkCommandBuffer commands, const VkMemoryBarrier2& access) {
+    auto dependency = info<VkDependencyInfo>(VK_STRUCTURE_TYPE_DEPENDENCY_INFO);
+    dependency.memoryBarrierCount = 1;
+    dependency.pMemoryBarriers = &access;
+    api.vkCmdPipelineBarrier2(commands, &dependency);
+}
+
+inline void order_copies_after_shaders(const VolkDeviceTable& api, VkCommandBuffer commands) {
+    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+    access.srcStageMask = shader_stages;
+    access.srcAccessMask = shader_access | geometry_reads;
+    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    access.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    order_memory(api, commands, access);
+}
+
+inline void order_after_copies(const VolkDeviceTable& api, VkCommandBuffer commands) {
+    auto access = info<VkMemoryBarrier2>(VK_STRUCTURE_TYPE_MEMORY_BARRIER_2);
+    access.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+    access.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+    access.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_HOST_BIT | shader_stages;
+    access.dstAccessMask = VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_HOST_READ_BIT |
+                           shader_access | geometry_reads;
+    order_memory(api, commands, access);
+}
+
 } // namespace khaoz::vulkan

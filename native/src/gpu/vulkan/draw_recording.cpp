@@ -82,7 +82,7 @@ void recording::set_graphics_resource_set(uint32_t slot, const std::shared_ptr<c
         return;
     if (set != nullptr && binding.set != set)
         retain_set(set);
-    binding = {set, offset, true};
+    binding = {set, offset, true, 0, binding.set == set ? binding.noted_frame : UINT32_MAX};
 }
 
 uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) {
@@ -108,7 +108,7 @@ uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw
     bool writes{};
     uint32_t checked{};
     for (uint32_t slot = 0; slot < count; ++slot) {
-        const auto& binding = draw_.sets[slot];
+        auto& binding = draw_.sets[slot];
         const auto& expected = *pipeline.layout->sets[slot];
         if ((settled && !binding.dirty) || (binding.set == nullptr && expected.bindings.empty()))
             continue;
@@ -126,7 +126,7 @@ uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw
         for (uint32_t i = 0; i < binding.set->resources.size(); ++i) {
             const auto& resource = binding.set->resources[i];
             if (expected.bindings[i].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
-                (void)compose_offset(alignment, binding, slot, i, frame);
+                check_and_note_uniform(front_, alignment, binding, slot, i, frame);
             if (const auto* image = std::get_if<std::shared_ptr<texture>>(&resource)) {
                 if (is_attachment(target, **image)) {
                     khaoz_gpu_refusal details{};
@@ -141,6 +141,7 @@ uint32_t recording::prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw
                     transitions.push_back(use);
             }
         }
+        binding.noted_frame = frame;
     }
     require_geometry(draw, indexed);
     draw_.offsets.reserve(offset_count);

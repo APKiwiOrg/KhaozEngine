@@ -94,6 +94,7 @@ enum class buffer_read : uint8_t { uniform, vertex, index };
 struct buffer_write_observer {
     VkCommandBuffer command{};
     std::vector<VkBufferMemoryBarrier2> barriers;
+    std::vector<VkMemoryBarrier2> memory_barriers;
     gpu_fixture_buffer_write result{};
     buffer_read read{};
     bool armed{};
@@ -111,6 +112,7 @@ khaoz::gpu::test::buffer_lifetime_observer upload_target;
 khaoz::gpu::test::setup_lifetime_observer setup_texture;
 bool legacy_dispatch{};
 khaoz::gpu::test::recorded_command_witness recorded_commands;
+uint32_t begun_renderings{};
 khaoz::gpu::test::upload_lifetime upload;
 bool update_returned{};
 std::thread::id teardown_thread;
@@ -945,6 +947,7 @@ VKAPI_ATTR void VKAPI_CALL begin_rendering(VkCommandBuffer command, const VkRend
     {
         std::lock_guard lock(control);
         recorded_commands.count();
+        ++begun_renderings;
         mipmaps.begin_rendering(command);
         timestamps.begin_rendering(command, *rendering);
         last_depth_rendering = {};
@@ -1078,17 +1081,18 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
             mipmaps.observe(command, std::span(dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount));
             timestamps.barriers(command, {dependency->pImageMemoryBarriers, dependency->imageMemoryBarrierCount});
         }
-        if (write_observer.armed && dependency->bufferMemoryBarrierCount != 0) {
+        if (write_observer.armed && dependency->bufferMemoryBarrierCount + dependency->memoryBarrierCount != 0) {
             const std::span barriers(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount);
+            const std::span memory(dependency->pMemoryBarriers, dependency->memoryBarrierCount);
             write_observer.command = command;
             write_observer.barriers.assign(barriers.begin(), barriers.end());
+            write_observer.memory_barriers.assign(memory.begin(), memory.end());
         }
     }
     trampoline<PFN_vkCmdPipelineBarrier2>("vkCmdPipelineBarrier2")(command, dependency);
 }
 
-bool orders_buffer_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write,
-                        buffer_read read) {
+template <class Barrier> bool orders_copy_after(const Barrier& barrier, buffer_read read) {
     auto read_stages = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     auto read_access = VK_ACCESS_2_MEMORY_READ_BIT;
     switch (read) {
@@ -1108,10 +1112,14 @@ bool orders_buffer_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, 
     constexpr auto copy_stages =
         VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     constexpr auto transfer_writes = VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
+    return (barrier.srcStageMask & read_stages) != 0 && (barrier.srcAccessMask & read_access) != 0 &&
+           (barrier.dstStageMask & copy_stages) != 0 && (barrier.dstAccessMask & transfer_writes) != 0;
+}
+
+bool orders_buffer_copy(const VkBufferMemoryBarrier2& barrier, VkBuffer target, const VkBufferCopy& write,
+                        buffer_read read) {
     return barrier.buffer == target && barrier.offset == write.dstOffset && barrier.size == write.size &&
-           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex && (barrier.srcStageMask & read_stages) != 0 &&
-           (barrier.srcAccessMask & read_access) != 0 && (barrier.dstStageMask & copy_stages) != 0 &&
-           (barrier.dstAccessMask & transfer_writes) != 0;
+           barrier.srcQueueFamilyIndex == barrier.dstQueueFamilyIndex && orders_copy_after(barrier, read);
 }
 
 // Vulkan fixes the source and destination parameter types for this entry.
@@ -1129,10 +1137,15 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         }
         if (write_observer.armed && count != 0) {
             const auto& write = regions[0];
+            const auto read = write_observer.read;
             const bool ordered = command == write_observer.command &&
-                                 std::ranges::any_of(write_observer.barriers, [&](const auto& barrier) {
-                                     return orders_buffer_copy(barrier, target, write, write_observer.read);
-                                 });
+                                 (std::ranges::any_of(write_observer.barriers,
+                                                      [&](const auto& barrier) {
+                                                          return orders_buffer_copy(barrier, target, write, read);
+                                                      }) ||
+                                  std::ranges::any_of(write_observer.memory_barriers, [&](const auto& barrier) {
+                                      return orders_copy_after(barrier, read);
+                                  }));
             write_observer.result = {write.dstOffset, write.size, ordered};
             write_observer.armed = false;
         }
@@ -2010,6 +2023,11 @@ extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_pipelines
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_recorded_commands() {
     std::lock_guard lock(control);
     return recorded_commands.disarm();
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_begun_renderings() {
+    std::lock_guard lock(control);
+    return begun_renderings;
 }
 
 extern "C" __attribute__((visibility("default"))) void

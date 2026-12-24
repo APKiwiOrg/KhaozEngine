@@ -370,6 +370,30 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(blob, File.ReadAllBytes(file.Path));
         }
 
+        /// <summary>A pipeline that another thread finishes while the close waits is part of the saved cache.</summary>
+        [Fact]
+        public void ACacheThatGrowsDuringTheClosingWait_IsSavedWhole()
+        {
+            using var directory = new TempCacheDirectory();
+            VulkanPipelineCacheIdentity identity = Identity();
+            var file = new VulkanPipelineCacheFile(directory.Path, identity);
+            byte[] cache = Blob(identity, bodyBytes: 8), grown = Blob(identity, bodyBytes: 40);
+
+            new VulkanPipelineCacheSave(file).Save(target =>
+            {
+                // The native read writes nothing into a buffer that is too small.
+                if (target.Length < cache.Length) return new((ulong)cache.Length, 0);
+                cache.CopyTo(target);
+                return new((ulong)cache.Length, (ulong)cache.Length);
+            }, () =>
+            {
+                cache = grown;
+                return true;
+            });
+
+            Assert.Equal(grown, file.TryRead());
+        }
+
         /// <summary>A cache that cannot be saved leaves no file, never throws and says so once. An empty cache and a lost
         /// device have nothing to save and stay quiet.</summary>
         [Theory]

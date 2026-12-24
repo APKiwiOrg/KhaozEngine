@@ -22,13 +22,15 @@ internal sealed class VulkanPipelineCacheSave(VulkanPipelineCacheFile file)
         string step = "asking the driver for its size";
         try
         {
-            if (read([]) is not { Named: > 0 } cache) return 0;
+            if (read([]) is not { Named: > 0 }) return 0;
 
             step = "waiting for the submitted work";
             if (finishWork is not null && !finishWork()) return 0;
 
             step = "reading it from the driver";
-            var blob = new byte[checked((int)cache.Named)];
+            // A pipeline that another thread finished during the wait made the cache larger.
+            if (read([]) is not { } settled) return 0;
+            var blob = new byte[checked((int)settled.Named)];
             if (read(blob) is not { } filled) return 0;
 
             // Vulkan lets a driver write fewer bytes than the size it named, and only those are the cache.

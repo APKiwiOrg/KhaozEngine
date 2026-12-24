@@ -7,7 +7,7 @@ import runpy
 import shutil
 
 from packed_gpu_assets import sha256
-from packed_gpu_receipt import provider_for
+from packed_gpu_receipt import STOCK_GAPS, provider_for
 import packed_gpu_window
 from packed_gpu_window import PROFILES, WINDOW_HOSTS
 
@@ -103,14 +103,16 @@ def cells(test, folder, manifest, identity, rid):
         report["packed"].update(gpu=gpu, dynamicCodeSupported=mode == "jit", window=None)
         wrong = dict(reason="WrongProvider", pin=token, actualProvider="KhaozEngine.Smoke.GpuStartup.PackedMismatchProvider",
                      expectedProvider=f"KhaozEngine.Gpu.{api}.Internal.Cpp.{provider}")
-        negative = dict(stock_refusals(rid), wrongProvider=wrong,
+        gap = (rid, mode) in STOCK_GAPS
+        negative = dict({} if gap else stock_refusals(rid), wrongProvider=wrong,
                         substitutedImage=dict(reason="NATIVE_HASH", identifiers=dict(actual="1" * 64,
                             expected=identity["libraries"][rid]["sha256"])),
                         missingWitness=dict(reason="FEATURE_WITNESS", identifiers=dict(actual=None, feature="compute")))
         write(path / "feed.json", manifest)
-        write(path / "cell.json", dict(rid=rid, mode=mode, exit=0, stockExit=0, negative=negative))
+        write(path / "cell.json", dict(rid=rid, mode=mode, exit=0, negative=negative) | ({} if gap else dict(stockExit=0)))
         write(path / "headless.json", report)
-        write(path / "stock.json", stock(deepcopy(report)))
+        if not gap:
+            write(path / "stock.json", stock(deepcopy(report)))
         write(path / "wrong-provider.json", wrong)
 
 

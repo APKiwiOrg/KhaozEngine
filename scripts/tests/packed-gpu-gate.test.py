@@ -535,15 +535,17 @@ class ReceiptTests(unittest.TestCase):
         manifest = dict(abi=29, version="25.0.0")
         for rid, provider in (("linux-x64", "CppVulkanProvider"), ("linux-arm64", "CppVulkanProvider"),
                               ("win-x64", "CppVulkanProvider"), ("osx-arm64", "CppMetalProvider")):
-            for mode in ("jit", "aot"):
+            modes = ("jit",) if rid == "win-x64" else ("jit", "aot")
+            for mode in modes:
                 self.assertEqual(provider, self.complete["rows"][f"desktop-packed/{rid}/{mode}"]["stock"]["provider"])
+            mode = modes[-1]
             root = self.root / rid
             identity = dict(abi=29, package=dict(version="25.0.0"), libraries={rid: dict(sha256="e" * 64)})
             cells(self, root, manifest, identity, rid)
             directory = root / f"gpu-packed-{rid}"
-            row = next(row for row in self.rows if row.key == f"desktop-packed/{rid}/aot")
+            row = next(row for row in self.rows if row.key == f"desktop-packed/{rid}/{mode}")
             cell(row, directory, manifest, identity)
-            evidence = directory / "aot/evidence"
+            evidence = directory / mode / "evidence"
             vulkan = rid != "osx-arm64"
             for file, reason, change in (
                     ("stock", "STOCK_RECEIPT", None),
@@ -569,6 +571,33 @@ class ReceiptTests(unittest.TestCase):
                     cell(row, directory, manifest, identity)
                 self.assertEqual(reason, failure.exception.reason)
                 path.write_bytes(original)
+
+    def test_the_windows_native_aot_cell_names_its_missing_stock_start(self):
+        key = "desktop-packed/win-x64/aot"
+        gap = self.complete["rows"][key]["gap"]
+        self.assertNotIn("stock", self.complete["rows"][key])
+        self.assertIn(gap, self.complete["limitations"])
+        self.assertEqual([key], [name for name, row in self.complete["rows"].items() if row.get("gap") == gap])
+
+        manifest = dict(abi=29, version="25.0.0")
+        identity = dict(abi=29, package=dict(version="25.0.0"), libraries={"win-x64": dict(sha256="e" * 64)})
+        cells(self, self.root, manifest, identity, "win-x64")
+        directory = self.root / "gpu-packed-win-x64"
+        row = next(row for row in self.rows if row.key == key)
+        evidence, stocked = (directory / mode / "evidence" for mode in ("aot", "jit"))
+        saved = read_json(evidence / "cell.json")
+        negative = saved["negative"]
+        for change in (dict(stockExit=0), dict(negative=negative | dict(stockManagedProvider={}))):
+            write(evidence / "cell.json", saved | change)
+            with self.subTest(change=list(change)), self.assertRaises(CellRefusal) as failure:
+                cell(row, directory, manifest, identity)
+            self.assertEqual("STOCK_GAP", failure.exception.reason)
+        write(evidence / "cell.json", saved)
+        cell(row, directory, manifest, identity)
+        shutil.copyfile(stocked / "stock.json", evidence / "stock.json")
+        with self.assertRaises(CellRefusal) as failure:
+            cell(row, directory, manifest, identity)
+        self.assertEqual("STOCK_GAP", failure.exception.reason)
 
     def test_showcase_replays_presentation_and_checks_the_entire_raw_receipt(self):
         for stock, other in STOCK_AND_OTHER:

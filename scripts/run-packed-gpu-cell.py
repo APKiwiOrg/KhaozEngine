@@ -13,7 +13,7 @@ from zipfile import BadZipFile
 
 from packed_gpu_assets import (CellRefusal, LIBRARIES, NATIVE, NOTICE_FILE, check_hash, check_restore_origin, read_feed, read_json,
                                require, resolve_assets, write_restore_config)
-from packed_gpu_receipt import (APP, check_managed_publish, check_native_publish, check_success, check_windows_loader,
+from packed_gpu_receipt import (APP, STOCK_GAPS, check_managed_publish, check_native_publish, check_success, check_windows_loader,
                                 missing_witness, provider_for, substituted_image, validation_requested, wrong_provider,
                                 wrong_stock_defaults)
 from packed_gpu_refusals import CASES, launch_probes
@@ -66,6 +66,8 @@ def build_cell(args, work, feed, manifest, packages, digest, dotnet):
         common.append("-p:KhaozPackedGpuRefusals=true")
     if args.window:
         common.append("-p:KhaozPackedGpuWindow=true")
+    if (args.rid, args.mode) in STOCK_GAPS:
+        common.append("-p:KhaozPackedGpuWithoutStock=true")
     cache = work / "cache"
     sdk_run(dotnet, ["restore", *common, "--configfile", config, "--no-http-cache", "--packages", cache],
             project, work, "restore")
@@ -185,14 +187,15 @@ def run_cell(args):
         return
 
     report, exit_code, verify = headless_run(args, command, "headless", work, manifest, image, digest)
-    stock, stock_exit, verify_stock = headless_run(args, command, "stock", work, manifest, image, digest)
+    cell, stock_negatives = {"rid": args.rid, "mode": args.mode, "exit": exit_code}, {}
+    if (args.rid, args.mode) not in STOCK_GAPS:
+        stock, cell["stockExit"], verify_stock = headless_run(args, command, "stock", work, manifest, image, digest)
+        stock_negatives = wrong_stock_defaults(stock, verify_stock, args.rid)
     substituted = substituted_image(publish, work / "substituted-publish", args.rid, digest, notices_digest)
     missing = missing_witness(report, verify)
     wrong, wrong_exit = launch(command, "wrong-provider", version, work, env)
-    write_json(work / "evidence/cell.json", {"rid": args.rid, "mode": args.mode, "exit": exit_code, "stockExit": stock_exit,
-               "negative": {"substitutedImage": substituted, "missingWitness": missing,
-                            "wrongProvider": wrong_provider(wrong, wrong_exit, args.rid),
-                            **wrong_stock_defaults(stock, verify_stock, args.rid)}})
+    write_json(work / "evidence/cell.json", {**cell, "negative": {"substitutedImage": substituted, "missingWitness": missing,
+               "wrongProvider": wrong_provider(wrong, wrong_exit, args.rid), **stock_negatives}})
 
 
 def main():

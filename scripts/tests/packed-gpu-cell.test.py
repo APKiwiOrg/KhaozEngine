@@ -335,8 +335,11 @@ class PackedCellTests(unittest.TestCase):
                         self.assertEqual(2, failure.exception.identifiers["exit"])
 
 
+GAP = ("win-x64", "aot")
+
+
 class StockCellTests(unittest.TestCase):
-    """Every headless cell also starts the program the way a game starts."""
+    """Every headless cell but one also starts the program the way a game starts."""
 
     PARENT = dict(KE_GRAPHICS_BACKEND="d3d11-native", KE_WINDOW_PROVIDER="native", KE_VULKAN_TEST_PROVIDER="control",
                   KE_METAL_TEST_PROVIDER="control", KE_VULKAN_VALIDATION="1", KE_METAL_VALIDATION="on", SYSTEMROOT="/windows")
@@ -348,13 +351,13 @@ class StockCellTests(unittest.TestCase):
         digest = "e" * 64
         manifest = dict(abi=29, version=VERSION)
         cells(self, root, manifest, dict(manifest, package=dict(version=VERSION), libraries={rid: dict(sha256=digest)}), rid)
-        saved = {name: json.loads((root / f"gpu-packed-{rid}/{mode}/evidence/{name}.json").read_text())
-                 for name in ("headless", "stock", "wrong-provider", "cell")}
+        saved = {path.stem: json.loads(path.read_text()) for path in (root / f"gpu-packed-{rid}/{mode}/evidence").glob("*.json")}
         return root, manifest, digest, saved
 
     def run_cell(self, rid, mode, change=lambda stock: None):
         root, manifest, digest, saved = self.receipts(rid, mode)
-        change(saved["stock"])
+        if "stock" in saved:
+            change(saved["stock"])
         image = Path(saved["headless"]["started"]["nativeModule"]["path"])
         launches, loaders = {}, []
 
@@ -377,13 +380,31 @@ class StockCellTests(unittest.TestCase):
             for mode in ("jit", "aot"):
                 with self.subTest(rid=rid, mode=mode):
                     launches, loaders, cell, saved = self.run_cell(rid, mode)
-                    self.assertEqual(["headless", "stock", "wrong-provider"], list(launches))
+                    receipts = ["headless"] if (rid, mode) == GAP else ["headless", "stock"]
+                    self.assertEqual([*receipts, "wrong-provider"], list(launches))
+                    self.assertEqual(saved["cell"], cell)
+                    self.assertEqual([saved[name]["packed"]["windowsVulkan"] for name in receipts]
+                                     if rid == "win-x64" else [], loaders)
+                    if (rid, mode) == GAP:
+                        continue
                     stock, pinned = launches["stock"], launches["headless"]
                     self.assertFalse([key for key in stock if key.endswith("_PROVIDER") or key == "KE_GRAPHICS_BACKEND"])
                     self.assertEqual(pinned, stock | {"KE_GRAPHICS_BACKEND": pinned["KE_GRAPHICS_BACKEND"]})
-                    self.assertEqual(saved["cell"], cell)
-                    self.assertEqual([saved[name]["packed"]["windowsVulkan"] for name in ("headless", "stock")]
-                                     if rid == "win-x64" else [], loaders)
+
+    def test_only_windows_native_aot_is_built_without_the_stock_start(self):
+        built = {}
+        for rid in LIBRARIES:
+            for mode in ("jit", "aot"):
+                def restore(dotnet, command, *_):
+                    built[rid, mode] = "-p:KhaozPackedGpuWithoutStock=true" in command
+                    raise CellRefusal("STOPPED")
+
+                args = SimpleNamespace(rid=rid, mode=mode, window=None, refusals=None, sdk_version=None)
+                with (patch.multiple(CELL, sdk_run=restore, prepare_project=lambda *_: ("project", "config"), find_sdk=lambda *_: "sdk"),
+                      self.assertRaises(CellRefusal)):
+                    CELL.build_cell(args, Path("work"), Path("feed"), dict(version=VERSION), {}, "e" * 64, "dotnet")
+        self.assertEqual({GAP}, {cell for cell, without in built.items() if without})
+        self.assertEqual(8, len(built))
 
     def test_a_cell_fails_on_its_stock_receipt(self):
         for reason, change in (

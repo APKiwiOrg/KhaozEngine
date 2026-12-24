@@ -22,18 +22,22 @@ internal static class PackedGpuProgram
         if (args is ["window", var version, var path])
             return PackedWindowProgram.Run(version, path);
 #endif
-        if (args is not ["headless" or "stock" or "wrong-provider", _, _])
+#if !PACKED_GPU_WITHOUT_STOCK
+        if (args is ["stock", var stockVersion, var stockPath])
+            return Exercise(StockStartup.OpenHeadless(), stockVersion, stockPath);
+#endif
+        if (args is not ["headless" or "wrong-provider", _, _])
         {
-            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|stock|wrong-provider"
+            Console.Error.WriteLine("Usage: KhaozEngine.Gpu.Qualification headless|wrong-provider"
+#if !PACKED_GPU_WITHOUT_STOCK
+                + "|stock"
+#endif
 #if PACKED_GPU_WINDOW
                 + "|window"
 #endif
                 + " VERSION REPORT.json");
             return 1;
         }
-
-        if (args[0] == "stock")
-            return Exercise(StockStartup.OpenHeadless(), args[1], args[2]);
 
         if (args[0] == "wrong-provider")
             GpuBackendProviders.Register(GpuBackendSelector.Resolve().Backend, new PackedMismatchProvider());

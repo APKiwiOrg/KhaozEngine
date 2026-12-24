@@ -1,5 +1,6 @@
 #include "water_pass.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "renderer_state.hpp"
@@ -12,10 +13,11 @@ using binding = gfx::resource_binding;
 using enum frame_target;
 
 // The parts that come and go stand at the ends, so every frame reads one run of the list.
-constexpr std::array water_targets{atmosphere_sky_view_target[0], recording_target{color}, recording_target{depth},
-                                   recording_target{depth_color}, water_column_color};
-constexpr std::array ms_water_targets{water_targets[0], ms_scene_color, water_targets[2], water_targets[3],
-                                      water_targets[4]};
+constexpr std::array water_targets{
+    atmosphere_sky_view_target[0], recording_target{color}, recording_target{depth},
+    recording_target{depth_color}, water_column_color,      directional_shadow_target[0]};
+constexpr std::array ms_water_targets{water_targets[0], ms_scene_color,   water_targets[2],
+                                      water_targets[3], water_targets[4], water_targets[5]};
 constexpr std::array point_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
 constexpr std::array point_attributes{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
 constexpr std::array ring_stream{gfx::vertex_stream{sizeof(water_clipmap_vertex)}};
@@ -97,7 +99,11 @@ pass_access water_pass::access(const pass_context& context) const {
     const auto& images = context.frame.images;
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
     const std::size_t first = images.environment.has_atmosphere ? 0 : 1;
-    const std::size_t last = images.water.column_planes != 0 ? targets.size() : targets.size() - 1;
+    std::size_t last = targets.size();
+    if (images.water.column_planes == 0)
+        last -= 2;
+    else if (!has_directional_shadow(context.frame.shadow))
+        --last;
     return {
         .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
 }

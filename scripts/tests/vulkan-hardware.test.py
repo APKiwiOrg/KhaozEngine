@@ -380,6 +380,43 @@ class MachineTests(unittest.TestCase):
                 env = environment(self.bundle, replace(run, kind=kind, loader=loader), HARDWARE)
                 self.assertEqual(env.get(KEEP_DRIVER), kept)
 
+    def test_only_the_sample_starts_with_the_pipelines_of_earlier_processes(self):
+        planned = [run for run in runs("") if run.kind == "tests" and run.stage != "adapter"]
+        folders = {}
+        for run in planned:
+            with self.subTest(run=run.name), patch.dict("os.environ", {"KE_VULKAN_PIPELINE_CACHE": "/home/user"}):
+                folder = environment(self.bundle, run, HARDWARE).get("KE_VULKAN_PIPELINE_CACHE")
+                self.assertEqual(folder is None, run.required)
+                folders.setdefault(run.provider, set()).add(folder)
+        kept = [folder for found in folders.values() for folder in found - {None}]
+        self.assertEqual((len(kept), len(set(kept))), (2, 2))
+        self.assertFalse([folder for folder in kept if self.bundle.evidence in Path(folder).parents])
+        for run in runs(""):
+            if run.kind != "tests" or run.stage == "adapter":
+                self.assertNotIn("KE_VULKAN_PIPELINE_CACHE", environment(self.bundle, run, HARDWARE))
+
+    def test_the_repeat_of_a_red_test_starts_like_the_run_that_was_red(self):
+        rings, repeated = self.bundle.runs[0], []
+        self.bundle.runs = [rings, replace(rings, stage="passes", name="scene", cached=True)]
+        for run in self.bundle.runs:
+            folder = self.root / "evidence" / run.stage / run.name
+            folder.mkdir(parents=True)
+            (folder / "run.json").write_text(json.dumps({"failed": [{"method": "Tests.Ring"}]}))
+        with patch("vulkan_hardware_run.run_tests", lambda session, run, limit: repeated.append((run.name, run.cached))):
+            recheck(self.session, replace(rings, stage="recheck", name="managed", provider="control"))
+        self.assertEqual(repeated, [("rings-render", False), ("passes-scene", True)])
+
+    def test_a_run_records_the_cache_its_first_and_last_device_started_with(self):
+        def cache(seed, result=0):
+            return {"kind": "pipeline_cache", "seed": seed, "result": result}
+
+        for traces, seen in ((((cache(0), cache(900), cache(5000)),), {"first": 0, "last": 5000}),
+                             (((cache(700, -3), cache(0), cache(32)), (cache(9),)), {"first": 0, "last": 32}),
+                             (((),), None)):
+            with self.subTest(seen=seen):
+                self.setUp()
+                self.assertEqual(self.run_with(traces=traces)["cache_bytes"], seen)
+
     def test_a_probe_counts_how_often_the_driver_comes_and_goes(self):
         class Loader:
             def __init__(self, keeps, room=INSTANCES):
@@ -844,6 +881,16 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(Session(self.bundle).state["routes"], routes)
                 self.assertEqual(Session(self.bundle).state["gpu_kept_on"], True if kind == HARDWARE else None)
 
+    def test_no_pass_starts_with_the_pipelines_of_an_earlier_one(self):
+        self.bundle.facts.update(images=[], source={"commit": "a" * 40},
+                                 qualification={"sha256": DIGEST, "producer": {"run": 1}})
+        old = self.bundle.pipelines / "candidate/old.bin"
+        old.parent.mkdir(parents=True)
+        old.touch()
+        shutil.rmtree(self.root / "evidence")
+        begin(self.bundle, REHEARSAL, 15)
+        self.assertFalse(self.bundle.pipelines.exists())
+
     def test_a_picture_without_a_reference_is_not_compared(self):
         reference = self.root / "evidence/goldens/reference-2/run.json"
         reference.parent.mkdir(parents=True)
@@ -901,7 +948,7 @@ class VerdictTests(unittest.TestCase):
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
                  open_issues=(), reason="differs", skipped=(), unproven=0, window=False, windows_seen=(), alone=False,
                  stopped=None, most_instances=0, reloads=None, selected=2, named=None, starts=(),
-                 stacks=None):
+                 stacks=None, cache_bytes=None):
         folder = self.folder if alone else self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
@@ -915,6 +962,7 @@ class VerdictTests(unittest.TestCase):
         self.write(folder / "rings/render/run.json", {
             "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": selected,
             "named": named or {}, "starts": list(starts), "stacks": stacks,
+            "cache_bytes": cache_bytes,
             "outcomes": {"Passed": passed}, "unproven": unproven, "windows": list(windows_seen),
             "most_instances": most_instances,
             "surface_maintenance": {"machine": False, "archive": True} if windows_seen else None,
@@ -1004,6 +1052,14 @@ class VerdictTests(unittest.TestCase):
         text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
         self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)
         self.assertIn("| warm | 4.5 s | 500 | 0x10DE | 500 bytes, taken, 500 bytes, -3 | the driver did not take it |", text)
+
+    def test_the_summary_shows_the_cache_that_a_run_started_with(self):
+        for seen, text in (({"first": 0, "last": 5000}, "0, 5000 bytes"), (None, "not recorded")):
+            with self.subTest(seen=seen):
+                self.setUp()
+                self.evidence(HARDWARE, cache_bytes=seen)
+                lines = table(self.judge(HARDWARE)["systems"][0], HARDWARE)
+                self.assertTrue(next(line for line in lines if line.startswith("| rings/render | f")).endswith(f"| {text} |"))
 
     def test_the_summary_says_where_each_case_crashed(self):
         crash = {"signal": "SIGSEGV", "process": 77, "place": "unloaded code: libGLX_nvidia.so.0+0x123"}

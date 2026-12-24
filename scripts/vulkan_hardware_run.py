@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -89,6 +90,7 @@ def begin(bundle, kind, minutes, since=None, fences=False):
             raise ValueError(f"{image} is not the qualified native library")
     if bundle.windows:
         register_layer(bundle.layer)
+    shutil.rmtree(bundle.pipelines, ignore_errors=True)
     began = since or time.time()
     routes = ROUTES[kind, bundle.facts["system"]]
     session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
@@ -158,7 +160,11 @@ def seen_devices(observations, kind):
     problems = {problem for device in devices for problem in adapter_problems(device, kind)}
     if any(map(lost_driver, traces)):
         problems.add("DRIVER_LOST")
+    # The test host opens the devices. What the driver refused did not start anything.
+    seeds = max(([row["seed"] for row in trace if row["kind"] == "pipeline_cache" and row["result"] == 0]
+                 for trace in traces), key=len, default=[])
     return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices),
+             "cache_bytes": {"first": seeds[0], "last": seeds[-1]} if seeds else None,
              "most_instances": max((sum(row["kind"] == "instance" for row in trace) for trace in traces), default=0)},
             problems)
 
@@ -583,6 +589,7 @@ def recheck(session, run):
         if not methods or session.state["stopped"]:
             continue
         repeated = replace(run, name=f"{source.stage}-{source.name}", validation=source.validation, golden=source.golden,
+                           cached=source.cached,
                            selection="|".join(f"FullyQualifiedName={method}" for method in methods))
         run_tests(session, repeated, until - time.monotonic())
 

@@ -81,6 +81,8 @@ class Run:
     dumps: bool = False
     # Whether a pass is worth nothing without it.
     required: bool = False
+    # Whether its devices start with the pipelines that earlier ones of its provider saved, as a game's next start does.
+    cached: bool = False
 
     @property
     def started_by(self):
@@ -221,19 +223,19 @@ def runs(golden_filter):
             validation="1", loader="fixture", systems=linux, step="passes", required=True),
         *loss_runs(),
         # The sample starts with what players see most.
-        Run("passes", "scene", 2, validation="sync", rest=SCENE_PASSES),
-        Run("passes", "world", 2, validation="sync", rest=WORLD_PASSES),
-        Run("passes", "screen", 1, validation="sync", rest=SCREEN_PASSES),
+        Run("passes", "scene", 2, validation="sync", rest=SCENE_PASSES, cached=True),
+        Run("passes", "world", 2, validation="sync", rest=WORLD_PASSES, cached=True),
+        Run("passes", "screen", 1, validation="sync", rest=SCREEN_PASSES, cached=True),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 6, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2,
-            first=ORDINARY_GOLDENS),
+            first=ORDINARY_GOLDENS, cached=True),
         Run("goldens", "compare", 6, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2,
-            first=ORDINARY_GOLDENS),
-        Run("passes", "motion", 4, validation="sync", rest=MOTION_PASSES, step="window"),
-        Run("passes", "depth", 5, validation="sync", parts=2, rest=DEPTH_PASSES, step="temporal"),
-        Run("passes", "others", 6, validation="sync", parts=3, rest=".", step="temporal"),
+            first=ORDINARY_GOLDENS, cached=True),
+        Run("passes", "motion", 4, validation="sync", rest=MOTION_PASSES, step="window", cached=True),
+        Run("passes", "depth", 5, validation="sync", parts=2, rest=DEPTH_PASSES, step="temporal", cached=True),
+        Run("passes", "others", 6, validation="sync", parts=3, rest=".", step="temporal", cached=True),
         # Last of the tests, so it is what gives way when the minutes run out.
-        Run("temporal", "core", 5, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4),
+        Run("temporal", "core", 5, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4, cached=True),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 

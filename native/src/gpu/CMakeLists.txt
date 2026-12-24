@@ -497,7 +497,7 @@ if(BUILD_TESTING)
             RevokedStagingTextureReleasesItsBufferOutsideDeviceLock DepthStagingUpdateKeepsFenceAndMapAdmissionAvailable
             GraphicsPipelineRefusesAggregateDescriptorLimit GraphicsPipelineRequiresBlendSupportForEnabledColorAttachment
             FiniteDrainFlushesQueuedTextureSetup InconclusiveWait LaterSubmissionCannotOverwriteAnEarlierDrawUniform
-            RepeatedBindsAndInstancesRecordNoExtraCommands
+            RepeatedBindsAndInstancesRecordNoExtraCommands RepeatedDrawsThatWriteStorageStayOrdered
             MalformedNativeCompilerStatisticLeavesOutputUntouched
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules

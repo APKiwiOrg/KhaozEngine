@@ -108,6 +108,8 @@ class recording {
 
     void initialize(const std::shared_ptr<texture>& target);
     void retain(std::shared_ptr<const void> resource);
+    void retain_set(const std::shared_ptr<const resource_set>& set);
+    void list_buffer(const std::shared_ptr<buffer>& resource);
     void transition_texture(const texture& target, VkImageSubresourceRange range, image_use use);
     void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                         VkExtent2D extent, const void* data, uint32_t length);
@@ -122,7 +124,8 @@ class recording {
     bool updates_all_uniform_frames() const noexcept { return updates_all_uniform_frames_; }
 
     VkCommandBuffer commands{};
-    std::unordered_set<std::shared_ptr<buffer>> buffers;
+    // May name a buffer twice, when another recording listed it in between.
+    std::vector<std::shared_ptr<buffer>> buffers;
 
   private:
     void note_uniform_segment(uint32_t frame) noexcept { uniform_segments_ |= uint32_t{1} << frame; }
@@ -136,7 +139,9 @@ class recording {
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
     void prepare_rendering();
-    void prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    // Returns the slots whose shader accesses the draw adds, for note_draw.
+    uint32_t prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    void note_draw(uint32_t slots);
     void require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const;
     void flush_geometry();
     void finish_rendering();
@@ -157,6 +162,8 @@ class recording {
     geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
+    inline static std::atomic_uint64_t last_id_{};
+    const uint64_t id_{++last_id_};
     std::shared_ptr<timestamp_submission> timestamp_submission_;
     std::shared_ptr<vulkan_timestamp_pool> timestamp_tail_;
     khaoz_gpu_handle timestamp_tail_token_{};

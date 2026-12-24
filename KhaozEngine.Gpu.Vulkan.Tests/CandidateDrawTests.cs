@@ -82,6 +82,43 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    public void ADrawWithUnchangedBindingsStillFollowsItsTexture()
+    {
+        using var device = Open();
+        var factory = device.Factory;
+        using var green = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled));
+        using var source = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget));
+        using var target = factory.CreateTexture(new(2, 1, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var sourceFrame = factory.CreateFramebuffer(null, source);
+        using var shaders = factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var set = factory.CreateResourceSet(new(layout, source, device.PointSampler));
+        using var commands = factory.CreateCommandList();
+        device.UpdateTexture(green, [0, 255, 0, 255], 0, 0, 1, 1);
+        device.UpdateTexture(source, [255, 0, 0, 255], 0, 0, 1, 1);
+
+        commands.Begin();
+        commands.SetGraphicsResourceSet(0, set);
+        commands.SetFramebuffer(framebuffer);
+        commands.SetPipeline(pipeline);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.Draw(3);
+        commands.CopyTexture(green, source);
+        commands.SetScissorRect(0, 1, 0, 1, 1);
+        commands.Draw(3);
+        commands.SetFramebuffer(sourceFrame);
+        var refusal = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
+        Assert.Equal(GpuBoundFramebufferRefusal.AttachmentSampled, refusal.Reason);
+        commands.End();
+        device.Submit(commands);
+
+        Assert.Equal(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 }, GpuReadback.ToRgba(device, target, 2, 1));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
     public void ScissorIndexRefusalCarriesTheIndex()
     {
         using var device = Open();

@@ -84,10 +84,10 @@ The shapes differ by backend:
     estimated 22 and 23 minutes of wall time at the median over random class orders, 27 and 28 at the 90th.
   * windows-vulkan-native runs serialised without validation. The table balances the geometric mean of the strict
     times of run 51286986030 and the unvalidated ones of run 51462038270, about 875 minutes for Render.Tests.
-    Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each and set the floor, so more
-    slices would not shorten the leg. The other seven take 86 to 98 minutes. Hosted runners differ, the follow lines
-    sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The non-Render projects
-    take 39 minutes together and stay on rest.
+    Two TemporalFollowPhaseGpuTests sweeps of 102 and 113 minutes have a slice each. Each has one method per history
+    detail, which stay together here. The other seven slices take 86 to 98 minutes. Hosted runners differ, the
+    follow lines sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The
+    non-Render projects take 39 minutes together and stay on rest.
   * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
     uses the times of runs 51286986030, 50893124345, 50680516594 and 51495694469, each divided by the speed of its
     host as above, which lay between 0.62 and 1.52. Render.Tests takes about 1690 minutes for both providers. The

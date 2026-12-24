@@ -12,6 +12,9 @@ internal sealed class MetalValidationRecording(TextWriter writer, JsonSerializer
     const string Category = "MetalValidationLogHost";
     static readonly ILogger ValidationLog = Log.Get(Category);
 
+    /// <summary>What the log sources of the Objective-C and the C++ Metal backend start with.</summary>
+    internal static readonly string[] CategoryPrefixes = ["Metal", "CppMetal"];
+
     readonly object _gate = new();
     readonly ConcurrentDictionary<string, byte> _recorded = new();
     bool _closed;
@@ -31,7 +34,8 @@ internal sealed class MetalValidationRecording(TextWriter writer, JsonSerializer
 
     public void Emit(in LogEntry entry)
     {
-        if (!entry.Category.StartsWith("Metal", StringComparison.Ordinal)) return;
+        string category = entry.Category;
+        if (!Array.Exists(CategoryPrefixes, prefix => category.StartsWith(prefix, StringComparison.Ordinal))) return;
 
         lock (_gate)
         {

@@ -29,7 +29,7 @@ run() { # runs the plan with the remaining args, echoes the exit code
   _rc=0; python3 "$PLAN" "$@" > "$OUTFILE" 2>&1 || _rc=$?; echo "$_rc"
 }
 
-LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"landing"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","fullSuite":"weekly"}]'
+LEGS='[{"os":"macos-26","backend":"metal-native","fullSuite":"landing"},{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"weekly"},{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
 
 expand() { # event, bake, render filter. Echoes "<matrix entries> <sharded backends>"
   printf '%s' "$LEGS" | EVENT=$1 BAKE=$2 RENDER_FILTER=$3 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE"
@@ -45,7 +45,11 @@ print(len(matrix), ",".join(s["leg"] for s in sharded) or "none")
 golden_filter = ("(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests"
                 "|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)"
                 "&Category!=Diagnostic")
-print(",".join(sorted({e["leg"] for e in matrix if e.get("testFilter") == "Category!=LiveSocket&Category!=Diagnostic"})) or "none",
+full_filter = "Category!=LiveSocket&Category!=Diagnostic"
+fxc_job = "&FullyQualifiedName!~D3D11FxcValidationTests&FullyQualifiedName!~D3D11VorticeStructLayoutTests"
+def full(e):
+    return e["testFilter"] == full_filter + (fxc_job if e["os"] == "windows-latest" else "")
+print(",".join(sorted({e["leg"] for e in matrix if full(e)})) or "none",
       ",".join(sorted({e["leg"] for e in matrix if e.get("testFilter") == golden_filter})) or "none",
       len(json.loads(lines["sync"])))
 PY
@@ -53,73 +57,104 @@ PY
 
 echo "expand: which triggers shard which legs"
 # Regression: https://github.com/APKiwiOrg/KhaozEngine/issues/1910
-full='direct3d11-native,metal-native,vulkan-native'
-scheduled='direct3d11-native,vulkan-native'
+all='direct3d11-native,metal-native,vulkan-native,windows-vulkan-native'
+landing='metal-native,vulkan-native,windows-vulkan-native'
+scheduled='vulkan-native,windows-vulkan-native'
 check "push keeps Metal's full suite on one job" "3 none
 metal-native $scheduled 0" "$(expand push false '')"
-check "pull request runs only goldens" "3 none
-none $full 0" "$(expand pull_request false '')"
+check "pull request runs only goldens, and no Direct3D 11" "3 none
+none $landing 0" "$(expand pull_request false '')"
 check "merge group shards Metal only" "6 metal-native
 metal-native $scheduled 0" "$(expand merge_group false '')"
 check "dispatch shards every leg" "33 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
-$full,windows-vulkan-native none 1" "$(expand workflow_dispatch false '')"
+$all none 1" "$(expand workflow_dispatch false '')"
 check "schedule matches dispatch" "33 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
-$full,windows-vulkan-native none 1" "$(expand schedule false '')"
+$all none 1" "$(expand schedule false '')"
 check "a bake shards nothing and leaves out the Windows Vulkan leg" "3 none
-$full none 0" "$(expand workflow_dispatch true '')"
+direct3d11-native,metal-native,vulkan-native none 0" "$(expand workflow_dispatch true '')"
 check "a render filter shards nothing" "4 none
 none none 1" "$(expand workflow_dispatch false 'FullyQualifiedName~Golden')"
 
-echo "expand: the Windows Vulkan leg and the landing tier"
-windows_legs() { # Direct3D 11 tier, Windows Vulkan tier, event. Echoes per Windows leg "<leg> <full> <provider> <once-per-OS steps>"
-  printf '[{"leg":"direct3d11-native","os":"windows-latest","backend":"direct3d11-native","rid":"win-x64","fullSuite":"%s"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"%s"}]' "$1" "$2" \
-    | EVENT=$3 BAKE=${4:-false} RENDER_FILTER= VULKAN_IMPLEMENTATION=control python3 "$PLAN" expand > "$OUTFILE" 2>&1 || { echo refused; return; }
+echo "expand: a dispatch that plans another trigger's jobs"
+plan_for() { # event, planned trigger, then NAME=value. Echoes the outputs, or refused
+  _event=$1; _trigger=$2; shift 2
+  printf '%s' "$LEGS" | env EVENT="$_event" PLAN_FOR="$_trigger" "$@" python3 "$PLAN" expand 2>/dev/null || echo refused
+}
+for event in pull_request merge_group; do
+  check "a dispatch can plan exactly the jobs of $event" "$(plan_for $event '')" "$(plan_for workflow_dispatch $event)"
+done
+check "a dispatch plans its own jobs by default" "$(plan_for workflow_dispatch '')" "$(plan_for workflow_dispatch workflow_dispatch)"
+for choice in BAKE=true RENDERER=both RENDER_FILTER=FullyQualifiedName~X VULKAN_IMPLEMENTATION=both METAL_IMPLEMENTATION=control; do
+  check "a pull request plan refuses $choice" refused "$(plan_for workflow_dispatch pull_request $choice)"
+done
+check "a dispatch cannot plan the schedule" refused "$(plan_for workflow_dispatch schedule)"
+check "a push cannot plan another trigger" refused "$(plan_for push pull_request)"
+
+echo "expand: the stock provider and the Windows legs"
+runner_legs=$(printf '%s' "$LEGS" | sed 's/"os":"macos-26"/"os":"macos-26","runner":"macos-26","rid":"osx-arm64"/;s/"os":"windows-latest"/"os":"windows-latest","rid":"win-x64"/g;s/"os":"ubuntu-latest"/"os":"ubuntu-latest","rid":"linux-x64"/')
+providers() { # event, bake. Echoes "<leg> <provider> <receipt>" per leg, then the RIDs that need the gpu domain
+  printf '%s' "$runner_legs" | EVENT=$1 BAKE=$2 python3 "$PLAN" expand 2>/dev/null > "$OUTFILE" || { echo refused; return; }
   python3 - "$OUTFILE" <<'PY'
 import json, sys
-lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines() if "=" in line)
-assert lines["physics-rids"] == '["win-x64"]' and lines["candidate"] == "false", lines
-rows = [e for e in json.loads(lines["matrix"])["include"] if e["primary"] == "1"]
-for e in rows:
-    print(e["leg"], e["full"], e["provider"] or "-", e["osPrimary"] or "-", e["fxc"] or "-", bool(e["vulkanEvidence"]), e["providerSuffix"] or "-")
+lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
+rows = json.loads(lines["matrix"])["include"] + json.loads(lines["sync"])
+assert not any(row["providerSuffix"] for row in rows), "a stock job keeps its plain name"
+print(*sorted({f'{row["leg"]}:{row["provider"] or "-"}:{"receipt" if row["vulkanEvidence"] or row["metalEvidence"] else "-"}' for row in rows}),
+      lines["gpu-rids"], lines["candidate"], lines["metal_candidate"])
 PY
 }
+stock='metal-native:stock:- vulkan-native:stock:- windows-vulkan-native:stock'
 for event in pull_request push merge_group; do
-  check "today only Direct3D 11 runs on $event" "direct3d11-native False - 1 1 False -" "$(windows_legs scheduled weekly $event)"
-  check "with the tiers swapped only Windows Vulkan runs on $event" "windows-vulkan-native False candidate 1 1 True -" \
-    "$(windows_legs weekly scheduled $event)"
+  check "$event runs the stock provider from verified libraries" "$stock:- [\"osx-arm64\",\"linux-x64\",\"win-x64\"] false false" "$(providers $event false)"
 done
-for tiers in "scheduled weekly" "weekly scheduled"; do
-  # shellcheck disable=SC2086
-  check "the schedule runs both in full with the tiers $tiers" "direct3d11-native True - 1 1 False -
-windows-vulkan-native True candidate - - True -" "$(windows_legs $tiers schedule)"
+for event in schedule workflow_dispatch; do
+  check "$event runs the stock provider, with a receipt on Windows" \
+    "direct3d11-native:-:- $stock:receipt [\"osx-arm64\",\"win-x64\",\"linux-x64\"] false false" "$(providers $event false)"
 done
+check "a bake writes the goldens of the stock provider" \
+  'direct3d11-native:-:- metal-native:stock:- vulkan-native:stock:- ["osx-arm64","linux-x64"] false false' "$(providers workflow_dispatch true)"
+for selection in control candidate both; do
+  for api in VULKAN METAL; do
+    check "a bake refuses the $selection $api provider" refused \
+      "$(printf '%s' "$runner_legs" | env EVENT=workflow_dispatch BAKE=true "${api}_IMPLEMENTATION=$selection" python3 "$PLAN" expand 2>/dev/null || echo refused)"
+  done
+done
+windows_leg='[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"scheduled"}]'
+d3d11_leg='[{"leg":"direct3d11-native","os":"windows-latest","backend":"direct3d11-native","rid":"win-x64","fullSuite":"weekly"}]'
 windows_providers() { # legs input, Vulkan implementation. Echoes the Windows Vulkan leg's providers and job suffixes
-  printf '[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"weekly"}]' \
+  printf '%s' "$windows_leg" \
     | EVENT=workflow_dispatch BAKE=false RENDER_FILTER=FullyQualifiedName~X WANT=$1 VULKAN_IMPLEMENTATION=$2 python3 "$PLAN" expand 2>/dev/null \
     | python3 -c 'import json,sys; print(*(e["provider"]+"/"+e["providerSuffix"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"]))'
 }
-fxc_jobs() { # render filter, Vulkan implementation, legs. Echoes the jobs that run FXC validation as its own step
-  printf '%s' "$3" | EVENT=workflow_dispatch BAKE=false RENDER_FILTER=$1 WANT=windows-vulkan-native VULKAN_IMPLEMENTATION=$2 python3 "$PLAN" expand 2>/dev/null \
-    | python3 -c 'import json,sys; print(*(e["leg"]+e["providerSuffix"] for e in json.loads(next(l for l in sys.stdin if l.startswith("matrix="))[7:])["include"] if e["fxc"]))'
-}
-alone='[{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","rid":"win-x64","fullSuite":"weekly"}]'
-check "the whole Vulkan suite holds the FXC tests" "" "$(fxc_jobs '' control "$alone")"
-check "a filtered Vulkan run keeps the FXC step" windows-vulkan-native "$(fxc_jobs 'FullyQualifiedName~TemporalEntryIdentityGpuTests' control "$alone")"
-check "a filtered comparison runs the FXC step once" windows-vulkan-native-control "$(fxc_jobs 'FullyQualifiedName~DumpFoliageOpaqueDisassembly' both "$alone")"
-check "a filtered full dispatch runs the FXC step on Direct3D 11 alone" direct3d11-native "$(fxc_jobs 'FullyQualifiedName~Golden' control "$LEGS")"
-check "the foliage dump upload runs where its FXC step runs" "True True" "$(python3 - "$here/../../.github/workflows/cross-platform-gpu.yml" <<'PY'
-import re, sys
-steps = open(sys.argv[1]).read().split("\n      - name: ")
-conditions = [re.search(r"^        if: (.*)$", next(step for step in steps if step.startswith(name)), re.M)[1]
-              for name in ("Shader FXC validation", "Upload bundled foliage DXBC capture")]
-print(*("matrix.fxc == '1'" in re.split(r" && ", condition) for condition in conditions))
-PY
-)"
 check "both providers run when the leg is picked alone" "control/-control candidate/-candidate" "$(windows_providers windows-vulkan-native both)"
-check "the leg picked alone defaults to the candidate" "candidate/" "$(windows_providers windows-vulkan-native control)"
+check "the leg can run the control alone" "control/-control" "$(windows_providers windows-vulkan-native control)"
 check "a full comparison keeps the Windows leg on the candidate" "candidate/" "$(windows_providers all both)"
-check "a bake keeps Direct3D 11 alone" "direct3d11-native True - 1 1 False -" "$(windows_legs weekly scheduled workflow_dispatch true)"
-check "a run that would have no leg is refused" refused "$(windows_legs weekly weekly pull_request)"
+check "a run that would have no leg is refused" refused \
+  "$(printf '%s' "$d3d11_leg" | EVENT=pull_request python3 "$PLAN" expand 2>/dev/null || echo refused)"
+check "a Direct3D 11 run needs no gpu domain" 'gpu-rids=[]' \
+  "$(printf '%s' "$d3d11_leg" | EVENT=workflow_dispatch python3 "$PLAN" expand 2>/dev/null | grep '^gpu-rids=')"
+
+echo "expand: the FXC job"
+fxc() { # legs, then NAME=value. Echoes whether the run has the FXC job
+  _legs=$1; shift
+  printf '%s' "$_legs" | env EVENT=workflow_dispatch "$@" python3 "$PLAN" expand 2>/dev/null | sed -n 's/^fxc=//p'
+}
+for event in pull_request push merge_group schedule; do
+  check "$event runs the FXC job beside its Windows leg" true "$(fxc "$LEGS" EVENT=$event)"
+done
+check "either Windows leg alone brings the FXC job" "true true" "$(fxc "$windows_leg") $(fxc "$d3d11_leg" BAKE=true)"
+check "a run without a Windows leg has no FXC job" false \
+  "$(fxc '[{"os":"ubuntu-latest","backend":"vulkan-native","fullSuite":"scheduled"}]')"
+_rc=0
+python3 - "$PLAN" "$here/../.." > "$OUTFILE" 2>&1 <<'PY' || _rc=$?
+import pathlib, re, subprocess, sys
+plan, root = sys.argv[1:]
+selected = re.findall(r"FullyQualifiedName~(\w+)", subprocess.check_output([sys.executable, plan, "fxc-filter"], text=True))
+declared = {name for path in pathlib.Path(root, "KhaozEngine.Render.Tests/Gpu").glob("D3D11*.cs")
+            for name in re.findall(r"class (\w+)", path.read_text(encoding="utf-8-sig"))}
+assert len(selected) == 2 and set(selected) <= declared, selected
+PY
+check "the FXC job selects two test classes that exist" 0 "$_rc"
 
 echo "expand: a Product CI call picks one leg"
 called_legs() { # legs input, event. Runs the workflow's own leg picker. Echoes "<entries> <backends> <sharded> <rids>"
@@ -135,11 +170,11 @@ script = textwrap.dedent(step.split("        run: |\n", 1)[1])
 with tempfile.NamedTemporaryFile("r") as output:
     subprocess.run(["bash", "-c", script], cwd=root, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                    env=dict(os.environ, WANT=legs, EVENT=event, BAKE="false", RENDER_FILTER="", RENDERER="managed",
-                            METAL_IMPLEMENTATION="control", VULKAN_IMPLEMENTATION="control",
+                            METAL_IMPLEMENTATION="stock", VULKAN_IMPLEMENTATION="stock",
                             GITHUB_OUTPUT=output.name))
     lines = dict(line.split("=", 1) for line in output.read().splitlines())
 matrix = json.loads(lines["matrix"])["include"]
-full = {e["leg"] for e in matrix if e["testFilter"] == "Category!=LiveSocket&Category!=Diagnostic"}
+full = {e["leg"] for e in matrix if e["full"]}
 print(len(matrix), ",".join(sorted({e["leg"] for e in matrix})), ",".join(sorted(full)) or "none",
       ",".join(s["leg"] for s in json.loads(lines["sharded"])) or "none", lines["physics-rids"])
 PYTHON
@@ -147,12 +182,14 @@ PYTHON
 }
 check "a reused merge group runs only the four Metal full-suite shards" \
   '4 metal-native metal-native metal-native ["osx-arm64"]' "$(called_legs metal-native merge_group)"
-check "every other call keeps all three legs" \
-  '6 direct3d11-native,metal-native,vulkan-native metal-native metal-native ["osx-arm64","win-x64","linux-x64"]' \
+check "every other merge group runs Vulkan on Windows and no Direct3D 11" \
+  '6 metal-native,vulkan-native,windows-vulkan-native metal-native metal-native ["osx-arm64","linux-x64","win-x64"]' \
   "$(called_legs all merge_group)"
+check "a pull request runs the same three legs" \
+  '3 metal-native,vulkan-native,windows-vulkan-native none none ["osx-arm64","linux-x64","win-x64"]' "$(called_legs all pull_request)"
 check "a dispatch can pick the Windows Vulkan leg alone" \
   '10 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
-check "the schedule adds the Windows Vulkan leg" \
+check "the schedule adds the Direct3D 11 leg" \
   '33 direct3d11-native,metal-native,vulkan-native,windows-vulkan-native direct3d11-native,metal-native,vulkan-native,windows-vulkan-native metal-native,direct3d11-native,vulkan-native,windows-vulkan-native ["osx-arm64","win-x64","linux-x64"]' \
   "$(called_legs all schedule)"
 
@@ -183,7 +220,7 @@ check "native uses both C++ candidates with no managed or sync rows" \
 check "both keeps the managed legs and adds both C++ candidates" \
   "4 metal-native,vulkan-native true true 1" "$(renderer_rows both)"
 check "native mode refuses bake selection" 1 "$(rc=0; native_matrix native true "$renderer_legs" || rc=$?; echo "$rc")"
-no_renderer_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"scheduled"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","fullSuite":"weekly"}]'
+no_renderer_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSuite":"weekly"},{"leg":"windows-vulkan-native","os":"windows-latest","backend":"vulkan-native","fullSuite":"scheduled"}]'
 check "native mode refuses a selection without candidate legs" 1 \
   "$(rc=0; native_matrix native false "$no_renderer_legs" || rc=$?; echo "$rc")"
 
@@ -517,10 +554,10 @@ for backend in ("metal-native", "direct3d11-native", "vulkan-native"):
     rest = paths(backend, "rest")
     assert "../Lib/Lib.csproj" not in rest, "standalone library roots are unnecessary"
     assert "../A.Tests/A.Tests.csproj" in rest, "new test projects must default to rest"
-    assert (render <= rest) == (backend != "metal-native"), "once-per-leg checks need Render.Tests"
+    assert (render <= rest) == (backend == "vulkan-native"), "only the Linux Vulkan checks need Render.Tests"
 assert paths("metal-native", "rest") == {"../A.Tests/A.Tests.csproj"} | (named - editor) | catalog | server
 assert paths("metal-native", "projects-1") == editor
-assert paths("direct3d11-native", "rest") == {"../A.Tests/A.Tests.csproj"} | (named - editor) | render
+assert paths("direct3d11-native", "rest") == {"../A.Tests/A.Tests.csproj"} | (named - editor)
 assert paths("vulkan-native", "rest") == {"../A.Tests/A.Tests.csproj"} | catalog | server | render
 assert paths("direct3d11-native", "projects-1") == catalog
 assert paths("direct3d11-native", "projects-2") == editor | server

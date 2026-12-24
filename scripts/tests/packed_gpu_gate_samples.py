@@ -106,7 +106,9 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
     for assembly, method in sorted(methods):
         root = roots.setdefault(assembly, ET.Element(TRX + "TestRun"))
         for suffix in theories.get(method, [""]):
-            stdout = "" if assembly in VK["control_only_hosts"] else "KE_VULKAN_TEST_HOST 1"
+            stdout = "KE_VULKAN_TEST_HOST 1"
+            if assembly in VK["stock_hosts"]:
+                stdout = "KE_GPU_STOCK_PROVIDER " + V["EVIDENCE"]["PROVIDERS"]["stock"][0]
             outcome, message = "Passed", ""
             if exceptions and method == skip["methods"][0] and provider == "candidate":
                 stdout, outcome, message = "", "NotExecuted", skip["reason"]
@@ -116,7 +118,7 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
             records.append(trx_case(root, assembly, method, suffix, len(records), stdout, outcome=outcome, message=message))
     for assembly, root in roots.items():
         ET.ElementTree(root).write(folder / (assembly + ".trx"))
-        if assembly in VK["control_only_hosts"]:
+        if assembly in VK["stock_hosts"]:
             continue
         name = assembly + "-1"
         armed = mode != "off"

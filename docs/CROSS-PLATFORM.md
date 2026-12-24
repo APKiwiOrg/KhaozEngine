@@ -540,13 +540,15 @@ for the same pull request. A rerun uses its own group, and each main push has a 
 Product CI calls the PR matrix after Scope and any needed native build. The GPU jobs remain
 independent of ordinary Product CI test outcomes. They use the current run's RID parts when it
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
-its Jolt canary, including the producer attempt and upload digest. Standalone control jobs reuse
-retained stages and qualify a world-data library on the test runner when no stage is available.
-Candidate comparisons use the producer's verified library and record their own receipts.
+its Jolt canary, including the producer attempt and upload digest. Every standalone job on the Vulkan or Metal
+backend reuses a retained stage of a Product CI run for the same `native/` tree, kept for seven days, and fails
+without one. Only the Direct3D 11 and FXC jobs may build a world-data library on the test runner instead, because
+that library has no GPU domain. The same rule holds for the sync workflow and the Vulkan legs of the hosted bench.
+Provider comparisons record their own receipts.
 
 The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
-tiers and the Windows Vulkan leg. The standalone workflow calls the Vulkan sync validation workflow when that tier is
-selected. PRs instantiate only the control matrix, which contributes to the Product CI verdict.
+tiers and Direct3D 11. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+selected. PRs instantiate only the matrix on the stock providers, which contributes to the Product CI verdict.
 
 ### Native 3D renderer checks
 
@@ -750,7 +752,10 @@ renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 ### Metal provider comparison
 
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison
-on `macos-26`. Pushes, pull requests, the weekly schedule and golden bakes use the Objective-C control.
+on `macos-26`. `control` is the Objective-C provider. The default `stock` is the C++ provider that
+`Register()` seats, with no provider variable. Pushes, pull requests, merge groups, the weekly schedule and
+golden bakes always run it, and it runs the whole suite. It needs the verified library below in every shard,
+`projects-1` included.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
 The candidate runs the Render and TileEdit comparison cases declared in
@@ -1664,14 +1669,17 @@ Re-run the same command with the missing evidence or replacement run IDs.
 
 ### Vulkan provider comparison
 
-For Vulkan comparison on the Linux leg, set `vulkanImplementation` to `control`, `candidate` or `both`.
-The default is `control`. Pushes, pull requests and the schedule use the managed control there. The
-[Windows Vulkan leg](#windows-vulkan-leg) runs the candidate, and both providers when it is selected alone with `both`.
-Set `legs=vulkan-native` for a control-only dispatch with comparison evidence. An all-leg
-control dispatch keeps the stock setup. Dispatch comparisons pin the same lavapipe packages and adapter in both implementations.
+`vulkanImplementation` picks the provider of a dispatch. The default is `stock`, the C++ provider that
+`Register()` seats, with no provider variable in the test process. Pull requests, merge groups, pushes, the
+schedule and golden bakes always run it. `control` is the managed provider and `candidate` the C++ provider
+asked for by name. Both write a comparison receipt, and `both` runs them side by side. The
+[Windows Vulkan leg](#windows-vulkan-leg) runs both providers only when it is selected alone. In a larger
+selection `both` runs the candidate there.
+Comparisons pin the same lavapipe packages and adapter in both implementations.
 They run in separate processes against the `vulkan-native` goldens and each gets the strict
-shards and the sync subset. Candidate comparisons require a verified Product CI native stage
-for the committed native inputs. Golden bakes use the control.
+shards and the sync subset. Every job on the C++ provider requires a verified Product CI native stage
+for the committed native inputs, because a library built on the runner has no GPU domain. A bake takes only
+the stock provider, so the references are the ones a game's backend writes.
 
 The `vulkan-suite-*` artifacts separate the setup probe from the suite. Executed GPU results name
 their test process and must match that process's provider, device and native library proof. The
@@ -1689,8 +1697,10 @@ for diagnosis.
 Discovery records each assembly, test method, full xUnit name and VSTest case ID before execution.
 The receipt matches those fields against the TRX and requires distinct execution IDs. Theories
 use serializable discovery arguments, including stable case names for fixtures built during execution.
-The WorldMap GUI consumer tests use stock registration in both arms and the receipt lists them as
-control-only. Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
+The WorldMap GUI consumer tests use stock registration in both arms, whatever provider the run selects. Their
+snapshot test prints the provider it opened. The receipt lists the host under `stock_hosts` with that provider
+and reports `STOCK_HOST_PROVIDER_UNPROVEN` when the line is missing or names another one.
+Both Vulkan providers must report completion fences and 4x MSAA on the pinned adapter.
 The render-8 roster declares all four steady temporal allocation cases. Each provider must discover
 and pass every case, with the same VSTest case ID in its discovery and TRX. The comparison roster
 names the exact assembly, method and reason triples for permitted skips. The candidate's scene
@@ -1725,12 +1735,11 @@ named after them. The fourth is described next.
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
-It runs on the weekly schedule and by dispatch, alone or with `all`. The `fullSuite` column of the leg table
-in the workflow decides that for each leg. `weekly` keeps a leg off pull requests, merge groups and pushes.
-`scheduled` also puts it there with the golden subset. Exchanging the two words between the Windows rows
-gives Vulkan the landing place of Direct3D 11. The planner then moves the once-per-OS steps, such as FXC
-validation and the cache saves, to the first Windows leg the trigger runs. The unfiltered suite of this leg
-holds the FXC tests itself, so only that selection skips the separate step.
+It is the Windows leg of the landing path. Pull requests, merge groups and selected pushes run its golden
+subset in one job, the weekly schedule and a dispatch its full suite. The `fullSuite` column of the leg table
+in the workflow decides that for each leg. `scheduled` is this shape. `weekly`, the word of Direct3D 11, keeps a
+leg off pull requests, merge groups and pushes. The planner gives the cache saves to the first Windows leg the
+trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
@@ -1750,10 +1759,11 @@ When a test fails on this leg, dispatch it with `vulkanImplementation=both` and 
 jobs run the managed and the C++ provider on the same driver. Equal values mean the driver, different values
 mean the backend. A dispatch on a branch cancels the one already running there.
 
-Each shard writes a receipt with the checks of the [provider comparison](#vulkan-provider-comparison), so
+Each full-suite shard writes a receipt with the checks of the [provider comparison](#vulkan-provider-comparison), so
 every GPU test host must have opened the C++ provider on that driver with the verified library, and every
 discovered case must have run. The roster lists required rows by the Linux shards. The receipt looks up
-which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`.
+which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
+subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
 The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
 week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
@@ -1762,6 +1772,19 @@ against 98 without it (run `51439446144`), and the longest shard already takes a
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
 a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
 and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+
+#### FXC shader validation
+
+`windows-latest / FXC shader validation` compiles the shipped Direct3D 11 programs with FXC and checks the
+Vortice struct sizes. It opens no device, so it does not belong to one backend leg. The job runs whenever a
+Windows leg runs, beside it and not before or after it. The Windows full suites leave its test classes out, so
+the weekly run compiles them once. `fxc-filter` in `scripts/gpu-test-shards.py` holds the selection.
+
+#### Trying the landing shape
+
+`planFor=pull_request` or `planFor=merge_group` makes a dispatch plan the jobs that trigger would get, golden
+subset, parallel tests and FXC job included. It takes no other provider, renderer, filter or bake. The run is a
+trial. It writes no full qualification record, and the Gate 3 collector finds none of the full-suite jobs in it.
 
 #### Shards and tiers
 
@@ -1790,7 +1813,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
 
 - `rest` runs every test project in `KhaozEngine.slnx` except `KhaozEngine.Render.Tests` and any named projects
   taken by another shard, through a solution derived at run time. A new test project defaults to `rest` with
-  no edit. It also runs FXC validation on Windows and the Vulkan device limit checks. On Windows every non-Render pass, sharded or not, runs one test project at
+  no edit. It also runs the Vulkan device limit checks. On Windows every non-Render pass, sharded or not, runs one test project at
   a time with MSBuild `-m:1`, preserving parallel collections within each assembly. Even after Catalog moved
   out, four concurrent hosts
   let MapDoc, MapEditor and Movement overlap Exchange's loopback HTTP tests in run `39078676061`.
@@ -1842,7 +1865,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
 Each shard restores and builds a solution containing only its assigned test projects and their project
 references ([#1472](https://github.com/APKiwiOrg/KhaozEngine/issues/1472)). A render shard builds
 `KhaozEngine.Render.Tests`, a `projects-N` shard builds its named projects, and `rest` builds its non-Render
-test projects. Windows and Vulkan `rest` also build `Render.Tests` for the FXC and shader-cache checks.
+test projects. The `rest` shard of `vulkan-native` also builds `Render.Tests` for its shader-cache check.
 Unsharded paths still restore and build `KhaozEngine.slnx`. Build selection leaves test selection and both
 coverage guards unchanged. `scripts/build-release-tests.sh` preserves Release on every project reference with
 `ShouldUnsetParentConfigurationAndPlatform=false`. Otherwise MSBuild resets references the built solution does
@@ -1859,7 +1882,7 @@ caches. PR runs restore the entry `main` saved. The
 output sharing.
 
 So a default-input dispatch expands to 4 Metal, 6 Direct3D 11, 13 Linux Vulkan and 10 Windows Vulkan jobs
-plus the `sync` job.
+plus the `sync` job and the FXC job.
 The org shares five concurrent hosted macOS slots
 ([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)). Sharding the complete Metal
 suite in the merge queue shortens the estimated landing critical path from about 145 to 108 minutes.
@@ -1879,8 +1902,8 @@ legs' push path, a bake dispatch and a `renderTestFilter` dispatch stay one job 
 The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).
 
-Metal uses the `landing` tier. Direct3D 11 and Vulkan use the `scheduled` tier because full software-rendered
-suites spend much of their time compiling pipelines. On selected pull requests the three backend jobs use
+Metal uses the `landing` tier. Both Vulkan legs use the `scheduled` tier because full software-rendered
+suites spend much of their time compiling pipelines. Direct3D 11 uses the `weekly` tier. On selected pull requests the three jobs use
 the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens,
 `FoliageGpuTests` and the managed bloom check
 `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`.
@@ -2012,6 +2035,8 @@ the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), whi
   ([#591](https://github.com/APKiwiOrg/KhaozEngine/issues/591)). `MTL_DEBUG_LAYER_ERROR_MODE=nslog` stops the
   abort and reports nothing at all to the captured stream, so it is rejected: a tier that can neither fail nor
   testify is worse than none.
+  The C++ provider has no such log line. It reports a lost device only through the next call that fails, so on
+  stock and candidate runs the detector reads that failure's text instead.
   **A failed command buffer is NOT a failed row**, which is the blindness #617 ran into.
   `MetalDeviceLossLatch` logs the driver's own description and flips the device's liveness, and nothing in it
   fails a test, so a leg can go red for a pile of unrelated-looking golden reasons with the real fault sitting
@@ -2021,20 +2046,15 @@ the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), whi
   for the line to reach the artifact at all, and they read the same predicate, so the artifact cannot exist
   with the engine's half of it missing.
 - **GitHub-hosted D3D11 native leg (2x billing)**: the engine's own `KhaozEngine.Gpu.D3D11` backend
-  (`KE_GRAPHICS_BACKEND=direct3d11-native`), the reduced selection from
-  [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
-  managed bloom check `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`, on
-  `push`/`pull_request` and the WHOLE suite on the weekly `schedule` (Sunday 18:00 UTC) and on
-  `workflow_dispatch`, sharded across six jobs as described above. The tier was chosen on a
-  measurement of the incumbent leg, where the full suite on hosted Windows was 17m14s against the
-  previous golden-only selection at 7m44s, about +19 billed 2x minutes per run. It survived the
-  `18.0.0` re-decision on feedback speed alone at 25m43s for this leg's own full suite. It OWNS the
+  (`KE_GRAPHICS_BACKEND=direct3d11-native`), the WHOLE suite on the weekly `schedule` (Sunday 18:00 UTC) and on
+  `workflow_dispatch`, sharded across six jobs as described above. It runs on no pull request, merge group or
+  push. A change that can only break Direct3D 11 shows in the weekly run, so dispatch `legs=direct3d11-native`
+  before landing one. It OWNS the
   `direct3d11-native` golden family since `17.41.0`: it verifies the committed `.direct3d11-native.txt` grids
   on WARP and bakes them on a bake dispatch. It pins `KE_D3D11_ADAPTER=warp` instead of inheriting the implicit
   fallback, so a runner image that grows a paravirtual adapter cannot quietly change the rasterizer under the
-  family. That variable is read only by the native backend's adapter selection. It is also the leg that runs
-  the device-free FXC shader validation step, which is the only thing in this repo that puts a real HLSL
-  compiler over the shipped programs.
+  family. That variable is read only by the native backend's adapter selection. The shaders it loads are
+  compiled by a real HLSL compiler in the [FXC job](#fxc-shader-validation) on every landing.
   `ComputeTimestampGpuTests` exercises the supported timestamp branch on pinned WARP, including compute
   output and A18's green draw-pixel probe after replacing the bound framebuffer. Its test-output helper
   records the branch and resolved disjoint frequency in the TRX artifact even with summary console logging.
@@ -2224,13 +2244,13 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 
 | trigger                          | behaviour                                                                     |
 | -------------------------------- | ----------------------------------------------------------------------------- |
-| Selected pull request | All three backends run the golden subset as one job each |
-| Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Direct3D 11 and Vulkan run the golden subset |
-| Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets stand |
-| Selected main push without queue coverage | Metal runs the full suite in one job. Direct3D 11 and Vulkan run the golden subset |
-| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
-| `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| Selected pull request | Metal, Linux Vulkan and Windows Vulkan run the golden subset as one job each, beside the FXC job |
+| Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Both Vulkan legs run the golden subset, beside the FXC job |
+| Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets and FXC job stand |
+| Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
+| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
+| `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2414,7 +2434,8 @@ PASSED:
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
   with `dotnet-dump analyze`, `threadpool` and `clrstack -all`.
 
-The Vulkan candidate sync leg retains `vulkan-sync-crash-candidate` for seven days on failure. It
+A sync job on the C++ Vulkan provider retains `vulkan-sync-crash-stock` or `vulkan-sync-crash-candidate` for
+seven days on failure. It
 contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
 and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
 alongside the existing blame sequence to investigate a missing test host.
@@ -2464,7 +2485,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
 - **The opaque foliage FXC capture uses the shipped bundle.** Dispatch `cross-platform-gpu` on the
   source branch with `legs=direct3d11-native`, `tier=push`, `bake=false`, `dumpDxbc=false` and
-  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The dump deliberately fails
+  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The FXC job takes the dump. It deliberately fails
   after writing the `foliage-dxbc-direct3d11-native` artifact. It includes the actual FXC linkage and
   pixel costs of all 37 foliage keys, plus full numbered pixel listings for the 16 opaque keys.
   Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and

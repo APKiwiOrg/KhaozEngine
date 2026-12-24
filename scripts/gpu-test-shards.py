@@ -3,7 +3,8 @@
 
 Every leg shards its full suite on schedule and workflow_dispatch unless the run bakes or sets
 renderTestFilter. Metal (`fullSuite: landing`) also runs its full suite in shards on merge_group and as one
-job on push. Pull requests run the golden subset on all legs to leave macOS capacity for the landing gate.
+job on push. Pull requests run the golden subset on every leg but the weekly Direct3D 11 one, to leave macOS
+capacity for the landing gate. A dispatch with PLAN_FOR plans the jobs of a pull request or a merge group.
 
 THE SPLIT. Shard `rest` runs every test project in KhaozEngine.slnx except KhaozEngine.Render.Tests and
 the named projects in PROJECT_SLICES, through a solution derived from the current one at run time, so a new
@@ -23,8 +24,8 @@ The separately approved coverage cost method is excluded from every slice, even 
 
 THE BUILD. A sharded job restores and builds a derived solution containing only its test projects and
 lets ProjectReference edges build their dependencies. Render shards build Render.Tests alone. Project shards
-build their named test projects. Rest builds its non-Render test projects, plus Render.Tests on Windows for
-FXC validation and on Vulkan for shader-cache verification. Unsharded jobs still build the original solution.
+build their named test projects. Rest builds its non-Render test projects, plus Render.Tests on Linux Vulkan for
+shader-cache verification. Unsharded jobs still build the original solution.
 scripts/gpu-shard-build.sh keeps Configuration=Release on references absent from the derived solution,
 instead of MSBuild's Debug fallback, and rejects Debug output on the fresh CI checkout. The test solutions
 and exactly-once guards are independent of this build selection.
@@ -207,7 +208,8 @@ NEGATE = {"=": "!=", "~": "!~"}
 
 
 def fail(message):
-    print(f"::error title=GPU full-suite shards::{message}")
+    # The workflows redirect stdout to their outputs.
+    print(f"::error title=GPU full-suite shards::{message}", file=sys.stderr)
     sys.exit(1)
 
 
@@ -256,7 +258,7 @@ def cmd_solution(args):
 
 
 def cmd_build_solution(args):
-    """Build test roots for one shard, plus the primary leg's Render.Tests instrumentation."""
+    """Build test roots for one shard, plus the Linux Vulkan leg's Render.Tests instrumentation."""
     backend, shard, source, destination = args
     if shard not in shards(backend):
         fail(f"'{shard}' is not a {backend} shard")
@@ -266,7 +268,7 @@ def cmd_build_solution(args):
     selected = {RENDER_PROJECT} if shard.startswith("render-") else {
         path for path in tests if path != RENDER_PROJECT and project_shard(backend, path) == shard
     }
-    if shard == REST and backend != "metal-native":
+    if shard == REST and backend == LINUX_VULKAN:
         selected.add(RENDER_PROJECT)
     solution = ET.parse(source)
     source_dir, destination_dir = Path(source).resolve().parent, Path(destination).resolve().parent
@@ -384,6 +386,9 @@ def parse_filter(text):
 SCHEDULED_EVENTS = ("schedule", "workflow_dispatch")
 SHARD_EVENTS = (*SCHEDULED_EVENTS, "merge_group")
 FULL_FILTER = "Category!=LiveSocket&Category!=Diagnostic"
+# The FXC job runs these once per run, so the full Windows suites leave them out.
+FXC_TESTS = ("D3D11FxcValidationTests", "D3D11VorticeStructLayoutTests")
+WINDOWS_FULL_FILTER = "&".join((FULL_FILTER, *(f"FullyQualifiedName!~{name}" for name in FXC_TESTS)))
 GOLDEN_FILTER = "(FullyQualifiedName~Golden|FullyQualifiedName~FoliageGpuTests|FullyQualifiedName=KhaozEngine.Tests.Gpu.BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale)&Category!=Diagnostic"
 
 
@@ -399,10 +404,34 @@ def full_suite_trigger(leg, event):
     return leg["fullSuite"] in ("scheduled", "weekly") and event in SCHEDULED_EVENTS
 
 
+def implementation(variable, event):
+    """The provider a dispatch picks. Every other run takes `stock`, the one Register() seats."""
+    selection = os.environ.get(variable, "stock") if event == "workflow_dispatch" else "stock"
+    if selection not in ("stock", "control", "candidate", "both"):
+        fail(f"unsupported {variable}: {selection}")
+    return selection
+
+
+def planned_event():
+    """The trigger whose jobs this run plans. A dispatch can plan those of a pull request or a merge group."""
+    event = os.environ.get("EVENT", "")
+    plan_for = os.environ.get("PLAN_FOR") or event
+    if plan_for == event:
+        return event
+    if event != "workflow_dispatch" or plan_for not in ("pull_request", "merge_group"):
+        fail(f"a {event} run cannot plan the jobs of {plan_for}")
+    defaults = {"BAKE": "false", "RENDERER": "managed", "RENDER_FILTER": "", "VULKAN_IMPLEMENTATION": "stock",
+                "METAL_IMPLEMENTATION": "stock"}
+    changed = [name for name, value in defaults.items() if os.environ.get(name, value) != value]
+    if changed:
+        fail(f"the jobs of {plan_for} have no {', '.join(changed)}")
+    return plan_for
+
+
 def cmd_expand(_args):
     """Turn the selected legs (JSON array on stdin) into matrix entries, one per shard where sharded."""
     legs = json.load(sys.stdin)
-    event = os.environ.get("EVENT", "")
+    event = planned_event()
     bake = os.environ.get("BAKE", "") == "true"
     renderer = os.environ.get("RENDERER", "managed") if event == "workflow_dispatch" else "managed"
     if renderer not in ("managed", "native", "both"):
@@ -410,20 +439,11 @@ def cmd_expand(_args):
     if bake and renderer != "managed":
         fail("Golden bakes require the managed renderer")
     render_filter = os.environ.get("RENDER_FILTER", "")
-    selection = os.environ.get("VULKAN_IMPLEMENTATION", "control") if event == "workflow_dispatch" else "control"
-    if selection not in ("control", "candidate", "both"):
-        fail(f"unsupported Vulkan implementation: {selection}")
-    if bake and selection != "control":
-        fail("The C++ candidate compares against the checked-in Vulkan golden family")
-    compare = event == "workflow_dispatch" and not bake and (
-        selection != "control" or os.environ.get("WANT") == "vulkan-native")
-    metal_selection = os.environ.get("METAL_IMPLEMENTATION", "control") if event == "workflow_dispatch" else "control"
-    if metal_selection not in ("control", "candidate", "both"):
-        fail(f"unsupported Metal implementation: {metal_selection}")
-    if bake and metal_selection != "control":
-        fail("The Metal candidate compares against the checked-in Metal golden family")
-    metal_compare = event == "workflow_dispatch" and not bake and (
-        metal_selection != "control" or os.environ.get("WANT") == "metal-native")
+    selection = implementation("VULKAN_IMPLEMENTATION", event)
+    metal_selection = implementation("METAL_IMPLEMENTATION", event)
+    # The goldens are the references of the provider a game gets.
+    if bake and {selection, metal_selection} != {"stock"}:
+        fail("Golden bakes come from the stock provider")
     entries, summaries, sync = [], [], []
     native_renderers = []
     rids = []
@@ -438,25 +458,28 @@ def cmd_expand(_args):
         windows_vulkan = leg["leg"] == WINDOWS_VULKAN
         metal = leg["backend"] == "metal-native" and leg.get("runner") == "macos-26"
         full = full_suite_trigger(leg, event)
-        leg = dict(leg, full=full, testFilter=render_filter or (FULL_FILTER if full else GOLDEN_FILTER))
+        full_filter = WINDOWS_FULL_FILTER if leg["os"] == "windows-latest" else FULL_FILTER
+        leg = dict(leg, full=full, testFilter=render_filter or (full_filter if full else GOLDEN_FILTER))
         if renderer != "managed" and (vulkan or metal):
             native_renderers.append(dict(leg, provider="candidate", vulkanEvidence=vulkan, metalEvidence=metal,
                                          providerSuffix="-native-renderer", nativeRenderer=True, shard="",
                                          primary="", nativeContracts=False))
         if renderer == "native":
             continue
-        both_on_windows = windows_vulkan and selection == "both" and os.environ.get("WANT") == WINDOWS_VULKAN
-        mode = ("both" if both_on_windows else "candidate") if windows_vulkan else (
-            selection if vulkan else metal_selection if metal else "")
+        mode = selection if vulkan or windows_vulkan else metal_selection if metal else ""
+        # A full comparison pairs the providers on Linux. Windows runs its ten long shards once, on the candidate.
+        if windows_vulkan and mode == "both" and os.environ.get("WANT") != WINDOWS_VULKAN:
+            mode = "candidate"
         providers = ["control", "candidate"] if mode == "both" else [mode]
         window_contracts = metal and full and not bake and not render_filter
         for provider in providers:
-            evidence = windows_vulkan or vulkan and compare
-            metal_evidence = metal and metal_compare
+            # The Windows leg keeps its receipt on the stock provider, because it proves the pinned driver.
+            evidence = windows_vulkan and full or vulkan and provider != "stock"
+            metal_evidence = metal and provider != "stock"
             metal_candidate = metal_evidence and provider == "candidate"
+            named = provider in ("control", "candidate") and not (windows_vulkan and mode == "candidate")
             row = dict(leg, provider=provider, vulkanEvidence=evidence, metalEvidence=metal_evidence,
-                       providerSuffix=f"-{provider}" if both_on_windows or not windows_vulkan and (evidence or metal_evidence)
-                       else "")
+                       providerSuffix=f"-{provider}" if named else "")
             if vulkan and event in SCHEDULED_EVENTS and not bake:
                 sync.append(row)
             sharded = (leg["leg"] in RENDER_SLICES and full
@@ -484,17 +507,18 @@ def cmd_expand(_args):
         entry["osPrimary"] = "1" if entry["primary"] and entry["os"] not in systems else ""
         if entry["primary"]:
             systems.add(entry["os"])
-        # Only an unfiltered suite of the Vulkan leg holds the FXC tests. Every other selection needs the step.
-        entry["fxc"] = "1" if entry["osPrimary"] and entry["os"] == "windows-latest" and (
-            entry["leg"] != WINDOWS_VULKAN or entry["testFilter"] != FULL_FILTER) else ""
     print(f"matrix={json.dumps({'include': entries}, separators=(',', ':'))}")
     print(f"sharded={json.dumps(summaries, separators=(',', ':'))}")
     print(f"sync={json.dumps(sync, separators=(',', ':'))}")
     print(f"physics-rids={json.dumps(rids, separators=(',', ':'))}")
+    # The C++ backends need the gpu domain, which only a verified Product CI library has. Paired Metal has its own.
+    gpu_rids = [rid for rid in rids if any(
+        entry.get("rid") == rid and entry["backend"] != "direct3d11-native" and not entry.get("nativeRenderer")
+        and not (entry["metalEvidence"] and entry["provider"] == "candidate") for entry in entries)]
+    print(f"gpu-rids={json.dumps(gpu_rids, separators=(',', ':'))}")
+    print(f"fxc={'true' if 'windows-latest' in systems else 'false'}")
     candidate = any(entry["provider"] == "candidate" and entry["leg"] == LINUX_VULKAN for entry in entries)
     print(f"candidate={'true' if candidate else 'false'}")
-    windows_candidate = any(entry["leg"] == WINDOWS_VULKAN for entry in entries)
-    print(f"windows_candidate={'true' if windows_candidate else 'false'}")
     metal_candidate = any(entry["provider"] == "candidate" and entry["metalEvidence"] for entry in entries)
     print(f"metal_candidate={'true' if metal_candidate else 'false'}")
     metal_window_contracts = any(entry.get("metalWindowContracts") for entry in entries)
@@ -509,6 +533,10 @@ def window_contract_filter(entry):
     if entry["metalWindowContracts"]:
         entry["testFilter"] = f"({entry['testFilter']})&Category!=MetalWindowQualification"
     return entry
+
+
+def cmd_fxc_filter(_args):
+    print("|".join(f"FullyQualifiedName~{name}" for name in FXC_TESTS))
 
 
 def cmd_filter(args):
@@ -823,6 +851,7 @@ COMMANDS = {
     "native-renderer-filter": cmd_native_renderer_filter,
     "expand": cmd_expand,
     "filter": cmd_filter,
+    "fxc-filter": cmd_fxc_filter,
     "solution": cmd_solution,
     "build-solution": cmd_build_solution,
     "check-render": cmd_check_render,

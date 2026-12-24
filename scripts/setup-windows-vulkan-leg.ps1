@@ -1,4 +1,4 @@
-param([Parameter(Mandatory)][string]$Destination)
+param([Parameter(Mandatory)][string]$Destination, [switch]$Evidence)
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -34,6 +34,11 @@ Assert-NoVulkanDriver ([Microsoft.Win32.Registry]::LocalMachine) ([Microsoft.Win
 $drivers = New-Item -Force 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
 New-ItemProperty -LiteralPath $drivers.PSPath -Name $manifest -Value 0 -PropertyType DWord | Out-Null
 
+$library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
+python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
+Get-Content $manifest
+if (-not $Evidence) { return }
+
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
     -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
 if (-not $vs) { throw 'No Visual Studio x64 toolchain was found' }
@@ -42,9 +47,6 @@ $audit = Join-Path $Destination 'vulkan-suite-loader.dll'
 cl.exe /nologo /std:c++20 /EHsc /W4 /WX /LD /I native/third_party/vulkan-headers/include `
     "/Fo$Destination/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
 
-$library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
-python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
-
 $receipt = 'TestResults/profile.json'
 @{ driver = (Get-FileHash $driver).Hash.ToLowerInvariant(); loader = (Get-FileHash $loader).Hash.ToLowerInvariant()
     driver_version = $pin.driver_version; compiler = $pin.compiler } |
@@ -52,4 +54,4 @@ $receipt = 'TestResults/profile.json'
 "VULKAN_SUITE_NATIVE=$library", "VULKAN_SUITE_PROFILE=$receipt", 'VULKAN_SUITE_PYTHON=python',
     "KE_VULKAN_SUITE_SYSTEM_LOADER=$loader", "KE_VULKAN_SUITE_LOADER=$audit", "KHAOZ_NATIVE_VULKAN_LOADER=$audit" |
     Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-Get-Content $manifest, $receipt
+Get-Content $receipt

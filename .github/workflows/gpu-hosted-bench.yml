@@ -356,7 +356,8 @@ jobs:
       - uses: ./.github/actions/physics-test-stage
         with:
           world-data: 'true'
-          allow-host-build: 'true'
+          # A host build has no gpu domain, and the Vulkan legs open the C++ backend.
+          allow-host-build: ${{ matrix.backend == 'direct3d11-native' }}
 
       - name: Build (Windows)
         if: runner.os == 'Windows'

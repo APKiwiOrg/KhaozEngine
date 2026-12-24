@@ -232,6 +232,8 @@ class Campaign:
         self.job("all", "Build: Linux x64 native stage", uploads=["vulkan-suite-native-linux-x64"])
         self.job("all", "Verify native stage for the Metal candidate", uploads=["metal-suite-native-osx-arm64"])
         self.job("all", "Build: Metal window fixture", uploads=["metal-cocoa-test-fixture"], runner="macos-26")
+        self.job("all", WINDOWS_RUNNER + " / FXC shader validation",
+                 ["Shader FXC validation and Vortice struct sizes (no device)"], runner=WINDOWS_RUNNER)
         for backend, os, runner, scopes in (
                 ("vulkan-native", "ubuntu-latest", "ubuntu-24.04", VULKAN_SCOPES),
                 ("metal-native", "macos-26", "macos-26", ["rest", "projects-1", "render-1", "render-2"]),

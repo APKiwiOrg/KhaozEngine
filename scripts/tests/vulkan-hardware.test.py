@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from vulkan_hardware_bundle import gpu_facts, remaining, split, write_inventories
+from vulkan_hardware_bundle import copy_layer, gpu_facts, remaining, split, write_inventories
 from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
 from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
@@ -786,6 +786,20 @@ class MachineTests(unittest.TestCase):
                 else:
                     self.assertEqual(write_inventories(self.bundle)[1], {
                         "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": 4})
+
+    def test_the_loader_of_each_system_finds_the_layer_beside_its_manifest(self):
+        for library, given, packed in (
+                ("VkLayer_khronos_validation.dll", ".\\VkLayer_khronos_validation.dll", ".\\VkLayer_khronos_validation.dll"),
+                ("libVkLayer_khronos_validation.so", "../../../lib/libVkLayer_khronos_validation.so",
+                 "./libVkLayer_khronos_validation.so")):
+            with self.subTest(library=library), tempfile.TemporaryDirectory() as folder:
+                sdk, target = Path(folder), Path(folder, "tools/layer")
+                (sdk / library).write_bytes(b"layer")
+                (sdk / "sdk.json").write_text(json.dumps({"layer": {"library_path": given, "api_version": "1.4.363"}}))
+                copy_layer(sdk / "sdk.json", sdk / library, target)
+                manifest = json.loads((target / "VkLayer_khronos_validation.json").read_text())
+                self.assertEqual(manifest["layer"]["library_path"], packed)
+                self.assertTrue((target / library).is_file())
 
     def test_a_test_that_another_system_runs_is_counted_there_and_lands_in_no_run_here(self):
         rows = {name: ["Render.Tests", f"Tests.{name}.Case", "Case", name] for name in ("Depth", "Temporal", "Rest")}

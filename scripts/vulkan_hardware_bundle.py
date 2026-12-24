@@ -80,7 +80,10 @@ def copy_runner(tools, windows):
 
 def copy_layer(manifest, library, target):
     record = json.loads(manifest.read_text(encoding="utf-8-sig"))
-    record["layer"]["library_path"] = f"./{library.name}"
+    # The Windows loader knows a folder only by its backslash and searches for any other path like a bare file name.
+    # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.341/loader/vk_loader_platform.h#L248
+    folder = ".\\" if library.suffix == ".dll" else "./"
+    record["layer"]["library_path"] = folder + library.name
     target.mkdir(parents=True)
     shutil.copyfile(library, target / library.name)
     (target / "VkLayer_khronos_validation.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")

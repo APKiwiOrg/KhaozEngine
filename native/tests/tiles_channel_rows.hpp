@@ -6,9 +6,10 @@
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
+#include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
 #include "worlddata/tiles/walk_rows.hpp"
-#include "worlddata/tiles/water_bodies.hpp"
+#include "worlddata/tiles/water_channel.hpp"
 
 #include <algorithm>
 #include <array>
@@ -125,14 +126,30 @@ inline void ground_rows(row_digest& rows, const row_source& from, const channel_
 }
 
 inline void water_rows(row_digest& rows, const row_source& from, const channel_at& at) {
-    add_origin(rows, from.origin_of(at.region));
     tiles::product_outcome outcome;
-    const auto product = tiles::collect_water(from.scope, from.snapshot, at.region, at.plane, outcome);
+    const auto channel = tiles::build_water_channel(from.scope, from.view, 0, at.region, at.plane, outcome);
     REQUIRE_FALSE(outcome.failed());
-    for (const auto& body : product.bodies)
+    add_origin(rows, channel->origin);
+    for (const auto& body : channel->bodies)
         rows.add(body.surface_y_metres, body.rectangle_offset, body.rectangle_count);
-    for (const auto& cover : product.rectangles)
+    for (const auto& cover : channel->rectangles)
         rows.add(cover.x, cover.z, cover.width, cover.height);
+}
+
+inline void material_rows(row_digest& rows, const row_source& from) {
+    const auto channel = tiles::build_materials_channel(from.view, 0);
+    for (const auto& row : channel->materials) {
+        rows.add(row.key, row.id, row.kind, row.is_file, row.has_feather, row.tiling, row.has_steep,
+                 row.steep_material_key);
+        for (const auto& text : {row.name, row.color, row.texture, row.normal_texture, row.roughness_texture,
+                                 row.height_texture, row.source_name})
+            rows.add(text.offset_bytes, text.length_bytes, text.present);
+        for (const auto& scalar : {row.texture_repeats_per_metre, row.height_blend_sharpness, row.feather_width_metres,
+                                   row.feather_breakup, row.steep_from_degrees, row.steep_to_degrees})
+            rows.add(scalar.value, scalar.present);
+    }
+    for (const auto byte : channel->text_utf16le)
+        rows.add(byte);
 }
 
 inline tiles::walk_product walk_of(const row_source& from, tiles::region_coord region, std::int32_t plane) {
@@ -240,7 +257,7 @@ inline void description_rows(row_digest& rows, const row_source& from) {
         water_rows(rows, from, at);
         break;
     case tiles::tile_channel::Materials:
-        rows.add_text(tiles::encode_catalog_rows(*from.view.catalog, &archetypes).substr(0, archetypes));
+        material_rows(rows, from);
         break;
     case tiles::tile_channel::Objects:
         object_rows(rows, from, at);

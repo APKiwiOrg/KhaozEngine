@@ -37,6 +37,7 @@ void replay_plan(const tile_command& step, row_sink& sink);
 void replay_clearance_rules(const tile_command& step, row_sink& sink);
 void replay_clearance(const tile_command& step, row_sink& sink);
 void replay_ground_channels(const tile_command& step, row_sink& sink);
+void replay_catalog_channels(const tile_command& step, row_sink& sink);
 
 namespace {
 std::string fixture(const char* name) {
@@ -128,6 +129,8 @@ void replay(const tile_command& step, row_sink& sink) {
         return replay_clearance(step, sink);
     case 230:
         return replay_ground_channels(step, sink);
+    case 231:
+        return replay_catalog_channels(step, sink);
     default:
         return replay_format(step, sink);
     }

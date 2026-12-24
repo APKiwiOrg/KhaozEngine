@@ -2439,10 +2439,37 @@ one, an inspected region past the count and the blocking owner of an available c
 the last row, both ends of the core and one row on each seam. After them come the rows that the edit or the special case of
 the step touches, or one of each kind when it touches a whole seam. A shown cell is followed by its triangles.
 
+Steps 23100 to 23114 replay the builders of the [Materials](src/worlddata/tiles/materials_channel.hpp) and
+[Water](src/worlddata/tiles/water_channel.hpp) channels in the same way. The managed side loads each catalog and edits it
+live, and takes water from `TileWaterBodies.Collect` on the live document. A material from a file gets one in a temporary
+folder, and both sides give its name without that folder.
+
+| Operation | Payload | Rows |
+| --- | --- | --- |
+| 3 `build-materials` | The counted catalogs, each with its counted materials. A material is fields 70 to 96 as words. The flag of a text or a scalar comes first and its value follows only when the flag is set. A text is its counted UTF-16 units | 1 the material count, then 70 to 96 for each material |
+| 4 `build-water` | The one of operation 3 `read-water` in steps 21100 to 21109 | 1 the body count, 2 the rectangle count, 4 to 6 the origin as above, then 60 to 62 for each body and 63 to 66 for each rectangle |
+
+| Fields | Value |
+| --- | --- |
+| 60 to 62 | A body: surface height in metres, rectangle offset and rectangle count |
+| 63 to 66 | A rectangle: x, z, width and height |
+| 70 to 72 | A material: lookup key, record id and the kind as its number |
+| 73 to 79 | Name, color, texture, normal texture, roughness texture, height texture and source name as UTF-16 units |
+| 80 | Whether the source is a file |
+| 81 to 84 | Texture repeats per metre and height blend sharpness, each as its value and whether it is present |
+| 85 to 89 | Whether there is a feather record, then its width and its breakup as value and presence |
+| 90 | The anti-tiling as its number |
+| 91 to 96 | Whether there is a steep record, its material key, then both thresholds as value and presence |
+
+Every row is shown, so these steps have no digest. The value of an absent scalar is part of the rows and is zero. The native
+side checks the range of each text before it reads it. In the case names a key belongs to a material, and a corner or a
+height is in the units of the water steps.
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
-that differs, with both values. A float is written as its bits:
+that differs, with both values. A float is written as its bits. A text stands in quotes, with `\u` and four digits for a
+unit that is not printable ASCII, and an absent one is the bare word `absent`:
 
 ```sh
 KETT_ROWS=/tmp/rows ctest --test-dir "$build" -R 'worlddata\.TilesTrace'
@@ -2497,8 +2524,9 @@ as its world.
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds the Height and the Ground channel of one region on plane 0. It is built with the tests and is not a
 test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the region with the most
-ground cells. It prints rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no
-managed memory is involved. The last column is the first build and the time before it an equal second one.
+ground cells. It also builds the Water channel of that region and the Materials channel. It prints rows with the columns of
+`tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved. The last column is the
+first build and the time before it an equal second one.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3655,7 +3683,9 @@ description and the cache have declarations only. The lattice position and the t
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
 channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
-[ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), which no read uses yet. The rows of the Walk
+[ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), which no read uses yet. The Materials and Water
+channels are built in [materials_channel.cpp](src/worlddata/tiles/materials_channel.cpp) and
+[water_channel.cpp](src/worlddata/tiles/water_channel.cpp), and no read uses them either. The rows of the Walk
 channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
 is no renderer C export or change to the managed TileWorld routes.
 
@@ -3790,6 +3820,25 @@ ends of the signed 32-bit tile range they differ, as the managed reads do. A Gro
 end has every field zero. Every corner is read at its wrapped tile, so a Height halo corner past the end,
 or the far corner of the last Ground cell, comes from the other end of the world. A region key whose
 origin wraps reads the tiles of the wrapped origin.
+
+Water has the rows of [`khaoz_tiles_read_water`](src/worlddata/tiles/water_bodies.hpp) and adds the origin. It has no
+halo, because its rectangles end at the edge of the region. So a pool across a seam is a body in both regions, each with
+its own surface. The rim is read at wrapped corners, so at the ends of the tile range it can come from the other end of the
+world, like a corner of Height. Rectangles are in world tiles, so subtract the origin, which is the wrapped one for a region
+key that wraps. A region without water gives a channel without rows, not a failure.
+
+Materials has one row for each entry of the catalog and depends on no region or plane. The values are those of the record
+after its live edits, and nothing is filled in:
+
+- An absent scalar has the value zero. Look at `present` and take the default of the reader, such as the 40 and 55 degrees
+  of `GroundMaterialSteep`, because a stored zero is another value.
+- `has_feather` and `has_steep` say that the record exists, also when it holds no value. Then its scalars are absent. Without
+  a steep record `steep_material_key` is zero, which no material has.
+- A null text is absent and an empty one is present. Text that is not well formed keeps its units, as the managed string
+  does, so a reader must expect a lone surrogate.
+- `kind` and `tiling` can be numbers outside their enum, because an edit is not validated. Only `material_kind::water` is
+  water.
+- An empty catalog gives a channel without rows.
 
 | Mask | Rows and indexing |
 | --- | --- |

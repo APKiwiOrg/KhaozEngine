@@ -654,6 +654,26 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object WaterChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WaterSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialAntiTiling.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-materials -> u32 operation, then counted catalogs of counted materials, each optional text and scalar behind a u32 flag",
+            "Command payload of build-water -> the one of waterOracle, under an operation of this family",
+            "GroundMaterial, GroundMaterialFeather and GroundMaterialSteep -> Material, a missing record -> a clear flag and no values",
+            "TileWorldCatalogs.Materials -> its entries, taken by ascending key, with the source and the file flag of each",
+            "Collect -> the frozen copy in waterOracle, each answer behind its origin, with the surface before the rectangle range",
+            "RegionCoord.OriginX and OriginZ -> key times 64",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

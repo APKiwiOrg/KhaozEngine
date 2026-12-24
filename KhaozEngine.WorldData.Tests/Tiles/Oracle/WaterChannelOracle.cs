@@ -42,7 +42,9 @@ internal static class WaterChannelOracle
 
     private static TileCommand Blank(uint step) => Catalogs(step, Catalog(
         new(3, 3, GroundKind, "", "", "", "", "", "", "", false, null, null, true, null, null, 0, true, 0, null, null),
-        Plain(5, "scree") with { Color = "", Texture = "scree.png", RoughnessTexture = "", HeightTexture = "scree-h.png" }));
+        Plain(5, "scree") with { Color = "", Texture = "scree.png", RoughnessTexture = "", HeightTexture = "scree-h.png" },
+        Plain(7, "moss") with { TilesPerMetre = 0f, HasFeather = true, Breakup = 0f, Tiling = 65537, HasSteep = true, SteepKey = 3, ToDegrees = 0f },
+        Plain(9, "peat") with { HeightBlendSharpness = 0f, HasFeather = true, WidthMetres = 0f, HasSteep = true, SteepKey = 3, FromDegrees = 0f }));
 
     private static TileCommand Unusual(uint step) => Catalogs(step, Catalog(Plain(3, "snow \U0001F600."), Plain(5, "snow \ud83d"),
         Plain(7, "soil") with { Texture = "b\u00f6den/\u5730\u9762.png" }));

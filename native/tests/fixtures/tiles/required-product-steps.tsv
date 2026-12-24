@@ -287,7 +287,7 @@ opcode	segment	step	operation	case	pair	phase
 24	23001	23019	build-ground	region-67108864-0-whose-origin-wraps-to-0-with-a-resident-of-its-own-then-region-0-67108864	-	control
 24	23100	23100	build-materials	an-empty-catalog-then-key-3-with-every-optional-field-absent	-	control
 24	23100	23101	build-materials	every-optional-field-of-key-3-present-with-key-7-from-a-file-as-its-steep-companion	-	control
-24	23100	23102	build-materials	every-text-of-key-3-empty-with-a-feather-and-a-steep-record-without-values-then-key-5-with-empty-and-absent-and-filled-texts	-	control
+24	23100	23102	build-materials	every-text-of-key-3-empty-with-a-feather-and-a-steep-record-without-values-then-key-5-with-empty-and-absent-and-filled-texts-then-every-scalar-zero-on-either-key-7-or-key-9-with-tiling-65537-on-key-7	-	control
 24	23100	23103	build-materials	a-name-with-a-surrogate-pair-then-one-with-a-lone-high-surrogate-then-a-texture-path-outside-ascii	-	control
 24	23100	23104	build-materials	keys-65535-and-40-and-12-and-5-and-1-in-that-order-with-ids-2-and-77-and-77-and-40-and-65535-and-kind-65537-on-key-5	-	control
 24	23100	23105	build-materials	the-steep-companion-is-key-5-with-id-7	materials-steep-key	before

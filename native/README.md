@@ -1849,7 +1849,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 31 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 32 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -1867,7 +1867,7 @@ review its records before generating any fixture. The list is tab separated with
 one record per step in payload order.
 
 The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
-of the 26 registered segments. To land a segment, add one line with its first and last step to the landed
+of the 30 registered segments. To land a segment, add one line with its first and last step to the landed
 list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
 from the list, the inventory and both streams together still fails, because the landed lists name it.
 
@@ -2405,6 +2405,48 @@ before a UTF-16 unit in hexadecimal. In step 22501 a mesh of three positions has
 steps 22504 to 22509 have two planes and the earlier ones have one. The ground has a height of zero, and each plane is 3
 metres above the last. An object stands on tile 0 0 of plane 0. All of that holds unless the name gives others.
 
+Steps 23001 to 23019 replay the builders of the [Height](src/worlddata/tiles/height_channel.hpp) and
+[Ground](src/worlddata/tiles/ground_channel.hpp) channels, which have no C export. The native side calls the builders on
+each version of one document, and holds every version until the last answer. The managed side makes each row from the live
+document, with `CornerHeightCm`, `TryReadCornerHeight`, `TryDescribe` and `LatticePosition`. Their payload is a u32
+operation, the counted worlds and then the queries. A world is one of steps 15001 to 15015 with the counted known unloaded
+regions before its regions. A query is region x, z and plane. Every world answers every query.
+
+| Operation | Rows |
+| --- | --- |
+| 1 `build-height` | The 67 by 67 corners |
+| 2 `build-ground` | The 68 by 68 cells, then the triangles |
+
+A channel has too many rows for a stream, so an answer holds a digest over all of them and shows a few in full:
+
+| Fields | Value |
+| --- | --- |
+| 1, 2 | The corner or cell count, then the triangle count of Ground |
+| 3 | SHA-256 over every row in the order of the channel, triangles last |
+| 4 to 6 | The origin x and z in tiles, and the metres per tile |
+| 7, 8 | Before each shown row, its x and z in the region, with a halo row below 0 or past the core |
+| 10 to 17 | A corner as legacy reads it: centimetres, metres, whether it has an owner, the owner x and z, source plane, source centimetres and authored |
+| 20 to 27 | The same as strict reads it |
+| 30 to 35 | Availability, the x and z of four inspected regions as 31 and 32, their count, then the blocking owner x and z |
+| 40 to 49 | A cell: underlay, overlay, settings, authored shape, raw rotation, effective cut, split, drawable, triangle offset and triangle count |
+| 50 to 58 | A triangle: label, x, y and z for each of A, B and C, then the overlay flag, the source x, z and plane, and the ordinal |
+
+The digest takes the fields of a row in that order, little-endian at the width that the channel stores, with a flag as one
+byte. A field without a meaning goes in as zero, in the digest and in a shown row. Those are the owner of a sample without
+one, an inspected region past the count and the blocking owner of an available corner. The shown rows are the first and
+the last row, both ends of the core and one row on each seam. After them come the rows that the edit or the special case of
+the step touches, or one of each kind when it touches a whole seam. A shown cell is followed by its triangles.
+
+A wrong digest names no row. Set `KETT_ROWS` to an existing folder and run both drivers, and each writes every row of these
+steps there. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
+that differs, with both values. A float is written as its bits:
+
+```sh
+KETT_ROWS=/tmp/rows ctest --test-dir "$build" -R 'worlddata\.TilesTrace'
+KETT_ROWS=/tmp/rows dotnet test KhaozEngine.WorldData.Tests -c Release --no-build --filter "FullyQualifiedName~TileTraceTests"
+python3 native/scripts/compare-tile-rows.py /tmp/rows
+```
+
 The [format comparison](../KhaozEngine.WorldData.Tests/Tiles/TileFormatCorpus.cs) checks the original
 format 1 reader and a trusted live publication against frozen control rows and a separately loaded
 managed world. It removes the reader's input copy before reconstructing a streaming source. Forced
@@ -2448,6 +2490,12 @@ canonical region text is left out, because only identity reads need it. The inde
 record per line: `tile_size`, `plane_height` and `planes` with their value, `header` and `catalog` with file and byte
 count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as private
 as its world.
+
+The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
+that folder and builds the Height and the Ground channel of one region on plane 0. It is built with the tests and is not a
+test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the region with the most
+ground cells. It prints rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no
+managed memory is involved. The last column is the first build and the time before it an equal second one.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -3600,7 +3648,9 @@ declares the internal C++ contract alongside the terrain reader in `khaoz/worldd
 The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The region and
 generation reads, the world description and the cache have declarations only. The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
-placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The rows of the Walk
+placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
+channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
+[ground_channel.cpp](src/worlddata/tiles/ground_channel.cpp), which no read uses yet. The rows of the Walk
 channel come from [walk_rows.cpp](src/worlddata/tiles/walk_rows.cpp), which no channel uses yet. There
 is no renderer C export or change to the managed TileWorld routes.
 

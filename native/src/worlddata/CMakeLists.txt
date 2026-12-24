@@ -53,6 +53,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/collision_boxes.cpp
     tiles/physics_rows.cpp
     tiles/ground_mesh.cpp
+    tiles/ground_channel.cpp
+    tiles/height_channel.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/patch.cpp
@@ -143,6 +145,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/collision_boxes.cpp
     tiles/physics_rows.cpp
     tiles/ground_mesh.cpp
+    tiles/ground_channel.cpp
+    tiles/height_channel.cpp
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/placement.cpp
@@ -170,6 +174,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_physics_rows.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
@@ -198,6 +203,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_live.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_catalog.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_regions.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_schema.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_manifest.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_metadata.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
 
 set(worlddata_vendor "${PROJECT_SOURCE_DIR}/third_party")
@@ -254,6 +260,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_physics_rows.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_cells.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_mesh.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_channels.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_drawn.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_ground_ray.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_inventory.cpp"
@@ -318,6 +325,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPhysicsRows 4 --test-suite=tiles_physics_rows)
     khaoz_add_doctest(worlddata.TilesCells 6 --test-suite=tiles_cells)
     khaoz_add_doctest(worlddata.TilesMesh 3 --test-suite=tiles_mesh)
+    khaoz_add_doctest(worlddata.TilesGroundChannels 4 --test-suite=tiles_ground_channels)
     khaoz_add_doctest(worlddata.TilesDrawn 4 --test-suite=tiles_drawn)
     khaoz_add_doctest(worlddata.TilesGroundRay 4 --test-suite=tiles_ground_ray)
     khaoz_add_doctest(worlddata.TilesHandles 6 --test-suite=tiles_handles)
@@ -373,6 +381,15 @@ if(BUILD_TESTING)
     endif()
     set_target_properties(khaoz_native_tiles_ordinal_fixture PROPERTIES
         RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:khaoz_native>")
+
+    add_executable(khaoz_native_tiles_channel_costs "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp")
+    target_include_directories(khaoz_native_tiles_channel_costs PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_native_tiles_channel_costs PRIVATE
+        khaoz_native_objects khaoz_native_warnings Threads::Threads)
+    target_compile_options(khaoz_native_tiles_channel_costs PRIVATE ${worlddata_fp_options})
+    if(MSVC)
+        target_compile_options(khaoz_native_tiles_channel_costs PRIVATE /EHsc)
+    endif()
 
     foreach(fixture numbers-float.txt numbers-double.txt number-read.txt member-read.txt strings.txt
                     canonical-compact.json canonical-indented.json)

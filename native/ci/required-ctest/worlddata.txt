@@ -35,6 +35,7 @@ worlddata.TilesBoxes
 worlddata.TilesPhysicsRows
 worlddata.TilesCells
 worlddata.TilesMesh
+worlddata.TilesGroundChannels
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap

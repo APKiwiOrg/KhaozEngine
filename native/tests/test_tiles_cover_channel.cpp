@@ -12,11 +12,9 @@
 #include "tiles_product_reads.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
-#include "worlddata/tiles/channel_cache.hpp"
 #include "worlddata/tiles/channel_inputs.hpp"
 #include "worlddata/tiles/cover_settings.hpp"
 #include "worlddata/tiles/manifest.hpp"
-#include "worlddata/tiles/region_request.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
@@ -116,13 +114,16 @@ void answer_batch(const tile_command& step, const std::shared_ptr<const version>
     const auto rx = integer(queries), rz = integer(queries);
     const bool smooth = queries.word() != 0;
     const float quality = single(queries);
-    region_read_request request{};
-    request.region = {rx, rz};
-    request.mask = smooth ? tile_channel::Cover : tile_channel::CoverFlat;
+    const auto* state = admission_of(*snapshot);
+    REQUIRE(state != nullptr);
+    region_generations stamps{};
     region_read_refusal refusal{};
-    REQUIRE(check_cover_request(step.scope, version_lease(snapshot), request, refusal) == KHAOZ_OK);
+    REQUIRE(read_region_generations(
+                version_lease(snapshot),
+                {{rx, rz}, 0, smooth ? tile_channel::Cover : tile_channel::CoverFlat, state->lineage, state->binding},
+                stamps, refusal) == KHAOZ_OK);
     const auto channel =
-        built<cover_channel>(*snapshot, product_need::catalog, {answer, request.region, 0},
+        built<cover_channel>(*snapshot, product_need::catalog, {answer, {rx, rz}, 0},
                              [&](const product_view& view, std::uint64_t generation, region_coord region, std::int32_t,
                                  product_outcome& outcome) {
                                  return build_cover_channel(step.scope, view, generation, region, smooth, outcome);
@@ -283,16 +284,16 @@ version_lease redraft(const test::product_document& document, const std::functio
 
 /// The key that the check of one region gives. Nothing means that it passes.
 std::optional<block_key> refused_key(const version_lease& snapshot, region_coord region) {
-    const khaoz::fp::FpScope scope;
-    region_read_request request{};
-    request.region = region;
-    request.mask = tile_channel::Cover;
+    const auto* state = admission_of(*snapshot);
+    REQUIRE(state != nullptr);
+    const region_read_request request{region, 0, tile_channel::Cover, state->lineage, state->binding};
     std::optional<block_key> first;
     // A version remembers what it has proved, so it is asked twice.
     for (const bool again : {false, true}) {
         CAPTURE(again);
         region_read_refusal refusal{};
-        const auto status = check_cover_request(scope, snapshot, request, refusal);
+        region_generations stamps{};
+        const auto status = read_region_generations(snapshot, request, stamps, refusal);
         const bool admitted = status == KHAOZ_OK;
         CHECK((admitted || status == KHAOZ_ERROR_INVALID_ARGUMENT));
         CHECK((refusal.reason == (admitted ? refused::None : refused::ManagedOnlyInputs)));
@@ -542,9 +543,6 @@ TEST_SUITE("tiles_cover_channel") {
         cut(home, &region_plane::overlay)(bad_layer);
         cover::layer_of(bad_layer, 1).spacing = 0.0F;
         CHECK((refused_key(bad_layer) == tile_key(foliage_kind)));
-        const khaoz::fp::FpScope scope;
-        region_read_refusal refusal{};
-        CHECK(check_cover_request(scope, {}, {}, refusal) == KHAOZ_ERROR_STALE_HANDLE);
     }
 
     TEST_CASE("TheRingIsEnoughOnlyInsideTheBound") {
@@ -553,7 +551,7 @@ TEST_SUITE("tiles_cover_channel") {
             const auto world = document.publish(input);
             const khaoz::fp::FpScope scope;
             bool every = false;
-            for (const auto channel : test::channels::cover_channels) {
+            for (const auto channel : {tile_channel::Cover, tile_channel::CoverFlat}) {
                 const auto inputs = inputs_of(scope, *world.snapshot, region, channel);
                 CHECK((inputs.geometry && inputs.catalog && inputs.strays && inputs.foliage && !inputs.sources));
                 every = inputs.regions.holds_every();
@@ -616,29 +614,20 @@ TEST_SUITE("tiles_cover_channel") {
     }
 
     TEST_CASE("AHeldBatchIsCurrentAgainAfterARepair") {
-        const khaoz::fp::FpScope scope;
         test::product_document document;
         auto world = wide_open_world();
-        channel_cache cache;
-        const auto read = [&]() -> std::shared_ptr<const cover_channel> {
+        tile_product_cache cache;
+        // Null for a refused read.
+        const auto read = [&] {
             const auto publication = document.publish(world);
             world.same_catalog = true;
-            const version_lease snapshot(publication.snapshot);
-            const auto request = test::channels::request_of(publication.context, home, 0, tile_channel::Cover);
+            tile_region_products products;
             region_read_refusal refusal{};
-            if (check_cover_request(scope, snapshot, request, refusal) != KHAOZ_OK)
-                return nullptr;
-            REQUIRE(cache.bind_lineage(*snapshot));
-            std::shared_ptr<const cover_channel> found;
-            const auto make = [&](const version& source, std::uint64_t stamp) {
-                product_outcome outcome;
-                return build_cover_channel(scope, product_view_of(source, product_need::catalog), stamp, home, true,
-                                           outcome);
-            };
-            REQUIRE(cache.find_or_build<cover_channel>(cache_key(tile_channel::Cover, home),
-                                                       channel_generation(scope, *snapshot, request, request.mask),
-                                                       *snapshot, make, found) == KHAOZ_OK);
-            return found;
+            const auto status = read_region_products(
+                cache, version_lease(publication.snapshot),
+                test::channels::request_of(publication.context, home, 0, tile_channel::Cover), products, refusal);
+            CHECK((status == KHAOZ_OK) == (refusal.reason == refused::None));
+            return products.cover;
         };
         const auto first = read();
         REQUIRE((first != nullptr));

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tiles_channel_rows.hpp"
+#include "tiles_cover_fixture.hpp"
 #include "tiles_ground_checks.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_walk_fixture.hpp"
@@ -68,11 +69,13 @@ inline auto drop_object(tiles::region_coord region) {
     return [=](product_input& world) { resident(world, region).objects.pop_back(); };
 }
 
-/// Regions with two planes, each with ground, a pool and an object of its own. One publication brings them all, so only
-/// a key can tell their products apart.
+/// Regions with two planes, each with ground, a pool, an object and grass of its own, and a room on the first one. One
+/// publication brings them all, so only a key can tell their products apart.
 inline product_input keyed_world(const std::vector<tiles::region_coord>& regions) {
     auto world = empty_world(2);
     world.catalog = world_catalog();
+    world.header.foliage_action = tiles::block_action::replace;
+    world.header.foliage_layers.emplace() = {cover::grass_on(), cover::grass_on(1)};
     std::size_t place = 1;
     for (const auto region : regions) {
         auto& body = world.residents.emplace_back(empty_region(region, 2));
@@ -85,6 +88,7 @@ inline product_input keyed_world(const std::vector<tiles::region_coord>& regions
             body.objects.emplace_back(stored_object("oak", {x, region.rz * tiles::region_edge + 9, plane}));
             ++place;
         }
+        body.planes.front().settings.emplace(region_tiles)[tile_index(place, 7)] = tiles::tile_setting::Indoors;
     }
     return world;
 }

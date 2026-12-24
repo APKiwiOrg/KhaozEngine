@@ -2787,17 +2787,21 @@ count, and one `region` per resident, in the order of the patch, with file, byte
 as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
-that folder and builds the Height, Ground, Walk, Reach, Water and Objects channels of one region on plane 0, the
-Materials and Archetypes channels and the world description. It also builds both channels of
-[ground cover](#ground-cover) for that region, and times the object pass, the lattice and the samples of one batch alone.
-One more row takes the same samples with 10,000 doors that are too far away, which the object pass leaves out. A world
-without foliage gets a made-up layer with every rule on and one plant for each square metre. It is built with the tests
-and is not a test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the
-region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one call each, where the bytes
-are zero because no managed memory is involved.
-The last column is the first build and the time before it an equal second one. A second row for each channel, its
-`warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
-The public read refuses the Cover bits, so their warm read makes the check, the stamp and the lookup by itself.
+that folder and builds every channel of one region on plane 0, the world description, the interiors of the world and an
+indoor fill of 4,096 tiles. It times the object pass, the lattice and the samples of one batch of
+[ground cover](#ground-cover) alone. One more row takes the same samples with 10,000 doors that are too far away, which
+the object pass leaves out. A world without foliage gets a made-up layer with every rule on and one plant for each square
+metre. The program is built with the tests and is not one. Its arguments are the folder and, if wanted, the region x and z.
+Without them it takes the region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one
+call each, where the bytes are zero because no managed memory is involved.
+The last column is the first build and the time before it an equal second one. A second row for each channel and for the
+interiors, its `warm read`, times the public read alone when the cache holds the product. It includes the request check.
+
+Two groups of rows cover more than one region. The rows `after a foliage edit` change one density value and publish the
+world again. Then they read the cover generation of every region and build every batch, and the three parts of all batches
+follow. The batches and these parts are timed once, so their two times are the same number. The rows with 204,800 objects
+leave the folder aside. They build one batch in a made-up world of 1,024 regions, in which a long archetype makes every
+region count.
 The interiors are those of the whole world. The fill starts in the middle of the chosen region, in a copy of the world
 in which all 4,096 tiles of that region are indoors on plane 0.
 
@@ -3953,11 +3957,11 @@ samples the surface, notifies observers and builds instance matrices.
 
 [`khaoz/worlddata/tiles_read.hpp`](src/worlddata/include/khaoz/worlddata/tiles_read.hpp)
 declares the internal C++ contract alongside the terrain reader in `khaoz/worlddata/read.hpp`.
-The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The generation read and the check
-that every region read makes are in [region_request.cpp](src/worlddata/tiles/region_request.cpp), and the blocks behind
-each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read and the read of the
-world description are in [read_products.cpp](src/worlddata/tiles/read_products.cpp), and they keep what they build in the
-cache of [channel_cache.cpp](src/worlddata/tiles/channel_cache.cpp). The lattice position and the two
+The [worked reader](tests/test_tiles_contract.cpp) consumes example rows. The generation reads and the checks
+that every read makes are in [region_request.cpp](src/worlddata/tiles/region_request.cpp), and the blocks behind
+each generation are in [channel_inputs.cpp](src/worlddata/tiles/channel_inputs.cpp). The region read and the reads of the
+world description and of the interiors are in [read_products.cpp](src/worlddata/tiles/read_products.cpp). They keep what
+they build in the cache of [channel_cache.cpp](src/worlddata/tiles/channel_cache.cpp). The lattice position and the two
 triangle rules are in [ground_triangles.cpp](src/worlddata/tiles/ground_triangles.cpp), and the
 placement by key is in [placement.cpp](src/worlddata/tiles/placement.cpp). The Height and Ground
 channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cpp) and
@@ -3971,11 +3975,10 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
 
-The rows of [world interiors](#world-interiors) are built in
-[interior_volumes.cpp](src/worlddata/tiles/interior_volumes.cpp), and the [indoor fill](#indoor-fill) is in
-[interior_fill.cpp](src/worlddata/tiles/interior_fill.cpp). `read_world_interiors` and its generation read have
-declarations only. [Ground cover](#ground-cover) has its builder, its stamp and its part of the request check, and only
-tests call them. The public reads still refuse the bits `Cover` and `CoverFlat` as unknown.
+The two channels of [ground cover](#ground-cover) are built in
+[cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) and the rows of [world interiors](#world-interiors) in
+[interior_volumes.cpp](src/worlddata/tiles/interior_volumes.cpp). The [indoor fill](#indoor-fill) is in
+[interior_fill.cpp](src/worlddata/tiles/interior_fill.cpp).
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
@@ -3988,7 +3991,8 @@ wrong catalog, unreadable region and reentry have distinct reasons.
 #### Region requests
 
 `check_region_request` makes the check for the region read and the generation read. The read of the world description runs
-the steps from `WrongFamily` to `IncompleteCoverage` in `check_description_request`. A refusal returns
+the steps from `WrongFamily` to `IncompleteCoverage` in `check_description_request`, and `check_interiors_request` makes
+the check of the [interiors](#world-interiors). A refusal returns
 `KHAOZ_ERROR_INVALID_ARGUMENT` and fills the record. An empty lease returns `KHAOZ_ERROR_STALE_HANDLE` and leaves the
 record empty. Each step runs only when the ones before it pass:
 
@@ -4091,10 +4095,11 @@ Anything else that chooses a list would need a new proof.
 
 One `tile_product_cache` serves one document. The first read that passes the check binds it, and a refused one does not. It
 holds the newest product of each channel for each region and plane that was read, under the key exactly as it was asked. So
-a region key whose origin wraps has products of its own. Materials, Archetypes and the world description have one product
-each for the whole cache. Nothing else limits it, and a region that unloads keeps its products until `retire`. For one
-region and plane Height takes about 0.5 MB. Ground takes about 0.7 MB when every cell is drawn without a cut, and up to
-1.4 MB when every cell has one.
+a region key whose origin wraps has products of its own. Cover and CoverFlat have one product for all planes of a region.
+Materials, Archetypes, the world description and the interiors have one product each for the whole cache. Nothing else
+limits it, and a region that unloads keeps its products until `retire`. For one region and plane Height takes about
+0.5 MB. Ground takes about 0.7 MB when every cell is drawn without a cut, and up to 1.4 MB when every cell has one. A
+batch takes 44 bytes for each plant.
 
 The generation is the whole stamp of a product, because it changes whenever a row does. So after an edit elsewhere the new
 version finds the same object again. A product of an older version is found as long as somebody holds it. When it is gone, a
@@ -4109,7 +4114,8 @@ next read tries again. The channels are built in the order of their mask bits, a
 
 Reads on several threads share their builds, in [channel_flight.cpp](src/worlddata/tiles/channel_flight.cpp). A read takes
 its channels one by one. It looks for the finished product, then waits for a running build of the same channel, region,
-plane and version, and otherwise builds. So two reads share exactly the channels that both ask for. Reads of two versions
+plane and version, and otherwise builds. So two reads share exactly the channels that both ask for, and reads of one batch
+from two planes share it too. Reads of two versions
 never wait for each other. When both build a channel with the same generation, the cache keeps one of the two products. A
 read never waits while a build of its own runs, so two reads cannot wait for each other either.
 
@@ -4387,6 +4393,13 @@ name.
 names. For each plane with a layer it keeps the tiles under solid objects, the tiles under a roof on a higher plane and
 the doors that come closer to the region than the largest clearance on that plane. Any other door takes no plant, and
 without this cut each sample would measure to every door of the world.
+
+An object far away is left out by its anchor, before the search for its archetype by text. That search would take most of
+the time of a batch when every region counts. The anchor has to be more than the longest side of any archetype, the
+largest clearance and two tiles away from the window that the samples look at. The distance counts around the ends of the
+world, as the window does. World metres are floats, so the middle of a door is off by up to one tile in each 2^22 from
+zero. The distance grows with that, by one tile in each 2^20. For a region within 16,000 of zero that adds nothing.
+
 [cover_surface.cpp](src/worlddata/tiles/cover_surface.cpp) samples one layer at one point: height, smooth or flat normal,
 density and the first rule that took the density. Both follow
 [`TileFoliageSurface`](../KhaozEngine.TileWorld.Render3D/TileFoliageSurface.cs) over every object, not the object index
@@ -4512,6 +4525,10 @@ newest interiors of its document, so `retire` has no bit for them.
 
 [interior_volumes.cpp](src/worlddata/tiles/interior_volumes.cpp) looks at the whole world once. It makes no request check, so
 its caller has to. `interiors_generation` is its stamp.
+
+The check looks at every region, because the readable regions of a [region request](#region-requests) prove less: they
+may have surplus settings and roofs on a plane that the world lacks. A version remembers the proof, so only its first read
+pays for it. A version that fails is looked at again by every read.
 
 - Walls are judged against the stored tiles, and only then do all the unsafe ones take their tiles out. Otherwise the wall
   beside such a tile would be safe or not by the order of their ids.

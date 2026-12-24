@@ -380,7 +380,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesCatalogChannels 4 --test-suite=tiles_catalog_channels)
     khaoz_add_doctest(worlddata.TilesWalkChannels 4 --test-suite=tiles_walk_channels)
     khaoz_add_doctest(worlddata.TilesObjectChannels 4 --test-suite=tiles_object_channels)
-    khaoz_add_doctest(worlddata.TilesCover 2 --test-suite=tiles_cover)
+    khaoz_add_doctest(worlddata.TilesCover 4 --test-suite=tiles_cover)
     khaoz_add_doctest(worlddata.TilesCoverChannel 7 --test-suite=tiles_cover_channel)
     khaoz_add_doctest(worlddata.TilesInteriors 9 --test-suite=tiles_interiors)
     khaoz_add_doctest(worlddata.TilesDrawn 4 --test-suite=tiles_drawn)
@@ -398,9 +398,9 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
-    khaoz_add_doctest(worlddata.TilesFacts 8 --test-suite=tiles_facts)
+    khaoz_add_doctest(worlddata.TilesFacts 9 --test-suite=tiles_facts)
     khaoz_add_doctest(worlddata.TilesChannels 4 --test-suite=tiles_channels)
-    khaoz_add_doctest(worlddata.TilesCache 8 --test-suite=tiles_cache)
+    khaoz_add_doctest(worlddata.TilesCache 9 --test-suite=tiles_cache)
     khaoz_add_doctest(worlddata.TilesRead 1 --test-suite=tiles_read)
     khaoz_add_doctest(worlddata.TilesMap 7 --test-suite=tiles_map)
     khaoz_add_doctest(worlddata.TilesMapAbi 7 --test-suite=tiles_map_abi)
@@ -502,9 +502,9 @@ if(BUILD_TESTING)
     if(MSVC)
         target_compile_options(khaoz_native_tiles_allocation_tests PRIVATE /EHsc)
     endif()
-    khaoz_add_doctest(worlddata.TilesAllocations 7 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesAllocations 6 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_allocations)
-    khaoz_add_doctest(worlddata.TilesFlights 12 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesFlights 14 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
 
     add_executable(khaoz_native_terrain_chunk_tests

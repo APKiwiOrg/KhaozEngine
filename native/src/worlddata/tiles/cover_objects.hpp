@@ -33,6 +33,22 @@ struct cover_area {
 [[nodiscard]] tile_window sampled_window(const fp::FpScope& scope, const product_view& view,
                                          region_coord region) noexcept;
 
+/// The tiles at most a reach away from a window on both axes, counted around the ends of the world.
+class anchor_range {
+  public:
+    anchor_range(const tile_window& window, std::int64_t reach) noexcept : window_(window), reach_(reach) {}
+
+    [[nodiscard]] bool holds(std::int32_t x, std::int32_t z) const noexcept;
+
+  private:
+    tile_window window_;
+    std::int64_t reach_;
+};
+
+/// Outside of these anchors no object of the catalog can take a plant from the window.
+[[nodiscard]] anchor_range anchors_around(const fp::FpScope& scope, const product_view& view,
+                                          const foliage_rows& layers, const tile_window& window);
+
 /// One bit for each tile of a window.
 class tile_bits {
   public:

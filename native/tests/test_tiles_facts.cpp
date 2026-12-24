@@ -480,6 +480,42 @@ TEST_SUITE("tiles_facts") {
         unreadable([](auto& input, auto&) { input.header.plane_count = -1; });
     }
 
+    TEST_CASE("InteriorsNeedOtherValuesThanARegionDoes") {
+        constexpr std::size_t tile_count = 4096;
+        // The trees of this world are roofs. The edit gets region (0, 0), which stands between two others.
+        const auto first_bad = [](auto edit) {
+            auto input = test::complete_world();
+            input.catalog.emplace(test::world_catalog()).archetypes.front().is_roof = true;
+            edit(input, input.residents.back());
+            const lone_world world(input);
+            const auto view = product_view_of(world.snapshot(), product_need::catalog);
+            const auto found = first_without_interiors(view);
+            // A version remembers a proof, and a failed one runs again.
+            CHECK((first_without_interiors(view) == found));
+            CHECK(world.snapshot().remembers(version_fact::interiors_sound) == !found.has_value());
+            return found;
+        };
+        const auto check = [&](std::optional<region_coord> expected, auto edit) {
+            CHECK((first_bad(edit) == (expected ? std::optional(tile_key(region_kind, *expected)) : std::nullopt)));
+        };
+        check({}, [](auto&, auto&) {});
+        check({}, [](auto&, auto& body) { body.planes.back().overlay.emplace(1); });
+        check({}, [](auto&, auto& body) { body.planes.back().heights.emplace(tile_count + 1); });
+        check({}, [](auto&, auto& body) { body.planes.emplace_back().settings.emplace(1); });
+        check({}, [](auto&, auto& body) { body.objects.emplace_back(stored_object("gone", {5, 5, 9})); });
+
+        check(home, [](auto&, auto& body) { body.planes.back().heights.emplace(tile_count - 1); });
+        check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count - 1); });
+        check(home, [](auto&, auto& body) { body.planes.back().settings.emplace(tile_count + 1); });
+        check(home, [](auto&, auto& body) { body.planes.pop_back(); });
+        check(home, [](auto&, auto& body) { body.objects.emplace_back(); });
+        check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, 2})); });
+        check(home, [](auto&, auto& body) { body.objects.emplace_back(stored_object("oak", {5, 5, -1})); });
+        // Every region lacks a plane, and the last row of the document comes second by key.
+        check(region_coord{-1, 0}, [](auto& input, auto&) { input.header.plane_count = 3; });
+        check(region_coord{-1, 0}, [](auto& input, auto&) { input.header.plane_count = -1; });
+    }
+
     TEST_CASE("OneArchetypeOutsideTheBoundMakesTheWorldWide") {
         constexpr float infinite = std::numeric_limits<float>::infinity();
         constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();

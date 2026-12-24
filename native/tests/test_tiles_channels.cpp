@@ -13,7 +13,6 @@
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/ground_lattice.hpp"
 #include "worlddata/tiles/placement.hpp"
-#include "worlddata/tiles/region_request.hpp"
 
 #include <algorithm>
 #include <array>
@@ -70,18 +69,13 @@ class stamp_history {
         for (const auto region : from.view.order)
             for (std::int32_t plane = 0; plane < from.view.geometry.plane_count; ++plane) {
                 const auto read = admitted_read(snapshot, request_of(context, region, plane, every_channel));
+                // A batch belongs to no plane, so the first one stands for all.
                 for (const auto channel : channels::region_channels)
-                    add(from, {channel, region, plane}, generation_of(read, channel), stale);
-            }
-        for (const auto region : from.view.order)
-            for (const auto channel : channels::cover_channels) {
-                const auto request = request_of(context, region, 0, channel);
-                region_read_refusal refusal{};
-                REQUIRE(check_cover_request(scope, snapshot, request, refusal) == KHAOZ_OK);
-                add(from, {channel, region}, channel_generation(scope, *snapshot, request, channel), stale);
+                    if (plane == 0 || (channel & channels::cover_channels) == 0)
+                        add(from, {channel, region, plane}, generation_of(read, channel), stale);
             }
         add(from, {channels::description}, description_generation(*snapshot), stale);
-        add(from, {channels::interiors}, interiors_generation(*snapshot), stale);
+        add(from, {channels::interiors}, channels::admitted_interiors_generation(snapshot, context), stale);
         CHECK(stale == "");
     }
 
@@ -368,7 +362,7 @@ TEST_SUITE("tiles_channels") {
         auto read = stale;
         auto refusal = old;
         CHECK(read_region_generations({}, {home, 0, every_channel, 1, 1}, read, refusal) == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(generations_of(read) == std::array<std::uint64_t, 8>{});
+        CHECK((generations_of(read) == channels::slot_values<std::uint64_t>{}));
         CHECK((refusal.reason == refused::None && !refusal.has_key && refusal.request.mask == 0));
     }
 }

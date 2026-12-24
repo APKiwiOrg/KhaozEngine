@@ -19,7 +19,7 @@ struct generation_slot {
     std::uint32_t channel;
     std::uint64_t region_generations::* generation;
 };
-constexpr std::array<generation_slot, 8> generation_slots{{
+constexpr std::array<generation_slot, 10> generation_slots{{
     {tile_channel::Height, &region_generations::height},
     {tile_channel::Ground, &region_generations::ground},
     {tile_channel::Walk, &region_generations::walk},
@@ -28,6 +28,8 @@ constexpr std::array<generation_slot, 8> generation_slots{{
     {tile_channel::Materials, &region_generations::materials},
     {tile_channel::Objects, &region_generations::objects},
     {tile_channel::Archetypes, &region_generations::archetypes},
+    {tile_channel::Cover, &region_generations::cover},
+    {tile_channel::CoverFlat, &region_generations::cover_flat},
 }};
 constexpr std::uint32_t known_channels = [] {
     std::uint32_t mask = 0;
@@ -35,6 +37,8 @@ constexpr std::uint32_t known_channels = [] {
         mask |= slot.channel;
     return mask;
 }();
+/// Their batches rest on the layers of the document and on no requested plane.
+constexpr std::uint32_t cover_channels = tile_channel::Cover | tile_channel::CoverFlat;
 
 struct denial {
     refused why = refused::None;
@@ -87,40 +91,25 @@ bool holds_values(const region_block& body, std::int32_t plane, needed_values ne
            (!needed.objects || holds_objects(body));
 }
 
-/// The first region by key that a requested channel reads and that lacks a value it needs.
-std::optional<block_key> first_unreadable(const fp::FpScope& scope, const product_view& view,
-                                          const region_read_request& request) {
-    std::optional<block_key> first;
-    for (const auto& [channel, generation] : generation_slots) {
-        if ((request.mask & channel) == 0)
-            continue;
-        const auto inputs = inputs_of(scope, *view.snapshot, request.region, channel);
-        for (const auto region : inputs.regions.searched(view)) {
-            const auto key = tile_key(region_kind, region);
-            const auto* body = view.resident(region);
-            if (body && (!first || key < *first) &&
-                !holds_values(*body, request.plane, values_of(channel, region == request.region)))
-                first = key;
-        }
-    }
-    return first;
-}
+/// The lowest key of the regions that it was given.
+struct first_region {
+    std::optional<block_key> key;
 
-/// The first region by key that keeps a batch from being built, by an empty object slot anywhere or by its own ground.
-std::optional<block_key> first_unreadable_cover(const fp::FpScope& scope, const product_view& view,
-                                                region_coord region) {
+    void add(region_coord region) {
+        if (const auto next = tile_key(region_kind, region); !key || next < *key)
+            key = next;
+    }
+};
+
+/// Adds the regions that keep a batch from being built, by an empty object slot anywhere or by their own ground.
+void add_unreadable_cover(const fp::FpScope& scope, const product_view& view, region_coord region,
+                          first_region& first) {
     const auto& layers = foliage_of(*view.snapshot);
     if (layers.empty())
-        return std::nullopt;
-    std::optional<block_key> first;
-    const auto add = [&](region_coord unreadable) {
-        const auto key = tile_key(region_kind, unreadable);
-        if (!first || key < *first)
-            first = key;
-    };
+        return;
     for (const auto resident : view.order)
         if (const auto* body = view.resident(resident); body && !holds_objects(*body))
-            add(resident);
+            first.add(resident);
     const auto inputs = inputs_of(scope, *view.snapshot, region, tile_channel::Cover);
     for (const auto searched : inputs.regions.searched(view)) {
         const auto* body = view.resident(searched);
@@ -128,20 +117,27 @@ std::optional<block_key> first_unreadable_cover(const fp::FpScope& scope, const 
             return holds_values(*body, required_row(layer).plane, {region_plane::full, false});
         };
         if (body && !std::ranges::all_of(layers, holds_ground))
-            add(searched);
+            first.add(searched);
     }
-    return first;
 }
 
-/// Why the foliage of the whole document gives this region no batch.
-denial find_cover_denial(const fp::FpScope& scope, const version& snapshot, region_coord region) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
-    if (const auto setting = refused_setting(scope, view, region))
-        return {refused::ManagedOnlyInputs, setting};
-    if (!is_readable(snapshot))
-        if (const auto unreadable = first_unreadable_cover(scope, view, region))
-            return {refused::ManagedOnlyInputs, unreadable};
-    return {};
+/// The first region by key that a requested channel reads and that lacks a value it needs.
+std::optional<block_key> first_unreadable(const fp::FpScope& scope, const product_view& view,
+                                          const region_read_request& request) {
+    first_region first;
+    for (const auto& [channel, generation] : generation_slots) {
+        if ((request.mask & channel & ~cover_channels) == 0)
+            continue;
+        const auto inputs = inputs_of(scope, *view.snapshot, request.region, channel);
+        for (const auto region : inputs.regions.searched(view)) {
+            const auto* body = view.resident(region);
+            if (body && !holds_values(*body, request.plane, values_of(channel, region == request.region)))
+                first.add(region);
+        }
+    }
+    if ((request.mask & cover_channels) != 0)
+        add_unreadable_cover(scope, view, request.region, first);
+    return first.key;
 }
 
 /// Why no read can use this version, whatever it asks for.
@@ -159,12 +155,20 @@ denial find_version_denial(const version& snapshot, std::uint64_t expected_linea
     return {};
 }
 
+/// Whether the version selects the catalog of this binding. It has passed the check above.
+bool selects(const version& snapshot, std::uint64_t binding) {
+    return catalog(snapshot) && admission_of(snapshot)->binding == binding;
+}
+
 denial find_denial(const fp::FpScope& scope, const version& snapshot, const region_read_request& request) {
     if (request.mask == 0 || (request.mask & ~known_channels) != 0)
         return {refused::InvalidMask, {}};
     if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
         return denied;
-    if (!catalog(snapshot) || admission_of(snapshot)->binding != request.expected_binding)
+    const bool asks_cover = (request.mask & cover_channels) != 0;
+    if (asks_cover && !admission_of(snapshot)->foliage)
+        return {refused::IncompleteCoverage, tile_key(foliage_kind)};
+    if (!selects(snapshot, request.expected_binding))
         return {refused::WrongCatalog, {}};
 
     const auto view = product_view_of(snapshot, product_need::catalog);
@@ -173,9 +177,25 @@ denial find_denial(const fp::FpScope& scope, const version& snapshot, const regi
         return {refused::AbsentPlane, {}};
     if (!view.resident(request.region))
         return {refused::MissingTarget, tile_key(region_kind, request.region)};
+    if (asks_cover)
+        if (const auto setting = refused_setting(scope, view, request.region))
+            return {refused::ManagedOnlyInputs, setting};
     if (!is_readable(snapshot))
         if (const auto region = first_unreadable(scope, view, request))
             return {refused::ManagedOnlyInputs, region};
+    return {};
+}
+
+denial find_interiors_denial(const version& snapshot, const world_read_request& request) {
+    if (const auto denied = find_version_denial(snapshot, request.expected_lineage); denied.why != refused::None)
+        return denied;
+    if (!selects(snapshot, request.expected_binding))
+        return {refused::WrongCatalog, {}};
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    if (!is_bounded_tile(view.geometry.tile_size))
+        return {refused::ManagedOnlyInputs, tile_key(geometry_kind)};
+    if (const auto region = first_without_interiors(view))
+        return {refused::ManagedOnlyInputs, region};
     return {};
 }
 
@@ -195,13 +215,6 @@ khaoz_status check_region_request(const fp::FpScope& scope, const version_lease&
     return answer(find_denial(scope, *snapshot, request), request, refusal);
 }
 
-khaoz_status check_cover_request(const fp::FpScope& scope, const version_lease& snapshot,
-                                 const region_read_request& request, region_read_refusal& refusal) {
-    if (!snapshot.get())
-        return KHAOZ_ERROR_STALE_HANDLE;
-    return answer(find_cover_denial(scope, *snapshot, request.region), request, refusal);
-}
-
 khaoz_status check_description_request(const version_lease& snapshot, std::uint64_t expected_lineage,
                                        region_read_refusal& refusal) {
     if (!snapshot.get())
@@ -209,6 +222,13 @@ khaoz_status check_description_request(const version_lease& snapshot, std::uint6
     region_read_request request{};
     request.expected_lineage = expected_lineage;
     return answer(find_version_denial(*snapshot, expected_lineage), request, refusal);
+}
+
+khaoz_status check_interiors_request(const version_lease& snapshot, const world_read_request& request,
+                                     region_read_refusal& refusal) {
+    if (!snapshot.get())
+        return KHAOZ_ERROR_STALE_HANDLE;
+    return answer(find_interiors_denial(*snapshot, request), refused_request(request), refusal);
 }
 
 khaoz_status read_region_generations(const version_lease& snapshot, region_read_request request,
@@ -228,6 +248,19 @@ khaoz_status read_region_generations(const version_lease& snapshot, region_read_
     if (status == KHAOZ_OK)
         result = found;
     return status;
+}
+
+khaoz_status read_world_interiors_generation(const version_lease& snapshot, world_read_request request,
+                                             uint64_t& generation, region_read_refusal& refusal) noexcept {
+    const fp::FpScope scope;
+    generation = 0;
+    refusal = {};
+    return abi::guard([&]() -> khaoz_status {
+        const auto checked = check_interiors_request(snapshot, request, refusal);
+        if (checked == KHAOZ_OK)
+            generation = interiors_generation(*snapshot);
+        return checked;
+    });
 }
 
 } // namespace khaoz::worlddata::tiles

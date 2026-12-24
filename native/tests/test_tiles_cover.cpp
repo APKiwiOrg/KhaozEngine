@@ -3,6 +3,7 @@
 
 #include "common/fp_scope.hpp"
 #include "tiles_channel_frames.hpp"
+#include "tiles_cover_edits.hpp"
 #include "tiles_cover_fixture.hpp"
 #include "tiles_cover_frames.hpp"
 #include "tiles_format_replay.hpp"
@@ -11,7 +12,9 @@
 #include "tiles_outcome_rows.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_world_replay.hpp"
+#include "worlddata/tiles/cover_settings.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -116,6 +119,83 @@ cover_objects collect(const test::product_publication& world, region_coord regio
                                  region, searched, outcome);
 }
 
+/// The marked tiles and the doors of a region. An archetype that no object uses makes the second reach endless, and the
+/// answers have to stay the same.
+std::size_t taken_either_way(const version& snapshot, region_coord region) {
+    const khaoz::fp::FpScope scope;
+    const auto view = product_view_of(snapshot, product_need::catalog);
+    auto rows = *view.catalog;
+    rows.archetypes.push_back(test::cover::cover_archetype("vast", {first_tile, 1}));
+    auto endless = view;
+    endless.catalog = &rows;
+    product_outcome outcome;
+    const auto& layers = foliage_of(snapshot);
+    const auto found = collect_cover_objects(scope, view, layers, region, view.order, outcome),
+               every = collect_cover_objects(scope, endless, layers, region, view.order, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    REQUIRE(found.planes.size() == every.planes.size());
+    const auto [west, south, width, height] = sampled_window(scope, view, region);
+    std::size_t taken = 0, different = 0;
+    for (std::size_t index = 0; index < found.planes.size(); ++index) {
+        const auto &some = found.planes[index], &all = every.planes[index];
+        for (std::int32_t row = 0; row < height; ++row)
+            for (std::int32_t column = 0; column < width; ++column) {
+                const tile_coord tile{wrap_add(west, column), wrap_add(south, row), 0};
+                const bool solid = all.solid.holds(tile), roofed = all.roofed.holds(tile);
+                taken += (solid ? 1U : 0U) + (roofed ? 1U : 0U);
+                different += some.solid.holds(tile) != solid || some.roofed.holds(tile) != roofed ? 1U : 0U;
+            }
+        taken += all.doors.size();
+        const auto same = [](planar_point left, planar_point right) { return left.x == right.x && left.z == right.z; };
+        CHECK(std::ranges::equal(some.doors, all.doors, same));
+    }
+    CHECK(different == 0);
+    return taken;
+}
+
+struct edge_world {
+    float door_clearance, tile_size;
+    /// The clearance in whole tiles, rounded up.
+    std::int32_t clearance;
+};
+constexpr std::int32_t edge_side = 9;
+
+/// Solids, roofs and doors with sides of nine tiles and of minus nine, anchored from both edges of a region outward
+/// until well past the reach. The turned ones do it along the other axis.
+test::product_input world_around(region_coord region, const edge_world& edges) {
+    auto layer = test::cover::grass_on();
+    layer.door_clearance = edges.door_clearance;
+    auto world = test::cover::planted_world({region}, {layer});
+    world.header.tile_size = edges.tile_size;
+    auto& archetypes = world.catalog.emplace().archetypes;
+    for (const std::int32_t side : {edge_side, -edge_side}) {
+        const auto name = [&](const char* kind) { return kind + std::to_string(side); };
+        archetypes.push_back(test::cover::cover_archetype(name("solid"), {side, 1}));
+        archetypes.push_back(test::cover::cover_archetype(name("roof"), {side, 1}, collision_kind::none));
+        archetypes.back().is_roof = true;
+        archetypes.push_back(test::cover::cover_archetype(name("door"), {side, 1}, collision_kind::none));
+        archetypes.back().tags = manifest_text_rows{std::string("door")};
+    }
+    auto& objects = world.residents.front().objects;
+    const std::int64_t x = std::int64_t{region.rx} * 64, z = std::int64_t{region.rz} * 64;
+    const auto put = [&](std::int64_t along, std::int32_t across) {
+        for (const auto& row : archetypes)
+            for (const std::int32_t turn : {0, 1}) {
+                const auto east = x + (turn == 0 ? along : across), north = z + (turn == 0 ? across : along);
+                if (std::min(east, north) >= first_tile && std::max(east, north) <= last_tile)
+                    objects.emplace_back(test::stored_object(
+                        row.key,
+                        {static_cast<std::int32_t>(east), static_cast<std::int32_t>(north), row.is_roof ? 1 : 0},
+                        turn));
+            }
+    };
+    for (std::int32_t step = 0; step < edge_side + edges.clearance + 80; ++step) {
+        put(-step, step % 64);
+        put(63 + step, step % 64);
+    }
+    return world;
+}
+
 } // namespace
 
 TEST_CASE("FootprintsEndWhereTheWorldDoes" * doctest::test_suite("tiles_cover")) {
@@ -188,4 +268,77 @@ TEST_CASE("OnlyTheObjectsOfTheNamedRegionsCount" * doctest::test_suite("tiles_co
     CHECK(outcome.kind == KHAOZ_TILES_OUTCOME_NULL_REFERENCE);
     CHECK((outcome.region == east));
     CHECK((outcome.index == 1U));
+}
+
+TEST_CASE("AnAnchorCountsUpToTheReachAroundTheWorld" * doctest::test_suite("tiles_cover")) {
+    constexpr std::int64_t reach = 40;
+    struct axis_case {
+        std::int32_t first, size, before, past;
+    };
+    // The last two windows go on behind the end of the world.
+    for (const auto& [first, size, before, past] :
+         std::array{axis_case{-1, 67, -41, 105}, axis_case{100, 1, 60, 140},
+                    axis_case{last_tile, 67, last_tile - 40, first_tile + 105},
+                    axis_case{last_tile - 10, 12, last_tile - 50, first_tile + 40}}) {
+        CAPTURE(first);
+        const anchor_range columns({first, 0, size, 10}, reach), rows({0, first, 10, size}, reach);
+        for (const auto& [tile, counts] :
+             std::array{std::pair(first, true), std::pair(before, true), std::pair(wrap_add(before, -1), false),
+                        std::pair(past, true), std::pair(wrap_add(past, 1), false)}) {
+            CAPTURE(tile);
+            CHECK(columns.holds(tile, 5) == counts);
+            CHECK(rows.holds(5, tile) == counts);
+        }
+        CHECK_FALSE(columns.holds(first, 50));
+        CHECK_FALSE(rows.holds(50, first));
+    }
+}
+
+TEST_CASE("AnObjectOutOfReachTakesNothing" * doctest::test_suite("tiles_cover")) {
+    constexpr std::array<edge_world, 4> edges{
+        {{0.5F, 1.0F, 1}, {30.0F, 1.0F, 30}, {30.2F, 1.0F, 31}, {30.0F, 0.5F, 60}}};
+    // Around the last ones a float holds every sixty-fourth tile only.
+    constexpr std::array<region_coord, 5> regions{
+        {home, first_region, {33554430, 33554430}, {8388608, 8388608}, {-8388609, -8388609}}};
+    for (const auto& edge : edges) {
+        CAPTURE(edge.door_clearance);
+        CAPTURE(edge.tile_size);
+        for (const auto region : regions) {
+            CAPTURE(region.rx);
+            test::product_document document;
+            const auto world = document.publish(world_around(region, edge));
+            CHECK(taken_either_way(*world.snapshot, region) != 0);
+        }
+        test::product_document document;
+        const auto world = document.publish(world_around(home, edge));
+        const khaoz::fp::FpScope scope;
+        const auto view = product_view_of(*world.snapshot, product_need::catalog);
+        const auto anchors =
+            anchors_around(scope, view, foliage_of(*world.snapshot), sampled_window(scope, view, home));
+        // The window of the region has one more tile to each side.
+        const auto reach = edge_side + edge.clearance + 2;
+        for (const auto& [tile, counts] : std::array{std::pair(-1 - reach, true), std::pair(-2 - reach, false),
+                                                     std::pair(65 + reach, true), std::pair(66 + reach, false)}) {
+            CAPTURE(tile);
+            CHECK(anchors.holds(tile, 5) == counts);
+            CHECK(anchors.holds(5, tile) == counts);
+        }
+    }
+    for (const auto& script : test::channels::cover_edit_scripts()) {
+        CAPTURE(script.name);
+        test::product_document document;
+        auto input = script.world;
+        const auto compare = [&] {
+            const auto world = document.publish(input);
+            for (const auto& body : input.residents)
+                static_cast<void>(taken_either_way(*world.snapshot, body.coord));
+        };
+        compare();
+        for (const auto& edit : script.edits) {
+            CAPTURE(edit.name);
+            edit.change(input);
+            input.same_catalog = !edit.selects_catalog;
+            compare();
+        }
+    }
 }

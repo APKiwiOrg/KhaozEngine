@@ -4,7 +4,7 @@
 # With owner approval, exempt a rule and path with a reason comment:
 # exempt KETEST001 path/to/File.cs
 # Ratchet down locally:
-# build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
+# build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
 
 
 # Bitwise state comparer for locomotion determinism parity (rule 8), merged from five per-file copies (owner approved)

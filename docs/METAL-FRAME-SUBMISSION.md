@@ -175,18 +175,22 @@ store control. Its store-intent entry point retains the recording guard and the 
 or backend is introduced by this intent.
 
 The directional cascade pass owns one R32F colour atlas and separate D32FloatS8UInt working storage. With
-no pass observer, every cascade draws into that atlas in one uninterrupted render encoder. Matrix and skinning uploads use uniform
-ring CPU writes, so they add no transfer boundary inside it. The pass clears the whole depth and stencil
-before its first draw. Sampling, shadow captures, readback and dirty-skip reuse name only the R32F colour
-atlas. The working depth/stencil texture is retained only by the graph, framebuffer and matching pipelines,
-then disposed with that graph. Later cascades share the same encoder. Every next-frame rebuild clears it
-again, and a skipped frame never reads it.
+no pass observer, every cascade draws into that atlas in one uninterrupted Metal render encoder. The scene records
+every matrix, foliage, coverage and skinned slot upload before it binds the atlas. The managed providers write
+uniforms through a CPU ring, but the C++ candidates record a transfer, which would end the encoder and lose
+the discarded depth. The pass clears the whole depth and stencil before its first draw. Sampling, shadow
+captures, readback and dirty-skip reuse name only the R32F colour atlas. The working depth/stencil texture is
+retained only by the graph, framebuffer and matching pipelines, then disposed with that graph. Later cascades
+share the same encoder. Every next-frame rebuild clears it again, and a skipped frame never reads it.
 
 A registered pass observer may record timestamp markers that close native encoders between caster
 families. The scene therefore retains working depth and stencil whenever an observer is present. This
 preserves observed and captured output, including rigid versus skinned occlusion after a marker. Per-pass
-timing campaigns consequently include those stores. The unobserved shipping path receives the discard.
+timing campaigns consequently include those stores. The scene also retains them when a covered skinned actor
+draws. Its first cascade draw reads what the carry dispatches of the same list wrote, and Vulkan ends the pass
+for that barrier. The unobserved shipping path without covered actors receives the discard.
 
 This resolves #595's determinism concern. Discarded working bytes are undefined, but no output depends on
 them before their next clear. The colour atlas and every attachment with a later reader still use Store.
 Bitwise GPU comparisons cover the sampled atlas and all six main attachments after three scene frames.
+Another holds the atlas with and without an observer while GPU skins cast behind and beside a rigid caster.

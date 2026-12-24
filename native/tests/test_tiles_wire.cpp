@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstddef>
 #include <cstring>
 #include <new>
@@ -50,18 +49,7 @@ TEST_SUITE("tiles_wire") {
         constexpr auto source_count = static_cast<uint32_t>(source.size());
         const khaoz_tiles_byte_view input{byte_view_size, abi_version, source.data(), source_count, 0};
         khaoz_tiles_digest256 result{};
-        const khaoz::test::RestoreFpEnvironment restore;
-        khaoz::test::set_upward_with_flush();
-        const auto before = khaoz::test::observe_fp();
-        const auto flags = khaoz::test::seed_fp_exceptions();
-
-        REQUIRE(khaoz_tiles_hash_bytes(&input, &result) == KHAOZ_OK);
-        CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-        const auto after = khaoz::test::observe_fp();
-        CHECK(after.rounding == before.rounding);
-        CHECK(after.midpoint == before.midpoint);
-        CHECK(after.subnormal_input == before.subnormal_input);
-        CHECK(after.subnormal_output == before.subnormal_output);
+        REQUIRE(khaoz::test::with_hostile_fp([&] { return khaoz_tiles_hash_bytes(&input, &result); }) == KHAOZ_OK);
 
         constexpr std::array<uint8_t, 32> expected{
             0x59, 0xb2, 0x71, 0xae, 0x1b, 0xbc, 0xb1, 0xd3, 0x1d, 0x41, 0x92, 0x98, 0x17, 0xf4, 0xb1, 0x6f,

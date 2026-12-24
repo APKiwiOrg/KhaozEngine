@@ -7,13 +7,13 @@ It contains no game assets or consumer implementation. All text is developer out
 Build from the engine root:
 
 ```sh
-build-slot --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release
+build-slot --kind build --label gesture-probe-build -- dotnet build tools/GestureInputProbe/GestureInputProbe.csproj -c Release
 ```
 
 Owner-run command from this checkout, after the build:
 
 ```sh
-build-slot --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
+build-slot --kind capture --label gesture-probe-device -- dotnet run --project "$PWD/tools/GestureInputProbe/GestureInputProbe.csproj" -c Release --no-build
 ```
 
 The implementation session compiles this tool but does not launch it. Headless tests prove

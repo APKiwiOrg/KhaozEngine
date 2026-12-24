@@ -10,6 +10,7 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_MESH = 3,
     KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
     KHAOZ_ASSETS_GRADE_LOOK = 5,
+    KHAOZ_ASSETS_SKINNED_MESH = 6,
 }
 
 internal enum khaoz_assets_field
@@ -34,6 +35,9 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_INDEX_BYTES = 18,
     KHAOZ_ASSETS_CALLER_KEY = 19,
     KHAOZ_ASSETS_EMISSIVE_FACTOR = 20,
+    KHAOZ_ASSETS_BONE_COUNT = 21,
+    KHAOZ_ASSETS_SOURCE = 22,
+    KHAOZ_ASSETS_BOUNDS = 23,
 }
 
 internal enum khaoz_assets_reason
@@ -182,6 +186,63 @@ internal unsafe partial struct khaoz_assets_mesh_desc
     public uint index_format;
 }
 
+internal unsafe partial struct khaoz_assets_skinned_mesh_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong material;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong source;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("const void *")]
+    public void* vertices;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_stride;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint bone_count;
+
+    [NativeTypeName("const void *")]
+    public void* indices;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_format;
+
+    [NativeTypeName("float[4]")]
+    public _bounds_e__FixedBuffer bounds;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(4)]
+    public partial struct _bounds_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -195,6 +256,14 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_mesh_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_mesh_desc *")] khaoz_assets_mesh_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* mesh, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_skinned_mesh_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_skinned_mesh_desc *")] khaoz_assets_skinned_mesh_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* mesh, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_skinned_mesh_set_bounds([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong mesh, [NativeTypeName("const float[4]")] float* bounds, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

@@ -31,17 +31,6 @@ khaoz_assets_texture_desc image(uint32_t policy = KHAOZ_ASSETS_MIPS_FULL) {
 }
 
 namespace gfx = khaoz::render::gfx;
-void expect_stale_release(const assets_fixture& scene, khaoz_assets_kind kind, khaoz_render_resource_token token) {
-    khaoz_render_refusal refusal{};
-    CHECK(khaoz_assets_release(scene.renderer, token, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
-    CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
-    CHECK(refusal.expected == 0);
-    CHECK(refusal.actual == token);
-    CHECK(refusal.block_kind == kind);
-    CHECK(refusal.renderer == scene.renderer);
-    CHECK(refusal.device == resolve(scene.renderer).gpu.borrow().id());
-}
-
 void check_incompatible_layout(const assets_fixture& scene, bool metal) {
     auto reflected = rigid_reflection();
     auto wrong_kind = std::ranges::find(reflected, 1u, &khaoz_gpu_shader_binding_v2::binding);
@@ -99,31 +88,6 @@ void check_placeholders(khaoz::render::renderer_state& state) {
     expect_texel(state, 10, r32_float, std::array{1.0f});
     expect_texel(state, 14, rgba8_unorm, std::array<uint32_t, 1>{0});
     expect_texel(state, 16, rgba16_float, std::array<uint16_t, 4>{0x3c00, 0x3c00, 0x3c00, 0x3c00});
-}
-
-void expect_mapped_buffer(const gfx::device& gpu, gfx::buffer_handle staging, std::span<const std::byte> bytes) {
-    const auto device = gpu.borrow().id();
-    void* mapped{};
-    ok(khaoz_gpu_buffer_map(device, staging.id(), KHAOZ_GPU_MAP_READ, &mapped, nullptr));
-    REQUIRE(mapped != nullptr);
-    CHECK(std::ranges::equal(bytes, std::span{static_cast<const std::byte*>(mapped), bytes.size()}));
-    ok(khaoz_gpu_buffer_unmap(device, staging.id(), nullptr));
-}
-
-void expect_buffer(const gfx::device& gpu, gfx::buffer_handle source, std::span<const std::byte> bytes) {
-    const auto size = static_cast<uint32_t>(bytes.size());
-    const auto staging = gpu.create_buffer(size, gfx::buffer_usage::staging);
-    const auto commands = gpu.create_commands();
-    const auto device = gpu.borrow().id();
-    const gfx::recorder recording{gpu.borrow(), commands.borrow()};
-    recording.begin();
-    ok(khaoz_gpu_commands_copy_buffer(device, commands.borrow().id(), source.id(), 0, staging.borrow().id(), 0, size,
-                                      nullptr));
-    recording.end();
-    gpu.submit(commands.borrow());
-    REQUIRE(gpu.drain());
-
-    expect_mapped_buffer(gpu, staging.borrow(), bytes);
 }
 
 void check_materials(const assets_fixture& scene, bool metal) {

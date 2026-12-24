@@ -333,10 +333,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal readonly record struct LiveObjects(uint Images, uint DescriptorSets);
 
         [StructLayout(LayoutKind.Sequential)]
-        struct Creations
-        {
-            public uint Images, Buffers, DescriptorSets, Pipelines;
-        }
+        internal readonly record struct Creations(uint Images, uint Buffers, uint DescriptorSets, uint Pipelines);
 
         readonly CppGpuDevice _device;
         readonly IGpuTexture _texture;
@@ -403,21 +400,35 @@ public sealed partial class NativeScreenEffectsFaultTests
         /// <summary>How many creations a delayed failure would have counted while <paramref name="draw"/> ran.</summary>
         internal int Created(byte fault, Action draw)
         {
-            uint before = Requests();
-            draw();
-            return checked((int)(Requests() - before));
+            var made = Created(draw);
+            return checked((int)(fault switch
+            {
+                DelayImageFailure => made.Images, DelayBufferFailure => made.Buffers,
+                DelayDescriptorFailure => made.DescriptorSets, DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
+            }));
+        }
 
-            uint Requests()
+        internal Creations Created(Action draw)
+        {
+            var before = Requests();
+            draw();
+            var after = Requests();
+            return new(after.Images - before.Images, after.Buffers - before.Buffers,
+                after.DescriptorSets - before.DescriptorSets, after.Pipelines - before.Pipelines);
+
+            Creations Requests()
             {
                 Creations made = default;
                 ((delegate* unmanaged[Cdecl]<Creations*, void>)NativeLibrary.GetExport(_fixture,
                     "gpu_fixture_count_creations"))(&made);
-                return fault switch
-                {
-                    DelayImageFailure => made.Images, DelayDescriptorFailure => made.DescriptorSets,
-                    DelayPipelineFailure => made.Pipelines, _ => throw new ArgumentOutOfRangeException(nameof(fault)),
-                };
+                return made;
             }
+        }
+
+        internal uint LiveBuffers()
+        {
+            _device.WaitForIdle();
+            return ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_buffers"))();
         }
 
         internal bool ObservedSetupTextureIsLive()
@@ -468,7 +479,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
 
         /// <summary>Records a native view, or proves that the device refused it.</summary>
-        internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null)
+        internal bool TryRecordView(byte? fault, int creation = 1, IGpuFramebuffer? host = null, bool submitRefused = false)
         {
             Scene.PrepareFrame(View, View);
             using var commands = _device.Factory.CreateCommandList();
@@ -480,7 +491,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 recorded = Scene.TryRecordNativeFrame(commands, View, View, host ?? _target, out var failure);
                 if (!recorded) Assert.Equal(NativeRendererRefusal.RecordGpuFailure, failure.ToException().Reason);
             }
-            if (recorded) _device.Submit(commands);
+            if (recorded || submitRefused) _device.Submit(commands);
             return recorded;
         }
 

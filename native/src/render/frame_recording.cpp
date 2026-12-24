@@ -72,7 +72,17 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     try {
         record_slots(
             steps, [&](size_t index) { passes_[index]->prepare(context); },
-            [&] { renderer.assets.ensure_material_sets(); }, [&](size_t index) { passes_[index]->record(context); });
+            [&] {
+                renderer.assets.ensure_material_sets();
+                for (size_t index = 0; index < passes_.size(); ++index)
+                    if (steps[index].access.active)
+                        passes_[index]->bind_shared_rows(context);
+                // The sets of a pass that sits this record out would keep a replaced atlas or buffer alive.
+                const auto retired = renderer.rigid.bindings().retired_since(rows_);
+                if (!retired.empty())
+                    targets.passes().release_sets_naming(retired);
+            },
+            [&](size_t index) { passes_[index]->record(context); });
     } catch (...) {
         for (const auto& pass : passes_)
             pass->discard();
@@ -88,6 +98,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     display_ = std::move(display);
     temporal_ = temporal;
     targets_ = std::move(candidate);
+    rows_ = renderer.rigid.bindings();
     renderer.grade = context.grade;
     return context.result;
 }

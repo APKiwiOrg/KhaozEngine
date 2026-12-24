@@ -36,9 +36,7 @@ namespace KhaozEngine.Tests.Gpu
             var forward = new Vector3(-fly.View.M13, -fly.View.M23, -fly.View.M33);
             var sun = Vector3.Normalize(new Vector3(forward.X, 0f, forward.Z));
 
-            var capture = CaptureOverride ?? ((w, h, setup, draw, frames) =>
-                Render3DSnapshot.Capture(w, h, setup, draw, frames));
-            byte[] rgba = capture(W, H,
+            byte[] rgba = Capture(
                 scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(8f, 0.1f));
@@ -64,8 +62,7 @@ namespace KhaozEngine.Tests.Gpu
                 {
                     scene.Draw(floor, Matrix4x4.CreateTranslation(0f, 0f, 0f));
                     scene.Draw(box, Matrix4x4.CreateTranslation(-2.2f, 0.55f, 0.5f), new Color(0.2f, 0.55f, 0.85f, 1f));
-                },
-                2);
+                });
 
             Assert.True(SkyMath.ProjectSunWorldToNdc(fly.View, fly.Projection, sun, out Vector2 sunNdc));
             var sky = new SkySettings { Horizon = SkyHorizon.World };
@@ -118,7 +115,7 @@ namespace KhaozEngine.Tests.Gpu
             var sunColor = new Color(1f, 0.62f, 0.25f, 1f);
             var moonColor = new Color(0.80f, 0.86f, 1f, 1f);
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = Capture(
                 setup: scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(60f, 0.1f));
@@ -152,8 +149,7 @@ namespace KhaozEngine.Tests.Gpu
                 {
                     scene.Draw(seabed, Matrix4x4.CreateTranslation(0f, -6f, -20f), new Color(0.10f, 0.12f, 0.14f, 1f));
                     scene.DrawWater(new WaterPlane(centerX: 0f, surfaceY: 0f, centerZ: -20f, halfExtentX: 30f));
-                },
-                frames: 2);
+                });
 
             foreach ((Vector3 dir, Color color, string name) in new[] { (sun, sunColor, "sun"), (moon, moonColor, "moon") })
             {
@@ -178,6 +174,9 @@ namespace KhaozEngine.Tests.Gpu
 
             GoldenCompare.AssertOrUpdate("scene3d_sky_two_discs", rgba, W, H);
         }
+
+        byte[] Capture(Action<Scene3D> setup, Action<Scene3D> drawFrame) =>
+            CaptureOverride?.Invoke(W, H, setup, drawFrame, 2) ?? Render3DSnapshot.Capture(W, H, setup, drawFrame, frames: 2);
 
         static float Distance((float r, float g, float b) p, Color c) =>
             MathF.Sqrt((p.r - c.R) * (p.r - c.R) + (p.g - c.G) * (p.g - c.G) + (p.b - c.B) * (p.b - c.B));

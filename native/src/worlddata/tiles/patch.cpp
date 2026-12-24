@@ -397,7 +397,9 @@ khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_
         return KHAOZ_ERROR_UNSUPPORTED;
     if ((old && old->family != family::tiles) || (!old && snapshot->generation() != 0))
         return refuse(KHAOZ_TILES_WRONG_FAMILY);
-    if (!patch.receiver || patch.receiver != d.lineage || (old && old->lineage != patch.receiver))
+    const bool bootstrap = d.expected_base == 0 && d.lineage == 0;
+    if (!patch.receiver || (old && old->lineage != patch.receiver) ||
+        (!bootstrap && (!old || d.lineage != old->lineage)))
         return refuse(KHAOZ_TILES_WRONG_LINEAGE);
     if (old && old->selection == KHAOZ_TILES_BUILDING)
         return refuse(KHAOZ_TILES_CATALOG_UNAVAILABLE);

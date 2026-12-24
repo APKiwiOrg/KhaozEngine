@@ -224,8 +224,9 @@ checks the native renderer packet and refusal on the Vulkan and Metal candidates
 renderer legs require passing TRX rows. Full runs and explicit native selections build and
 validate the native artifacts. The resolver refuses unverifiable or expired
 stages. A full Product CI dispatch can produce fresh artifacts. Native build runs also exercise the
-driver rosters and sanitizer tests. The additional candidate build roots are included when Product
-CI requests its candidate gate. The foliage workflow builds the roots selected for foliage.
+driver rosters and sanitizer tests. The sanitized GPU scenes have their own Linux job, which a run
+without a native build skips. The additional candidate build roots are included when Product CI
+requests its candidate gate. The foliage workflow builds the roots selected for foliage.
 
 The last job, `CI passed`, waits on every job and writes the run summary. A full-scope merge group
 or PR without a skip label selects all change validation lanes and tooling suites and gives a full
@@ -278,7 +279,8 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all three full suites. Direct3D 11 and Vulkan run
+The weekly GPU schedule and explicit dispatch run all four full suites. The
+[Windows Vulkan leg](../CROSS-PLATFORM.md#windows-vulkan-leg) runs on those two triggers alone. Direct3D 11 and Linux Vulkan run
 the golden subset on pull requests, merge groups and pushes. Metal also uses the golden subset on
 pull requests. It runs the full suite in four shards on merge groups and in one job on a selected push.
 Each merge-group shard is required by the Metal `full suite` summary. See the

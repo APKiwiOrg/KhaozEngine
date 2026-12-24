@@ -11,11 +11,15 @@ import struct
 import sys
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from packed_gpu_assets import CellRefusal, sha256
+from packed_gpu_assets import CellRefusal, LIBRARIES, sha256
+from packed_gpu_gate_cells import opened
+import packed_gpu_showcase_receipt as checker
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
+import packed_gpu_window
 from packed_gpu_window import WINDOW_HOSTS
 
 RUNNER = importlib.import_module("run-packed-gpu-showcase")
@@ -133,8 +137,12 @@ class ShowcaseEvidenceTests(unittest.TestCase):
     def distributed(self):
         player = self.root / "player"
         player.mkdir()
-        for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json", "native.nupkg"):
+        for name in ("khaoz_native.dll", "clrjit.dll", "coreclr.dll", "inventory.json"):
             (player / name).write_bytes(name.encode())
+        with ZipFile(player / "native.nupkg", "w") as package:
+            for rid, name in LIBRARIES.items():
+                if rid != "linux-arm64":
+                    package.writestr(f"runtimes/{rid}/native/{name}", f"{rid} library")
         manifest = player / "manifest.json"
         manifest.write_text(json.dumps(dict(inventory_sha256=sha256(player / "inventory.json"))))
         files = {path.name: sha256(path) for path in player.glob("*.dll")}
@@ -144,16 +152,16 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         (player / "player.json").write_text(json.dumps(contract))
         player_hash = sha256(player / "player.json")
         self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
-        report = self.activity(True) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
-            windowHost="silk", windowRoute="borrowed-handles",
+        report = self.activity(True) | opened("silk") | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
             runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
             loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
 
-        def check(changed, host="silk"):
+        def check(changed, host="silk", rid="win-x64"):
             path.write_text(json.dumps(changed))
-            check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
+            with patch.object(checker, "host_rid", return_value=rid):
+                check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
 
         return report, check
 
@@ -164,18 +172,49 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             with self.subTest(key=key), self.assertRaises(CellRefusal):
                 check(report | {key: value})
 
+    def test_a_jpeg_is_decoded_by_the_library_built_for_the_checking_machine(self):
+        report, check = self.distributed()
+        image = report["captures"][0]["image"]
+        source = self.root / image["file"]
+        rgba = checker.decode_png(source, source.read_bytes(), image["width"], image["height"])
+        jpeg = self.root / "1.jpg"
+        jpeg.write_bytes(b"\xff\xd8\xff\xd9")
+        image.update(file=jpeg.name, sha256=sha256(jpeg))
+        used = []
+
+        def decode(path, data, width, height, native):
+            used.append(native.read_bytes().decode())
+            return rgba
+
+        def refusal(rid):
+            with self.assertRaises(CellRefusal) as error:
+                check(report, rid=rid)
+            return error.exception.reason
+
+        with patch.object(checker, "decode_jpeg", decode):
+            for rid in ("win-x64", "osx-arm64", "linux-x64"):
+                check(report, rid=rid)
+            decoded = ["khaoz_native.dll", "osx-arm64 library", "linux-x64 library"]
+            self.assertEqual(decoded, used)
+            for case, rid in (("no build for this machine", "osx-x64"), ("not in the package", "linux-arm64")):
+                with self.subTest(case=case):
+                    self.assertEqual("CAPTURE_DECODER", refusal(rid))
+            with ZipFile(self.root / "player/native.nupkg", "a") as package:
+                package.writestr("added", "after the player was built")
+            self.assertEqual("PACKAGE_HASH", refusal("osx-arm64"))
+            self.assertEqual(decoded, used)
+
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()
-        routes = {"silk": "borrowed-handles", "sdl": "platform-window"}
         for host, other in (("silk", "sdl"), ("sdl", "silk")):
-            control = report | dict(windowHost=host, windowRoute=routes[host])
+            control = report | opened(host)
             check(control, host)
             for reason, changed in (
                 ("WINDOW_HOST", {key: value for key, value in control.items() if key != "windowHost"}),
                 ("WINDOW_HOST", control | dict(windowHost=None)),
-                ("WINDOW_HOST", report | dict(windowHost=other, windowRoute=routes[other])),
+                ("WINDOW_HOST", report | opened(other)),
                 ("WINDOW_ROUTE", {key: value for key, value in control.items() if key != "windowRoute"}),
-                ("WINDOW_ROUTE", control | dict(windowRoute=routes[other])),
+                ("WINDOW_ROUTE", control | dict(windowRoute=opened(other)["windowRoute"])),
             ):
                 with self.subTest(host=host, reason=reason, window=changed.get("windowHost")):
                     with self.assertRaises(CellRefusal) as error:
@@ -183,9 +222,15 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                     self.assertEqual(reason, error.exception.reason)
 
     def test_hosted_run_needs_a_checked_receipt_from_every_window_host(self):
+        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
+        plain = ("showcase.json", "hosted.json", "window.log")
+        for stock, files in (("silk", {"silk": plain, "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}),
+                             ("sdl", {"silk": ("showcase-silk.json", "hosted-silk.json", "window-silk.log"), "sdl": plain})):
+            with patch.object(packed_gpu_window, "STOCK_HOST", stock):
+                self.check_hosted_run(files)
+
+    def check_hosted_run(self, files):
         evidence = self.root / "evidence"
-        files = {"silk": ("showcase.json", "hosted.json", "window.log"),
-                 "sdl": ("showcase-sdl.json", "hosted-sdl.json", "window-sdl.log")}
 
         def run(changes):
             shutil.rmtree(evidence, ignore_errors=True)
@@ -208,7 +253,6 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             receipt.write_text(json.dumps(dict(windowHost="other")))
             witness.write_text(json.dumps(dict(receiptSha256=sha256(receipt))))
 
-        self.assertEqual(["silk", "sdl"], list(WINDOW_HOSTS))
         run({})
         for host in files:
             for name, change in (("refused", refuse), ("other host", answer_as_another_host),
@@ -216,7 +260,7 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                                  ("no receipt", lambda receipt, _: receipt.unlink()),
                                  ("unchecked receipt", lambda _, witness: witness.unlink()),
                                  ("changed receipt", lambda receipt, _: receipt.write_text(json.dumps(dict(windowHost=host, x=1))))):
-                with self.subTest(host=host, name=name):
+                with self.subTest(files=files[host], name=name):
                     with self.assertRaises(CellRefusal) as error:
                         run({host: change})
                     self.assertEqual(("HOSTED_RECEIPTS", dict(hosts=[host])),

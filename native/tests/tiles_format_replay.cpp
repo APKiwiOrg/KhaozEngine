@@ -29,6 +29,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
     REQUIRE(decode_region_body(step.scope, {moved, "gate", {}}, 1, edited, error) == KHAOZ_OK);
     header.markers = original.markers;
 
+    khaoz_tiles_publication_info info{};
     const auto publish = [&](std::string_view live, std::string_view unloaded, uint8_t cause) {
         header.regions.emplace();
         if (!unloaded.empty())
@@ -48,7 +49,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
         khaoz_tiles_patch_desc patch{};
         patch.byte_size = static_cast<uint32_t>(sizeof(patch));
         patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.lineage = 1;
+        patch.lineage = info.lineage;
         patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
         patch.expected_base = owner.lease_current()->generation();
         patch.header = data_of(metadata);
@@ -58,7 +59,6 @@ std::string residency(const tile_command& step, std::string_view operations) {
         patch.order_cause = cause;
         patch.regions = &row;
         patch.region_count = 1;
-        khaoz_tiles_publication_info info{};
         REQUIRE(apply_patch(owner, step.scope, {1, patch, info}, error) == KHAOZ_OK);
         REQUIRE_FALSE(error.admission_reason.has_value());
         REQUIRE(info.generation == owner.lease_current()->generation());
@@ -99,7 +99,7 @@ std::string residency(const tile_command& step, std::string_view operations) {
 
     const auto snapshot = owner.lease_current();
     requirement req{};
-    req.context.expected_lineage = 1;
+    req.context.expected_lineage = info.lineage;
     req.operation = KHAOZ_TILES_MEMBERSHIP;
     const auto membership = admit(*snapshot, req);
     REQUIRE_FALSE(membership.reason.has_value());

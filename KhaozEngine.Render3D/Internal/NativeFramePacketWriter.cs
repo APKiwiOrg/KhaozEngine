@@ -17,6 +17,7 @@ internal readonly record struct NativeFrameViewInputs(int ViewportX, int Viewpor
     internal SceneDebugView DebugView { get; init; }
     internal NativeInactiveMotionRows InactiveMotion { get; init; }
     internal List<NativeRigidDraw>? PreviousRigid { get; init; }
+    internal NativeSkinStream? Skins { get; init; }
 }
 
 /// <summary>The keyed rows submitted while motion was off: every row before the first active one, then the listed late rows.</summary>
@@ -46,12 +47,22 @@ internal sealed unsafe class NativeFramePacketWriter
 
     internal ReadOnlySpan<byte> Packet => MemoryMarshal.AsBytes(_arena.AsSpan())[.._packetBytes];
 
+    /// <summary>The digest native returns for the last written packet, hashed on every call.</summary>
+    internal ulong ComputeDigest()
+    {
+        var packet = Packet;
+        var header = MemoryMarshal.Read<khaoz_render_packet_header>(packet);
+        int tableBytes = (int)header.block_count * sizeof(khaoz_render_packet_block);
+        var blocks = MemoryMarshal.Cast<byte, khaoz_render_packet_block>(packet.Slice((int)header.header_size, tableBytes));
+        return DigestBlocks(packet, blocks);
+    }
+
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
-        out ulong digest, ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
+        ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default)
+        NativeGroundDecals decals = default, NativeWater water = default)
     {
         _rigid.Clear();
         for (int i = 0; i < instances.Count; i++)
@@ -82,20 +93,20 @@ internal sealed unsafe class NativeFramePacketWriter
             _rigid.Add(new(meshKey, draw, instance.Anchored?.Anchor, earlyCulled, mainPassCulled, skipMotionWrite));
         }
 
-        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), out digest, settings, features, lines,
-            lights, in pointClusterView, effects, decals);
+        return Write(in view, in inputs, CollectionsMarshal.AsSpan(_rigid), settings, features, lines,
+            lights, in pointClusterView, effects, decals, water);
     }
 
     /// <summary>Writes one frame into pinned storage borrowed until the next write.</summary>
     internal ReadOnlySpan<byte> Write(in FrameView view, in NativeFrameViewInputs inputs,
-        ReadOnlySpan<NativeRigidDraw> draws, out ulong digest, in NativeFrameSettings settings = default,
+        ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings = default,
         NativeFrameFeatures features = default, ReadOnlySpan<LineRenderer.LineVertex> lines = default,
         ReadOnlySpan<ModelRenderer.PointLightData> lights = default,
         in khaoz_render_point_cluster_view pointClusterView = default, NativeScreenEffects effects = default,
-        NativeGroundDecals decals = default)
+        NativeGroundDecals decals = default, NativeWater water = default)
     {
         var input = new NativeFramePacketBlocks.Inputs(in view, in inputs, draws, in settings, features, lines,
-            lights, in pointClusterView, effects, decals);
+            lights, in pointClusterView, effects, decals, water);
         int headerBytes = sizeof(khaoz_render_packet_header);
         Span<int> rows = stackalloc int[NativeFramePacketBlocks.RegistryCount];
         int blockCount = NativeFramePacketBlocks.Select(rows, in input);
@@ -122,8 +133,6 @@ internal sealed unsafe class NativeFramePacketWriter
 
         _blocks.Write(packet, blocks, selected, in input);
         MemoryMarshal.AsBytes(blocks).CopyTo(packet.Slice(headerBytes, tableBytes));
-
-        digest = DigestBlocks(packet, blocks);
         return packet;
     }
 

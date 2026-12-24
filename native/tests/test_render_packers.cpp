@@ -248,6 +248,43 @@ TEST_SUITE("RenderPackers") {
         CHECK(packed.images[2].spec_params[2] == 0.0F);
     }
 
+    TEST_CASE("ShadowSourcesTakeTheirCastKindFromTheDissolveTheCutAndTheOptOut") {
+        using khaoz::render::shadow_cast_kind;
+        constexpr uint32_t casts = KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
+        constexpr uint32_t inverts = casts | KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE;
+        struct caster {
+            uint32_t flags;
+            float dissolve;
+            float complement;
+            shadow_cast_kind kind;
+        };
+        constexpr std::array<caster, 8> casters{{
+            {KHAOZ_RENDER_RIGID_INVERT_SHADOW_DISSOLVE, 0.5F, 1.0F, shadow_cast_kind::none},
+            {casts, 0.0F, 0.0F, shadow_cast_kind::opaque},
+            {inverts, 0.0F, 0.0F, shadow_cast_kind::opaque},
+            {casts, 0.5F, 0.0F, shadow_cast_kind::dissolving},
+            {casts, 0.0F, 1.0F, shadow_cast_kind::dissolving},
+            {inverts, 0.5F, 0.0F, shadow_cast_kind::dissolving_inverted},
+            {casts | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS, 0.0F, 0.0F, shadow_cast_kind::dissolving},
+            {inverts | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS, 0.0F, 0.0F, shadow_cast_kind::dissolving_inverted},
+        }};
+        for (const auto& expected : casters) {
+            CAPTURE(expected.flags);
+            CAPTURE(expected.dissolve);
+            khaoz_render_rigid_instance source{};
+            source.flags = expected.flags;
+            source.dissolve = expected.dissolve;
+            source.dissolve_complement = expected.complement;
+            khaoz::render::packed_rigid_instances packed;
+            packed.pack(std::as_bytes(std::span{&source, 1}), {}, {}, true);
+            REQUIRE(packed.shadow_sources.size() == 1);
+            const auto& shadow = packed.shadow_sources.front();
+            CHECK(shadow.kind == expected.kind);
+            CHECK(shadow.dissolve == expected.dissolve);
+            CHECK(shadow.complement == (expected.complement == 1.0F));
+        }
+    }
+
     TEST_CASE("DisplayLinesPreserveBinary32VerticesAndClearWhenAbsent") {
         const std::array<khaoz_render_line_vertex, 2> lines{
             {{{1.0F, -0.0F, 2.0F}, {0.5F, 0.25F, 0.75F, 1.0F}}, {{3.0F, 4.0F, 5.0F}, {0.25F, 0.5F, 0.75F, 0.5F}}}};

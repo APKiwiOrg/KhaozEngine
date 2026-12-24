@@ -216,6 +216,22 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(name + " worst=0", lines[0]);
         }
 
+        [Fact]
+        public void APassingCompare_KeepsItsPictureAndGridOnRequest()
+        {
+            const int w = 64, h = 36;
+            const string name = "keptpass";
+            BakeSolidGolden(name, w, h, 40, 80, 120);
+            foreach (var f in Directory.GetFiles(_evidenceDir)) File.Delete(f);
+
+            GoldenCompare.AssertOrUpdate(name, Solid(w, h, 40, 80, 120), w, h,
+                _goldenDir, _evidenceDir, Backend, updateGoldens: false, keepPicture: true);
+
+            Assert.True(File.Exists(Path.Combine(_evidenceDir, $"{name}.{Backend}.got.png")));
+            Assert.Equal(File.ReadAllText(Path.Combine(_goldenDir, $"{name}.{Backend}.txt")),
+                File.ReadAllText(Path.Combine(_evidenceDir, $"{name}.{Backend}.got.txt")));
+        }
+
         /// <summary>The failing half, and the accumulation with it: a second compare appends rather than replacing,
         /// so one process run leaves one file holding every golden it compared.</summary>
         [Fact]

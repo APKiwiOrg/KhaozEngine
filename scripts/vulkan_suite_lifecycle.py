@@ -2,7 +2,8 @@
 
 SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR, EXPECTED_CREATION_REFUSAL = range(5)
 PURPOSES = (SUITE, SUPPORT_PROBE, VALIDATION_FIXTURE, EXPECTED_VALIDATION_ERROR, EXPECTED_CREATION_REFUSAL)
-MODES = {"strict": 2, "sync": 3}
+OFF = 0
+MODES = {"off": OFF, "strict": 2, "sync": 3}
 VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT = 0x1000
 VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT = 0x2
 
@@ -59,7 +60,7 @@ class Lifecycle:
         instance = {**row, "devices": [], "messengers": [], "closed": False}
         self.instances.append(instance)
         self.live_instances[handle] = instance
-        if purpose == SUITE and (not row["layer"] or row["sync"] != (self.mode == MODES["sync"]) or row["disabled"]):
+        if purpose == SUITE and (row["layer"] != (self.mode != OFF) or row["sync"] != (self.mode == MODES["sync"]) or row["disabled"]):
             self.issues.add("VALIDATION_TIER_MISMATCH")
         if purpose == SUPPORT_PROBE and (row["layer"] or row["sync"]):
             self.issues.add("SUPPORT_PROBE_VALIDATION_UNEXPECTED")
@@ -70,7 +71,7 @@ class Lifecycle:
             raise ValueError("Device purpose differs from its instance")
         if instance["purpose"] == EXPECTED_CREATION_REFUSAL:
             self.issues.add("EXPECTED_REFUSAL_DEVICE_CREATED")
-        if instance["purpose"] == SUITE:
+        if instance["purpose"] == SUITE and self.mode != OFF:
             session = row["session"]
             if not valid_session(session):
                 self.issues.add("VALIDATION_SESSION_MISMATCH")
@@ -95,6 +96,10 @@ class Lifecycle:
                    for parent, messenger in self.messengers.values())
 
     def check_sessions(self, pumps):
+        if self.mode == OFF:
+            if pumps or self.suite_messenger_sessions:
+                self.issues.add("VALIDATION_TIER_MISMATCH")
+            return
         sessions = [pump.get("Session") for pump in pumps]
         if any(not valid_session(session) for session in sessions):
             self.issues.add("VALIDATION_SESSION_MISMATCH")

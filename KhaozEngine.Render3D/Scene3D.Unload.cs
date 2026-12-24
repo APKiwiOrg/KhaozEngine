@@ -170,6 +170,7 @@ namespace KhaozEngine.Render3D
             if (h.Generation == 0) return;
             if (DeferSkinnedViewRelease(h)) return;
             ReleaseViewsOfSkinnedSource(h);
+            _nativeRenderer?.Assets.DetachSkin(h, _retired);
             _skinnedSlots.Free(h.Index, h.Generation);
             if (_skinnedMeshes[h.Index] is { } e)
             {

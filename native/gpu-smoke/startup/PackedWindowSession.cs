@@ -20,10 +20,10 @@ internal sealed partial record PackedWindowSession(string? Launch, int SessionId
         int sessionId = OperatingSystem.IsWindows() ? process.SessionId
             : OperatingSystem.IsMacOS() ? DarwinSession(0) : LinuxSession(0);
         var display = window.WindowHandleKind == GpuWindowKind.X11
-            ? Marshal.PtrToStringUTF8(XDisplayString(window.SilkWindow.Native!.X11!.Value.Display))
+            ? Marshal.PtrToStringUTF8(XDisplayString(window.PresentationHandle.Display))
             : Environment.GetEnvironmentVariable("DISPLAY");
         var socket = window.WindowHandleKind == GpuWindowKind.Wayland
-            ? ReadWaylandSocket(window.SilkWindow.Native!.Wayland!.Value.Display) : null;
+            ? ReadWaylandSocket(window.PresentationHandle.Display) : null;
         return new(Environment.GetEnvironmentVariable("KE_PACKED_WINDOW_LAUNCH"), sessionId,
             Environment.GetEnvironmentVariable("XDG_SESSION_TYPE"), display,
             Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"), Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"), socket,

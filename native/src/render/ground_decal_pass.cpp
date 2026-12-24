@@ -35,17 +35,7 @@ constexpr auto decal_attributes = [] {
     return attributes;
 }();
 
-constexpr std::array decal_layout = [] {
-    using enum gfx::resource_kind;
-    constexpr auto stage = gfx::shader_stage::fragment;
-    return std::array{gfx::layout_element{sampled_texture, stage},
-                      gfx::layout_element{sampler, stage},
-                      gfx::layout_element{uniform_buffer, stage, true},
-                      gfx::layout_element{sampled_texture, stage},
-                      gfx::layout_element{uniform_buffer, stage},
-                      gfx::layout_element{sampled_texture, stage},
-                      gfx::layout_element{sampler, stage}};
-}();
+constexpr std::array dynamic_decal_frame{dynamic_uniform{0, 2}};
 
 std::size_t pipeline_slot(const decal_run& run) noexcept {
     return (run.background ? 2U : 0U) + (run.blend == KHAOZ_RENDER_DECAL_ADDITIVE ? 1U : 0U);
@@ -55,8 +45,7 @@ bool attenuates_ambient(const pass_context& context, decal_stage stage) noexcept
     return stage == decal_stage::blob_shadows && context.frame.images.ambient_occlusion.requested;
 }
 
-const frame_pipeline& decal_pipeline(pass_context& context, const decal_run& run, gfx::layout_handle set_zero,
-                                     bool attenuates) {
+const frame_pipeline& decal_pipeline(pass_context& context, const decal_run& run, bool attenuates) {
     const auto layout = opaque_layout(context);
     constexpr std::array attachments{color, ambient};
     frame_outputs outputs{layout, std::span{attachments}.first(attenuates ? 2U : 1U), true};
@@ -79,8 +68,8 @@ const frame_pipeline& decal_pipeline(pass_context& context, const decal_run& run
     desc.depth = gfx::depth_attachment{.format = layout.describe(depth).format,
                                        .test = true,
                                        .comparison = run.background ? gfx::compare::equal : gfx::compare::greater};
-    return context.pipeline({decal_program, attenuates ? std::string_view{"ambient-blob"} : std::string_view{}}, desc,
-                            set_zero);
+    const std::string_view variant = attenuates ? "ambient-blob" : "";
+    return context.pipeline({decal_program, variant, dynamic_decal_frame}, desc);
 }
 
 gfx::framebuffer_handle decal_framebuffer(pass_context& context, bool attenuates) {
@@ -97,21 +86,14 @@ pass_access ground_decal_upload::access(const pass_context& context) const {
     return {.active = context.frame.images.decals.instance_count() != 0};
 }
 
-void ground_decal_upload::ensure_layout(gfx::device gpu) {
-    if (layout_.borrow().id() == 0)
-        layout_ = gpu.create_layout(decal_layout);
-}
-
 void ground_decal_upload::reserve_ambient_blobs(pass_context& context) {
     constexpr decal_run blobs{KHAOZ_RENDER_DECAL_ALPHA, false, 0, 0};
-    ensure_layout(context.renderer.gpu);
-    static_cast<void>(decal_pipeline(context, blobs, layout(), true));
+    static_cast<void>(decal_pipeline(context, blobs, true));
     static_cast<void>(decal_framebuffer(context, true));
 }
 
 void ground_decal_upload::prepare(pass_context& context) {
     const auto gpu = context.renderer.gpu;
-    ensure_layout(gpu);
     frame_.ensure(gpu);
     const auto count = context.frame.images.decals.instance_count();
     const auto capacity = live_ ? live_->capacity : 0U;
@@ -141,7 +123,6 @@ void ground_decal_upload::publish() noexcept {
 }
 
 void ground_decal_upload::abandon() noexcept {
-    layout_.abandon();
     frame_.abandon();
     if (live_)
         live_->storage.abandon();
@@ -169,17 +150,17 @@ pass_access ground_decal_pass::access(const pass_context& context) const {
 
 void ground_decal_pass::prepare(pass_context& context) {
     auto& targets = context.targets;
-    const auto layout = uploads_.layout();
     const bool attenuates = attenuates_ambient(context, stage_);
     pipelines_ = {};
-    for (const auto& run : context.frame.images.decals.batch(stage_).runs) {
+    const auto& runs = context.frame.images.decals.batch(stage_).runs;
+    for (const auto& run : runs) {
         auto& pipeline = pipelines_.at(pipeline_slot(run));
         if (pipeline == nullptr)
-            pipeline = &decal_pipeline(context, run, layout, attenuates);
+            pipeline = &decal_pipeline(context, run, attenuates);
     }
     framebuffer_ = decal_framebuffer(context, attenuates);
     const auto atmosphere = context.renderer.rigid.atmosphere();
-    set_ = targets.resource_set(decal_program, layout,
+    set_ = targets.resource_set(decal_program, pipelines_.at(pipeline_slot(runs.front()))->layout(0),
                                 std::array{binding{targets.texture(depth_color).id()},
                                            binding{context.renderer.rigid.point_sampler().id()}, uploads_.frame(),
                                            binding{targets.texture(normal).id()},

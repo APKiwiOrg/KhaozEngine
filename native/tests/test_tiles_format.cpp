@@ -9,7 +9,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cfenv>
 #include <cstring>
 #include <ostream>
 #include <type_traits>
@@ -31,6 +30,7 @@ std::string hash_of(std::string_view bytes) { return digest_hex(sha256(std::as_b
 
 struct format_fixture {
     OwnedWorldDocument owner;
+    uint64_t read_id{};
     khaoz_tiles_publication_info info{};
     khaoz_tiles_refusal error{};
 
@@ -50,7 +50,9 @@ struct format_fixture {
                                         0};
         REQUIRE(khaoz_tiles_read_manifest(owner.token, &input, &info, &error) == KHAOZ_OK);
         REQUIRE(error.present == 0);
-        CHECK(info.lineage == owner.token);
+        read_id = info.lineage;
+        REQUIRE(read_id != 0);
+        CHECK(read_id != owner.token);
         CHECK(info.selection == KHAOZ_TILES_NONE);
         CHECK(info.binding == 0);
     }
@@ -65,6 +67,7 @@ struct format_fixture {
                                        {rx, 0}};
         REQUIRE(khaoz_tiles_read_original_region(owner.token, &input, &info, &error) == KHAOZ_OK);
         REQUIRE(error.present == 0);
+        CHECK(info.lineage == read_id);
         CHECK(info.selection == KHAOZ_TILES_NONE);
     }
 
@@ -101,7 +104,7 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
     const auto verify = [&](auto submit) {
         khaoz_tiles_publication_info info{};
         khaoz_tiles_refusal error{};
-        info.lineage = doc.token;
+        info.lineage = 47;
         CHECK(submit(&info, nullptr) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(info.lineage == 0);
         error.present = 1;
@@ -109,7 +112,8 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         CHECK(error.present == 0);
 
         REQUIRE(submit(&info, &error) == KHAOZ_OK);
-        CHECK(info.lineage == doc.token);
+        CHECK(info.lineage != 0);
+        CHECK(info.lineage != doc.token);
         CHECK(error.present == 0);
 
         constexpr size_t offset = alignof(khaoz_tiles_refusal);
@@ -188,7 +192,6 @@ TEST_CASE("PatchAndManifestRequireDisjointPublicationOutputs" * doctest::test_su
         khaoz_tiles_patch_desc patch{};
         patch.byte_size = static_cast<uint32_t>(sizeof(patch));
         patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.lineage = doc.token;
         patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
         verify_input(patch, [&](auto desc, auto info, auto error) {
             return khaoz_tiles_apply_patch(doc.token, desc, info, error);
@@ -252,7 +255,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
         return obj.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
     };
     unsigned checked = 0;
-    REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
+    const auto check_copies = [&](const khaoz::fp::FpScope&, json::node root) {
         get(root, "common").for_each_element([&](size_t, json::node entry) {
             auto step = get(entry, "step").number_text();
             if (step != "4001" && step != "5001")
@@ -279,7 +282,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 CHECK(std::ranges::count(flags, 77) == 3);
                 ++buffer.loaded_capacity;
                 REQUIRE(copy() == KHAOZ_OK);
-                CHECK(counts.lineage == file.owner.token);
+                CHECK(counts.lineage == file.read_id);
                 CHECK(counts.loaded_written == 3);
                 CHECK(std::ranges::count(flags, 0) == 3);
                 CHECK(std::string(rows.begin(), rows.end()) == expected);
@@ -289,6 +292,9 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 file.start(std::string_view(input).substr(4, size));
                 const auto body = std::string_view(input).substr(4 + size);
                 file.load(body, -1);
+                const auto loaded = file.info.generation;
+                file.load(body, -1);
+                CHECK(file.info.generation == loaded);
                 file.retain(lease);
                 khaoz_tiles_region_counts counts{};
                 khaoz_tiles_region_buffers buffer{};
@@ -311,6 +317,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
                 CHECK(counts.rows_required == 0);
                 buffer.hash = hash.data();
                 REQUIRE(copy() == KHAOZ_OK);
+                CHECK(counts.lineage == file.read_id);
                 CHECK(counts.hash_written == 64);
                 CHECK(std::string(hash.begin(), hash.end()) == hash_of(body));
                 CHECK(counts.verified_original == 1);
@@ -323,7 +330,8 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
             }
             ++checked;
         });
-    }));
+    };
+    REQUIRE(json::reader::read(inventory, check_copies));
     CHECK(checked == 2);
 }
 
@@ -382,12 +390,7 @@ TEST_CASE("StagedManifestOwnsHashAndMembershipBeforeParsing" * doctest::test_sui
     CHECK(file.info.generation == 0);
     RetainedLease held;
     CHECK(file.retain(held) == generation);
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto after = observe_fp();
-    CHECK(before.rounding == after.rounding);
-    CHECK(before.midpoint == after.midpoint);
-    CHECK(before.subnormal_input == after.subnormal_input);
-    CHECK(before.subnormal_output == after.subnormal_output);
+    check_fp_unchanged(before, flags);
 }
 
 TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * doctest::test_suite("tiles_format")) {
@@ -421,7 +424,7 @@ TEST_CASE("WholeCopyRejectsPartialAndKeepsUnchangedRevisionAfterDestruction" * d
         patch.regions = &row;
         patch.region_count = 1;
         patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        REQUIRE(khaoz_tiles_apply_patch(lineage, &patch, &file.info, &file.error) == KHAOZ_OK);
+        REQUIRE(khaoz_tiles_apply_patch(file.owner.token, &patch, &file.info, &file.error) == KHAOZ_OK);
         REQUIRE(file.error.present == 0);
         RetainedLease scoped;
         file.retain(scoped);
@@ -455,6 +458,7 @@ struct catalog_fixture : format_fixture {
     void begin(uint32_t count) {
         REQUIRE(khaoz_tiles_begin_catalog(owner.token, count, &info, &error) == KHAOZ_OK);
         REQUIRE_FALSE(error.present);
+        CHECK(info.lineage == read_id);
         CHECK(info.selection == KHAOZ_TILES_BUILDING);
         CHECK(info.binding == 0);
     }
@@ -470,6 +474,7 @@ struct catalog_fixture : format_fixture {
                                                 0};
         REQUIRE(khaoz_tiles_load_catalog_source(owner.token, ordinal, &source, &info, &error) == KHAOZ_OK);
         if (!error.present) {
+            CHECK(info.lineage == read_id);
             CHECK(info.selection == KHAOZ_TILES_BUILDING);
             CHECK(info.binding == 0);
         }
@@ -486,14 +491,14 @@ struct catalog_fixture : format_fixture {
     void finish() {
         REQUIRE(khaoz_tiles_finish_catalog(owner.token, &info, &error) == KHAOZ_OK);
         if (!error.present) {
-            CHECK(info.lineage == owner.token);
+            CHECK(info.lineage == read_id);
             CHECK(info.selection == KHAOZ_TILES_COMPLETE);
             CHECK(info.binding != 0);
         }
     }
 
     khaoz_tiles_read_context context() const {
-        return {static_cast<uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, owner.token,
+        return {static_cast<uint32_t>(sizeof(khaoz_tiles_read_context)), KHAOZ_NATIVE_ABI_VERSION, read_id,
                 info.binding};
     }
 };
@@ -510,7 +515,7 @@ TEST_CASE("CatalogAttemptsRequireExactOrderAndExplicitFinish" * doctest::test_su
     live.abi_version = KHAOZ_NATIVE_ABI_VERSION;
     live.tag = KHAOZ_TILES_TRUSTED_LIVE;
     live.expected_base = f.info.generation;
-    live.lineage = f.owner.token;
+    live.lineage = f.read_id;
     REQUIRE(khaoz_tiles_apply_patch(f.owner.token, &live, &f.info, &f.error) == KHAOZ_OK);
     f.denied(KHAOZ_TILES_CATALOG_UNAVAILABLE);
     f.append(0);
@@ -705,11 +710,6 @@ TEST_CASE("CatalogLeasesKeepPrefixAndCompleteSelectionsThroughFailureAndRestart"
     CHECK(decoded.rows().materials.front().is_file);
     CHECK_FALSE(decoded.rows().archetypes.front().is_file);
     CHECK(decoded.rows().archetypes.front().tags.has_value());
-    CHECK(std::fetestexcept(FE_ALL_EXCEPT) == flags);
-    const auto after = observe_fp();
-    CHECK(before.rounding == after.rounding);
-    CHECK(before.midpoint == after.midpoint);
-    CHECK(before.subnormal_input == after.subnormal_input);
-    CHECK(before.subnormal_output == after.subnormal_output);
+    check_fp_unchanged(before, flags);
 }
 } // namespace

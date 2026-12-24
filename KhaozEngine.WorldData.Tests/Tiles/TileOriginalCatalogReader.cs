@@ -18,21 +18,21 @@ internal sealed unsafe class TileOriginalCatalogReader
     private readonly Source[] _sources;
     internal khaoz_tiles_publication_info Info { get; }
 
-    private TileOriginalCatalogReader(ulong token, int count, Action<Action<int, Source>> supply)
+    private TileOriginalCatalogReader(ulong token, ulong lineage, int count, Action<Action<int, Source>> supply)
     {
         _sources = new Source[count];
         khaoz_tiles_publication_info info;
         khaoz_tiles_refusal error;
         int status = khaoz_tiles_begin_catalog(token, (uint)count, &info, &error);
-        CheckBuilding(token, status, info, error);
+        CheckBuilding(lineage, status, info, error);
         supply((ordinal, source) =>
         {
-            Append(token, ordinal, source);
+            Append(token, lineage, ordinal, source);
             _sources[ordinal] = source;
         });
         status = khaoz_tiles_finish_catalog(token, &info, &error);
         OriginalRefusal.Check(status, error);
-        if (info.lineage != token || info.selection != (uint)KHAOZ_TILES_COMPLETE || info.binding == 0)
+        if (info.lineage != lineage || info.selection != (uint)KHAOZ_TILES_COMPLETE || info.binding == 0)
             throw new InvalidDataException();
         Info = info;
     }
@@ -41,31 +41,31 @@ internal sealed unsafe class TileOriginalCatalogReader
     {
         ArgumentNullException.ThrowIfNull(paths);
         var ordered = paths.ToArray();
-        return reader.LoadCatalog(token => new(token, ordered.Length, append =>
+        return reader.LoadCatalog((token, lineage) => new(token, lineage, ordered.Length, append =>
             TileOriginalReader.LoadSources(ordered, (ordinal, path, json) =>
                 append(ordinal, new(path, true, Encoding.UTF8.GetBytes(json))))));
     }
 
     internal static TileWorldCatalogs LoadLabels(TileOriginalReader reader, params (string Name, byte[] Text)[] labels) =>
-        reader.LoadCatalog(token => new(token, labels.Length, append =>
+        reader.LoadCatalog((token, lineage) => new(token, lineage, labels.Length, append =>
         {
             for (int i = 0; i < labels.Length; i++)
                 append(i, new(labels[i].Name, false, labels[i].Text.ToArray()));
         }));
 
-    internal TileOriginalCatalogReader Replay(ulong token) => new(token, _sources.Length, append =>
+    internal TileOriginalCatalogReader Replay(ulong token, ulong lineage) => new(token, lineage, _sources.Length, append =>
     {
         for (int i = 0; i < _sources.Length; i++) append(i, _sources[i]);
     });
 
-    private static void CheckBuilding(ulong token, int status, khaoz_tiles_publication_info info, khaoz_tiles_refusal error)
+    private static void CheckBuilding(ulong lineage, int status, khaoz_tiles_publication_info info, khaoz_tiles_refusal error)
     {
         OriginalRefusal.Check(status, error);
-        if (info.lineage != token || info.binding != 0 || info.selection != (uint)KHAOZ_TILES_BUILDING)
+        if (info.lineage != lineage || info.binding != 0 || info.selection != (uint)KHAOZ_TILES_BUILDING)
             throw new InvalidDataException();
     }
 
-    private static void Append(ulong token, int ordinal, Source source)
+    private static void Append(ulong token, ulong lineage, int ordinal, Source source)
     {
         byte[] name = Encoding.UTF8.GetBytes(source.Name);
         fixed (byte* path = name, data = source.Utf8)
@@ -79,7 +79,7 @@ internal sealed unsafe class TileOriginalCatalogReader
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal error;
             int status = khaoz_tiles_load_catalog_source(token, (uint)ordinal, &input, &info, &error);
-            CheckBuilding(token, status, info, error);
+            CheckBuilding(lineage, status, info, error);
         }
     }
 

@@ -46,7 +46,10 @@ enum class operation : uint8_t {
     map_texture,
     unmap_texture,
     describe_device,
-    resolve_texture
+    resolve_texture,
+    set_compute_pipeline,
+    set_compute_set,
+    dispatch
 };
 
 class error final : public std::exception {

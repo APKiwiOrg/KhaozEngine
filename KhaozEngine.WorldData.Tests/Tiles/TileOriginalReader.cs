@@ -29,10 +29,10 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         internal TileOriginalCatalogReader? Catalog { get; private set; }
         internal TileWorldCatalogs? Selection { get; private set; }
 
-        internal void Select(Func<ulong, TileOriginalCatalogReader> load, TileWorldCatalogs? retained)
+        internal void Select(Func<ulong, ulong, TileOriginalCatalogReader> load, TileWorldCatalogs? retained)
         {
-            var catalog = document.Borrow(load);
-            var next = Retain(Lineage, catalog.Info);
+            var catalog = document.Borrow(token => load(token, Lineage));
+            var next = document.Borrow(token => Retain(token, catalog.Info));
             Lease.Dispose();
             Lease = next;
             var rows = next.Borrow(catalog.Copy);
@@ -60,7 +60,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
 
         internal void Append(RegionCoord key, byte[] path, byte[] bytes)
         {
-            var next = document.Borrow(token => PublishRegion(token, key, path, bytes));
+            var next = document.Borrow(token => PublishRegion(token, Lineage, key, path, bytes));
             Lease.Dispose();
             Lease = next;
         }
@@ -115,8 +115,9 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         TileStoreHandle? lease = null;
         try
         {
-            lease = owner.Borrow(id => PublishManifest(id, source));
-            return new(owner, lease, token);
+            var info = owner.Borrow(id => PublishManifest(id, source));
+            lease = owner.Borrow(id => Retain(id, info));
+            return new(owner, lease, info.lineage);
         }
         catch
         {
@@ -126,7 +127,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         }
     }
 
-    private static TileStoreHandle PublishManifest(ulong token, ManifestInput source)
+    private static khaoz_tiles_publication_info PublishManifest(ulong token, ManifestInput source)
     {
         var name = Encoding.UTF8.GetBytes(source.SourceName);
         fixed (byte* path = name, data = source.Utf8)
@@ -139,15 +140,11 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal error;
             int status = khaoz_tiles_read_manifest(token, &desc, &info, &error);
-            return Retain(token, status, info, error);
+            OriginalRefusal.Check(status, error);
+            if (info.lineage == 0 || info.lineage == token || info.binding != 0 || info.selection != 0)
+                throw new InvalidDataException();
+            return info;
         }
-    }
-
-    private static TileStoreHandle Retain(ulong token, int status, khaoz_tiles_publication_info info, khaoz_tiles_refusal error)
-    {
-        OriginalRefusal.Check(status, error);
-        if (info.lineage != token || info.binding != 0 || info.selection != 0) throw new InvalidDataException();
-        return Retain(token, info);
     }
 
     private static TileStoreHandle Retain(ulong token, khaoz_tiles_publication_info info)
@@ -234,7 +231,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
         return current.Catalog is null ? null : current.Lease.Borrow(current.Catalog.Copy);
     }
 
-    internal TileWorldCatalogs LoadCatalog(Func<ulong, TileOriginalCatalogReader> load)
+    internal TileWorldCatalogs LoadCatalog(Func<ulong, ulong, TileOriginalCatalogReader> load)
     {
         Load([], catalog: load);
         return _current.Selection!;
@@ -261,7 +258,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
     }
 
     private void Load(IEnumerable<RegionCoord> requested, bool shortRead = false,
-        Func<ulong, TileOriginalCatalogReader>? catalog = null)
+        Func<ulong, ulong, TileOriginalCatalogReader>? catalog = null)
     {
         var previous = _current;
         ObjectDisposedException.ThrowIf(previous.Lease.IsClosed, this);
@@ -297,7 +294,7 @@ internal sealed unsafe class TileOriginalReader : IDisposable
 
     private byte[] RegionPath(RegionCoord key) => Encoding.UTF8.GetBytes(TileWorldFile.RegionPath(_root, key));
 
-    private static TileStoreHandle PublishRegion(ulong token, RegionCoord key, byte[] name, byte[] bytes)
+    private static TileStoreHandle PublishRegion(ulong token, ulong lineage, RegionCoord key, byte[] name, byte[] bytes)
     {
         fixed (byte* path = name, data = bytes)
         {
@@ -310,7 +307,9 @@ internal sealed unsafe class TileOriginalReader : IDisposable
             khaoz_tiles_publication_info info;
             khaoz_tiles_refusal error;
             int status = khaoz_tiles_read_original_region(token, &input, &info, &error);
-            return Retain(token, status, info, error);
+            OriginalRefusal.Check(status, error);
+            if (info.lineage != lineage || info.binding != 0 || info.selection != 0) throw new InvalidDataException();
+            return Retain(token, info);
         }
     }
 

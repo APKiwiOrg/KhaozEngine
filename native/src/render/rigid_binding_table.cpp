@@ -1,5 +1,6 @@
 #include "rigid_binding_table.hpp"
 
+#include <algorithm>
 #include <stdexcept>
 
 namespace khaoz::render {
@@ -22,6 +23,17 @@ void rigid_binding_table::publish(rigid_binding_owner owner, uint32_t slot, gfx:
         return;
     current = resource;
     ++generation_;
+}
+
+std::vector<uint64_t> rigid_binding_table::retired_since(const rigid_binding_table& recorded) const {
+    const auto named = [](const row_set& rows, uint64_t resource) {
+        return std::ranges::find(rows, resource, &gfx::resource_binding::resource) != rows.end();
+    };
+    std::vector<uint64_t> retired;
+    for (const auto& row : recorded.shared_)
+        if (row.resource != 0 && !named(shared_, row.resource) && !named(kept_, row.resource))
+            retired.push_back(row.resource);
+    return retired;
 }
 
 auto rigid_binding_table::for_material(const rigid_material_bindings& material, gfx::sampler_handle sampler) const

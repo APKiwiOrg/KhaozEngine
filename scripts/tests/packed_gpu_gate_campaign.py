@@ -18,6 +18,7 @@ from packed_gpu_sizes import collect as sizes
 from packed_gpu_gate_cells import cells, player, probes, write
 from packed_gpu_gate_cocoa import observation
 import packed_gpu_gate_samples as samples
+import packed_gpu_window
 from native_source import source_identity
 from native_stage import read_inventory
 from gpu_suite_stage import qualification
@@ -37,6 +38,7 @@ WINDOWS_JOBS = {"win-x64": ("windows-2025", "win32-lavapipe win32-swiftshader"),
                 "linux-arm64": ("ubuntu-26.04-arm", "linux-arm64-x11 linux-arm64-wayland"),
                 "osx-arm64": ("macos-26", "cocoa")}
 VULKAN_SCOPES = ["rest", "projects-1", "render-1", *(f"render-{n}" for n in range(3, 13)), "sync"]
+WINDOWS_VULKAN_SCOPES = ["rest", *(f"render-{n}" for n in range(1, 10))]
 
 
 class Campaign:
@@ -105,12 +107,14 @@ class Campaign:
                            ["khaoz-native-package"])
         self.producer = dict(repository=REPO, workflow="product-ci.yml", branch=self.branch, run=1, attempt=1,
                              rid_artifacts=uploads, package_archive=package, pack_sdk="10.0.405")
-        samples.product(self.root / "product/vulkan-textured-results")
+        samples.product(self.root / "product")
         self.job("product", "Test: native-gpu-linux-x64", ["Test: native GPU CTest", "Test: managed GPU candidate",
-                 "Test: native GPU scene preflight", "Test: managed native render packet", "Test: native Vulkan renderer programs",
-                 "Test: textured Vulkan golden on the control and candidate", "Build native GPU sanitizer binaries",
+                 "Test: native GPU scene preflight", "Test: native GPU renderer faults", "Test: managed native render packet",
+                 "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"],
+                 ["vulkan-textured-results"])
+        self.job("product", "Test: native-gpu-sanitized-linux-x64", ["Build native GPU sanitizer binaries",
                  "Test: sanitized native GPU resource lifetimes", "Test: textured Vulkan golden with ASan and UBSan",
-                 "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-textured-results"])
+                 "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-sanitized-results"])
         self.job("product", "Test: native-gpu-osx-arm64", ["Test: managed native render packet on Metal",
                                                         "Test: native Metal renderer programs"])
         self.job("product", "CI passed")
@@ -200,25 +204,17 @@ class Campaign:
     def windows(self, rid, runner, profiles):
         directory = self.root / WSI / ("vulkan-wsi-"+rid)
         sys.path.insert(0, str(ROOT / "native/probes/window-system"))
-        from test_compare_receipts import receipt
-        import compare_receipts as wsi
+        from test_compare_receipts import on_profile, receipt
         stage = self.stage(rid)
         stage["producer"] = dict(self.producer, rid_artifacts={"khaoz-native-stage-"+rid:self.producer["rid_artifacts"][rid]})
         write(directory / "profile-stage.json", stage)
         for profile in profiles.split():
             kind = "Win32" if rid == "win-x64" else "X11" if profile.endswith("-x11") else "Wayland"
             for provider in ("managed", "cpp"):
-                data = receipt(provider)
-                data.update(profile=profile, commit=self.source["commit"], nativeInputs=self.source["native_inputs"],
-                            windowKind=kind, windowHandleTag={"Win32":1,"X11":2,"Wayland":3}[kind],
-                            driverId=10 if profile.endswith("swiftshader") else 13, abi=stage["abi"],
+                data = on_profile(receipt(provider, packed_gpu_window.STOCK_HOST), profile, kind)
+                data.update(commit=self.source["commit"], nativeInputs=self.source["native_inputs"], abi=stage["abi"],
                             loadedNative=self.identity["libraries"][rid])
                 data["artifacts"]["native"] = stage["sha256"]
-                data["instanceFeatures"]["surfaceExtension"] = wsi.SURFACE_EXTENSIONS[kind]
-                if kind == "Win32":
-                    data.update(minimize="observed", minimizeObservation=dict(width=0, height=0, renderSuppressed=True))
-                    data["frames"].append(dict(data["frames"][-1], phase="unminimized", rgba="ff0000ff",
-                                               digest=data["frames"][0]["digest"]))
                 write(directory / f"profile-{profile}-{provider}.json", data)
             write(directory / f"profile-{profile}-expected.json", dict(data, stage=stage))
         self.job(WSI, f"{WSI} / Probe Vulkan / {rid}", uploads=["vulkan-wsi-"+rid], runner=runner)
@@ -280,6 +276,16 @@ class Campaign:
                         uploads.append(report)
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
+        leg = "windows-vulkan-native"
+        for scope in WINDOWS_VULKAN_SCOPES:
+            name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
+            samples.vulkan(folder/name, scope, "candidate", self.stage("win-x64"), ordinary=True,
+                           filename="vulkan-suite.json", tier="off", leg=leg)
+            samples.shard(folder/name, folder/report/f"{leg}-{scope}.json", leg, scope)
+            self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / {scope}",
+                     ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
+                     [report, name], WINDOWS_RUNNER)
+        self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
 
     def headless(self, route, rid):
         folder = self.root / route

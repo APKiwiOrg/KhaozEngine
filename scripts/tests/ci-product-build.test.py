@@ -17,6 +17,8 @@ import textwrap
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
+from packed_gpu_gate_workflows import Context, Document
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -324,7 +326,8 @@ def check_resolver_checkout_history():
     consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
     problems = []
     for name in ('ci', 'cross-platform-gpu', 'gpu-vulkan-sync', 'terrain-format', 'physics-rebase-perf',
-                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance'):
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance',
+                 'cpp-vulkan-prepare'):
         workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
         assert consumers.search(workflow), name
         for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):
@@ -576,6 +579,39 @@ def check_secret_scan():
     assert 'test-secrets' not in skip_policy and 'Test: secrets' not in skip_policy, skip_policy
 
 
+class ScopedRun(Context):
+    def __init__(self, values):
+        self.values = values
+
+    def lookup(self, *path):
+        return self.values.get('.'.join(path))
+
+
+def check_native_gpu_verdict():
+    """CI passed requires each native GPU job in exactly the runs whose scope selects it."""
+    jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
+    allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
+    sanitized = 'native-gpu-sanitized-linux-x64'
+    every = {'native-gpu-linux-x64', sanitized, 'native-gpu-osx-arm64'}
+    for case, scope, build, required in (
+        ('native built', {'candidate', 'native'}, 'success', every),
+        ('native build failed', {'candidate', 'native'}, 'failure', every),
+        ('managed only', {'candidate'}, 'skipped', every - {sanitized}),
+        ('tested tree', {'reuse', 'candidate', 'native'}, 'skipped', set()),
+        ('no candidate', set(), 'skipped', set()),
+        ('no candidate with a rebuilt stage', {'native'}, 'success', set()),
+    ):
+        run = ScopedRun({
+            'github.event_name': 'push', 'needs.scope.result': 'success', 'needs.native-build.result': build,
+            'needs.linux.result': 'skipped' if 'reuse' in scope else 'success',
+            **{f'needs.scope.outputs.{name}': str(name in scope).lower() for name in ('reuse', 'candidate', 'native')},
+        })
+        ran = {job for job in every if run.holds(run.condition(jobs[job]['if']))}
+        assert ran == (set() if build == 'failure' else required), (case, ran)
+        # A format string one slot short drops the last entry, tooling-pr.
+        assert (every | {'tooling-pr'}) - set(run.value(allow).split()) == required, (case, run.value(allow))
+
+
 def check_merge_group_reuse(scratch):
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     step = workflow.split('      - name: Resolve build and test roots\n', 1)[1].split('\n      - uses: ', 1)[0]
@@ -665,6 +701,7 @@ def check_merge_group_reuse(scratch):
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
                       ('native-gpu-linux-x64', "needs.linux.result == 'success'"),
+                      ('native-gpu-sanitized-linux-x64', "needs.linux.result == 'success'"),
                       ('native-gpu-osx-arm64', "needs.linux.result == 'success'")):
         assert gate in workflow_job(workflow, job), job
     gpu = workflow_job(workflow, 'gpu-pr')
@@ -998,6 +1035,7 @@ def main():
     check_resolver_checkout_history()
     check_native_reference_growth(matcher, rules, manifest)
     check_secret_scan()
+    check_native_gpu_verdict()
 
     for path in ('README.md', 'docs/CONTRIBUTOR-RULES.md'):
         assert matcher.select(rules, [path])[:2] == (False, []), path

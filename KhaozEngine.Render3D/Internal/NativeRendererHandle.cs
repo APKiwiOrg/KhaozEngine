@@ -83,7 +83,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         }
     }
 
-    internal ulong Prepare(ReadOnlySpan<byte> packet)
+    internal khaoz_render_prepare_results Prepare(ReadOnlySpan<byte> packet)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         khaoz_render_prepare_results results;
@@ -93,7 +93,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
             status = KhaozNative.khaoz_render_prepare(Token, bytes, (uint)packet.Length, &results, &refusal);
         GC.KeepAlive(this);
         new NativeRenderFailure(status, refusal, Backend).ThrowIfFailed();
-        return results.packet_digest;
+        return results;
     }
 
     internal bool ConfigureShadowLayout(int resolution, int cascadeCount)
@@ -184,8 +184,9 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         { Backend = Backend, RendererToken = Token, DeviceToken = _deviceToken, HostParameter = parameter };
     }
 
-    internal NativeRendererException CreateRefusal(NativeRendererRefusal reason, string message) =>
-        new(reason, message) { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token };
+    internal NativeRendererException CreateRefusal(NativeRendererRefusal reason, string message,
+        NativeRendererFeature? feature = null) =>
+        new(reason, message) { Backend = Backend, DeviceToken = _deviceToken, RendererToken = Token, Feature = feature };
 
     protected override void Dispose(bool disposing)
     {

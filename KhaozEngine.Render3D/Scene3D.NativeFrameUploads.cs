@@ -12,6 +12,9 @@ public sealed partial class Scene3D
 
     internal IGpuBuffer ManagedCascadeDepthUploadBuffer => _model.ShadowMap.CascadeUniformBuffer;
 
+    internal (IGpuBuffer? Vertices, IGpuBuffer? Indices) ManagedClipmapUploadBuffers =>
+        (_water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
+
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
         KHAOZ_RENDER_IMAGE_MODEL_FRAME => _model.SharedFrameUniforms,
@@ -39,6 +42,11 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_AMBIENT_OCCLUSION => _res.AmbientOcclusion?.UniformBuffer,
         KHAOZ_RENDER_IMAGE_SKY => _sky.UniformBuffer,
         KHAOZ_RENDER_IMAGE_ATMOSPHERE => _atmosphere.Bindings.Uniforms,
+        KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES => _model.CpuSkinnedVertexBuffer,
+        KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES => _model.CpuSkinnedInstanceBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_SLOTS => _water.SlotBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_QUADS => _water.QuadVertexBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_GRIDS => _water.GridVertexBuffer,
         _ => null,
     };
 }

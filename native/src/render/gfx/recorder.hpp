@@ -29,6 +29,10 @@ class recorder {
     void draw_indexed(uint32_t index_count, uint32_t instance_count = 1, uint32_t first_index = 0,
                       int32_t vertex_offset = 0, uint32_t first_instance = 0) const;
 
+    void set_compute_pipeline(compute_pipeline_handle pipeline) const;
+    void set_compute_set(uint32_t slot, set_handle set) const;
+    void dispatch(uint32_t groups_x, uint32_t groups_y, uint32_t groups_z) const;
+
     void update_buffer(buffer_handle buffer, uint32_t offset, std::span<const std::byte> data) const;
     void generate_mipmaps(texture_handle texture) const;
     void copy_texture(texture_handle source, texture_handle target, const texture_copy* region = nullptr) const;

@@ -6,10 +6,14 @@
 #include "khaoz/khaoz_render.h"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
+#include "rigid_image.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
+#include "shadow_cast_kind.hpp"
+#include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "water_images.hpp"
 
 #include <array>
 #include <cstddef>
@@ -34,27 +38,17 @@ struct rigid_run {
     uint32_t cut_count{};
 };
 
-struct rigid_image {
-    std::array<float, 16> model{};
-    std::array<float, 4> tint{};
-    std::array<float, 4> emissive{};
-    std::array<float, 4> spec_params{};
-    float dynamic{};
-    float dissolve{};
-    float dissolve_edge_width{};
-    float dissolve_complement{};
-};
-
-static_assert(sizeof(rigid_image) == 128);
-
 struct rigid_shadow_source {
     std::array<float, 16> transform;
     std::array<int64_t, 3> anchor;
+    float dissolve;
+    shadow_cast_kind kind;
+    bool complement;
+    bool cut;
     bool anchored;
-    bool casts;
     bool moving;
 
-    bool operator==(const rigid_shadow_source&) const = default;
+    [[nodiscard]] bool casts() const noexcept { return kind != shadow_cast_kind::none; }
 };
 
 class packed_rigid_instances {
@@ -82,6 +76,7 @@ struct packed_frame_images {
     std::array<float, 384> model{};
     point_light_images point_lights;
     packed_rigid_instances rigid;
+    packed_skins skins;
     motion_images motion;
     bool has_motion{};
     temporal_resolve_images temporal_resolve;
@@ -91,6 +86,7 @@ struct packed_frame_images {
     transition_image transition;
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
+    water_images water;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

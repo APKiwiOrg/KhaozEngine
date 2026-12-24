@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 
 namespace KhaozEngine.TileWorld;
 
@@ -8,10 +9,15 @@ namespace KhaozEngine.TileWorld;
 /// <see cref="TileCollisionFlags.Blocked"/>, so an unloaded region is a wall rather than a void, and an
 /// <see cref="Or"/> outside storage is DROPPED, so a mirrored wall edge or a footprint spilling past the tracked
 /// world cannot allocate a region and turn the whole of it walkable. <see cref="EnsureRegion"/> is the only
-/// thing that adds storage.</summary>
+/// public way to add storage.</summary>
 public sealed class TileCollisionMap
 {
     readonly Dictionary<RegionCoord, ushort[][]> _regions = new();
+    TileMapMirror? _nativeMirror;
+
+    /// <summary>Null until the first comparison read, so until then an edit only tests it.</summary>
+    internal TileMapMirror? NativeMirror => _nativeMirror;
+    internal TileMapMirror StartNativeMirror() => LazyInitializer.EnsureInitialized(ref _nativeMirror, () => new(this));
 
     /// <summary>Planes each region of this map carries, fixed at construction.</summary>
     public int PlaneCount { get; }
@@ -32,13 +38,40 @@ public sealed class TileCollisionMap
     public void EnsureRegion(RegionCoord c)
     {
         if (_regions.ContainsKey(c)) return;
-        var planes = new ushort[PlaneCount][];
-        for (int p = 0; p < PlaneCount; p++) planes[p] = new ushort[TileRegion.TileCount];
+        ushort[][] planes = NewStorage();
+        _nativeMirror?.Record(c);
         _regions.Add(c, planes);
     }
 
+    /// <summary>Zeroed flags for one region of this map, not stored yet.</summary>
+    internal ushort[][] NewStorage()
+    {
+        var planes = new ushort[PlaneCount][];
+        for (int p = 0; p < PlaneCount; p++) planes[p] = new ushort[TileRegion.TileCount];
+        return planes;
+    }
+
     /// <summary>Drops the region's storage, so its tiles read as blocked again.</summary>
-    public void RemoveRegion(RegionCoord c) => _regions.Remove(c);
+    public void RemoveRegion(RegionCoord c)
+    {
+        if (_nativeMirror is { } mirror && _regions.ContainsKey(c)) mirror.Record(c);
+        _regions.Remove(c);
+    }
+
+    /// <summary>Applies a batch that was prepared on this map, or throws before any region or mark changes.</summary>
+    internal void Install(TileCollisionBatch batch)
+    {
+        _nativeMirror?.Reserve(batch);
+        _regions.EnsureCapacity(batch.PeakCount);
+        // Nothing below allocates or can fail, so the batch goes in whole.
+        foreach (TileCollisionChange change in batch.Changes) _nativeMirror?.Record(change.Region);
+        foreach ((RegionCoord region, ushort[][]? planes) in batch.Changes)
+            if (planes is null) _regions.Remove(region);
+            else _regions[region] = planes;
+    }
+
+    /// <summary>The flags of a stored region by plane and tile index, or null. The mirror does not see a write to them.</summary>
+    internal ushort[][]? Planes(RegionCoord c) => _regions.GetValueOrDefault(c);
 
     /// <summary>Flags at this world tile, <see cref="TileCollisionFlags.Blocked"/> when the region has no
     /// storage or the plane is out of range.</summary>
@@ -53,18 +86,27 @@ public sealed class TileCollisionMap
     public void Or(int x, int z, int plane, TileCollisionFlags flags)
     {
         RequirePlane(plane);
-        if (!_regions.TryGetValue(RegionCoord.Of(x, z), out ushort[][]? planes)) return;
-        planes[plane][Index(x, z)] |= (ushort)flags;
+        RegionCoord c = RegionCoord.Of(x, z);
+        if (!_regions.TryGetValue(c, out ushort[][]? planes)) return;
+        ref ushort stored = ref planes[plane][Index(x, z)];
+        if (_nativeMirror is { } mirror && (stored | (ushort)flags) != stored) mirror.Record(c);
+        stored |= (ushort)flags;
     }
 
     /// <summary>Zeroes every tile of the rect on the plane, in regions that have storage.</summary>
     public void Clear(TileRect rect, int plane)
     {
         RequirePlane(plane);
+        TileMapMirror? mirror = _nativeMirror;
         for (int z = rect.Z; z < rect.Z1; z++)
             for (int x = rect.X; x < rect.X1; x++)
-                if (_regions.TryGetValue(RegionCoord.Of(x, z), out ushort[][]? planes))
-                    planes[plane][Index(x, z)] = 0;
+            {
+                RegionCoord c = RegionCoord.Of(x, z);
+                if (!_regions.TryGetValue(c, out ushort[][]? planes)) continue;
+                ref ushort stored = ref planes[plane][Index(x, z)];
+                if (mirror is not null && stored != 0) mirror.Record(c);
+                stored = 0;
+            }
     }
 
     void RequirePlane(int plane)

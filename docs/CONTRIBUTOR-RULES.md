@@ -187,7 +187,7 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   fails the build. Growth requires owner approval. A legitimate
   wording or structural-reflection contract uses an owner-approved `exempt <rule> <path>` entry with a
   `#` reason above it, never a suppression. Ratchet down with
-  `build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
+  `build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update`.
   KETEST003 is a report-only review aid, outside the baseline. A review of all 474 findings found about
   a third real, because loops over local tables and test-owned case helpers look possibly
   empty to a syntactic check. It needs a precision of at least 18 of 20 before it can be enforced. See the [analyzer README](../KhaozEngine.CodeHealth.Analyzers/README.md#test-health-ratchet)
@@ -491,7 +491,8 @@ The non-gating hosted CPU rebase diagnostic is scheduled against main and dispat
 measurement, fixed 3x verdict and deterministic suite split are documented in
 [`RENDERER-PERFORMANCE.md`](RENDERER-PERFORMANCE.md#hosted-physics-rebase-diagnostic).
 
-The engine's GPU matrix uses hosted `metal-native`, `direct3d11-native` and `vulkan-native` legs.
+The engine's GPU matrix uses hosted `metal-native`, `direct3d11-native`, `vulkan-native` and
+`windows-vulkan-native` legs.
 Goldens are backend-family artifacts. A new or changed golden must be baked by the relevant CI leg.
 Plain `dotnet test` skips GPU facts. A local GPU proof sets `KE_GPU_TESTS=1` and confirms zero skipped
 render tests. [`CROSS-PLATFORM.md`](CROSS-PLATFORM.md) owns the full matrix contract.

@@ -1121,7 +1121,7 @@ REQUIRED = {
     },
     "managed-gpu-render": {
         "KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage",
-        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
+        "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLoss",
     },
     "managed-gpu-render-faults": {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

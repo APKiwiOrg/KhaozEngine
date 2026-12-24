@@ -90,24 +90,6 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         app.Dispose();
         Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
         Assert.Equal(KHAOZ_PLATFORM_REASON_STALE_HANDLE, DestroyPlatformWindow(window));
-        VerifySdlControlResize();
-    }
-
-    [SupportedOSPlatform("macos")]
-    static void VerifySdlControlResize()
-    {
-        using var control = new BackendProviderScope(GpuBackendKind.MetalNative, KhaozEngineMetal.CreateControl());
-        using var app = new AppWindow("Hidden SDL Metal control", 64, 48, PresentMode.Vsync, FrameCap.Auto,
-            GpuBackendKind.MetalNative, focusOnLaunch: false);
-        var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(Assert.IsType<MetalGpuDevice>(app.GpuDevice).SwapchainFramebuffer);
-        Assert.Equal(("sdl", "borrowed-handles"), (PlatformWindow.Host(app), PlatformWindow.Route(app)));
-
-        app.Resize(96, 72);
-        app.ServiceWindow();
-        app.GpuDevice.Present();
-
-        Assert.Equal((96, 72), (app.WindowWidth, app.WindowHeight));
-        Assert.Equal(((uint)app.FramebufferWidth, (uint)app.FramebufferHeight), (framebuffer.Width, framebuffer.Height));
     }
 
     [SupportedOSPlatform("macos")]

@@ -1181,7 +1181,7 @@ jobs:
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
           scene='FullyQualifiedName=KhaozEngine.Tests.Render3D.CandidateScenePreflightTests.SceneRefusesTheCandidatesFixtureLimitedFragmentStorage'
-          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl'
+          boundary='FullyQualifiedName=KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLoss'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
             "/TestCaseFilter:$scene|$boundary" \

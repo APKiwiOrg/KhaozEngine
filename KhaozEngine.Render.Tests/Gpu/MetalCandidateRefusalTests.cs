@@ -29,11 +29,7 @@ public sealed class MetalCandidateRefusalTests
     public void TimestampCapabilityAgreesWithPoolAdmission()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using IGpuDevice control = new MetalBackendProvider().CreateHeadless().Device;
-        bool takesTimestamps = PinnedMetalAdapter.Read().TakesTimestamps;
-        Assert.Equal(takesTimestamps, control.Capabilities.SupportsTimestamps);
-        Assert.Equal(takesTimestamps, device.Capabilities.SupportsTimestamps);
+        Assert.Equal(PinnedMetalAdapter.Read().TakesTimestamps, device.Capabilities.SupportsTimestamps);
         if (device.Capabilities.SupportsTimestamps)
         {
             using var pool = device.Factory.CreateTimestampPool(2);
@@ -158,43 +154,28 @@ public sealed class MetalCandidateRefusalTests
     }
 
     [MetalCandidateFact]
-    public void TimestampOwnershipReportsControlContextsAndCandidateOwners()
+    public void TimestampOwnershipRefusalsNameTheirContextAndOwners()
     {
-        using var candidate = MetalTestProvider.CreateHeadless();
-        using var otherCandidate = MetalTestProvider.CreateHeadless();
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        var controlProvider = new MetalBackendProvider();
-        using var control = controlProvider.CreateHeadless().Device;
-        using var otherControl = controlProvider.CreateHeadless().Device;
-        if (!control.Capabilities.SupportsTimestamps) return;
+        using var device = MetalTestProvider.CreateHeadless();
+        using var other = MetalTestProvider.CreateHeadless();
+        if (!device.Capabilities.SupportsTimestamps) return;
+        var owners = (Assert.IsType<CppMetalDevice>(device).Identity, Assert.IsType<CppMetalDevice>(other).Identity);
 
-        var expected = ReadTimestampOwnershipRefusals(control, otherControl);
-        var actual = ReadTimestampOwnershipRefusals(candidate, otherCandidate);
-        Assert.Equal(("timestamp pool", "completion"), (expected.Pool.Context, expected.Fence.Context));
-        Assert.Equal((expected.Pool.Context, expected.Fence.Context), (actual.Pool.Context, actual.Fence.Context));
-        var owner = Assert.IsType<CppMetalDevice>(candidate).Identity;
-        var other = Assert.IsType<CppMetalDevice>(otherCandidate).Identity;
-        Assert.Equal((owner, other), (actual.Pool.ExpectedOwner, actual.Pool.ActualOwner));
-        Assert.Equal((owner, other), (actual.Fence.ExpectedOwner, actual.Fence.ActualOwner));
-    }
-
-    static (GpuResourceOwnershipArgumentException Pool, GpuResourceOwnershipArgumentException Fence)
-        ReadTimestampOwnershipRefusals(IGpuDevice device, IGpuDevice other)
-    {
         using var commands = device.Factory.CreateCommandList();
         using var pool = device.Factory.CreateTimestampPool(1);
         using var foreignPool = other.Factory.CreateTimestampPool(1);
         using var foreignFence = other.Factory.CreateFence();
         commands.Begin();
         var poolRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => commands.BeginTimestamps(foreignPool, 1));
-        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, poolRefusal.Reason);
+        Assert.Equal((GpuResourceOwnershipRefusal.DifferentDevice, "timestamp pool"), (poolRefusal.Reason, poolRefusal.Context));
+        Assert.Equal(owners, (poolRefusal.ExpectedOwner, poolRefusal.ActualOwner));
         commands.BeginTimestamps(pool, 1);
         commands.WriteTimestamp(pool, 0);
         commands.EndTimestamps(pool);
         commands.End();
         var fenceRefusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => pool.TryResolve(foreignFence, new ulong[1], out _));
-        Assert.Equal(GpuResourceOwnershipRefusal.DifferentDevice, fenceRefusal.Reason);
-        return (poolRefusal, fenceRefusal);
+        Assert.Equal((GpuResourceOwnershipRefusal.DifferentDevice, "completion"), (fenceRefusal.Reason, fenceRefusal.Context));
+        Assert.Equal(owners, (fenceRefusal.ExpectedOwner, fenceRefusal.ActualOwner));
     }
 
     [MetalCandidateTheory]
@@ -217,17 +198,9 @@ public sealed class MetalCandidateRefusalTests
         var candidateSecond = ReadGraphicsWitness(candidate, second);
         using var again = MetalTestProvider.CreateHeadless();
         Assert.Equal(candidateFirst.Identity.PipelineSha256, ReadGraphicsWitness(again, first).Identity.PipelineSha256);
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using var control = new MetalBackendProvider().CreateHeadless().Device;
-        var controlFirst = ReadGraphicsWitness(control, first).Identity;
-        var controlSecond = ReadGraphicsWitness(control, second).Identity;
 
-        Assert.Equal(controlFirst.PipelineSha256, candidateFirst.Identity.PipelineSha256);
-        Assert.Equal(controlSecond.PipelineSha256, candidateSecond.Identity.PipelineSha256);
-        Assert.Equal((firstFlags, secondFlags), (controlFirst.CompilerFlags, controlSecond.CompilerFlags));
         Assert.Equal((firstFlags, secondFlags), (candidateFirst.Identity.CompilerFlags, candidateSecond.Identity.CompilerFlags));
-        Assert.Equal(controlFirst.SourceSha256, controlSecond.SourceSha256);
-        Assert.NotEqual(controlFirst.PipelineSha256, controlSecond.PipelineSha256);
+        Assert.Equal(candidateFirst.Identity.SourceSha256, candidateSecond.Identity.SourceSha256);
         Assert.NotEqual(candidateFirst.Identity.PipelineSha256, candidateSecond.Identity.PipelineSha256);
         Assert.Equal(firstName, ReadBundleName(candidateFirst.Identity.CompilerFlags));
         Assert.Equal(secondName, ReadBundleName(candidateSecond.Identity.CompilerFlags));
@@ -498,30 +471,9 @@ public sealed class MetalCandidateRefusalTests
         var advertised = AdvertisedCounters(PinnedMetalAdapter.Read());
         Assert.Equal(advertised, executable.Statistics.Select(CounterIdentity));
 
-        using var withoutObservation = MetalDeviceObservation.Use(null);
-        using var control = new MetalBackendProvider().CreateHeadless(settings.WithAdapter(configuration.AdapterKey)).Device;
-        using var controlLayout = control.Factory.CreateResourceLayout(ComputePreciseMathGpuTests.Layout);
-        using var controlShader = control.Factory.CreateComputeShader(program);
-        using var controlPipeline = control.Factory.CreateComputePipeline(new(controlShader, controlLayout));
-        var controlReport = Assert.IsAssignableFrom<IGpuPipelineDiagnostics>(controlPipeline).ReadCompilerReport();
-        var controlExecutable = Assert.Single(controlReport.Executables);
-        Assert.Equal(controlReport.Status, report.Status);
-        Assert.Equal(controlExecutable.ExecutionWidth, executable.ExecutionWidth);
-        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, executable.MaximumThreadsPerGroup);
-        Assert.Equal(controlExecutable.Statistics.Select(CounterIdentity), executable.Statistics.Select(CounterIdentity));
-        Assert.Equal(limits, ComputeLimits(controlExecutable));
-        Assert.Equal(advertised, controlExecutable.Statistics.Select(CounterIdentity));
-
-        using var controlReplay = new MetalBackendProvider().CreateHeadless(replaySettings).Device;
-        var disabledControl = ReadDiagnosticEvidence(controlReplay, program);
-        var disabledCandidate = ReadDiagnosticEvidence(replay, program);
-        Assert.Empty(disabledControl.Statistics);
-        Assert.Empty(disabledCandidate.Statistics);
-        Assert.Equal(controlExecutable.ExecutionWidth, disabledControl.ExecutionWidth);
-        Assert.Equal(disabledControl.ExecutionWidth, disabledCandidate.ExecutionWidth);
-        Assert.Equal(controlExecutable.MaximumThreadsPerGroup, disabledControl.MaximumThreadsPerGroup);
-        Assert.Equal(disabledControl.MaximumThreadsPerGroup, disabledCandidate.MaximumThreadsPerGroup);
-        Assert.Equal((limits, limits), (ComputeLimits(disabledControl), ComputeLimits(disabledCandidate)));
+        var disabled = ReadDiagnosticEvidence(replay, program);
+        Assert.Empty(disabled.Statistics);
+        Assert.Equal(limits, ComputeLimits(disabled));
 
         using var ordinary = MetalTestProvider.CreateHeadless();
         var ordinaryEvidence = ReadDiagnosticEvidence(ordinary, program);

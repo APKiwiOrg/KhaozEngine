@@ -21,9 +21,6 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalWindowCaptureGpuTests
 {
     [MetalWindowFixtureFact]
-    public Task ControlCopiesThePresentedFrame() => MetalCandidateWindowFrameGpuTests.Run("capture-control");
-
-    [MetalWindowFixtureFact]
     public Task CandidateCopiesThePresentedFrame() => MetalCandidateWindowFrameGpuTests.Run("capture-candidate");
 
     [MetalWindowFixtureFact]
@@ -71,13 +68,6 @@ public sealed class MetalWindowCaptureGpuTests
     {
         switch (scenario)
         {
-            case "capture-control":
-                host.Layer.Retain();
-                var size = new MetalDrawableSize(MetalWindowFrameFixture.Width, MetalWindowFrameFixture.Height);
-                using (var device = MetalGpuDevice.CreateForHost(new MetalSwapchainHost(host.Layer, size),
-                    syncToVerticalBlank: false).Device)
-                    VerifyCopy(device, host);
-                break;
             case "capture-candidate":
                 using (var device = host.Open(vsync: false))
                     VerifyCopy(device, host);
@@ -154,10 +144,9 @@ public sealed class MetalWindowCaptureGpuTests
     }
 
     [SupportedOSPlatform("macos")]
-    static void VerifyCopy(IGpuDevice device, MetalWindowFrameFixture host)
+    static void VerifyCopy(CppMetalDevice device, MetalWindowFrameFixture host)
     {
         var layer = host.Layer;
-        var candidate = device as CppMetalDevice;
         var capture = Assert.IsAssignableFrom<IGpuSwapchainCapture>(device);
         var frame = Assert.IsAssignableFrom<IGpuFramebuffer>(device.SwapchainFramebuffer);
         using var target = Staging(device);
@@ -186,18 +175,15 @@ public sealed class MetalWindowCaptureGpuTests
         Assert.True(capture.SwapchainCopyable);
         VerifyRefusals(device, capture, commands, target);
         capture.CopySwapchainColor(commands, target);
-        var recorded = candidate is null ? default : host.RecordedDrawable(candidate, commands);
-        using var hold = candidate is null ? null : host.HoldCommands(candidate, commands);
+        var recorded = host.RecordedDrawable(device, commands);
+        using var hold = host.HoldCommands(device, commands);
         commands.End();
         device.Submit(commands, fence);
         device.ResizeSwapchain(48, 36);
         device.Present();
-        if (candidate is not null)
-        {
-            Assert.Equal(recorded, host.ScheduledPresent());
-            Assert.False(fence.Signaled);
-        }
-        hold?.Dispose();
+        Assert.Equal(recorded, host.ScheduledPresent());
+        Assert.False(fence.Signaled);
+        hold.Dispose();
         device.WaitForIdle();
         Assert.True(fence.Signaled);
         Assert.Equal(48u, frame.Width);

@@ -72,13 +72,23 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <inheritdoc/>
-        public byte[] ReadCacheData(ulong cache)
+        public VulkanPipelineCacheRead? ReadCacheData(ulong cache, Span<byte> target)
         {
             if (CacheReadFailure is { } error) throw error;
-            return cache == 0 ? [] : CacheData;
+            if (CacheLost) return null;
+
+            ulong named = (ulong)(CacheData.Length + CacheBytesOnlyNamed);
+            if (target.IsEmpty) return new(named, 0);
+            CacheData.CopyTo(target);
+            return new(named, (ulong)CacheData.Length);
         }
 
         internal Exception? CacheReadFailure { get; set; }
+        internal bool CacheLost { get; set; }
+
+        /// <summary>How many bytes the driver names beyond the ones it then writes.</summary>
+        internal int CacheBytesOnlyNamed { get; set; }
+
         internal Action? OnDestroyCache { get; set; }
 
         /// <inheritdoc/>

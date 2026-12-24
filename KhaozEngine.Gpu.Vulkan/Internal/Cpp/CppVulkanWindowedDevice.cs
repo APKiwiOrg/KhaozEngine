@@ -48,6 +48,14 @@ internal static unsafe partial class CppVulkanWindowedDevice
                 => VulkanBackendCreationRefusal.InvalidWindowedOptions,
             _ => (VulkanBackendCreationRefusal?)null,
         };
+        if (reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE
+            && Marshal.PtrToStringUTF8((nint)refusal.driver_call) is { } command)
+            throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.WindowSurfaceUnavailable,
+                VulkanDriverRemedy.Append($"{message} ({command})"))
+            {
+                WindowKind = kind,
+                MissingRequirement = command,
+            };
         if (projected is { } typed)
             throw Refusal(typed, kind, message);
     }

@@ -1321,10 +1321,10 @@ pins cannot fail to resolve on a machine whose factory enumerates no software ad
 decides over a list of descriptions and flags, so it is device-free tested, and only the enumeration and the
 `IDXGIFactory6` query are Windows-only.
 
-The reason it exists is CI integrity. The Windows golden leg runs on WARP only because `windows-latest` carries
-no hardware adapter and DXGI falls back, so a runner image that grew a paravirtual adapter would silently change
-the rasterizer the 36 committed goldens are compared on, and the failure would arrive as a diff on unrelated
-goldens with nothing naming the cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
+The reason it exists is CI integrity. The Direct3D 11 golden leg pins WARP. Without the pin DXGI would pick the
+adapter, so a runner image that grew a paravirtual one would silently change the rasterizer the 36 committed
+goldens are compared on, and the failure would arrive as a diff on unrelated goldens with nothing naming the
+cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
 as `softwareAdapter`, read off the CREATED device rather than off the choice, so it is right on every path,
 including DXGI's own pick where nothing in the engine chose the adapter.
 

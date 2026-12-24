@@ -15,8 +15,13 @@ to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
 SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
-the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
-compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
+the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
+rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
+toolset 14.44 and the recipe accepts only cl 19.44. The newer cl 19.52 compiles a loop that starts at
+a negative constant wrongly: a counter that is only used as an unsigned 32-bit value keeps its sign in the
+upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
+configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
+and open the developer shell with `-vcvars_ver=14.44` for a local build.
 Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
@@ -37,6 +42,23 @@ mkdir -p local-feed
 KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Category=Native \
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
+
+### Library for source runs
+
+The Showcase and the tools of this repository run from source against a local library. Build it once with the
+domains they need, from the repository root:
+
+```bash
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
+```
+
+The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
+`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
+library, so it opens no GPU device. Configuring the same folder with fewer domains later replaces the library.
+
+### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked
 native test runner. The object-linked runner installs a per-device observer to park a
@@ -658,9 +680,13 @@ asked for, the staging and uniform ring bytes behind them, the peak payload and 
 resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
 buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
 driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. `architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan
-device still answers when its window close gave up or a submit had an unknown outcome. A Metal device refuses with
-`KHAOZ_GPU_REASON_STALE` once its close has started, also when that close gave up.
+Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
+type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
+their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
+land in slower memory while a shared block still has room. `architecture` says whether Metal memory is
+unified and is unknown on Vulkan. A Vulkan device still answers when its window close gave up or a submit had an
+unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its close has started, also when that
+close gave up.
 
 The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

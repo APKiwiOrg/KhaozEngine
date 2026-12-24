@@ -255,7 +255,7 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
         return obj.find(key, json::duplicate_policy::refuse, json::name_matching::exact).value;
     };
     unsigned checked = 0;
-    REQUIRE(json::reader::read(inventory, [&](const khaoz::fp::FpScope&, json::node root) {
+    const auto check_copies = [&](const khaoz::fp::FpScope&, json::node root) {
         get(root, "common").for_each_element([&](size_t, json::node entry) {
             auto step = get(entry, "step").number_text();
             if (step != "4001" && step != "5001")
@@ -330,7 +330,8 @@ TEST_CASE("OriginalRowsMatchFrozenMetadataAndNoncanonicalRegion" * doctest::test
             }
             ++checked;
         });
-    }));
+    };
+    REQUIRE(json::reader::read(inventory, check_copies));
     CHECK(checked == 2);
 }
 

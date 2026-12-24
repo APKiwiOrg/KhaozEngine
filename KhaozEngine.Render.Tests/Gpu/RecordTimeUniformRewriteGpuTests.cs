@@ -2,10 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Primitives;
 using Xunit;
 using Xunit.Abstractions;
-using Xunit.Sdk;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -28,26 +29,18 @@ namespace KhaozEngine.Tests.Gpu
         [Trait("Issue", "2079")]
         public void ARepeatedUniformWriteFollowsTheSelectedProvidersRecordingContract()
         {
-            if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
-
-            bool knownFailure = false;
-            using (GpuDeviceContext native = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative))
+            bool metalControl;
+            using (GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless())
             {
-                Assert.Equal(GpuBackendKind.MetalNative, native.Backend);
-                (Color first, Color second) = Measure(native.GpuDevice);
-                _out.WriteLine($"native Metal ({native.Capabilities.DeviceName}): {Describe(first, second)}");
+                (Color first, Color second) = Measure(gpu.GpuDevice);
+                _out.WriteLine($"{gpu.Backend} ({gpu.Capabilities.DeviceName}): {Describe(first, second)}");
 
-                try
-                {
-                    Assert.Equal(Red, first);
-                }
-                catch (EqualException) when (!MetalTestProvider.RunsCpp && first == Blue && second == Blue)
-                {
-                    knownFailure = true;
-                }
-                Assert.Equal(Blue, second);
+                // The C++ backends record the write in list order. The others put it into the frame's copy at once.
+                bool ordered = gpu.GpuDevice is CppGpuDevice or CppMetalDevice;
+                Assert.Equal((ordered ? Red : Blue, Blue), (first, second));
+                metalControl = !ordered && gpu.Backend == GpuBackendKind.MetalNative;
             }
-            if (knownFailure)
+            if (metalControl)
                 _out.WriteLine("KE_METAL_CONTRACT {\"kind\":\"known-failure\",\"issue\":2079}");
         }
 

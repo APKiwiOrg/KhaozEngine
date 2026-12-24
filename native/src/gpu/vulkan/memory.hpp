@@ -10,6 +10,23 @@
 
 namespace khaoz::vulkan {
 
+inline constexpr VkDeviceSize memory_block_bytes = VkDeviceSize{64} * 1024 * 1024;
+inline constexpr VkDeviceSize own_memory_bytes = memory_block_bytes / 4;
+// The GPU decides when a replaced target is freed. In shared blocks that order would set what an idle device keeps.
+inline constexpr VkDeviceSize own_target_memory_bytes = VkDeviceSize{1024} * 1024;
+
+template <class Create> VkResult create_with_memory(VmaAllocationCreateInfo request, bool own_memory, Create create) {
+    if (own_memory) {
+        auto dedicated = request;
+        dedicated.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+        // With this flag VMA never tries a block, even when one has room.
+        const VkResult result = create(dedicated);
+        if (result != VK_ERROR_OUT_OF_DEVICE_MEMORY)
+            return result;
+    }
+    return create(request);
+}
+
 struct buffer_allocation {
     uint32_t size;
     uint32_t usage;

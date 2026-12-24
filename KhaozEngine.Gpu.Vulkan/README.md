@@ -187,7 +187,8 @@ loader is one state and a machine with a loader and a driver is another, and bet
 answers `vkEnumerateInstanceVersion` out of its own version, and the first call that can know there is nothing
 behind it is `vkCreateInstance`, which fails `VK_ERROR_INCOMPATIBLE_DRIVER`. The probe reports that as the
 machine fact it is, with the same sentence it gives an instance that creates and then enumerates zero devices,
-and it names the fix (`mesa-vulkan-drivers` on Debian and Ubuntu, which brings lavapipe). `CreateHeadless`
+and it names the fix (`mesa-vulkan-drivers` on Debian and Ubuntu, which brings lavapipe). The C++ backend opens
+the device directly and tells the same states apart by its [refusals](#refusals). The managed `CreateHeadless`
 consults the probe FIRST, so all three states behave: no loader and no driver both refuse with a
 `NotSupportedException` about the MACHINE, and a loader with a driver gets a real device. A creation-time
 `InvalidOperationException` is therefore what it says it is, a failure on a machine whose probe really did
@@ -556,6 +557,8 @@ recording leave the second value for every draw of that recording, including the
 incumbent's render-pass split ordered it instead, so that was a real difference between the two Vulkan backends.
 Per-draw and per-pass uniforms are addressed by dynamic offset rather than by rewriting one range, which is what
 the engine's renderers do and what makes the ring possible at all.
+**The C++ backend records the write in list order instead**, so a draw between two writes reads the first one. See
+[Two writes to one uniform range](../docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
 
 **On Vulkan the segments are a REQUIREMENT rather than an optimisation.** Direct3D 11's `MAP_WRITE_DISCARD`
 gives the driver licence to rename the buffer under a write. Vulkan renames nothing, so writing bytes the GPU
@@ -1248,6 +1251,9 @@ are all defensive:
 - **Every failure is a colder start and nothing else.** No file, an unreadable one, a full disk, a directory that
   cannot be created: all of them fall back to compiling. That best-effort construction is the measurement's own
   kill switch, so there is nothing to turn off.
+- **A cache that cannot be saved says so in one warning** with the step, the reason and the file, and never fails the
+  close. A lost device and a cache nothing was compiled into stay quiet. A driver may write fewer bytes than the size
+  it named before, and exactly the written ones are saved when they start with a header of this device.
 - **A driver that refuses an accepted blob gets ONE retry with no seed, and the file it refused is deleted.** The
   retry rescues the run, because without it a single file a driver dislikes would leave the process with no cache
   at all for its whole life. The delete rescues the launches after it: the entry is otherwise only replaced by a
@@ -2213,6 +2219,7 @@ stands on `VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationS
 | `DriverTooOld` | Vulkan 1.3. The loader is older or has no version export, or no adapter reaches 1.3. | Update the graphics driver. If the newest one does not help, the GPU is too old for Vulkan 1.3. On Windows that is NVIDIA before the GTX 745, 750 and 900 series (so also the GTX 760 to 780 Ti), AMD before the RX 400 series and Intel before the 6th generation Core. On Linux also update the Vulkan loader package of the distribution, such as `libvulkan1` or `vulkan-icd-loader`. |
 | `EligibleDeviceMissing` | A feature or limit. An adapter reaches Vulkan 1.3 and is refused for something else. | Update the graphics driver. If the refusal stays, the GPU cannot run the engine. |
 | `WindowInstanceExtensionMissing`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported` or `WindowAdaptersRejected` | A way to show the picture. A driver is there and cannot present to this window. | Update the graphics driver. |
+| `WindowSurfaceUnavailable` with a `MissingRequirement` | A window surface command, which `MissingRequirement` names. Without a `MissingRequirement` the window host failed, and no driver update helps. | Update the graphics driver. |
 | `MachineUnsupported` | A required command of the loader, or an answer from it. | Reinstall the graphics driver, which brings the loader on Windows. On Linux reinstall the Vulkan loader package of the distribution. |
 | `NativeLibraryUnavailable` | The engine's own `khaoz_native` library. | Reinstall the game. |
 
@@ -2270,7 +2277,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
 | `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
-| `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
+| `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind`. `WindowSurfaceUnavailable` adds `MissingRequirement` when the driver lacks a surface command. |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind` |
 | `VulkanFeatureException`, `VulkanFeatureRefusal.CandidateFeatureUnavailable` | Refuses an operation or feature outside the C++ backend's supported profiles. | `FeatureName`, plus `DeviceName` for resolve |
 | `VulkanValidationException`, `VulkanValidationRefusal.StrictErrorLatched` | Refuses continuing a strict Vulkan run after its first validation error. | `Site`, `Diagnostic`, `MessageId`, `MessageIdName` |

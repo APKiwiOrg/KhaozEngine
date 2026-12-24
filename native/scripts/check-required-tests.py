@@ -930,6 +930,8 @@ REQUIRED = {
             "(reason: 126, expected: InvalidWindowHandles)",
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 1, extension: "VK_KHR_surface")',
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 2, extension: "VK_KHR_wayland_surface")',
+            'CandidateUnavailableSurfaceNamesTheCommandTheDriverLacks(command: "vkCreateXlibSurfaceKHR")',
+            "CandidateUnavailableSurfaceNamesTheCommandTheDriverLacks(command: null)",
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             '(reason: 134, expected: WindowSwapchainExtensionMissing, extension: "VK_KHR_swapchain")',
             "CandidateRefusalIdentifiesTheWindowAdapterRule"

@@ -71,7 +71,7 @@ if(BUILD_TESTING)
         ../../tests/test_gpu_windowed_contract.cpp
         ../../tests/test_gpu_vulkan_surface_admission.cpp ../../tests/test_gpu_vulkan_window_lifetime.cpp
         ../../tests/test_gpu_vulkan_window_frames.cpp ../../tests/test_gpu_vulkan_window_present_idle.cpp
-        ../../tests/test_gpu_vulkan_swapchain_capture.cpp
+        ../../tests/test_gpu_vulkan_swapchain_capture.cpp ../../tests/test_gpu_vulkan_memory.cpp
         ../../tests/test_gpu_vulkan_validation.cpp ../../tests/test_gpu_vulkan_pipeline_cache.cpp)
     add_library(khaoz_gpu_window_fixture SHARED ../../tests/gpu_window_fixture.cpp)
     target_include_directories(khaoz_gpu_window_fixture PRIVATE "${PROJECT_SOURCE_DIR}/src")
@@ -87,6 +87,11 @@ if(BUILD_TESTING)
         VulkanSeparatesAdapterIdentityFromDeviceSoftwareDiagnostics)
         khaoz_add_doctest("gpu.Abi.${case}" 1
             --case-sensitive=true --test-suite=GpuVulkanWindowLifetime "--test-case=${case}")
+    endforeach()
+    foreach(case ReplacedTargetsKeepAnIdleDeviceAtTheSameDriverMemory
+        ALargeResourceReturnsItsDriverMemoryBesideASmallNeighbour ARefusedOwnAllocationUsesTheRoomInABlock)
+        khaoz_add_doctest("gpu.Abi.${case}" 1
+            --case-sensitive=true --test-suite=GpuVulkanMemory "--test-case=${case}")
     endforeach()
     foreach(case WindowFramePreservesAnUnusedAcquire WindowFrameOffscreenWorkDoesNotConsumeTheAcquire
         WindowFramePresentsAfterTheLastImageWriterOnEitherQueue WindowFrameWaitsBeforeReusingAnAcquireSemaphore

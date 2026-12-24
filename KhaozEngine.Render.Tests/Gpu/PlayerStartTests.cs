@@ -76,25 +76,28 @@ public sealed class PlayerStartTests
         Assert.Equal((PlayerRefusal.Arguments, name), (refusal.Reason, refusal.Subject));
     }
 
-    public static TheoryData<PlayerRefusal, StartupVulkanIdentity> DriversTheReceiptCheckRefuses()
-    {
-        var vulkan = Adapter.Vulkan!;
-        var presentation = vulkan.Presentation!;
-        return new()
-        {
-            { PlayerRefusal.AdapterKey, vulkan with { AdapterKey = "name:GPU" } },
-            { PlayerRefusal.DriverUuid, vulkan with { Presentation = presentation with { DriverUuid = null } } },
-            { PlayerRefusal.InstanceFeatures, vulkan with { Presentation = presentation with { InstanceFeatures = 1 } } },
-            { PlayerRefusal.DriverVersion, vulkan with { Driver = "VkPhysicalDeviceProperties.driverVersion=0" } },
-            { PlayerRefusal.FeatureFloor, vulkan with { Presentation = presentation with { DriverId = 0 } } },
-            { PlayerRefusal.FeatureFloor, vulkan with { Presentation = presentation with { PresentQueue = uint.MaxValue } } },
-        };
-    }
-
+    // The suite evidence compares listed and executed cases, so a row holds only values that xUnit can list one by one.
     [Theory]
-    [MemberData(nameof(DriversTheReceiptCheckRefuses))]
-    public void ADriverTheReceiptCheckWouldRefuseEndsTheRunAtItsStart(PlayerRefusal reason, StartupVulkanIdentity vulkan)
+    [InlineData("name instead of UUID", PlayerRefusal.AdapterKey)]
+    [InlineData("no driver UUID", PlayerRefusal.DriverUuid)]
+    [InlineData("no Win32 surface", PlayerRefusal.InstanceFeatures)]
+    [InlineData("driver version 0", PlayerRefusal.DriverVersion)]
+    [InlineData("no driver ID", PlayerRefusal.FeatureFloor)]
+    [InlineData("no present queue", PlayerRefusal.FeatureFloor)]
+    public void ADriverTheReceiptCheckWouldRefuseEndsTheRunAtItsStart(string change, PlayerRefusal reason)
     {
+        var known = Adapter.Vulkan!;
+        var presentation = known.Presentation!;
+        var vulkan = change switch
+        {
+            "name instead of UUID" => known with { AdapterKey = "name:GPU" },
+            "no driver UUID" => known with { Presentation = presentation with { DriverUuid = null } },
+            "no Win32 surface" => known with { Presentation = presentation with { InstanceFeatures = 1 } },
+            "driver version 0" => known with { Driver = "VkPhysicalDeviceProperties.driverVersion=0" },
+            "no driver ID" => known with { Presentation = presentation with { DriverId = 0 } },
+            "no present queue" => known with { Presentation = presentation with { PresentQueue = uint.MaxValue } },
+            _ => throw new System.ArgumentOutOfRangeException(nameof(change)),
+        };
         PlayerStart.RequireDriverFacts(Adapter, hosted: false);
 
         var refusal = Assert.Throws<PlayerException>(() => PlayerStart.RequireDriverFacts(Adapter with { Vulkan = vulkan }, hosted: false));

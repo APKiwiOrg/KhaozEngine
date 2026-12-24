@@ -920,8 +920,8 @@ fi
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         installed = root / "installed"
         self.assertTrue(installed.is_file())
-        pinned = {"libvulkan1=1.4.341.0-1", "mesa-vulkan-drivers=26.2.4-1ubuntu1~26.04.1",
-                  "vulkan-validationlayers=1.4.341.0-1"}
+        mesa = "26.0.3-1ubuntu1" if mode == "--headless" else "26.2.4-1ubuntu1~26.04.1"
+        pinned = {"libvulkan1=1.4.341.0-1", f"mesa-vulkan-drivers={mesa}", "vulkan-validationlayers=1.4.341.0-1"}
         expected = ("https://snapshot.ubuntu.com/ubuntu/20261206T120000Z" if snapshot_available
                     else "https://ports.ubuntu.com/ubuntu-ports")
         if mode == "--headless":
@@ -930,7 +930,8 @@ fi
             self.assertTrue((root / "window-packages").exists())
             pinned.add("libvulkan-dev=1.4.341.0-1")
         self.assertEqual(pinned, set(installed.read_text().splitlines()))
-        manifest = "linux-amd64v3.sha256" if arch == "amd64" else "linux-arm64.sha256"
+        manifest = ("linux-amd64v3.sha256" if arch == "amd64" else "linux-arm64-headless.sha256"
+                    if mode == "--headless" else "linux-arm64.sha256")
         self.assertEqual(manifest, (root / "manifest").read_text().strip())
         self.assertIn("VK_DRIVER_FILES=", (root / "github.env").read_text())
 

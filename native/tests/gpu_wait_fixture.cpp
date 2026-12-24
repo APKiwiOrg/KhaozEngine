@@ -194,13 +194,18 @@ bool advertise_four_samples{};
 struct creation_kind {
     uint32_t requests;
     unsigned until_failure;
+    bool fails_twice;
 
     bool refuse() {
         ++requests;
         if (until_failure == 0)
             return false;
         --until_failure;
-        return until_failure == 0;
+        if (until_failure != 0)
+            return false;
+        if (std::exchange(fails_twice, false))
+            until_failure = 1;
+        return true;
     }
 };
 creation_kind image_creations{};
@@ -817,6 +822,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         std::lock_guard lock(control);
         image_creations.until_failure = 0;
         buffer_creations.until_failure = 0;
+        buffer_creations.fails_twice = false;
         descriptor_creations.until_failure = 0;
         pipeline_creations.until_failure = 0;
         if (std::exchange(fail_instance_creation, false))
@@ -1834,6 +1840,10 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::fail_second_buffer_creation:
         buffer_creations.until_failure = 2;
+        break;
+    case gpu_fixture_command::fail_next_two_buffer_creations:
+        buffer_creations.until_failure = 1;
+        buffer_creations.fails_twice = true;
         break;
     case gpu_fixture_command::fail_next_descriptor_allocation:
         descriptor_creations.until_failure = 1;

@@ -44,6 +44,7 @@ struct window_driver {
     bool swapchain_enabled{};
     bool maintenance{true};
     bool surface_extensions{true};
+    bool surface_formats{true};
     VkResult instance_result{VK_SUCCESS};
     uint32_t adapter_count{2};
     VkResult count_result{VK_SUCCESS};
@@ -363,7 +364,7 @@ struct window_driver {
         if (symbol == "vkGetPhysicalDeviceSurfaceSupportKHR")
             return command(surface_support);
         if (symbol == "vkGetPhysicalDeviceSurfaceFormatsKHR")
-            return command(formats);
+            return current->surface_formats ? command(formats) : nullptr;
         if (symbol == "vkGetPhysicalDeviceSurfacePresentModesKHR")
             return command(modes);
         if (symbol == "vkGetPhysicalDeviceFormatProperties")

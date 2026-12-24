@@ -26,6 +26,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Graphics need the native library, which ships for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`.
     `osx-x64`, `win-arm64` and musl refuse with `NativeLibraryUnavailable`. Intel Macs lose graphics with this.
   - `IsBackendSupported` and `SupportedBackends` open a whole device per backend. Ask before the frame loop.
+  - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
+    shows the first value where it showed the last one before. Give each draw its own range and pick it with a
+    dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.
@@ -48,7 +51,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `KhaozEngine.Native` adds the `worlddata` domain with the `worldstore` and `worldmath` ABI areas.
   The renamed `check-native-fp-scope.py` and
   `check-native-build-flags.py` cover physics and worlddata. The native build vendors CORE-MATH, yyjson
-  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl.
+  and fast_float. The win-x64 build compiles CORE-MATH with a pinned clang-cl and
+  everything else with MSVC toolset 14.44, because cl 19.52 compiles a loop from a negative constant wrongly.
 - The native `tiles` ABI can publish detached TileWorld snapshots and check region, field and catalog
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
@@ -331,6 +335,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   [Vulkan](KhaozEngine.Gpu.Vulkan/README.md), [Metal](KhaozEngine.Gpu.Metal/README.md)
 - The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
   `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- Both Vulkan backends save the pipeline cache of a driver that writes fewer bytes than the size it named, and warn
+  once with the step and the reason when a cache cannot be saved.
+  [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#pipelines-no-render-pass-two-dynamic-states-and-a-disk-cache-that-validates-its-own-header)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
   the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.

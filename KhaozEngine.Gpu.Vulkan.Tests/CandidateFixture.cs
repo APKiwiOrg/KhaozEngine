@@ -71,6 +71,7 @@ internal sealed partial class CandidateFixture : IDisposable
         RefuseNextPipelineCacheSeed = 115,
         LimitAdapterVersion = 117,
         EmptyDeviceList = 118,
+        FailNextTwoBufferCreations = 119,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

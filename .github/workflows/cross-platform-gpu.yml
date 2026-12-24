@@ -116,7 +116,7 @@
 #     whole Windows suite on the C++ provider from a verified Product CI library. It runs on the weekly schedule
 #     and by dispatch only. `weekly` in its `fullSuite` column says so, and `scheduled` there would also put it
 #     on pull requests, merge groups and pushes with the golden subset. The lavapipe it runs on is pinned in
-#     scripts/setup-windows-vulkan-leg.ps1. Its receipt proves the provider, driver and library of every test
+#     scripts/windows-vulkan-leg-driver.json. Its receipt proves the provider, driver and library of every test
 #     host. It arms no validation layer, see docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and
 #     never writes them, so a bake dispatch leaves it out.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
@@ -1129,7 +1129,9 @@ jobs:
       - name: Prepare the Windows Vulkan provider
         if: matrix.vulkanEvidence && runner.os == 'Windows'
         shell: pwsh
-        run: scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan"
+        run: |
+          scripts/tests/windows-vulkan-drivers.test.ps1
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan"
       - name: Prepare Vulkan provider evidence
         if: matrix.vulkanEvidence && runner.os == 'Linux'
         uses: ./.github/actions/vulkan-suite-setup

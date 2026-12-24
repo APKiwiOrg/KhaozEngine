@@ -99,6 +99,10 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
     if exceptions:
         methods.update([(RENDER, "Example.Optional"), (RENDER, skip["methods"][0])])
     roots, records = {}, []
+    adapter, version = "llvmpipe", 1
+    if leg == V["EVIDENCE"]["WINDOWS"]:
+        pin = V["EVIDENCE"]["PIN"]
+        adapter, version = f"llvmpipe ({pin['compiler']}, 256 bits)", pin["driver_version"]
     for assembly, method in sorted(methods):
         root = roots.setdefault(assembly, ET.Element(TRX + "TestRun"))
         for suffix in theories.get(method, [""]):
@@ -118,13 +122,13 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
         armed = mode != "off"
         trace = V["lifetime"](1, sync=mode == "sync", mode=3 if mode == "sync" else 2, layer=armed)
         trace[0]["layer_version"] = 1
-        next(event for event in trace if event["kind"] == "device").update(driver_version=1, api_version=1)
+        next(event for event in trace if event["kind"] == "device").update(driver_version=version, api_version=1)
         events = "".join(json.dumps(row) + "\n" for row in trace)
         (obs / "vulkan-1.jsonl").write_text(events)
         (obs / (name + ".audit.jsonl")).write_text(events)
         write(obs / (name + ".pumps.json"), [V["pump"](1, mode.title())] if armed else [])
         backend, device = V["EVIDENCE"]["PROVIDERS"][provider]
-        write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter="llvmpipe", Armed=armed,
+        write(obs / (name + ".device.json"), dict(Provider=backend, Device=device, Adapter=adapter, Armed=armed,
               Software=True, Errors=0, NativeSha256=native, CompletionFences=True, MsaaFour=True, SampleMask=5))
     discovery = folder / (prefix + "discovery.jsonl")
     discovery.write_text("".join(records))

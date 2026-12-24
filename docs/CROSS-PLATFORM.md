@@ -1727,9 +1727,12 @@ It runs on the weekly schedule and by dispatch, alone or with `all`. The `fullSu
 in the workflow decides that for each leg. `weekly` keeps a leg off pull requests, merge groups and pushes.
 `scheduled` also puts it there with the golden subset. Exchanging the two words between the Windows rows
 gives Vulkan the landing place of Direct3D 11. The planner then moves the once-per-OS steps, such as FXC
-validation and the cache saves, to the first Windows leg the trigger runs.
+validation and the cache saves, to the first Windows leg the trigger runs. The unfiltered suite of this leg
+holds the FXC tests itself, so only that selection skips the separate step.
 
-The driver is lavapipe 25.2.5, pinned by SHA-256 in `scripts/setup-windows-vulkan-leg.ps1`. The window-system
+The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
+version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
+reads, and the receipt refuses every device that reports another version or compiler. The window-system
 probe and the headless routes use 26.2.4 from the same publisher. On that version 58 temporal and precision
 test cases fail with both providers on Windows x64, and 57 of them on Linux arm64 too
 ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -1737,7 +1740,8 @@ test cases fail with both providers on Windows x64, and 57 of them on Linux arm6
 Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this driver. It compiles the two temporal
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
 providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin
-moves. The Linux Vulkan leg runs them under that rule. The Metal and Direct3D 11 legs compare them bit for
+moves. The roster approves these three cases with their arguments on Windows with that compiler, and nothing
+else. The Linux Vulkan leg runs them under that rule. The Metal and Direct3D 11 legs compare them bit for
 bit. Lavapipe 25.3.3 fails the same three with the same values.
 
 When a test fails on this leg, dispatch it with `vulkanImplementation=both` and a `renderTestFilter`. The two

@@ -100,7 +100,8 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1", differential=False):
+    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1", differential=False,
+                **platform):
         discovery = self.root / "discover.jsonl"
         entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
         discovery.write_text("".join(
@@ -111,7 +112,7 @@ class ReceiptTests(unittest.TestCase):
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
                                    "digest" if provider == "candidate" else None,
-                                   validation, scope, self.roster, differential=differential)
+                                   validation, scope, self.roster, differential=differential, **platform)
 
     def add_failed_case(self, message="", boundaries=()):
         name = "Example.Additional"
@@ -231,6 +232,58 @@ class ReceiptTests(unittest.TestCase):
         self.proof["Armed"] = False
         self.trace = lifetime(1)
         self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("off")["problems"])
+
+    def windows_leg(self, adapter="llvmpipe (LLVM 21.1.4, 256 bits)", versions=(104865797,)):
+        self.proof.update(Armed=False, Adapter=adapter)
+        self.pumps = []
+        self.trace = [row for index, version in enumerate(versions, 1) for row in lifetime(index, layer=False)]
+        for row, version in zip((row for row in self.trace if row["kind"] == "device"), versions):
+            row["driver_version"] = version
+        return self.receipt("off", scope="focused", windows=True, leg="windows-vulkan-native")
+
+    def test_the_windows_leg_refuses_every_driver_but_its_pin(self):
+        self.assertEqual([], self.windows_leg()["problems"])
+        self.assertEqual([], self.windows_leg("llvmpipe (LLVM 21.1.4, 128 bits)", (104865797, 104865797))["problems"])
+        for case, adapter, versions in (
+                ("another build", "llvmpipe (LLVM 22.1.8, 256 bits)", (109060100,)),
+                ("another version", "llvmpipe (LLVM 21.1.4, 256 bits)", (1,)),
+                ("another compiler", "llvmpipe (LLVM 21.1.8, 256 bits)", (104865797,)),
+                ("another build first", "llvmpipe (LLVM 21.1.4, 256 bits)", (109060100, 104865797)),
+                ("another build last", "llvmpipe (LLVM 21.1.4, 256 bits)", (104865797, 109060100)),
+                ("no version", "llvmpipe (LLVM 21.1.4, 256 bits)", (None,))):
+            with self.subTest(case):
+                self.assertEqual(["PINNED_DRIVER_MISMATCH"], self.windows_leg(adapter, versions)["problems"])
+
+    def test_the_entry_identity_skips_hold_for_three_cases_on_one_windows_compiler(self):
+        shipped = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())["skips"]
+        approval, = (row for row in shipped if "windows_compiler" in row)
+        entry = "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_"
+        cases = [entry + "on_every_frame(preset: Native)", entry + "on_every_frame(preset: Quality)",
+                 entry + "with_the_edge_outline_on(preset: Quality)"]
+        self.roster["skips"] = [{**approval, "assembly": self.ASSEMBLY}]
+        kept = list(self.results)
+
+        def skip(case, reason=approval["reason"]):
+            self.results[:] = kept
+            self.inventory = [self.CASE, case]
+            self.row(case, "NotExecuted", reason, method=case.partition("(")[0])
+
+        for case in cases:
+            with self.subTest(case):
+                skip(case)
+                self.assertEqual([], self.windows_leg()["problems"])
+        for case in (entry + "on_every_frame(preset: Performance)", entry + "with_the_edge_outline_on",
+                     entry + "across_power_of_two_columns(preset: Native)"):
+            with self.subTest(case):
+                skip(case)
+                self.assertEqual(["UNRECOGNIZED_SKIP"], self.windows_leg()["problems"])
+        skip(cases[0], "another reason")
+        self.assertEqual(["UNRECOGNIZED_SKIP"], self.windows_leg()["problems"])
+        skip(cases[0])
+        self.assertIn("UNRECOGNIZED_SKIP", self.windows_leg("llvmpipe (LLVM 22.1.8, 256 bits)", (109060100,))["problems"])
+        self.proof.update(Armed=True, Adapter="llvmpipe (LLVM 21.1.4, 256 bits)")
+        self.trace, self.pumps = lifetime(1), [pump(1)]
+        self.assertEqual(["UNRECOGNIZED_SKIP"], self.receipt("strict", windows=False)["problems"])
 
     def test_setup_proof_alone_does_not_cover_the_suite_host(self):
         setup = self.root / "setup"

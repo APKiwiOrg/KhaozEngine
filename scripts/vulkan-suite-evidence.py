@@ -15,7 +15,7 @@ from gpu_suite_stage import check_qualification, stage_hosts as stage_gpu_hosts
 from native_source import pack_source_identity
 from vulkan_suite_findings import validation_findings
 from vulkan_suite_lifecycle import SUITE, check_lifecycle
-from vulkan_suite_attribution import case_outcomes, classify, skip_approvals
+from vulkan_suite_attribution import case_outcomes, classify, compiled_by, compiler_skip_approvals, skip_approvals
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 PROVIDERS = {
@@ -26,6 +26,8 @@ PACKAGES = ["mesa-vulkan-drivers", "libvulkan1", "vulkan-validationlayers"]
 ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
 SHARDS = runpy.run_path(str(Path(__file__).resolve().with_name("gpu-test-shards.py")))
 LINUX = SHARDS["LINUX_VULKAN"]
+WINDOWS = SHARDS["WINDOWS_VULKAN"]
+PIN = json.loads(Path(__file__).resolve().with_name("windows-vulkan-leg-driver.json").read_text())
 
 
 def stage_hosts(source, checkout, rid="linux-x64"):
@@ -95,6 +97,14 @@ def observations(directory, provider, digest, validation, hosts, problems):
     return records
 
 
+def pinned_driver(devices):
+    """Whether every device of the Windows leg came from the lavapipe build its setup pins."""
+    versions = {device.get("driver_version") for entry in devices
+                for device in [entry["driver"] or {}, *(row for instance in entry["lifetimes"] for row in instance["devices"])]}
+    return versions == {PIN["driver_version"]} and all(
+        compiled_by(entry["device"]["Adapter"], PIN["compiler"]) for entry in devices)
+
+
 def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False,
             windows=sys.platform == "win32", leg=LINUX):
     problems = []
@@ -115,6 +125,8 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     control_only = set(roster.get("control_only_hosts", []))
     hosts -= control_only
     devices = observations(directory, provider, digest, validation, hosts, problems)
+    if leg == WINDOWS and not pinned_driver(devices):
+        problems.append("PINNED_DRIVER_MISMATCH")
     if any(device["assembly"] in control_only for device in devices) or any(
             row["hosts"] for row in rows if row["assembly"] in control_only):
         problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
@@ -154,9 +166,11 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     if any(not row.get("assembly") for row in roster["skips"]):
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
     allowed = skip_approvals(roster["skips"], {None, provider})
+    allowed_cases = compiler_skip_approvals(roster["skips"], devices) if windows else set()
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
-    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed]
+    unexpected = [row for row in skipped if (row["assembly"], row["method"], row["reason"]) not in allowed
+                  and (row["assembly"], row["test"], row["reason"]) not in allowed_cases]
     if unexpected:
         problems.append("UNRECOGNIZED_SKIP")
 

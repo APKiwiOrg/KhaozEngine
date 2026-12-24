@@ -2611,7 +2611,8 @@ PASSED:
   a missing read-after-write hazard across encoders has no detector anywhere in this net.
   On EVERY run of that leg this artifact also carries the engine's OWN Metal lines, which no earlier run of it
   could contain ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)): the armed tier and the device's
-  Objective-C class from `MetalGpuDevice`, and every failed command buffer from `MetalDeviceLossLatch`. A run
+  Objective-C class from `CppMetalDevice` or `MetalGpuDevice`, and every failed command buffer from
+  `MetalDeviceLossLatch`. The recorder admits log sources that start with `Metal` or `CppMetal`. A run
   with the sink configured ANNOUNCES ITSELF, one line under the category `MetalValidationLogHost`, and that
   announcement is what makes the artifact readable on its own. The line present with nothing after it is a
   clean run. NO Metal lines at all is a lost producer rather than a clean run, which is the state #617's

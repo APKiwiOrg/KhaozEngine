@@ -5,6 +5,7 @@
 #include "render/p1_recording_passes.hpp"
 #include "render/point_shadow_pass.hpp"
 #include "render/water_column_copy.hpp"
+#include "render/water_ocean_pass.hpp"
 #include "render/water_pass.hpp"
 #include "render_assets_fixture.hpp"
 
@@ -185,6 +186,7 @@ TEST_SUITE("RenderRecordingPass") {
                 frame.shadow.cascade_count = 1;
             };
             pass_list passes;
+            const water_ocean_pass ocean;
             const skinned_upload posed;
             const deformed_skin_upload deformed;
             auto slot = recording_slot::opaque;
@@ -206,7 +208,7 @@ TEST_SUITE("RenderRecordingPass") {
                 frame.images.water.queued = true;
                 frame.images.water.column_planes = 1;
                 passes.push_back(std::make_unique<water_input_fixture>());
-                passes.push_back(std::make_unique<water_pass>());
+                passes.push_back(std::make_unique<water_pass>(ocean));
                 slot = recording_slot::after_opaque;
                 atlas = directional_shadow_target.front();
             }

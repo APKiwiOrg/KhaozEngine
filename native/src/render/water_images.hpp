@@ -5,6 +5,7 @@
 #include "water_clipmap.hpp"
 #include "water_field_lookup.hpp"
 
+#include <bit>
 #include <vector>
 
 namespace khaoz::render {
@@ -59,6 +60,21 @@ struct water_view {
     float column_noise{};
 };
 
+// The levels of a square image down to its last texel.
+constexpr uint32_t full_mip_levels(uint32_t resolution) noexcept {
+    return static_cast<uint32_t>(std::bit_width(resolution));
+}
+
+// The one sea of the view. A queued plane that draws it asks for it, seen or not.
+struct water_ocean_frame {
+    khaoz_render_water_ocean settings{};
+    // Zero without a live spectrum.
+    water_spectrum_facts spectrum{};
+    bool wanted{};
+    // The clipmap grid reads smaller levels where its rings are coarse.
+    bool mipped{};
+};
+
 struct water_images {
     std::vector<water_slot> slots;
     std::vector<frame_vec3> quads;
@@ -70,6 +86,7 @@ struct water_images {
     // The live bathymetry the slots describe, or zero, and the live optics fields of all queued planes, seen or not.
     uint64_t bathymetry_key{};
     std::vector<uint64_t> optics_keys;
+    water_ocean_frame ocean;
     // Queued planes whose look lights the column, seen or not.
     uint32_t column_planes{};
     bool queued{};

@@ -78,6 +78,15 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_assets_water_bathymetry_desc.size), nameof(khaoz_assets_water_bathymetry_desc.version),
                  nameof(khaoz_assets_water_bathymetry_desc.caller_key), nameof(khaoz_assets_water_bathymetry_desc.pixels),
                  nameof(khaoz_assets_water_bathymetry_desc.pixel_bytes), nameof(khaoz_assets_water_bathymetry_desc.resolution)]);
+            CheckNativeLayout<khaoz_assets_water_spectrum_desc>(native, ref member,
+                [nameof(khaoz_assets_water_spectrum_desc.size), nameof(khaoz_assets_water_spectrum_desc.version),
+                 nameof(khaoz_assets_water_spectrum_desc.caller_key), nameof(khaoz_assets_water_spectrum_desc.pixels),
+                 nameof(khaoz_assets_water_spectrum_desc.pixel_bytes), nameof(khaoz_assets_water_spectrum_desc.resolution),
+                 nameof(khaoz_assets_water_spectrum_desc.cascade_count),
+                 nameof(khaoz_assets_water_spectrum_desc.tile_metres),
+                 nameof(khaoz_assets_water_spectrum_desc.slope_variance),
+                 nameof(khaoz_assets_water_spectrum_desc.mean_wave_number),
+                 nameof(khaoz_assets_water_spectrum_desc.significant_height)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

@@ -619,7 +619,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 657), ("vulkan-native-renderer", 658)):
+        for suite, expected_count in (("metal-native-renderer", 705), ("vulkan-native-renderer", 706)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -742,6 +742,23 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"ASubmittedRefusalLeavesNoCausticAtlasThatNoRecordDrew(bodies: {bodies})" for bodies in (1, 6)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedOceanShapeKeepsTheRecordedSeaAndTheRetryMatchesManaged(later: {later}, fault: {fault}, creations: {creations})"
+                for later in ("False", "True")
+                for fault, creations in ((110, 2), (114, 3), (111, 4), (112, 2))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "ARefusedSpectrumKeepsTheRecordedSeaAndAReplacedOneOutlivesItsFrames(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARecordRefusedAfterTheKernelsCostsTheFoamOneStepOnlyWhenItIsSubmitted(submitted: {submitted})"
+                for submitted in ("True", "False")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"OnlyManagedDrainsTheDeviceForAnOcean(renderer: {renderer})" for renderer in ("Managed", "Native")
             ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',

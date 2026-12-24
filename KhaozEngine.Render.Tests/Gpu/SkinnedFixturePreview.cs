@@ -50,14 +50,14 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     }
 
     /// <summary>Runs a fixture and its own checks with either renderer, and holds every native capture to the managed one.</summary>
-    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1)
+    internal static void HoldOnNative(string name, Action fixture, ITestOutputHelper output, int ownDigestShot = -1, bool ownFields = false)
     {
         var managed = Trace(RendererKind.Managed, fixture);
         var native = Trace(RendererKind.Native, fixture);
         Assert.NotEmpty(native);
         Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
         for (int i = 0; i < native.Count; i++)
-            PairedPixelComparison.AssertWithinBar(managed[i].Digest, i == ownDigestShot ? managed[i].Digest : native[i].Digest,
+            PairedPixelComparison.AssertWithinBar(managed[i].Digest, ownFields || i == ownDigestShot ? managed[i].Digest : native[i].Digest,
                 managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{name}_{i}",
                 native[i].Backend, GoldenCompare.EvidenceDir(), output);
     }
@@ -77,8 +77,7 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         {
             pixels = capture.Rgba;
             Assert.Equal(s_renderer, drawn!.LastFrameRenderer);
-            trace.Add(new(NativeRendererMotionTests.PacketDigest(drawn), pixels, width, height, drawn.LastFrameStats,
-                (drawn.DrawnSkinnedInstances, drawn.CulledSkinnedInstances), GoldenCompare.GoldenBackendToken(capture.Backend)));
+            trace.Add(Describe(drawn, pixels, width, height, GoldenCompare.GoldenBackendToken(capture.Backend)));
         }, warmupFrames: frames - 1);
         return pixels;
     }
@@ -118,11 +117,13 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         if (s_trace is null) return pixels;
         Assert.Equal(s_renderer, scene.LastFrameRenderer);
         NativeRendererAtmosphereTests.CheckValidation(device);
-        s_trace.Add(new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
-            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances),
-            GoldenCompare.GoldenBackendToken(device.Backend)));
+        s_trace.Add(Describe(scene, pixels, width, height, GoldenCompare.GoldenBackendToken(device.Backend)));
         return pixels;
     }
+
+    static Shot Describe(Scene3D scene, byte[] pixels, int width, int height, string backend) =>
+        new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
+            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances), backend);
 
     public void Dispose() => _preview.Dispose();
 }

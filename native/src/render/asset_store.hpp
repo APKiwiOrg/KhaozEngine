@@ -71,6 +71,9 @@ class asset_store {
     resource_token create_water_bathymetry(const khaoz_assets_water_bathymetry_desc& desc) {
         return water_fields_.create(desc);
     }
+    resource_token create_water_spectrum(const khaoz_assets_water_spectrum_desc& desc) {
+        return water_fields_.create(desc);
+    }
     [[nodiscard]] water_field_store& water_fields() noexcept { return water_fields_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);

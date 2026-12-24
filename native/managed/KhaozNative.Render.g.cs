@@ -1770,6 +1770,25 @@ internal enum khaoz_render_water_parts
     KHAOZ_RENDER_WATER_BOUNDED = ((int)(1U << 8)),
 }
 
+internal partial struct khaoz_render_water_ocean
+{
+    [NativeTypeName("uint64_t")]
+    public ulong spectrum_key;
+
+    public float choppiness;
+
+    public float depth_metres;
+
+    public float foam_gain;
+
+    public float foam_bias;
+
+    public float foam_dissipation;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
 internal partial struct khaoz_render_water_settings
 {
     [NativeTypeName("uint32_t")]
@@ -1817,6 +1836,8 @@ internal partial struct khaoz_render_water_settings
 
     [NativeTypeName("uint32_t")]
     public uint reserved;
+
+    public khaoz_render_water_ocean ocean;
 
     [InlineArray(16)]
     public partial struct _inverse_view_projection_e__FixedBuffer
@@ -2007,6 +2028,11 @@ internal partial struct khaoz_render_water_look
     public uint underwater_caustics;
 
     public float caustic_strength;
+
+    public float surf_breaker_index;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [InlineArray(4)]
     public partial struct _deep_color_e__FixedBuffer
@@ -2681,6 +2707,8 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS = 33,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP = 36,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
 }

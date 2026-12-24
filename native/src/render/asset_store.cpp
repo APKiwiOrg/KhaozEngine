@@ -380,6 +380,7 @@ void asset_store::release(resource_token token) {
         return release_skinned_mesh(token);
     case KHAOZ_ASSETS_WATER_OPTICS:
     case KHAOZ_ASSETS_WATER_BATHYMETRY:
+    case KHAOZ_ASSETS_WATER_SPECTRUM:
         return water_fields_.release(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,

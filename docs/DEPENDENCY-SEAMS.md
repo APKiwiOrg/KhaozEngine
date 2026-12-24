@@ -2084,7 +2084,7 @@ than any backend's, and the distinction is the whole point of writing a seam con
   three that tolerate concurrent recording natively, and it went on refusing after the only backend that
   punished a nested `Begin` was deleted. A rule that binds only where a backend punishes you is a backend
   property with a rule's name on it.
-- **The pre-record phase is where work needing its own list legally goes.** The shipped FFT ocean retains its
+- **The pre-record phase is where work needing its own list legally goes.** The managed FFT ocean retains its
   separate submissions and explicit waits, so it must prepare before the frame's recording begins. The seam now
   orders dependent storage-buffer dispatches inside one list without a barrier call or intermediate wait.
   That contract does not make nested recording legal or change the ocean's submission pattern. Deleting the

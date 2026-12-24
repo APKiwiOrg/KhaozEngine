@@ -19,6 +19,7 @@
 #include "temporal_resolve_passes.hpp"
 #include "water_caustic_pass.hpp"
 #include "water_column_copy.hpp"
+#include "water_ocean_pass.hpp"
 #include "water_pass.hpp"
 
 namespace khaoz::render {
@@ -79,7 +80,10 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
     passes.push_back(std::make_unique<water_column_copy>());
-    passes.push_back(std::make_unique<water_pass>());
+    auto evolution = std::make_unique<water_ocean_pass>();
+    const auto& ocean = *(calls.ocean = evolution.get());
+    passes.push_back(std::move(evolution));
+    passes.push_back(std::make_unique<water_pass>(ocean));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
@@ -123,6 +127,8 @@ std::optional<recorded_lut> frame_recording::recorded_image(uint32_t kind) const
         kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD || kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP;
     if (caustics && calls_.caustics != nullptr)
         return calls_.caustics->drawn_atlas(kind);
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP && calls_.ocean != nullptr)
+        return calls_.ocean->recorded_map();
     if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
         return diagnostics_.recorded ? diagnostics_.image(kind) : std::nullopt;
     const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
@@ -134,6 +140,12 @@ std::optional<recorded_lut> frame_recording::recorded_image(uint32_t kind) const
 
 uint32_t frame_recording::caustic_layers() const noexcept {
     return calls_.caustics != nullptr ? calls_.caustics->layers() : 0;
+}
+
+std::optional<recorded_buffer> frame_recording::ocean_foam(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM && calls_.ocean != nullptr)
+        return calls_.ocean->recorded_foam();
+    return std::nullopt;
 }
 
 std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {

@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -15,17 +17,20 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("Category", "Diagnostic")]
 public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
 {
-    const int Width = 1920, Height = 1080, WarmUp = 60, Frames = 240;
+    const int WarmUp = 60, Frames = 240;
 
+    // In the small target the kernels of the ocean are nearly all of the frame.
     [NativeRendererCandidateTheory]
-    [InlineData("scene3d_cascade_wide")]
-    [InlineData("quality_resolve")]
-    public void BothRenderersReportTheirWarmFrameCost(string sceneName)
+    [InlineData("scene3d_cascade_wide", 1920, 1080)]
+    [InlineData("quality_resolve", 1920, 1080)]
+    [InlineData("ocean", 1920, 1080)]
+    [InlineData("ocean", 64, 64)]
+    public void BothRenderersReportTheirWarmFrameCost(string sceneName, int width, int height)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = gpu.GpuDevice;
-        using var managed = new CostRun(device, RendererKind.Managed, sceneName);
-        using var native = new CostRun(device, RendererKind.Native, sceneName);
+        using var managed = new CostRun(device, RendererKind.Managed, sceneName, width, height);
+        using var native = new CostRun(device, RendererKind.Native, sceneName, width, height);
 
         for (int frame = 0; frame < WarmUp + Frames; frame++)
         {
@@ -37,7 +42,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         for (int frame = WarmUp + Frames; frame < WarmUp + 2 * Frames; frame++)
             native.Draw(frame, measured: false, timePacket: true);
 
-        output.WriteLine($"{sceneName} on {device.Capabilities.DeviceName} ({device.Backend}), {Width}x{Height}, "
+        output.WriteLine($"{sceneName} on {device.Capabilities.DeviceName} ({device.Backend}), {width}x{height}, "
             + $"{Frames} frames after {WarmUp}, queue drained after each. Median (10th to 90th percentile) in ms.");
         managed.Report(output);
         native.Report(output);
@@ -54,15 +59,18 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         readonly IGpuTimestampPool? _timestamps;
         readonly Scene3D _scene;
         readonly Action<int> _draw;
-        readonly bool _resolves;
+        readonly string _sceneName;
+        readonly int _width, _height;
         readonly List<double> _prepare = [], _record = [], _both = [], _packet = [], _gpu = [];
         int _atlasDraws;
+        double _firstWait;
 
-        internal CostRun(IGpuDevice device, RendererKind renderer, string sceneName)
+        internal CostRun(IGpuDevice device, RendererKind renderer, string sceneName, int width, int height)
         {
             _device = device;
             _renderer = renderer;
-            _texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            (_sceneName, _width, _height) = (sceneName, width, height);
+            _texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D((uint)width, (uint)height,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = device.Factory.CreateFramebuffer(null, _texture);
             _commands = device.Factory.CreateCommandList();
@@ -70,8 +78,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             if (device.Capabilities.SupportsTimestamps && _commands is IGpuCommandListTimestampEnd)
                 _timestamps = device.Factory.CreateTimestampPool(2);
             _scene = new Scene3D(device, _target.Outputs, renderer: renderer);
-            _resolves = sceneName == "quality_resolve";
-            _draw = _resolves ? QualityResolve(_scene) : CascadeWide(_scene);
+            _draw = sceneName switch { "quality_resolve" => QualityResolve(_scene), "ocean" => Ocean(_scene), _ => CascadeWide(_scene) };
         }
 
         internal void Draw(int frame, bool measured, bool timePacket = false)
@@ -79,7 +86,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             _scene.Begin();
             _draw(frame);
             long start = Stopwatch.GetTimestamp();
-            _scene.PrepareFrame(Width, Height);
+            _scene.PrepareFrame(_width, _height);
             double prepare = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             if (timePacket) _packet.Add(PreparePacketAgain());
 
@@ -93,7 +100,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
                     _commands.WriteTimestamp(_timestamps, 0);
                 }
                 start = Stopwatch.GetTimestamp();
-                _scene.RenderInternal(_commands, Width, Height, _target);
+                _scene.RenderInternal(_commands, _width, _height, _target);
                 record = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
                 if (_timestamps is not null)
                     ((IGpuCommandListTimestampEnd)_commands).FinishTimestampsOnEnd(_timestamps, 1);
@@ -105,6 +112,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             double period = 0;
             bool timed = _timestamps?.TryResolve(_completion, ticks, out period) == GpuTimestampStatus.Ready;
             RequireDrawnFrame(frame);
+            if (frame == 0) _firstWait = _scene.LastWaterStats.OceanStallMs;
             if (!measured) return;
             _prepare.Add(prepare);
             _record.Add(record);
@@ -117,7 +125,11 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         {
             Assert.Equal(_renderer, _scene.LastFrameRenderer);
             Assert.True(_scene.LastFrameStats.DrawCalls > 0);
-            if (_resolves)
+            if (_sceneName == "ocean")
+            {
+                Assert.Equal(_renderer == RendererKind.Managed && frame == 0 ? 1 : 0, _scene.LastWaterStats.OceanStalls);
+            }
+            else if (_sceneName == "quality_resolve")
             {
                 Assert.Equal(AmbientOcclusionStatus.Active, _scene.EffectiveAmbientOcclusion);
                 Assert.Equal(frame > 0, _scene.LastTemporalDiagnostics.HistoryValid);
@@ -149,7 +161,7 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
             string gpu = _gpu.Count == 0 ? "not available" : $"{Summary(_gpu)} over {_gpu.Count} frames";
             output.WriteLine($"  {_renderer}: prepare {Summary(_prepare)}, record {Summary(_record)}, both {Summary(_both)}"
                 + $"{packet}, GPU {gpu}, {_scene.LastFrameStats.DrawCalls} scene draws, "
-                + $"shadow atlas drawn in {_atlasDraws} frames.");
+                + $"shadow atlas drawn in {_atlasDraws} frames, waited {_firstWait:0.0000} for the ocean of the first frame.");
         }
 
         static string Summary(List<double> samples)
@@ -200,6 +212,26 @@ public sealed class NativeRendererCostDiagnosticTests(ITestOutputHelper output)
         scene.Post.Bloom.Enabled = true;
         var draw = NativeRendererResolveTests.Stage(scene);
         return frame => draw(Swing(frame));
+    }
+
+    static Action<int> Ocean(Scene3D scene)
+    {
+        var post = scene.Post;
+        post.UseSmoothPreset();
+        post.RenderScale = RenderScale.MatchViewport;
+        post.Quality.Shadows.Mode = ShadowMode.Off;
+        var water = post.Water;
+        (water.WaveSource, water.GridMode) = (WaterWaveSource.FftOcean, WaterGridMode.Clipmap);
+        (water.SeaState.CascadeResolution, water.SeaState.CascadeCount) = (256, 3);
+        scene.Camera.Frame(Vector3.Zero, new Vector3(46f, 30f, 46f));
+        var bed = scene.LoadMesh(MeshPrimitives.Tile(160f, 1f));
+        return frame =>
+        {
+            // Managed predicts these steps exactly, so it waits in its first frame only.
+            scene.EffectTimeSeconds = frame / 64f;
+            scene.Draw(bed, Matrix4x4.CreateTranslation(0f, -12f, 0f), new Color(.18f, .2f, .18f));
+            scene.DrawWater(new WaterPlane(0f, 0f, 0f, 70f));
+        };
     }
 
     static int Swing(int frame) => Math.Abs(frame % 16 - 8);

@@ -31,6 +31,7 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
 
     internal bool IsEmpty => !_queued;
     internal bool HasBathymetry => _queued && Bathymetry.field_key != 0;
+    internal bool HasOcean => _queued && Settings.ocean.spectrum_key != 0;
 }
 
 internal sealed class NativeWaterCapture
@@ -78,6 +79,7 @@ internal sealed class NativeWaterCapture
                 _sceneLook = null;
             }
             if (_throwsCaustics) _caustics = PackCausticView(in view);
+            if (Requires(KHAOZ_RENDER_WATER_OCEAN)) _settings.ocean = PackOcean(post.Water.SeaState);
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
             CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics), in _caustics,
@@ -85,6 +87,8 @@ internal sealed class NativeWaterCapture
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
+
+    bool Requires(khaoz_render_water_parts part) => (_settings.parts & (uint)part) != 0;
 
     void Add(in WaterPlane plane, Vector3 origin, Vector3 eye, WaterSettings scene,
         in khaoz_render_environment_settings environment)
@@ -180,6 +184,16 @@ internal sealed class NativeWaterCapture
         return packed;
     }
 
+    static khaoz_render_water_ocean PackOcean(WaterSeaState sea) => new()
+    {
+        spectrum_key = NativeOceanBake.Of(sea).Key,
+        choppiness = MathF.Max(sea.Choppiness, 0f),
+        depth_metres = sea.DepthMetres,
+        foam_gain = MathF.Max(sea.FoamGain, 0f),
+        foam_bias = sea.FoamJacobianBias,
+        foam_dissipation = MathF.Max(sea.FoamDissipationPerSecond, 0f),
+    };
+
     static khaoz_render_water_look PackLook(WaterSettings water)
     {
         var row = new khaoz_render_water_look
@@ -230,6 +244,7 @@ internal sealed class NativeWaterCapture
             underwater_penumbra_per_metre = water.UnderwaterPenumbraPerMetre,
             underwater_caustics = water.UnderwaterCaustics ? 1u : 0u,
             caustic_strength = water.CausticStrength,
+            surf_breaker_index = water.SurfBreakerIndex,
         };
         Write(row.deep_color, water.DeepColor.ToVector4());
         Write(row.shallow_color, water.ShallowColor.ToVector4());

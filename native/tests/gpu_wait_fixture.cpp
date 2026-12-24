@@ -169,6 +169,7 @@ bool limit_next_color_attachments{};
 bool limit_color_attachments{};
 gpu_fixture_live_objects live_objects{};
 uint32_t live_buffers{};
+uint32_t submissions{};
 bool limit_next_fragment_storage{};
 bool limit_fragment_storage{};
 bool disable_next_timestamps{};
@@ -335,6 +336,7 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     work.pWaitSemaphoreInfos = &hold;
     const auto result = trampoline<PFN_vkQueueSubmit2>("vkQueueSubmit2")(queue, 1, &work, fence);
     if (result == VK_SUCCESS) {
+        ++submissions;
         setup_texture.submit({work.pCommandBufferInfos, work.commandBufferInfoCount});
         if (work.signalSemaphoreInfoCount != 0) {
             const auto& completion = work.pSignalSemaphoreInfos[0];
@@ -870,6 +872,15 @@ VKAPI_ATTR void VKAPI_CALL destroy_instance(VkInstance instance, const VkAllocat
 bool refuse_creation(creation_kind& kind) {
     std::lock_guard lock(control);
     return kind.refuse();
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL create_compute(VkDevice device, VkPipelineCache cache, uint32_t count,
+                                              const VkComputePipelineCreateInfo* infos,
+                                              const VkAllocationCallbacks* allocator, VkPipeline* result) {
+    if (refuse_creation(pipeline_creations))
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+    return find<PFN_vkCreateComputePipelines>(device, "vkCreateComputePipelines")(device, cache, count, infos,
+                                                                                  allocator, result);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
@@ -1423,6 +1434,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(create_sampler);
     if (symbol == "vkCreateShaderModule")
         return entry_point<PFN_vkVoidFunction>(create_shader);
+    if (symbol == "vkCreateComputePipelines")
+        return entry_point<PFN_vkVoidFunction>(create_compute);
     if (symbol == "vkCreateGraphicsPipelines")
         return entry_point<PFN_vkVoidFunction>(create_graphics);
     if (executables.enabled() && symbol == "vkGetPipelineExecutablePropertiesKHR")
@@ -1905,6 +1918,11 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_live_ob
 extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_live_buffers() {
     std::lock_guard lock(control);
     return live_buffers;
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_count_submissions() {
+    std::lock_guard lock(control);
+    return submissions;
 }
 
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_count_creations(gpu_fixture_creations* out) {

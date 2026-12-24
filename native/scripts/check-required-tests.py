@@ -616,9 +616,11 @@ WATER_VOLUME_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterVolumeTests."
 WATER_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterVolumeImageTests."
 WATER_CAUSTIC_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterCausticTests."
 WATER_CAUSTIC_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterCausticImageTests."
+OCEAN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOceanTests."
+OCEAN_FIXTURE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOceanFixtureTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
-    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
+    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus", "scene3d_fftocean")
 } | {
     WATER_CLASS + f'PlanesMatchManagedOnEveryRoute(route: "{route}")'
     for route in ("palette", "atmosphere", "msaa_atmosphere", "hdr_bloom", "ldr_msaa", "supersampled", "below",
@@ -632,8 +634,7 @@ P5_WATER_CASES = {
     WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
     for view in ("dropped", "later view")
 } | {
-    WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
-    for part in ("ocean", "bounded")
+    WATER_REFUSAL_CLASS + 'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "bounded")'
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
@@ -688,6 +689,29 @@ P5_WATER_CASES = {
 } | {
     WATER_CAUSTIC_IMAGE_CLASS + f'ThePlanEqualsTheManagedOneWordForWord(set: "{name}")'
     for name in ("arrangements", "camera sweep")
+} | {
+    OCEAN_CLASS + f'AnOceanBesideALakeMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    OCEAN_CLASS + f"EachShapeBuildsTheFoamOfManagedOnBothGrids(resolution: {side}, cascades: {cascades}, depth: {depth})"
+    for side, cascades, depth in ((32, 1, "60"), (32, 3, "1.5"), (64, 2, "60"), (64, 3, "60"), (128, 1, "1.5"),
+                                  (128, 3, "60"), (256, 1, "60"), (256, 3, "1.5"))
+} | {
+    OCEAN_CLASS + f"{method}(grid: {grid})"
+    for method in ("AnUnevenStepDrawsTheSeaOfItsOwnTime", "TheShoreShowsInThePixelsAndFollowsItsField")
+    for grid in ("CameraFocused", "Clipmap")
+} | {
+    OCEAN_CLASS + f'TheSeaFollowsItsSettingsPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused", "later view")
+} | {
+    OCEAN_FIXTURE_CLASS + f'OceanFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in (
+        "focus without strength", "warp without amplitude", "sectors without focus", "onshore focus",
+        "sector counts", "partial focus", "rotated cascades", "domain warp", "focus, rotation and warp",
+        "aged and fresh scene", "shoaling and surf", "surf under whitecaps", "travelling surf", "swapped bathymetry",
+        "beach without bathymetry", "beach", "beach without surf", "beach without shoaling", "later beach",
+        "eye height", "elevated eye", "tight glint", "distant whitecaps", "both grids", "lake beside a sea",
+        "two seas")
 } | {
     WATER_REFUSAL_CLASS + f"{method}(renderer: {renderer})"
     for method in ("AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords",
@@ -776,6 +800,7 @@ CAUSTIC_FAULTS = (
     ("False", 110, 2), ("False", 114, 3), ("False", 111, 4), ("False", 112, 3),
     ("True", 110, 2), ("True", 114, 3), ("True", 111, 4),
 )
+OCEAN_FAULTS = ((110, 2), (114, 3), (111, 4), (112, 2))
 REQUIRED = {
     "managed-metal-window-qualification": {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
@@ -1295,6 +1320,22 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"ASubmittedRefusalLeavesNoCausticAtlasThatNoRecordDrew(bodies: {bodies})" for bodies in (1, 6)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedOceanShapeKeepsTheRecordedSeaAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later in ("False", "True") for fault, creations in OCEAN_FAULTS
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "ARefusedSpectrumKeepsTheRecordedSeaAndAReplacedOneOutlivesItsFrames(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARecordRefusedAfterTheKernelsCostsTheFoamOneStepOnlyWhenItIsSubmitted(submitted: {submitted})"
+            for submitted in ("True", "False")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"OnlyManagedDrainsTheDeviceForAnOcean(renderer: {renderer})" for renderer in ("Managed", "Native")
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

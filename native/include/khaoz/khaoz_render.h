@@ -765,6 +765,17 @@ enum khaoz_render_water_parts {
     KHAOZ_RENDER_WATER_BOUNDED = 1u << 8u
 };
 
+/* The sea every plane with FFT waves draws, or all zero without one. Its waves follow the frame's effect time. */
+typedef struct khaoz_render_water_ocean {
+    uint64_t spectrum_key;  /* The caller key of a water spectrum. */
+    float choppiness;       /* Not negative. */
+    float depth_metres;     /* Zero or less means deep water. */
+    float foam_gain;        /* Not negative. */
+    float foam_bias;        /* The Jacobian under which foam grows. */
+    float foam_dissipation; /* Not negative, per second. */
+    uint32_t reserved;
+} khaoz_render_water_ocean;
+
 /* The reflected palette is present whatever the background draws. Disc directions are unit vectors to the body. */
 /* Invert the jittered raster view-projection before GPU clip correction. */
 typedef struct khaoz_render_water_settings {
@@ -784,6 +795,7 @@ typedef struct khaoz_render_water_settings {
     int32_t clipmap_ring_cells; /* As requested. The renderer rounds it to a ring it can build. */
     float clipmap_geomorph_band;
     uint32_t reserved;
+    khaoz_render_water_ocean ocean;
 } khaoz_render_water_settings;
 
 enum khaoz_render_water_wave_source { KHAOZ_RENDER_WATER_PROCEDURAL = 0, KHAOZ_RENDER_WATER_FFT_OCEAN = 1 };
@@ -847,6 +859,8 @@ typedef struct khaoz_render_water_look {
     /* Nonzero with a positive strength and procedural waves throws moving bands of light on lit receivers below. */
     uint32_t underwater_caustics;
     float caustic_strength;
+    float surf_breaker_index; /* Wave height over water depth where a crest breaks. */
+    uint32_t reserved;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
@@ -1206,6 +1220,12 @@ enum khaoz_render_diagnostic_kind {
     /* 0.125 m of a surface lands, and how dense it is. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    /* The rgba16 image the water samples for the FFT ocean as it stands, once a record has evolved one: an array */
+    /* with the displacement of each cascade, then the slope, foam and Jacobian of each. The rows of a layer come */
+    /* with those of its smaller levels, which only the clipmap grid asks for. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP = 36,
+    /* One float of foam per texel of each cascade, accumulated over the recorded frames. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     /* The rg16 float coverage and the r32 depth of what the scene leaves visible of the last group it can hide. */
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39
@@ -1433,7 +1453,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
 /* bones they index (33), a bathymetry (34), optics bindings (35) and the view of the caustics (36). */
-/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. An ocean */
+/* plane whose spectrum key has no live spectrum refuses the record with KHAOZ_ASSETS_REASON_STALE. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
@@ -1518,10 +1539,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
-/* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
-/* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
-/* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
+/* Water planes or any water part imply Water (19). It is native with every part but WATER_BOUNDED, with WATER_OCEAN */
+/* whenever a plane's look has FFT waves, and with either focus axes or clipmap levels for each plane whose waves */
+/* displace it. The looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
+/* The record of an ocean plane evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
+/* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
+/* written in place, so a host that submits the list of such a record has grown it by one step. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

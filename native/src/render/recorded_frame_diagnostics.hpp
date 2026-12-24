@@ -41,6 +41,11 @@ struct recorded_lut {
     gfx::texture_desc description{0, 0, gfx::pixel_format::rgba16_float, gfx::texture_usage::render_target};
 };
 
+struct recorded_buffer {
+    gfx::buffer_handle buffer;
+    uint32_t size_bytes;
+};
+
 struct recorded_frame_diagnostics {
     bool recorded{};
     uint32_t scene_raster_samples{};

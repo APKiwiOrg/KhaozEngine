@@ -22,6 +22,8 @@ public sealed partial class Scene3D
 
     internal IGpuTexture ManagedBathymetry => _water.BathymetryTexture;
 
+    internal IGpuTexture ManagedOceanMap => _water.OceanMap;
+
     internal IGpuTexture ManagedWaterOptics(WaterOpticsHandle field) => _water.Optics.Resolve(field).Texture;
 
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch

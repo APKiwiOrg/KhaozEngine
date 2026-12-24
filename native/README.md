@@ -1409,7 +1409,9 @@ the shadow of a caster widens per metre under water. Plane rows (kind 30) keep q
 and the absolute floor of the body. A plane without a floor says so in a flag of its own. Each names its look and, when it
 draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
 to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
-carry the cell size, ring size and geomorph band all planes share. A plane with an optics field names a row
+carry the cell size, ring size and geomorph band all planes share. A frame with a plane whose look has FFT waves
+names the spectrum of its sea there and carries the choppiness, the water depth and the gain, bias and dissipation
+of the foam. A plane with an optics field names a row
 of bindings (kind 35), which holds the key of the field, the absolute corner and reference height of the
 rectangle it covers and its size. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
@@ -1422,12 +1424,12 @@ reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
 Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES` and `WATER_CAUSTICS` as its only parts. Every look must use
-procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean and
-bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
+`WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS` and `WATER_OCEAN` as its only parts. A plane
+whose look has FFT waves needs `WATER_OCEAN`, and it needs either focus axes or clipmap levels, as a plane with a
+swell does. Bounded surfaces refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
 throw caustics, so `WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
-plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
+plane, zero for a skipped one. An ocean plane is never skipped, because nothing bounds its waves. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
 queue index.
 
@@ -1436,7 +1438,9 @@ live asset. The corner stays absolute, because the shader adds the render origin
 The rectangle of an optics field moves with the render origin, like the plane, and takes its mode and extent from
 the live asset.
 Shoaling and surf read the field only over the FFT ocean, so procedural water draws the same with and without
-one. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
+one. The slot of an ocean plane also carries the tile, the slope variance and the mean wave number of each cascade,
+the number of the smallest map level, and the depth its waves break in, which is the significant height over the
+breaker index. A procedural plane beside it has zeros there and reads no map. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
 when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
 exception the managed renderer throws.
 
@@ -1457,8 +1461,8 @@ have the same vertices and read a triangle field. Each program is created for th
 plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
 each program and optics field. A field's set leaves with the first record in which no queued plane names the
 field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
-rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, and
-black one-texel textures for the parts that are off.
+rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
+map when it has an ocean plane, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
 
@@ -1473,6 +1477,25 @@ frame does not. The column also reads the cascade atlas and the frame block, who
 zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
 any other. Recorded diagnostic 24 holds the number of planes that light the column, seen or not, and
 which of the two copies ran. A view without such a plane has none.
+
+Directly before the water pass, a view with an ocean plane evolves its sea in the same command list, whether or not
+the plane is in view. The list writes the parameter block for the frame's own effect time, dispatches `ocean.row` and
+then `ocean.column`, and the water of the frame reads the result. The GPU library orders the two dispatches and the
+draws, so the ocean needs no list of its own and nothing ever waits for it. `LastWaterStats` therefore never reports a
+stall. The work buffer, the foam, the RGBA16F map with two layers per cascade and the two kernels belong to one shape:
+points per side, cascades and whether the clipmap asks for the smaller levels. Those live in a second image, because a
+storage binding covers one level, and the base levels are copied into it before the chain is made. A new shape creates
+all of it first, starts without foam and replaces the old one when its record succeeds. A new spectrum of the same
+shape gets a set of its own and keeps the foam. A view without an ocean keeps everything, and a renderer that never
+sees one creates none of it.
+
+The foam grows by the time since the last recorded ocean, at most 0.1 seconds. A step back, a pause and a step that is
+no number count as zero. A view that is dropped or refused leaves that time where it was. The foam is written in place,
+so a host that submits the list of a refused record has grown it by one step, and the next record grows it by its own
+step from there. That is accepted. The map and its levels are written again by every record, so nothing else remains
+of such a list. Recorded diagnostic 36 copies the image the water samples, each layer with its levels in turn, and 37
+the foam, one float per texel of each cascade. A record whose spectrum key has no live spectrum of the packed shape is
+refused with `KHAOZ_ASSETS_REASON_STALE`.
 
 A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
 record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
@@ -1733,12 +1756,12 @@ A device drain waits on submitted work and returns the GPU ABI's completion resu
 blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
 with a window surface.
-RGBA readback takes the source description from the caller. Submit writes to the single-level,
-single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
-texture and returns packed top-left-origin rows.
+Readback takes the source description from the caller. Submit writes to the single-sample source before
+calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
+array layer in turn from its base level down. A buffer comes back as its bytes.
 
-The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields and
-bathymetries into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
+bathymetries and ocean spectra into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1761,6 +1784,11 @@ key is a number for its object and the object's revision, because two fresh obje
 Neither field changes once it exists. An edited or replaced bathymetry is a new asset, so its upload never
 waits for the device, and the old one retires after the first record that carried the new one. Unpublishing
 drops the key at once and keeps the texture until the host releases its token.
+
+An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 64, 128 or 256 wave numbers a side,
+with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
+it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
+changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated

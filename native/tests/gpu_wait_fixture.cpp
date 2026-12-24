@@ -117,6 +117,7 @@ std::thread::id teardown_thread;
 bool retirement_entered{};
 bool permit_retirement{};
 bool lose_submit{};
+bool lose_command_pool{};
 std::atomic_bool lose_counter{};
 bool fail_idle{};
 bool hold_idle{};
@@ -1263,6 +1264,11 @@ VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, cons
 
 VKAPI_ATTR VkResult VKAPI_CALL create_command_pool(VkDevice device, const VkCommandPoolCreateInfo* desc,
                                                    const VkAllocationCallbacks* allocator, VkCommandPool* pool) {
+    {
+        const std::lock_guard lock(control);
+        if (std::exchange(lose_command_pool, false))
+            return VK_ERROR_DEVICE_LOST;
+    }
     const auto result = find<PFN_vkCreateCommandPool>(device, "vkCreateCommandPool")(device, desc, allocator, pool);
     if (result == VK_SUCCESS) {
         std::lock_guard lock(control);
@@ -1551,6 +1557,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::lose_next_counter_read:
         lose_counter = true;
+        break;
+    case gpu_fixture_command::lose_next_command_pool:
+        lose_command_pool = true;
         break;
     case gpu_fixture_command::fail_next_idle:
         fail_idle = true;

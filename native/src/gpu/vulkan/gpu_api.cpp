@@ -13,7 +13,7 @@ using khaoz::vulkan::with_owner;
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {
     gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
-    require_live();
+    require_operational();
 }
 
 namespace {
@@ -92,31 +92,37 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
                                                 khaoz_gpu_refusal* refusal) {
     return with_owner(id, refusal, [&] {
         output(completed) = 0;
-        if (timeout_ns != std::numeric_limits<uint64_t>::max()) {
-            registry().inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
-            const auto device = khaoz::vulkan::try_device_for(id);
-            if (device == nullptr)
+        const bool lost = end_on_loss(id, refusal, [&] {
+            if (timeout_ns != std::numeric_limits<uint64_t>::max()) {
+                registry().inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
+                const auto device = khaoz::vulkan::try_device_for(id);
+                if (device == nullptr)
+                    return;
+                std::unique_lock queue(device->submission_gate, std::try_to_lock);
+                if (!queue || !device->queue_available())
+                    return;
+                std::unique_lock lock(device->mutex, std::try_to_lock);
+                if (lock)
+                    *completed = device->drain({queue, lock}, timeout_ns);
                 return;
-            std::unique_lock queue(device->submission_gate, std::try_to_lock);
-            if (!queue || !device->queue_available())
-                return;
-            std::unique_lock lock(device->mutex, std::try_to_lock);
-            if (lock)
-                *completed = device->drain({queue, lock}, timeout_ns);
-            return;
-        }
-        const auto device = device_for(id);
-        const deliver_validation_on_exit delivery{*device, true};
-        std::unique_lock queue(device->submission_gate);
-        device->require_queue_available();
-        std::unique_lock lock(device->mutex);
-        *completed = device->drain({queue, lock}, timeout_ns);
+            }
+            const auto device = device_for(id);
+            const deliver_validation_on_exit delivery{*device, true};
+            std::unique_lock queue(device->submission_gate);
+            device->require_queue_available();
+            std::unique_lock lock(device->mutex);
+            *completed = device->drain({queue, lock}, timeout_ns);
+        });
+        // Nothing on a lost device is still running.
+        if (lost)
+            *completed = 1;
     });
 }
 
 khaoz_status khaoz::vulkan::legacy::device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns,
                                                            khaoz_gpu_refusal* refusal) {
-    return with_owner(id, refusal, [&] { device_for(id)->drain_for_close(timeout_ns); });
+    return with_owner(id, refusal,
+                      [&] { end_on_loss(id, refusal, [&] { device_for(id)->drain_for_close(timeout_ns); }); });
 }
 
 khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal) {
@@ -126,6 +132,7 @@ khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gp
         const deliver_validation_on_exit delivery{*device};
         std::unique_lock lock(device->mutex);
         device->close(lock);
+        const auto loss = loss_record(id);
         auto children = [&] {
             try {
                 return registry().detach_device(id);
@@ -141,6 +148,8 @@ khaoz_status khaoz::vulkan::legacy::device_destroy(khaoz_gpu_handle id, khaoz_gp
         lock.unlock();
         children.clear();
         device->release();
+        if (loss && refusal != nullptr)
+            *refusal = *loss;
     });
 }
 

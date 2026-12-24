@@ -360,6 +360,11 @@ Every failure latches, not only the codes that sound device-level. The GPU seam 
 command buffer whose work Metal discarded, so a frame that failed would otherwise be followed by one reading its
 results, and stopping is the conservative direction.
 
+The C++ candidate latches the same first failure in the library and reports it with the same ERROR line and
+`deviceLossReason`. Submits, uploads, recording, waits, presents and releases after it do nothing and throw nothing,
+and a window closes. A map still returns the memory, `TryReadBuffer` throws `ObjectDisposedException`, and
+timestamps refuse.
+
 Teardown drains first, then flips liveness, then releases the queue and the device, in that order. Metal has no
 device-level wait, so the drain is an empty command buffer committed and waited on, which covers the whole queue
 because a queue executes in enqueue order.

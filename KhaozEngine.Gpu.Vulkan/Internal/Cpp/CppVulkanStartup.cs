@@ -48,10 +48,9 @@ internal static class CppVulkanStartup
         {
             device = open(true);
         }
-        catch (VulkanValidationException refusal) when (refusal.Reason == VulkanValidationRefusal.MessengerUnavailable)
+        catch (VulkanValidationException refusal) when (refusal.LayerMissing
+            && !VulkanValidationRequirements.IsCi(Environment.GetEnvironmentVariable("CI")))
         {
-            if (VulkanValidationRequirements.IsCi(Environment.GetEnvironmentVariable("CI")) || !CppValidationLayer.IsMissing())
-                throw;
             log.Warn(VulkanValidation.LayerUnavailableWarning(validation));
             armed = false;
             device = open(false);

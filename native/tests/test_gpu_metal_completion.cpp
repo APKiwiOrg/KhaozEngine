@@ -730,9 +730,13 @@ TEST_SUITE("GpuMetal") {
         khaoz_gpu_refusal refusal{};
         CHECK(khaoz_gpu_submit(device.owner, device.commands, nullptr, 0, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_NOT_SEALED));
-        CHECK(khaoz_gpu_commands_begin(device.owner, device.commands, &refusal) == KHAOZ_ERROR_FAULTED);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
-        CHECK(refusal.driver_result == 4);
+        for (uint32_t frame = 0; frame < 4; ++frame) {
+            device.begin();
+            device.end();
+            ok(khaoz_gpu_submit(device.owner, device.commands, &device.fence, 1, &refusal));
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+            CHECK(refusal.driver_result == 4);
+        }
 
         khaoz_gpu_device_info_v3 info{};
         info.size = sizeof(info);
@@ -744,10 +748,99 @@ TEST_SUITE("GpuMetal") {
         CHECK(signaled == 1);
         ok(khaoz_gpu_resource_destroy(device.owner, device.fence, nullptr));
         const auto owner = std::exchange(device.owner, 0);
-        CHECK(khaoz_gpu_device_destroy(owner, &refusal) == KHAOZ_ERROR_FAULTED);
+        ok(khaoz_gpu_device_destroy(owner, &refusal));
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         CHECK(refusal.driver_result == 4);
         CHECK_FALSE(candidate->route().enabled());
         CHECK(khaoz_gpu_resource_destroy(owner, device.commands, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+    }
+
+    TEST_CASE("MetalLossWhileRecordingLeavesNothingToCatch") {
+        const metal_fixture device;
+        const auto candidate = device_for(device.owner);
+        const auto list = device.list();
+        const auto fence = device.fence();
+        const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto uniform = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        const uint32_t before = 23;
+        ok(khaoz_gpu_buffer_update(device.owner, staging, 0, &before, sizeof(before), nullptr));
+        ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
+        ok(khaoz_gpu_commands_copy_buffer(device.owner, list, uniform, 0, staging, 4, 4, nullptr));
+
+        CHECK(candidate->route().loss() == std::nullopt);
+        candidate->route().publish(2, "The GPU reset the device.");
+        const auto check_loss = [](const khaoz_gpu_refusal& refusal) {
+            CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+            CHECK(refusal.driver_result == 2);
+            REQUIRE(refusal.driver_call != nullptr);
+            CHECK(std::string_view{refusal.driver_call} == "addCompletedHandler (a submitted command buffer)");
+        };
+
+        khaoz_gpu_refusal refusal{};
+        const uint32_t after = 47;
+        ok(khaoz_gpu_commands_update_buffer(device.owner, list, uniform, 0, &after, sizeof(after), &refusal));
+        check_loss(refusal);
+        ok(khaoz_gpu_commands_copy_buffer(device.owner, list, uniform, 0, staging, 0, 4, &refusal));
+        check_loss(refusal);
+        const khaoz_gpu_dispatch_desc groups{sizeof(groups), KHAOZ_GPU_DESCRIPTOR_VERSION, 1, 1, 1};
+        ok(khaoz_gpu_commands_dispatch(device.owner, list, &groups, &refusal));
+        check_loss(refusal);
+        ok(khaoz_gpu_commands_end(device.owner, list, &refusal));
+        check_loss(refusal);
+        ok(khaoz_gpu_submit(device.owner, list, &fence, 1, &refusal));
+        check_loss(refusal);
+        ok(khaoz_gpu_buffer_update(device.owner, uniform, 0, &after, sizeof(after), &refusal));
+        check_loss(refusal);
+
+        uint32_t complete{};
+        ok(khaoz_gpu_device_wait(device.owner, 0, &complete, &refusal));
+        CHECK(complete == 1);
+        check_loss(refusal);
+        device.wait();
+        ok(khaoz_gpu_device_drain_for_close(device.owner, forever, &refusal));
+        check_loss(refusal);
+
+        // Metal memory outlives the loss, so a map gives the bytes and a fenced read still refuses.
+        void* mapped{};
+        ok(khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+        REQUIRE(mapped != nullptr);
+        CHECK(*static_cast<const uint32_t*>(mapped) == before);
+        ok(khaoz_gpu_buffer_unmap(device.owner, staging, nullptr));
+        uint32_t value{};
+        CHECK(khaoz_gpu_buffer_try_read(device.owner, staging, fence, 0, &value, sizeof(value), &complete, &refusal) ==
+              KHAOZ_ERROR_FAULTED);
+        check_loss(refusal);
+        ok(khaoz_gpu_resource_destroy(device.owner, device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX)), nullptr));
+
+        auto loss = record<khaoz_gpu_device_loss>();
+        ok(khaoz_gpu_device_read_loss(device.owner, &loss, nullptr));
+        CHECK(loss.lost == 1);
+        CHECK(loss.driver_result == 2);
+        CHECK(std::string_view{loss.detail} == "The GPU reset the device.");
+    }
+
+    TEST_CASE("MetalLossEndsAMapThatWaitsForTheGpu") {
+        const metal_fixture device;
+        const auto candidate = device_for(device.owner);
+        const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto list = device.list();
+        ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
+        const auto held = NS::TransferPtr(candidate->adapter().newSharedEvent());
+        list_for(device.owner, list)->work->buffer().encodeWait(held.get(), 1);
+        ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
+        ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
+
+        void* mapped{};
+        khaoz_gpu_refusal loss{};
+        auto map = std::async(std::launch::async, [&] {
+            return khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, &loss);
+        });
+        candidate->route().publish(2);
+        const auto status = map.get();
+        held->setSignaledValue(1);
+        ok(status);
+        CHECK(mapped != nullptr);
+        CHECK(loss.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+        ok(khaoz_gpu_buffer_unmap(device.owner, staging, nullptr));
     }
 }

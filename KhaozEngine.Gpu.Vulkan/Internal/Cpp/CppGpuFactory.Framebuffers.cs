@@ -30,7 +30,7 @@ internal sealed unsafe partial class CppGpuFactory
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_framebuffer_create(device.Handle, &desc, &handle, &refusal);
             CheckFramebuffer(in refusal, colors, depthAttachment);
-            Check(status, in refusal, nameof(CreateFramebuffer), nameof(colour));
+            device.Check(status, in refusal, nameof(CreateFramebuffer), nameof(colour));
             var first = colors.Length == 0 ? depthAttachment! : colors[0];
             var outputs = new GpuOutputDescription(depthAttachment?.Format, Array.ConvertAll(colors, texture => texture.Format))
                 .WithSampleCount((int)first.SampleCount);

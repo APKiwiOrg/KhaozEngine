@@ -72,7 +72,7 @@ khaoz_status khaoz::metal::legacy::buffer_create(khaoz_gpu_handle owner, const k
 
 khaoz_status khaoz::metal::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                  const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return with_work(owner, refusal, [&](auto& device) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->logical_size, {offset, length}, id);
@@ -92,14 +92,15 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
         buffer_use use{id, target, {0, target->logical_size}};
         uint64_t reservation{};
+        // Metal memory stays mapped after a loss, so a map gives its address and waits for nothing.
         if (target->stride != 0)
-            device.settle_current_segment(*target, mode == read_mode);
+            end_on_loss(owner, nullptr, [&] { device.settle_current_segment(*target, mode == read_mode); });
         {
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             use.window.offset = uint64_t{target->stride} * device.current_segment();
             std::shared_ptr<submission> busy;
-            if (mode != read_mode) {
+            if (mode != read_mode && !device.route().lost()) {
                 device.completed_value();
                 busy = device.conflicting_write(use);
             }
@@ -117,12 +118,14 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
         try {
             device.test_checkpoints().buffer_map_reserved.pause();
             if (mode != write_mode)
-                static_cast<void>(device.drain(wait_budget(infinite_wait)));
+                end_on_loss(owner, nullptr,
+                            [&] { static_cast<void>(device.drain(wait_budget(infinite_wait))); });
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             if (!target->map || target->map_generation != reservation)
                 refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The Metal map was revoked", id);
             result = target->contents + use.window.offset;
+            report_loss(owner, refusal);
         } catch (...) {
             const std::lock_guard lock(device.state());
             if (target->map && target->map_generation == reservation) {
@@ -139,7 +142,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
 khaoz_status khaoz::metal::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                 khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); }, false);
+    return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); });
 }
 
 khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,

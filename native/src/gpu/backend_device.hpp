@@ -4,6 +4,7 @@
 #include "query_contract.hpp"
 
 #include <array>
+#include <optional>
 #include <span>
 
 namespace khaoz::gpu {
@@ -67,6 +68,10 @@ class backend_device {
     }
     virtual void require_call(khaoz_gpu_handle owner) = 0;
     virtual void frame_boundary(khaoz_gpu_handle owner);
+    // Only the boundary's thread calls this, once per boundary. Each loss is given once.
+    virtual std::optional<khaoz_gpu_refusal> take_surface_loss() noexcept { return std::nullopt; }
+    // The registry already holds the first call and its result. A backend adds the driver's own sentence.
+    virtual void describe_loss(khaoz_gpu_device_loss&) const noexcept {}
     virtual khaoz_gpu_presentation_snapshot read_presentation(khaoz_gpu_handle owner);
     virtual void configure_presentation(khaoz_gpu_handle owner, const khaoz_gpu_presentation_config&) {
         require_call(owner);

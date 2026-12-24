@@ -303,6 +303,13 @@ which is the one thing this backend could not inherit: the incumbent's `CheckRes
 session log and the telemetry header's `deviceLossReason`. The managed windowed device keeps native ownership
 through terminal teardown and releases its children after the close drain.
 
+The C++ candidate writes the same line and the same reason. The library keeps the first call that reported the
+loss, so a map, a drain or a compiler read that comes later names that call and not itself
+([#2056](https://github.com/APKiwiOrg/KhaozEngine/issues/2056)). Its submit call is `vkQueueSubmit2`. Submits,
+uploads, recording, waits, presents and releases on the lost device do nothing and throw nothing. On either
+provider a creation that needs the driver throws an `InvalidOperationException`, and a fence or a framebuffer is
+still created. The managed provider also still returns a shader or a layout that its cache holds.
+
 ## Optional compiler and memory diagnostics
 
 Set `KE_VULKAN_PIPELINE_DIAGNOSTICS=1` before creating the Vulkan device to request a separate compiler
@@ -838,6 +845,7 @@ writes are available to the host when its fence signals.
 
 **And both `Map` overloads refuse a LOST device** ([#551](https://github.com/APKiwiOrg/KhaozEngine/issues/551)),
 with `VulkanDeviceMapRefusal.LossLatched` and the published `LossReason`, `LossSite` and `ResultCode`.
+`MapForRead` and `TryReadBuffer` do the same, and so does the C++ candidate.
 A dead token with no published loss uses `DeadWithoutLossRecord` and null loss fields.
 Both overloads refuse access after operational loss, before flushing setup, draining work or
 invalidating mapped memory. A lost windowed device retains native ownership until terminal close
@@ -1673,9 +1681,9 @@ controlled engine point. `sync` adds synchronization validation and reports haza
 are case-insensitive and trimmed. `false`, `no` and `off` also disable validation, while `true`, `yes` and `on`
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
-The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. It
-asks the Vulkan loader for its layers, so a layer that is installed but cannot start is still refused with
-`MessengerUnavailable`.
+The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. The
+native library has a refusal reason of its own for a layer the loader does not list, so a layer that is installed
+but cannot start is still refused with `MessengerUnavailable`.
 
 The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
 know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
@@ -1960,14 +1968,15 @@ sequences, even when the framebuffer object and dimensions are unchanged.
 
 The frame route coalesces resize, VSync and capture requests, including zero extent and same-size restore.
 It uses an orphan of the same color format while the drawable is suspended or the surface is lost.
+The boundary that loses the surface logs the managed provider's ERROR line once.
 Entering the suspended state refreshes capture support from the surface without creating a swapchain.
 The internal windowed device implements [`IGpuSwapchainCapture`](../KhaozEngine.Gpu/README.md#igpuswapchaincapture).
 Window frame taps request transfer source usage, then record a copy of the image bound by the frame's
 own list. The candidate materializes a pending clear before copying. A superseded binding reports
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
 The candidate close drain waits for submitted commands up to the native window close budget.
-It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
-ordinary refusal. Definitive close retains all outstanding presentation ownership until graphics work and
+It leaves device ownership intact and can be tried again after a timeout. On a lost device it
+returns at once. Definitive close retains all outstanding presentation ownership until graphics work and
 the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance.
 On MoltenVK close retires completed timestamp submissions without allocating a fence snapshot.
 `VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease live for owner-thread retry.
@@ -2109,11 +2118,11 @@ records nothing and leaves a pending render pass open. An upload checks its subr
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
 Both providers check for an open staging map before testing fence completion. The candidate reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
-refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
-checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
-a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+Both providers check device disposal first, then refuse every map after a device loss with
+`VulkanDeviceMapRefusal.LossLatched`. The candidate can report a staging usage refusal ahead of the loss for a
+released sampled texture or a sampled texture with a foreign or released fence.
+[#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044) After a loss both close open maps, reject a short
+upload and drop a complete one.
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
@@ -2211,7 +2220,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanInstanceUnsupportedException`, `VulkanInstanceRefusal.ConfigurationIncompatible` | Refuses acquiring an instance configuration not satisfied by the live process-wide instance. | `LiveWindowed`, `LiveWindowKind`, `LiveValidationMode`, `RequestedWindowed`, `RequestedWindowKind`, `RequestedValidationMode` |
 | `VulkanInstanceStateException`, `VulkanInstanceRefusal.FactoryReturnedNull` | Refuses an instance factory that returns no instance. | No additional identifiers |
 | `VulkanResultException`, `VulkanResultRefusal.NativeCallFailed` | Refuses a Vulkan or allocator call returning an error result. | `Call`, `ResultCode`, `ResultToken` |
-| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. | `Call`, `ResultCode` |
+| `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceLost` | Refuses a candidate operation after device loss. `Call` is the first call that reported it. | `Call`, `ResultCode`, `ResultToken` |
 | `VulkanResultException`, `VulkanResultRefusal.CandidateDeviceFaulted` | Refuses a candidate operation when the device cannot proceed. | `Call` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionFenceArmed` | Refuses a candidate submit that uses an armed completion fence. | `Call`, `FenceHandle` |
 | `VulkanResultException`, `VulkanResultRefusal.CompletionWaitInconclusive` | Refuses a candidate drain when the wait was inconclusive. | `Call` |

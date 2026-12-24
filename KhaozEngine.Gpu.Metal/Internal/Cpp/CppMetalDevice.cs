@@ -17,7 +17,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
     ulong _handle;
     bool _fencePollTerminal;
     volatile bool _syncToVerticalBlank;
-    GpuDeviceDiagnostics _diagnostics;
+    readonly bool _softwareAdapter;
 
     internal CppMetalDevice(ulong handle, GpuEffectiveDiagnosticConfiguration? configuration = null)
     {
@@ -47,7 +47,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
             ReportsNoAttachmentSampleCounts = info.sample_count_mask == 0,
             MaxRenderTexture2DDimension = facts.max_render_texture_dimension,
         };
-        _diagnostics = ReadDiagnostics(in facts);
+        _softwareAdapter = facts.software_adapter != 0;
         Factory = new CppMetalFactory(this);
     }
 
@@ -77,8 +77,8 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
         {
             lock (_lifetime)
             {
-                if (_handle != 0) CaptureDiagnostics();
-                return _diagnostics;
+                if (!_loss.IsLost) ReadLoss();
+                return new(_softwareAdapter, _loss.HeaderValue);
             }
         }
     }
@@ -100,22 +100,15 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
 
     void Destroy(Action? beforeDestroy)
     {
+        if (!_loss.IsLost) ReadLoss();
         ulong handle = Interlocked.Exchange(ref _handle, 0);
         if (handle == 0) return;
         try
         {
             beforeDestroy?.Invoke();
             khaoz_gpu_refusal refusal;
-            int status = khaoz_gpu_device_destroy(handle, &refusal);
-            bool lost = IsLost(in refusal);
-            if (!lost) Check(status, in refusal, nameof(Dispose));
+            Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
             Volatile.Write(ref _fencePollTerminal, true);
-            if (lost)
-            {
-                lock (_lifetime)
-                    _diagnostics = new(_diagnostics.SoftwareAdapter, LossDescription(in refusal));
-                if (_presentation is not null) Check(status, in refusal, nameof(Dispose));
-            }
         }
         catch
         {
@@ -135,23 +128,4 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
         fixed (khaoz_gpu_refusal* error = &refusal)
             return khaoz_gpu_device_describe_v3(_handle, description, error);
     }
-
-    void CaptureDiagnostics()
-    {
-        if (Describe(out var info, out _) != 0) return;
-        if (info.legacy.device_lost == 0) return;
-
-        khaoz_gpu_refusal refusal;
-        uint completed;
-        khaoz_gpu_device_wait(_handle, 0, &completed, &refusal);
-        _diagnostics = new(_diagnostics.SoftwareAdapter, IsLost(in refusal) ? LossDescription(in refusal)
-            : "Metal command buffer failed");
-    }
-
-    static string LossDescription(in khaoz_gpu_refusal refusal)
-        => $"Metal command buffer failed with error {refusal.driver_result}";
-
-    static GpuDeviceDiagnostics ReadDiagnostics(in khaoz_gpu_device_info info)
-        => new(info.software_adapter != 0, info.device_lost != 0 ? "Metal device lost" : null);
-
 }

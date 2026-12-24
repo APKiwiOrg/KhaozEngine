@@ -168,6 +168,7 @@ gpu::timestamp_read timestamp_pool::read(const timestamp_read_context& context) 
 
 khaoz_gpu_handle device::create_timestamp_pool(gpu::timestamp_pool_request request) {
     require_call(request.owner);
+    route().require_live();
     require_support(timestamps_, request.owner);
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     auto pool = std::make_shared<timestamp_pool>(adapter(), timestamps_, request.capacity, timestamp_checkpoints_);
@@ -178,6 +179,7 @@ khaoz_gpu_handle device::create_timestamp_pool(gpu::timestamp_pool_request reque
 
 gpu::timestamp_recording_info device::inspect_timestamp_recording(gpu::timestamp_recording_target target) {
     require_call(target.owner);
+    route().require_live();
     const auto list = list_for(target.owner, target.commands);
     const auto& work = list->require_recording(target.commands);
     require_support(timestamps_, target.commands);
@@ -188,6 +190,7 @@ gpu::timestamp_recording_info device::inspect_timestamp_recording(gpu::timestamp
 
 void device::record_timestamps(const gpu::timestamp_record_request& request) {
     require_call(request.target.owner);
+    route().require_live();
     const auto list = list_for(request.target.owner, request.target.commands);
     auto& work = list->require_recording(request.target.commands);
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());

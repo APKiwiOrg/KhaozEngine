@@ -119,13 +119,18 @@ class handles {
     struct device_fault_update {
         uint32_t value;
         bool lost;
+        const char* call{};
     };
+
+    std::optional<device_loss> loss(khaoz_gpu_handle device) const noexcept { return slots_.loss(device); }
 
     // The device gate or an active driver call keeps the token attached during fault publication.
     void set_device_fault(khaoz_gpu_handle id, device_fault_update update) noexcept {
         if (update.value == 0)
             return;
         const auto loss = update.lost ? static_cast<uint32_t>(handle_flag::device_lost) : 0u;
+        if (update.lost)
+            slots_.name_loss(id, update.call);
         auto& properties = slots_.properties(id);
         auto current = properties.load();
         const auto failure = (uint64_t{update.value} << 32u) | loss;

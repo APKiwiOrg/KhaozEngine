@@ -209,7 +209,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
         return call(refusal, [&] {
             validation_delivery::require_outside(id);
             if (backend == legacy_backend::metal_native) {
-                khaoz::metal::destroy_gpu_device(id);
+                const auto loss = khaoz::metal::destroy_gpu_device(id);
+                if (loss && refusal != nullptr)
+                    *refusal = *loss;
             } else {
                 const auto device = registry().get<backend_device>(0, id, KHAOZ_GPU_KIND_DEVICE);
                 registry().detach_device(id);

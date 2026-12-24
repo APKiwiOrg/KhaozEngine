@@ -25,6 +25,8 @@ public sealed partial class CandidateTests
         DetachAllocationFailure = 6,
         MixedSoftwareAdapters = 7,
         WithoutPresentFences = 8,
+        SurfaceLostAtPresent = 9,
+        DeviceLostAtPresent = 10,
     }
 
     [NativeFact]
@@ -313,10 +315,15 @@ public sealed partial class CandidateTests
     static IGpuCommandList RecordClear(IGpuDevice device, IGpuFramebuffer framebuffer)
     {
         var commands = device.Factory.CreateCommandList();
+        RecordClear(commands, framebuffer);
+        return commands;
+    }
+
+    static void RecordClear(IGpuCommandList commands, IGpuFramebuffer framebuffer)
+    {
         commands.Begin();
         commands.SetFramebuffer(framebuffer);
         commands.ClearColorTarget(0, new Color(0.5f, 0.25f, 1f, 1f));
         commands.End();
-        return commands;
     }
 }

@@ -177,11 +177,7 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
     const auto slot = work.slot;
     const auto timestamp_keepalive = item->timestamp_keepalive ? item : std::shared_ptr<submission>{};
     work.commands->addCompletedHandler(^(MTL::CommandBuffer* finished) {
-      if (completion->enabled() && finished->status() == MTL::CommandBufferStatusError) {
-          const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-          const auto* error = finished->error();
-          completion->publish(error == nullptr ? -1 : static_cast<int32_t>(error->code()));
-      }
+      completion->publish_failure(*finished);
       slot->release();
       // A lost device can drop pending receipts before an unretained setup buffer completes.
       static_cast<void>(setup_keepalive);

@@ -329,7 +329,7 @@ cleanup, including the instance surface.
 Before close, `khaoz_gpu_device_drain_for_close` can wait for the submitted graphics and setup
 commands on either native candidate. It does not submit pending setup, wait for presentation or
 revoke handles. Its timeout is capped at the backend close budget. Use zero for a non-waiting
-probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its ordinary refusal.
+probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and a lost device returns success at once.
 A host call in progress returns a retryable refusal without waiting for the host.
 
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
@@ -627,6 +627,16 @@ Dynamic-offset alignment and range refusals carry the ring base, range offset, c
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
+
+A device loss ends work without a refusal. The device keeps the first Vulkan call that returned
+`VK_ERROR_DEVICE_LOST`, or Metal's first failed command buffer, with its driver result. From then on recording,
+upload, submit, wait, frame boundary, close drain and destroy calls succeed, do nothing and put
+`KHAOZ_GPU_REASON_DEVICE_LOST` with that first call in the refusal record. Fences read as signaled. Fenced buffer
+reads, timestamps, pipeline reports and pipeline cache reads refuse with the same call and result. So do Vulkan
+maps and every Vulkan creation except a fence and a framebuffer. A Metal map succeeds with that record, and Metal
+still creates.
+`khaoz_gpu_device_read_loss` returns the call, the result and Metal's own description at any time. A frame
+boundary that loses the window surface succeeds with `KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST` once.
 
 `khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
 registry or device lock or a driver call. Initialize the output size and version before the call.

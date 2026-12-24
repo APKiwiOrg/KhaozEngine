@@ -14,6 +14,9 @@ khaoz_tiles_hash_bytes
 khaoz_tiles_is_drawable
 khaoz_tiles_is_water
 khaoz_tiles_lattice_position
+khaoz_tiles_layer_create
+khaoz_tiles_layer_release
+khaoz_tiles_layer_usage
 khaoz_tiles_load_catalog_source
 khaoz_tiles_lowest_corner
 khaoz_tiles_patch_collision_map

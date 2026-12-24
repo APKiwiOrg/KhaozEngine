@@ -23,10 +23,12 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
+#include "tiles_shared_region.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -286,6 +288,87 @@ void measure_unchanged_region(const exported_world& world, region_coord region) 
     khaoz_worldstore_destroy_document(document);
 }
 
+/// The region with another height in one corner. The same edit again takes it back.
+region_block with_one_edit(const std::string& rows) {
+    region_block body;
+    std::uint64_t revision = 0;
+    require(decode_region_rows(rows, body, revision), "The rows of the region are broken");
+    auto& heights = body.planes.at(0).heights;
+    std::vector<std::int16_t> values(4096);
+    if (heights)
+        values.assign(heights->begin(), heights->end());
+    values.at(65) = static_cast<std::int16_t>(-1 - values.at(65));
+    heights.emplace(values);
+    return body;
+}
+
+/// One edited region in every kind of full patch. Each patch brings the other of two versions, so each one publishes.
+void measure_edits(const exported_world& world, region_coord region) {
+    const auto [document, first] = open_world(world);
+    const auto& stored = stored_region(world, region);
+    const std::array rows{stored, std::pair(region, encode_region_rows(with_one_edit(stored.second)))};
+    khaoz::test::shared_region shared(with_one_edit(stored.second));
+    const auto edited = with_one_edit(encode_region_rows(with_one_edit(stored.second)));
+    const auto& heights = required_row(edited.planes.at(0).heights);
+    const khaoz::test::owned_layer other_heights(std::span(heights.data(), heights.size()));
+    std::array tables{shared.planes, shared.planes};
+    std::span(tables[0].at(0).layers)[0] = other_heights.token;
+
+    enum class form : std::uint8_t { all_inline, one_inline, one_shared };
+    auto info = first;
+    const auto add_edits = [&](std::string_view name, form kind) {
+        std::array<std::vector<khaoz_tiles_patch_region>, 2> patches;
+        for (std::size_t version = 0; version < patches.size(); ++version)
+            for (const auto& resident : world.regions) {
+                const bool changed = resident.first == region;
+                auto& row =
+                    patches[version].emplace_back(row_of(changed ? rows[version] : resident, patches[version].size()));
+                if (!changed && kind != form::all_inline) {
+                    row.action = KHAOZ_TILES_RETAIN;
+                    row.rows = nullptr;
+                    row.row_bytes = 0;
+                } else if (changed && kind == form::one_shared) {
+                    row.rows = bytes_of(shared.rows);
+                    row.row_bytes = static_cast<std::uint32_t>(shared.rows.size());
+                    row.planes = tables[version].data();
+                    row.plane_count = static_cast<std::uint32_t>(tables[version].size());
+                }
+            }
+        auto patch = empty_patch();
+        if (kind == form::one_shared)
+            patch.tag = KHAOZ_TILES_SHARED_LIVE;
+        patch.lineage = info.lineage;
+        patch.header = bytes_of(world.header);
+        patch.header_bytes = static_cast<std::uint32_t>(world.header.size());
+        patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
+        std::size_t version = 0;
+        const auto send = [&, token = document] {
+            version ^= 1U;
+            patch.expected_base = info.generation;
+            patch.prior_binding = info.binding;
+            patch.regions = patches[version].data();
+            patch.region_count = static_cast<std::uint32_t>(patches[version].size());
+            const auto next = apply(token, patch);
+            const bool published = next.generation == info.generation + 1;
+            info = next;
+            return published ? &info : nullptr;
+        };
+        // The first shared patch finds other buffers in the base, and the later ones find their own.
+        require(send() && send(), "A patch did not change its region");
+        add_row(name, send);
+    };
+    add_edits("edit in a full patch", form::all_inline);
+    add_edits("edit with the others retained", form::one_inline);
+    add_edits("shared edit with the others retained", form::one_shared);
+    khaoz_worldstore_destroy_document(document);
+    add_row("layer of 4096 values made and released", [&] {
+        khaoz_worldstore_token token{};
+        void* data = nullptr;
+        const bool made = khaoz_tiles_layer_create(2, 4096, heights.data(), &token, &data) == KHAOZ_OK;
+        return made && khaoz_tiles_layer_release(token) == KHAOZ_OK ? &info : nullptr;
+    });
+}
+
 /// Both batches, the read of one that the cache holds, and what the objects, the lattice and the samples take of one.
 void measure_cover(const khaoz::fp::FpScope& scope, const published_world& world, region_coord region) {
     const auto& snapshot = *world.snapshot;
@@ -413,6 +496,7 @@ void measure(const std::vector<std::string>& arguments) {
                                      outcome);
     });
     measure_unchanged_region(world, region);
+    measure_edits(world, region);
     const auto roomy = publish(with_full_room(world, region));
     const tile_coord middle{region.rx * 64 + 32, region.rz * 64 + 32, 0};
     const auto fill = std::make_unique<interior_fill>();

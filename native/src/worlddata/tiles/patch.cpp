@@ -4,6 +4,7 @@
 #include "manifest_rows.hpp"
 #include "region_read.hpp"
 #include "region_rows.hpp"
+#include "shared_planes.hpp"
 #include "version_facts.hpp"
 #include "wire.hpp"
 
@@ -22,10 +23,24 @@ std::optional<std::string_view> payload(const void* data, uint32_t count) {
     return std::string_view(static_cast<const char*>(data), count);
 }
 
+/// Whether the row of a region says only what its action and the kind of the patch allow.
+bool has_valid_shape(const khaoz_tiles_patch_desc& d, const khaoz_tiles_patch_region& r) {
+    const bool upsert = r.action == KHAOZ_TILES_UPSERT;
+    const bool shared = upsert && d.tag == KHAOZ_TILES_SHARED_LIVE;
+    if (r.reserved || r.reserved2 || r.action > KHAOZ_TILES_RETAIN || r.source_action > KHAOZ_TILES_UPSERT ||
+        r.cause > KHAOZ_WORLDSTORE_RESIDENCY || upsert != (r.row_bytes != 0) || !valid_span(r.rows, r.row_bytes) ||
+        !valid_span(r.canonical, r.canonical_bytes) || shared != (r.plane_count != 0) ||
+        shared != (r.planes != nullptr) || !valid_span(r.planes, r.plane_count))
+        return false;
+    return r.action != KHAOZ_TILES_RETAIN ||
+           (d.all_residents && d.expected_base != 0 && r.source_action == KHAOZ_TILES_KEEP);
+}
+
 khaoz_status decode(const fp::FpScope& scope, const khaoz_tiles_patch_desc& d, patch_image& image,
                     refusal_detail& error) {
-    if (d.tag != KHAOZ_TILES_TRUSTED_LIVE || d.all_residents > 1 || d.catalog_covered > 1 ||
-        d.has_order_cause != d.all_residents || d.order_cause > (d.has_order_cause ? KHAOZ_WORLDSTORE_RESIDENCY : 0) ||
+    if ((d.tag != KHAOZ_TILES_TRUSTED_LIVE && d.tag != KHAOZ_TILES_SHARED_LIVE) || d.all_residents > 1 ||
+        d.catalog_covered > 1 || d.has_order_cause != d.all_residents ||
+        d.order_cause > (d.has_order_cause ? KHAOZ_WORLDSTORE_RESIDENCY : 0) ||
         std::ranges::any_of(d.reserved, [](uint8_t value) { return value != 0; }) ||
         (!d.catalog_covered && d.catalog_action != KHAOZ_TILES_KEEP) || !valid_span(d.header, d.header_bytes) ||
         !valid_span(d.catalog, d.catalog_bytes) || !valid_span(d.regions, d.region_count))
@@ -33,21 +48,26 @@ khaoz_status decode(const fp::FpScope& scope, const khaoz_tiles_patch_desc& d, p
     std::vector<live_region_view> rows;
     rows.reserve(d.region_count);
     uint32_t ordinal = 0;
+    bool stale = false;
     for (const auto& r : std::span(d.regions, d.region_count)) {
-        const bool resident = r.action == KHAOZ_TILES_UPSERT;
-        if (r.reserved || r.action > KHAOZ_TILES_UPSERT || r.source_action > KHAOZ_TILES_UPSERT ||
-            r.cause > KHAOZ_WORLDSTORE_RESIDENCY || resident != (r.row_bytes != 0) ||
-            r.ordinal != (resident ? ordinal++ : 0) || !valid_span(r.rows, r.row_bytes) ||
-            !valid_span(r.canonical, r.canonical_bytes))
+        const bool resident = r.action == KHAOZ_TILES_UPSERT || r.action == KHAOZ_TILES_RETAIN;
+        if (!has_valid_shape(d, r) || r.ordinal != (resident ? ordinal++ : 0))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
-        rows.push_back({{r.rx, r.rz}, payload(r.rows, r.row_bytes), payload(r.canonical, r.canonical_bytes)});
+        auto& row = rows.emplace_back(
+            live_region_view{{r.rx, r.rz}, payload(r.rows, r.row_bytes), payload(r.canonical, r.canonical_bytes)});
+        if (!r.planes)
+            continue;
+        const auto shared = share_planes(std::span(r.planes, r.plane_count), row.planes.emplace());
+        if (shared == KHAOZ_ERROR_INVALID_ARGUMENT)
+            return shared;
+        stale = stale || shared == KHAOZ_ERROR_STALE_HANDLE;
     }
     // A full patch can include explicit removals alongside the ordered resident rows.
     live_view view{payload(d.header, d.header_bytes), static_cast<block_action>(d.catalog_action),
                    payload(d.catalog, d.catalog_bytes), false, rows};
     const auto status = decode_live(scope, view, image, error);
     image.all_residents = d.all_residents != 0;
-    return status;
+    return status == KHAOZ_OK && stale ? KHAOZ_ERROR_STALE_HANDLE : status;
 }
 
 bool same_identity(const manifest& a, const manifest& b) {
@@ -150,20 +170,36 @@ void metadata(transaction& tx, manifest& m, admission& next, change_cause cause)
     tx.part(manifest_kind, std::move(m), block_action::replace, cause);
 }
 
-void stage_body(transaction& tx, const version& previous, region_block& body, std::optional<std::string>& canonical,
-                coverage& fields, change_cause cause) {
+coverage resident_coverage(const region_block& body, bool canonical) {
+    coverage fields;
     fields.membership = KHAOZ_TILES_RESIDENT;
     fields.objects = body.objects_covered;
     fields.markers = body.markers_covered;
+    fields.canonical = canonical;
     for (const auto& plane : body.planes)
         fields.planes.push_back(plane.coverage);
+    return fields;
+}
+
+/// The body of a region that the base publication holds whole, or null.
+const region_block* find_whole_region(const version& base, region_coord coord) {
+    const auto* state = admission_of(base);
+    if (!state)
+        return nullptr;
+    const auto row = state->regions.find(tile_key(region_kind, coord));
+    const bool whole =
+        row != state->regions.end() && row->second.membership == KHAOZ_TILES_RESIDENT && row->second.whole();
+    return whole ? find_region(base, coord) : nullptr;
+}
+
+void stage_body(transaction& tx, const version& previous, region_block& body, std::optional<std::string>& canonical,
+                change_cause cause) {
     const auto coord = body.coord;
     const auto* old = find_region(previous, coord);
     const bool changed = !old || !same_region_rows(*old, body);
     const auto key = tile_key(canonical_kind, coord);
     if (changed)
         tx.replace(tile_key(region_kind, coord), std::move(body), cause);
-    fields.canonical = canonical.has_value();
     if (canonical)
         tx.set(key,
                canonical_content{changed ? previous.generation() + 1 : old->generation(),
@@ -181,8 +217,8 @@ void stage_strays(transaction& tx, const version& previous, const khaoz_tiles_pa
     auto cause = change_cause::residency;
     for (size_t i = 0; i < regions.size(); ++i) {
         const auto& delta = d.regions[i];
-        // A kept row can still name a region whose body stays.
-        if (delta.action == KHAOZ_TILES_KEEP)
+        // A kept row can still name a region whose body stays, and a retained one always does.
+        if (delta.action == KHAOZ_TILES_KEEP || delta.action == KHAOZ_TILES_RETAIN)
             continue;
         const auto& row = regions[i];
         const auto* old = find_region(previous, row.coord);
@@ -224,7 +260,12 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
         const auto source = tile_key(source_kind, row.coord);
         const auto cause = static_cast<change_cause>(delta.cause);
         const bool was_resident = previous.find(key) != nullptr;
-        if (row.body.has_value() != was_resident && cause == change_cause::edit)
+        const bool retained = delta.action == KHAOZ_TILES_RETAIN;
+        const auto* kept = retained ? find_whole_region(previous, row.coord) : nullptr;
+        if (retained && !kept)
+            return incomplete(row.coord);
+        const bool resident = row.body || kept;
+        if (resident != was_resident && cause == change_cause::edit)
             order_cause = change_cause::edit;
         if (delta.source_action != KHAOZ_TILES_KEEP && source_cause != change_cause::edit)
             source_cause = cause;
@@ -234,11 +275,11 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
             return false;
         if (delta.source_action == KHAOZ_TILES_REMOVE && !image.header)
             return incomplete(row.coord);
-        if (known && row.body)
+        if (known && resident)
             return incomplete(row.coord);
         if (image.header && was_resident && delta.action == KHAOZ_TILES_KEEP)
             return incomplete(row.coord);
-        const bool loading = row.body && !was_resident;
+        const bool loading = resident && !was_resident;
         if ((image.header || loading) && !known && delta.source_action == KHAOZ_TILES_KEEP && previous.find(source))
             return incomplete(row.coord);
         if (delta.source_action == KHAOZ_TILES_REMOVE)
@@ -246,9 +287,13 @@ bool stage_rows(transaction& tx, const version& previous, const khaoz_tiles_patc
         if (known)
             tx.set(source, source_hash{known->hash}, cause);
         auto& fields = next.regions[key];
-        if (row.body) {
+        if (resident)
             order.push_back(row.coord);
-            stage_body(tx, previous, *row.body, row.canonical, fields, cause);
+        if (kept) {
+            fields = resident_coverage(*kept, previous.find(tile_key(canonical_kind, row.coord)) != nullptr);
+        } else if (row.body) {
+            fields = resident_coverage(*row.body, row.canonical.has_value());
+            stage_body(tx, previous, *row.body, row.canonical, cause);
         } else {
             if (delta.action == KHAOZ_TILES_REMOVE) {
                 tx.remove(key, cause);

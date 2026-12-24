@@ -14,7 +14,7 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
     ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
     ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry,
     ReadOnlySpan<khaoz_render_water_optics> optics, in khaoz_render_water_caustic_view caustics, bool throwsCaustics,
-    bool dimsReceivers)
+    bool dimsReceivers, ReadOnlySpan<khaoz_render_water_surface> surfaces)
 {
     internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
     internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
@@ -27,6 +27,7 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
     internal readonly bool ThrowsCaustics = throwsCaustics;
     /// <summary>Whether a queued body dims the key light on lit receivers inside it.</summary>
     internal readonly bool DimsReceivers = dimsReceivers;
+    internal readonly ReadOnlySpan<khaoz_render_water_surface> Surfaces = surfaces;
     readonly bool _queued = settings.parts != 0;
 
     internal bool IsEmpty => !_queued;
@@ -34,7 +35,7 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
     internal bool HasOcean => _queued && Settings.ocean.spectrum_key != 0;
 }
 
-internal sealed class NativeWaterCapture
+internal sealed partial class NativeWaterCapture
 {
     readonly Dictionary<WaterLook, uint> _numbers = new(ReferenceEqualityComparer.Instance);
     readonly WaterSettings _effective = new();
@@ -48,22 +49,23 @@ internal sealed class NativeWaterCapture
     uint? _sceneLook;
     bool _throwsCaustics, _dimsReceivers;
 
-    internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, int boundedCount, in FrameView view, Vector3 eye,
+    internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, ReadOnlySpan<BoundedWaterDraw> bounded, in FrameView view, Vector3 eye,
         PixelPostProcessSettings post, in khaoz_render_environment_settings environment)
     {
         _looks.Clear();
         _planes.Clear();
         _focusAxes.Clear();
         _optics.Clear();
+        _surfaces.Clear();
         _settings = default;
         _bathymetry = default;
         _caustics = default;
         _throwsCaustics = _dimsReceivers = false;
-        if (!planes.IsEmpty || boundedCount > 0)
+        if (!planes.IsEmpty || !bounded.IsEmpty)
         {
             _settings = PackSettings(in view, post);
             if (!planes.IsEmpty) Require(KHAOZ_RENDER_WATER_PLANES);
-            if (boundedCount > 0) Require(KHAOZ_RENDER_WATER_BOUNDED);
+            if (!bounded.IsEmpty) Require(KHAOZ_RENDER_WATER_BOUNDED);
             if (post.Water.Bathymetry is { } bathymetry)
             {
                 Require(KHAOZ_RENDER_WATER_BATHYMETRY);
@@ -72,6 +74,7 @@ internal sealed class NativeWaterCapture
             try
             {
                 foreach (ref readonly var plane in planes) Add(in plane, view.RenderOrigin, eye, post.Water, in environment);
+                foreach (ref readonly var surface in bounded) AddSurface(in surface, view.RenderOrigin, post.Water, in environment);
             }
             finally
             {
@@ -83,7 +86,7 @@ internal sealed class NativeWaterCapture
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
             CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics), in _caustics,
-            _throwsCaustics, _dimsReceivers);
+            _throwsCaustics, _dimsReceivers, CollectionsMarshal.AsSpan(_surfaces));
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
@@ -116,7 +119,13 @@ internal sealed class NativeWaterCapture
                 _focusAxes.Add(PackFocusAxes(in plane, origin, eye, scene.GridFocusBias));
             }
         }
-        uint look = LookNumber(in plane, scene, in environment);
+        uint look = LookNumber(plane.Look, scene, in environment, out var added);
+        if (added is not null)
+        {
+            bool throwsCaustics = WaterCausticPlan.Participates(in plane, added);
+            _throwsCaustics |= throwsCaustics;
+            _dimsReceivers |= added.UnderwaterSunlight || added.WaterColumnLight || throwsCaustics;
+        }
         var row = new khaoz_render_water_plane
         {
             look = look, focus_axes = focus, clipmap_levels = levels, optics = optics,
@@ -127,26 +136,25 @@ internal sealed class NativeWaterCapture
         _planes.Add(row);
     }
 
-    uint LookNumber(in WaterPlane plane, WaterSettings scene, in khaoz_render_environment_settings environment)
+    /// <summary>The row of a look, and its resolved settings when this call added that row.</summary>
+    uint LookNumber(WaterLook? look, WaterSettings scene, in khaoz_render_environment_settings environment, out WaterSettings? added)
     {
         uint next = (uint)_looks.Count;
-        if (plane.Look is not { } look)
+        added = null;
+        if (look is null)
         {
             if (_sceneLook is { } number) return number;
             _sceneLook = next;
         }
         else if (!_numbers.TryAdd(look, next)) return _numbers[look];
 
-        var effective = plane.Look?.ResolveInto(_effective, scene) ?? scene;
+        var effective = added = look?.ResolveInto(_effective, scene) ?? scene;
         if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
         if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
         var row = PackLook(effective);
         if ((environment.flags & (uint)KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0)
             environment.sample.horizon_color[..].CopyTo(row.horizon_color);
         _looks.Add(row);
-        bool throwsCaustics = WaterCausticPlan.Participates(in plane, effective);
-        _throwsCaustics |= throwsCaustics;
-        _dimsReceivers |= effective.UnderwaterSunlight || effective.WaterColumnLight || throwsCaustics;
         return next;
     }
 

@@ -207,6 +207,11 @@ PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
 PIN_FIELD(water_plane, optics, 32);
 PIN_FIELD(water_plane, floor_y, 36);
+PIN_SIZE(water_surface, 144);
+PIN_FIELD(water_surface, local_to_render, 8);
+PIN_FIELD(water_surface, render_to_local, 72);
+PIN_FIELD(water_surface, surface_y, 136);
+PIN_FIELD(water_surface, look, 140);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
 PIN_SIZE(water_bathymetry, 24);
@@ -435,6 +440,22 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
 }
 
+bool validate_water_surfaces(const frame_packet& frame, const block_ranges& ranges,
+                             khaoz_render_refusal& refusal) noexcept {
+    const auto looks = packet_row_count<khaoz_render_water_look>(frame.water_looks);
+    const auto count = packet_row_count<khaoz_render_water_surface>(frame.water_surfaces);
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto look = packet_row<khaoz_render_water_surface>(frame.water_surfaces, index).look;
+        if (look >= looks)
+            return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_ROW,
+                                     .expected = looks,
+                                     .actual = look,
+                                     .index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_SURFACES),
+                                     .kind = KHAOZ_RENDER_BLOCK_WATER_SURFACES});
+    }
+    return true;
+}
+
 bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
                        khaoz_render_refusal& refusal) noexcept {
     const auto parts = packet_row_count<khaoz_render_outline_part>(frame.outline_parts);
@@ -547,7 +568,7 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         digest = hash_block(digest, shape.kind, payload);
     }
     if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal) ||
-        !validate_outlines(frame, ranges, skinned_meshes, refusal))
+        !validate_water_surfaces(frame, ranges, refusal) || !validate_outlines(frame, ranges, skinned_meshes, refusal))
         return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));

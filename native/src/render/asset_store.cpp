@@ -48,6 +48,7 @@ void asset_store::abandon() noexcept {
         entry.vertices.abandon();
         entry.outline_normals.abandon();
         entry.indices.abandon();
+        entry.water_domain.abandon();
     }
     for (auto& [token, entry] : skins_) {
         entry.vertices.abandon();
@@ -334,6 +335,7 @@ void asset_store::release_material(resource_token token) {
 void asset_store::release_mesh(resource_token token) {
     const auto found = require_live_entry(token, meshes_);
     auto& entry = found->second;
+    entry.water_domain.reset();
     entry.indices.reset();
     entry.outline_normals.reset();
     entry.vertices.reset();
@@ -396,7 +398,8 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
         return std::nullopt;
     const auto& mesh = found->second;
     const auto& material = materials_.at(mesh.material);
-    return mesh_view{mesh.vertices.borrow(),
+    return mesh_view{token,
+                     mesh.vertices.borrow(),
                      mesh.outline_normals.borrow(),
                      mesh.indices.borrow(),
                      mesh.index_count,
@@ -404,7 +407,8 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                      material.sets.rigid.handle.borrow(),
                      {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
                      mesh.shadow_bounds,
-                     albedo_of(material)};
+                     albedo_of(material),
+                     {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes}};
 }
 
 gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {

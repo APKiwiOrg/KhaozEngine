@@ -72,6 +72,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData(Feature.Texture, "model")]
     [InlineData(Feature.ProgressiveUpload, "model")]
+    [InlineData(Feature.ProgressiveUpload, "bounded water")]
     [InlineData(Feature.ProgressiveUpload, "silhouette")]
     [InlineData(Feature.ProgressiveUpload, "outline")]
     [InlineData(Feature.Texture, "skinned outline")]
@@ -93,7 +94,8 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                     skin = scene.LoadSkinnedMesh(tube, atlas);
                     break;
                 case Feature.ProgressiveUpload:
-                    mesh = LoadProgressively(scene, box);
+                    mesh = drawnAs != "bounded water" ? LoadProgressively(scene, box)
+                        : LoadProgressively(scene, MeshPrimitives.Plane(2, 2), WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(feature));
@@ -101,6 +103,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         }, (scene, _) =>
         {
             if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
+            else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
@@ -108,9 +111,9 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     }
 
     /// <summary>A mesh that came through a progressive upload, which native holds nothing of.</summary>
-    internal static MeshHandle LoadProgressively(Scene3D scene, GltfMesh mesh)
+    internal static MeshHandle LoadProgressively(Scene3D scene, GltfMesh mesh, ReadOnlyMemory<byte> waterDomain = default)
     {
-        var data = new SceneUploadData(mesh, null, null, default);
+        var data = new SceneUploadData(mesh, null, null, waterDomain);
         using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
         upload.Advance(long.MaxValue);
         scene.CompleteResourceUploads();

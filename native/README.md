@@ -1422,13 +1422,15 @@ the caustics, which needs both and procedural waves, sends the inverse of the un
 correction (kind 36) and says whether there is one, because .NET inverts a matrix along another path on x64 than
 on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
-than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
+than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`. A bounded surface that names a missing
+look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold with `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS` and `WATER_OCEAN` as its only parts. A plane
-whose look has FFT waves needs `WATER_OCEAN`, and it needs either focus axes or clipmap levels, as a plane with a
-swell does. Bounded surfaces refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
-throw caustics, so `WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
+Water (19) needs at least one plane or bounded surface, and `WATER_PLANES`, `WATER_CLIPMAP`,
+`WATER_COLUMN_LIGHT`, `WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS`, `WATER_OCEAN` and
+`WATER_BOUNDED` as its only parts. Planes need `WATER_PLANES` and bounded surfaces `WATER_BOUNDED`. A body whose look
+has FFT waves needs `WATER_OCEAN`, and a plane with them needs either focus axes or clipmap levels, as one with a
+swell does. The looks of the planes alone decide which bodies dim their receivers and which throw caustics, so
+`WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
 plane, zero for a skipped one. An ocean plane is never skipped, because nothing bounds its waves. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
@@ -1444,6 +1446,13 @@ the number of the smallest map level, and the depth its waves break in, which is
 breaker index. A procedural plane beside it has zeros there and reads no map. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
 when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
 exception the managed renderer throws.
+
+A bounded surface row (kind 61) names a flat mesh and draws inside the domain that mesh holds. It carries the key of
+the mesh, its look, the matrix from mesh space to the space the render origin is subtracted from, the inverse as .NET
+computed it, and the still height of its water. Its uniform slot follows the slots of all queued planes, the unseen
+ones included. Its two matrices take a 256-byte slot of an image of their own (kind 50), of which the shader reads 128
+bytes. A surface counts as a plane does for the ocean, the bathymetry and the color copy of column light. It is no body
+that dims or lights receivers, and it has no optics field.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
@@ -1465,7 +1474,13 @@ field, and all sets are replaced when a row they share changes. The sets take th
 rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
 map when it has an ocean plane, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
-`recorded_draw_count` by one per plane the view reaches.
+`recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
+
+Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
+model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
+the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
+not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
 Directly before the water pass, a frame with such a plane copies the scene color, whether or not the
@@ -1794,6 +1809,11 @@ An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 6
 with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
 it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
 changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
+
+A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
+beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
+and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
+the device refuses leaves the mesh as it was.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated

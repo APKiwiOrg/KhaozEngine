@@ -25,15 +25,19 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
     // Its second frame knows no step yet and repeats the waves of the first, so each run starts with another sea.
     const float EvenStep = 1f / 64f;
 
+    enum Bounded { None, Lake, Sea, SeaAlone }
+
     /// <summary>What lies beside and under the sea of a frame, and how its maps are sampled.</summary>
     readonly record struct Waters(WaterGridMode Grid, bool Turned = false, bool Lit = false, bool Shore = false,
-        bool Lake = false, Bed Bed = Bed.None, bool Unseen = false);
+        bool Lake = false, Bed Bed = Bed.None, bool Unseen = false, Bounded Surface = Bounded.None);
 
     static readonly Waters[] Frames =
     [
         new(CameraFocused), new(Clipmap, Lake: true), new(Clipmap, Lit: true, Lake: true, Bed: Bed.Lattice), new(Clipmap, Lit: true, Shore: true),
         new(Clipmap, Turned: true, Shore: true, Lake: true), new(Clipmap), new(CameraFocused), new(CameraFocused, Turned: true, Lake: true),
         new(CameraFocused, Turned: true, Lit: true, Shore: true), new(CameraFocused, Shore: true, Lake: true, Bed: Bed.Facets), new(CameraFocused, Lit: true),
+        new(CameraFocused, Surface: Bounded.Lake), new(CameraFocused, Surface: Bounded.SeaAlone),
+        new(Clipmap, Shore: true, Surface: Bounded.SeaAlone), new(Clipmap, Lit: true, Lake: true, Surface: Bounded.Sea),
     ];
 
     [NativeRendererCandidateTheory]
@@ -329,6 +333,8 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
         WaterOpticsHandle[] beds = [default, scene.LoadWaterOpticsField(NativeRendererWaterFieldTests.Lattice()),
             scene.LoadWaterOpticsTriangles(NativeRendererWaterFieldTests.Facets())];
         var lake = new WaterLook { WaveSource = WaterWaveSource.Procedural, Clarity = .9f, WaterColor = new Color(.3f, .26f, .14f), FoamStrength = 1.4f };
+        var sound = new WaterLook { WaveSource = WaterWaveSource.FftOcean, DeepColor = new Color(.05f, .3f, .12f, 1f), Opacity = .9f };
+        var bounded = BoundedWaterMeshes.Load(scene);
         return (frame, waters) =>
         {
             water.GridMode = waters.Grid;
@@ -337,8 +343,12 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
             sea.CascadeRotationDegrees = waters.Turned ? new Vector3(0f, 19f, 37f) : default;
             ground(frame);
             scene.EffectTimeSeconds = 2f + frame * EvenStep;
-            Water(new(0f, 0f, waters.Unseen ? -40f : 3f), 6f, null, Bed.None);
+            if (waters.Surface != Bounded.SeaAlone) Water(new(0f, 0f, waters.Unseen ? -40f : 3f), 6f, null, Bed.None);
             if (waters.Lake) Water(new(-2f, .3f, 4.6f), 1.3f, lake, waters.Bed);
+            if (waters.Surface != Bounded.None)
+                scene.DrawWater(new WaterSurfaceMesh(bounded.Raised, new RenderAnchor((long)at.X, (long)at.Y, (long)at.Z),
+                    Matrix4x4.CreateScale(1.2f, 1f, 1.2f) * Matrix4x4.CreateTranslation(.4f, .1f, .8f),
+                    waters.Surface == Bounded.Lake ? lake : sound));
 
             void Water(Vector3 offset, float halfExtent, WaterLook? look, Bed bed)
             {

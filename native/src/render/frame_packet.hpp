@@ -70,6 +70,7 @@ struct frame_packet {
     std::span<const std::byte> water_focus_axes;
     khaoz_render_water_bathymetry water_bathymetry{};
     std::span<const std::byte> water_optics;
+    std::span<const std::byte> water_surfaces;
     khaoz_render_water_caustic_view water_caustic_view{};
     std::span<const std::byte> silhouettes;
     std::span<const std::byte> outline_groups;

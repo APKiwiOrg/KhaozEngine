@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace khaoz::render {
@@ -16,7 +17,7 @@ namespace {
 template <uint32_t Planes> struct sized_water_packet {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(sized_water_packet), 5};
     // The header counts the first five. A test that needs a field raises the count.
-    std::array<khaoz_render_packet_block, 7> blocks{{
+    std::array<khaoz_render_packet_block, 8> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(sized_water_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(sized_water_packet, settings), sizeof(settings), 1,
          sizeof(settings), 0},
@@ -29,6 +30,8 @@ template <uint32_t Planes> struct sized_water_packet {
          sizeof(bathymetry), 0},
         {KHAOZ_RENDER_BLOCK_WATER_OPTICS, offsetof(sized_water_packet, optics), sizeof(optics), 2,
          sizeof(khaoz_render_water_optics), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_SURFACES, offsetof(sized_water_packet, surfaces), sizeof(surfaces), 2,
+         sizeof(khaoz_render_water_surface), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_water_settings settings{};
@@ -37,6 +40,7 @@ template <uint32_t Planes> struct sized_water_packet {
     khaoz_render_water_focus_axes axes{};
     khaoz_render_water_bathymetry bathymetry{};
     std::array<khaoz_render_water_optics, 2> optics{};
+    std::array<khaoz_render_water_surface, 2> surfaces{};
 
     sized_water_packet() {
         settings.parts = KHAOZ_RENDER_WATER_PLANES;
@@ -65,7 +69,7 @@ using water_packet = sized_water_packet<3>;
 } // namespace
 
 TEST_SUITE("RenderWater") {
-    TEST_CASE("APlaneNamesRowsThePacketCarries") {
+    TEST_CASE("ABodyNamesRowsThePacketCarries") {
         water_packet packet;
         frame_packet decoded;
         khaoz_render_refusal refusal{};
@@ -92,6 +96,9 @@ TEST_SUITE("RenderWater") {
         packet.header.block_count = 7;
         packet.planes[0].optics = 2;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{2, 2});
+        packet.header.block_count = 8;
+        packet.surfaces[1].look = 2;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 7) == bounds{2, 2});
         packet.planes[2].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT, 3) ==
               bounds{KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS, KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1});
@@ -120,7 +127,7 @@ TEST_SUITE("RenderWater") {
         CHECK(refusal.actual == most + 1);
     }
 
-    TEST_CASE("OnlyPlanesTheRendererDrawsAreAdmitted") {
+    TEST_CASE("OnlyBodiesTheRendererDrawsAreAdmitted") {
         water_packet packet;
         CHECK(packet.prepare().first_unported_feature() == 0);
         packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
@@ -134,13 +141,10 @@ TEST_SUITE("RenderWater") {
         packet.planes[2].clipmap_levels = 0;
         CHECK(packet.refused());
 
-        const uint32_t drawn = uint32_t{KHAOZ_RENDER_WATER_COLUMN_LIGHT} | KHAOZ_RENDER_WATER_OPTICS |
-                               KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES |
-                               KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_OCEAN;
         for (uint32_t part = KHAOZ_RENDER_WATER_OCEAN; part <= KHAOZ_RENDER_WATER_BOUNDED * 2U; part <<= 1U) {
             CAPTURE(part);
             packet.settings.parts = KHAOZ_RENDER_WATER_PLANES | part;
-            CHECK(packet.refused() == ((part & drawn) == 0));
+            CHECK(packet.refused() == (part > KHAOZ_RENDER_WATER_BOUNDED));
         }
         packet.settings.parts = 0;
         CHECK(packet.refused());
@@ -161,10 +165,76 @@ TEST_SUITE("RenderWater") {
         packet = {};
         packet.planes[2].focus_axes = KHAOZ_RENDER_WATER_NO_FOCUS;
         CHECK(packet.refused());
+
+        // A bounded surface needs its part, with planes and without them, and an ocean on it the part of its sea.
         packet = {};
-        packet.header.block_count = 2;
+        packet.header.block_count = 8;
+        CHECK(packet.refused());
+        packet.settings.parts |= KHAOZ_RENDER_WATER_BOUNDED;
+        CHECK_FALSE(packet.refused());
         packet.settings.parts = KHAOZ_RENDER_WATER_BOUNDED;
         CHECK(packet.refused());
+        std::swap(packet.blocks[3], packet.blocks[7]);
+        packet.header.block_count = 4;
+        CHECK_FALSE(packet.refused());
+        packet.looks[0].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        CHECK(packet.refused());
+        packet.settings.parts |= KHAOZ_RENDER_WATER_OCEAN;
+        CHECK_FALSE(packet.refused());
+        packet.header.block_count = 3;
+        CHECK(packet.refused());
+    }
+
+    TEST_CASE("ASurfaceTakesTheSlotAfterEveryPlaneAndIsNeverCulled") {
+        water_packet packet;
+        packet.header.block_count = 8;
+        packet.settings.parts |= uint32_t{KHAOZ_RENDER_WATER_BOUNDED} | KHAOZ_RENDER_WATER_OCEAN;
+        for (std::size_t lane = 0; lane < 16; lane += 5)
+            packet.view.view_projection[lane] = 1.0F;
+        packet.view.render_origin[1] = 2.0F;
+        // Behind the last edge of the view, like both surfaces.
+        for (auto& plane : packet.planes)
+            plane.center[2] = 90.0F;
+        packet.looks[0].opacity = 0.25F;
+        packet.looks[1].opacity = 0.75F;
+        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        packet.looks[1].column_extinction[3] = 1.0F;
+        packet.planes[1].look = 0;
+        packet.planes[1].focus_axes = 0;
+        for (std::size_t i = 0; i < 2; ++i) {
+            auto& surface = packet.surfaces[i];
+            surface.mesh_key = 40 + i;
+            surface.look = i == 0 ? 1U : 0U;
+            surface.surface_y = 0.5F + static_cast<float>(i);
+            for (std::size_t lane = 0; lane < 16; ++lane) {
+                surface.local_to_render[lane] = static_cast<float>(100 * i + lane) + 90.0F;
+                surface.render_to_local[lane] = -surface.local_to_render[lane];
+            }
+        }
+        const auto frame = packet.prepare();
+        const auto& water = frame.images.water;
+        CHECK(water.draws.empty());
+        CHECK_FALSE(water.draws_nothing());
+        CHECK(water.plane_count() == 3);
+        CHECK(water.ocean.wanted);
+        CHECK(water.column_planes == 1);
+        REQUIRE(water.slots.size() == 5);
+        CHECK(water.slots[2].uniform.shore_glint[3] == 0.0F);
+        CHECK(water.slots[3].uniform.shore_glint[3] == 0.75F);
+        CHECK(water.slots[3].uniform.surf_shape[2] == 0.5F);
+        CHECK(water.slots[3].uniform.fft_params[0] == 1.0F);
+        CHECK(water.slots[3].uniform.optics_params == frame_vec4{});
+        CHECK(water.slots[4].uniform.shore_glint[3] == 0.25F);
+        CHECK(water.slots[4].uniform.surf_shape[2] == 1.5F);
+        CHECK(water.slots[4].uniform.fft_params[0] == 0.0F);
+        CHECK(water.bounded.meshes == std::vector<uint64_t>{40, 41});
+        REQUIRE(water.bounded.transforms.size() == 2);
+        CHECK(water.bounded.transforms[0].local_to_render[15] == 105.0F);
+        CHECK(water.bounded.transforms[1].local_to_render[0] == 190.0F);
+        CHECK(water.bounded.transforms[1].render_to_local[15] == -205.0F);
+        CHECK(water.bounded.transforms[1].unread == std::array<float, 32>{});
+        // A plane with the look of the first surface would dim what lies below it.
+        CHECK(frame.images.lighting.water.empty());
     }
 
     TEST_CASE("BodiesThatDimReceiversBecomeRecordsInQueueOrder") {

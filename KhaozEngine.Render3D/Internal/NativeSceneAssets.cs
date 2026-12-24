@@ -33,7 +33,8 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         internal bool Unloaded { get; set; }
     }
 
-    readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap);
+    readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap,
+        bool WaterDomain = false);
 
     internal readonly record struct MeshUpload(GroundUploadStreams Streams, ushort[]? Indices16, GpuIndexFormat Format,
         Scene3D.SurfaceMaps Maps, NativeResourceGap Gap);

@@ -32,6 +32,7 @@ add_library(khaoz_render_objects OBJECT
     ground_decal_pass.cpp
     lighting_clusters.cpp
     material_sets.cpp
+    mesh_water_domain.cpp
     motion_poses.cpp
     outline_images.cpp
     outline_masks.cpp
@@ -54,6 +55,8 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_images.cpp
     temporal_resolve_passes.cpp
     temporal_state.cpp
+    water_bounded_draws.cpp
+    water_bounded_images.cpp
     water_caustic_images.cpp
     water_caustic_plan.cpp
     water_clipmap.cpp
@@ -175,7 +178,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.Highlights 6 --test-suite=RenderHighlights)
     khaoz_add_doctest(render.Cpu.OutlinePoses 4 --test-suite=RenderOutlinePoses)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 12 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 13 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
@@ -195,7 +198,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
-        khaoz_add_doctest(render.Device.Assets 13 ${portable} --test-suite=RenderAssets)
+        khaoz_add_doctest(render.Device.Assets 14 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)

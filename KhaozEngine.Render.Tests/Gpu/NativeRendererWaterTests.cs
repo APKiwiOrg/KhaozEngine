@@ -23,7 +23,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class NativeRendererWaterTests(ITestOutputHelper output)
 {
     const int Width = 176, Height = 120;
-    const int SlotBytes = 1280, PayloadBytes = 1136;
+    const int SlotBytes = 1280, PayloadBytes = 1136, SurfaceSlotBytes = 256;
     const int Dry = 2, Unseen = 3, Crowded = 4, Flat = 5;
 
     internal const string SnapshotFixture = nameof(GoldenSnapshotTests.Golden3D_Water);
@@ -314,13 +314,18 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
     internal static void CompareWaterUploads(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         byte[] uploaded = Uploaded(KHAOZ_RENDER_IMAGE_WATER_SLOTS), slots = Image(KHAOZ_RENDER_IMAGE_WATER_SLOTS);
-        Assert.Equal(managed.WaterPlaneCount * SlotBytes, slots.Length);
-        for (int i = 0; i < managed.WaterPlaneCount; i++)
+        int planes = managed.WaterPlaneCount, bodies = planes + managed.BoundedWaterCount;
+        Assert.Equal(bodies * SlotBytes, slots.Length);
+        for (int i = 0; i < bodies; i++)
         {
             var slot = slots.AsSpan(i * SlotBytes, SlotBytes);
-            if (managed.WaterRouteForTests(i) == PlaneRoute.Culled) Assert.False(slot.ContainsAnyExcept((byte)0));
+            if (i < planes && managed.WaterRouteForTests(i) == PlaneRoute.Culled) Assert.False(slot.ContainsAnyExcept((byte)0));
             else Assert.Equal(uploaded.AsSpan(i * SlotBytes, PayloadBytes).ToArray(), slot[..PayloadBytes].ToArray());
         }
+        // Managed uploads what its buffer holds, also behind the last surface.
+        byte[] transforms = Image(KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS);
+        Assert.Equal(managed.BoundedWaterCount * SurfaceSlotBytes, transforms.Length);
+        Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS).AsSpan(0, transforms.Length).ToArray(), transforms);
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_QUADS), Image(KHAOZ_RENDER_IMAGE_WATER_QUADS));
         Assert.Equal(Uploaded(KHAOZ_RENDER_IMAGE_WATER_GRIDS), Image(KHAOZ_RENDER_IMAGE_WATER_GRIDS));
         var clipmap = managed.ManagedClipmapUploadBuffers;

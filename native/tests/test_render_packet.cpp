@@ -497,7 +497,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_OUTLINE_BONES + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_SURFACES + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -611,8 +611,9 @@ TEST_SUITE("RenderPacket") {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
             for (const auto& row : frame_packet_blocks) {
-                const bool named =
-                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES && row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
+                const bool named = (subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
+                                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
+                                   row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
                 if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
             }
@@ -658,6 +659,9 @@ TEST_SUITE("RenderPacket") {
                         plane.clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
                         std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
                     }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_water_surface, look), 0,
+                                    sizeof(uint32_t));
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

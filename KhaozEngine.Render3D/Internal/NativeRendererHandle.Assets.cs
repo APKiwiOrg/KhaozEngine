@@ -146,6 +146,16 @@ internal sealed unsafe partial class NativeRendererHandle
         }
     }
 
+    internal void AttachWaterDomain(ulong mesh, ReadOnlySpan<byte> domain)
+    {
+        RequireAssetOwner();
+        fixed (byte* bytes = domain)
+        {
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_mesh_attach_water_domain(Token, mesh, bytes, (uint)domain.Length, &refusal), refusal);
+        }
+    }
+
     internal ulong SetMaterialAnisotropy(int requested)
     {
         RequireAssetOwner();

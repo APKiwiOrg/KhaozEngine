@@ -40,7 +40,12 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 `WaterPlane` surfaces draw natively in every output the renderer admits, with procedural waves or as the FFT ocean, each
 with its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses a `WaterSurfaceMesh`.
+never drawn and a refused draw leave it alone.
+`WaterSurfaceMesh` surfaces draw natively after every `WaterPlane` and are never culled, as on the managed renderer. A
+queued surface whose mesh was unloaded raises the managed renderer's `InvalidOperationException` when the frame is
+prepared, while a managed scene raises it at the draw. A mesh unloaded between the native preparation and the draw
+leaves its surface out of that frame. A surface on a progressively uploaded mesh refuses the frame with
+`ProgressiveUpload`, as any other draw of that mesh does.
 The native FFT ocean is evolved for `EffectTimeSeconds` of the frame that draws it, in that frame's command list. It never
 waits for the GPU, so `LastWaterStats` reports no stall. The managed renderer evolves the waves of a frame one frame
 ahead and assumes that the last step repeats, but at most 0.1 s. At even steps up to that length they draw the same sea,

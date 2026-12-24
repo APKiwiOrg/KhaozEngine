@@ -387,6 +387,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_mesh_attach_water_domain([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong mesh, [NativeTypeName("const void *")] void* domain, [NativeTypeName("uint32_t")] uint domain_bytes, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_grade_look_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_grade_look_desc *")] khaoz_assets_grade_look_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* look, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -444,4 +448,10 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES 3u")]
     public const uint KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES = 3U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_DOMAIN_VERSION 1u")]
+    public const uint KHAOZ_ASSETS_WATER_DOMAIN_VERSION = 1U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES 16777216u")]
+    public const uint KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES = 16777216U;
 }

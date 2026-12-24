@@ -166,6 +166,8 @@ public sealed partial class NativeSceneRendererTests
         var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true, UnderwaterCaustics = true }, floorY: -1,
             optics: new WaterOpticsBinding(bed, new Vector3(-8f, 0f, -8f), new Vector2(16f)));
         var sea = new WaterPlane(0, -.2f, 0, 3, look: new WaterLook { WaveSource = WaterWaveSource.FftOcean, UnderwaterCaustics = true });
+        var pool = new WaterSurfaceMesh(scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), WaterSurfaceDomain.Encode([new(-1, -1), new(1, -1), new(0, 1)])),
+            default, Matrix4x4.CreateTranslation(0, .1f, 0), new WaterLook { WaveSource = WaterWaveSource.FftOcean, WaterColumnLight = true });
         scene.Post.Water.SeaState.CascadeResolution = 32;
         scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
@@ -183,6 +185,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
+            scene.DrawWater(in pool);
             scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
@@ -208,6 +211,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
+            scene.DrawWater(in pool);
             scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
@@ -225,7 +229,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.Equal(1 + PropStage.PartCount, scene.DrawnInstances);
-        Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
+        Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
         Assert.Equal((1, 1), (scene.WaterCausticDiagnostics.DrawnPlanes, scene.WaterCausticDiagnostics.FftPlanes));
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);

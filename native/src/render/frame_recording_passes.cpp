@@ -1,7 +1,6 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
-#include "deformed_skin_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
@@ -31,11 +30,10 @@ pass_list production_passes(recording_calls& calls) {
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
-    auto skins_upload = std::make_unique<skinned_upload>();
-    const auto& skins = *skins_upload;
-    passes.push_back(std::move(skins_upload));
+    auto posed_upload = std::make_unique<skinned_upload>();
     auto deformed_upload = std::make_unique<deformed_skin_upload>();
-    const auto& deformed = *deformed_upload;
+    const skin_uploads skins{*posed_upload, *deformed_upload};
+    passes.push_back(std::move(posed_upload));
     passes.push_back(std::move(deformed_upload));
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
@@ -56,8 +54,8 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
-    passes.push_back(std::make_unique<skinned_geometry_pass>(skins));
-    passes.push_back(std::make_unique<deformed_skin_pass>(deformed));
+    passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed));
+    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));

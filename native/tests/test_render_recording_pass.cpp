@@ -165,13 +165,14 @@ TEST_SUITE("RenderRecordingPass") {
             frame.images.point_lights.records.resize(1);
             pass_list passes;
             const skinned_upload posed;
+            const deformed_skin_upload deformed;
             const directional_shadow_pass* directional{};
             SUBCASE("Point only") {}
             SUBCASE("Combined") {
                 frame.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
                 frame.shadow.resolution = 256;
                 frame.shadow.cascade_count = 1;
-                auto producer = std::make_unique<directional_shadow_pass>(upload, posed);
+                auto producer = std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed});
                 directional = producer.get();
                 passes.push_back(std::move(producer));
             }

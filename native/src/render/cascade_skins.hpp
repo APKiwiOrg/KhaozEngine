@@ -2,7 +2,7 @@
 
 #include "cascade_depth_routes.hpp"
 #include "directional_cascade_images.hpp"
-#include "skinned_upload.hpp"
+#include "skin_uploads.hpp"
 
 namespace khaoz::render {
 
@@ -20,15 +20,21 @@ struct cascade_skin_slot {
 
 static_assert(sizeof(cascade_skin_slot) == cascade_depth_slot_bytes);
 
+// The rigid route of a skin the CPU deformed. A cutoff casts a solid shadow, because no program cuts out a skin's.
+[[nodiscard]] cascade_route skin_route(const packed_skin& skin) noexcept;
+
 // Draws the kept skins that cast. Each goes into every cascade, because a pose can leave the bounds a skin is kept by.
 class cascade_skins {
   public:
-    explicit cascade_skins(const skinned_upload& posed) : posed_(posed) {}
+    explicit cascade_skins(const skin_uploads& uploads) : uploads_(uploads) {}
 
     void prepare(pass_context& context, const cascade_depth_image& cascades, uint32_t cascade_count);
     void upload_slots(pass_context& context) const;
     // Draws the skins the vertex shader deforms, after the rigid casters of every cascade.
     [[nodiscard]] uint32_t draw_posed(pass_context& context, uint32_t cascade) const;
+    // Draws the skins the CPU deformed with the rigid routes, of which one is bound already.
+    [[nodiscard]] uint32_t draw_deformed(pass_context& context, const cascade_depth_routes& routes, cascade_route bound,
+                                         uint32_t cascade) const;
     void publish() noexcept { buffer_.publish(); }
     void discard() noexcept { buffer_.discard(); }
     void abandon() noexcept { buffer_.abandon(); }
@@ -36,7 +42,7 @@ class cascade_skins {
   private:
     void pack(const packed_skins& skins, const cascade_depth_image& cascades, uint32_t cascade_count, bool fused);
 
-    const skinned_upload& posed_;
+    skin_uploads uploads_;
     staged_buffer buffer_{{sizeof(cascade_skin_slot), 8, gfx::buffer_usage::uniform}};
     std::vector<cascade_skin_slot> slots_;
     uint32_t packed_bytes_{};

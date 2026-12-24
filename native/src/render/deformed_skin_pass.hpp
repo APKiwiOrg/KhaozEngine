@@ -17,8 +17,9 @@ class deformed_skin_upload final : public recording_pass {
     void discard() noexcept override;
     void abandon() noexcept override;
 
-    [[nodiscard]] gfx::buffer_handle vertices() const noexcept { return vertices_.buffer(); }
-    [[nodiscard]] gfx::buffer_handle instances() const noexcept { return instances_.buffer(); }
+    // Draws the skin at this index of the frame with the bound rigid program.
+    void draw(const gfx::recorder& commands, uint32_t index, const packed_skin& skin,
+              const skinned_mesh_view& mesh) const;
 
   private:
     staged_buffer vertices_{{sizeof(deformed_vertex), 4096, gfx::buffer_usage::vertex}};

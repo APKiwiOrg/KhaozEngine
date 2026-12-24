@@ -15,7 +15,7 @@ bool valid_shadow_layout(const khaoz_render_shadow_layout& layout) noexcept;
 
 class directional_shadow_pass final : public recording_pass {
   public:
-    directional_shadow_pass(const p1_frame_upload& buffers, const skinned_upload& skins)
+    directional_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins)
         : recording_pass(recording_slot::before_opaque), buffers_(buffers), skins_(skins) {}
 
     pass_access access(const pass_context& context) const override;

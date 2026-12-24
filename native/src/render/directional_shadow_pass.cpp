@@ -144,6 +144,10 @@ void directional_shadow_pass::prepare_routes(pass_context& context, uint32_t cas
             if (cuts_out(route) && !context.directional_cutouts.contains(span.key))
                 context.directional_cutouts.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
         }
+    const auto& skins = context.frame.images.skins;
+    for (const auto& skin : skins.skins)
+        if (skins.deforms_on_cpu && skin.casts())
+            routes_.ensure(context, skin_route(skin), uniforms_.borrow());
 }
 
 void directional_shadow_pass::scissor_to(const gfx::recorder& commands, uint32_t cascade) const {
@@ -179,6 +183,7 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
         context.result.drawn_rigid_instance_count += span.count;
         context.result.rigid_triangle_count += uint64_t{mesh->index_count / 3U} * span.count;
     }
+    diagnostics_.skinned_draw_calls += skins_.draw_deformed(context, routes_, bound, cascade);
 }
 
 void directional_shadow_pass::record(pass_context& context) {

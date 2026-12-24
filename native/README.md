@@ -2796,14 +2796,14 @@ Without them it takes the region with the most ground cells. It prints rows with
 call each, where the bytes are zero because no managed memory is involved.
 The last column is the first build and the time before it an equal second one. A second row for each channel and for the
 interiors, its `warm read`, times the public read alone when the cache holds the product. It includes the request check.
+The interiors are those of the whole world. The fill starts in the middle of the chosen region, in a copy of the world
+in which all 4,096 tiles of that region are indoors on plane 0.
 
 Two groups of rows cover more than one region. The rows `after a foliage edit` change one density value and publish the
 world again. Then they read the cover generation of every region and build every batch, and the three parts of all batches
 follow. The batches and these parts are timed once, so their two times are the same number. The rows with 204,800 objects
 leave the folder aside. They build one batch in a made-up world of 1,024 regions, in which a long archetype makes every
 region count.
-The interiors are those of the whole world. The fill starts in the middle of the chosen region, in a copy of the world
-in which all 4,096 tiles of that region are indoors on plane 0.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing
@@ -4396,9 +4396,10 @@ without this cut each sample would measure to every door of the world.
 
 An object far away is left out by its anchor, before the search for its archetype by text. That search would take most of
 the time of a batch when every region counts. The anchor has to be more than the longest side of any archetype, the
-largest clearance and two tiles away from the window that the samples look at. The distance counts around the ends of the
-world, as the window does. World metres are floats, so the middle of a door is off by up to one tile in each 2^22 from
-zero. The distance grows with that, by one tile in each 2^20. For a region within 16,000 of zero that adds nothing.
+largest clearance and two spare tiles away from the window that the samples look at. The distance counts around the ends
+of the world, as the window does. World metres are floats, so the middle of a door is off by up to one tile in each 2^22
+from zero. The distance grows with that, by one tile in each 2^20. For a region within 16,000 of zero that adds nothing,
+as long as the clearance is not thousands of tiles.
 
 [cover_surface.cpp](src/worlddata/tiles/cover_surface.cpp) samples one layer at one point: height, smooth or flat normal,
 density and the first rule that took the density. Both follow

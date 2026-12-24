@@ -234,8 +234,7 @@ exported_world with_other_density(exported_world world) {
     return world;
 }
 
-/// 32 by 32 regions with 200 objects each under one layer. The one long archetype puts the world outside the bound of
-/// the ring, so every batch looks at every object.
+/// 32 by 32 regions with 200 objects each under one layer, and one archetype so long that every region counts.
 exported_world crowded_world(std::int32_t longest_side) {
     constexpr std::int32_t across = 32, objects_each = 200;
     manifest header;

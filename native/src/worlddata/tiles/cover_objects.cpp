@@ -117,7 +117,7 @@ anchor_range anchors_around(const fp::FpScope&, const product_view& view, const 
     for (const auto& layer : layers)
         clearance = std::max(clearance, double{required_row(layer).door_clearance});
     clearance = std::ceil(clearance / double{view.geometry.tile_size});
-    // A sample looks at most two tiles past the edges.
+    // The two tiles are spare.
     const auto reach =
         longest_side(*view.catalog) + 2 +
         (clearance < static_cast<double>(world_tiles) ? static_cast<std::int64_t>(clearance) : world_tiles);

@@ -69,8 +69,7 @@ inline auto drop_object(tiles::region_coord region) {
     return [=](product_input& world) { resident(world, region).objects.pop_back(); };
 }
 
-/// Regions with two planes, each with ground, a pool, an object and grass of its own, and a room on the first one. One
-/// publication brings them all, so only a key can tell their products apart.
+/// Regions whose products all differ, in one publication, so only a key can tell them apart.
 inline product_input keyed_world(const std::vector<tiles::region_coord>& regions) {
     auto world = empty_world(2);
     world.catalog = world_catalog();

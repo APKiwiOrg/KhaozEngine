@@ -119,8 +119,7 @@ cover_objects collect(const test::product_publication& world, region_coord regio
                                  region, searched, outcome);
 }
 
-/// The marked tiles and the doors of a region. An archetype that no object uses makes the second reach endless, and the
-/// answers have to stay the same.
+/// The marked tiles and doors of a region, the same with an endless reach, which an unused archetype gives.
 std::size_t taken_either_way(const version& snapshot, region_coord region) {
     const khaoz::fp::FpScope scope;
     const auto view = product_view_of(snapshot, product_need::catalog);
@@ -160,8 +159,7 @@ struct edge_world {
 };
 constexpr std::int32_t edge_side = 9;
 
-/// Solids, roofs and doors with sides of nine tiles and of minus nine, anchored from both edges of a region outward
-/// until well past the reach. The turned ones do it along the other axis.
+/// Solids, roofs and doors of nine and of minus nine tiles, from both edges of a region to well past the reach.
 test::product_input world_around(region_coord region, const edge_world& edges) {
     auto layer = test::cover::grass_on();
     layer.door_clearance = edges.door_clearance;

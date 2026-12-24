@@ -115,6 +115,9 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
     auto worlds = readable_worlds();
     worlds.push_back({"unreadable", world_with([](auto& world) { world.residents.front().objects.emplace_back(); }),
                       KHAOZ_ERROR_INVALID_ARGUMENT});
+    auto far_ground = planted_world(1);
+    far_ground.residents.back().planes.front().overlay.emplace(5, std::uint16_t{0});
+    worlds.push_back({"planted, with short ground far away", std::move(far_ground)});
     for (const auto& row : worlds) {
         CAPTURE(row.name);
         test::product_document document;

@@ -619,7 +619,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 554), ("vulkan-native-renderer", 555)):
+        for suite, expected_count in (("metal-native-renderer", 567), ("vulkan-native-renderer", 568)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -732,6 +732,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"ARefusedVolumeUploadKeepsTheRecordedLightAndTheRetryDraws(later: {later})" for later in ("False", "True")
             ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedCausticGrowthKeepsTheRecordedAtlasesAndTheRetryDraws(later: {later}, fault: {fault}, creations: {creations})"
+                for later, faults in (("False", ((110, 2), (114, 3), (111, 4), (112, 3))), ("True", ((110, 2), (114, 3), (111, 4))))
+                for fault, creations in faults
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedCausticAtlasLeavesWithAViewThatDrawsNone(extent: 48)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',

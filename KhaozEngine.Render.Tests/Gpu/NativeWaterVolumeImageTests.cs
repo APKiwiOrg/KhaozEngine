@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
@@ -20,9 +21,9 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
 {
     const int Width = 64, Height = 36;
     static readonly Vector3 Slanted = Vector3.Normalize(new Vector3(-.15f, -.07f, -1f));
-    static readonly Vector3 FarOut = new(4194304f, 0f, -4194304f);
+    internal static readonly Vector3 FarOut = new(4194304f, 0f, -4194304f);
 
-    readonly record struct View(Vector3 Eye, Vector3 Forward, Matrix4x4 Projection, Vector3 Origin = default);
+    internal readonly record struct View(Vector3 Eye, Vector3 Forward, Matrix4x4 Projection, Vector3 Origin = default, Vector3? Up = null);
 
     [NativeRendererCandidateTheory]
     [InlineData("rivers")]
@@ -215,7 +216,7 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
         }
     }
 
-    static Matrix4x4 Perspective(float fieldOfView, float near, float far) =>
+    internal static Matrix4x4 Perspective(float fieldOfView, float near, float far) =>
         Matrix4x4.CreatePerspectiveFieldOfView(fieldOfView, 16f / 9f, near, far);
 
     static WaterPlane Body(Vector3 low, Vector3 high, bool bottomless = false)
@@ -228,7 +229,7 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
 
     static WaterPlane[] Repeated(WaterPlane body, int count) => [.. Enumerable.Repeat(body, count)];
 
-    static float Between(Random random, float low, float high) => low + (high - low) * random.NextSingle();
+    internal static float Between(Random random, float low, float high) => low + (high - low) * random.NextSingle();
 
     static WaterVolumeRecord[] Records(ReadOnlySpan<WaterPlane> planes, WaterSettings water)
     {
@@ -244,22 +245,19 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
         return records;
     }
 
-    static ReadOnlySpan<uint> Image(Scene3D scene)
-    {
-        var bytes = new byte[scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_WATER_VOLUMES, [])];
-        Assert.Equal(bytes.Length, scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_WATER_VOLUMES, bytes));
-        return MemoryMarshal.Cast<byte, uint>(bytes);
-    }
+    static ReadOnlySpan<uint> Image(Scene3D scene) => Image<uint>(scene, KHAOZ_RENDER_IMAGE_WATER_VOLUMES);
 
-    static ReadOnlySpan<Vector4> FrameWords(Scene3D scene)
+    static ReadOnlySpan<Vector4> FrameWords(Scene3D scene) => Image<Vector4>(scene, KHAOZ_RENDER_IMAGE_MODEL_FRAME).Slice(82, 2);
+
+    internal static ReadOnlySpan<T> Image<T>(Scene3D scene, khaoz_render_image_kind kind) where T : unmanaged
     {
-        var bytes = new byte[scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, [])];
-        scene.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_MODEL_FRAME, bytes);
-        return MemoryMarshal.Cast<byte, Vector4>(bytes).Slice(82, 2);
+        var bytes = new byte[scene.CopyNativePackedImage(kind, [])];
+        Assert.Equal(bytes.Length, scene.CopyNativePackedImage(kind, bytes));
+        return MemoryMarshal.Cast<byte, T>(bytes);
     }
 
     // Looks along its direction before it moves to the origin, so a distant one rounds nothing but the eye.
-    sealed class Camera(View view) : IIsoCamera3D, IRenderOriginAware
+    internal sealed class Camera(View view) : IIsoCamera3D, IRenderOriginAware
     {
         public Vector3 RenderOrigin { get; set; }
         public Vector3 Eye => view.Eye + view.Origin;
@@ -269,7 +267,7 @@ public sealed class NativeWaterVolumeImageTests(ITestOutputHelper output)
         public Matrix4x4 ViewProjection => View * Projection;
         public Matrix4x4 AbsoluteViewProjection => Matrix4x4.CreateTranslation(-view.Origin) * At(view.Eye) * Projection;
 
-        Matrix4x4 At(Vector3 eye) => Matrix4x4.CreateLookAt(eye, eye + view.Forward, Vector3.UnitY);
+        Matrix4x4 At(Vector3 eye) => Matrix4x4.CreateLookAt(eye, eye + view.Forward, view.Up ?? Vector3.UnitY);
 
         public bool WorldToScreen(Vector3 world, int viewportWidth, int viewportHeight, out Vector2 screenPixel)
         {

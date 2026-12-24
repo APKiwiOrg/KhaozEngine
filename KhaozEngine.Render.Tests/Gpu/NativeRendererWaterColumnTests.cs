@@ -81,12 +81,10 @@ public sealed class NativeRendererWaterColumnTests(ITestOutputHelper output)
                 {
                     var renderer = scene.LastFrameRenderer;
                     scene.Begin();
-                    if (unrecorded == "refused") scene.Post.Water.UnderwaterCaustics = true;
+                    if (unrecorded == "refused") RefusedNativeView.Request(scene);
                     draw((int)(Path[step].Lit ? Frame.Plain : Frame.First));
                     scene.PrepareFrame(Width, Height);
-                    if (unrecorded == "refused" && renderer == RendererKind.Native)
-                        NativeRendererMotionTests.Refuse(device, scene, Width, Height, NativeRendererFeature.Water);
-                    scene.Post.Water.UnderwaterCaustics = false;
+                    if (unrecorded == "refused") RefusedNativeView.Refuse(device, scene, renderer, Width, Height);
                     scene.Begin();
                 }
                 draw((int)(Path[step].Lit ? Frame.First : Frame.Plain));

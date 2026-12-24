@@ -69,8 +69,11 @@ struct frame_packet {
     std::span<const std::byte> water_focus_axes;
     khaoz_render_water_bathymetry water_bathymetry{};
     std::span<const std::byte> water_optics;
+    khaoz_render_water_caustic_view water_caustic_view{};
     // The reader of the packet sets it before it packs a frame.
     water_field_lookup water_fields{};
+    // The layers the caustic atlases of the renderer hold already. The reader sets this too.
+    uint32_t caustic_atlas_layers{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,

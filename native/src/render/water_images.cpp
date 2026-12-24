@@ -2,6 +2,7 @@
 
 #include "frame_packet.hpp"
 #include "water_rows.hpp"
+#include "water_waves.hpp"
 
 #include <optional>
 
@@ -10,9 +11,8 @@ namespace {
 
 constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
                                     KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
-                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES;
-constexpr int32_t maximum_swell_components = 8;
-constexpr int32_t maximum_ripple_components = 12;
+                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES |
+                                    KHAOZ_RENDER_WATER_CAUSTICS;
 
 struct view_frustum {
     std::array<frame_vec4, 6> planes;
@@ -111,27 +111,23 @@ water_uniform pack_frame(const frame_packet& packet, const water_view& view) noe
 
 void pack_look(water_uniform& uniform, const khaoz_render_water_look& look, float time) noexcept {
     const auto unit = [](float value) { return std::clamp(value, 0.0F, 1.0F); };
+    const auto waves = pack_waves(look, time);
+    uniform.wave_params = waves.wave_params;
+    uniform.detail_params = waves.detail_params;
+    uniform.swell_params = waves.swell_params;
+    uniform.swell_shape = waves.swell_shape;
+    uniform.ripple_spectrum = waves.ripple_spectrum;
+    uniform.footprint_params = waves.footprint_params;
     uniform.deep_color = lanes(look.deep_color);
     uniform.shallow_color = lanes(look.shallow_color);
     uniform.horizon_color = lanes(look.horizon_color);
     uniform.absorption = lanes(look.absorption);
     uniform.foam_color = lanes(look.foam_color);
-    uniform.wave_params = {look.wave_scale, look.wave_speed, look.normal_strength, time};
     uniform.shore_glint = {look.shore_fade_distance, look.glint_strength, look.glint_exponent, look.opacity};
-    uniform.detail_params = {look.wave_warp_strength, look.detail_fade_distance, look.distant_detail_scale,
-                             look.shallow_depth};
     uniform.reflect_glint = {look.sky_reflection_strength, look.sky_reflection_sun_strength, look.glint_roughness,
                              look.glint_distant_roughness};
-    uniform.swell_params = {look.swell_amplitude, look.swell_wavelength, look.swell_direction, look.swell_spread};
-    uniform.swell_shape = {look.swell_steepness, look.swell_speed,
-                           static_cast<float>(std::clamp(look.swell_components, 1, maximum_swell_components)),
-                           look.swell_seed};
     uniform.foam_params = {look.foam_strength, look.foam_crest_coverage, look.foam_shore_width,
                            look.foam_pattern_scale};
-    uniform.ripple_spectrum = {static_cast<float>(std::clamp(look.ripple_components, 1, maximum_ripple_components)),
-                               look.ripple_lacunarity, look.ripple_gain, look.ripple_seed};
-    uniform.footprint_params = {look.footprint_samples, look.variance_to_roughness,
-                                managed_max(look.clipmap_band_limit_samples, 1.0F), 0.0F};
     uniform.bathymetry_params = {0.0F, unit(look.shoaling_strength), managed_max(look.shoaling_depth_scale, 1e-4F),
                                  0.0F};
     uniform.surf_params = {unit(look.surf_strength), 0.0F, managed_max(look.surf_band_width, 1e-3F),

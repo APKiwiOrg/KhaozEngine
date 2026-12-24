@@ -1357,15 +1357,18 @@ of bindings (kind 35), which holds the key of the field, the absolute corner and
 rectangle it covers and its size. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
 .NET bit for bit. A bathymetry row (kind 34) names the depth field under the whole view by its key and carries
-its absolute rectangle. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
+its absolute rectangle. A look also carries its caustic opt-in and strength. A frame with a body that takes part in
+the caustics, which needs both and procedural waves, sends the inverse of the unjittered view-projection before clip
+correction (kind 36) and says whether there is one, because .NET inverts a matrix along another path on x64 than
+on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
 Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
-`WATER_OPTICS`, `WATER_BATHYMETRY` and `WATER_VOLUMES` as its only parts. Every look must use procedural
-waves, and a plane whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean, caustics
-and bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers,
-so `WATER_VOLUMES` asks for nothing more. Packing subtracts the render origin, skips each plane whose box,
+`WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES` and `WATER_CAUSTICS` as its only parts. Every look must use
+procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels. The FFT ocean and
+bounded surfaces each refuse the frame as Water. The looks alone decide which bodies dim their receivers and which
+throw caustics, so `WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
 grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
 plane, zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
 a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
@@ -1486,18 +1489,42 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
-Every body whose look has underwater sunlight or lights the column becomes a 48-byte record in queue order,
+Every body whose look has underwater sunlight, lights the column or throws caustics becomes a 48-byte record in queue order,
 also when its floor stands at its surface. Column light brings its extinction, and any other look its absorption.
 The first 4096 bodies count and the rest are reported as dropped. The records are binned into the camera
 grid of the lights, which is prepared once for both. Binding 15 of set 0 holds a count for each cluster, 32
-record numbers for each cluster and the records, 652,816 bytes with the four words at the end that caustics
-will use. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
+record numbers for each cluster and the records, 652,816 bytes with the caustic window at the end. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
 above 32 bodies stores 255 and no numbers, and its fragments scan every record. The number of records stands in the
 last word of the cluster camera in the frame block, and at zero no shader reads the buffer, so what an
 earlier frame left in it does not matter. A frame with bodies keeps the grid when its lights cannot be assigned.
 Without the inverse there is no grid and no body dims anything. The producer's fused policy, the order of
 every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
 [`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
+
+Prepare plans the caustics of a view as [Water caustics](../docs/RENDER-PIPELINE.md#water-caustics) describes them. The
+plan takes the inverse from the packet and repeats every other operation of the managed
+one in its order of single and double precision. Two bodies share a look when they name the same row, so two rows with
+equal values stay two looks. A sun at or below the horizon, a rectangle that is empty or not finite and a strength of
+zero leave the counts and take the layers away.
+Packed images 47 and 48 hold a 256-byte slot for each body with a layer and the 12-byte corners of its patches, slice by
+slice. They have the bytes this view uses and no spare capacity.
+
+A record of a view with such a body runs one pass between the point shadows and the cluster upload. It sizes the field
+and map atlases for every body that takes part, whether or not the window or the sun reaches it, to one, two or four
+layers. They never shrink. Larger atlases, the slot and instance buffers and the sets are created first, and they
+replace the recorded ones when the record succeeds. The new map takes binding 16 of set 0 before the lit sets are
+built. A refused record puts the last row back and keeps the atlases with their texels, and the next record tries again.
+The pass uploads both images, clears the field to zero and draws a quad per body, then clears the map to one and draws a
+quad and the patches of each body. A scissor keeps each draw in its layer. `scene_draw_count` and `recorded_draw_count`
+rise by three per body with a layer. The programs `water.caustic-field`, `water.caustic-subtract` and
+`water.caustic-sheet` are created for the first body that gets one, and a view without a body that takes part creates
+and draws nothing.
+The record of a body with a layer carries the number of the layer plus one and the depth of its deepest slice. The
+corner of the window, its reciprocal extent and the number of layers the atlas holds go up as the last four words of the
+buffer, after an image with records and only when a body got a layer. A lit fragment reads them only through a record
+with a layer, so words an earlier frame left there do not matter.
+Recorded diagnostic 33 holds the counts and those four words, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
+packed RGBA16F rows once a record has drawn them, also after a view that drew none.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand

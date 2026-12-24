@@ -162,6 +162,7 @@ internal static class PairedRendererParity
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
         Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
         Assert.Equal(managed.WaterColumnLightDiagnostics, native.WaterColumnLightDiagnostics);
+        Assert.Equal(managed.WaterCausticDiagnostics, native.WaterCausticDiagnostics);
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
         Assert.Equal(LiveOptics(managed.WaterOpticsStats), LiveOptics(native.WaterOpticsStats));
     }

@@ -224,5 +224,6 @@ public sealed partial class Scene3D
         PublishNativePointLightDiagnostics();
         PublishNativeWaterStats(native);
         PublishNativeWaterVolumes(native);
+        PublishNativeWaterCaustics(native);
     }
 }

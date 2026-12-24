@@ -14,6 +14,7 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "water_caustic_images.hpp"
 #include "water_images.hpp"
 
 #include <array>
@@ -89,6 +90,7 @@ struct packed_frame_images {
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
     water_images water;
+    water_caustic_images caustics;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

@@ -228,7 +228,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.column_scattering),
                  nameof(khaoz_render_water_look.column_albedo),
                  nameof(khaoz_render_water_look.underwater_sunlight),
-                 nameof(khaoz_render_water_look.underwater_penumbra_per_metre)]);
+                 nameof(khaoz_render_water_look.underwater_penumbra_per_metre),
+                 nameof(khaoz_render_water_look.underwater_caustics),
+                 nameof(khaoz_render_water_look.caustic_strength)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),
@@ -251,6 +253,10 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_optics.origin),
                  nameof(khaoz_render_water_optics.size),
                  nameof(khaoz_render_water_optics.reserved)]);
+            CheckNativeLayout<khaoz_render_water_caustic_view>(native, ref member,
+                [nameof(khaoz_render_water_caustic_view.inverse_view_projection),
+                 nameof(khaoz_render_water_caustic_view.has_inverse),
+                 nameof(khaoz_render_water_caustic_view.reserved)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),
@@ -346,6 +352,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_volumes.dropped_record_count),
                  nameof(khaoz_render_water_volumes.reference_count),
                  nameof(khaoz_render_water_volumes.overflowed_cluster_count)]);
+            CheckNativeLayout<khaoz_render_water_caustics>(native, ref member,
+                [nameof(khaoz_render_water_caustics.opted_in_planes),
+                 nameof(khaoz_render_water_caustics.drawn_planes),
+                 nameof(khaoz_render_water_caustics.ocean_planes),
+                 nameof(khaoz_render_water_caustics.overflow_planes),
+                 nameof(khaoz_render_water_caustics.layers),
+                 nameof(khaoz_render_water_caustics.reserved),
+                 nameof(khaoz_render_water_caustics.receiver_window)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

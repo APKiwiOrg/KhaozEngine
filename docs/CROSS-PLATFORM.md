@@ -678,7 +678,7 @@ a plane outside the view. It runs with a palette sky, an atmosphere sky with and
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
 eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
 shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Three
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Two
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
@@ -715,6 +715,18 @@ light on the bed, a bed 5 cm deep, an eye 1 mm above the water and, with an infi
 copied bed. One row bounds the noise of the resolved column over 16 frames. Each frame compares `WaterVolumeClusters` and
 the uploaded cluster image before its pixels. Five rows compare that image alone, word for word with the managed
 builder, for the record sets of its unit tests and for 400 random cameras.
+The caustic cases compare the uniform slots, the patch instances, the window and the records of each frame, then both
+atlases texel for texel and only then the pixels. Seven routes draw the ground of the column cases with a ramp, a wall
+and a skin under one body, under several with looks of their own, one above another, outside the window and without
+strength, and under five that overlap, of which one gets no layer. Their frames add 40 point lights, turn the shadow
+map off, put the sun below the horizon and leave the water out. One row draws the scenes of the managed caustic tests,
+with a flat surface, a body cut in two, a bank, a river that shares a layer of a larger atlas, a far origin, a moved
+render origin, a caster, column light, MSAA and the sun from 1 to 89 degrees. Another follows moving bands through 24
+resolved frames, and one moves an orthographic and a perspective camera until the edge of the window shows. Two rows
+take the atlases from none to four layers and back to one body, with meshes loaded and a shadow layout changed on the
+way, and drop or refuse another view before each frame. Once that view needs more layers than native has, so managed
+alone holds the larger atlas for a frame. Two rows compare the plan alone, word for word with the managed one, for the
+arrangements of its unit tests and for 600 random cameras.
 The field cases lay a sea and a pond over the same ground, each with a bilinear field, a triangle field or none, beside
 a plane that never has one. Their frames bind two fields at once and one field to two planes, on the clipmap and the
 focused grid, with and without column light and a bathymetry. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal
@@ -804,6 +816,9 @@ loads, unloads, edits, replaces and switches fields on both renderers and finds 
 old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
 first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each image, buffer, set and pipeline of the first caustics and of a larger atlas. The counts, both atlases
+and the pixels of the frame before stand, the live images are the same, and the retry draws. A framebuffer asks neither
+backend for anything that could be refused.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same

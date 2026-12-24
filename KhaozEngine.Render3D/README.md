@@ -39,8 +39,8 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 `WaterPlane` surfaces with procedural waves draw natively in every output the renderer admits, each with
 its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
-never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, caustics or
-a `WaterSurfaceMesh`.
+never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean or a
+`WaterSurfaceMesh`.
 Both kinds of `WaterPlane.Optics` draw natively, on every grid. The renderer makes the texture when the field is
 loaded, and a plane whose field was unloaded raises the managed renderer's `ArgumentException` when the frame is
 prepared or recorded. `WaterOpticsStats` counts as on the managed renderer, except that a load the GPU refuses leaves
@@ -52,8 +52,11 @@ field off and on again uploads nothing. Procedural waves read no bathymetry, so 
 the FFT ocean.
 `WaterColumnLight` and `UnderwaterSunlight` draw natively, over a bed or without a floor. Rigid and skinned receivers
 inside such a body take the refracted and attenuated key light with its wider shadow edge.
-`WaterColumnLightDiagnostics` and `WaterVolumeClusters` report what the managed renderer reports, and a refused draw
-leaves both at the last recorded view.
+`UnderwaterCaustics` draws natively for bodies with procedural waves, on up to four layers, and the bands reach the bed
+that column light composites. The native renderer sizes the caustic atlases while it draws and the managed one in
+`PrepareFrame`, so a view that is prepared and never drawn enlarges only the managed ones.
+`WaterColumnLightDiagnostics`, `WaterVolumeClusters` and `WaterCausticDiagnostics` report what the managed renderer
+reports, and a refused draw leaves them at the last recorded view.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record

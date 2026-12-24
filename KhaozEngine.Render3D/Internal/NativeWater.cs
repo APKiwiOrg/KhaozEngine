@@ -13,7 +13,8 @@ namespace KhaozEngine.Render3D.Internal;
 internal readonly ref struct NativeWater(in khaoz_render_water_settings settings,
     ReadOnlySpan<khaoz_render_water_look> looks, ReadOnlySpan<khaoz_render_water_plane> planes,
     ReadOnlySpan<khaoz_render_water_focus_axes> focusAxes, in khaoz_render_water_bathymetry bathymetry,
-    ReadOnlySpan<khaoz_render_water_optics> optics, bool dimsReceivers)
+    ReadOnlySpan<khaoz_render_water_optics> optics, in khaoz_render_water_caustic_view caustics, bool throwsCaustics,
+    bool dimsReceivers)
 {
     internal readonly ref readonly khaoz_render_water_settings Settings = ref settings;
     internal readonly ReadOnlySpan<khaoz_render_water_look> Looks = looks;
@@ -21,6 +22,9 @@ internal readonly ref struct NativeWater(in khaoz_render_water_settings settings
     internal readonly ReadOnlySpan<khaoz_render_water_focus_axes> FocusAxes = focusAxes;
     internal readonly ref readonly khaoz_render_water_bathymetry Bathymetry = ref bathymetry;
     internal readonly ReadOnlySpan<khaoz_render_water_optics> Optics = optics;
+    internal readonly ref readonly khaoz_render_water_caustic_view Caustics = ref caustics;
+    /// <summary>Whether a queued body takes part in the caustics, in view or not.</summary>
+    internal readonly bool ThrowsCaustics = throwsCaustics;
     /// <summary>Whether a queued body dims the key light on lit receivers inside it.</summary>
     internal readonly bool DimsReceivers = dimsReceivers;
     readonly bool _queued = settings.parts != 0;
@@ -39,8 +43,9 @@ internal sealed class NativeWaterCapture
     readonly List<khaoz_render_water_optics> _optics = [];
     khaoz_render_water_settings _settings;
     khaoz_render_water_bathymetry _bathymetry;
+    khaoz_render_water_caustic_view _caustics;
     uint? _sceneLook;
-    bool _dimsReceivers;
+    bool _throwsCaustics, _dimsReceivers;
 
     internal NativeWater Capture(ReadOnlySpan<WaterPlane> planes, int boundedCount, in FrameView view, Vector3 eye,
         PixelPostProcessSettings post, in khaoz_render_environment_settings environment)
@@ -51,7 +56,8 @@ internal sealed class NativeWaterCapture
         _optics.Clear();
         _settings = default;
         _bathymetry = default;
-        _dimsReceivers = false;
+        _caustics = default;
+        _throwsCaustics = _dimsReceivers = false;
         if (!planes.IsEmpty || boundedCount > 0)
         {
             _settings = PackSettings(in view, post);
@@ -71,9 +77,11 @@ internal sealed class NativeWaterCapture
                 _numbers.Clear();
                 _sceneLook = null;
             }
+            if (_throwsCaustics) _caustics = PackCausticView(in view);
         }
         return new(in _settings, CollectionsMarshal.AsSpan(_looks), CollectionsMarshal.AsSpan(_planes),
-            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics), _dimsReceivers);
+            CollectionsMarshal.AsSpan(_focusAxes), in _bathymetry, CollectionsMarshal.AsSpan(_optics), in _caustics,
+            _throwsCaustics, _dimsReceivers);
     }
 
     void Require(khaoz_render_water_parts part) => _settings.parts |= (uint)part;
@@ -126,20 +134,16 @@ internal sealed class NativeWaterCapture
         else if (!_numbers.TryAdd(look, next)) return _numbers[look];
 
         var effective = plane.Look?.ResolveInto(_effective, scene) ?? scene;
-        RequireLookParts(in plane, effective);
+        if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
+        if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
         var row = PackLook(effective);
         if ((environment.flags & (uint)KHAOZ_RENDER_ENVIRONMENT_ATMOSPHERE) != 0)
             environment.sample.horizon_color[..].CopyTo(row.horizon_color);
         _looks.Add(row);
-        _dimsReceivers |= effective.UnderwaterSunlight || effective.WaterColumnLight;
+        bool throwsCaustics = WaterCausticPlan.Participates(in plane, effective);
+        _throwsCaustics |= throwsCaustics;
+        _dimsReceivers |= effective.UnderwaterSunlight || effective.WaterColumnLight || throwsCaustics;
         return next;
-    }
-
-    void RequireLookParts(in WaterPlane plane, WaterSettings effective)
-    {
-        if (effective.WaveSource == WaterWaveSource.FftOcean) Require(KHAOZ_RENDER_WATER_OCEAN);
-        if (effective.WaterColumnLight) Require(KHAOZ_RENDER_WATER_COLUMN_LIGHT);
-        if (WaterCausticPlan.Participates(in plane, effective)) Require(KHAOZ_RENDER_WATER_CAUSTICS);
     }
 
     static khaoz_render_water_settings PackSettings(in FrameView view, PixelPostProcessSettings post)
@@ -224,6 +228,8 @@ internal sealed class NativeWaterCapture
             wave_source = (uint)water.WaveSource,
             underwater_sunlight = water.UnderwaterSunlight ? 1u : 0u,
             underwater_penumbra_per_metre = water.UnderwaterPenumbraPerMetre,
+            underwater_caustics = water.UnderwaterCaustics ? 1u : 0u,
+            caustic_strength = water.CausticStrength,
         };
         Write(row.deep_color, water.DeepColor.ToVector4());
         Write(row.shallow_color, water.ShallowColor.ToVector4());
@@ -252,6 +258,15 @@ internal sealed class NativeWaterCapture
         Write(row.center, new Vector2(field.CenterX, field.CenterZ));
         Write(row.half_extents, new Vector2(field.HalfExtentX, field.HalfExtentZ));
         return row;
+    }
+
+    static khaoz_render_water_caustic_view PackCausticView(in FrameView view)
+    {
+        var packed = new khaoz_render_water_caustic_view();
+        if (!Matrix4x4.Invert(view.ViewProjection, out var inverse)) return packed;
+        packed.has_inverse = 1;
+        Write(packed.inverse_view_projection, inverse);
+        return packed;
     }
 
     static khaoz_render_water_focus_axes PackFocusAxes(in WaterPlane plane, Vector3 origin, Vector3 eye, float bias)

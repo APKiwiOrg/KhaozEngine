@@ -581,6 +581,8 @@ WATER_COLUMN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterColumnTests."
 WATER_FIELD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterFieldTests."
 WATER_VOLUME_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterVolumeTests."
 WATER_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterVolumeImageTests."
+WATER_CAUSTIC_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterCausticTests."
+WATER_CAUSTIC_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterCausticImageTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
     for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
@@ -598,7 +600,7 @@ P5_WATER_CASES = {
     for view in ("dropped", "later view")
 } | {
     WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
-    for part in ("ocean", "caustics", "bounded")
+    for part in ("ocean", "bounded")
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
@@ -640,6 +642,19 @@ P5_WATER_CASES = {
 } | {
     WATER_IMAGE_CLASS + f'TheImageEqualsTheManagedBuildersWordForWord(set: "{name}")'
     for name in ("rivers", "oceans", "capacity", "edges", "camera sweep")
+} | {
+    WATER_CAUSTIC_CLASS + f'ReceiversBelowTheBandsMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    WATER_CAUSTIC_CLASS + f'TheAtlasesFollowTheBodiesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_CAUSTIC_CLASS + "TheManagedFixturesMatchOnNative(extent: 512)",
+    WATER_CAUSTIC_CLASS + "MovingBandsMatchThroughTheResolve(frames: 24)",
+    WATER_CAUSTIC_CLASS + "TheWindowFollowsTheViewAndFadesAtItsEdge(width: 176, height: 120)",
+} | {
+    WATER_CAUSTIC_IMAGE_CLASS + f'ThePlanEqualsTheManagedOneWordForWord(set: "{name}")'
+    for name in ("arrangements", "camera sweep")
 } | {
     WATER_REFUSAL_CLASS + f"{method}(renderer: {renderer})"
     for method in ("AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords",
@@ -723,6 +738,11 @@ P3_DISSOLVE_CASES = {
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
 }
 
+# Growth on first use or later, the kind of creation the Vulkan fixture refuses, and how many of them a record makes.
+CAUSTIC_FAULTS = (
+    ("False", 110, 2), ("False", 114, 3), ("False", 111, 4), ("False", 112, 3),
+    ("True", 110, 2), ("True", 114, 3), ("True", 111, 4),
+)
 REQUIRED = {
     "managed-metal-window-qualification": {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
@@ -1233,6 +1253,12 @@ REQUIRED = {
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"ARefusedVolumeUploadKeepsTheRecordedLightAndTheRetryDraws(later: {later})" for later in ("False", "True")
         ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedCausticGrowthKeepsTheRecordedAtlasesAndTheRetryDraws(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later, fault, creations in CAUSTIC_FAULTS
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedCausticAtlasLeavesWithAViewThatDrawsNone(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"

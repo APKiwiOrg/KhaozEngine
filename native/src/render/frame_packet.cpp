@@ -183,7 +183,7 @@ PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
 PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
-PIN_SIZE(water_look, 304);
+PIN_SIZE(water_look, 312);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
 PIN_FIELD(water_look, swell_components, 164);
@@ -192,6 +192,7 @@ PIN_FIELD(water_look, wave_source, 244);
 PIN_FIELD(water_look, column_extinction, 248);
 PIN_FIELD(water_look, column_albedo, 280);
 PIN_FIELD(water_look, underwater_sunlight, 296);
+PIN_FIELD(water_look, underwater_caustics, 304);
 PIN_SIZE(water_plane, 48);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
@@ -206,6 +207,8 @@ PIN_FIELD(water_bathymetry, half_extents, 16);
 PIN_SIZE(water_optics, 32);
 PIN_FIELD(water_optics, origin, 8);
 PIN_FIELD(water_optics, size, 20);
+PIN_SIZE(water_caustic_view, 72);
+PIN_FIELD(water_caustic_view, has_inverse, 64);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -556,9 +559,10 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .light_color = frame.post.key_color,
                                     .atmosphere = frame.images.environment.has_atmosphere,
                                     .column_noise = static_cast<float>(noise_phase)});
+    frame.images.caustics.pack(*this);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
-    frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);
+    frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

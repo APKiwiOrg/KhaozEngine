@@ -10,6 +10,31 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
 {
     const uint LargeBuffer = 64 * 1024 * 1024;
 
+    /// <summary>What <see cref="Follow"/> has to return: requested bytes are payload, and mapped or ring memory is capacity.</summary>
+    internal static GpuMemoryTotals[] Expected(uint depthTexelBytes)
+    {
+        const uint texel = 4, halfTexel = 8, cubeFaces = 6, samples = 4;
+        // A uniform buffer keeps one segment of 256 aligned bytes for each of the three frames in flight.
+        const uint uniformRing = 3 * 256;
+        const uint chain = (13 * 7 + 6 * 3 + 3 * 1) * texel, stagingTexture = 13 * 7 * texel;
+        GpuMemoryTotals[] steps =
+        [
+            new(100, 0, 0, 1),
+            new(100, 0, uniformRing, 1),
+            new(LargeBuffer, 0, LargeBuffer, 1),
+            new(0, chain, 0, 1),
+            new(0, stagingTexture, stagingTexture, 1),
+            new(0, 16 * 16 * depthTexelBytes, 0, 1),
+            new(0, 8 * 8 * halfTexel * cubeFaces, 0, 1),
+            new(0, 16 * 8 * texel * samples, 0, 1),
+        ];
+        var rows = new List<GpuMemoryTotals>();
+        GpuMemoryTotals sum = default;
+        foreach (var step in steps) rows.Add(sum += step);
+        rows.Add(default);
+        return [.. rows];
+    }
+
     /// <summary>Creates one resource of each accounting kind, frees them all and returns the totals after each step.</summary>
     internal static GpuMemoryTotals[] Follow(IGpuDevice device)
     {
@@ -77,6 +102,10 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         => Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device).ReadMemorySnapshot();
 
     static ulong Value(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
+
+    public static GpuMemoryTotals operator +(GpuMemoryTotals left, GpuMemoryTotals right)
+        => new(left.Buffers + right.Buffers, left.Textures + right.Textures, left.Capacity + right.Capacity,
+            left.Resources + right.Resources);
 
     public static GpuMemoryTotals operator -(GpuMemoryTotals left, GpuMemoryTotals right)
         => new(left.Buffers - right.Buffers, left.Textures - right.Textures, left.Capacity - right.Capacity,

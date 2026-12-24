@@ -13,8 +13,10 @@ public sealed partial class CandidateTests
     {
         using var candidate = Open();
         using var control = new VulkanBackendProvider().CreateHeadless().Device;
-        var actual = GpuMemoryTotals.Follow(candidate);
-        Assert.Equal(GpuMemoryTotals.Follow(control), actual);
+        // A copy carries the depth aspect of D32FloatS8UInt alone, and payload counts what a copy carries.
+        var expected = GpuMemoryTotals.Expected(depthTexelBytes: 4);
+        Assert.Equal(expected, GpuMemoryTotals.Follow(control));
+        Assert.Equal(expected, GpuMemoryTotals.Follow(candidate));
         AssertValidated(candidate);
     }
 

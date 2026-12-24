@@ -385,7 +385,7 @@ public sealed partial class AppWindowDisposalTests
         AssertBounds(centred, window);
         window.Show();
         ReturnsThroughBorderless(window, centred);
-        // Nobody asked for the centre, so it does not hold once the player has moved the window.
+        // The centre holds only until the window system has answered, so a later drag wins.
         RestoreCompositorBounds(Window("scaled"), 200, 150, 640, 480);
         window.ServiceWindow();
         ReturnsThroughBorderless(window, (200, 150, 640, 480));

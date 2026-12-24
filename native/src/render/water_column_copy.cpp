@@ -35,10 +35,9 @@ void water_column_copy::prepare(pass_context& context) {
     if (resolves(context))
         return;
     const auto& key = targets.layout().key();
-    (void)targets.pass_texture(copy_image, {.width = key.width,
-                                            .height = key.height,
-                                            .format = key.output.color,
-                                            .usage = gfx::texture_usage::sampled});
+    (void)targets.pass_texture(
+        copy_image,
+        {.width = key.width, .height = key.height, .format = key.output.color, .usage = gfx::texture_usage::sampled});
 }
 
 void water_column_copy::record(pass_context& context) {

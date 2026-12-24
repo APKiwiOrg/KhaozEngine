@@ -98,9 +98,8 @@ pass_access water_pass::access(const pass_context& context) const {
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
     const std::size_t first = images.environment.has_atmosphere ? 0 : 1;
     const std::size_t last = images.water.column_planes != 0 ? targets.size() : targets.size() - 1;
-    return {.reads = targets.subspan(first, last - first),
-            .writes = targets.subspan(1, 1),
-            .active = images.water.queued};
+    return {
+        .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
 }
 
 void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {

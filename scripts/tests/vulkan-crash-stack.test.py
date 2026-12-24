@@ -1,5 +1,6 @@
 """Check that a native stack names the right place of a crash."""
 
+import os
 from pathlib import Path
 import resource
 import subprocess
@@ -81,13 +82,20 @@ class CorePatternTests(unittest.TestCase):
                     patch.object(vulkan_crash_stack, "sudo", side_effect=refused), dumps_in("/tmp/dumps") as problem:
                 self.assertIsNotNone(problem)
 
-    def test_a_machine_that_limits_core_dumps_still_runs_the_test(self):
-        program = "import resource; print(resource.getrlimit(resource.RLIMIT_CORE)[0])"
-        for hard in (0, 4096):
-            with self.subTest(hard=hard):
+    def test_a_machine_that_limits_core_dumps_is_asked_for_more_and_runs_the_test_either_way(self):
+        program = "import os, resource; print(os.getpid(), resource.getrlimit(resource.RLIMIT_CORE)[0])"
+        for hard, refused in ((0, 1), (4096, 1), (4096, 0)):
+            with self.subTest(hard=hard, refused=refused), tempfile.TemporaryDirectory() as folder:
+                sudo = Path(folder) / "sudo"
+                sudo.write_text(f'#!/bin/sh\nprintf %s "$*" > "{folder}/asked"\nexit {refused}\n')
+                sudo.chmod(0o755)
                 done = subprocess.run([*WITH_DUMPS, sys.executable, "-c", program], capture_output=True, text=True,
+                                      env={**os.environ, "PATH": f"{folder}:{os.environ['PATH']}"},
                                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, hard)))
-                self.assertEqual(str(hard), done.stdout.strip())
+                process, soft = done.stdout.split()
+                self.assertEqual(f"-n prlimit --pid {process} --core=unlimited:unlimited",
+                                 (Path(folder) / "asked").read_text())
+                self.assertEqual(hard if refused else 0, int(soft))
 
 
 if __name__ == "__main__":

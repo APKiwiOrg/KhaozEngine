@@ -1,16 +1,10 @@
 #pragma once
 
 #include "gpu/device_open.hpp"
+#include "gpu_records.hpp"
 #include "gpu_test_device.hpp"
 
 namespace khaoz::gpu::test {
-
-template <class T> T record() {
-    T value{};
-    value.size = sizeof(T);
-    value.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-    return value;
-}
 
 class metal_fixture {
   public:

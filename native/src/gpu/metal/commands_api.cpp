@@ -95,6 +95,8 @@ khaoz_status khaoz::metal::legacy::commands_update_buffer(khaoz_gpu_handle owner
             std::lock_guard lock(device.state());
             require_gpu_access(transfer);
         }
+        if (work.front.take(transfer, {static_cast<const std::byte*>(data), length}, work.uses))
+            return;
         auto upload = allocate_shared(device.adapter(), transfer.window.length);
         auto* destination = static_cast<std::byte*>(upload->contents());
         if (destination == nullptr)

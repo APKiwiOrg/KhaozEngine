@@ -46,7 +46,7 @@ void recording::set_compute_resource_set(uint32_t slot, const std::shared_ptr<co
         return;
     if (set != nullptr && binding.set != set)
         retain_set(set);
-    binding = {set, offset, true};
+    binding = {set, offset, true, 0, binding.set == set ? binding.noted_frame : UINT32_MAX};
 }
 
 void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t frame) {
@@ -57,7 +57,7 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
     size_t total_offsets{};
     bool uses_uniforms{};
     for (uint32_t slot = 0; slot < count; ++slot) {
-        const auto& bound = active[slot];
+        auto& bound = active[slot];
         const auto& expected = *layout.sets[slot];
         if (bound.set == nullptr && expected.bindings.empty())
             continue;
@@ -68,9 +68,10 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
             total_offsets += uniforms;
         for (uint32_t index = 0; index < bound.set->resources.size(); ++index) {
             if (expected.bindings[index].type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC) {
-                (void)compose_offset(alignment, bound, slot, index, frame);
+                check_and_note_uniform(front_, alignment, bound, slot, index, frame);
             }
         }
+        bound.noted_frame = frame;
     }
 
     compute_offsets_.reserve(total_offsets);

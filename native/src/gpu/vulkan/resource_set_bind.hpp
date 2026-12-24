@@ -6,6 +6,7 @@
 #include "memory.hpp"
 #include "resource_set.hpp"
 #include "texture.hpp"
+#include "uniform_front.hpp"
 
 #include <algorithm>
 
@@ -99,6 +100,16 @@ inline uint32_t compose_offset(VkDeviceSize alignment, const graphics_set_bindin
     const auto caller = bound.set->layout->bindings[binding].caller_offset ? bound.offset : 0u;
     return dynamic_offset(alignment, std::get<bound_buffer>(bound.set->resources[binding]),
                           {slot, binding, caller, frame});
+}
+
+// A set's fixed ranges stay noted while only its dynamic offset changes.
+inline void check_and_note_uniform(uniform_front& front, VkDeviceSize alignment, const graphics_set_binding& bound,
+                                   uint32_t slot, uint32_t binding, uint32_t frame) {
+    const auto offset = compose_offset(alignment, bound, slot, binding, frame);
+    if (bound.noted_frame == frame && !bound.set->layout->bindings[binding].caller_offset)
+        return;
+    const auto& window = std::get<bound_buffer>(bound.set->resources[binding]);
+    front.note_use(*window.target, offset, window.size);
 }
 
 struct descriptor_bind_target {

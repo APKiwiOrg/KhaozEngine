@@ -29,6 +29,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
     shows the first value where it showed the last one before. Give each draw its own range and pick it with a
     dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
+    A uniform write inside a render pass keeps the pass open unless a draw, dispatch or copy before it in the
+    recording used those bytes.
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.

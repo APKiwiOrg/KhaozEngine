@@ -532,8 +532,9 @@ host calls. A write or boundary that reaches host admission after close reports 
 device token before touching the host.
 
 If an offscreen prefix has encoded work, the C++ backend commits it before acquiring the drawable.
+The prefix takes the uniform writes held so far, and those alone are no encoded work.
 The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted
-prefix through final GPU completion. An abandoned
+prefix through final GPU completion. What the prefix used stays used for the tail's uniform writes. An abandoned
 tail releases its reservation after any prefix work completes. An open timestamp
 recording keeps its original command buffer so its receipt covers the full query batch. The
 present boundary submits a separate buffer on the writer's queue and schedules exactly the
@@ -609,8 +610,8 @@ are borrowed for each callback, and callback delivery happens outside the device
 `khaoz_gpu_device_describe_v3` reports the adapter name, completion fences, sampler anisotropy,
 supported attachment sample counts, shadow maps and Metal color, extent and fragment storage-buffer limits.
 Command lists open fresh command buffers, record Shared-buffer copies and uploads, and commit in submission
-order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment in command
-order. Aligned writes use a blit, and partial words use a private byte-copy kernel. Begin refuses when the
+order. Recorded uniform uploads snapshot the caller's bytes and write the list's captured segment
+[in command order](#recorded-uniform-writes). Begin refuses when the
 queue's command-buffer slots are occupied so an unsubmitted recording cannot keep another Begin parked in
 Metal during teardown. Each fence targets one commit on the queue. Reset clears the target while the earlier
 work can still complete. A finite idle wait caps GPU waiting and uses try-once admission for the queue,
@@ -695,10 +696,10 @@ counts each busy inactive segment whose write the GPU queue orders after earlier
 outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
 `khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update also waits and counts one
 when submitted work still reads the written bytes of the only segment, or of a segment that an unsubmitted
-recording holds. Otherwise it counts each segment that has to take its bytes later, and the gauge falls when the
-claim of that segment writes them or when the buffer is released first.
-Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
-headless device.
+recording holds. A submit does the same for [the uniform writes it lands](#recorded-uniform-writes), only
+without a window. Otherwise a device-level update counts each segment that has to take its bytes later, and
+the gauge falls when the claim of that segment writes them or when the buffer is released first. Each atomic
+reading is whole. Frames begun and swapchain acquisition readings are zero on a headless device.
 
 `khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
 asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
@@ -970,7 +971,8 @@ framebuffer attachment. Sets bind independently at each bind point. Each uniform
 the current frame segment base to its resource window. The authored dynamic element also adds
 the caller's offset. Device-level uniform uploads update every segment. A recorded uniform
 write advances the segment after a prior writing submission, with queued transfers ordering
-updates against earlier reads. Recorded uploads target the current segment. Public buffer
+updates against earlier reads. Recorded uploads target the current segment and
+[may run ahead of their recording](#recorded-uniform-writes). Public buffer
 copies use the supplied offsets in the underlying allocation. Shader writes are visible to a later
 staging copy. Recordings retain geometry buffers, pipelines, sets and attachments through submission completion.
 Eligible color textures support recorded mipmap generation. Depth uploads and copies use the depth
@@ -1093,6 +1095,40 @@ Mesa, LLVM, loader and validation-layer module suppressions. ASan and UBSan stay
 managed golden. Candidate allocation stacks there include managed runtime frames, so suppressing
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
+
+### Recorded uniform writes
+
+A recorded write to a uniform buffer moves to the front of its recording if no command recorded before it uses a
+byte of its range. Otherwise it stays in its place and ends an open render pass. Every draw reads the same bytes
+either way, because nothing ahead of a moved write touches them.
+
+A use is a draw or a dispatch, for each uniform it binds, with the segment, the set's offset, the dynamic offset
+and the bound size. Both sides of a buffer copy and a write that stayed in its place are uses too. A set that is
+bound without a draw is not, and neither is a moved write. Moved writes keep their order among themselves.
+[`uniform_slots`](src/gpu/uniform_slots.hpp) keeps the uses in whole slots of 256 bytes, which can only keep a
+write in its place.
+
+- Metal holds the bytes in the recording. Submit copies them into the recording's segment under the state gate,
+  before the commit, so a dropped list leaves nothing and a read map shows them only after the submit. The uses
+  come from the recording's use list, so a draw pays nothing for them. A write that stays behind a use goes through
+  a blit, and partial words through a private byte-copy kernel.
+- Vulkan records the copies into a second command buffer of the recording's pool, which the same queue submit runs
+  first. One barrier orders them after earlier submissions, one orders the recording after them, and one comes
+  between two copies that share a slot. List timestamps don't cover them. A draw appends 16 bytes for each uniform
+  range it moves to. The next uniform write marks the slots of that list, or the draw that finds 4096 entries in it.
+
+Without a window more lists can be open than the ring has segments. A Metal submit then waits while submitted work
+still uses a range it is about to write. With a window each open recording reserves its segment and has waited for
+its last owner at begin, so no submit waits.
+
+| Other use of a uniform buffer | Vulkan | Metal |
+| --- | --- | --- |
+| Vertex or index | Refused at creation | Allowed. A fetch always reads segment 0, so the buffer's writes never move |
+| Structured, read or write | Refused at creation | Refused at creation |
+| Indirect | Refused at creation | The flag is accepted, but no call reads arguments from a buffer |
+| Staging | Refused by map, which takes plain staging buffers only | The flag adds nothing. A map open at submit refuses the submit |
+| Copy to or from another buffer | A use, on segment 0 | A use, on the list's segment |
+| Copy to or from a texture | No call takes a buffer | No call takes a buffer |
 
 ## Render domain
 

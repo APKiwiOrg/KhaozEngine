@@ -95,6 +95,7 @@ void device::submit_prefix(recording& work) {
     auto prefix_work = open_recording(work.command_id);
     flush_setup_under_turn();
     work.finish();
+    work.front.split(prefix_work->front, work.uses);
     work.swap_buffer(*prefix_work);
     prefix_work->uses = std::move(work.uses);
     prefix_work->segment = work.segment;
@@ -107,6 +108,7 @@ void device::submit_prefix(recording& work) {
         if (prefix.work) {
             work.swap_buffer(*prefix.work);
             work.uses = std::move(prefix.work->uses);
+            work.front.rejoin(prefix.work->front);
         }
         throw;
     }

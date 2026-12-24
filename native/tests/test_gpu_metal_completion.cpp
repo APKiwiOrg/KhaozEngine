@@ -859,6 +859,10 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_buffer_update(device.owner, staging, 0, &before, sizeof(before), nullptr));
         ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
         ok(khaoz_gpu_commands_copy_buffer(device.owner, list, uniform, 0, staging, 4, 4, nullptr));
+        const uint32_t after = 47;
+        const auto written = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_UNIFORM));
+        ok(khaoz_gpu_buffer_update(device.owner, written, 0, &before, sizeof(before), nullptr));
+        ok(khaoz_gpu_commands_update_buffer(device.owner, list, written, 0, &after, sizeof(after), nullptr));
 
         CHECK(candidate->route().loss() == std::nullopt);
         candidate->route().publish(2, "The GPU reset the device.");
@@ -870,7 +874,6 @@ TEST_SUITE("GpuMetal") {
         };
 
         khaoz_gpu_refusal refusal{};
-        const uint32_t after = 47;
         ok(khaoz_gpu_commands_update_buffer(device.owner, list, uniform, 0, &after, sizeof(after), &refusal));
         check_loss(refusal);
         ok(khaoz_gpu_commands_copy_buffer(device.owner, list, uniform, 0, staging, 0, 4, &refusal));
@@ -894,11 +897,13 @@ TEST_SUITE("GpuMetal") {
         check_loss(refusal);
 
         // Metal memory outlives the loss, so a map gives the bytes and a fenced read still refuses.
-        void* mapped{};
-        ok(khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
-        REQUIRE(mapped != nullptr);
-        CHECK(*static_cast<const uint32_t*>(mapped) == before);
-        ok(khaoz_gpu_buffer_unmap(device.owner, staging, nullptr));
+        for (const auto buffer : {staging, written}) {
+            void* mapped{};
+            ok(khaoz_gpu_buffer_map(device.owner, buffer, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, nullptr));
+            REQUIRE(mapped != nullptr);
+            CHECK(*static_cast<const uint32_t*>(mapped) == before);
+            ok(khaoz_gpu_buffer_unmap(device.owner, buffer, nullptr));
+        }
         uint32_t value{};
         CHECK(khaoz_gpu_buffer_try_read(device.owner, staging, fence, 0, &value, sizeof(value), &complete, &refusal) ==
               KHAOZ_ERROR_FAULTED);

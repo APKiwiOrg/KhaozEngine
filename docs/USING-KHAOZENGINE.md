@@ -22427,14 +22427,16 @@ Construction and `Present` do not pre-acquire the next frame. The recorded durat
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
 
-The C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
-defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
-same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
-`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
-swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
-without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
-`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
-presents once more and raises `FramesBegun` by one.
+The C++ Metal device fills the same nine channels. Seven readings can differ from the managed device. Without a
+window, a submit waits and raises `BackpressureStallCount` when more lists are open than the ring has segments
+and submitted work still uses the uniform bytes the list writes. With a window every open list has a segment of
+its own, so no submit waits there. The device defers a device-level write only for a segment where unfinished GPU
+work or an earlier deferred write touches the same bytes, and that can be the current segment too. A deferred
+write that a later one covers stays in `OffTimelineOutstanding` until its segment opens again. It takes the
+drawable at the first GPU write to the swapchain, so a frame that only presents raises `FramesBegun` and no
+acquire. It applies a resize or a vsync change without waiting for the GPU, so neither raises `DrainCount`. A
+minimised window asks for no drawable, so `AcquireWaitCount` stands still where the managed device counts one
+attempt per frame. Each return from minimised presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22705,8 +22707,13 @@ a part of that recording that reads the bytes.
 **Give each draw or pass its own range**, and the picture is the same on every backend. Pack one slot per draw,
 upload the slots before the first draw and select one with a dynamic offset (`GpuBufferRange` plus the offset
 overload of `SetGraphicsResourceSet`). The engine's renderers do this. A whole CPU mirror can go up again as long
-as the slots of earlier draws keep their bytes. On Vulkan and Metal a recorded write also ends the open render
-pass, so one upload ahead of the draws costs less than one per draw.
+as the slots of earlier draws keep their bytes.
+
+On Vulkan and Metal a uniform write inside a render pass leaves the pass open while nothing in the recording has
+used its bytes yet. A draw, a dispatch or a buffer copy uses them, counted in whole slots of 256 bytes. A write to
+used bytes ends the pass, and the next draw opens another one. So a slot of its own for every draw is also the
+cheap way, and uploading a whole CPU mirror again after its first draw is not. The order of the bytes is the same
+in both cases.
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 

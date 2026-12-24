@@ -378,7 +378,10 @@ void device::release_completed(device_state_lock& lock, uint64_t cutoff, std::op
 }
 
 bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
-    return retire_recordings(cutoff, access, {}).has_value();
+    const auto result = retire_recordings(cutoff, access, {});
+    if (result == VK_ERROR_DEVICE_LOST)
+        publish_fault(*result, "vkWaitForFences");
+    return result.has_value();
 }
 
 std::optional<VkResult> device::retire_recordings(uint64_t cutoff, gate_access access,

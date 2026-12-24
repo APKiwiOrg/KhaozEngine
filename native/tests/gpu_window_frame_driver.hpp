@@ -83,6 +83,7 @@ struct frame_driver {
     VkFence held_present{};
     VkFence held_host_completion{};
     VkFence fail_next_fence_poll{};
+    VkResult fence_poll_failure{VK_ERROR_OUT_OF_HOST_MEMORY};
     VkSemaphore held_acquire{};
     uintptr_t chain_token{99};
     uintptr_t fence_token{1000};
@@ -534,7 +535,7 @@ struct frame_driver {
         for (const auto fence : std::span{fences, count}) {
             if (timeout == 0 && fence == active->fail_next_fence_poll) {
                 active->fail_next_fence_poll = VK_NULL_HANDLE;
-                return VK_ERROR_OUT_OF_HOST_MEMORY;
+                return active->fence_poll_failure;
             }
             if (!active->present_fences.at(fence).completed)
                 return VK_TIMEOUT;

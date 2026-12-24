@@ -95,6 +95,7 @@ khaoz_status khaoz::vulkan::legacy::device_wait(khaoz_gpu_handle id, uint64_t ti
     return with_owner(id, refusal, [&] {
         output(completed) = 0;
         const bool lost = end_on_loss(id, refusal, [&] {
+            require_not_lost(id);
             if (timeout_ns != std::numeric_limits<uint64_t>::max()) {
                 registry().inspect(0, id, KHAOZ_GPU_KIND_DEVICE);
                 const auto device = khaoz::vulkan::try_device_for(id);

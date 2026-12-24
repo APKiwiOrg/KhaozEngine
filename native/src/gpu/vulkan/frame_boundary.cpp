@@ -33,6 +33,7 @@ void device::frame_boundary(khaoz_gpu_handle) {
             counters_->begin_frame();
         retire_recordings(completed());
         descriptors.retry_pending();
+        gpu::require_not_lost(token_);
     });
 }
 

@@ -193,6 +193,8 @@ bool device::schedule(recording& work, const std::shared_ptr<submission>& item) 
 }
 
 bool device::drain(const wait_budget& budget) {
+    // A bounded wait gives up on a busy gate, which a lost device must not answer with.
+    route().require_live();
     std::vector<std::shared_ptr<submission>> prefix;
     {
         const submission_turn turn(*this, budget.bounded());

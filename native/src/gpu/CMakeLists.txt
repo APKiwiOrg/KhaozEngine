@@ -100,6 +100,7 @@ if(BUILD_TESTING)
         WindowFrameCoalescesExtentAndVsyncBeforeAcquiring
         WindowFrameFailedReplacementNeverReusesTheRetiredOldSwapchain WindowFrameIncompatibleReplacementPreservesTheFramebufferFormat
         WindowFrameSurfaceLossKeepsOffscreenRenderingAndEndsWsi WindowFrameDeviceLossLatchesAndReleasesTheInstanceChild
+        WindowFrameNamesALossMetByAHostCompletionFence
         WindowFramePresentEnqueueFailureCanRetryTheSameSignal WindowFrameCloseIsRefusedDuringFirstAcquireAndCanRetryWhileItsSignalIsHeld
         WindowFrameCloseRetainsTheWindowWhenPresentDrainIsInconclusive WindowFrameFailedAttachReleasesTheWindowAndPartialGeneration)
         khaoz_add_doctest("gpu.Abi.${case}" 1
@@ -452,16 +453,18 @@ if(BUILD_TESTING)
         ComputeWritableBufferCanAlsoBindReadOnly ComputeDynamicWindowChecksTheRotatedFrameSegment)
     if(UNIX)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_activity.cpp ../../tests/test_gpu_timestamp_drain.cpp
-            ../../tests/test_gpu_uniform_writes.cpp)
+            ../../tests/test_gpu_uniform_writes.cpp ../../tests/test_gpu_device_loss.cpp)
         foreach(case DeviceUniformWriteDuringASubmitReachesEveryFrameSegment
-            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder)
+            DeviceUniformWritesToBusySegmentsApplyInArrivalOrder
+            LossAtSubmitTakesTheListAndArmsNoFence LossAtAWaitEndsItAndLaterCallsNameThatWait
+            LossAtBeginStillOpensTheList LossWhileRecordingSendsNothingMoreToTheDriver)
             add_gpu_case("gpu.Wait.${case}" Wait "${case}" khaoz_native_tests)
         endforeach()
         add_gpu_case(gpu.Wait.TimestampDrainDoesNotConsumeALaterSubmission Wait
             TimestampDrainDoesNotConsumeALaterSubmission khaoz_native_tests)
         add_gpu_case(gpu.Wait.BoundedCallsCompleteInsidePeerRelease Wait BoundedCallsCompleteInsidePeerRelease khaoz_native_tests)
         add_gpu_case(gpu.Wait.TeardownWaitsForRejectedUploadCleanup Wait TeardownWaitsForRejectedUploadCleanup khaoz_native_tests)
-        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp ../../tests/test_gpu_device_loss.cpp
+        target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_validation.cpp ../../tests/test_gpu_wait_admission.cpp ../../tests/test_gpu_counters.cpp
             ../../tests/test_gpu_submission_rejection.cpp ../../tests/test_gpu_setup_retention.cpp ../../tests/test_gpu_staging_lifetime.cpp
             ../../tests/test_gpu_wait_dispatch.cpp)
         target_link_libraries(khaoz_native_gpu_tests PRIVATE ${CMAKE_DL_LIBS})
@@ -500,9 +503,6 @@ if(BUILD_TESTING)
             LaterGeometryWritesPreserveAnEarlierIndexedDraw ReplacedGeometryBuffersRetireWithTheirDraw
             PipelineAdmissionChecksPortableVertexSlotsAndStrideRules
             LossRetainsAcceptedUploadUntilIdleIsEstablished DestroyDrainsWorkHeldInFlight
-            LossAtSubmitTakesTheListAndArmsNoFence LossAtAWaitEndsItAndLaterCallsNameThatWait
-            LossAtBeginStillOpensTheList
-            LossWhileRecordingSendsNothingMoreToTheDriver
             PollAndReadDoNotWaitBehindAnActiveDrain PollAndReadDoNotWaitBehindSubmission ValidationSinkRunsOutsideSubmissionLock
             ValidationSinksCanCreateBuffersOnEachOthersDevices ValidationSinksCannotDestroyAnotherDeliveringDevice
             FinalValidationSinkRefusesSameDeviceFrameBoundary

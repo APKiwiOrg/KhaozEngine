@@ -41,10 +41,12 @@ internal unsafe partial class CppGpuDevice
             return;
         }
         NoteLoss(in refusal);
+        // Another thread can hold the latch and not have stored the site yet. The record always has it.
+        string? site = Marshal.PtrToStringUTF8((nint)refusal.driver_call);
         throw new VulkanDeviceMapException(VulkanDeviceMapRefusal.LossLatched, CppGpuCall.Message(operation))
         {
-            LossReason = _loss.HeaderValue,
-            LossSite = _loss.Site,
+            LossReason = _loss.HeaderValue ?? $"{VulkanResultCodes.Token((Result)refusal.driver_result)} at {site}",
+            LossSite = site,
             ResultCode = refusal.driver_result,
         };
     }

@@ -1,3 +1,5 @@
+#include "gpu/vulkan/dispatch.hpp"
+#include "gpu_mutex_observation.hpp"
 #include "gpu_wait_control.hpp"
 
 #include <string_view>
@@ -41,9 +43,13 @@ void check_lost_device(headless& device, khaoz_gpu_handle staging, khaoz_gpu_han
     CHECK(signaled == 1);
     check_loss(refusal, first_call);
 
+    auto& busy_gate = khaoz::vulkan::device_for(device.id)->submission_gate;
     for (const uint64_t timeout : {uint64_t{0}, forever}) {
         uint32_t completed{};
-        ok(khaoz_gpu_device_wait(device.id, timeout, &completed, &refusal));
+        khaoz_status status{};
+        CHECK(khaoz::gpu::mutex_test_access::completes_with_gate_held(
+            busy_gate, [&] { status = khaoz_gpu_device_wait(device.id, timeout, &completed, &refusal); }));
+        ok(status);
         CHECK(completed == 1);
         check_loss(refusal, first_call);
     }

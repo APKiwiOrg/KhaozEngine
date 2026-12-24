@@ -454,11 +454,15 @@ TEST_SUITE("GpuMetal") {
         REQUIRE(complete == 1);
 
         const std::lock_guard held(candidate->state());
-        const auto status = std::async(std::launch::async, [&] {
-                                return khaoz_gpu_device_wait(device.owner, 1'000'000, &complete, nullptr);
-                            }).get();
-        ok(status);
-        CHECK(complete == 0);
+        const auto wait_beside_the_gate = [&] {
+            ok(std::async(std::launch::async, [&] {
+                   return khaoz_gpu_device_wait(device.owner, 1'000'000, &complete, nullptr);
+               }).get());
+            return complete;
+        };
+        CHECK(wait_beside_the_gate() == 0);
+        candidate->route().publish(2);
+        CHECK(wait_beside_the_gate() == 1);
     }
 
     TEST_CASE("MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren") {
@@ -901,21 +905,39 @@ TEST_SUITE("GpuMetal") {
         const metal_fixture device;
         const auto candidate = device_for(device.owner);
         const auto staging = device.buffer(abi_u32(KHAOZ_GPU_BUFFER_STAGING));
+        const auto storage = buffer_for(device.owner, staging);
         const auto list = device.list();
         ok(khaoz_gpu_commands_begin(device.owner, list, nullptr));
         const auto held = NS::TransferPtr(candidate->adapter().newSharedEvent());
         list_for(device.owner, list)->work->buffer().encodeWait(held.get(), 1);
+        constexpr uint32_t payload = 1;
+        ok(khaoz_gpu_commands_update_buffer(device.owner, list, staging, 0, &payload, sizeof(payload), nullptr));
         ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
         ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
+        std::shared_ptr<submission> submitted;
+        {
+            const std::lock_guard lock(candidate->state());
+            submitted = candidate->conflicting_work({staging, storage, {0, sizeof(payload)}});
+        }
+        REQUIRE(submitted != nullptr);
 
         void* mapped{};
         khaoz_gpu_refusal loss{};
+        auto entered_or_mapped = dispatch_semaphore_create(0);
+        completion_wait_test_access::observe(*submitted->completion, entered_or_mapped);
         auto map = std::async(std::launch::async, [&] {
-            return khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, &loss);
+            const auto status =
+                khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, &loss);
+            dispatch_semaphore_signal(entered_or_mapped);
+            return status;
         });
+        dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
+        const bool waited = completion_wait_test_access::was_observed(*submitted->completion);
         candidate->route().publish(2);
         const auto status = map.get();
         held->setSignaledValue(1);
+        dispatch_release(entered_or_mapped);
+        REQUIRE(waited);
         ok(status);
         CHECK(mapped != nullptr);
         CHECK(loss.reason == KHAOZ_GPU_REASON_DEVICE_LOST);

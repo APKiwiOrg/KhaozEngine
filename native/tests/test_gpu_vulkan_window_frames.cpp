@@ -371,6 +371,22 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         CHECK(khaoz_gpu_device_describe(token, &info, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
     }
 
+    TEST_CASE("WindowFrameNamesALossMetByAHostCompletionFence") {
+        frame_driver driver;
+        driver.admission.moltenvk_timestamps = true;
+        opened_window window(driver);
+        window.submit_timestamps();
+        window.submit(window.record_clear(window.snapshot().framebuffer));
+        driver.fail_next_fence_poll = driver.held_host_completion;
+        driver.fence_poll_failure = VK_ERROR_DEVICE_LOST;
+        khaoz_gpu_refusal loss{};
+        REQUIRE(khaoz_gpu_device_frame_boundary(window.token, &loss) == KHAOZ_OK);
+        CHECK(loss.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+        REQUIRE(loss.driver_call != nullptr);
+        CHECK(std::string_view{loss.driver_call} == "vkWaitForFences");
+        REQUIRE(window.close() == KHAOZ_OK);
+    }
+
     TEST_CASE("WindowFramePresentEnqueueFailureCanRetryTheSameSignal") {
         frame_driver driver;
         const opened_window window(driver);

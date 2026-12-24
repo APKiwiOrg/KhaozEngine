@@ -189,6 +189,10 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Bones).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Bones.Length,
             present: static (in Inputs input) => input.Viewport.Highlights is { HasSkinnedPart: true, Bones.IsEmpty: false }),
+        Block.Of<khaoz_render_water_surface>(KHAOZ_RENDER_BLOCK_WATER_SURFACES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Surfaces).CopyTo(bytes),
+            count: static (in Inputs input) => input.Water.Surfaces.Length,
+            present: static (in Inputs input) => !input.Water.Surfaces.IsEmpty),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

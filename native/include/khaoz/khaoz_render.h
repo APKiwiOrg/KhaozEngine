@@ -172,7 +172,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
-    KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60
+    KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
+    KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61
 };
 
 enum khaoz_render_rigid_flags {
@@ -765,7 +766,7 @@ enum khaoz_render_water_parts {
     KHAOZ_RENDER_WATER_BOUNDED = 1u << 8u
 };
 
-/* The sea every plane with FFT waves draws, or all zero without one. Its waves follow the frame's effect time. */
+/* The sea all water with FFT waves draws, or all zero without one. Its waves follow the frame's effect time. */
 typedef struct khaoz_render_water_ocean {
     uint64_t spectrum_key;  /* The caller key of a water spectrum. */
     float choppiness;       /* Not negative. */
@@ -885,6 +886,16 @@ typedef struct khaoz_render_water_plane {
     uint32_t has_floor;
     uint32_t reserved;
 } khaoz_render_water_plane;
+
+/* A bounded surface draws the flat mesh of its key inside the water domain that mesh holds. */
+/* Both matrices map between mesh space and the space the render origin is subtracted from. */
+typedef struct khaoz_render_water_surface {
+    uint64_t mesh_key;
+    float local_to_render[16];
+    float render_to_local[16]; /* The inverse as the producer computed it. */
+    float surface_y;           /* The still water height, relative to the render origin. */
+    uint32_t look;
+} khaoz_render_water_surface;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
 typedef struct khaoz_render_water_focus_axes {
@@ -1150,7 +1161,8 @@ enum khaoz_render_image_kind {
     /* The 64-byte vertices of those skins in row order, and a 128-byte rigid instance per skin, when the CPU does. */
     KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
     KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
-    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
+    /* A 1280-byte slot per queued plane, then one per bounded surface. A culled plane's slot is zero. */
+    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39,
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
@@ -1164,7 +1176,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
     /* The 64-byte vertices of the drawn skinned parts in part order. Empty without cpu_skinning. */
-    KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49
+    KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
+    /* A 256-byte slot per bounded surface with its two matrices, of which the shader reads 128 bytes. */
+    KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1452,7 +1466,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
-/* bones they index (33), a bathymetry (34), optics bindings (35) and the view of the caustics (36). */
+/* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36) and bounded water */
+/* surfaces (61). */
 /* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. An ocean */
 /* plane whose spectrum key has no live spectrum refuses the record with KHAOZ_ASSETS_REASON_STALE. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */

@@ -55,6 +55,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_images.cpp
     temporal_resolve_passes.cpp
     temporal_state.cpp
+    water_bounded_images.cpp
     water_caustic_images.cpp
     water_caustic_plan.cpp
     water_clipmap.cpp

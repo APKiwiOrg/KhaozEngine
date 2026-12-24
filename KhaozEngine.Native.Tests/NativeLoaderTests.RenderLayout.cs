@@ -268,6 +268,12 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_water_caustic_view.inverse_view_projection),
                  nameof(khaoz_render_water_caustic_view.has_inverse),
                  nameof(khaoz_render_water_caustic_view.reserved)]);
+            CheckNativeLayout<khaoz_render_water_surface>(native, ref member,
+                [nameof(khaoz_render_water_surface.mesh_key),
+                 nameof(khaoz_render_water_surface.local_to_render),
+                 nameof(khaoz_render_water_surface.render_to_local),
+                 nameof(khaoz_render_water_surface.surface_y),
+                 nameof(khaoz_render_water_surface.look)]);
             CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
                 [nameof(khaoz_render_silhouette.mesh_key),
                  nameof(khaoz_render_silhouette.transform),

@@ -16,7 +16,7 @@ namespace {
 template <uint32_t Planes> struct sized_water_packet {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(sized_water_packet), 5};
     // The header counts the first five. A test that needs a field raises the count.
-    std::array<khaoz_render_packet_block, 7> blocks{{
+    std::array<khaoz_render_packet_block, 8> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(sized_water_packet, view), sizeof(view), 1, sizeof(view), 0},
         {KHAOZ_RENDER_BLOCK_WATER_SETTINGS, offsetof(sized_water_packet, settings), sizeof(settings), 1,
          sizeof(settings), 0},
@@ -29,6 +29,8 @@ template <uint32_t Planes> struct sized_water_packet {
          sizeof(bathymetry), 0},
         {KHAOZ_RENDER_BLOCK_WATER_OPTICS, offsetof(sized_water_packet, optics), sizeof(optics), 2,
          sizeof(khaoz_render_water_optics), 0},
+        {KHAOZ_RENDER_BLOCK_WATER_SURFACES, offsetof(sized_water_packet, surfaces), sizeof(surfaces), 2,
+         sizeof(khaoz_render_water_surface), 0},
     }};
     khaoz_render_frame_view view{};
     khaoz_render_water_settings settings{};
@@ -37,6 +39,7 @@ template <uint32_t Planes> struct sized_water_packet {
     khaoz_render_water_focus_axes axes{};
     khaoz_render_water_bathymetry bathymetry{};
     std::array<khaoz_render_water_optics, 2> optics{};
+    std::array<khaoz_render_water_surface, 2> surfaces{};
 
     sized_water_packet() {
         settings.parts = KHAOZ_RENDER_WATER_PLANES;
@@ -65,7 +68,7 @@ using water_packet = sized_water_packet<3>;
 } // namespace
 
 TEST_SUITE("RenderWater") {
-    TEST_CASE("APlaneNamesRowsThePacketCarries") {
+    TEST_CASE("ABodyNamesRowsThePacketCarries") {
         water_packet packet;
         frame_packet decoded;
         khaoz_render_refusal refusal{};
@@ -92,6 +95,9 @@ TEST_SUITE("RenderWater") {
         packet.header.block_count = 7;
         packet.planes[0].optics = 2;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 3) == bounds{2, 2});
+        packet.header.block_count = 8;
+        packet.surfaces[1].look = 2;
+        CHECK(refuses(KHAOZ_RENDER_REASON_WATER_ROW, 7) == bounds{2, 2});
         packet.planes[2].clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1;
         CHECK(refuses(KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT, 3) ==
               bounds{KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS, KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS + 1});

@@ -1421,7 +1421,8 @@ the caustics, which needs both and procedural waves, sends the inverse of the un
 correction (kind 36) and says whether there is one, because .NET inverts a matrix along another path on x64 than
 on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
-than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
+than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`. A bounded surface that names a missing
+look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold with `BLOCK_COUNT`.
 
 Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP`, `WATER_COLUMN_LIGHT`,
 `WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS` and `WATER_OCEAN` as its only parts. A plane
@@ -1443,6 +1444,13 @@ the number of the smallest map level, and the depth its waves break in, which is
 breaker index. A procedural plane beside it has zeros there and reads no map. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
 when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
 exception the managed renderer throws.
+
+A bounded surface row (kind 61) names a flat mesh and draws inside the domain that mesh holds. It carries the key of
+the mesh, its look, the matrix from mesh space to the space the render origin is subtracted from, the inverse as .NET
+computed it, and the still height of its water. Its uniform slot follows the slots of all queued planes, the unseen
+ones included. Its two matrices take a 256-byte slot of an image of their own (kind 50), of which the shader reads 128
+bytes. A surface counts as a plane does for the ocean, the bathymetry and the color copy of column light. It is no body
+that dims or lights receivers, and it has no optics field.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and

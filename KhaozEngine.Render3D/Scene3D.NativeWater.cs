@@ -11,7 +11,7 @@ public sealed partial class Scene3D
     WaterFrameStats _nativeWaterStats;
 
     NativeWater CaptureNativeWater(in NativeFrameSettings settings) =>
-        _nativeWater.Capture(CollectionsMarshal.AsSpan(_waterPlanes), _boundedWater.Count, in _currentFrameView,
+        _nativeWater.Capture(CollectionsMarshal.AsSpan(_waterPlanes), ResolveBoundedWater(), in _currentFrameView,
             ToRender(ActiveCamera.Eye), Post, in settings.Environment);
 
     // A view without water records no count, so the last one with water stands, as on the managed renderer.

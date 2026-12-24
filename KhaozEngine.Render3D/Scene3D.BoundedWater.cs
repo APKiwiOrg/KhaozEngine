@@ -66,9 +66,8 @@ public sealed partial class Scene3D
         return CollectionsMarshal.AsSpan(_waterDemand);
     }
     void ForgetWaterAndInteriorRelevance(MeshHandle mesh) { _water.ForgetBoundedDomain(mesh); _interiorRelevance.Forget(mesh); }
-    void RenderWater(IGpuCommandList cl, Matrix4x4 vp, Matrix4x4 displayVp, Vector3 eye, ref float waterSyncMs)
+    ReadOnlySpan<BoundedWaterDraw> ResolveBoundedWater()
     {
-        if (_waterPlanes.Count == 0 && _boundedWater.Count == 0) return;
         _boundedWaterDraws.Clear();
         foreach (var surface in _boundedWater)
         {
@@ -77,8 +76,13 @@ public sealed partial class Scene3D
             var mesh = _meshes[surface.Mesh.Index]!.Value;
             _boundedWaterDraws.Add(new(surface, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat, mesh.Bounds.Min.Y));
         }
+        return CollectionsMarshal.AsSpan(_boundedWaterDraws);
+    }
+    void RenderWater(IGpuCommandList cl, Matrix4x4 vp, Matrix4x4 displayVp, Vector3 eye, ref float waterSyncMs)
+    {
+        if (_waterPlanes.Count == 0 && _boundedWater.Count == 0) return;
         _water.Draw(cl, _res, RelativeWaterPlanes(), vp, displayVp, Post.LightDirection, Post.LightColor, eye,
-            Post.Water, Post.Sky, EffectTimeSeconds, _frameOrigin, Post.Atmosphere.Enabled, CollectionsMarshal.AsSpan(_boundedWaterDraws),
+            Post.Water, Post.Sky, EffectTimeSeconds, _frameOrigin, Post.Atmosphere.Enabled, ResolveBoundedWater(),
             WaterColumnPacking.NoisePhase(_currentFrameView.FrameIndex, _resolveThisRender));
         _frameStats.DrawCalls += (_waterPlanes.Count > 0 ? 1 : 0) + _boundedWater.Count;
         if (EnableTiming) waterSyncMs = (float)_water.LastOceanCost.StallMs;

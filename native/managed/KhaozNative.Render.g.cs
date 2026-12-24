@@ -153,6 +153,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
+    KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2124,6 +2125,35 @@ internal partial struct khaoz_render_water_plane
     }
 }
 
+internal partial struct khaoz_render_water_surface
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("float[16]")]
+    public _local_to_render_e__FixedBuffer local_to_render;
+
+    [NativeTypeName("float[16]")]
+    public _render_to_local_e__FixedBuffer render_to_local;
+
+    public float surface_y;
+
+    [NativeTypeName("uint32_t")]
+    public uint look;
+
+    [InlineArray(16)]
+    public partial struct _local_to_render_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _render_to_local_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_water_focus_axes
 {
     [NativeTypeName("float[97]")]
@@ -2668,6 +2698,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
+    KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
 }
 
 internal enum khaoz_render_diagnostic_kind

@@ -2,6 +2,7 @@
 
 #include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
+#include "water_bounded_images.hpp"
 #include "water_clipmap.hpp"
 #include "water_field_lookup.hpp"
 
@@ -76,6 +77,7 @@ struct water_ocean_frame {
 };
 
 struct water_images {
+    // One per queued plane, then one per bounded surface.
     std::vector<water_slot> slots;
     std::vector<frame_vec3> quads;
     std::vector<frame_vec3> grids;
@@ -83,14 +85,19 @@ struct water_images {
     // Room for the largest grid any queued plane needs, seen or not. Empty without a clipmap plane in view.
     water_clipmap_extent clipmap_extent;
     std::vector<water_draw> draws;
+    // Every queued surface draws, because nothing culls it.
+    bounded_water_images bounded;
     // The live bathymetry the slots describe, or zero, and the live optics fields of all queued planes, seen or not.
     uint64_t bathymetry_key{};
     std::vector<uint64_t> optics_keys;
     water_ocean_frame ocean;
-    // Queued planes whose look lights the column, seen or not.
+    // Queued planes, seen or not, and bounded surfaces whose look lights the column.
     uint32_t column_planes{};
     bool queued{};
     bool supported{};
+
+    [[nodiscard]] std::size_t plane_count() const noexcept { return slots.size() - bounded.meshes.size(); }
+    [[nodiscard]] bool draws_nothing() const noexcept { return draws.empty() && bounded.meshes.empty(); }
 
     void pack(const frame_packet& packet, const water_view& view);
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;

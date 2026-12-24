@@ -15,7 +15,7 @@ internal static class PairedRendererParity
         RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
         Action<Scene3D>? verifyFrame = null, Action<byte[]>? captureComparison = null, bool compareCascadeUploads = false,
         Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareUploads = null, bool compareEveryFrame = false,
-        Func<int, bool>? repeatRender = null)
+        Func<int, bool>? repeatRender = null, bool uploadsFirst = false)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
@@ -64,11 +64,13 @@ internal static class PairedRendererParity
                         ? comparisonScene.LastNativePacketDigest : comparisonScene.LastManagedPacketDigest);
                     PairedPixelComparison.RequireMatchingPackets(managedDigest, comparisonDigest);
                 }
+                if (compareEveryFrame && !uploadsFirst)
+                    result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
                 if (compareCascadeUploads && managedRecording is not null)
                     PairedCascadeUploads.Compare(managedScene, comparisonScene, managedRecording);
                 if (managedRecording is not null)
                     compareUploads?.Invoke(managedScene, comparisonScene, managedRecording);
-                if (compareEveryFrame)
+                if (compareEveryFrame && uploadsFirst)
                     result = ComparePixels($"{name}_frame_{frame}", managedDigest, comparisonDigest);
                 if (comparisonRenderer == RendererKind.Native)
                 {

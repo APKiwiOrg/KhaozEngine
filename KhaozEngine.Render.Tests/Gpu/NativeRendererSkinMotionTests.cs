@@ -79,7 +79,7 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
                 }
                 stage.Draw(frame);
             };
-        }, output, compareGolden: false, frames: Frames, compareEveryFrame: true, compareCascadeUploads: cascades,
+        }, output, compareGolden: false, frames: Frames, compareEveryFrame: true, uploadsFirst: true, compareCascadeUploads: cascades,
             shadows: new ShadowSettings { Mode = cascades ? ShadowMode.ShadowMap : ShadowMode.Off, ShadowMapResolution = 256 },
             repeatRender: frame => later && frame == 4, compareUploads: (managed, native, trace) =>
             {
@@ -169,7 +169,7 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
                 stage.Draw(frame, halfway);
                 if (path == "mesh unloaded") stage.DrawSpare(frame, unload: between);
             };
-        }, output, compareGolden: false, frames: Frames, compareEveryFrame: true, repeatRender: _ => ownBegin,
+        }, output, compareGolden: false, frames: Frames, compareEveryFrame: true, uploadsFirst: true, repeatRender: _ => ownBegin,
             shadows: new ShadowSettings { Mode = ShadowMode.Off }, compareUploads: (managed, native, trace) =>
             {
                 CheckMoving(managed, native, trace);

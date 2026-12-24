@@ -7,11 +7,13 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <atomic>
 #include <concepts>
 #include <cstring>
 #include <exception>
 #include <latch>
 #include <memory>
+#include <span>
 #include <thread>
 
 namespace khaoz::worlddata {
@@ -428,6 +430,36 @@ TEST_SUITE("worldstore") {
             CHECK(cache.get_or_build<int>(test_product, inputs, *snapshots[i], build) == listed[i]);
             CHECK(cache.get_or_build<int>(test_product, 1, *snapshots[i], load, build_lazy) == discovered[i]);
         }
+    }
+
+    TEST_CASE("AGivenGenerationMatchesNoInputList") {
+        document doc;
+        product_cache cache;
+        const auto snapshot = doc.lease_current();
+        const auto build = [](const version&) { return std::make_shared<const int>(1); };
+        const auto build_given = [](const version&, uint64_t generation) {
+            return std::make_shared<const int>(static_cast<int>(generation) + 2);
+        };
+        // An empty list has the generation zero too.
+        const auto read_given = [&](product_key key, const std::atomic<bool>* retired = nullptr) {
+            return cache.get_or_build<int>(key, given_generation{0}, *snapshot, build_given, retired);
+        };
+        const auto read_listed = [&](product_key key) {
+            return cache.get_or_build<int>(key, std::span<const block_key>{}, *snapshot, build);
+        };
+        constexpr product_key other_product{1, 2, 0, 0, 0}, retired_product{1, 3, 0, 0, 0};
+        const auto given = read_given(test_product), listed = read_listed(test_product);
+        const auto listed_first = read_listed(other_product), given_second = read_given(other_product);
+        CHECK(*given == 2);
+        CHECK(*listed == 1);
+        CHECK(*listed_first == 1);
+        CHECK(*given_second == 2);
+        CHECK(read_given(test_product) == given);
+        CHECK(read_listed(test_product) == listed);
+
+        const std::atomic<bool> retired{true};
+        CHECK(*read_given(retired_product, &retired) == 2);
+        CHECK_FALSE(product_cache_test_access::has_int_history(cache, retired_product));
     }
 
     TEST_CASE("FailedFirstProductBuildLeavesNoHistoryAndCanRetry") {

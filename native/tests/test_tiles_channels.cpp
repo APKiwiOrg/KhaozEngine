@@ -6,6 +6,7 @@
 #include "tiles_channel_rows.hpp"
 #include "tiles_filed_fixture.hpp"
 #include "tiles_product_fixture.hpp"
+#include "tiles_product_reads.hpp"
 #include "tiles_request_cases.hpp"
 #include "tiles_walk_fixture.hpp"
 #include "worlddata/store/document_registry.hpp"
@@ -38,23 +39,15 @@ namespace test = khaoz::test;
 namespace channels = khaoz::test::channels;
 using channels::channel_at;
 using channels::every_channel;
+using channels::generations_of;
 using channels::home;
+using channels::request_of;
 using refused = region_read_refusal_reason;
-
-/// In the order of channels::region_channels.
-std::array<std::uint64_t, 8> generations_of(const region_generations& read) {
-    return {read.height, read.ground, read.walk, read.reach, read.water, read.materials, read.objects, read.archetypes};
-}
 
 std::uint64_t generation_of(const region_generations& read, std::uint32_t channel) {
     const auto found = std::ranges::find(channels::region_channels, channel);
     REQUIRE(found != channels::region_channels.end());
     return generations_of(read).at(static_cast<std::size_t>(found - channels::region_channels.begin()));
-}
-
-region_read_request request_of(const khaoz_tiles_read_context& context, region_coord region, std::int32_t plane,
-                               std::uint32_t mask) {
-    return {region, plane, mask, context.expected_lineage, context.expected_binding};
 }
 
 region_generations admitted_read(const version_lease& snapshot, const region_read_request& request) {

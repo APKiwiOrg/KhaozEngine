@@ -2,6 +2,7 @@ using System;
 using System.Buffers.Binary;
 using System.IO;
 using System.Linq;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
@@ -42,7 +43,7 @@ namespace KhaozEngine.Tests.Gpu
 
             byte[] blob = Blob(identity, bodyBytes: 64);
 
-            Assert.True(file.TryWrite(blob));
+            Assert.True(file.TryWrite(blob, out _));
             Assert.Equal(blob, file.TryRead());
         }
 
@@ -86,7 +87,7 @@ namespace KhaozEngine.Tests.Gpu
             var file = new VulkanPipelineCacheFile(directory.Path, identity);
 
             byte[] blob = Blob(identity, bodyBytes: 64);
-            Assert.True(file.TryWrite(blob));
+            Assert.True(file.TryWrite(blob, out _));
 
             blob[offset] ^= 0xFF;
             File.WriteAllBytes(file.Path, blob);
@@ -130,7 +131,7 @@ namespace KhaozEngine.Tests.Gpu
             using var directory = new TempCacheDirectory();
             var file = new VulkanPipelineCacheFile(directory.Path, Identity());
 
-            Assert.False(file.TryWrite([1, 2, 3]));
+            Assert.False(file.TryWrite([1, 2, 3], out _));
             Assert.False(File.Exists(file.Path));
         }
 
@@ -160,8 +161,8 @@ namespace KhaozEngine.Tests.Gpu
             VulkanPipelineCacheIdentity identity = Identity();
             var file = new VulkanPipelineCacheFile(directory.Path, identity);
 
-            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 32)));
-            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 48)));
+            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 32), out _));
+            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 48), out _));
 
             Assert.Single(Directory.GetFiles(directory.Path));
             Assert.Empty(Directory.GetFiles(directory.Path, "*.tmp"));
@@ -185,7 +186,7 @@ namespace KhaozEngine.Tests.Gpu
             VulkanPipelineCacheIdentity identity = Identity();
             var file = new VulkanPipelineCacheFile(blocked, identity);
 
-            Assert.False(file.TryWrite(Blob(identity, bodyBytes: 16)));
+            Assert.False(file.TryWrite(Blob(identity, bodyBytes: 16), out _));
             Assert.Null(file.TryRead());
         }
 
@@ -296,7 +297,7 @@ namespace KhaozEngine.Tests.Gpu
             using var directory = new TempCacheDirectory();
             VulkanPipelineCacheIdentity identity = Identity();
             var file = new VulkanPipelineCacheFile(directory.Path, identity);
-            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 64)));
+            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 64), out _));
 
             var api = new FakeVulkanPipelineApi { FailCacheCreation = true };
             var cache = new VulkanPipelineCache(api, file);
@@ -320,7 +321,7 @@ namespace KhaozEngine.Tests.Gpu
             using var directory = new TempCacheDirectory();
             VulkanPipelineCacheIdentity identity = Identity();
             var file = new VulkanPipelineCacheFile(directory.Path, identity);
-            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 64)));
+            Assert.True(file.TryWrite(Blob(identity, bodyBytes: 64), out _));
             Assert.True(File.Exists(file.Path));
 
             var api = new FakeVulkanPipelineApi { FailCacheCreation = true };
@@ -352,20 +353,56 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Single(api.DestroyedCaches);
         }
 
-        /// <summary>A DRIVER WITH NOTHING TO PERSIST WRITES NOTHING, so an empty answer from
-        /// <c>vkGetPipelineCacheData</c> leaves no file rather than an unreadable one.</summary>
-        [Theory]
-        [InlineData(false)]
-        [InlineData(true)]
-        public void EmptyOrUnreadableCacheDataWritesNothing(bool readFails)
+        /// <summary>Vulkan lets a driver write fewer bytes than the size it named, and exactly those are the cache.</summary>
+        [Fact]
+        public void ADriverThatWritesLessThanItNamed_SavesWhatItWrote()
         {
             using var directory = new TempCacheDirectory();
-            var file = new VulkanPipelineCacheFile(directory.Path, Identity());
+            VulkanPipelineCacheIdentity identity = Identity();
+            var file = new VulkanPipelineCacheFile(directory.Path, identity);
+            byte[] blob = Blob(identity, bodyBytes: 40);
 
-            var api = new FakeVulkanPipelineApi { CacheReadFailure = readFails ? new OutOfMemoryException() : null };
+            var cache = new VulkanPipelineCache(
+                new FakeVulkanPipelineApi { CacheData = blob, CacheBytesOnlyNamed = 24 }, file);
+
+            Assert.True(cache.Persist());
+            Assert.Equal(blob.Length, cache.PersistedBytes);
+            Assert.Equal(blob, File.ReadAllBytes(file.Path));
+        }
+
+        /// <summary>A cache that cannot be saved leaves no file, never throws and says so once. An empty cache and a lost
+        /// device have nothing to save and stay quiet.</summary>
+        [Theory]
+        [InlineData("empty", 0)]
+        [InlineData("lost device", 0)]
+        [InlineData("failed read", 1)]
+        [InlineData("cut header", 1)]
+        [InlineData("blocked folder", 1)]
+        public void AnUnsavedCache_LeavesNoFileAndWarnsOnce(string cause, int warnings)
+        {
+            using var directory = new TempCacheDirectory();
+            VulkanPipelineCacheIdentity identity = Identity();
+            string folder = Path.Combine(directory.Path, "cache");
+            var file = new VulkanPipelineCacheFile(folder, identity);
+            byte[] blob = Blob(identity, bodyBytes: 8);
+            FakeVulkanPipelineApi api = cause switch
+            {
+                "empty" => new(),
+                "lost device" => new() { CacheData = blob, CacheLost = true },
+                "failed read" => new() { CacheData = blob, CacheReadFailure = new OutOfMemoryException() },
+                // Mesa lavapipe 26.2.4 to 26.2.6 names 32 bytes and reports 20 as written.
+                "cut header" => new() { CacheData = blob[..20], CacheBytesOnlyNamed = 12 },
+                _ => new() { CacheData = blob },
+            };
+            Directory.CreateDirectory(directory.Path);
+            if (cause == "blocked folder") File.WriteAllBytes(folder, [0]);
             var cache = new VulkanPipelineCache(api, file);
 
+            using var log = new LogCapture();
             Assert.False(cache.Persist());
+            Assert.False(cache.Persist());
+
+            Assert.Equal(warnings, log.Count(LogLevel.Warn));
             Assert.False(File.Exists(file.Path));
             Assert.Equal(0, cache.PersistedBytes);
         }

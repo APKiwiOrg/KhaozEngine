@@ -315,6 +315,9 @@ P4_OUTPUT_CASES = {
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
     'hdr: True, samples: 4)',
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererWindowFormatTests.ABgraTargetMatchesManagedPixels(route: "{route}")'
+    for route in ("hdr_bloom", "ldr_msaa", "upscaled", "split", "fused")
 }
 P4_POST_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostChainMatchesManaged'

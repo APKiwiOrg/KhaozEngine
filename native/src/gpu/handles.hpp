@@ -65,7 +65,9 @@ class handles {
 
     // Refuses an empty result of get_live() where the call would have used get().
     template <class T> std::shared_ptr<T> held_or_refused(const handle_request<T>& request, std::shared_ptr<T> held) {
-        return held != nullptr ? held : get<T>(request.owner, request.id, request.kind);
+        if (held == nullptr)
+            return get<T>(request.owner, request.id, request.kind);
+        return held;
     }
 
     template <class T>

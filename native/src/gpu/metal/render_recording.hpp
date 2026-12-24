@@ -42,8 +42,13 @@ class render_recording {
         byte_range* listed;
     };
 
+    struct index_use {
+        const geometry_binding* buffer;
+        byte_range window;
+    };
+
     MTL::RenderCommandEncoder* prepare(device& device, recording& work, instance_range instances, uint64_t last_vertex,
-                                       std::optional<byte_range> indices);
+                                       std::optional<index_use> indices);
     void list_set_uses(uint32_t segment, bool checked);
     void list_vertex_uses(instance_range instances, uint64_t last_vertex, bool indexed);
     void apply_pipeline(MTL::RenderCommandEncoder& encoder) const;

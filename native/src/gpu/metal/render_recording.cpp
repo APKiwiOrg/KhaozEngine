@@ -184,7 +184,7 @@ void render_recording::list_vertex_uses(instance_range instances, uint64_t last_
 }
 
 MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& work, instance_range instances,
-                                                     uint64_t last_vertex, std::optional<byte_range> indices) {
+                                                     uint64_t last_vertex, std::optional<index_use> indices) {
     const auto& target = pass.require_target();
     // The use list leaves a recording only with its encoder closed, so what an open encoder holds is still listed.
     const auto cpu_accesses = device.cpu_accesses();
@@ -201,8 +201,8 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
     const auto scissor = pass.scissor();
     if (scissor.width == 0 || scissor.height == 0)
         return nullptr;
-    if (indices && !covers(listed_indices_, *indices))
-        draw_uses_.push_back({{index_->buffer.handle, index_->buffer.data, *indices}, &listed_indices_});
+    if (indices && !covers(listed_indices_, indices->window))
+        draw_uses_.push_back({{indices->buffer->handle, indices->buffer->data, indices->window}, &listed_indices_});
     if (!draw_uses_.empty()) {
         const std::lock_guard lock(device.state());
         for (const auto& [use, listed] : draw_uses_)
@@ -270,8 +270,8 @@ void render_recording::draw_indexed(device& device, recording& work, const khaoz
     if (offset + bytes > indices.buffer.data->logical_size)
         refuse_draw(KHAOZ_GPU_REASON_DRAW_INDEX_RANGE, request.first_index, "The Metal index window exceeds its buffer",
                     {.actual = request.index_count});
-    auto* encoder =
-        prepare(device, work, {request.instance_count, request.first_instance}, 0, byte_range{offset, bytes});
+    auto* encoder = prepare(device, work, {request.instance_count, request.first_instance}, 0,
+                            index_use{&indices.buffer, {offset, bytes}});
     if (encoder)
         encoder->drawIndexedPrimitives(pipeline_->topology, request.index_count,
                                        indices.width == 2 ? MTL::IndexTypeUInt16 : MTL::IndexTypeUInt32,

@@ -55,7 +55,7 @@ internal static class TileWaterChannelRows
         archetypes = Array.Empty<object>(),
     });
 
-    private static TileWorldCatalogs Labelled(int key, string source) => TileWorldCatalogs.LoadJson(Json(key), source);
+    internal static TileWorldCatalogs Labelled(int key, string source) => TileWorldCatalogs.LoadJson(Json(key), source);
 
     private static TileWorldCatalogs FromFile(int key, string path)
     {

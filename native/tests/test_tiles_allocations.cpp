@@ -1,8 +1,10 @@
+#include "common/fp_scope.hpp"
 #include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
+#include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
@@ -217,4 +219,27 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations != 0);
     }
+}
+
+TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
+    test::product_document document;
+    const auto world = document.publish(test::complete_world());
+    const auto view = product_view_of(*world.snapshot, product_need::catalog);
+    foliage_rows layers;
+    auto& layer = layers.emplace_back().emplace();
+    layer.width = layer.height = 1;
+    layer.cell_size = layer.edge_fade = 2.0F;
+    layer.door_clearance = 1.0F;
+    layer.origin_x = 3.5F;
+    layer.origin_z = -2.5F;
+    layer.density.emplace(1, std::byte{255});
+    const khaoz::fp::FpScope scope;
+    product_outcome outcome;
+    const auto objects = collect_cover_objects(scope, view, layers, {0, 0}, view.order, outcome);
+    const auto before = test::scalar_allocations();
+    const auto smooth = sample_cover(scope, view, {layer, objects.on(0), true}, {3.5F, -2.5F}, outcome);
+    const auto flat = sample_cover(scope, view, {layer, objects.on(0), false}, {3.5F, -2.5F}, outcome);
+    CHECK(test::scalar_allocations() == before);
+    CHECK_FALSE(outcome.failed());
+    CHECK((smooth.density > 0.0F && flat.density > 0.0F));
 }

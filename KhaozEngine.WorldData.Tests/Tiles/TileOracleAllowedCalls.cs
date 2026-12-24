@@ -269,6 +269,30 @@ internal static class TileOracleAllowedCalls
         "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[][]",
     };
 
+    private static readonly HashSet<string> CoverSampleCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+        "System.Runtime:System.String::Equals(System.String,System.String,System.StringComparison)->System.Boolean",
+        "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
+        "System.Runtime:System.Math::Min(System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.MathF::Min(System.Single,System.Single)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector2::.ctor(System.Single,System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector2::Distance(System.Numerics.Vector2,System.Numerics.Vector2)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::LengthSquared()->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Subtraction(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_UnaryNegation(System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
+    private static readonly HashSet<string> CoverCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+    };
+
     private static readonly HashSet<string> DrawnCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
@@ -645,5 +669,7 @@ internal static class TileOracleAllowedCalls
         [typeof(WaterChannelOracle).FullName!] = Plain(WaterChannelCalls, SharedDtoCalls),
         [typeof(ReachChannelOracle).FullName!] = Plain(ReachChannelCalls, SharedDtoCalls),
         [typeof(ObjectChannelOracle).FullName!] = Plain(ObjectChannelCalls, SharedDtoCalls, StringReads),
+        [typeof(CoverSampleOracle).FullName!] = Plain(CoverSampleCalls),
+        [typeof(CoverOracle).FullName!] = Plain(CoverCalls, SharedDtoCalls),
     };
 }

@@ -49,11 +49,11 @@ struct corruption {
 
 constexpr std::string_view last_family = R"(,
     {
-      "name": "Channels",
-      "opcode": 24,
-      "first": 23000,
-      "last": 23999,
-      "commonCount": 69,
+      "name": "Cover",
+      "opcode": 25,
+      "first": 24000,
+      "last": 24999,
+      "commonCount": 20,
       "pendingCount": 0
     })";
 
@@ -62,9 +62,9 @@ constexpr std::array corruptions{
     corruption{"tree", R"("tree")", "3b4e", "0b4e"},
     corruption{"schema", R"("schema")", "1", "2"},
     corruption{"opcode version", R"("opcodeVersion")", "1", "2"},
-    corruption{"last family name", R"("Channels")", "Channels", "Channel"},
-    corruption{"last family bound", R"("Channels")", "23999", "24999"},
-    corruption{"family common count", R"("Channels")", R"("commonCount": 69)", R"("commonCount": 68)"},
+    corruption{"last family name", R"("Cover")", "Cover", "Covers"},
+    corruption{"last family bound", R"("Cover")", "24999", "25999"},
+    corruption{"family common count", R"("Cover")", R"("commonCount": 20)", R"("commonCount": 19)"},
     corruption{"family pending count", R"("W0c")", R"("pendingCount": 6)", R"("pendingCount": 5)"},
     corruption{"total count", "],\n  \"commonCount\"", ": ", ": 1"},
     corruption{"partial registry", R"("families")", last_family, ""},

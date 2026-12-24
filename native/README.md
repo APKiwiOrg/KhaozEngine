@@ -1971,7 +1971,7 @@ or from the fixture generator, so a wrong declaration fails even when a receipt 
 it. Each registry fixes:
 
 - The control commit and tree, the schema and `opcodeVersion` 1.
-- All 24 families in opcode order, with their names, inclusive step ranges and exact common and pending
+- All 25 families in opcode order, with their names, inclusive step ranges and exact common and pending
   counts, zeros included.
 - The active families, which are the ones with common steps.
 - Every retained step with its opcode and ordered executing sides, 430 common and 41 pending.
@@ -1983,7 +1983,7 @@ it. Each registry fixes:
 - The product segments that have landed, each with its first and last step.
 
 The gate alone fixes `companions`, in the Python registry, because it is the only consumer that requires
-their results. It holds the 96 managed and 34 native names and needs one passing result for each, and for
+their results. It holds the 96 managed and 36 native names and needs one passing result for each, and for
 the six W0c witness cases.
 
 No validator compares `engineFormat`, `formatCasesSha256`, `oracleApi`, `originalReadback`,
@@ -2001,7 +2001,7 @@ review its records before generating any fixture. The list is tab separated with
 one record per step in payload order.
 
 The list must hold exactly the landed segments, every step from the first to the last, in the numeric order
-of the 30 registered segments. To land a segment, add one line with its first and last step to the landed
+of the 31 registered segments. To land a segment, add one line with its first and last step to the landed
 list in all three registries. Segments can land in any order. A segment or a trailing step that disappears
 from the list, the inventory and both streams together still fails, because the landed lists name it.
 
@@ -2649,6 +2649,28 @@ together from rows.
 
 Every row is there in full. The placement of an object whose key resolves to nothing goes in as zero.
 
+Steps 24001 to 24020 replay the [object pass](src/worlddata/tiles/cover_objects.hpp) and the
+[sample](src/worlddata/tiles/cover_surface.hpp) of [ground cover](#ground-cover). The oracle is
+[a copy of `TileFoliageSurface`](../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs) over plain values.
+The managed side of the trace runs that copy over live documents, catalogs and layers, because this test project does not
+reference the renderer. `TileFoliageOracleParityTests` in `KhaozEngine.Render.Tests` compiles the same file and compares
+it with the shipping surface.
+
+| Operation | Payload | Rows |
+| --- | --- | --- |
+| 1 `sample-cover` | The counted worlds, then the queries that each of them answers. A world is one of steps 18001 to 18011, the collision and tags of each archetype, the tags of each object slot, the counted materials as key, id and kind, the counted unloaded regions and the counted layers. A layer is its plane, origin x and z, cell size, width, height, counted density, counted allowed underlays, the switches for indoors and solid objects, door clearance and edge fade. A query is region x and z, layer, a flag for smooth normals, then the point as world x and z | 1 to 7 for each sample, or 900 and 901 for a failed one |
+
+| Fields | Value |
+| --- | --- |
+| 1 | Height in metres |
+| 2 to 4 | Normal x, y and z |
+| 5 | Density from 0 to 1 |
+| 6 | The first rule that took the density: 0 none, 1 zero raster, 2 absent region, 3 void underlay, 4 underlay not allowed, 5 water, 6 indoors, 7 solid object, 8 roof, 9 door, 10 edge fade |
+| 7 | The material that the rules read, or zero |
+
+The region of a query is the one that the native side collects the objects for. It takes them from every region of the
+world.
+
 A wrong digest names no row. Set `KETT_ROWS` to an existing empty folder and run both drivers, and each writes every row of
 these steps there. Files of an earlier run would count as this one's, because the native driver stops at its first
 difference. Then [compare-tile-rows.py](scripts/compare-tile-rows.py) with that folder names the first step, row and field
@@ -2707,9 +2729,11 @@ as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds the Height, Ground, Walk, Reach, Water and Objects channels of one region on plane 0, the
-Materials and Archetypes channels and the world description. It is built with the tests and is not a test. Its arguments
-are the folder and, if wanted, the region x and z. Without them it takes the region with the most ground cells. It prints
-rows with the columns of `tile-reads.tsv`, one call each, where the bytes are zero because no managed memory is involved.
+Materials and Archetypes channels and the world description. For [ground cover](#ground-cover) it makes the object pass
+of that region and samples the middle of its 4,096 tiles, with a made-up layer that has every rule on. It is built with
+the tests and is not a test. Its arguments are the folder and, if wanted, the region x and z. Without them it takes the
+region with the most ground cells. It prints rows with the columns of `tile-reads.tsv`, one call each, where the bytes
+are zero because no managed memory is involved.
 The last column is the first build and the time before it an equal second one. A second row for each channel, its
 `warm read`, times `read_region_products` for that channel alone when the cache holds it. It includes the request check.
 
@@ -3881,8 +3905,9 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
 
-[Ground cover](#ground-cover), [world interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations
-only. Until the cover builder exists, the request check refuses the bits `Cover` and `CoverFlat` as unknown.
+[World interiors](#world-interiors) and the [indoor fill](#indoor-fill) have declarations only.
+[Ground cover](#ground-cover) has its [two kernels](#cover-kernels) and no builder. Until that exists, the request check
+refuses the bits `Cover` and `CoverFlat` as unknown.
 
 `read_region_products` takes a single version lease and a request for signed region
 `(rx, rz)`, plane, channel mask, expected document lineage and exact catalog binding.
@@ -4250,6 +4275,41 @@ to mark regions dirty, which the generation replaces.
 computes its lattice, its jitter and the thinning distance there. Do not add the origin of the region. Far from zero
 they are as coarse as the managed ones. The root offset moves a position along the normal, so it can lie just outside
 the region.
+
+##### Cover kernels
+
+[cover_objects.cpp](src/worlddata/tiles/cover_objects.cpp) looks once at the objects of the regions that the caller
+names. For each plane with a layer it keeps the tiles under solid objects, the tiles under a roof on a higher plane and
+the doors. [cover_surface.cpp](src/worlddata/tiles/cover_surface.cpp) samples one layer at one point: height, smooth or
+flat normal, density and the first rule that took the density. Both follow
+[`TileFoliageSurface`](../KhaozEngine.TileWorld.Render3D/TileFoliageSurface.cs) over every object, not the object index
+of the renderer.
+
+There are two rules for whether the overlay of a tile covers a point, and both stay, because the managed surface has
+both:
+
+- **Under the point** the drawn triangles decide. A tile without an overlay counts as whole, and a point that is off a
+  triangle by at most 0.00001 of its size still belongs to it. Height and normal come from the same triangle.
+- **For the edge fade** the middle of each neighbour decides. That rule takes the stored shape even where no overlay
+  lies, and measures the distance from an edge as a cross product with a tolerance of 0.000001.
+
+One rule for both would change the material of points on a cut, or fade toward other neighbours.
+
+The tiles of an object pass are not the 64 by 64 of the region. A sample can lie on the north edge, and world metres are
+float, so with 1.2 m tiles the west edge of region 15 falls on the tile before it. The pass covers each tile that a
+point of the region can fall on, and one more to every side for the fade.
+
+The caller promises three things:
+
+- The view has its catalog and passed the [checks of a batch](#what-refuses-a-batch). The kernels do not check settings
+  again.
+- A sample lies in the region of its object pass, on the plane of its layer.
+- The named regions hold every object that reaches a tile of the pass. For a region with `rx` and `rz` within 131,072 of
+  zero, these tiles lie at most two past its edges. Farther out float edges can lie hundreds of tiles off, and only the
+  whole world is a safe list. An unloaded or absent region in the list is skipped.
+
+A null object fails the pass. A sample fails only past the last tile of the world, where the managed one throws too. The
+sample allocates nothing.
 
 ##### Instance matrix
 

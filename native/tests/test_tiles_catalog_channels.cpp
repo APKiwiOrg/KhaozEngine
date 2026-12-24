@@ -121,25 +121,6 @@ test::product_input read_material_world(row_reader& input) {
     return world;
 }
 
-/// A world of the cell steps, then its materials as key, id and kind, then its unloaded regions.
-test::product_input read_water_world(row_reader& input) {
-    auto world = read_ground_world(input);
-    auto& materials = world.catalog.emplace().materials;
-    for (auto left = input.count(12); left > 0; --left) {
-        auto& row = materials.emplace_back();
-        row.key = static_cast<std::uint16_t>(input.word());
-        row.id = static_cast<std::uint16_t>(input.word());
-        row.kind = static_cast<material_kind>(integer(input));
-        row.source_name = std::string("water");
-    }
-    auto& unloaded = world.header.regions.emplace();
-    for (auto left = input.count(8); left > 0; --left) {
-        const auto rx = integer(input), rz = integer(input);
-        unloaded.emplace_back(manifest_region{rx, rz, std::string("AbC")});
-    }
-    return world;
-}
-
 using held_worlds = std::vector<std::shared_ptr<const version>>;
 
 void answer_materials(const tile_command& step, const held_worlds& worlds, manifest_frame& rows) {

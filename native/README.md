@@ -2987,14 +2987,15 @@ A version never changes, so what a read has proved about it stays true. The vers
 again, so every refusal keeps its reason and its place in the order. Two threads that prove a fact at the same time only
 do the work twice. A new publication starts without any bit, even when it shares every block. The first fact is steps 2
 and 3 of the check, which therefore run once per version. The other steps run on every call. The remaining facts are for
-the [request check](#region-requests) and the [generations](#generations) of the region reads.
+the [request check](#region-requests) and the [generations](#generations) of the region reads. The proof of the order
+allocates nothing, so it goes over the order once for each 65,536 regions.
 
 | Fact | Holds when | Otherwise |
 | --- | --- | --- |
 | Complete | Steps 2 and 3 find no gap. | `check_complete` returns the first gap. A version of another family, or without a state, meets the refusal of step 1. |
 | Readable | Every region body holds every plane of the world, each layer is absent or has at least 4,096 values, and no object slot is null. | The caller checks the regions that it needs one by one. |
 | Compact | The tile size is 0.001 to 1,000 metres, no footprint side is longer than 120 tiles, and half the longest side plus the largest deck radius is at most 62 tiles. | The version is wide, which is a fact of its own. Without a selected catalog neither is known. |
-| Consistent | Every region body belongs to a resident, the unloaded regions are exactly the ones with a source block and no resident, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees, or the key of a missing state block. A complete version has one only when it was drafted by hand. |
+| Consistent | Every region body names its own region and belongs to a resident, the order names no region twice, the unloaded regions are exactly the ones with a source block and no resident, the state has one entry for each region, and the strays block exists exactly when a body holds a stray object. | `first_mismatch` returns the first block key that disagrees, or the key of a missing state block. A complete version has one only when it was drafted by hand. |
 
 Inside the compact bound the ground under an object comes from its own region and the ones around it. A deck radius runs
 from the anchor to the farthest corner in tiles and is rounded up to a whole tile. A deck with its extents out of order
@@ -3984,6 +3985,7 @@ channels are built in [height_channel.cpp](src/worlddata/tiles/height_channel.cp
 [archetypes_channel.cpp](src/worlddata/tiles/archetypes_channel.cpp). The world description is built in
 [world_description.cpp](src/worlddata/tiles/world_description.cpp). Only tests call the reads so far. There
 is no renderer C export or change to the managed TileWorld routes.
+[Native tile world reads](../docs/design/TILEWORLD-NATIVE-READS.md) has the reasons behind this shape and the costs.
 
 The two channels of [ground cover](#ground-cover) are built in
 [cover_channel.cpp](src/worlddata/tiles/cover_channel.cpp) and the rows of [world interiors](#world-interiors) in
@@ -4063,8 +4065,9 @@ which other channels the mask asks for, so generations read with different masks
 #### Generations
 
 The generation of a channel is the newest change of the blocks that its rows rest on. A removed block counts with its
-removal, and one that never existed counts as zero. `inputs_of` gives the list for the stamp, the request check and the
-builder of a channel, so that they cannot drift apart:
+removal, and one that never existed counts as zero. `inputs_of` gives the list for the stamp and the request check of a
+channel, and Reach searches the regions of that list. The other builders sample through kernels of their own, which have
+to stay inside it:
 
 | Channel | Blocks |
 | --- | --- |
@@ -4466,8 +4469,10 @@ a value whose own last place is far smaller.
 The managed build throws at the first bad layer and then has no cover for the region. So one bad layer refuses the
 whole batch, before a generation or a finished product is returned. The checks run in this order:
 
-1. The tile size is outside 0.001 to 1,000 metres. This is stricter than the managed build, which throws only far
-   outside, where a ground normal loses its upward part in float. The key is the geometry block.
+1. The tile size is outside 0.01 to 1,000 metres. The key is the geometry block. This is stricter than the managed
+   build. On smaller tiles it throws only for some points of very steep ground, where the smooth normal between three
+   corners points down. A sample may lie 0.00001 outside its triangle, so an upright corner can weigh against two that
+   are almost level with the ground. From 1 cm on no height of the format is steep enough for that.
 2. A layer has a setting that the constructor of [`TileFoliageLayer`](../KhaozEngine.TileWorld/TileFoliageLayer.cs)
    refuses, it stands on a plane that the world lacks, or its lattice over the region leaves the signed 32-bit
    addresses or has more than 4,000,000 of them. The key is the foliage block. A live patch takes the settings as they
@@ -4526,7 +4531,7 @@ none.
   authored upper plane dips under the lower one.
 - `archetype_key` is what the object stores. `archetype_id` is the id inside the record that the key resolves to. A
   live edit can make them differ, and an edited id can be null, which is absent. `mesh` can be absent or empty, and
-  both mean no mesh.
+  both mean no mesh. Equal texts share a range, whichever rows name them.
 - `local_to_world` is `TileObjectPlacement.LocalToWorld` bit for bit, in float32 world metres.
 
 A held handle keeps its rows and text after the lease, the cache and the document are gone. The cache keeps only the
@@ -4572,10 +4577,11 @@ of such a record.
    finite, an index out of range), when that half is below 0.01 m, or when the samples are too many for a managed array.
    It stays out of all assignments. [`sample_mesh`](src/worlddata/include/khaoz/worlddata/tiles_mesh.hpp) gives the managed
    samples. The highest point of a readable roof is its highest sample plus `local_to_world.rows[3][1]`. Take the
-   samples and not the vertices, because a sample between two vertices can round above both.
+   samples and not the vertices, because a sample between two vertices can round above both. Keep the checked mesh with
+   its samples. The field clips the triangles of the roofs, and a second load could give another export.
 3. **Take the encoding from all volumes of the world** (lines 57, 66 to 74 and 85 to 96). Leave broken rooms out first
-   and log one line for each: a ceiling below its floor, or two opposite `sides` that round to the same value far from
-   zero. `Collect` keeps them, and the [field
+   and log one line for each, for which the example lists them: a ceiling below its floor, or two opposite `sides` that
+   round to the same value far from zero. `Collect` keeps them, and the [field
    builder](../KhaozEngine.Primitives/InteriorCut/InteriorHeightFieldBuilder.cs) then throws in the frame (lines 26 to
    28). The base is the lowest floor. The top is the highest of each ceiling and of its own readable roofs. A tall roof
    that no volume names does not count, and a distant room without a roof does. No volume gives 0 and 0. The step is
@@ -4653,14 +4659,14 @@ Before native code queues any work, it turns the token into a version of its own
 2. Compare its `generation()` with the generation of the lease.
 3. Put the lineage and the binding of the lease into every request. Each region read compares both before it looks up a
    region. A call of `read_region_generations` builds nothing, so it can check them before the work is queued.
-   `read_world_description` compares the lineage only. `read_chunk_samples` of terrain compares neither, so step 2 is its
-   only check.
+   `read_world_description` compares the lineage only. `read_chunk_samples` of terrain takes neither, so there the
+   caller's step 2 is what finds a wrong version. A cache that has served one terrain document does refuse another.
 4. Let the token go. From here on the managed lease may end.
 
-A bare token never goes into a queue. It names one native lease, and all managed leases and reads of a version share
-that one. The managed side also holds it while the version is the newest. So a queued token works until an edit and the
-next lease come in between. Then it answers `KHAOZ_ERROR_STALE_HANDLE`, also while some worker still owns the version,
-because an owning version does not keep the token alive. The owning version itself stays valid through edits, later
+A bare token never goes into a queue. It names one native lease, which all managed leases and reads of a version share,
+and the managed side holds the one of the newest version. So a kept token can still work after its own lease has ended.
+It answers `KHAOZ_ERROR_STALE_HANDLE` once the last of those holders is gone, which can be at once or much later. A
+worker that owns the version does not keep the token alive. The owning version itself stays valid through edits, later
 publications and the end of the document. Tiles and terrain are separate documents, so work that reads both takes one
 lease of each. [test_tiles_read.cpp](tests/test_tiles_read.cpp) shows the whole path with both.
 

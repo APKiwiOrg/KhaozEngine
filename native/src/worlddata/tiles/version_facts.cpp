@@ -119,6 +119,9 @@ bool is_cover_within_bound(const catalog_data& rows, const foliage_rows& layers,
            static_cast<double>(side) / 2.0 + clearance / double{tile_size} <= static_cast<double>(farthest_cover);
 }
 
+/// Every reader asks for a region by this key, while the world description lists each entry that it meets.
+bool is_plain(block_key key) noexcept { return key == tile_key(region_kind, region_at(key)); }
+
 /// The unloaded regions are the ones with a source and no resident. A resident read from a file keeps its source.
 std::optional<block_key> source_mismatch(const version& snapshot, const admission& state) {
     std::optional<block_key> first;
@@ -130,7 +133,8 @@ std::optional<block_key> source_mismatch(const version& snapshot, const admissio
         }
     for (const auto& [key, fields] : state.regions) {
         const auto source = tile_key(source_kind, region_at(key));
-        if (fields.membership == KHAOZ_TILES_UNLOADED && !snapshot.find(source))
+        // Another key would come out of order here. It has a refusal of its own.
+        if (is_plain(key) && fields.membership == KHAOZ_TILES_UNLOADED && !snapshot.find(source))
             return first ? std::min(*first, source) : source;
     }
     return first;
@@ -170,6 +174,8 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
         return tile_key(order_kind);
     if (const auto source = source_mismatch(snapshot, state))
         return source;
+    if (!std::ranges::all_of(state.regions, is_plain, [](const auto& entry) { return entry.first; }))
+        return tile_key(admission_kind);
     constexpr auto strays = tile_key(strays_kind);
     const bool stored = std::ranges::any_of(blocks_of(snapshot, region_kind), is_astray);
     return stored == (snapshot.find(strays) != nullptr) ? std::nullopt : std::optional(strays);

@@ -170,7 +170,7 @@ void answer_windows(const tile_command& step, const held_worlds& worlds, row_rea
                 out.add(rooms, [&](const auto& visit) { room_fields(room, visit); });
             for (const auto roof : assigned)
                 out.add(roofs, [&](const auto& visit) {
-                    roof_fields(interiors->roofs[roof].local_to_world, *cut.roofs.at(roof).samples, visit);
+                    roof_fields(interiors->roofs[roof].local_to_world, cut.roofs.at(roof).source->samples, visit);
                 });
             for (const auto& found : cut.findings)
                 out.add(findings, [&](const auto& visit) { finding_fields(*interiors, found, visit); });
@@ -410,6 +410,33 @@ TEST_SUITE("tiles_interiors") {
         CHECK((post.sides == tile_sides{40.0F, 41.0F, -11.0F, -10.0F}));
     }
 
+    TEST_CASE("EqualTextsShareARange") {
+        auto body = level(home, 100, {}, 2);
+        put_room(body, 0, {10, 10, 1, 1});
+        body.objects = {placed(1, "slate", {10, 10, 0}), placed(2, "slate", {20, 10, 1}),
+                        placed(3, "tiled", {30, 10, 1}), placed(4, "empty", {40, 10, 1}),
+                        placed(5, "bare", {50, 10, 1})};
+        // The first one is a wall as well.
+        auto slate = roof("slate", {1, 1}, std::string("slate"), std::string("roof.glb"));
+        slate.collision = collision_kind::diagonal;
+        const auto interiors = built(test::catalog_world(
+            {body}, {slate, roof("tiled", {1, 1}, std::u16string(u"slate"), std::string("roof.glb")),
+                     roof("empty", {1, 1}, std::string("empty"), std::string{}),
+                     roof("bare", {1, 1}, std::string("bare"), std::nullopt)}));
+        REQUIRE(interiors->roofs.size() == 5);
+        REQUIRE(interiors->unsafe_walls.size() == 1);
+        const auto& first = interiors->roofs[0];
+        CHECK((interiors->unsafe_walls[0].archetype_key == first.archetype_key));
+        CHECK((interiors->roofs[1].archetype_key == first.archetype_key));
+        for (const auto& row : interiors->roofs.first(3)) {
+            CHECK((row.archetype_id == first.archetype_key));
+            CHECK((row.mesh == first.mesh));
+        }
+        CHECK((interiors->roofs[3].mesh.present && interiors->roofs[3].mesh.length_bytes == 0));
+        CHECK_FALSE(interiors->roofs[4].mesh.present);
+        CHECK(interiors->text_utf16le.size() == 2 * std::string_view("slateroof.glbtiledemptybare").size());
+    }
+
     TEST_CASE("NothingReachesAcrossTheEndsOfTheWorld") {
         // Each region at an end has its opposite one, so a step that wraps would find it.
         auto east = level({last_region, 0}, 100, {}), west = level({first_region, 0}, 300, {}),
@@ -476,6 +503,7 @@ TEST_SUITE("tiles_interiors") {
         const auto no_mesh = [](std::u16string_view) { return std::optional<mesh_view>{}; };
         const auto cut = test::taken(steps::cut_interiors(scope, *interiors, {{0.0F, -40.0F}, 0.25F, 200}, no_mesh));
         REQUIRE(cut.rooms.size() == 1);
+        CHECK((cut.broken == std::vector<std::uint32_t>{0, 1, 3}));
         CHECK(cut.rooms[0].outline[0].x == 20.0F);
         CHECK(cut.encoding.base_y == 10.0F);
         const auto beside =
@@ -511,6 +539,36 @@ TEST_SUITE("tiles_interiors") {
         CHECK(encoded(test::catalog_world({covered}, {slate})));
         slate.yaw_offset_degrees = not_a_number;
         CHECK_FALSE(encoded(test::catalog_world({covered}, {slate})));
+    }
+
+    TEST_CASE("ARoofKeepsTheMeshThatItWasSampledFrom") {
+        auto body = level(home, 100, {}, 2);
+        put_room(body, 0, {10, 10, 1, 1});
+        body.objects = {placed(1, "slate", {10, 10, 1})};
+        const auto interiors =
+            built(test::catalog_world({body}, {roof("slate", {1, 1}, std::string("slate"), std::string("slate.glb"))}));
+        std::vector<vec3> corners{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}};
+        const std::vector<std::int32_t> triangle{0, 1, 2};
+        const khaoz::fp::FpScope scope;
+        const auto cut = [&] {
+            const auto file = [&](std::u16string_view) { return std::optional(mesh_view{corners, triangle}); };
+            auto taken = test::taken(steps::cut_interiors(scope, *interiors, {{0.0F, -40.0F}, 0.25F, 200}, file));
+            REQUIRE((taken.roofs.size() == 1 && taken.roofs[0].source != nullptr));
+            return taken;
+        };
+        const auto held = cut();
+        for (auto& corner : corners)
+            corner.y = 2.0F;
+        const auto next = cut();
+        for (const auto& [roofs, height] : {std::pair(held.roofs, 0.0F), std::pair(next.roofs, 2.0F)}) {
+            CAPTURE(height);
+            REQUIRE(roofs[0].source->mesh.triangle_count() == 1);
+            for (const auto& corner : roofs[0].source->mesh.triangle(0))
+                CHECK(corner.y == height);
+            REQUIRE_FALSE(roofs[0].source->samples.points.empty());
+            for (const auto& point : roofs[0].source->samples.points)
+                CHECK(point.y == height);
+        }
     }
 
     TEST_CASE("AFailedReadLeavesNoInteriors") {

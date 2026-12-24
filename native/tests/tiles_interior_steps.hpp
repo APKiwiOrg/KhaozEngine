@@ -93,26 +93,33 @@ inline bool is_blank(std::u16string_view units) {
 /// Finds the mesh of a key, or nothing.
 using mesh_source = std::function<std::optional<tiles::mesh_view>(std::u16string_view)>;
 
-/// The samples of one roof with its highest point in world metres, or not a number for a roof whose matrix is broken.
-/// An unreadable roof has no samples.
+/// One loaded mesh. The field clips its triangles, the encoding and the findings need only the samples.
+struct roof_mesh {
+    tiles::clearance_mesh mesh;
+    tiles::clearance_samples samples;
+};
+
+/// The mesh of one roof, none for an unreadable one, and its highest point in world metres, or not a number for a roof
+/// whose matrix is broken.
 struct sampled_roof {
-    std::shared_ptr<const tiles::clearance_samples> samples;
+    std::shared_ptr<const roof_mesh> source;
     float highest_y = 0.0F;
 };
 
 /// Step 2. One element per roof. It asks the source for each key once in every collection.
 inline std::vector<sampled_roof> sample_roofs(const fp::FpScope& scope, const tiles::world_interiors& interiors,
                                               float cell_metres, const mesh_source& meshes) {
-    const auto load = [&](std::u16string_view key) -> std::shared_ptr<const tiles::clearance_samples> {
+    const auto load = [&](std::u16string_view key) -> std::shared_ptr<const roof_mesh> {
         const auto found = is_blank(key) ? std::nullopt : meshes(key);
-        const auto checked = found ? tiles::validate_mesh(scope, *found) : tiles::mesh_result{};
+        auto checked = found ? tiles::validate_mesh(scope, *found) : tiles::mesh_result{};
         if (!checked.mesh)
             return nullptr;
         auto sampled = tiles::sample_mesh(scope, *checked.mesh, cell_metres / 2.0F);
-        return sampled.samples ? std::make_shared<const tiles::clearance_samples>(std::move(*sampled.samples))
-                               : nullptr;
+        if (!sampled.samples)
+            return nullptr;
+        return std::make_shared<const roof_mesh>(roof_mesh{std::move(*checked.mesh), std::move(*sampled.samples)});
     };
-    std::map<std::u16string, std::shared_ptr<const tiles::clearance_samples>> loaded;
+    std::map<std::u16string, std::shared_ptr<const roof_mesh>> loaded;
     std::vector<sampled_roof> roofs;
     for (const auto& row : interiors.roofs) {
         const auto key = units_of(interiors, row.mesh);
@@ -123,8 +130,8 @@ inline std::vector<sampled_roof> sample_roofs(const fp::FpScope& scope, const ti
         const bool is_placed = std::ranges::all_of(row.local_to_world.rows, [](const auto& values) {
             return std::ranges::all_of(values, [](float value) { return std::isfinite(value); });
         });
-        if (roof.samples)
-            roof.highest_y = is_placed ? std::ranges::max(roof.samples->points, {}, &tiles::vec3::y).y +
+        if (roof.source)
+            roof.highest_y = is_placed ? std::ranges::max(roof.source->samples.points, {}, &tiles::vec3::y).y +
                                              row.local_to_world.rows[3][1]
                                        : std::numeric_limits<float>::quiet_NaN();
     }
@@ -141,13 +148,22 @@ inline bool is_broken(const tiles::interior_volume& room) {
            room.sides.north_z == room.sides.south_z;
 }
 
+/// The rooms of the world that step 3 leaves out, for the log. They are elements of the volumes.
+inline std::vector<std::uint32_t> broken_rooms(const tiles::world_interiors& interiors) {
+    std::vector<std::uint32_t> broken;
+    for (std::uint32_t at = 0; at < interiors.volumes.size(); ++at)
+        if (is_broken(interiors.volumes[at]))
+            broken.push_back(at);
+    return broken;
+}
+
 /// The readable roofs of a room, in their order.
 inline std::vector<std::uint32_t> readable_roofs(const tiles::world_interiors& interiors,
                                                  const tiles::interior_volume& room,
                                                  const std::vector<sampled_roof>& roofs) {
     std::vector<std::uint32_t> readable;
     for (const auto roof : interiors.roof_references.subspan(room.roof_offset, room.roof_count))
-        if (roofs.at(roof).samples)
+        if (roofs.at(roof).source)
             readable.push_back(roof);
     return readable;
 }
@@ -228,7 +244,7 @@ inline std::vector<finding> report(const tiles::world_interiors& interiors, cons
     for (std::size_t i = 0; i < interiors.roofs.size(); ++i) {
         const auto& row = interiors.roofs[i];
         // The touch comes first, or a distant roof hides a near one of the same archetype.
-        if (roofs.at(i).samples || !touches(row.sides, window))
+        if (roofs.at(i).source || !touches(row.sides, window))
             continue;
         const std::pair id{row.archetype_id.present, units_of(interiors, row.archetype_id)};
         if (std::ranges::find(named, id) != named.end())
@@ -247,6 +263,7 @@ struct interior_cut {
     height_encoding encoding;
     std::vector<cut_room> rooms;
     std::vector<finding> findings;
+    std::vector<std::uint32_t> broken;
 };
 
 /// The five steps in order. Nothing for a window or for heights that have no field.
@@ -261,7 +278,7 @@ inline std::optional<interior_cut> cut_interiors(const fp::FpScope& scope, const
         return std::nullopt;
     auto rooms = cut_rooms(interiors, roofs, *bounds);
     auto findings = report(interiors, roofs, *bounds, *encoding);
-    return interior_cut{std::move(roofs), *encoding, std::move(rooms), std::move(findings)};
+    return interior_cut{std::move(roofs), *encoding, std::move(rooms), std::move(findings), broken_rooms(interiors)};
 }
 
 } // namespace khaoz::test::interiors

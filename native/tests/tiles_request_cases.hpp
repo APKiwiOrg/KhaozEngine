@@ -195,6 +195,17 @@ template <class Change> product_input changed(Change change) {
                       {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
                       {{refused::IncompleteCoverage, tiles::tile_key(tiles::source_kind, unloaded)}},
                       [](worlddata::document& owner) { state_of(owner).regions.erase(body_of(unloaded)); }});
+    worlds.push_back({"an unloaded region with a second entry",
+                      asked_world(),
+                      {{Height, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)},
+                       {Cover, refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind), far_east}},
+                      {{refused::IncompleteCoverage, tiles::tile_key(tiles::admission_kind)}},
+                      [](worlddata::document& owner) {
+                          auto& entries = state_of(owner).regions;
+                          auto second = body_of(unloaded);
+                          second.index = 1;
+                          entries.emplace(second, entries.at(body_of(unloaded)));
+                      }});
     worlds.push_back({"no catalog",
                       changed([](auto& world) { world.catalog.reset(); }),
                       {{Height, refused::WrongCatalog}, {Materials, refused::WrongCatalog, {}, nowhere, 5}},
@@ -354,6 +365,11 @@ template <class Change> product_input changed(Change change) {
          }),
          {{Cover, refused::ManagedOnlyInputs, geometry_block}, {Height | Ground | Water, refused::None, {}, far_east}},
          {{refused::ManagedOnlyInputs, geometry_block}, {refused::WrongCatalog, {}, false, true}}});
+    worlds.push_back({"tiles that are too small for plants alone",
+                      planted([](auto& world) { world.header.tile_size = 0.005F; }),
+                      {{Cover, refused::ManagedOnlyInputs, geometry_block},
+                       {CoverFlat | Height, refused::ManagedOnlyInputs, geometry_block},
+                       {others}}});
     // In each of these two the channels disagree about which neighbour is broken, and the lower key wins.
     worlds.push_back({"a short overlay west and short heights above in the east",
                       planted([=](auto& world) {

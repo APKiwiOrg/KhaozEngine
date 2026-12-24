@@ -13,7 +13,9 @@
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/channel_inputs.hpp"
+#include "worlddata/tiles/cover_objects.hpp"
 #include "worlddata/tiles/cover_settings.hpp"
+#include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/manifest.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
@@ -192,7 +194,7 @@ vec3 read_vector(row_reader& input) {
     return {x, y, z};
 }
 
-/// A sine reaches six elements. They may be four steps of the scale from the managed ones, and the others are equal.
+/// A sine reaches six elements. They are at most one step of the scale from the held ones, and the others are equal.
 void replay_transforms(const tile_command& step, row_reader& input, manifest_frame& rows) {
     constexpr std::array<std::array<std::string_view, 4>, 4> names{{{"m11", "m12", "m13", "m14"},
                                                                     {"m21", "m22", "m23", "m24"},
@@ -200,7 +202,6 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
                                                                     {"m41", "m42", "m43", "m44"}}};
     text_table table(step.input.step, "matrices");
     const auto count = input.count(96);
-    std::uint32_t equal = 0;
     for (std::uint32_t answer = 0; answer < count; ++answer) {
         cover_instance row{};
         row.position = read_vector(input);
@@ -212,8 +213,9 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
             for (auto& element : line)
                 element = single(input);
         const auto matrix = cover_transform(step.scope, row);
-        equal += matrix == managed ? 1U : 0U;
-        const float bound = 4.0F * (std::nextafter(row.scale, std::numeric_limits<float>::infinity()) - row.scale);
+        // Only the last two yaws have another sine in the library of the platform, so the products round alike.
+        CHECK((matrix == managed || answer + 2 >= count));
+        const float bound = std::nextafter(row.scale, std::numeric_limits<float>::infinity()) - row.scale;
         answer_rows(rows, answer).add(table, [&](const auto& visit) {
             for (std::uint32_t at = 0; at < 16; ++at) {
                 const std::size_t line = at / 4, column = at % 4;
@@ -226,8 +228,6 @@ void replay_transforms(const tile_command& step, row_reader& input, manifest_fra
             }
         });
     }
-    // Only the last two yaws have another sine in the library of the platform, so the products round alike.
-    CHECK(equal + 2 == count);
 }
 
 } // namespace
@@ -347,6 +347,45 @@ template <class Field> auto put(Field manifest_foliage::* field, const Field& va
     return [=](manifest_foliage& layer) { layer.*field = value; };
 }
 
+/// The corners are as far apart as the format allows, in no order.
+test::product_input steepest_world(float tile_metres) {
+    auto world = cover::planted_world({home}, {cover::grass_on()});
+    world.header.tile_size = tile_metres;
+    std::uint32_t state = 1;
+    std::vector<std::int16_t> heights(region_tiles);
+    for (auto& height : heights) {
+        state = state * 1664525U + 1013904223U;
+        height =
+            (state >> 31U) != 0 ? std::numeric_limits<std::int16_t>::max() : std::numeric_limits<std::int16_t>::min();
+    }
+    world.residents.front().planes.front().heights.emplace(heights);
+    return world;
+}
+
+/// How many smooth normals point down on and just beside both diagonals of every tile.
+std::size_t downward_normals(const test::product_input& input) {
+    test::product_document document;
+    const auto snapshot = document.publish(input).snapshot;
+    const khaoz::fp::FpScope scope;
+    const auto view = product_view_of(*snapshot, product_need::catalog);
+    const foliage_rows& layers = foliage_of(*snapshot);
+    product_outcome outcome;
+    const auto objects = collect_cover_objects(scope, view, layers, home, view.order, outcome);
+    const cover_source source{required_row(layers.front()), objects.on(0), true};
+    std::size_t downward = 0;
+    for (std::size_t at = 0; at < region_tiles; ++at) {
+        const std::size_t column = at % 64, row = at / 64;
+        for (const planar_point on : {planar_point{0.25F, 0.25F}, planar_point{0.25F, 0.75F}, planar_point{0.5F, 0.5F}})
+            for (const float beside : {-8e-6F, 0.0F, 8e-6F}) {
+                const planar_point point{(static_cast<float>(column) + on.x) * view.geometry.tile_size,
+                                         -(static_cast<float>(row) + on.z + beside) * view.geometry.tile_size};
+                downward += sample_cover(scope, view, source, point, outcome).normal.y <= 0.0F ? 1U : 0U;
+            }
+    }
+    REQUIRE_FALSE(outcome.failed());
+    return downward;
+}
+
 /// Home, four of its neighbours, two regions outside its ring and a layer on each plane.
 test::product_input wide_open_world() {
     return cover::planted_world({home, west, east, north, northeast, distant, far_west},
@@ -463,10 +502,16 @@ TEST_SUITE("tiles_cover_channel") {
         }
     }
 
+    TEST_CASE("NoSmoothNormalPointsDownFromTheSmallestTileOn") {
+        CHECK(downward_normals(steepest_world(0.01F)) == 0);
+        // So the ground above has the points that make one.
+        CHECK(downward_normals(steepest_world(0.001F)) != 0);
+    }
+
     TEST_CASE("TheTileSizeComesBeforeTheLayers") {
         for (const auto& [metres, accepted] :
-             std::array<std::pair<float, bool>, 7>{{{0.001F, true},
-                                                    {std::nextafter(0.001F, 0.0F), false},
+             std::array<std::pair<float, bool>, 7>{{{0.01F, true},
+                                                    {std::nextafter(0.01F, 0.0F), false},
                                                     {1000.0F, true},
                                                     {std::nextafter(1000.0F, infinite), false},
                                                     {0.0F, false},

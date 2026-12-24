@@ -206,4 +206,5 @@ enum class gpu_fixture_command : uint8_t {
     refuse_next_pipeline_cache_seed,
     lose_next_command_pool,
     limit_adapter_version,
+    empty_device_list,
 };

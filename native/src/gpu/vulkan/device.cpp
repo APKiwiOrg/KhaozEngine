@@ -26,6 +26,43 @@ void require_loader_entry_point(bool available, khaoz_gpu_loader_entry_point ent
     throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, diagnostic};
 }
 
+void enumerate_portability(VkInstanceCreateInfo& desc, std::vector<const char*>& extensions,
+                           std::span<const VkExtensionProperties> available) {
+    if (!has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+        return;
+    extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    desc.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+}
+
+VkResult open_instance(VkInstanceCreateInfo desc, std::span<const char* const> extensions, const char* name,
+                       VkInstance& instance) {
+    auto application = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
+    application.pApplicationName = name;
+    application.apiVersion = api_version;
+    desc.pApplicationInfo = &application;
+    desc.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    desc.ppEnabledExtensionNames = extensions.data();
+    const VkResult created = vkCreateInstance(&desc, nullptr, &instance);
+    if (created == VK_ERROR_INCOMPATIBLE_DRIVER) {
+        gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DRIVER,
+                           "No compatible Vulkan driver is available", created, "vkCreateInstance");
+    }
+    return created;
+}
+
+void require_driver(std::span<const VkExtensionProperties> available) {
+    auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
+    std::vector<const char*> extensions;
+    enumerate_portability(desc, extensions, available);
+    VkInstance probe{};
+    // scripts/vulkan-suite-loader.cpp files an instance of this name as a support probe.
+    if (open_instance(desc, extensions, "KhaozEngine driver probe", probe) != VK_SUCCESS)
+        return;
+    VolkInstanceTable api{};
+    volkLoadInstanceTable(&api, probe);
+    api.vkDestroyInstance(probe, nullptr);
+}
+
 } // namespace
 
 void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease,
@@ -113,6 +150,9 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
                     }),
           {"vkEnumerateInstanceExtensionProperties", "Could not enumerate instance extensions"});
 
+    // The drivers bring the window extensions, so a loader without a driver lists none of them.
+    if (!std::ranges::all_of(wsi.required, [&](const char* name) { return has_extension(available, name); }))
+        require_driver(available);
     auto extensions = window_instance_extensions(wsi, available);
     if (present_fences_.requested && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
         present_fences_.khr = has_extension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
@@ -125,10 +165,7 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
             extensions.push_back(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
     }
     auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
-    if (has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
-        extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-        desc.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-    }
+    enumerate_portability(desc, extensions, available);
 
     auto debug = validation_.create_info();
     const VkValidationFeatureEnableEXT sync = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
@@ -167,25 +204,15 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
         }
     }
 
-    auto application = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
-    application.pApplicationName = "KhaozEngine";
-    application.apiVersion = api_version;
-    desc.pApplicationInfo = &application;
-    desc.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
-    desc.ppEnabledExtensionNames = extensions.data();
     VkInstance candidate{};
-    const VkResult created = vkCreateInstance(&desc, nullptr, &candidate);
-    if (created == VK_ERROR_INCOMPATIBLE_DRIVER) {
-        gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DRIVER,
-                           "No compatible Vulkan driver is available", created, "vkCreateInstance");
-    }
+    const VkResult created = open_instance(desc, extensions, "KhaozEngine", candidate);
     if (created == VK_ERROR_LAYER_NOT_PRESENT && enable_validation) {
         gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
                            "The requested validation layer could not load", created, "vkCreateInstance");
     }
     check(created, {"vkCreateInstance", "Could not create the GPU instance"});
     instance_ = candidate;
-    instance_api_version_ = application.apiVersion;
+    instance_api_version_ = api_version;
     constexpr std::array wsi_features{
         std::pair{VK_KHR_SURFACE_EXTENSION_NAME, KHAOZ_GPU_WINDOW_INSTANCE_SURFACE},
         std::pair{"VK_KHR_win32_surface", KHAOZ_GPU_WINDOW_INSTANCE_WIN32},

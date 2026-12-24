@@ -234,7 +234,12 @@ void device::select_adapter(const khaoz_gpu_device_desc& request) {
     std::vector<VkPhysicalDevice> adapters;
     check(enumerate(adapters,
                     [&](auto* count, auto* devices) {
-                        return instance_api_.vkEnumeratePhysicalDevices(instance_, count, devices);
+                        const auto result = instance_api_.vkEnumeratePhysicalDevices(instance_, count, devices);
+                        // The Khronos loader fails the count this way when its drivers report no device.
+                        if (devices != nullptr || result != VK_ERROR_INITIALIZATION_FAILED)
+                            return result;
+                        *count = 0;
+                        return VK_SUCCESS;
                     }),
           {"vkEnumeratePhysicalDevices", "Could not enumerate GPU adapters"});
     if (adapters.empty())

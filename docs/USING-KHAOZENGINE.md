@@ -31651,7 +31651,9 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 Both Vulkan providers report `DriverMissing` for a machine without a loader, driver or device and
 `DriverTooOld` when the loader or every adapter is below Vulkan 1.3. The
 [table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals) says what the player can do
-about each reason. Parameterless `CreateHeadless()` reports a failed instance-version query as
+about each reason. A window that no adapter can present to gives one of the `Window*` reasons of the
+C++ provider, and `EligibleDeviceMissing` on the managed control provider. Parameterless
+`CreateHeadless()` reports a failed instance-version query as
 `MachineUnsupported`. `CreateHeadless(settings)` reports it as `NativeCallFailed` with `Call`,
 `ResultCode` and `ResultToken`, a missing loader as `LoaderUnavailable` and a loader without a device
 as `PhysicalDevicesMissing`. A loader missing `vkGetInstanceProcAddr` gives

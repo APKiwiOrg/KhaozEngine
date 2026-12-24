@@ -27,6 +27,7 @@ public sealed partial class CandidateTests
     [InlineData("version-globals-create-failure")]
     [InlineData("version-omit-layers")]
     [InlineData("version-adapters-none")]
+    [InlineData("version-adapters-zero")]
     [InlineData("version-adapters-rejected")]
     [InlineData("version-adapters-low")]
     public async Task InstanceVersionRefusalsMatchControl(string scenario)
@@ -128,8 +129,9 @@ public sealed partial class CandidateTests
     {
         var (command, ordinary, frozen) = scenario switch
         {
-            "version-adapters-none" => (CandidateFixture.Command.NoDevices, VulkanBackendCreationRefusal.DriverMissing,
-                VulkanBackendCreationRefusal.PhysicalDevicesMissing),
+            "version-adapters-none" or "version-adapters-zero" => (scenario == "version-adapters-none"
+                ? CandidateFixture.Command.NoDevices : CandidateFixture.Command.EmptyDeviceList,
+                VulkanBackendCreationRefusal.DriverMissing, VulkanBackendCreationRefusal.PhysicalDevicesMissing),
             "version-adapters-rejected" => (CandidateFixture.Command.RejectAdapters, VulkanBackendCreationRefusal.EligibleDeviceMissing,
                 VulkanBackendCreationRefusal.EligibleDeviceMissing),
             _ => (CandidateFixture.Command.LimitAdapterVersion, VulkanBackendCreationRefusal.DriverTooOld,
@@ -143,10 +145,13 @@ public sealed partial class CandidateTests
         }
 
         fixture.Invoke(command);
-        Assert.Equal(ordinary, CreationReason(Record.Exception(() =>
+        var window = Record.Exception(() =>
         {
             using var device = new VulkanBackendProvider().CreateForWindow(new(new(GpuWindowKind.X11, 1, 1), 320, 240, true)).Device;
-        })));
+        });
+        Assert.Equal(ordinary, CreationReason(window));
+        Assert.Equal(ordinary == VulkanBackendCreationRefusal.DriverMissing ? "mesa-vulkan-drivers" : null,
+            Assert.IsType<VulkanBackendCreationUnsupportedException>(window).DriverPackage);
     }
 
     static VulkanBackendCreationRefusal CreationReason(Exception? refusal) => refusal switch

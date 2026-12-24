@@ -1042,6 +1042,7 @@ process from the packaged feed. Gate 3 requires them by the names below.
 | Startup case | Required `desktop-packed` check |
 | --- | --- |
 | Unsupported runtime on `linux-musl-x64`, through both the Vulkan wrapper and the native gate | `refusals/unsupported-rid` |
+| X11 window on a loader without a driver | `refusals/missing-driver-window` |
 | Windows session where only Direct3D 11 opens, with its WARP control | `refusals/d3d11-only` |
 | Adapter that opens headlessly and refuses X11 presentation, with per-adapter findings | `refusals/presentation-refused` |
 | Vulkan window on Win32, X11 or Wayland with armed validation and zero errors | `window/win32-*` and `window/linux-*` |
@@ -1249,10 +1250,11 @@ and loaded library digest and ABI when loading is possible. Each session binds t
 nupkg and published image to the manifest, the raw receipt digests and the exit codes.
 
 Linux x64 exercises a missing loader, a loader with no compatible ICD, and lavapipe with
-the test loader's adapter rejection enabled. The last case requires named rejected adapters
-and matching reasons. The host processes must have distinct IDs. An isolated Alpine
-runtime runs the same managed publish to verify the nested `UnsupportedRid` refusal before
-loading a native image. It has a separate PID namespace.
+the test loader's adapter rejection enabled. The loader without an ICD runs once headlessly
+and once with an X11 window, because it also lists no window extension. The last case
+requires named rejected adapters and matching reasons. The host processes must have distinct
+IDs. An isolated Alpine runtime runs the same managed publish to verify the nested
+`UnsupportedRid` refusal before loading a native image. It has a separate PID namespace.
 
 For the adapter rejection and the presentation pair, the job lists the files installed
 by `mesa-vulkan-drivers:amd64`. The launcher copies the package's ICD manifest into

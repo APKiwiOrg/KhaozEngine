@@ -3906,9 +3906,11 @@ with no skips. Suites with required witnesses check their names in the TRX so a 
 case cannot hide an omitted witness.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
-Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and
-tooling test jobs can qualify an in-job host library when a retained stage is unavailable.
-Evidence runs that identify a specific GPU producer use its verified artifact.
+Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
+test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
+they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
+artifact.
 On pull requests targeting main, GPU, terrain and navigation use their RID part from the
 Product CI run or an attested retained part resolved by Scope. They keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
 require one successful Jolt test before applying its regular filter. The PR receipt binds the

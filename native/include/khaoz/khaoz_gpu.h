@@ -268,7 +268,9 @@ enum khaoz_gpu_reason {
     KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED = 151,
     /* The frame boundary that meets a lost window surface succeeds and gives this reason once. */
     /* subject is the device. actual_kind is the window kind. driver_call and driver_result report the loss. */
-    KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST = 152
+    KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST = 152,
+    /* The loader lists no Khronos validation layer. VALIDATION stays for a layer that is there and fails. */
+    KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING = 153
 };
 
 enum khaoz_gpu_loader_entry_point {

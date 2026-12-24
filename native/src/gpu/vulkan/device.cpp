@@ -139,10 +139,12 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
               {"vkEnumerateInstanceLayerProperties", "Could not enumerate validation layers"});
         const bool found = std::ranges::any_of(
             layers, [](const auto& layer) { return std::strcmp(layer.layerName, validation_layer) == 0; });
-        if (!found || !has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
+        if (!found)
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING,
+                   "The Khronos validation layer is not installed");
+        if (!has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
-                   "The requested validation layer is unavailable");
-        }
+                   "The loader does not provide the validation messenger extension");
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         desc.enabledLayerCount = 1;
         desc.ppEnabledLayerNames = &validation_layer;

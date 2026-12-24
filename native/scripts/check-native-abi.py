@@ -627,6 +627,7 @@ def check_gpu_call_layouts(include_root, target):
         'khaoz_status(KHAOZ_CALL*)(uint64_t, uint8_t*, uint64_t, khaoz_gpu_pipeline_cache_info*, '
         'khaoz_gpu_refusal*): 1, default: 0), "gpu-device_read_pipeline_cache-signature");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST == 152, "gpu-reason-window-surface-lost");',
+        '_Static_assert(KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING == 153, "gpu-reason-validation-layer-missing");',
         '_Static_assert(_Generic(&khaoz_gpu_device_read_loss, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_loss*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-device_read_loss-signature");',

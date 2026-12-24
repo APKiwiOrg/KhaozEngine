@@ -25,4 +25,7 @@ public sealed class VulkanValidationException : InvalidOperationException
 
     /// <summary>MessageIdName associated with the refused operation, when applicable.</summary>
     public string? MessageIdName { get; init; }
+
+    /// <summary>Whether the machine has no Khronos validation layer, rather than one that failed.</summary>
+    internal bool LayerMissing { get; init; }
 }

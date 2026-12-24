@@ -41,8 +41,13 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_ALREADY_SEALED => Recording(GpuRecordingStateRefusal.RecordingAlreadySealed, operation, message),
             KHAOZ_GPU_REASON_NOT_SEALED => Recording(GpuRecordingStateRefusal.SubmissionWithoutSeal, operation, message),
             KHAOZ_GPU_REASON_VALIDATION_REENTRY => Recording(GpuRecordingStateRefusal.ValidationSinkReentry, operation, message),
-            KHAOZ_GPU_REASON_VALIDATION => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
-            { Site = operation, Diagnostic = message },
+            KHAOZ_GPU_REASON_VALIDATION or KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING
+                => new VulkanValidationException(VulkanValidationRefusal.MessengerUnavailable, message)
+                {
+                    Site = operation,
+                    Diagnostic = message,
+                    LayerMissing = refusal.reason == (uint)KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING,
+                },
             KHAOZ_GPU_REASON_STAGING => new GpuStagingMapArgumentException(
                 GpuStagingMapRefusal.StagingUsageRequired, message, paramName)
             {

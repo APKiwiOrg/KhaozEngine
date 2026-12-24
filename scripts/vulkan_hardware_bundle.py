@@ -17,8 +17,8 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import (BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, open_issues,
-                                  runs, windows)
+from vulkan_hardware_plan import (BY_CATEGORY, CACHE_STARTS, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS,
+                                  Run, open_issues, runs, windows)
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -228,8 +228,12 @@ def split(run, rows):
     for row in rows:
         classes.setdefault(row[1].rpartition(".")[0], []).append(row)
     parts = [[] for _ in range(run.parts)]
-    for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
-        min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
+    if run.first:
+        for name in classes:
+            parts[0 if re.search(run.first, name) else 1].append(name)
+    else:
+        for name in sorted(classes, key=lambda name: (-len(classes[name]), name)):
+            min(parts, key=lambda part: sum(len(classes[other]) for other in part)).append(name)
     dealt = [sorted(row for name in part for row in classes[name]) for part in parts if part]
     return [(replace(run, name=f"{run.name}-{number}", group=run.name, parts=1, selection=part_filter(run, rows)), rows)
             for number, rows in enumerate(dealt, 1)]
@@ -245,6 +249,9 @@ def part_filter(run, rows):
 def write_inventories(bundle):
     (bundle.root / "discovery").mkdir()
     listed = {run: list_cases(bundle, run) for run in bundle.runs if run.kind == "tests" and not run.rest}
+    for run in bundle.runs:
+        if run.kind == "cache":
+            list_cases(bundle, run)
     everything, ordinary = (list_cases(bundle, Run("all", "all", 0, selection=selection))
                             for selection in ("FullyQualifiedName~KhaozEngine", ORDINARY))
     taken = [row for run, rows in listed.items() if run.assembly == RENDER for row in rows]
@@ -256,7 +263,8 @@ def write_inventories(bundle):
             if not listed[run]:
                 raise ValueError(f"{run.stage}/{run.name} selects no test")
     runs, counts = [], {}
-    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"]))}
+    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"])),
+                "cache": len(CACHE_STARTS)}
     for run in bundle.runs:
         if run not in listed:
             runs.append(run)

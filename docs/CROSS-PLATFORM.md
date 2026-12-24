@@ -601,18 +601,35 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 - **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
   [1 to 3 seconds](https://docs.nvidia.com/deploy/driver-persistence/overview.html) for it. So the paid Linux machine
   turns persistence mode on first. If that fails, the run goes on and gets through fewer tests.
-- **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
-  goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
-  `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
-  job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
-  run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
-  The render passes, goldens and temporal need hours on a T4, so one pass gets through a part of them and reads
+- **Order.** `runs` in `scripts/vulkan_hardware_plan.py` holds the order, selections and time limits, the same for both
+  systems. First comes what a pass has to finish: the contract tests, the windows, the pipeline cache, the memory
+  figures, compute, the uniform rings, the native cases and, on Linux, the fixture tests. Then a sample: the render
+  passes that players see most (models, shadows and lights, then terrain, water and sky, then sprites, text and
+  particles), the goldens with the ordinary scenes first, and the rest of the passes. Temporal gives way first, and last
+  the managed backend repeats the red render tests. The whole selection needs hours on a T4, so one pass reads
   `incomplete`.
-- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend, at the start of the
-  render passes. Its lines with the bytes held, released and settled are in `passes/memory/run.log` and
-  `passes/memory-managed/run.log`.
+- **Limits.** What a pass has to finish has the time it takes when every device starts the GPU anew, and a margin. A run
+  that needs less leaves its minutes to the next one of its step. The steps are the workflow's, so a run can sit in a
+  step that carries the name of another stage. The evidence folders and the receipt use the name of the run. The clock
+  starts with the first step of the job, so a slow download or driver install shortens the tests and not the end.
+  Whatever does not fit is listed as not run. The repeat may take 3 minutes past the clock, then the evidence is
+  uploaded.
+- **Pipeline cache.** One shadowed skinned model is drawn in two processes with a cache folder of their own. The first
+  has to leave a file with this driver's vendor ID in its header, and the driver has to accept those very bytes in the
+  second. The receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
+  its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
+  `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.
+- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend. Its lines with the
+  bytes held, released and settled are in `passes/memory/run.log` and `passes/memory-managed/run.log`.
+- **Simulated losses.** Six fixture cases close a managed device without a window after a simulated loss. It destroys
+  the instance before the device then, which can end the process. So each case has a process of its own (`rings/loss-*`),
+  without the loader's switch, and a crash leaves a small dump and a report with the stacks of its threads. One case
+  runs a second time with the switch (`loss-faulted-count-kept`), because the crash can come from the unload.
+- **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
+  receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
-  test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
+  test, a stage without a record or a process that was killed makes it `incomplete`. The receipt counts for each
+  group what was selected, reached, passed, failed, skipped and not reached. The summary names each skipped test
   with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
   nowhere else.
 - **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors

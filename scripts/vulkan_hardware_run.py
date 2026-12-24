@@ -7,13 +7,15 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 
 from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, COMPLETE, FENCE, HARDWARE, IDLE, ROUTES, STAGES, WATCHED, windows
+from vulkan_hardware_plan import (ADAPTERS, CACHE_STARTS, COMPLETE, FENCE, HARDWARE, IDLE, NAMED, ROUTES, WATCHED,
+                                  windows)
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -30,8 +32,10 @@ GRACE_SECONDS = 40
 # How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
 RELOAD_SECONDS = 60
-# Software gets through a fraction of a long run, and each of its processes still has to finish a test.
+# Software gets through a fraction of these long runs, and each of its processes still has to finish a test.
 SOFTWARE_SECONDS = 90
+# A native case that hangs may take the first of these. One that has less than the second left is not started.
+CASE_SECONDS, SHORTEST_CASE = 60, 15
 # What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
 WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
@@ -192,7 +196,15 @@ def outcomes(bundle, run, folder):
             "passed": sorted(row["test"] for row in rows if row["outcome"] == "Passed") if not inventory else [],
             "not_run": [case[2] for case in census["missing"]], "failed": failed, "skipped": skipped,
             "unfinished": sorted({case[1] for case in census["missing"]}),
+            "named": named(rows, census["missing"]),
             "watched": {name: row["outcome"] for name in WATCHED for row in rows if row["method"].endswith(f".{name}")}}
+
+
+def named(rows, missing):
+    """The results of the contract tests that the verdict names, counted for each."""
+    results = [(row["method"], row["outcome"]) for row in rows] + [(case[1], "NotRun") for case in missing]
+    counts = {name: Counter(outcome for method, outcome in results if method.endswith(f".{name}")) for name in NAMED}
+    return {name: dict(found) for name, found in counts.items() if found}
 
 
 def unrecorded(bundle, run):
@@ -216,7 +228,7 @@ def broke_off(ending, failed, log):
     return aborted or ending.code not in (0, int(bool(failed)))
 
 
-def run_tests(session, run, seconds=None):
+def run_tests(session, run, seconds=None, extra=()):
     bundle = session.bundle
     folder = bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
@@ -235,7 +247,7 @@ def run_tests(session, run, seconds=None):
         record.update(outcomes(bundle, run, folder))
     else:
         started = time.monotonic()
-        env = environment(bundle, run, session.kind, folder, validation=bool(record["validation"]))
+        env = {**environment(bundle, run, session.kind, folder, validation=bool(record["validation"])), **dict(extra)}
         ending = launch(test_command(bundle, run, folder, seconds), env, folder / "run.log", seconds + GRACE_SECONDS,
                         show=RESULT_LINE.match)
         elapsed = time.monotonic() - started
@@ -311,12 +323,83 @@ def reload_problem(seen):
     return None if held else f"DRIVER_NOT_KEPT {kept}"
 
 
-def run_native(session, run):
+def saved_cache(folder):
+    """What one start left in the cache folder, read from the header that Vulkan prescribes."""
+    files = list(folder.iterdir())
+    data = files[0].read_bytes() if len(files) == 1 else b""
+    if len(data) < 16:
+        return {"files": len(files), "bytes": len(data), "header": None, "vendor": None}
+    header, version, vendor, _ = struct.unpack_from("<4I", data)
+    return {"files": 1, "bytes": len(data), "header": [header, version], "vendor": vendor}
+
+
+def cache_failures(start, before, vendor):
+    failures = [] if start["passed"] else ["the test did not pass"]
+    if start["header"] != [32, 1] or start["vendor"] != vendor:
+        failures.append(f"no cache of this driver: {start['files']} files, header {start['header']}, vendor {start['vendor']}")
+    elif start["bytes"] <= 32:
+        failures.append("the cache holds no pipeline")
+    if before and [before["bytes"], 0] not in start["seeds"]:
+        failures.append(f"the driver did not take the {before['bytes']} saved bytes: {start['seeds']}")
+    return failures
+
+
+def test_seconds(folder):
+    """The time of the tests themselves, without the start of the test console."""
+    path = folder / "results.trx"
+    durations = [row.get("duration", "0:0:0") for row in ET.parse(path).iter() if row.tag.endswith("}UnitTestResult")] \
+        if path.is_file() else []
+    return round(sum(float(part) * 60 ** place for duration in durations
+                     for place, part in enumerate(reversed(duration.split(":")))), 3)
+
+
+def run_cache(session, run, seconds):
+    """Run one test in two processes on a cache folder of their own. The second has to take what the first one saved."""
+    folder = session.bundle.evidence / run.stage / run.name
+    files = folder / "files"
+    files.mkdir(parents=True)
+    began, starts = time.monotonic(), []
+    # NVIDIA keeps a cache of its own, which can warm the second start as well. This variable is documented for OpenGL.
+    extra = {"KE_VULKAN_PIPELINE_CACHE": str(files), "__GL_SHADER_DISK_CACHE": "0"}
+    for name in CACHE_STARTS:
+        part = replace(run, kind="tests", name=f"{run.name}/{name}")
+        record = run_tests(session, part, seconds - (time.monotonic() - began), extra)
+        traces = [read_lines(path) for path in (folder / name / "observations").glob("vulkan-*.jsonl")]
+        start = {"start": name, "ended": record["ended"], "passed": record["outcomes"] == {"Passed": 1},
+                 "peak_mb": record.get("peak_mb", 0), "seconds": test_seconds(folder / name), **saved_cache(files),
+                 "seeds": [[row["seed"], row["result"]] for trace in traces for row in trace
+                           if row["kind"] == "pipeline_cache"]}
+        start["failures"] = ([] if record["ended"] == "dropped" else
+                             cache_failures(start, starts[0] if starts else None, ADAPTERS[session.kind].vendor))
+        starts.append(start)
+        print(f"  {name}: {' '.join(start['failures']) or record['ended']}, {start['bytes']} bytes, "
+              f"{start['seconds']} s, seeds {start['seeds']}", flush=True)
+    ran = [start for start in starts if start["ended"] != "dropped"]
+    failed = [start for start in ran if start["failures"]]
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(starts), "starts": starts,
+              "ended": "limit" if len(ran) < len(starts) else "failed" if failed else "passed", "validation": "",
+              "seconds": round(time.monotonic() - began, 1), "peak_mb": max(start["peak_mb"] for start in starts),
+              "outcomes": {"Passed": len(ran) - len(failed), "Failed": len(failed)},
+              "not_run": [start["start"] for start in starts if start not in ran],
+              "failed": [{"test": start["start"], "method": f"cache.{start['start']}", "assembly": "cache",
+                          "reason": ". ".join(start["failures"])} for start in failed]}
+    write(folder / "run.json", record)
+    return record
+
+
+def native_outcome(ending, seconds):
+    """A case that the end of the group cuts off did not run. Only one that used up its own time hangs."""
+    if ending.how == "hung" and seconds < CASE_SECONDS:
+        return "NotRun"
+    return "Passed" if (ending.how, ending.code) == ("finished", 0) else "Failed"
+
+
+def run_native(session, run, seconds):
     bundle = session.bundle
     home = bundle.tools / "native"
     folder = bundle.evidence / run.stage / run.name
     started = time.monotonic()
-    deadline = started + min(run.minutes * 60, session.seconds_left())
+    deadline = started + seconds
     observations = folder / "observations"
     observations.mkdir(parents=True)
     results, unproven = [], 0
@@ -331,14 +414,15 @@ def run_native(session, run):
         else:
             unproven += 1
         left = deadline - time.monotonic()
-        if left < 5 or not session.state["validation"]:
-            results.append({"name": case["name"], "outcome": "NotRun"})
+        if left < SHORTEST_CASE or not session.state["validation"]:
+            results.append({"name": case["name"], "outcome": "NotRun", "seconds": 0})
             continue
         command = [home / case["command"][0], *case["command"][1:]]
-        ending = launch(command, env, folder / f"{case['name']}.log", min(60, left), cwd=home)
-        outcome = "Passed" if (ending.how, ending.code) == ("finished", 0) else "Failed"
-        results.append({"name": case["name"], "outcome": outcome, "ending": ending})
-        print(f"  {outcome} {case['name']}", flush=True)
+        limit, began = min(CASE_SECONDS, left), time.monotonic()
+        ending = launch(command, env, folder / f"{case['name']}.log", limit, cwd=home)
+        outcome, took = native_outcome(ending, limit), round(time.monotonic() - began, 1)
+        results.append({"name": case["name"], "outcome": outcome, "ending": ending, "seconds": took})
+        print(f"  {outcome} {case['name']} in {took} s", flush=True)
     counts = Counter(row["outcome"] for row in results)
     seen, problems = seen_devices(observations, session.kind)
     if problems:
@@ -349,6 +433,7 @@ def run_native(session, run):
               "ended": "finished" if not counts["NotRun"] else "limit", "validation": "1",
               "outcomes": {key: value for key, value in counts.items() if key != "NotRun"},
               "not_run": [row["name"] for row in results if row["outcome"] == "NotRun"],
+              "cases": [{key: row[key] for key in ("name", "outcome", "seconds")} for row in results],
               **seen, "problems": sorted(problems), "unproven": unproven if seen["devices_opened"] else len(results),
               "failed": [{"test": row["name"], "method": row["name"], "assembly": "native",
                           "reason": f"{row['ending'].how}, exit {row['ending'].code}"}
@@ -488,16 +573,24 @@ def recheck(session, run):
         run_tests(session, repeated, until - time.monotonic())
 
 
-def share(session, run, until):
+def ends_of(runs, began):
+    """When each run of a step has to be over. What one leaves of its minutes goes to the next."""
+    ends = {}
+    for run in runs:
+        ends.setdefault((run.stage, run.group or run.name), max(ends.values(), default=began) + run.minutes * 60)
+    return ends
+
+
+def share(session, run, end):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
-    if session.kind != HARDWARE and run.group:
-        # Each part shows its route in a third of the time.
-        parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        seconds = max(run.minutes * 20 / parts, SOFTWARE_SECONDS)
-    else:
-        seconds = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60) - time.monotonic()
-    reserve = WINDOW_RESERVE if STAGES.index(run.stage) < STAGES.index("window") else 0
-    return min(seconds, session.seconds_left() - GRACE_SECONDS - reserve)
+    bundle = session.bundle
+    seconds = end - time.monotonic()
+    if session.kind != HARDWARE and (run.rest or run.group):
+        # Each process shows its route in a fraction of the time.
+        seconds = SOFTWARE_SECONDS
+    waiting = any(other.kind == "window" and not (bundle.evidence / other.stage / other.name / "run.json").is_file()
+                  for other in bundle.runs)
+    return min(seconds, session.seconds_left() - GRACE_SECONDS - (WINDOW_RESERVE if waiting else 0))
 
 
 def stage(bundle, name):
@@ -507,16 +600,17 @@ def stage(bundle, name):
     if session.state["stopped"]:
         print(f"::error::Not started, the run was stopped: {session.state['stopped']}")
         return 2
-    kinds = {"native": run_native, "window": run_window, "recheck": recheck}
-    records, until = [], {}
-    for run in (run for run in bundle.runs if run.stage == name):
+    timed = {"tests": run_tests, "native": run_native, "cache": run_cache}
+    records, runs = [], [run for run in bundle.runs if run.started_by == name]
+    ends = ends_of(runs, time.monotonic())
+    for run in runs:
         print(f"::group::{run.stage}/{run.name}", flush=True)
         if run.stage == "adapter":
             record = adapter(session, run)
-        elif run.kind == "tests":
-            record = run_tests(session, run, share(session, run, until))
+        elif run.kind in timed:
+            record = timed[run.kind](session, run, share(session, run, ends[run.stage, run.group or run.name]))
         else:
-            record = kinds[run.kind](session, run)
+            record = (run_window if run.kind == "window" else recheck)(session, run)
         print("::endgroup::", flush=True)
         if record is not None:
             records.append(record)

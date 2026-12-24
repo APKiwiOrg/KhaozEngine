@@ -7,14 +7,10 @@ using KhaozEngine.Gpu.Internal;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal;
 
-internal sealed record VulkanShaderIdentity(string Source, string Artifact, string CompilerFlags,
+internal sealed partial record VulkanShaderIdentity(string Source, string Artifact, string CompilerFlags,
     ImmutableArray<GpuPipelineStageIdentity> Stages, GpuDiagnosticDigest CodeGeneration)
 {
     const string BundleFrontend = "khaozengine.shader-bundle/1";
-
-    internal static VulkanShaderIdentity Program(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact)
-        => GraphicsProgram(program, vertexArtifact, $"{BundleFrontend},program={program.Id},variant={program.Variant}"
-            + (program.VertexPreciseMath ? ",precise=1" : ""));
 
     internal static VulkanShaderIdentity CandidateProgram(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact)
         => GraphicsProgram(program, vertexArtifact, BundleFrontend + (program.VertexPreciseMath ? ",precise=1" : ""));
@@ -22,9 +18,6 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
     static VulkanShaderIdentity GraphicsProgram(GpuShaderProgram program, ReadOnlySpan<byte> vertexArtifact, string flags)
         => CreateBundled([Bundled("vertex", program.Vertex.Spirv.Span, vertexArtifact),
                           Bundled("fragment", program.Fragment.Spirv.Span, program.Fragment.Spirv.Span)], flags);
-
-    internal static VulkanShaderIdentity Program(GpuComputeProgram program, ReadOnlySpan<byte> artifact)
-        => ComputeProgram(program, artifact, $"{BundleFrontend},program={program.Id},variant={program.Variant}");
 
     internal static VulkanShaderIdentity CandidateProgram(GpuComputeProgram program, ReadOnlySpan<byte> artifact)
         => ComputeProgram(program, artifact, BundleFrontend);
@@ -58,15 +51,12 @@ internal sealed record VulkanShaderIdentity(string Source, string Artifact, stri
 }
 
 /// <summary>Content identity. Never hashes native handles, which vary between equivalent device lifetimes.</summary>
-internal sealed record VulkanPipelineIdentity(string PipelineSha256, string SourceSha256, string ShaderArtifactSha256,
+internal sealed partial record VulkanPipelineIdentity(string PipelineSha256, string SourceSha256, string ShaderArtifactSha256,
     string LayoutSha256, string CompilerFlags, uint LocalSizeX = 0, uint LocalSizeY = 0, uint LocalSizeZ = 0)
 {
     internal ImmutableArray<GpuPipelineStageIdentity> Stages { get; init; } = [];
     internal GpuDiagnosticDigest CodeGeneration { get; init; } = new(null, "khaozengine.pipeline-code-generation/1",
         GpuDiagnosticStatus.Invalid, "Code-generation inputs were not retained.");
-
-    internal static VulkanPipelineIdentity Compute(VulkanComputeShader shader, VulkanResourceLayout[] layouts)
-        => Compute(shader.DiagnosticIdentity, Layout(layouts), (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));
 
     internal static VulkanPipelineIdentity CandidateCompute(VulkanShaderIdentity shader, GpuResourceLayoutDescription[] layouts,
         (uint X, uint Y, uint Z) localSize)
@@ -86,10 +76,6 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
         return new(pipeline, shader.Source, shader.Artifact, layout, shader.CompilerFlags, localSize.X, localSize.Y, localSize.Z)
         { Stages = shader.Stages, CodeGeneration = shader.CodeGeneration };
     }
-
-    internal static VulkanPipelineIdentity Graphics(VulkanShaderSet shaders, VulkanResourceLayout[] layouts,
-        VulkanGraphicsPipelineSpec spec)
-        => Graphics(shaders.DiagnosticIdentity, Layout(layouts), spec, spec.Rasterizer.ScissorTestEnabled);
 
     internal static VulkanPipelineIdentity CandidateGraphics(VulkanShaderIdentity shaders, GpuResourceLayoutDescription[] layouts,
         VulkanGraphicsPipelineSpec spec)
@@ -139,8 +125,6 @@ internal sealed record VulkanPipelineIdentity(string PipelineSha256, string Sour
         return new(pipeline, shaders.Source, shaders.Artifact, layout, shaders.CompilerFlags)
         { Stages = shaders.Stages, CodeGeneration = shaders.CodeGeneration };
     }
-
-    static string Layout(VulkanResourceLayout[] layouts) => Layout(layouts, static layout => layout.Elements);
 
     static string Layout(GpuResourceLayoutDescription[] layouts) => Layout(layouts, static layout => layout.Elements);
 

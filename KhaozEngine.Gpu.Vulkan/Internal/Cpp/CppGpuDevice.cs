@@ -19,10 +19,11 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
     readonly CppValidationDelivery? _validation;
 
     internal CppGpuDevice(ulong handle, CppValidationDelivery? validation, GpuPipelineDiagnosticRequest diagnostics,
-        VulkanValidationMode validationMode, bool frameFixture = false)
+        VulkanValidationMode validationMode, string? pipelineCache, bool frameFixture = false)
     {
         _handle = handle;
         _validation = validation;
+        PipelineCache = CppPipelineCache.Open(handle, pipelineCache);
         var current = Describe();
         var info = current.legacy;
         Capabilities = CppGpuCapabilityRead.Read(in current);
@@ -48,6 +49,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 
     internal bool SupportsExplicitResolve { get; }
     internal bool SupportsPipelineDiagnostics { get; }
+    internal CppPipelineCache? PipelineCache { get; }
 
     internal object Lifetime { get; } = new();
     internal ulong Handle
@@ -116,6 +118,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 
         try
         {
+            PipelineCache?.Persist(handle, windowed: SwapchainFramebuffer is not null);
             khaoz_gpu_refusal refusal;
             Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
             lock (Lifetime)

@@ -223,6 +223,10 @@ class device final : public gpu::backend_device {
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
     void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
     VkQueue present_queue() const noexcept { return present_queue_; }
+    bool has_present_fences() const noexcept {
+        return physical.presentation && physical.presentation->fence_extension != nullptr;
+    }
+    VkResult wait_for_present_queue();
     void bind_token(khaoz_gpu_handle token, gpu::device_counter_values* counters = nullptr) noexcept {
         token_ = token;
         counters_ = counters;
@@ -305,7 +309,8 @@ class device final : public gpu::backend_device {
     shader_module_cache shader_modules{api, handle};
     resource_layout_cache descriptor_layouts{api, handle};
     pipeline_layout_cache pipeline_layouts{api, handle};
-    graphics_pipeline_compiler pipelines{api, handle};
+    pipeline_cache cached_pipelines{api, handle};
+    graphics_pipeline_compiler pipelines{api, handle, cached_pipelines};
     descriptor_pools descriptors;
     VmaAllocator allocator{};
     adapter physical{};
@@ -363,6 +368,9 @@ class device final : public gpu::backend_device {
     void withdraw_window_generation();
     void collect_window_generations();
     void ensure_window_orphan();
+    const char* present_completion_call() const noexcept {
+        return has_present_fences() ? "vkWaitForFences" : "vkQueueWaitIdle";
+    }
     void close_window_frames();
     [[noreturn]] void refuse_window_close_retry(VkResult result, const char* call) const;
     struct timeline_wait {

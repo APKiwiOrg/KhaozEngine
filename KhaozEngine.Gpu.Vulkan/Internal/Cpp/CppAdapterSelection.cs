@@ -8,7 +8,8 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false)
+internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false,
+    bool quiet = false)
 {
     static readonly ILogger LogSink = Log.For<CppAdapterSelection>();
     VulkanPhysicalDeviceInfo[] _candidates = [];
@@ -90,7 +91,8 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             return -1;
         }
 
-        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, out string? warning);
+        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, OperatingSystem.IsWindows(), out string? warning);
+        if (quiet) return chosen;
         if (warning != null) LogSink.Warn(warning);
         if (chosen >= 0) LogSink.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, _candidates));
         return chosen;

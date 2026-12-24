@@ -10,10 +10,16 @@ and that reasoning is what makes the code readable. Nothing selects it any more.
 
 The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
 The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
-default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
+default adapter and its queue through the shared native ABI. A `KE_METAL_DEVICE` request that lands on
+another device warns and still opens the default. It reads and reports `KE_METAL_VALIDATION` and
+`KE_METAL_FRAMES_IN_FLIGHT` as [described below](#the-device-the-queue-and-the-two-variables-that-steer-them), and
+logs the reason once when the support check answers no. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
 Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
+Unlike the ring described below, the adapter also defers a device write to the current segment while the GPU reads that
+segment, but a segment held by an unsubmitted recording takes the write at once, after a wait if submitted work
+still reads it.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
 The candidate loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches
@@ -96,6 +102,8 @@ capacity or driver error details.
 `GpuBackendKind.MetalNative` in `Backend`. Its `MetalResourceUnsupportedRefusal` reason
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
+Both Metal providers leave `GpuCapabilities.AttachmentUsages` null. `GetAttachmentUsages` then says the
+capability is unreported, not that a format is unsupported.
 The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
 The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate
 shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
@@ -1430,8 +1438,11 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `GpuBackendCreationArgumentException`, `GpuBackendCreationRefusal.ForeignDiagnosticSettings` | Refuses headless creation with diagnostic settings not owned by the requested backend. | `ParamName`, `ExpectedBackend`, `ActualType` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
-| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.EligibleDeviceMissing` | Refuses creation when no eligible Metal device remains after the support probe. | `Detail` |
-| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.CommandQueueUnavailable` | Refuses a Metal device that cannot create its native command queue. | `DeviceName` |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.EligibleDeviceMissing` | Refuses creation when no eligible Metal device remains after the support probe. | `Detail`, plus `Operation` and `WindowKind` on the C++ candidate |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.CommandQueueUnavailable` | Refuses a Metal device that cannot create its native command queue. | `DeviceName`, plus `Detail` with the native call, `Operation` and `WindowKind` on the C++ candidate |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PinnedAdapterUnavailable` | Refuses frozen diagnostic settings that name another Metal device. | `AdapterKey` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.NativeLibraryUnavailable` | Refuses C++ candidate creation when the shared native asset is missing, unsupported on this RID, built for another ABI or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available, `Backend`, `Operation`, `WindowKind` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.CandidateUnavailable` | Refuses C++ candidate creation when the loaded native library has no Metal or Cocoa support. | `Backend`, `Operation`, `WindowKind` |
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |

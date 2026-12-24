@@ -1,0 +1,43 @@
+#pragma once
+
+#include "product_read.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace khaoz::worlddata::tiles {
+
+enum class corner_mode : std::uint8_t { legacy, strict };
+
+/// World metres on one plane.
+struct height_request {
+    float world_x, world_z;
+    std::int32_t plane;
+};
+
+struct height_result {
+    bool found;
+    float metres;
+};
+
+/// Legacy fills only the legacy sample. Strict fills every other member and leaves the legacy sample default.
+[[nodiscard]] corner_result read_corner(const fp::FpScope& scope, const version& snapshot, tile_coord tile,
+                                        corner_mode mode, product_outcome& outcome);
+
+/// The legacy sample through a view the caller already holds.
+[[nodiscard]] corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                                          product_outcome& outcome);
+
+/// The legacy sample of every corner on a plane that no resident region supplies.
+[[nodiscard]] corner_sample unsupplied_corner(const fp::FpScope& scope, const product_view& view, std::int32_t plane,
+                                              product_outcome& outcome) noexcept;
+
+/// Interpolates four legacy corners. It finds a height unless a corner records a failure.
+[[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
+                                            product_outcome& outcome);
+
+/// Appends every region that this height looks in, resident or not. A corner stops at its first resident region.
+void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,
+                          std::vector<region_coord>& regions);
+
+} // namespace khaoz::worlddata::tiles

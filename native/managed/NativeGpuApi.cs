@@ -50,6 +50,7 @@ internal static unsafe class NativeGpuApi
         nameof(khaoz_gpu_pipeline_read_diagnostics),
         nameof(khaoz_gpu_pipeline_read_budgeted_diagnostics),
         nameof(khaoz_gpu_device_describe_diagnostics),
+        nameof(khaoz_gpu_device_seed_pipeline_cache), nameof(khaoz_gpu_device_read_pipeline_cache),
         nameof(khaoz_gpu_graphics_pipeline_create_v2),
     ];
 

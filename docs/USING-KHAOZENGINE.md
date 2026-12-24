@@ -397,6 +397,10 @@ DisplaySettings s = app.Display.CurrentDisplay with { PresentMode = PresentMode.
 app.Display.ApplyDisplay(s);
 ```
 
+The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
+window, and `ApplyDisplay` does not take those as the windowed ones. It knows them by the position, so when you change
+or clear that in fullscreen, set the windowed size too.
+
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
 framebuffer semantics are unchanged (the backbuffer always tracks the physical drawable). **Mac/Metal caveat,
@@ -431,6 +435,7 @@ foreach (MonitorInfo m in app.Display.Monitors)   // drive a monitor dropdown (i
 app.Display.MoveToMonitor(1);                      // centre on / cover monitor 1
 
 // Persist on exit: CurrentDisplay carries position (X/Y) alongside size + mode + present.
+// In fullscreen those are the screen's bounds, so save the windowed size before that if the game needs it back.
 DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to settings.json
 
 // Restore on boot: ApplyDisplay clamps a stale position on-screen before moving, so a saved
@@ -438,6 +443,10 @@ DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to sett
 app.Display.ApplyDisplay(saved);
 // (or call app.Display.EnsureVisible() after any restore to re-clamp explicitly.)
 ```
+
+A window returns from a fullscreen mode to the position the game set with `MoveTo`, `MoveToMonitor` or a changed
+position in `ApplyDisplay`. If the game set none, it returns to where it was, also after the player has dragged it. The
+[Windowing README](../KhaozEngine.Windowing/README.md) names the cases where it is centred instead.
 
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /
@@ -514,7 +523,10 @@ mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMo
 serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
 through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
-`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that.
+`PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
+fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
+windowed mode returns to the size and position the window was created with. That needs the same screen, connected and
+unchanged. On the GLFW host a moved taskbar or Dock already changes it. The saved bounds then become the windowed ones.
 
 The one thing to add is the override flag:
 
@@ -14763,9 +14775,11 @@ objects and named markers. GPU-free, in the `Foundation` umbrella, so the client
 read one document through one path. TileWorld needs `khaoz_native` with the worlddata domain at run time, including
 on servers. The `KhaozEngine.Native` package supplies it for the four supported RIDs. Source-run heads must stage
 the matching host library. The [native tiles reader and publication API](../native/README.md#world-data-domain)
-is used only for comparisons, including streaming reconstruction, ordered catalog loads and
-scheme 2 world, catalog and combined identities.
-Games continue to read and edit the managed document.
+is used only for comparisons, including streaming reconstruction, ordered catalog loads,
+scheme 2 world, catalog and combined identities, and the
+[derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
+water and clearance.
+Games continue to read and edit the managed document, and every public query answers from it.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };
@@ -21906,13 +21920,16 @@ KE_VULKAN_DEVICE=1            # a zero-based index into the vkEnumeratePhysicalD
 KE_VULKAN_DEVICE=GeForce      # a case-insensitive substring of a device name
 ```
 
-Unset takes the first device that meets the backend's requirements, which is `physicalDevices[0]` on every
-machine where device zero qualifies. There is no unrecognized VALUE, because anything that is not one of the
+Unset takes a device that meets the backend's requirements. On Windows that is the first discrete GPU, then the
+first other GPU, then a CPU device, so a laptop that lists its integrated GPU first still runs on the fast one.
+Elsewhere it is the first one the driver lists, because `DRI_PRIME` and the Mesa device selection layer order the
+list there. There is no unrecognized VALUE, because anything that is not one of the
 four names or an integer is read as a name substring. A device that cannot run the backend is never chosen even
 by an explicit index: honouring that pin would trade a warning now for a crash on frame one, so the warning
-names the device's own rejection reason instead. When the default has to skip past an ineligible device zero the
-INFO line says SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose
-device 1" and "device 0 cannot run the backend" are different machines from a measurement's point of view.
+names the device's own rejection reason instead. When the default prefers a GPU over an earlier eligible device,
+the INFO line names the device it passed over. When it has to skip past an ineligible device zero the line says
+SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose device 1" and
+"device 0 cannot run the backend" are different machines from a measurement's point of view.
 
 Pin it if you gate anything on golden images. The Linux Vulkan leg gets lavapipe from a loader-level pin, and
 that pin has needed repairing before when a runner image moved the ICD manifest, so a device-level pin is the
@@ -22048,7 +22065,8 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. **This variable is removed at rollout gate 4** with the losing path
+stall path and was taken on the other one. The opt-in C++ candidate has only the semaphore acquire, so `stall`
+warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
 **`KE_VULKAN_REQUIRED=1` is a CI lever, not a device one**, and it is here because it changes what a green test
@@ -22259,7 +22277,8 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default.
+the default. The opt-in C++ candidate opens only the system default device. It accepts a request that lands on
+that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no
@@ -31584,7 +31603,9 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures.
+custody failures. When the C++ candidate cannot load a matching native library, headless and windowed creation
+throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
+`ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
 The explicitly selected C++ candidate opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains

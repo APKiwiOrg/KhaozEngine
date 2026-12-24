@@ -59,7 +59,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         /// </summary>
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
-        internal static MetalDeviceFacts ReadFacts()
+        internal static MetalDeviceFacts ReadFacts(MetalDeviceRequest? request = null)
         {
             // M-N5's rule, and it applies to a probe as much as to a frame: -name returns an autoreleased
             // NSString, so the body sits inside a pool rather than leaving it to whichever thread pool thread
@@ -67,7 +67,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
             // trusting the comment.
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
 
-            MetalSelectedDevice selected = MetalDeviceEnumeration.AcquireSelected();
+            MetalSelectedDevice selected = MetalDeviceEnumeration.AcquireSelected(request);
             try
             {
                 return selected.Facts;

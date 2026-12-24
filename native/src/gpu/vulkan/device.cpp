@@ -31,7 +31,7 @@ void require_loader_entry_point(bool available, khaoz_gpu_loader_entry_point ent
 void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease,
                   PFN_vkGetInstanceProcAddr injected_loader, bool enable_frames) {
     window_lease_ = std::move(lease);
-    present_fences_.required = enable_frames;
+    present_fences_.requested = enable_frames;
     window_extension_request wsi{};
     if (window_lease_ != nullptr) {
         const auto& host = window_lease_->host();
@@ -114,7 +114,7 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
           {"vkEnumerateInstanceExtensionProperties", "Could not enumerate instance extensions"});
 
     auto extensions = window_instance_extensions(wsi, available);
-    if (present_fences_.required && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
+    if (present_fences_.requested && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
         present_fences_.khr = has_extension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
         present_fences_.ext = has_extension(available, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
         if (present_fences_.khr || present_fences_.ext)
@@ -275,6 +275,8 @@ void device::create_device() {
         const bool khr = std::strcmp(presentation->fence_extension, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0;
         device_features_ |=
             abi_u32(khr ? KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE : KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE);
+    } else if (present_fences_.requested) {
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE);
     }
     desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
@@ -438,7 +440,7 @@ void device::release() noexcept {
         window_frames_.orphan.reset();
         window_frames_.generation.reset();
         window_frames_.retiring.clear();
-        pipelines.clear();
+        cached_pipelines.clear();
         pipeline_layouts.clear();
         descriptors.clear();
         descriptor_layouts.clear();

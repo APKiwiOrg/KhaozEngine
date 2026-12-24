@@ -736,7 +736,7 @@ class ReceiptTests(unittest.TestCase):
                 folder = self.root / stock
                 write(folder / f"profile-{profile}-expected.json", expected)
                 write(folder / "profile-stage.json", stage)
-                with patch.object(PROBE.subprocess, "run", smoke):
+                with patch.object(subprocess, "run", smoke):
                     for host, provider in rows:
                         PROBE.run_provider("smoke.dll", folder, profile, "X11", host, provider, {})
                 self.assertEqual(["managed", "cpp"], vulkan_pair(row, folder, identity)["providers"])

@@ -57,6 +57,7 @@ public sealed class MetalSuiteSelectionTests
         Assert.Null(device.SwapchainFramebuffer);
         Assert.False(string.IsNullOrWhiteSpace(device.Capabilities.DeviceName));
         Assert.True(device.Capabilities.SupportsCompute);
+        Assert.Null(device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R8G8B8A8UNorm));
         if (!cpp) return;
         Assert.True(device.Capabilities.SupportsCompletionFences);
         Assert.True(device.Capabilities.SupportsShadowMaps);
@@ -68,8 +69,5 @@ public sealed class MetalSuiteSelectionTests
         Assert.True(device.Capabilities.SupportsMsaaSampleCount(1));
         Assert.True(device.Capabilities.MaxRenderTexture2DDimension > 0);
         Assert.True(device.Capabilities.MaxFragmentStorageBuffers >= 3);
-        var attachments = device.Capabilities.GetAttachmentUsages(GpuPixelFormat.R8G8B8A8UNorm);
-        Assert.NotNull(attachments);
-        Assert.Empty(attachments);
     }
 }

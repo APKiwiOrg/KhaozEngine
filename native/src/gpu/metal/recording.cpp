@@ -1,5 +1,7 @@
 #include "device.hpp"
 
+#include <algorithm>
+
 namespace khaoz::metal {
 
 void command_slots::acquire(khaoz_gpu_handle list) {
@@ -68,6 +70,13 @@ NS::SharedPtr<MTL::BlitCommandEncoder> recording::open_blit() {
                            "blitCommandEncoder");
     encoded = true;
     return encoder;
+}
+
+void recording::reserve_uses(std::size_t count) {
+    const auto needed = uses.size() + count;
+    // libc++ reserves exactly what it is asked for, so asking per draw moves the whole list per draw.
+    if (needed > uses.capacity())
+        uses.reserve(std::max(needed, uses.capacity() * 2));
 }
 
 void recording::copy(MTL::Buffer& source, uint64_t source_offset, MTL::Buffer& target, byte_range window) {

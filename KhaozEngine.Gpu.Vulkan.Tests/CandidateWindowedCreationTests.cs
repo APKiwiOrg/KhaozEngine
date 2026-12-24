@@ -99,8 +99,6 @@ public sealed partial class CandidateTests
         VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing, "VK_KHR_swapchain")]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, VulkanBackendCreationRefusal.WindowPresentQueueMissing, null)]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported, null)]
-    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION,
-        VulkanBackendCreationRefusal.WindowPresentCompletionUnavailable, null)]
     public void CandidateRefusalIdentifiesTheWindowAdapterRule(uint reason, VulkanBackendCreationRefusal expected,
         string? extension)
     {

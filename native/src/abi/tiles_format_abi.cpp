@@ -1,10 +1,10 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
-#include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/format_copy.hpp"
 #include "worlddata/tiles/refusal.hpp"
 #include "worlddata/tiles/row_codec.hpp"
+#include "worldstore_document.hpp"
 
 #include <array>
 #include <cstring>
@@ -190,7 +190,7 @@ khaoz_status read_file(khaoz_worldstore_token token, const Input* input, khaoz_t
     const auto source = view(input->path, input->path_bytes);
     if (!khaoz::abi::valid_utf8(source))
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    std::shared_ptr<document> owner;
+    std::shared_ptr<registered_document> owner;
     if (auto status = acquire_document(token, owner); status != KHAOZ_OK)
         return status;
     refusal_detail error;
@@ -216,11 +216,11 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_manifest(khaoz_worldstore_token token, 
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&] {
         return read_file(token, desc, info, refusal,
-                         [&](document& owner, std::string_view bytes, std::string_view source,
+                         [&](registered_document& owner, std::string_view bytes, std::string_view source,
                              refusal_detail& error) -> khaoz_status {
                              if (desc->reserved || desc->tag > KHAOZ_TILES_MIGRATED_ORIGINAL)
                                  return KHAOZ_ERROR_INVALID_ARGUMENT;
-                             return stage_manifest(owner, scope, token,
+                             return stage_manifest(owner.data, scope, owner.lineage,
                                                    {static_cast<manifest_input_tag>(desc->tag), bytes, source}, *info,
                                                    error);
                          });
@@ -233,12 +233,12 @@ khaoz_status KHAOZ_CALL khaoz_tiles_read_original_region(khaoz_worldstore_token 
                                                          khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&] {
-        return read_file(token, input, info, refusal,
-                         [&](document& owner, std::string_view bytes, std::string_view source, refusal_detail& error) {
-                             return stage_region(owner, scope, token,
-                                                 {bytes, source, {input->requested.rx, input->requested.rz}}, *info,
-                                                 error);
-                         });
+        return read_file(
+            token, input, info, refusal,
+            [&](registered_document& owner, std::string_view bytes, std::string_view source, refusal_detail& error) {
+                return stage_region(owner.data, scope, owner.lineage,
+                                    {bytes, source, {input->requested.rx, input->requested.rz}}, *info, error);
+            });
     });
 }
 

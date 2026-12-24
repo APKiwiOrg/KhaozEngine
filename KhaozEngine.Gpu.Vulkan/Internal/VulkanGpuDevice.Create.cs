@@ -178,19 +178,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     MeetsRequirements: rejection is null, RejectionReason: rejection);
             }
 
-            VulkanDeviceRequest request = settings?.Device ?? VulkanPhysicalDeviceSelection.FromEnvironment();
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, out string? warning);
+            int chosen;
             if (settings?.AdapterKey is { } pinned)
             {
-                chosen = -1;
+                chosen = VulkanPhysicalDeviceSelection.NoDevice;
                 for (int i = 0; i < handles.Length; i++)
                     if (candidates[i].MeetsRequirements && AdapterKey(vk, handles[i]) == pinned) { chosen = i; break; }
                 VulkanBackendCreationChecks.RequirePinnedAdapterForTests(chosen, pinned);
+                log.Info($"Vulkan device selection: device {chosen} ('{candidates[chosen].Name}'), pinned by its adapter key.");
             }
-            if (warning != null) log.Warn(warning);
-            VulkanBackendCreationChecks.RequireEligibleDeviceForTests(chosen != VulkanPhysicalDeviceSelection.NoDevice, candidates);
-
-            log.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, candidates));
+            else
+            {
+                VulkanDeviceRequest request = settings?.Device ?? VulkanPhysicalDeviceSelection.FromEnvironment();
+                chosen = VulkanPhysicalDeviceSelection.Choose(request, candidates, OperatingSystem.IsWindows(),
+                    out string? warning);
+                if (warning != null) log.Warn(warning);
+                VulkanBackendCreationChecks.RequireEligibleDeviceForTests(chosen != VulkanPhysicalDeviceSelection.NoDevice, candidates);
+                log.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, candidates));
+            }
 
             VulkanPhysicalDeviceRead read = reads[chosen];
             VulkanFeatureSelection features = VulkanFeatureChain.Select(read.Features, read.Facts.DeviceName);
@@ -319,8 +324,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 // until whatever the next call happens to be.
                 instance.Messenger?.Pump.ThrowIfLatched("vkCreateDevice");
                 if (windowed && presentFenceExtension is null)
-                    log.Warn("Vulkan swapchain maintenance is unavailable. Present retirement uses best-effort "
-                        + "present queue idle, which cannot guarantee presentation engine completion.");
+                    log.Warn(VulkanPresentFenceSupport.UnavailableWarning);
 
                 // No threading probe and no threading failure. That pair exists because a natively created
                 // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer
@@ -430,7 +434,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                     VulkanDeviceEntryPoint.Create(vk, instance, physicalDevice, in createInfo, out Device device),
                     VulkanDeviceEntryPoint.CreateName);
                 windowFeatures = new(extensions.Contains(VulkanInstanceLayout.SwapchainDeviceExtension),
-                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension);
+                    features13.DynamicRendering, features13.Synchronization2, features12.TimelineSemaphore, presentFenceExtension,
+                    PresentQueueIdle: windowed && presentFenceExtension is null);
                 return device;
             }
             finally

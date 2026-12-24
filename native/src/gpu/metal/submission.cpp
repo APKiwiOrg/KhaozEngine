@@ -119,6 +119,7 @@ void device::commit(command_list& list, std::span<const khaoz_gpu_handle> fence_
             for (const auto& use : list.work->uses)
                 require_gpu_access(use);
             work = std::move(list.work);
+            work->claim.reset();
             item->uses = std::move(work->uses);
             pending_.splice(pending_.end(), admitted);
         }
@@ -252,8 +253,22 @@ void device::wait_for(const std::shared_ptr<submission>& item) const {
     route().require_live();
 }
 
+// The caller rechecks its condition under the lock, which this releases while it waits.
+void device::await_completion(std::unique_lock<std::mutex>& state, uint64_t value) {
+    if (value > submitted_) {
+        test_checkpoints_.waiting_for_publication.signal();
+        publication_changed_.wait(state, [&] { return value <= submitted_ || route().lost(); });
+        route().require_live();
+        return;
+    }
+    auto earliest = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });
+    state.unlock();
+    wait_for(earliest);
+    earliest.reset();
+    state.lock();
+}
+
 uint32_t device::claim_segment(recording& work) {
-    std::shared_ptr<submission> previous;
     std::list<uniform_patch> applied;
     std::unique_lock lock(state_);
     auto segment = next_segment_;
@@ -269,20 +284,11 @@ uint32_t device::claim_segment(recording& work) {
     }
     next_segment_ = (segment + 1) % frames_in_flight_;
     // Segment admission and patch replay share the contiguous completion cutoff.
-    while (segment_owner_[segment] > completed_value()) {
-        if (segment_owner_[segment] > submitted_) {
-            test_checkpoints_.waiting_for_publication.signal();
-            publication_changed_.wait(lock, [this, segment] { return segment_owner_[segment] <= submitted_; });
-            continue;
-        }
-        previous = *std::ranges::find_if(pending_, [this](const auto& item) { return item->value > completed_; });
-        lock.unlock();
-        wait_for(previous);
-        previous.reset();
-        lock.lock();
-    }
+    while (segment_owner_[segment] > completed_value())
+        await_completion(lock, segment_owner_[segment]);
     route().require_live();
     apply_patches(segment, applied);
+    work.claim.emplace(unsubmitted_, segment);
     current_segment_ = segment;
     return segment;
 }

@@ -182,7 +182,8 @@ void require_bindings(const compute_program& program, const pipeline_set_layouts
 } // namespace
 
 compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
-                                   std::shared_ptr<const pipeline_layout> sets, const shader_stage& shader)
+                                   std::shared_ptr<const pipeline_layout> sets, VkPipelineCache cache,
+                                   const shader_stage& shader)
     : layout(std::move(sets)), api_(api), device_(device) {
     const VkComputePipelineCreateInfo request{
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -199,7 +200,7 @@ compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
         .basePipelineHandle = VK_NULL_HANDLE,
         .basePipelineIndex = -1,
     };
-    check(api_.vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &request, nullptr, &handle),
+    check(api_.vkCreateComputePipelines(device_, cache, 1, &request, nullptr, &handle),
           {"vkCreateComputePipelines", "Could not create a compute pipeline"});
 }
 
@@ -250,7 +251,9 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
     translate_device_loss(*this, [&] {
         auto value = create_child_unlocked(*this, lock, [&] {
             auto layout = pipeline_layouts.get_or_create(std::move(layouts));
-            return std::make_shared<compute_pipeline>(api, handle, std::move(layout), program->shader);
+            // A capturing device compiles without a cache, so its evidence always comes from a real compile.
+            const auto cache = pipeline_capture_flags() == 0 ? cached_pipelines.get_or_create() : VK_NULL_HANDLE;
+            return std::make_shared<compute_pipeline>(api, handle, std::move(layout), cache, program->shader);
         });
         result = publish_child(*this, lock, std::move(value), [&](const auto& child) {
             return registry().add(owner, KHAOZ_GPU_KIND_COMPUTE_PIPELINE, child);

@@ -129,7 +129,8 @@ the platform registry instead of borrowing its handles. A resize or a restore fr
 generation, and so does each pump that delivers an expose. An idle window takes none. The platform refuses to
 destroy a leased window, so `SDL_Quit` cannot run before the last lease returns. If GPU close is
 inconclusive, `AppWindow.Dispose` keeps the window and GPU context alive and propagates the Vulkan
-close result. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
+close result. On a driver without KHR or EXT swapchain maintenance the candidate opens on the
+[present queue idle fallback](../native/README.md#gpu-domain) and logs the managed provider's warning. See [retrying window disposal](../KhaozEngine.Windowing/README.md#retrying-window-disposal).
 T8 owns Cocoa main-thread content-view and Metal layer handling and keeps SDL's view and backing layer
 intact. T9 owns packaged native proof and the Windows player run.
 
@@ -1234,6 +1235,11 @@ are all defensive:
   clean teardown, and a refused seed is exactly where a launch is likely to end without one, so the same blob
   would be read, seeded and refused once per launch for as long as it survived.
 
+**The C++ candidate reads and writes the same file under the same rules.** It seeds the native cache before the
+device is handed out and writes it back on close, after the submitted work has finished. A lost device writes
+nothing, and neither does a cold run that created no pipeline. A window close that was refused does not write when
+it is tried again, so a run whose GPU work outlasts the first close does not save its new pipelines.
+
 `KE_VULKAN_PIPELINE_CACHE=<directory>` relocates it and `KE_VULKAN_PIPELINE_CACHE=off` turns it off, so a session
 chasing a pipeline miscompile can prove it is compiling fresh rather than believing it.
 
@@ -1605,8 +1611,8 @@ A wait-only queue submission consumes the acquire signal for an unused image or 
 for a submitted frame abandoned before present. Recreation publishes the replacement views on the same
 framebuffer before destroying the old views.
 
-The managed provider keeps older windowed drivers usable with a best-effort present queue idle fallback and
-logs one warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
+Both providers keep older windowed drivers usable with a best-effort present queue idle fallback and log one
+warning when opening a device on that path. Vulkan does not guarantee that queue idle releases
 presentation engine references without the maintenance extension. The fallback cannot qualify a paired
 window-system run. [Vulkan swapchain semaphore reuse](https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html)
 
@@ -1655,9 +1661,11 @@ paragraph prescribes.
 ## Environment controls
 
 **`KE_VULKAN_DEVICE` selects a physical device.** Use `llvmpipe`, `discrete`, `integrated`, `cpu`, a zero-based
-enumeration index or a case-insensitive substring of the device name. Unset chooses the first device that meets
-the backend's requirements. A request that cannot be honoured warns with the enumeration and uses the first
-eligible device instead. An explicit index never bypasses the capability requirements.
+enumeration index or a case-insensitive substring of the device name. Unset chooses among the devices that meet
+the backend's requirements. On Windows it takes the first discrete GPU, then the first other GPU, then a CPU
+device. Elsewhere it takes the first one in the driver's order, which `DRI_PRIME` and the Mesa device selection
+layer control. The managed backend and the C++ candidate share the rule. A request that cannot be honoured warns
+with the enumeration and uses that default instead. An explicit index never bypasses the capability requirements.
 
 **`KE_VULKAN_VALIDATION` selects a validation level.** Unset or `0` disables validation. `1` enables
 `VK_LAYER_KHRONOS_validation` and a debug-utils messenger. `strict` adds an error latch that throws at the next
@@ -1665,6 +1673,9 @@ controlled engine point. `sync` adds synchronization validation and reports haza
 are case-insensitive and trimmed. `false`, `no` and `off` also disable validation, while `true`, `yes` and `on`
 enable the `1` level. An unrecognized value warns and leaves validation off. A missing validation layer warns
 and allows creation without it. Install `vulkan-validationlayers` on Linux or the Vulkan SDK elsewhere.
+The C++ candidate does the same for headless and windowed devices and reports that validation is not armed. It
+asks the Vulkan loader for its layers, so a layer that is installed but cannot start is still refused with
+`MessengerUnavailable`.
 
 The C++ candidate chains the `VK_KHR_portability_subset` structures on MoltenVK. A validation layer that does not
 know the extension, such as Homebrew's 1.4.370, rejects them. The candidate reports those two messages as
@@ -1718,6 +1729,8 @@ It is **NOT usable with `KE_VULKAN_VALIDATION`**, and that is a documented limit
 presenting with no wait semaphore is the specification violation the mode exists to reproduce, so the layer
 reports it on every present and buries whatever else it found. Both variables set together WARN and both stay
 on, because turning a diagnostic session into a startup failure is the wrong trade.
+
+The C++ candidate has only the semaphore acquire. A windowed device warns that `stall` has no effect there.
 
 Unlike the frames-in-flight knob this one keeps a SECOND IMPLEMENTATION alive, so it is REMOVED at rollout gate
 4 and the losing path deleted with it, whichever way the measurement goes. A switch that outlives its bet is how
@@ -1954,12 +1967,13 @@ own list. The candidate materializes a pending clear before copying. A supersede
 `SwapchainNotBound`. Taps use the normal fenced staging path to read the copy.
 The candidate close drain waits for submitted commands up to the native window close budget.
 It leaves device ownership intact and can be tried again after a timeout. Device loss keeps its
-ordinary refusal. Definitive close retains all outstanding presentation ownership until the matching
-fences and graphics work complete. On MoltenVK close retires completed timestamp submissions
-without allocating a fence snapshot. `VulkanResultRefusal.PresentationCloseInconclusive` leaves
-the device and host lease live for owner-thread retry. `GpuDeviceContext.Dispose` exposes that exception in the
-`gpu.context.dispose.native` failure of `GpuDiagnosticFailureException`. A timeout waiting for an
-unused acquire reports `vkWaitSemaphores` and the `Timeout` result token. A timestamp fence
+ordinary refusal. Definitive close retains all outstanding presentation ownership until graphics work and
+the matching fences complete, or until the present queue is idle on a driver without swapchain maintenance.
+On MoltenVK close retires completed timestamp submissions without allocating a fence snapshot.
+`VulkanResultRefusal.PresentationCloseInconclusive` leaves the device and host lease live for owner-thread retry.
+`GpuDeviceContext.Dispose` exposes that exception in the `gpu.context.dispose.native` failure of
+`GpuDiagnosticFailureException`. A timeout waiting for an unused acquire reports `vkWaitSemaphores` and the
+`Timeout` result token. A timestamp fence
 timeout reports `vkWaitForFences` with the same result token. A post-drain registry
 allocation failure reports `detach_device` with null `ResultCode` and `ResultToken`. `AppWindow` retains
 the window while close is pending and retries the candidate when the owner thread calls `Dispose()` again.
@@ -2205,7 +2219,7 @@ The managed provider reports the same refusal when the instance cannot resolve `
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.NativeLibraryUnavailable` | Refuses candidate creation when the shared native asset cannot load, fails ABI negotiation or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.CandidateHeadlessOnly` | Refuses a swapchain after candidate surface and queue admission. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `WindowInstanceExtensionMissing` | Refuses native instance creation when a required window-system extension is missing. | `WindowKind`, `RequiredExtension` |
-| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, `WindowSurfaceProfileUnsupported`, or `WindowPresentCompletionUnavailable` | Identifies a missing device extension, presenting queue, usable surface format and present mode, or matching completion mechanism. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
+| `VulkanBackendCreationStateException`, `WindowSwapchainExtensionMissing`, `WindowPresentQueueMissing`, or `WindowSurfaceProfileUnsupported` | Identifies a missing device extension, presenting queue, or usable surface format and present mode. | `WindowKind`, candidate names and rejections, `AdapterKey` when pinned, `RequiredExtension` for the swapchain extension refusal |
 | `VulkanBackendCreationStateException`, `WindowAdaptersRejected` or `WindowAdapterSelectionDeclined` | Identifies differing adapter surface failures or a selector decline with an admitted adapter. | `WindowKind`, candidate names and aligned `CandidateWindowRefusals` |
 | `VulkanBackendCreationUnsupportedException`, `InvalidWindowHandles`, `WindowOwnerThreadRequired`, `InvalidWindowedOptions`, or `WindowSurfaceUnavailable` | Identifies an invalid native window pair, the required owner thread, invalid startup flags or descriptors, or unavailable host surface operations. | `WindowKind` |
 | `VulkanBackendCreationUnsupportedException`, `VulkanBackendCreationRefusal.PlatformWindowLeaseUnavailable` | Refuses a platform window that cannot lease itself to a GPU device. | `WindowKind` |

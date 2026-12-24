@@ -446,17 +446,6 @@ TEST_SUITE("GpuVulkanWindowFrames") {
         CHECK(lifecycle.back() == step::release);
     }
 
-    TEST_CASE("WindowFrameRefusesAnAdapterThatCannotProvePresentCompletion") {
-        frame_driver driver;
-        driver.admission.maintenance = false;
-        driver.admission.first_presents = true;
-        khaoz_gpu_refusal refusal{};
-        CHECK(call(&refusal, [&] { static_cast<void>(opened_window(driver)); }) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION);
-        CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
-        CHECK(driver.admission.recorded_lifecycle().back() == step::release);
-    }
-
     TEST_CASE("WindowFramePreservesAnUnusedAcquire") {
         frame_driver driver;
         {

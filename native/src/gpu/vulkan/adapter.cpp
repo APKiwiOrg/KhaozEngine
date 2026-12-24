@@ -202,7 +202,6 @@ void refuse_unselected_surface(const khaoz_gpu_device_desc& request, std::span<c
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION, KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE},
-        failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION},
     };
     const std::string_view name = request.adapter_name != nullptr ? request.adapter_name : "";
     uint32_t causes{};

@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -8,7 +10,17 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 [CollectionDefinition("Vulkan candidate", DisableParallelization = true)]
-public sealed class CandidateCollection;
+public sealed class CandidateCollection : ICollectionFixture<PipelineCacheFileOff>;
+
+/// <summary>Keeps these tests and their child processes away from the developer's own pipeline cache folder.</summary>
+public sealed class PipelineCacheFileOff : IDisposable
+{
+    readonly string? _previous = Environment.GetEnvironmentVariable(VulkanPipelineCacheFile.EnvVarName);
+
+    public PipelineCacheFileOff() => Environment.SetEnvironmentVariable(VulkanPipelineCacheFile.EnvVarName, "off");
+
+    public void Dispose() => Environment.SetEnvironmentVariable(VulkanPipelineCacheFile.EnvVarName, _previous);
+}
 
 [Collection("Vulkan candidate")]
 public sealed partial class CandidateTests

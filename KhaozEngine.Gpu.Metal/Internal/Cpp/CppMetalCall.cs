@@ -17,12 +17,16 @@ internal static unsafe class CppMetalCall
         string? parameter = null, string kind = "device")
     {
         if (status == (int)KHAOZ_OK) return;
+        throw Refusal(status, in refusal, command, NativeGpuApi.Message(command), parameter, kind);
+    }
 
-        string message = NativeGpuApi.Message(command);
+    internal static Exception Refusal(int status, in khaoz_gpu_refusal refusal, string command, string message,
+        string? parameter = null, string kind = "device")
+    {
         if (NativeGpuRecordingRefusal.Translate(in refusal, Backend, command, message) is { } recording)
-            throw recording;
+            return recording;
 
-        throw (khaoz_gpu_reason)refusal.reason switch
+        return (khaoz_gpu_reason)refusal.reason switch
         {
             KHAOZ_GPU_REASON_OWNER => new GpuResourceOwnershipArgumentException(
                 GpuResourceOwnershipRefusal.DifferentDevice, message, parameter)

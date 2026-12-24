@@ -152,12 +152,16 @@ public sealed class TileBridgeTests
     }
 
     [NativeFact]
-    public void FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory()
+    public unsafe void FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory()
     {
         var doc = World();
         using var mirror = doc.NativeMirror;
         FailCapture(doc, null);
         var pending = mirror.PendingForTests;
+        khaoz_worldstore_lease_info lease;
+        int status = khaoz_worldstore_lease_current(pending.lineage, &lease);
+        if (status == (int)KHAOZ_OK) khaoz_worldstore_release_lease(lease.lease);
+        Assert.Equal((int)KHAOZ_ERROR_WRONG_KIND, status);
         Assert.NotEqual(0UL, doc.TileTracking!.PendingSerialForTests(A));
         using var current = Read(doc, null, Full);
         Assert.True(current.MatchesLineageForTests(pending.lineage));
@@ -495,7 +499,7 @@ public sealed class TileBridgeTests
         using var initial = Read(doc, catalog, scope);
         ulong serial = doc.TileTracking!.PendingSerialForTests(B);
         Assert.NotEqual(0UL, serial);
-        var attempted = mirror.ObserveNextWriterForTests();
+        var attempted = mirror.Gates.ObserveNextWriter();
         ulong generation = 0;
         void Compare()
         {
@@ -571,7 +575,7 @@ public sealed class TileBridgeTests
         var b = new TileWorldCatalogs();
         using (var initial = Read(doc, a, Full)) Verify(10101, initial);
         using var release = new ManualResetEventSlim();
-        Task held = mirror.HoldNextWriterForTests(release);
+        Task held = mirror.Gates.HoldNextWriter(release);
         var writer = Task.Run(() =>
         {
             using var changed = Read(doc, b, Full);
@@ -581,7 +585,7 @@ public sealed class TileBridgeTests
         try
         {
             Assert.Same(held, await Task.WhenAny(held, writer));
-            Task attempted = mirror.ObserveNextWriterForTests();
+            Task attempted = mirror.Gates.ObserveNextWriter();
             reader = Task.Run(() =>
             {
                 using var unchanged = Read(doc, a, Full);
@@ -605,7 +609,7 @@ public sealed class TileBridgeTests
         var replacement = new TileWorldCatalogs();
         using (var initial = Read(doc, new(), Full)) Verify(10101, initial);
         using var release = new ManualResetEventSlim();
-        Task held = mirror.HoldNextBorrowForTests(release);
+        Task held = mirror.Gates.HoldNextBorrow(release);
         var reader = Task.Run(() =>
         {
             using var read = Read(doc, null, OnlyA);

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu;
 using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.khaoz_platform_window_flag;
@@ -53,11 +55,13 @@ public sealed partial class AppWindow
     void ApplyNativeDisplay(DisplaySettings settings)
     {
         var read = CurrentDisplay;
+        var displays = EnumerateNativeMonitors().Select(monitor => (monitor.X, monitor.Y, monitor.Width, monitor.Height));
+        var asked = SnapshotBounds.Asked(settings, _windowMode, NativeFullscreenBounds(), [.. displays]);
         bool sameSize = (settings.Width, settings.Height) == (read.Width, read.Height);
         bool samePosition = (settings.X, settings.Y) == (read.X, read.Y);
         // While a request waits, a part left as CurrentDisplay gave it asks for nothing.
-        bool asksSize = settings.Width > 0 && settings.Height > 0 && !(sameSize && _owed.Waits);
-        bool asksPosition = settings.HasPosition && !(samePosition && _owed.Waits);
+        bool asksSize = asked.Size && !(sameSize && _owed.Waits);
+        bool asksPosition = asked.Position && !(samePosition && _owed.Waits) && !IsKeptOwnPosition(settings);
         // The window's own bounds are asked for first, because a new mode changes them.
         bool own = _windowMode == WindowMode.Windowed && (sameSize || !asksSize) && (samePosition || !asksPosition);
         if (own) AskBounds();
@@ -72,12 +76,21 @@ public sealed partial class AppWindow
             if (asksPosition)
             {
                 var shown = CurrentDisplay;
-                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y,
-                    size?.X ?? shown.Width, size?.Y ?? shown.Height, Monitors);
+                var placed = size ?? (shown.WindowMode == WindowMode.Windowed ? new(shown.Width, shown.Height) : _owed.Size);
+                var (x, y) = WindowPlacement.ClampVisible(settings.X, settings.Y, placed.X, placed.Y, Monitors);
                 position = new(x, y);
             }
             RequestNativeBounds(size, position);
         }
+    }
+
+    // On a MacBook with a notch SDL reports a fullscreen window below its display's origin.
+    List<(int X, int Y, int Width, int Height)> NativeFullscreenBounds()
+    {
+        List<(int X, int Y, int Width, int Height)> covered = [CurrentMonitorBounds()];
+        var bounds = ReadNativeMetrics().bounds;
+        if (_windowMode != WindowMode.Windowed) covered.Add((bounds.x, bounds.y, bounds.width, bounds.height));
+        return covered;
     }
 
     void MoveNativeToMonitor(int index)
@@ -92,7 +105,8 @@ public sealed partial class AppWindow
     void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres)
     {
         if (_windowMode == WindowMode.Windowed && NativeWindowCanMove) RestoreMaximizedNativeWindow();
-        var (x, y) = WindowPlacement.CenterOn(monitor, WindowWidth, WindowHeight);
+        var size = WindowedSize;
+        var (x, y) = WindowPlacement.CenterOn(monitor, size.X, size.Y);
         if (_windowMode == WindowMode.BorderlessFullscreen)
         {
             RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));
@@ -109,7 +123,12 @@ public sealed partial class AppWindow
         if (interval != _nativeFullscreenInterval) return;
         _owed.ReadWindow(NativeSize, NativePosition);
         // Borderless replaces bounds that are still unknown. Windowed mode leaves them to the system, which puts the window back.
-        if (mode != WindowMode.Windowed) _owed.ForgetWindow();
+        if (mode != WindowMode.Windowed)
+        {
+            _owed.KeepOwnPosition(NativeSize, NativePosition);
+            _owed.CoverDisplay();
+            _owed.ForgetWindow();
+        }
         var plan = ComputeWindowModePlan(mode, monitor);
         RealizeNativePlan(plan with
         {
@@ -172,7 +191,7 @@ public sealed partial class AppWindow
 
         var placed = own;
         if (Takes(_owed.SizeFrom)) (placed.Width, placed.Height) = (_owed.Size.X, _owed.Size.Y);
-        if (NativeWindowCanMove && _owed.Position is { } position && Takes(_owed.PositionFrom))
+        if (NativeWindowCanMove && Takes(_owed.PositionFrom) && _owed.WindowedPosition(CurrentMonitorBounds()) is { } position)
             (placed.X, placed.Y) = (position.X, position.Y);
         MonitorInfo? monitor = _owed.Monitor is { } owed ? FindNativeMonitor(owed.Display) : null;
         if (mode == WindowMode.Windowed)

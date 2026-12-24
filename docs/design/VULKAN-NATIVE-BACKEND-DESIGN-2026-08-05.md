@@ -46,7 +46,7 @@ what was rejected from both.
 | V-I6 | Citation | Every citation into the incumbent in this document and in the implementation issues names a MEMBER, not a line number. Both drafts cite lines, both cite lines from different trees, and `GpuBackendKindAppendAuditTests` already records that phase 2's cited line numbers went stale | Judge, against both |
 | V-N1 | Instance | ONE process-wide `VkInstance`, refcounted, created and destroyed under `GpuDeviceContext`'s existing `_lifecycleGate`. The gate STAYS: it also covers disposal and it is not this backend's to remove | Both, converged |
 | V-N2 | Device | Request `min(VK_API_VERSION_1_3, vkEnumerateInstanceVersion())`. Four hard version-and-feature requirements: device apiVersion at or above 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`. All three features are mandatory on a 1.3 device, so the check fails loudly on a 1.2 machine instead of crashing on frame one. The probe checks these plus the three further reads 4.1 lists. The incumbent hardcodes `1.0.0` at two sites and never calls `vkEnumerateInstanceVersion` at all (verified) | B, reason corrected |
-| V-N3 | Device | The DEFAULT physical device reproduces the incumbent's `physicalDevices[0]`, filtered by V-N2's hard requirements, with any substitution LOGGED. `KE_VULKAN_DEVICE=<index>\|<substring>\|llvmpipe\|discrete\|integrated\|cpu` is explicit selection. Preferring a discrete device by default is a follow-up, not this phase | A's default, B's filter |
+| V-N3 | Device | On Windows the DEFAULT physical device is the first discrete GPU, then any other GPU, then a CPU device. Elsewhere it is the driver's first. Both are filtered by V-N2's hard requirements, with a passed-over or substituted device LOGGED. `KE_VULKAN_DEVICE=<index>\|<substring>\|llvmpipe\|discrete\|integrated\|cpu` is explicit selection | A's default, B's filter |
 | V-N4 | Device | Features are enabled SELECTIVELY, by name, through the `pNext` chain. The incumbent hands `vkCreateDevice` the entire supported feature struct (verified), which makes the engine's real dependencies unknowable and moves a missing-feature failure to an unrelated call site | B |
 | V-N5 | Queue | ONE graphics queue that also presents, required to be one family. A device whose graphics family cannot present is REJECTED by the probe with a named reason and routed through the reported fallback. No transfer queue, no async compute | B |
 | V-N6 | Extensions | Instance: `VK_KHR_surface` plus exactly one platform surface extension, windowed only, plus `VK_EXT_debug_utils` under the validation knob. Device: `VK_KHR_swapchain`, windowed only. That is the entire list. The headless path enables NO surface extension, which is why the golden suite runs with no display server and also why the swapchain has zero CI coverage | B |
@@ -568,9 +568,9 @@ user-visible change unrelated to swapping the backend, that it breaks `DeviceNam
 zero capability differences, and that it puts a second variable into the one gate that must isolate the backend
 swap. The scoring buys nothing in CI, where both drafts pin the software device anyway, and nothing on the
 reporting machine, which has one GPU. Where it buys something is a laptop with an integrated device at index 0,
-which is a real user benefit and a real second variable in the soak. **The default reproduces `[0]`**, filtered
-by V-N2's hard requirements with any substitution logged, and preferring discrete becomes a follow-up with its
-own change note. V-N3.
+which is a real user benefit. **Windows prefers a discrete device**, because its loader can list the integrated
+one first. **Linux keeps `[0]`**, because Mesa's device selection and `DRI_PRIME` already order the list for the
+desktop. V-N2's hard requirements filter both, and the log names a passed-over or substituted device. V-N3.
 
 **The staging subresource layout.** One draft asserts the incumbent's staging rows are tightly packed and moves
 on. The other calls this the highest-risk parity surface in the design, declines to assert what the arithmetic
@@ -796,8 +796,8 @@ probe checks three more things beyond these four (a coherent host-visible memory
 descriptor limit, and a presenting graphics family on the windowed path), and 4.1 lists them, because they are
 probe content rather than device-version floor.
 
-**Physical device selection reproduces `physicalDevices[0]` as the default** (2.9), filtered by those
-requirements, with any substitution LOGGED so a soak session can tell a substitution from a selection.
+**Physical device selection prefers a discrete GPU on Windows and keeps `physicalDevices[0]` elsewhere** (2.9),
+filtered by those requirements, with any substitution LOGGED so a session can tell a substitution from a selection.
 `KE_VULKAN_DEVICE` accepts an index, a name substring, or one of `llvmpipe`, `discrete`, `integrated`, `cpu`. A
 named device that is not present is a WARN plus the default path, never a hard failure. CI pins `llvmpipe`,
 which closes a real integrity hole: the leg relies today on `VK_ICD_FILENAMES` and `VK_DRIVER_FILES` pointing
@@ -2494,8 +2494,6 @@ Filed as issues when this spec lands, not discovered later.
   predicted (2.2, section 19). Section 9.4's inventory is the interim carrier.
 - **VF2.** Unify the `KE_D3D11_*` and `KE_VULKAN_*` variable families into a `KE_GPU_*` core plus per-backend
   extras, on the same trigger and for the same reason.
-- **VF3.** Prefer a discrete physical device by default, with its own change note, once the soak's A/B no longer
-  needs one variable (2.9, V-N3).
 - **VF4.** A dedicated transfer queue and async compute, with the FFT ocean named as the first consumer that
   would justify the queue-ownership machinery.
 - **VF5.** Descriptor indexing, reopened by a consumer needing per-draw material variety beyond one dynamic

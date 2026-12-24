@@ -473,6 +473,10 @@ def check_gpu_call_layouts(include_root, target):
         "khaoz_gpu_device_diagnostic_info": (32, {
             "size": 0, "version": 4, "driver_version": 8, "capture_flags": 12, "adapter_id": 16,
         }),
+        "khaoz_gpu_pipeline_cache_info": (56, {
+            "size": 0, "version": 4, "vendor_id": 8, "device_id": 12, "driver_version": 16, "reserved": 20,
+            "cache_uuid": 24, "required_bytes": 40, "written_bytes": 48,
+        }),
         "khaoz_gpu_pipeline_witness_desc": (24, {
             "size": 0, "version": 4, "json": 8, "json_bytes": 16,
         }),
@@ -497,6 +501,9 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE == 2, "gpu-window-adapter-present-queue");',
         '_Static_assert(KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE == 4, "gpu-window-adapter-surface-profile");',
         '_Static_assert(KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION == 8, "gpu-window-adapter-present-completion");',
+        '_Static_assert(KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE == 16, "gpu-window-device-khr-present-fence");',
+        '_Static_assert(KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE == 32, "gpu-window-device-ext-present-fence");',
+        '_Static_assert(KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE == 64, "gpu-window-device-present-queue-idle");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED == 137, "gpu-reason-window-adapters-rejected");',
         '_Static_assert(KHAOZ_GPU_REASON_WINDOW_SELECTION_DECLINED == 138, "gpu-reason-window-selection-declined");',
         '_Static_assert(KHAOZ_GPU_PRESENTATION_VSYNC == 1, "gpu-presentation-vsync");',
@@ -609,6 +616,13 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(_Generic(&khaoz_gpu_device_describe_diagnostics, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, khaoz_gpu_device_diagnostic_info*, khaoz_gpu_refusal*): 1, default: 0), '
         '"gpu-device_describe_diagnostics-signature");',
+        '_Static_assert(KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED == 151, "gpu-reason-pipeline-cache-seed");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_seed_pipeline_cache, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, const uint8_t*, uint64_t, khaoz_gpu_refusal*): 1, default: 0), '
+        '"gpu-device_seed_pipeline_cache-signature");',
+        '_Static_assert(_Generic(&khaoz_gpu_device_read_pipeline_cache, '
+        'khaoz_status(KHAOZ_CALL*)(uint64_t, uint8_t*, uint64_t, khaoz_gpu_pipeline_cache_info*, '
+        'khaoz_gpu_refusal*): 1, default: 0), "gpu-device_read_pipeline_cache-signature");',
         '_Static_assert(_Generic(&khaoz_gpu_graphics_pipeline_create_v2, '
         'khaoz_status(KHAOZ_CALL*)(uint64_t, const khaoz_gpu_graphics_pipeline_desc*, '
         'const khaoz_gpu_pipeline_witness_desc*, uint64_t*, khaoz_gpu_refusal*): 1, default: 0), '

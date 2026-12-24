@@ -64,9 +64,6 @@ public sealed record StartupVulkanPresentation(uint GraphicsQueue, uint PresentQ
     uint ApiVersion, uint InstanceApiVersion, uint InstanceFeatures, uint DeviceFeatures, uint PresentMode,
     StartupPresentCompletion? Completion)
 {
-    // The header names this bit from ABI 40 on. An older library refuses a driver without present fences.
-    const khaoz_gpu_window_device_feature PresentQueueIdle = (khaoz_gpu_window_device_feature)64;
-
     internal static StartupVulkanPresentation Read(CppGpuWindowDevice device)
     {
         var facts = device.ReadPresentationObservation();
@@ -78,11 +75,12 @@ public sealed record StartupVulkanPresentation(uint GraphicsQueue, uint PresentQ
     }
 
     static StartupPresentCompletion? ReadCompletion(khaoz_gpu_window_device_feature features)
-        => (features & (KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE | KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE | PresentQueueIdle)) switch
+        => (features & (KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE | KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE
+            | KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE)) switch
         {
             KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE => StartupPresentCompletion.KhrFence,
             KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE => StartupPresentCompletion.ExtFence,
-            PresentQueueIdle => StartupPresentCompletion.QueueIdle,
+            KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE => StartupPresentCompletion.QueueIdle,
             _ => null,
         };
 }

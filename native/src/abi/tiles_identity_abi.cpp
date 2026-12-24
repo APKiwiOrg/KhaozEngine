@@ -1,8 +1,8 @@
 #include "abi_guard.hpp"
 #include "common/fp_scope.hpp"
 #include "tiles_outputs.hpp"
-#include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/tile_identity.hpp"
+#include "worldstore_document.hpp"
 
 #include <cstring>
 
@@ -30,14 +30,14 @@ khaoz_status KHAOZ_CALL khaoz_tiles_set_canonical(khaoz_worldstore_token token, 
         std::span<const uint8_t> bytes;
         if (auto status = byte_view(&desc->canonical, bytes); status != KHAOZ_OK)
             return status;
-        std::shared_ptr<document> owner;
+        std::shared_ptr<registered_document> owner;
         if (auto status = acquire_document(token, owner); status != KHAOZ_OK)
             return status;
         std::shared_ptr<const version> producing;
         if (auto status = acquire_leased_version(desc->lease, producing); status != KHAOZ_OK)
             return status;
         refusal_detail error;
-        auto status = set_canonical(*owner, scope, token, *producing, *desc, error);
+        auto status = set_canonical(owner->data, scope, owner->lineage, *producing, *desc, error);
         return input_result(status, error, *refusal);
     });
 }

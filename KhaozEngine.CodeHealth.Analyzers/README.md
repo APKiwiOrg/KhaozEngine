@@ -131,14 +131,14 @@ trusted and `--update` drops the last entries.
 Ratchet down through the shared build queue:
 
 ```sh
-build-slot --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
+build-slot --kind test --heavy --label testhealth-update -- sh scripts/check-test-health.sh --update
 ```
 
 Report mode emits non-exempt findings as warnings without subtracting baseline allowances, including
 KETEST003 candidates. To review them without promoting report warnings to errors:
 
 ```sh
-build-slot --heavy --label testhealth-report -- dotnet build KhaozEngine.slnx -c Release --no-incremental -p:KhaozTestHealthMode=report -p:TreatWarningsAsErrors=false
+build-slot --kind build --heavy --label testhealth-report -- dotnet build KhaozEngine.slnx -c Release --no-incremental -p:KhaozTestHealthMode=report -p:TreatWarningsAsErrors=false
 ```
 
 A `.testhealth-baseline` change forces a FULL selective CI run. Tests marked

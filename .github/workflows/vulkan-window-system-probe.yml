@@ -122,7 +122,7 @@ jobs:
             -p:KhaozNativeLibPath="${WSI_STAGE:-$RUNNER_TEMP/wsi-native}" -o "$RUNNER_TEMP/wsi-managed"
           python_cmd=python3
           if [[ "$RUNNER_OS" == Windows ]]; then python_cmd=python; fi
-          "$python_cmd" -B -m unittest discover -s native/probes/window-system -p test_compare_receipts.py
+          "$python_cmd" -B -m unittest discover -s native/probes/window-system -p 'test_*.py'
       - name: 'Test: Vulkan Xlib'
         if: runner.os == 'Linux'
         shell: bash
@@ -141,6 +141,24 @@ jobs:
           python3 -B native/probes/window-system/run-linux.py wayland "$RUNNER_TEMP/wsi/window-system-probe" \
             "$RUNNER_TEMP/wsi-candidate/window-system-candidate" \
             --profile "$WSI_PROFILE-wayland" --root "$RUNNER_TEMP" 2>&1 | tee "$RUNNER_TEMP/profile-wayland.txt"
+        env:
+          WSI_PROFILE: ${{ matrix.profile }}
+      - name: 'Test: Vulkan present queue idle'
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.managed-build.outcome == 'success' }}
+        shell: bash
+        run: |
+          cmake -S native -B "$RUNNER_TEMP/wsi-present-idle" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTING=ON -DKHAOZ_NATIVE_DOMAINS=gpu
+          cmake --build "$RUNNER_TEMP/wsi-present-idle" --target khaoz_gpu_wait_fixture
+          export KHAOZ_NATIVE_VULKAN_LOADER="$KE_WSI_VULKAN_LOADER"
+          status=0
+          for session in x11 wayland; do
+            python3 -B native/probes/window-system/run-linux.py "$session" -- \
+              python3 -B native/probes/window-system/present_idle.py "$session" "$WSI_PROFILE-$session" "$RUNNER_TEMP" \
+              "$RUNNER_TEMP/wsi-present-idle/libkhaoz_gpu_wait_fixture.so" 2>&1 |
+              tee "$RUNNER_TEMP/profile-$session-present-idle.txt" || status=1
+          done
+          exit "$status"
         env:
           WSI_PROFILE: ${{ matrix.profile }}
       - name: 'Test: Vulkan Win32'

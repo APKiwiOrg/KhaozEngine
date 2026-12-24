@@ -39,7 +39,7 @@ class owner_call {
 } // namespace
 
 void device::start_window_frames() {
-    if (!present_fences_.required)
+    if (!present_fences_.requested)
         return;
     try {
         window_frames_.framebuffer_token =
@@ -295,16 +295,20 @@ VkResult device::present_acquired_frame() {
     const auto& frame = *target->presentation;
     auto& image = frame.generation->images[frame.image_index];
     state.unlock();
+    const bool fenced = has_present_fences();
     if (!frames.present_signal_queued) {
-        if (image.present_pending) {
+        // Without a fence, the acquire that the writer waited on already ended the image's previous present wait.
+        // https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html
+        if (fenced && image.present_pending) {
             const auto completed = api.vkWaitForFences(handle, 1, &image.presented, VK_TRUE, 0);
             if (completed == VK_TIMEOUT)
                 return VK_NOT_READY;
             queue_check(completed, {"vkWaitForFences", "Could not check the previous present of the image"});
             image.present_pending = false;
         }
-        queue_check(api.vkResetFences(handle, 1, &image.presented),
-                    {"vkResetFences", "Could not reset the window present fence"});
+        if (fenced)
+            queue_check(api.vkResetFences(handle, 1, &image.presented),
+                        {"vkResetFences", "Could not reset the window present fence"});
         const auto queued = submit_window_sync(timeline_, last_writer, image.rendered);
         queue_check(queued, {"vkQueueSubmit2", "Could not signal the window presentation"});
         state.lock();
@@ -314,11 +318,11 @@ VkResult device::present_acquired_frame() {
         state.lock();
     }
 
-    auto fenced = info<VkSwapchainPresentFenceInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR);
-    fenced.swapchainCount = 1;
-    fenced.pFences = &image.presented;
+    auto completion = info<VkSwapchainPresentFenceInfoKHR>(VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR);
+    completion.swapchainCount = 1;
+    completion.pFences = &image.presented;
     auto present = info<VkPresentInfoKHR>(VK_STRUCTURE_TYPE_PRESENT_INFO_KHR);
-    present.pNext = &fenced;
+    present.pNext = fenced ? &completion : nullptr;
     present.waitSemaphoreCount = 1;
     present.pWaitSemaphores = &image.rendered;
     present.swapchainCount = 1;

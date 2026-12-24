@@ -21,6 +21,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
   Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
+- The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
+  ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
+  placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
+  each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
@@ -203,7 +207,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 39 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 40 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -224,7 +228,14 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The C++ Vulkan and Metal candidates serialize graphics pipeline witnesses in headless NativeAOT publishes
   using the same JSON format as JIT.
 - The C++ Vulkan candidate returns pipeline compiler reports in NativeAOT publishes instead of throwing `InvalidOperationException`.
+- The opt-in C++ Metal candidate warns and opens the system default device when `KE_METAL_DEVICE` names another one.
+  Its creation refusals are all typed, with `MetalBackendCreationRefusal.NativeLibraryUnavailable` for a native library that cannot load.
+  Outside CI, the opt-in C++ Vulkan candidate warns and opens without validation when the Khronos layer is not installed.
+  Both log the stock backends' warnings and status lines for their environment variables, and the reason when the support
+  check answers no. `KE_VULKAN_PIPELINE_DIAGNOSTICS=1` works on ordinary creation, and `KE_VULKAN_ACQUIRE=stall` warns that
+  it has no effect on the C++ candidate.
 - The C++ Vulkan candidate no longer counts a validation error on MoltenVK for each `VK_KHR_portability_subset` structure the installed layer does not know. It reports them as warnings. [Validation](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- The opt-in C++ Metal candidate accepts a device write to a uniform buffer that submitted work still reads instead of throwing `MetalFrameAccessException`, every recording not yet submitted reads the new bytes, and recording 1584 model draws takes about 2 ms of CPU time instead of 23 ms. [Metal](KhaozEngine.Gpu.Metal/README.md)
 - Headless frame loops on the opt-in C++ Vulkan candidate retire completed work at `Present()`
   and report device loss found there through `Diagnostics.IsDeviceLost`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md#layering)
 - The headless C++ Vulkan candidate exposes all nine device counter readings. A lock-free snapshot
@@ -243,11 +254,35 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   reports a distro-specific RID. Audio and image decoding use the native providers by default on those hosts.
 - `KE_WINDOW_PROVIDER=native` opts into the SDL3 window and input provider, with trackpad gestures,
   clipboard text, window icons and fullscreen tracking. GLFW stays the default. [Windowing](KhaozEngine.Windowing/README.md)
+- The opt-in C++ Vulkan candidate opens windows on drivers without swapchain maintenance. It waits for an idle present
+  queue there and logs the managed provider's warning. [Resize and close](KhaozEngine.Gpu.Vulkan/README.md#windowed-candidate)
+- With `KE_VULKAN_DEVICE` unset on Windows, both Vulkan backends pick the first discrete GPU, then any other GPU,
+  then a CPU device. Other systems keep the driver's order. [Environment controls](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
+- The opt-in C++ Vulkan candidate keeps its pipeline cache on disk in the managed provider's file and follows
+  `KE_VULKAN_PIPELINE_CACHE`. [Pipeline cache](KhaozEngine.Gpu.Vulkan/README.md#environment-controls)
 - `AppWindow` on `KE_WINDOW_PROVIDER=native` lends its SDL window to a registered C++ Vulkan or Metal device, and
   the managed devices keep getting the native handles. The device leases the window until its close succeeds, and
   a `Dispose` before that throws `NativeWindowException` with the new `WindowPlatformFailureReason.WindowLeased`.
   The next `Dispose` repeats the GPU close. The first frame after a minimize presents at the live size on the C++
   devices. [Windowing](KhaozEngine.Windowing/README.md)
+- A window that leaves borderless fullscreen goes back to where it was, on the GLFW and the SDL host. Before, it
+  stayed at the top left corner of the screen, with its title bar out of reach on Windows, unless the game had set a
+  position. The place is read on every trip, so a window the player has dragged since returns to its new place. If
+  the place is unknown, the window is centred on the screen it covered. `ApplyDisplay(CurrentDisplay)` and
+  `EnsureVisible` no longer pin the window to the place it has at that moment. A monitor chosen in fullscreen with
+  `MoveToMonitor` centres the windowed size there. Before, the window returned to that monitor's corner.
+  [Windowing](KhaozEngine.Windowing/README.md)
+- Changing a setting in fullscreen with `ApplyDisplay(CurrentDisplay with { ... })` keeps the windowed size and
+  position, on the GLFW and the SDL host. Before, the game forgot them, and the next return to windowed mode opened a
+  framed window as large as the screen. The same happened to a game that was closed in fullscreen and applied its
+  saved `CurrentDisplay` at the next launch. `EnsureVisible` in fullscreen no longer makes the corner of the screen
+  the windowed position. It checks the position the window returns to. `Resize` and `MoveTo` in fullscreen still set
+  the windowed bounds, whatever their values. A snapshot's fullscreen bounds are recognised only while that screen is
+  connected and unchanged, which on the GLFW host includes the taskbar or Dock. A snapshot from fullscreen whose
+  position alone was changed or cleared asks for the fullscreen size too. [Windowing](KhaozEngine.Windowing/README.md)
+- A `CurrentDisplay` read from a minimized window on Windows no longer moves the window to the corner of the screen
+  when `ApplyDisplay` gets it back, in the session or at the next launch. This was only on the GLFW host.
+  [Windowing](KhaozEngine.Windowing/README.md)
 - The native window request takes a `khaoz_platform` window token in `KHAOZ_GPU_WINDOW_PLATFORM`, and destroying a
   leased window reports `KHAOZ_PLATFORM_REASON_WINDOW_LEASED`. `PlatformWindowLeaseUnavailable` on the Vulkan and
   Metal creation refusals names a window that cannot be lent. [Native package](native/README.md)

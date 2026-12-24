@@ -17,7 +17,8 @@ internal sealed record VulkanWindowInstanceFeatures(uint ApiVersion, bool Surfac
 }
 
 internal readonly record struct VulkanWindowDeviceFeatures(
-    bool Swapchain, bool DynamicRendering, bool Synchronization2, bool TimelineSemaphore, string? PresentFence = null);
+    bool Swapchain, bool DynamicRendering, bool Synchronization2, bool TimelineSemaphore, string? PresentFence = null,
+    bool PresentQueueIdle = false);
 
 internal sealed partial class VulkanGpuDevice
 {

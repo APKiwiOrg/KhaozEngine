@@ -675,15 +675,15 @@ class ReceiptTests(unittest.TestCase):
 
 
 class RequiredRowTests(unittest.TestCase):
-    def test_every_required_row_runs_on_one_shard_of_the_windows_leg(self):
+    def test_every_required_row_runs_on_one_shard_of_each_windows_plan(self):
         roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
         shards, required = EVIDENCE["SHARDS"]["shards"], EVIDENCE["required_rows"]
         for part, field in enumerate(("required", "required_theory_rows")):
             linux = [row for scope in shards("vulkan-native") for row in required(roster, scope)[part]]
-            windows = [row for scope in shards("windows-vulkan-native")
-                       for row in required(roster, scope, "windows-vulkan-native")[part]]
             self.assertTrue(linux, field)
-            self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), field)
+            for leg in ("windows-vulkan-native", "vulkan-headless-windows"):
+                windows = [row for scope in shards(leg) for row in required(roster, scope, leg)[part]]
+                self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), (leg, field))
 
 
 class ProbeTests(unittest.TestCase):

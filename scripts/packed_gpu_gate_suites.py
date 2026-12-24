@@ -198,7 +198,7 @@ def headless(row, archives, identity, frozen):
     results = {}
     for provider in PROVIDERS:
         results[provider] = vulkan(directory / provider, provider, row.tier, row.name, source, library,
-                                   differential=True, windows=windows)
+                                   differential=True, windows=windows, leg=SHARDS["HEADLESS_LEGS"][row.platform])
         if row.name != "sync":
             shard = read_json(directory / provider / "shard.json")
             require(shard["outcome"] == "success" and shard["shard"] == row.name

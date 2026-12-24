@@ -88,6 +88,11 @@ The shapes differ by backend:
     slices would not shorten the leg. The other seven take 86 to 98 minutes. Hosted runners differ, the follow lines
     sweep took 43 minutes in one run and 60 in the other, so a slice can pass two hours. The non-Render projects
     take 39 minutes together and stay on rest.
+  * vulkan-headless-windows runs both providers of a shard one after the other under strict validation. Its table
+    uses the times of runs 51286986030, 50893124345, 50680516594 and 51495694469, each divided by the speed of its
+    host as above, which lay between 0.62 and 1.52. Render.Tests takes about 1690 minutes for both providers. The
+    three longest sweeps have one method per history detail, so the longest method takes 120 minutes and a slice
+    128 to 133. With the Linux table the longest slice took 206.
 Every run uploads each shard's TRX files as `shard-trx-<backend>-<shard>`, which carry the per-test durations
 to re-balance from. Re-balance by moving rules between slices. Coverage cannot drift whatever the rules say.
 """
@@ -103,12 +108,19 @@ GPU = "KhaozEngine.Tests.Gpu."
 PHASE = GPU + "TemporalFollowPhaseGpuTests."
 
 ORTHO_N = PHASE + "The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native"
-ORTHO_Q = PHASE + "The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality"
-ORTHO_PU = PHASE + "The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra"
 PERSPECTIVE_NQ = PHASE + "The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality"
-PERSPECTIVE_PU = PHASE + "The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra"
 LINES = PHASE + "The_follow_lines_hold_their_share_from_every_start_phase"
 STOP = PHASE + "The_follow_stop_holds_its_bounds_from_every_start_phase"
+# The three longest sweeps have one method per history detail, as rules for the headless Windows table.
+ORTHO_Q_FINE = ("=", PHASE + "The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality")
+ORTHO_Q_DISPLAY = ("=", PHASE + "The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality")
+ORTHO_PU_FINE = ("=", PHASE + "The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra")
+ORTHO_PU_DISPLAY = ("=", PHASE + "The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra")
+PERSPECTIVE_PU_FINE = ("=", PHASE + "The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra")
+PERSPECTIVE_PU_DISPLAY = ("=", PHASE + "The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra")
+ORTHO_Q = [ORTHO_Q_FINE, ORTHO_Q_DISPLAY]
+ORTHO_PU = [ORTHO_PU_FINE, ORTHO_PU_DISPLAY]
+PERSPECTIVE_PU = [PERSPECTIVE_PU_FINE, PERSPECTIVE_PU_DISPLAY]
 
 # Retained arithmetic, poison and precise-policy facts remain ordinary correctness units.
 # The body-size cost fact is Diagnostic and is excluded by the default suite's category filter.
@@ -139,11 +151,13 @@ NATIVE_RESOURCE_UPLOAD = [("~", "KhaozEngine.Tests.MapDoc.NativeResourceUploadGp
 
 LINUX_VULKAN = "vulkan-native"
 WINDOWS_VULKAN = "windows-vulkan-native"
+# Not a leg of the matrix. The headless Windows route runs both providers per shard, so it has a plan of its own.
+HEADLESS_WINDOWS = "vulkan-headless-windows"
 
-# Both tables are keyed by leg, because the two Vulkan legs share a backend and need different plans.
+# Both tables are keyed by leg, because the Vulkan legs share a backend and need different plans.
 RENDER_SLICES = {
     "metal-native": [
-        ("render-1", [("=", ORTHO_N), ("=", ORTHO_Q), ("=", PERSPECTIVE_PU), ("=", STOP)]
+        ("render-1", [("=", ORTHO_N), *ORTHO_Q, *PERSPECTIVE_PU, ("=", STOP)]
          + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowLinesGpuTests.", "TemporalFollowStopGpuTests.",
                "TemporalLongHoldFollowGpuTests.", "TemporalM", "TemporalP", "TemporalR", "TemporalV", "TemporalD",
                "TemporalE")
@@ -151,16 +165,16 @@ RENDER_SLICES = {
         ("render-2", []),
     ],
     "direct3d11-native": [
-        ("render-2", [("=", ORTHO_N), ("=", ORTHO_Q), ("=", PERSPECTIVE_NQ), ("=", STOP)]
+        ("render-2", [("=", ORTHO_N), *ORTHO_Q, ("=", PERSPECTIVE_NQ), ("=", STOP)]
          + gpu("TemporalFollowCameraGpuTests.", "TemporalFollowStopGpuTests.", "TemporalG", "TemporalR",
                "TemporalS")),
         ("render-3", gpu("Temporal") + NATIVE_RESOURCE_UPLOAD),
         ("render-4", []),
     ],
     "vulkan-native": [
-        ("render-1", [("=", ORTHO_Q)] + gpu("I")),
-        ("render-3", [("=", PERSPECTIVE_PU)] + gpu("B")),
-        ("render-4", [("=", ORTHO_PU)] + gpu("G", "D")),
+        ("render-1", ORTHO_Q + gpu("I")),
+        ("render-3", PERSPECTIVE_PU + gpu("B")),
+        ("render-4", ORTHO_PU + gpu("G", "D")),
         ("render-5", [("=", ORTHO_N)] + gpu("TemporalLongHoldFollowGpuTests.", "R", "TemporalC", "C",
                                             "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
         ("render-6", [("=", LINES)] + gpu("A", "TemporalM")),
@@ -175,15 +189,32 @@ RENDER_SLICES = {
         ("render-12", []),
     ],
     "windows-vulkan-native": [
-        ("render-1", [("=", ORTHO_Q)]),
-        ("render-2", [("=", PERSPECTIVE_PU)]),
-        ("render-3", [("=", ORTHO_PU)] + gpu("A", "B", "G", "I")),
+        ("render-1", ORTHO_Q),
+        ("render-2", PERSPECTIVE_PU),
+        ("render-3", ORTHO_PU + gpu("A", "B", "G", "I")),
         ("render-4", [("=", PERSPECTIVE_NQ)] + gpu("TemporalFollowCameraGpuTests.")),
         ("render-5", [("=", LINES), ("=", STOP)] + gpu("TemporalFollowStopGpuTests.")),
         ("render-6", [("=", ORTHO_N)] + gpu("D", "TemporalMovingShade", "TemporalPerspectiveFollowGpuTests.")),
         ("render-7", gpu("S", "TemporalC", "TemporalE", "TemporalF", "TemporalG", "TemporalN", "TemporalR")),
         ("render-8", gpu("TemporalA", "TemporalM", "TemporalS", "TemporalV", "W")),
         ("render-9", []),
+    ],
+    # Both providers of a shard run here one after the other under strict validation.
+    HEADLESS_WINDOWS: [
+        ("render-1", [ORTHO_Q_FINE] + gpu("F", "C")),
+        ("render-2", [ORTHO_Q_DISPLAY] + gpu("D")),
+        ("render-3", [PERSPECTIVE_PU_FINE] + gpu("TemporalG", "B", "V")),
+        ("render-4", [PERSPECTIVE_PU_DISPLAY, ORTHO_PU_DISPLAY]),
+        ("render-5", [ORTHO_PU_FINE] + gpu("TemporalMovingShade")),
+        ("render-6", [("=", PERSPECTIVE_NQ)] + gpu("M")),
+        ("render-7", [("=", LINES)] + gpu("P")),
+        ("render-8", gpu("TemporalFollowCameraGpuTests.", "W", "U")),
+        ("render-9", [("=", STOP)] + gpu("TemporalFollowStopGpuTests.", "TemporalFollowLinesGpuTests.")
+         + NATIVE_RESOURCE_UPLOAD),
+        ("render-10", gpu("TemporalPerspectiveFollowGpuTests.", "TemporalD", "S", "I")),
+        ("render-11", [("=", ORTHO_N)] + gpu("TemporalM", "TemporalR", "G")),
+        ("render-12", gpu("TemporalS", "TemporalV", "TemporalC", "TemporalN", "TemporalE", "TemporalT")),
+        ("render-13", []),
     ],
 }
 
@@ -204,6 +235,8 @@ PROJECT_SLICES = {
             "KhaozEngine.MapEditor.Tests", "KhaozEngine.Game.Tests", "KhaozEngine.Movement.Tests"))),
     ],
 }
+PROJECT_SLICES[HEADLESS_WINDOWS] = PROJECT_SLICES[LINUX_VULKAN]
+HEADLESS_LEGS = {"linux-arm64": LINUX_VULKAN, "win-x64": HEADLESS_WINDOWS}
 NEGATE = {"=": "!=", "~": "!~"}
 
 
@@ -830,13 +863,17 @@ def cmd_native_renderer_filter(args):
     print(selection)
 
 
-def cmd_headless_scopes(_args):
-    print(f"shards={json.dumps([*shards('vulkan-native'), 'sync'], separators=(',', ':'))}")
+def cmd_headless_scopes(args):
+    [rid] = args
+    if rid not in HEADLESS_LEGS:
+        fail(f"no headless Vulkan route for {rid}")
+    print(f"leg={HEADLESS_LEGS[rid]}")
+    print(f"shards={json.dumps([*shards(HEADLESS_LEGS[rid]), 'sync'], separators=(',', ':'))}")
 
 
 def cmd_diagnostic_scopes(args):
     [selection] = args
-    render = [name for name, _ in render_slices("vulkan-native")]
+    render = [name for name, _ in render_slices(HEADLESS_WINDOWS)]
     picked = [name.strip() for name in selection.split(",")]
     if len(set(picked)) != len(picked) or not set(picked) <= set(render):
         fail(f"a diagnostic takes distinct Vulkan render shards from {', '.join(render)}")

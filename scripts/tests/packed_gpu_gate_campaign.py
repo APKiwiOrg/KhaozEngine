@@ -39,6 +39,8 @@ WINDOWS_JOBS = {"win-x64": ("windows-2025", "win32-lavapipe win32-swiftshader"),
                 "osx-arm64": ("macos-26", "cocoa")}
 VULKAN_SCOPES = ["rest", "projects-1", "render-1", *(f"render-{n}" for n in range(3, 13)), "sync"]
 WINDOWS_VULKAN_SCOPES = ["rest", *(f"render-{n}" for n in range(1, 10))]
+HEADLESS_SCOPES = {"linux-arm64": VULKAN_SCOPES,
+                   "win-x64": ["rest", "projects-1", *(f"render-{n}" for n in range(1, 14)), "sync"]}
 
 
 class Campaign:
@@ -303,7 +305,7 @@ class Campaign:
                      ["Test: packed golden host refuses substituted assemblies"],
                      uploads=["windows-packed-vulkan-goldens"], runner=WINDOWS_RUNNER)
         else:
-            for scope in VULKAN_SCOPES:
+            for scope in HEADLESS_SCOPES[rid]:
                 samples.pair(folder, scope, self.stage(rid), frozen)
                 self.job(route, prefix+f" / Test: Vulkan headless {rid} / {scope}", ["Run both Vulkan providers"],
                          [f"vulkan-headless-{rid}-{scope}", f"vulkan-headless-summary-{rid}-{scope}"], RUNNERS[rid])

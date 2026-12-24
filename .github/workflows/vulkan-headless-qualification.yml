@@ -33,6 +33,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     outputs:
+      leg: ${{ steps.pick.outputs.leg }}
       shards: ${{ steps.pick.outputs.shards }}
       diagnostic: ${{ steps.pick.outputs.diagnostic }}
     steps:
@@ -52,7 +53,7 @@ jobs:
           if [[ -n "$PACKED" ]]; then
             [[ "$RID" == win-x64 && -z "$DIAGNOSTIC" && "$PACKED" =~ ^[0-9a-f]{64}$ ]] || exit 2
           fi
-          python3 -B scripts/gpu-test-shards.py headless-scopes >> "$GITHUB_OUTPUT"
+          python3 -B scripts/gpu-test-shards.py headless-scopes "$RID" >> "$GITHUB_OUTPUT"
           if [[ -n "$DIAGNOSTIC" ]]; then
             [[ "$RID" == win-x64 ]] || exit 2
             python3 -B scripts/gpu-test-shards.py diagnostic-scopes "$DIAGNOSTIC" >> "$GITHUB_OUTPUT"
@@ -99,6 +100,7 @@ jobs:
         shell: bash
         env:
           SCOPE: ${{ matrix.scope }}
+          VULKAN_SUITE_LEG: ${{ needs.scope.outputs.leg }}
           VULKAN_SUITE_DIAGNOSTIC: page-heap
           VULKAN_SUITE_DIAGNOSTIC_FILTER: ${{ inputs.heap-diagnostic-filter }}
         run: |
@@ -278,7 +280,7 @@ jobs:
       !cancelled() && inputs.heap-diagnostic == '' && inputs.packed-feed-sha256 == '' && needs.scope.result == 'success' &&
       needs.stage.result == 'success' && needs.reference.result == 'success'
     runs-on: ${{ inputs.rid == 'win-x64' && 'windows-latest' || 'ubuntu-26.04-arm' }}
-    # Windows render-4 measured 291 minutes. 360 is the hosted job maximum.
+    # One Windows shard has taken 291 minutes on a slow host. 360 is the hosted job maximum.
     timeout-minutes: ${{ inputs.rid == 'win-x64' && startsWith(matrix.scope, 'render-') && 360 || 150 }}
     strategy:
       fail-fast: false
@@ -304,6 +306,7 @@ jobs:
         shell: bash
         env:
           SCOPE: ${{ matrix.scope }}
+          VULKAN_SUITE_LEG: ${{ needs.scope.outputs.leg }}
           VULKAN_GOLDEN_REFERENCE_MANIFEST_SHA256: ${{ needs.reference.outputs.manifest-sha256 }}
           VULKAN_GOLDEN_REFERENCE_SUITE_SHA256: ${{ needs.reference.outputs.suite-sha256 }}
         run: |
@@ -395,6 +398,7 @@ jobs:
           STAGE: ${{ needs.stage.result }}
           REFERENCE: ${{ needs.reference.result }}
           SCOPES: ${{ needs.scope.outputs.shards }}
+          LEG: ${{ needs.scope.outputs.leg }}
         run: |
           {
             printf '## Vulkan headless %s\n\n' "$RID"
@@ -409,5 +413,5 @@ jobs:
             for report in TestResults/vulkan-headless-summary-*/"$provider"/shard.json; do
               cp "$report" "TestResults/$provider/$(basename "$(dirname "$(dirname "$report")")").json"
             done
-            python3 -B scripts/gpu-test-shards.py summarize vulkan-native "TestResults/$provider" KhaozEngine.slnx
+            python3 -B scripts/gpu-test-shards.py summarize "$LEG" "TestResults/$provider" KhaozEngine.slnx
           done

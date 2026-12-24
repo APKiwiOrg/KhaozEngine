@@ -226,10 +226,11 @@ def pair(folder, scope, stage, frozen):
     summary = folder / name.replace("headless-", "headless-summary-")
     write(directory / "profile.json", PROFILE)
     (directory / "loader-witness.log").write_text("witness")
+    leg = SHARDS["HEADLESS_LEGS"][stage["rid"]]
     for provider in ("control", "candidate"):
-        vulkan(directory / provider, scope, provider, stage, exceptions=scope == "render-10")
+        vulkan(directory / provider, scope, provider, stage, exceptions=scope == "render-10", leg=leg)
         if scope != "sync":
-            shard(directory / provider, directory / provider / "shard.json", "vulkan-native", scope)
+            shard(directory / provider, directory / provider / "shard.json", leg, scope)
             (summary / provider).mkdir(parents=True)
             shutil.copyfile(directory / provider / "shard.json", summary / provider / "shard.json")
         if scope == "rest":

@@ -224,9 +224,21 @@ no_renderer_legs='[{"os":"windows-latest","backend":"direct3d11-native","fullSui
 check "native mode refuses a selection without candidate legs" 1 \
   "$(rc=0; native_matrix native false "$no_renderer_legs" || rc=$?; echo "$rc")"
 
+echo "headless routes"
+check "each headless route takes its own plan" \
+  'linux-arm64 leg=vulkan-native 14 win-x64 leg=vulkan-headless-windows 16' \
+  "$(for rid in linux-arm64 win-x64; do
+       python3 "$PLAN" headless-scopes "$rid" | python3 -c 'import json,sys
+leg, shards = sys.stdin.read().split()
+print(sys.argv[1], leg, len(json.loads(shards.removeprefix("shards="))))' "$rid"
+     done | xargs)"
+check "a headless route refuses an unknown platform" 1 "$(run headless-scopes linux-x64)"
+
 echo "page heap diagnostic scopes"
 check "a diagnostic takes named Vulkan render shards" 'diagnostic=["render-10","render-12"]' \
   "$(python3 "$PLAN" diagnostic-scopes 'render-10, render-12' 2>/dev/null || true)"
+check "a diagnostic knows the last slice of the Windows plan" 'diagnostic=["render-13"]' \
+  "$(python3 "$PLAN" diagnostic-scopes render-13 2>/dev/null || true)"
 check "a diagnostic refuses a shard that is not a Vulkan render slice" 1 "$(run diagnostic-scopes rest)"
 check "a diagnostic refuses a repeated shard" 1 "$(run diagnostic-scopes render-10,render-10)"
 
@@ -251,8 +263,10 @@ cat > "$TMPROOT/list.txt" <<EOF
 Build started.
 The following Tests are available:
     $G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native
-    $G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality
-    $G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra
+    $G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality
+    $G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality
+    $G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra
+    $G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra
     $G.TemporalFollowPhaseGpuTests.The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Native_and_Quality
     $G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase
     $G.TemporalFollowPhaseGpuTests.The_follow_lines_hold_their_share_from_every_start_phase
@@ -274,13 +288,13 @@ The following Tests are available:
     KhaozEngine.Tests.Render3D.WaterFlatPlaneGoldenTests.FlatQuadsMatchTheTessellatedFlatReferenceInEveryGridMode
     KhaozEngine.Tests.Render2D.SpriteBatchTests.A_brand_new_class_lands_in_the_last_slice
 EOF
-for backend in metal-native direct3d11-native vulkan-native windows-vulkan-native; do
+for backend in metal-native direct3d11-native vulkan-native windows-vulkan-native vulkan-headless-windows; do
   check "$backend partitions the listing" 0 "$(run check-render "$backend" "$TMPROOT/list.txt")"
-  check "$backend reports 23 methods, none unassigned or doubled" 1 \
-    "$(grep -c '^23 Render.Tests methods listed, 0 unassigned, 0 assigned twice$' "$OUTFILE")"
+  check "$backend reports 25 methods, none unassigned or doubled" 1 \
+    "$(grep -c '^25 Render.Tests methods listed, 0 unassigned, 0 assigned twice$' "$OUTFILE")"
 done
 run check-render vulkan-native "$TMPROOT/list.txt" > /dev/null
-check "vulkan render-1 holds the Quality orthographic sweep alone" 1 "$(grep -c '^vulkan-native render-1: 1 listed test methods$' "$OUTFILE")"
+check "vulkan render-1 holds both Quality orthographic sweeps alone" 1 "$(grep -c '^vulkan-native render-1: 2 listed test methods$' "$OUTFILE")"
 check "vulkan render-5 holds Native, long hold and perspective follow" 1 "$(grep -c '^vulkan-native render-5: 3 listed test methods$' "$OUTFILE")"
 check "vulkan render-6 holds the phase lines and atmosphere" 1 "$(grep -c '^vulkan-native render-6: 2 listed test methods$' "$OUTFILE")"
 check "vulkan render-9 holds cascade and hold cadence" 1 "$(grep -c '^vulkan-native render-9: 2 listed test methods$' "$OUTFILE")"
@@ -291,15 +305,18 @@ run check-render direct3d11-native "$TMPROOT/list.txt" > /dev/null
 check "d3d11 no longer dedicates render-1 to cascade culling" 0 "$(grep -c '^direct3d11-native render-1:' "$OUTFILE")"
 check "d3d11 render-4 takes every class outside Temporal" 1 "$(grep -c '^direct3d11-native render-4: 6 listed test methods$' "$OUTFILE")"
 run check-render metal-native "$TMPROOT/list.txt" > /dev/null
-check "metal render-1 holds half the phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 13 listed test methods$' "$OUTFILE")"
-check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 10 listed test methods$' "$OUTFILE")"
+check "metal render-1 holds half the phase sweeps and the follow classes" 1 "$(grep -c '^metal-native render-1: 14 listed test methods$' "$OUTFILE")"
+check "metal render-2 holds the other phase sweeps" 1 "$(grep -c '^metal-native render-2: 11 listed test methods$' "$OUTFILE")"
+run check-render vulkan-headless-windows "$TMPROOT/list.txt" > /dev/null
+check "the headless Windows plan gives each detail of a long sweep its own slice" 2 \
+  "$(grep -c -E '^vulkan-headless-windows render-(1|2): 1 listed test methods$' "$OUTFILE")"
 check "an empty listing is refused" 1 "$(run check-render metal-native /dev/null)"
 check "an unknown backend is refused" 1 "$(run filter opengl render-1)"
 check "the removed Windows cascade slice is refused" 1 "$(run filter direct3d11-native render-1)"
 check "the removed Vulkan cascade slice is refused" 1 "$(run filter vulkan-native render-2)"
 check "an unknown slice is refused" 1 "$(run filter metal-native render-3)"
 check "the last slice negates every earlier rule" 0 "$(run filter metal-native render-2)"
-check "the last slice filter" "FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase&FullyQualifiedName!~$G.TemporalFollowCameraGpuTests.&FullyQualifiedName!~$G.TemporalFollowLinesGpuTests.&FullyQualifiedName!~$G.TemporalFollowStopGpuTests.&FullyQualifiedName!~$G.TemporalLongHoldFollowGpuTests.&FullyQualifiedName!~$G.TemporalM&FullyQualifiedName!~$G.TemporalP&FullyQualifiedName!~$G.TemporalR&FullyQualifiedName!~$G.TemporalV&FullyQualifiedName!~$G.TemporalD&FullyQualifiedName!~$G.TemporalE&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeResourceUploadGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapReadinessTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapGoldenGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests.&FullyQualifiedName!=KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero&FullyQualifiedName!=$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" "$(cat "$OUTFILE")"
+check "the last slice filter" "FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Native&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra&FullyQualifiedName!=$G.TemporalFollowPhaseGpuTests.The_follow_stop_holds_its_bounds_from_every_start_phase&FullyQualifiedName!~$G.TemporalFollowCameraGpuTests.&FullyQualifiedName!~$G.TemporalFollowLinesGpuTests.&FullyQualifiedName!~$G.TemporalFollowStopGpuTests.&FullyQualifiedName!~$G.TemporalLongHoldFollowGpuTests.&FullyQualifiedName!~$G.TemporalM&FullyQualifiedName!~$G.TemporalP&FullyQualifiedName!~$G.TemporalR&FullyQualifiedName!~$G.TemporalV&FullyQualifiedName!~$G.TemporalD&FullyQualifiedName!~$G.TemporalE&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeResourceUploadGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapReadinessTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapGoldenGpuTests.&FullyQualifiedName!~KhaozEngine.Tests.MapDoc.NativeMapSnapshotGpuTests.&FullyQualifiedName!=KhaozEngine.Tests.MapDoc.NativeMapAllocationTests.WarmGpuQueueUpdateDraw_AllocateZero&FullyQualifiedName!=$G.CoverageRecessionCostGpuTests.Real_body_size_carry_and_scene_overhead_for_1_and_32_actors" "$(cat "$OUTFILE")"
 
 echo "coverage: actual native correctness methods occur once per backend, cost remains explicit"
 _rc=0

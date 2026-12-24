@@ -168,7 +168,7 @@ def required_rows():
     rows = [*product(), *matrix(), *distribution()]
     for route, rid in HEADLESS.items():
         rows.extend(references(route, rid))
-        for scope in [*SHARDS["shards"]("vulkan-native"), "sync"]:
+        for scope in [*SHARDS["shards"](SHARDS["HEADLESS_LEGS"][rid]), "sync"]:
             rows.append(Row(route, scope, f"{route} / Test: Vulkan headless {rid} / {scope}", rid, "paired",
                             "sync" if scope == "sync" else "strict",
                             (f"vulkan-headless-{rid}-{scope}", f"vulkan-headless-summary-{rid}-{scope}"),

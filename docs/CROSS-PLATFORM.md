@@ -1095,8 +1095,15 @@ libraries. Each job restores the previous registry values after the command and 
 witness log. The candidate uses the qualified stage in `vulkan-headless-native-<rid>`. The
 `vulkan-headless-<rid>-<scope>` bundles retain provider receipts, audit evidence and TRX.
 Each scope agrees on the driver, loader, layer, candidate library and frozen reference identity.
-Windows render shards take the hosted maximum of 360 minutes, because the slowest one, render-4, measured
-291 minutes for both providers on the software rasterizer.
+Windows render shards take the hosted maximum of 360 minutes, because one has taken 291 minutes for both
+providers on a slow host.
+
+The Windows route has a slice table of its own, `vulkan-headless-windows` in `scripts/gpu-test-shards.py`, with
+13 render shards. The ARM64 route uses the table of the Linux x64 leg, which has 11. The Windows table is
+balanced for both providers under `strict`, from four runs with the speed of each host taken out. A slice then
+takes 128 to 133 test minutes. The Linux table put 206 on its longest slice. Hosts have differed by 0.6 to 1.5 times, so a run can still take longer. The three longest sweeps of
+`TemporalFollowPhaseGpuTests` have one method per history detail for this table, because a slice holds whole
+methods. Scope hands the table's name to every job of the route as `VULKAN_SUITE_LEG`.
 Each test host writes its validation pump record when its test assembly finishes. The test platform
 ends the host process soon after the session closes, and on Windows a record written at process exit
 was lost in some shards, which the receipt reported as missing validation teardown.
@@ -1838,14 +1845,17 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   Server.Tests, so those two move out and leave about 9 minutes on `rest`.
 - `render-1` to `render-N` each run one slice of `KhaozEngine.Render.Tests`. Each backend has its own slice
   table in `scripts/gpu-test-shards.py`, because the rasterizers disagree about what is expensive:
-  `metal-native` has 2 slices, `direct3d11-native` 3, `vulkan-native` 11 and `windows-vulkan-native` 9.
+  `metal-native` has 2 slices, `direct3d11-native` 3, `vulkan-native` 11 and `windows-vulkan-native` 9. The
+  [headless Windows route](#dedicated-hosted-headless-qualification) has 13.
   Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
   takes everything the earlier slices do not name. A new class or method therefore always lands in exactly one
   slice. The heaviest methods are named one by one and set each backend's floor. `TemporalFollowPhaseGpuTests`'
   orthographic sweep took 17 to 22 minutes on serialised lavapipe as one method, so it is split by preset like the
   perspective sweep beside it. Native and Quality now have separate methods and Vulkan slices (#1458), with
-  Performance and UltraPerformance together in a third method. Before the renderer probe reductions, the
+  Performance and UltraPerformance together in a third method. Quality, that third method and its perspective
+  sibling have one method for Fine and one for Display history. Every matrix leg keeps such a pair on one slice.
+  Before the renderer probe reductions, the
   twelve Vulkan slices were balanced at 10.2 to 10.5 normalized test minutes in the source runs above.
   The default history mode's asserted rows took the summed render job minutes from 229 to 349 on Vulkan and from
   45 to 66 on Metal, between runs `46161349141` and `46163068231`. The slices are re-balanced from the second

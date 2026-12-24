@@ -225,6 +225,11 @@ class WorkflowTests(unittest.TestCase):
             ours = ours.replace(ARTIFACTS[HARDWARE], ARTIFACTS[REHEARSAL])
             self.assertEqual(ours.replace("begin hardware", "begin"), theirs.replace("begin rehearsal", "begin"))
 
+    def test_the_rehearsal_leaves_no_second_validation_layer_on_the_path(self):
+        setup = [step for step in steps(jobs(FREE["rehearsal"])["rehearsal"]) if "setup-windows.ps1" in step]
+        self.assertEqual(len(setup), 1)
+        self.assertRegex(setup[0], r"(?s)setup-windows\.ps1.*\n          Clear-Content \$env:GITHUB_PATH\n")
+
     def test_only_the_free_window_job_may_expect_present_fences_of_every_loader(self):
         self.assertNotIn("--fences", PAID)
         self.assertEqual([name for name, body in jobs(FREE["rehearsal"]).items() if "--fences" in body], ["window"])

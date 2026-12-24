@@ -4034,9 +4034,9 @@ Objects has one row for each object that the region stores on the plane, with it
 - A key that resolves to nothing keeps its row with a clear placement. An unknown key and an empty one are present, and a
   null one is absent.
 - `raw_rotation` can be negative or above 3. The turned footprint and the yaw of the placement already contain it.
-- An object can stand outside the region that stores it. Its row stays with that region, and its anchor then lies outside
-  the 64 tiles. A region key whose origin wraps measures from the wrapped tile.
-- Rows with the same key share its text.
+- An object can stand outside the region that stores it, and its row stays with that region. Its anchor does not tell. It
+  can lie inside the 64 tiles then, and outside them for an object that stands inside with a large footprint. A region key
+  whose origin wraps measures from the wrapped tile.
 
 Archetypes depends on no region or plane. Its rows hold the values of each record after its live edits:
 

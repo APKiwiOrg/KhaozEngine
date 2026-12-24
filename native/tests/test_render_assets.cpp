@@ -360,17 +360,15 @@ TEST_SUITE("RenderAssets") {
             // One key names a field of each kind.
             ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &first, nullptr));
             ok(khaoz_assets_water_bathymetry_create(scene.renderer, &bathymetry, &floor, nullptr));
-            const auto lattice = store.find(KHAOZ_ASSETS_WATER_OPTICS, 42);
-            const auto shelf = store.find(KHAOZ_ASSETS_WATER_BATHYMETRY, 42);
-            REQUIRE(lattice);
-            REQUIRE(shelf);
-            CHECK(lattice->token == first);
-            CHECK(shelf->token == floor);
-            const auto facts = [](const khaoz::render::water_field_facts& field) {
-                return std::array{field.width, field.height, field.mode};
+            using identity = std::tuple<khaoz_render_resource_token, uint32_t, uint32_t, uint32_t>;
+            const auto live = [&](khaoz_assets_kind kind) {
+                const auto field = store.find(kind, 42);
+                return field ? identity{field->token, field->facts.width, field->facts.height, field->facts.mode}
+                             : identity{};
             };
-            CHECK(facts(lattice->facts) == std::array{3U, 2U, uint32_t{KHAOZ_ASSETS_WATER_OPTICS_BILINEAR}});
-            CHECK(facts(shelf->facts) == std::array{2U, 2U, 0U});
+            constexpr uint32_t bilinear = KHAOZ_ASSETS_WATER_OPTICS_BILINEAR;
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{first, 3U, 2U, bilinear});
+            CHECK(live(KHAOZ_ASSETS_WATER_BATHYMETRY) == identity{floor, 2U, 2U, 0U});
             CHECK(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, &refusal) ==
                   KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(second == 0);
@@ -396,8 +394,7 @@ TEST_SUITE("RenderAssets") {
             ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, nullptr));
             ok(khaoz_assets_release(scene.renderer, first, nullptr));
             expect_stale_release(scene, KHAOZ_ASSETS_WATER_OPTICS, first);
-            REQUIRE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
-            CHECK(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42)->token == second);
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{second, 3U, 2U, bilinear});
             ok(khaoz_assets_release(scene.renderer, second, nullptr));
             CHECK_FALSE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
             CHECK(khaoz_assets_water_field_unpublish(scene.renderer, first, &refusal) == KHAOZ_ERROR_STALE_HANDLE);

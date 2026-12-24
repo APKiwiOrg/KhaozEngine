@@ -113,6 +113,7 @@ class wait_budget {
   public:
     explicit wait_budget(uint64_t timeout_ns) noexcept;
     bool bounded() const noexcept { return timeout_ns_ != infinite_wait; }
+    bool polls() const noexcept { return timeout_ns_ == 0; }
     bool wait(const completion_signal& signal, const completion_route& route) const noexcept;
 
   private:

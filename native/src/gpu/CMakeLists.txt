@@ -385,6 +385,7 @@ if(BUILD_TESTING)
             MetalLossWhileRecordingLeavesNothingToCatch MetalLossEndsAMapThatWaitsForTheGpu
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
+            MetalCountersCountOnlyTheWaitsThatBlock
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalRepeatedComputeBindsRecordNoExtraCommands
             MetalUndeclaredFragmentTextureReportsItsArgumentIdentity

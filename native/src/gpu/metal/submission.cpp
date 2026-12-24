@@ -219,10 +219,14 @@ bool device::drain(const wait_budget& budget) {
         lock.unlock();
         commit_setup(std::move(*setup));
     }
-    for (const auto& item : prefix) {
-        if (!budget.wait(*item->completion, route())) {
-            route().require_live();
-            return false;
+    {
+        const bool waits = counters_ != nullptr && !prefix.empty() && !budget.polls();
+        const gpu::measured_wait waiting{waits ? &counters_->drains : nullptr};
+        for (const auto& item : prefix) {
+            if (!budget.wait(*item->completion, route())) {
+                route().require_live();
+                return false;
+            }
         }
     }
 
@@ -264,8 +268,11 @@ uint32_t device::claim_segment(recording& work) {
         segment_reservations_[segment] = work.reservation;
     }
     next_segment_ = (segment + 1) % frames_in_flight_;
+    std::optional<gpu::measured_wait> stall;
     // Segment admission and patch replay share the contiguous completion cutoff.
     while (segment_owner_[segment] > completed_value()) {
+        if (!stall)
+            stall.emplace(counters_ != nullptr ? &counters_->stalls : nullptr);
         if (segment_owner_[segment] > submitted_) {
             test_checkpoints_.waiting_for_publication.signal();
             publication_changed_.wait(lock, [this, segment] { return segment_owner_[segment] <= submitted_; });
@@ -277,6 +284,7 @@ uint32_t device::claim_segment(recording& work) {
         previous.reset();
         lock.lock();
     }
+    stall.reset();
     route().require_live();
     apply_patches(segment, applied);
     current_segment_ = segment;

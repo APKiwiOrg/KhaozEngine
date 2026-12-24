@@ -22396,6 +22396,12 @@ framebuffer bind, or on demand for a present-only call. Repeated binds reuse the
 Construction and `Present` do not pre-acquire the next frame. The recorded duration includes API work and is
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
+
+The opt-in C++ Metal device fills the same nine channels. Three readings can differ from the managed device. It
+defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
+same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
+`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
+swapchain, so a frame that only presents raises `FramesBegun` and no acquire.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.

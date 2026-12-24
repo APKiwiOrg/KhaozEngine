@@ -253,23 +253,6 @@ TEST_SUITE("GpuMetal") {
         CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
         CHECK(refusal.subject == device.id);
         CHECK(output == 0);
-
-        auto counters = record<khaoz_gpu_device_counters>();
-        counters.drain_count = 17;
-        CHECK(khaoz_gpu_device_read_counters(device.id, &counters, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-        CHECK(refusal.subject == device.id);
-        const khaoz_gpu_device_counters cleared{};
-        CHECK(std::memcmp(&counters, &cleared, sizeof(counters)) == 0);
-
-        auto short_output = record<khaoz_gpu_device_counters>();
-        short_output.size = sizeof(uint32_t);
-        short_output.drain_count = 17;
-        CHECK(khaoz_gpu_device_read_counters(device.id, &short_output, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
-        CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_UNSUPPORTED));
-        CHECK(refusal.subject == device.id);
-        CHECK(short_output.size == sizeof(uint32_t));
-        CHECK(short_output.drain_count == 17);
         device.close();
     }
 

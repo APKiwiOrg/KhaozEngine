@@ -67,14 +67,6 @@ khaoz_status khaoz::vulkan::legacy::device_describe(khaoz_gpu_handle id, khaoz_g
     });
 }
 
-khaoz_status khaoz::vulkan::legacy::device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters,
-                                                         khaoz_gpu_refusal* refusal) {
-    return with_owner(id, refusal, [&] {
-        static_cast<void>(descriptor(counters));
-        *counters = registry().read_counters(id);
-    });
-}
-
 khaoz_status khaoz::vulkan::legacy::device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info,
                                                        khaoz_gpu_refusal* refusal) {
     return with_owner(id, refusal, [&] {

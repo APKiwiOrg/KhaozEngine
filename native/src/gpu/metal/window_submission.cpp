@@ -10,7 +10,7 @@ void device::prepare_window(std::unique_ptr<gpu::window_lease> lease, gpu::devic
 
 khaoz_gpu_handle device::publish_window(const khaoz_gpu_device_desc& request) {
     try {
-        owner_ = gpu::registry().add_device(shared_from_this());
+        owner_ = gpu::registry().add_device(shared_from_this(), &counters_);
         route().bind(owner_);
         window_->publish(owner_);
         report_identity(owner_, request);
@@ -181,6 +181,8 @@ void device::frame_boundary_trace(khaoz_gpu_handle owner, const khaoz_gpu_trace_
     }
     if (update && *update)
         window_->apply_configuration(*this);
+    if (counters_ != nullptr)
+        counters_->begin_frame();
     service_frame_trace(arm);
 }
 

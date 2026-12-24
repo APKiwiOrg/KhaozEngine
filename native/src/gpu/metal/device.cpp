@@ -99,7 +99,9 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
     auto candidate = std::make_shared<device>(options.frames_in_flight);
     candidate->freeze_pipeline_diagnostics(options.diagnostic_features);
     candidate->open(request);
-    const auto handle = gpu::registry().add_device(candidate);
+    gpu::device_counter_values* counters{};
+    const auto handle = gpu::registry().add_device(candidate, &counters);
+    candidate->bind_counters(counters);
     candidate->route().bind(handle);
     try {
         candidate->report_identity(handle, request);

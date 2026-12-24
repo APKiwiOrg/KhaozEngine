@@ -635,17 +635,19 @@ still creates.
 `khaoz_gpu_device_read_loss` returns the call, the result and Metal's own description at any time. A frame
 boundary that loses the window surface succeeds with `KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST` once.
 
-`khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
+`khaoz_gpu_device_read_counters` samples a Vulkan or Metal device from any thread without a
 registry or device lock or a driver call. Initialize the output size and version before the call.
 It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
 including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
 cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
-drain pair unchanged. A frame boundary waits outside the device
+drain pair unchanged. On Vulkan a frame boundary waits outside the device
 and submission gates when the next uniform segment is busy. A device-level uniform update
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
-outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
-Frames begun and swapchain acquisition readings are zero on this headless provider.
-A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
+outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
+`khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update counts each segment
+that has to take its bytes later, and the gauge falls when the claim of that segment writes them.
+Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
+headless device.
 
 The candidate supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

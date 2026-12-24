@@ -263,8 +263,10 @@ void window_frames::acquire(device& device, recording& work, khaoz_gpu_handle ow
     }
 
     drawable_image acquired;
-    if (pixels.available)
+    if (pixels.available) {
+        const gpu::measured_wait call{device.counters() != nullptr ? &device.counters()->acquires : nullptr};
         acquired = next_cocoa_drawable(attachment_.layer());
+    }
     device.route().require_live();
 
     if (acquired.texture && acquired.texture->width() == pixels.width && acquired.texture->height() == pixels.height &&

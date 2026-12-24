@@ -112,6 +112,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "close-drain-headless": VerifyCloseDrain(host, windowed: false); break;
             case "close-drain-loss": VerifyDeviceLoss(host, windowed: false); break;
             case "windowed-loss": VerifyDeviceLoss(host, windowed: true); break;
+            case "counters": VerifyCounters(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);

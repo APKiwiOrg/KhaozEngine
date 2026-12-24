@@ -100,6 +100,7 @@ internal unsafe partial class CppMetalDevice : IGpuDevice, IGpuFencedReadback, I
 
     void Destroy(Action? beforeDestroy)
     {
+        if (HandleOrZero is not 0 and var open) _closedCounters = ReadCounters(open);
         if (!_loss.IsLost) ReadLoss();
         ulong handle = Interlocked.Exchange(ref _handle, 0);
         if (handle == 0) return;

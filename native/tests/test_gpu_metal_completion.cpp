@@ -718,6 +718,84 @@ TEST_SUITE("GpuMetal") {
         CHECK(actual == updated);
     }
 
+    TEST_CASE("MetalCountersCountOnlyTheWaitsThatBlock") {
+        const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+        metal_completion_fixture device(2);
+        const auto owner = device.owner;
+        const auto candidate = device_for(owner);
+        khaoz_gpu_handle staging{}, wrap{};
+        const khaoz_gpu_buffer_desc desc{sizeof(desc), KHAOZ_GPU_DESCRIPTOR_VERSION, 4,
+                                         abi_u32(KHAOZ_GPU_BUFFER_STAGING)};
+        ok(khaoz_gpu_buffer_create(owner, &desc, &staging, nullptr));
+        ok(khaoz_gpu_commands_create(owner, &wrap, nullptr));
+        const auto storage = buffer_for(owner, staging);
+        const auto read = [&] {
+            auto counters = record<khaoz_gpu_device_counters>();
+            ok(khaoz_gpu_device_read_counters(owner, &counters, nullptr));
+            CHECK(counters.frames_begun == 0);
+            CHECK(counters.acquire_wait_count == 0);
+            return counters;
+        };
+        // Runs the body against one held submission and releases that once the body waits for it.
+        const auto while_held = [&](auto body) {
+            shared_event_gate gate(candidate->adapter());
+            constexpr uint32_t payload = 1;
+            device.begin();
+            list_for(owner, device.commands)->work->commands->encodeWait(gate.event.get(), 1);
+            ok(khaoz_gpu_commands_update_buffer(owner, device.commands, staging, 0, &payload, sizeof(payload),
+                                                nullptr));
+            device.end();
+            ok(khaoz_gpu_fence_reset(owner, device.fence, nullptr));
+            device.submit();
+            uint32_t complete{1};
+            ok(khaoz_gpu_device_wait(owner, 0, &complete, nullptr));
+            CHECK(complete == 0);
+            std::shared_ptr<submission> submitted;
+            {
+                const std::lock_guard lock(candidate->state());
+                submitted = candidate->conflicting_work({staging, storage, {0, sizeof(payload)}});
+            }
+            REQUIRE(submitted != nullptr);
+            auto entered_or_done = dispatch_semaphore_create(0);
+            completion_wait_test_access::observe(*submitted->completion, entered_or_done);
+            auto running = std::async(std::launch::async, [&] {
+                const auto status = body();
+                dispatch_semaphore_signal(entered_or_done);
+                return status;
+            });
+            dispatch_semaphore_wait(entered_or_done, DISPATCH_TIME_FOREVER);
+            const bool waited = completion_wait_test_access::was_observed(*submitted->completion);
+            gate.release();
+            const auto status = running.get();
+            dispatch_release(entered_or_done);
+            REQUIRE(waited);
+            ok(status);
+        };
+        const auto drain = [&] {
+            uint32_t complete{};
+            return khaoz_gpu_device_wait(owner, forever, &complete, nullptr);
+        };
+
+        ok(drain());
+        CHECK(read().drain_count == 0);
+        while_held(drain);
+        const auto drained = read();
+        CHECK(drained.drain_count == 1);
+        CHECK(drained.drain_ns > 0);
+        CHECK(drained.backpressure_stall_count == 0);
+
+        while_held([&] {
+            ok(khaoz_gpu_commands_begin(owner, wrap, nullptr));
+            ok(khaoz_gpu_commands_end(owner, wrap, nullptr));
+            return khaoz_gpu_commands_begin(owner, wrap, nullptr);
+        });
+        const auto stalled = read();
+        CHECK(stalled.backpressure_stall_count == 1);
+        CHECK(stalled.backpressure_stall_ns > 0);
+        CHECK(stalled.drain_count == drained.drain_count);
+        CHECK(stalled.drain_ns == drained.drain_ns);
+    }
+
     TEST_CASE("MetalLossLatchesTheFirstFaultAndRevokesSubmission") {
         metal_completion_fixture device;
         const auto candidate = device_for(device.owner);

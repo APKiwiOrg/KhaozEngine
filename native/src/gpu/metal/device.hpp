@@ -82,6 +82,8 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     void report_identity(khaoz_gpu_handle owner, const khaoz_gpu_device_desc& request) const;
     void close(khaoz_gpu_handle owner);
 
+    void bind_counters(gpu::device_counter_values* counters) noexcept { counters_ = counters; }
+    gpu::device_counter_values* counters() const noexcept { return counters_; }
     MTL::Device& adapter() const noexcept { return *device_.get(); }
     std::unique_ptr<recording> new_recording(khaoz_gpu_handle list);
     void begin(recording& work);
@@ -202,6 +204,7 @@ class device final : public gpu::backend_device, public std::enable_shared_from_
     std::array<uint64_t, max_segments> segment_owner_{};
     std::array<std::weak_ptr<segment_reservation>, max_segments> segment_reservations_;
     std::list<uniform_patch> patches_;
+    gpu::device_counter_values* counters_{};
 };
 
 std::shared_ptr<device> device_for(khaoz_gpu_handle owner);

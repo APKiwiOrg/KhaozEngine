@@ -976,6 +976,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersMatchTheControlOverTheSameFrames",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.DeviceLossIsQuietAndSaysWhyOnce",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",

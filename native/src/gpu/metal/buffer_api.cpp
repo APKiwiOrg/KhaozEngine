@@ -274,12 +274,15 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
     std::array<bool, max_segments> writes{};
     std::unique_lock lock(state_);
     if (frames_in_flight_ == 1) {
+        std::optional<gpu::measured_wait> stall;
         while (true) {
             route().require_live();
             completed_value();
             auto work = conflicting_work(use);
             if (!work)
                 break;
+            if (!stall)
+                stall.emplace(counters_ != nullptr ? &counters_->stalls : nullptr);
             lock.unlock();
             wait_for(work);
             work.reset();
@@ -315,11 +318,14 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
             std::memcpy(use.target->contents + offset, data, use.window.length);
         }
     }
+    if (counters_ != nullptr)
+        counters_->defer(static_cast<uint32_t>(deferred.size()));
     patches_.splice(patches_.end(), deferred);
 }
 
 void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) {
     completed_value();
+    const auto queued = patches_.size();
     for (auto it = patches_.begin(); it != patches_.end();) {
         const auto& use = it->use;
         const bool blocked_by_older_patch = std::ranges::any_of(patches_.begin(), it, [&](const auto& earlier) {
@@ -333,6 +339,8 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         std::memcpy(use.target->contents + use.window.offset, it->bytes.data(), it->bytes.size());
         applied.splice(applied.end(), patches_, it++);
     }
+    if (counters_ != nullptr)
+        counters_->retire(static_cast<uint32_t>(queued - patches_.size()));
 }
 
 void device::settle_current_segment(const buffer& target, bool wait) {

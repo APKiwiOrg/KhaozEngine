@@ -328,6 +328,19 @@ AUDIT_EXPORT void VKAPI_CALL vkDestroyInstance(VkInstance instance, const VkAllo
     end_destroy(token);
 }
 
+AUDIT_EXPORT VkResult VKAPI_CALL vkCreatePipelineCache(VkDevice device, const VkPipelineCacheCreateInfo* info,
+    const VkAllocationCallbacks* allocator, VkPipelineCache* cache) {
+    const auto next = system_symbol<PFN_vkCreatePipelineCache>("vkCreatePipelineCache");
+    if (next == nullptr) return VK_ERROR_INITIALIZATION_FAILED;
+    const auto result = next(device, info, allocator, cache);
+    if (FILE* log = receipt()) {
+        std::fprintf(log, "{\"kind\":\"pipeline_cache\",\"seed\":%" PRIu64 ",\"result\":%d}\n",
+                     static_cast<uint64_t>(info->initialDataSize), static_cast<int>(result));
+        std::fclose(log);
+    }
+    return result;
+}
+
 AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char* name) {
     const std::lock_guard lock(devices_mutex);
     if (!live_devices.contains(device)) {
@@ -339,6 +352,8 @@ AUDIT_EXPORT PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, 
     const auto address = next(device, name);
     if (address != nullptr && std::strcmp(name, "vkDestroyDevice") == 0)
         return std::bit_cast<PFN_vkVoidFunction>(&vkDestroyDevice);
+    if (address != nullptr && std::strcmp(name, "vkCreatePipelineCache") == 0)
+        return std::bit_cast<PFN_vkVoidFunction>(&vkCreatePipelineCache);
     return address;
 }
 

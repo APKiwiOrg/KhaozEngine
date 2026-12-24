@@ -517,7 +517,7 @@ class ReceiptTests(unittest.TestCase):
         created = lifetime(2, purpose=4)
         device = created[3]["handle"]
         self.suite_instances = [row for row in created if device not in (row.get("handle"), row.get("teardown"))]
-        self.suite_instances.append({"kind": "instance_refused", "result": -9})
+        self.suite_instances += [{"kind": "instance_refused", "result": -9}, {"kind": "pipeline_cache", "seed": 0, "result": 0}]
         self.assertEqual([], self.receipt()["problems"])
         self.suite_instances = created
         self.assertIn("EXPECTED_REFUSAL_DEVICE_CREATED", self.receipt()["problems"])

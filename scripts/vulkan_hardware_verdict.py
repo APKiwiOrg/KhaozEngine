@@ -3,9 +3,10 @@
 from collections import Counter
 import json
 from pathlib import Path
+import re
 import statistics
 
-from vulkan_hardware_plan import COMPLETE, HARDWARE, REHEARSAL, RENDER, WATCHED
+from vulkan_hardware_plan import COMPLETE, HARDWARE, NAMED, REHEARSAL, RENDER, WATCHED
 
 SCHEMAS = {HARDWARE: "khaozengine.cpp-vulkan-hardware/1", REHEARSAL: "khaozengine.cpp-vulkan-rehearsal/1"}
 ARTIFACTS = {HARDWARE: "cpp-vulkan-hardware-evidence-", REHEARSAL: "REHEARSAL-cpp-vulkan-evidence-"}
@@ -91,6 +92,27 @@ def watched(evidence, facts):
     return results
 
 
+def named(evidence, facts):
+    """The results of the contract tests that the verdict names, on the C++ backend."""
+    totals = {name: Counter() for name in NAMED}
+    for run in facts["runs"]:
+        record = read(evidence / run["stage"] / run["name"] / "run.json") or {}
+        if run["provider"] == "candidate":
+            for name, counts in record.get("named", {}).items():
+                totals[name].update(counts)
+    return {name: dict(counts) for name, counts in totals.items()}
+
+
+def groups(rows):
+    """What each group selected and how far it got. The processes of a split run count as one."""
+    found = {}
+    for row in rows:
+        group = found.setdefault(re.sub(r"-\d+$", "", row["run"]), Counter())
+        group.update(selected=row["selected"], reached=row["selected"] - row["not_run"], passed=row["passed"],
+                     failed=len(row["failed"]), skipped=len(row["skipped"]), not_reached=row["not_run"])
+    return {name: dict(counts) for name, counts in found.items()}
+
+
 def explain(seen, still_open):
     """What a watched result means. Only the C++ providers are affected, so the managed one is green in either case."""
     issue = seen["issue"]
@@ -127,11 +149,13 @@ def judge_system(folder, kind, system, committed):
                      "failed": list(causes(evidence, record, facts["open_issues"])), "not_run": len(record["not_run"]),
                      "seconds": record.get("seconds", 0), "peak_mb": record.get("peak_mb", 0),
                      "unproven": record.get("unproven", 0), "adapters": record.get("adapters", []),
-                     "most_instances": record.get("most_instances", 0),
+                     "most_instances": record.get("most_instances", 0), "starts": record.get("starts", []),
+                     "cases": record.get("cases", []),
                      "running": record.get("running", []), "windows": record.get("windows", []),
                      "surface_maintenance": record.get("surface_maintenance"),
                      "validation": validation_findings(evidence, record)})
-    result = {"system": system, "adapter": session["adapter"], "runs": rows,
+    result = {"system": system, "adapter": session["adapter"], "groups": groups(rows), "runs": rows,
+              "named": named(evidence, facts), "gpu_kept_on": session.get("gpu_kept_on"),
               "commit": facts["source"]["commit"], "native_sha256": facts["qualification"]["sha256"],
               "product_run": facts["qualification"]["producer"]["run"], "stopped": session["stopped"],
               "validation": session["validation"], "left_out": facts["left_out"],
@@ -185,6 +209,31 @@ def window_table(row):
     return [*lines, "", f"Vulkan loaders with this driver: {loaders}."]
 
 
+def group_table(result):
+    keys = "selected", "reached", "passed", "failed", "skipped", "not_reached"
+    return ["| Group | Selected | Reached | Passed | Failed | Skipped | Not reached |",
+            "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+            *(f"| {name} | {' | '.join(str(counts[key]) for key in keys)} |" for name, counts in result["groups"].items()),
+            ""]
+
+
+def named_table(result):
+    return ["", "| Contract test | Passed | Failed | Not run |", "| --- | ---: | ---: | ---: |",
+            *(f"| {name} | {counts.get('Passed', 0)} | {counts.get('Failed', 0)} | {counts.get('NotRun', 0)} |"
+              for name, counts in result["named"].items())]
+
+
+def cache_table(row):
+    lines = ["", "| Pipeline cache | Test took | Saved bytes | Vendor in its header | Given to the driver, answer | Result |",
+             "| --- | ---: | ---: | --- | --- | --- |"]
+    for start in row["starts"]:
+        vendor = "none" if start["vendor"] is None else f"0x{start['vendor']:04X}"
+        seeds = ", ".join(f"{size} bytes, {'taken' if answer == 0 else answer}" for size, answer in start["seeds"])
+        result = "not run" if start["ended"] == "dropped" else cell(". ".join(start["failures"])) or "ok"
+        lines.append(f"| {start['start']} | {start['seconds']} s | {start['bytes']} | {vendor} | {seeds or 'nothing'} | {result} |")
+    return lines
+
+
 def cell(text):
     return (text.splitlines() or [""])[0][:160].replace("|", "/")
 
@@ -207,7 +256,7 @@ def table(result, kind):
         return lines
     lines += [f"Adapter {adapter.get('name')}, {adapter.get('driver_name')} {adapter.get('driver_info')}. Commit "
               f"{result['commit']}, library {result['native_sha256']} from Product CI run {result['product_run']}. "
-              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "",
+              f"Validation layer {'on where asked' if result['validation'] else 'unavailable'}.", "", *group_table(result),
               "| Run | Ended | Selected | Passed | Skipped | Red | Not run | Validation errors | Seconds | Peak MB |",
               "| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |"]
     for row in result["runs"]:
@@ -226,7 +275,8 @@ def table(result, kind):
         counts = ", ".join(f"{row['unproven']} of {row['selected']} in {row['run']}" for row in unproven)
         lines += ["", f"Without a report of their adapter: {counts}. These tests run without the audit library."]
     for row in result["runs"]:
-        lines += window_table(row) if row.get("windows") else []
+        lines += window_table(row) if row.get("windows") else cache_table(row) if row.get("starts") else []
+    lines += named_table(result)
     for name, seen in result["watched"].items():
         lines += ["", f"`{name}`: **{seen['cpp']}** on C++, {seen['managed']} on managed. "
                   f"{explain(seen, seen['issue'] in result['open_issues'])}"]

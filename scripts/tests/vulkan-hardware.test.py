@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -19,12 +20,12 @@ from vulkan_hardware_bundle import gpu_facts, remaining, split, write_inventorie
 from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
 from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (BY_CATEGORY, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, OTHER_MODES, REHEARSAL, ROUTES, STAGES,
-                                  SYSTEMS, WATCHED, AdmissionRefusal, Run, admit, matrix_row, on_a_branch, open_issues,
-                                  runs, stage_minutes, windows)
-from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter, adapter_problems,
-                                 begin, count_reloads, keep_gpu_on, open_window, recheck, run_native, run_tests, run_window, share, stage,
-                                 unrecorded, window_seconds)
+from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, NAMED, OTHER_MODES,
+                                  OWNER_TEST, REHEARSAL, ROUTES, STAGES, SUBMIT_LOSS, SYSTEMS, WATCHED, AdmissionRefusal,
+                                  Run, admit, matrix_row, on_a_branch, open_issues, runs, step_minutes, windows)
+from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
+                                 adapter_problems, begin, count_reloads, ends_of, keep_gpu_on, open_window, recheck,
+                                 run_cache, run_native, run_tests, run_window, share, stage, unrecorded, window_seconds)
 from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, OPEN, SHARED, table, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
@@ -172,10 +173,24 @@ class WorkflowTests(unittest.TestCase):
             name = re.search(r"^        run: \$\{\{ matrix\.tool \}\} (\w+)$", step, re.M)
             if name:
                 found.append(name[1])
-                late = sum(run.stage == name[1] for run in runs("")) * GRACE_SECONDS / 60
-                self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", step)[1]), stage_minutes(name[1]) + late)
+                # A run that ends late takes the time from the next one, so only the last one can pass the sum.
+                self.assertGreater(int(re.search(r"timeout-minutes: (\d+)", step)[1]),
+                                   step_minutes(name[1]) + GRACE_SECONDS / 60)
                 self.assertEqual("steps.adapter.outcome == 'success'" in step, name[1] != "adapter")
         self.assertEqual(tuple(found), STAGES)
+        self.assertLessEqual({run.started_by for run in runs("")}, set(STAGES))
+
+    def test_what_a_pass_has_to_finish_comes_first_with_its_time_measured_without_any_saving(self):
+        # Minutes on the first paid Tesla T4, where every device started the GPU anew. The memory runs are not measured.
+        needed = {"rings/contracts": 7.1, "window/smoke": 0.5, "cache/pipelines": 1, "passes/memory": 1,
+                  "passes/memory-managed": 1, "rings/render-fixture": 0.4, "compute/render": 2.3, "rings/render": 3.8,
+                  "rings/native": 5.1, "rings/fixture": 5.1, "rings/loss": 1.2}
+        planned = {f"{run.stage}/{run.group or run.name}": run.minutes for run in
+                   sorted(runs(""), key=lambda run: STAGES.index(run.started_by)) if run.stage != "adapter"}
+        self.assertEqual(list(planned)[:len(needed)], list(needed))
+        for name, minutes in needed.items():
+            self.assertGreaterEqual(planned[name], minutes * 1.1, name)
+        self.assertLess(sum(needed.values()), SYSTEMS["linux"].clock * 0.6)
 
     def test_the_rehearsal_names_free_runners_only(self):
         for name, workflow in FREE.items():
@@ -405,6 +420,29 @@ class MachineTests(unittest.TestCase):
                          [("candidate", "passes"), ("control", "passes")])
         self.assertIn(f"FullyQualifiedName!~{MEMORY}", next(run.selection for run in planned if run.stage == "temporal"))
 
+    def test_a_case_that_can_crash_runs_alone_and_leaves_its_stacks(self):
+        planned = runs("")
+        losses = {run.name: run for run in planned if run.group == "loss"}
+        fixture = next(run for run in planned if run.name == "fixture")
+        self.assertEqual({name for name, run in losses.items() if not run.unloads}, {"loss-faulted-count-kept"})
+        self.assertEqual(losses["loss-faulted-count"].selection, losses["loss-faulted-count-kept"].selection)
+        self.assertEqual(len({run.selection for run in losses.values()}), 6)
+        self.assertLess(planned.index(fixture), min(map(planned.index, losses.values())))
+        for name in (OWNER_TEST, SUBMIT_LOSS):
+            self.assertIn(f"FullyQualifiedName!~.{name}", fixture.selection)
+            self.assertTrue(any(f"FullyQualifiedName~.{name}" in run.selection for run in losses.values()))
+        for run, kept, dumped in ((fixture, "1", False), (losses["loss-submit"], None, True),
+                                  (losses["loss-faulted-count-kept"], "1", True)):
+            with self.subTest(run=run.name):
+                env = environment(self.bundle, run, HARDWARE, self.root)
+                self.assertEqual(env.get(KEEP_DRIVER), kept)
+                self.assertEqual(env.get("DOTNET_DbgMiniDumpName"), str(self.root / "crash-%p.dmp") if dumped else None)
+
+    def test_the_processes_of_a_group_count_once_in_their_step(self):
+        self.assertEqual(sum(run.minutes for run in runs("") if run.group == "loss"), 7 * 3)
+        named = {(run.stage, run.group or run.name): run.minutes for run in runs("") if run.started_by == "passes"}
+        self.assertEqual(step_minutes("passes"), sum(named.values()))
+
     def test_a_gpu_that_cannot_be_kept_on_costs_time_and_ends_nothing(self):
         for answer, kept in (([sys.executable, "-c", ""], True), ([sys.executable, "-c", "raise SystemExit(1)"], False),
                              (["/nowhere/sudo"], False)):
@@ -452,10 +490,82 @@ class MachineTests(unittest.TestCase):
         native = replace(self.bundle.runs[0], name="native", kind="native")
         for adapter, stopped in ((T4, False), (LLVMPIPE, True)):
             with self.subTest(adapter=adapter["name"]), patch("vulkan_hardware_run.launch", launch):
-                record = run_native(self.session, replace(native, name=f"native-{stopped}"))
+                record = run_native(self.session, replace(native, name=f"native-{stopped}"), 180)
                 self.assertEqual((record["outcomes"], record["unproven"]), ({"Passed": 3}, 2))
                 self.assertEqual([seen["name"] for seen in record["adapters"]], [adapter["name"]])
                 self.assertEqual(bool(self.session.state["stopped"]), stopped)
+
+    def test_a_native_case_that_the_end_of_its_group_cuts_off_did_not_run(self):
+        self.bundle.facts["native_cases"] = [{"name": f"gpu.Wait.{name}", "command": ["./tests"], "env": {}}
+                                             for name in ("Hangs", "Cut", "Late")]
+        clock, limits = [0], []
+
+        def launch(command, env, log, seconds, **options):
+            limits.append(seconds)
+            clock[0] += seconds
+            return Ending("hung", -9, 1, 9000)
+
+        native = replace(self.bundle.runs[0], name="native", kind="native")
+        with patch("vulkan_hardware_run.launch", launch), patch("vulkan_hardware_run.time.monotonic", lambda: clock[0]):
+            record = run_native(self.session, native, 80)
+        self.assertEqual(limits, [60, 20])
+        self.assertEqual([row["test"] for row in record["failed"]], ["gpu.Wait.Hangs"])
+        self.assertEqual(record["not_run"], ["gpu.Wait.Cut", "gpu.Wait.Late"])
+        self.assertEqual([case["seconds"] for case in record["cases"]], [60, 20, 0])
+        clock[0] = 0
+        with patch("vulkan_hardware_run.launch", launch), patch("vulkan_hardware_run.time.monotonic", lambda: clock[0]):
+            self.assertEqual(len(run_native(self.session, replace(native, name="short"), 74)["not_run"]), 2)
+        self.assertEqual(limits[2:], [60])
+
+    def cache_run(self, starts):
+        """Two starts whose test process saves these bytes and reports these seeds."""
+        pending = iter(starts)
+
+        def run(session, part, seconds, extra):
+            data, seeds, outcomes = next(pending)
+            files = Path(extra["KE_VULKAN_PIPELINE_CACHE"])
+            if data is not None:
+                (files / "device.vkpipelinecache").write_bytes(data)
+            folder = self.root / "evidence" / part.stage / part.name / "observations"
+            folder.mkdir(parents=True)
+            (folder / "vulkan-1.jsonl").write_text("".join(
+                json.dumps({"kind": "pipeline_cache", "seed": size, "result": answer}) + "\n" for size, answer in seeds))
+            (folder.parent / "results.trx").write_text(self.results("Passed").replace('testName=', 'duration="00:01:02.5" testName='))
+            return {"ended": "finished" if outcomes else "dropped", "outcomes": outcomes}
+
+        self.setUp()
+        with patch("vulkan_hardware_run.run_tests", run):
+            return run_cache(self.session, replace(self.bundle.runs[0], stage="cache", name="pipelines", kind="cache"), 120)
+
+    def test_a_second_start_has_to_take_the_cache_that_the_first_one_saved(self):
+        def saved(vendor=ADAPTERS[HARDWARE].vendor, size=500, header=32):
+            return struct.pack("<4I", header, 1, vendor, 7864).ljust(size, b"x")
+
+        green, cold = {"Passed": 1}, (saved(), [[0, 0]], {"Passed": 1})
+        taken = (saved(size=600), [[500, 0], [600, 0]], green)
+        for name, starts, ended, red in (
+                ("taken", (cold, taken), "passed", []),
+                ("no file", ((None, [], green), (None, [], green)), "failed", ["cold", "warm"]),
+                ("another vendor", ((saved(vendor=0x10005), [], green), taken), "failed", ["cold"]),
+                ("no Vulkan header", ((saved(header=31), [], green), taken), "failed", ["cold"]),
+                ("only a header", ((saved(size=32), [], green), (saved(), [[32, 0]], green)), "failed", ["cold"]),
+                ("not offered", (cold, (saved(), [[0, 0]], green)), "failed", ["warm"]),
+                ("refused", (cold, (saved(), [[500, -3], [0, 0]], green)), "failed", ["warm"]),
+                ("red test", ((saved(), [], {"Failed": 1}), taken), "failed", ["cold"]),
+                ("no time for the second", (cold, (None, [], {})), "limit", [])):
+            with self.subTest(name=name):
+                record = self.cache_run(starts)
+                self.assertEqual((record["ended"], [row["test"] for row in record["failed"]]), (ended, red))
+                self.assertEqual(record["not_run"], ["warm"] if ended == "limit" else [])
+        self.assertEqual((record["starts"][0]["bytes"], record["starts"][0]["vendor"], record["starts"][0]["seconds"]),
+                         (500, 0x10DE, 62.5))
+
+    def test_the_named_contract_tests_are_counted_with_those_that_did_not_run(self):
+        self.case[1:3] = [f"Tests.{NAMED[0]}", f"Tests.{NAMED[0]}(compute: True)"]
+        (self.root / "discovery/rings-render.jsonl").write_text(json.dumps(self.case) + "\n")
+        self.assertEqual(self.run_with()["named"], {NAMED[0]: {"Passed": 1}})
+        shutil.rmtree(self.root / "evidence/rings")
+        self.assertEqual(self.run_with(outcome=None)["named"], {NAMED[0]: {"NotRun": 1}})
 
     def test_a_stage_without_time_left_is_dropped_by_name(self):
         self.session.state["deadline"] = 0
@@ -532,10 +642,10 @@ class MachineTests(unittest.TestCase):
                     self.assertEqual(write_inventories(self.bundle)[1], {
                         "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": 4})
 
-    def test_the_motion_and_camera_passes_run_before_the_long_ones(self):
-        names = [run.name for run in runs("") if run.stage == "passes"]
+    def test_the_passes_players_see_most_run_before_the_others(self):
+        names = [run.name for run in runs("") if run.rest]
         motion = next(run for run in runs("") if run.name == "motion")
-        self.assertLess(names.index("motion"), names.index("depth"))
+        self.assertEqual(names, ["scene", "world", "screen", "motion", "depth", "others"])
         for name in ("MotionTargetGpuTests", "MotionTargetLifecycleGpuTests", "FarFromOriginGoldenTests"):
             self.assertRegex(f"KhaozEngine.Tests.Gpu.{name}", motion.rest)
         # Nothing selects a run of the remaining facts but the facts themselves.
@@ -546,16 +656,29 @@ class MachineTests(unittest.TestCase):
     def test_no_test_goes_on_after_the_clock_and_the_window_gets_its_time(self):
         self.session.state["deadline"] = time.time() + 300
         rings, last = self.bundle.runs[0], replace(self.bundle.runs[0], stage="temporal", minutes=15)
-        self.assertLessEqual(share(self.session, last, {}) + GRACE_SECONDS, 300)
-        self.assertGreater(share(self.session, last, {}), 200)
-        self.assertLessEqual(share(self.session, rings, {}) + GRACE_SECONDS, 300 - 155)
+        late = time.monotonic() + 900
+        self.assertLessEqual(share(self.session, last, late) + GRACE_SECONDS, 300)
+        self.assertGreater(share(self.session, last, late), 200)
+        self.bundle.runs.append(replace(rings, stage="window", name="smoke", kind="window"))
+        self.assertLessEqual(share(self.session, rings, late) + GRACE_SECONDS, 300 - 155)
+        (self.root / "evidence/window/smoke").mkdir(parents=True)
+        (self.root / "evidence/window/smoke/run.json").touch()
+        self.assertGreater(share(self.session, rings, late), 200)
 
-    def test_every_process_of_a_split_run_gets_time_for_a_test_on_software(self):
+    def test_minutes_that_one_run_leaves_over_go_to_the_next(self):
+        first, second = (replace(self.bundle.runs[0], name=name, minutes=minutes) for name, minutes in (("a", 9), ("b", 3)))
+        parts = [replace(first, name=f"c-{number}", group="c", minutes=2) for number in (1, 2)]
+        self.assertEqual(ends_of([first, second, *parts], 100),
+                         {("rings", "a"): 640, ("rings", "b"): 820, ("rings", "c"): 940})
+        with patch("vulkan_hardware_run.time.monotonic", lambda: 160):
+            self.assertEqual(share(self.session, second, 820), 660)
+
+    def test_only_the_sample_is_cut_short_on_software(self):
         self.session.state["kind"] = REHEARSAL
-        part = replace(self.bundle.runs[0], minutes=9, group="others")
-        self.bundle.runs = [replace(part, name=f"others-{number}") for number in range(3)]
-        self.assertEqual(share(self.session, part, {}), 90)
-        self.assertEqual(share(self.session, replace(part, minutes=30), {}), 200)
+        run, late = self.bundle.runs[0], time.monotonic() + 540
+        for changes, seconds in (({}, 540), ({"rest": "."}, 90), ({"group": "others"}, 90)):
+            with self.subTest(changes=changes):
+                self.assertAlmostEqual(share(self.session, replace(run, **changes), late), seconds, delta=5)
 
     def test_red_tests_are_repeated_for_a_short_time_after_the_clock(self):
         self.session.state["deadline"] = time.time()
@@ -568,6 +691,12 @@ class MachineTests(unittest.TestCase):
             recheck(self.session, replace(self.bundle.runs[0], stage="recheck", name="managed", minutes=5))
         self.assertEqual(len(seconds), 1)
         self.assertTrue(20 < seconds[0] <= RECHECK_SECONDS - GRACE_SECONDS)
+
+    def test_the_first_process_of_a_split_run_takes_the_named_classes(self):
+        rows = [["Render.Tests", f"Tests.{name}.Case", f"{name}.Case", name] for name in ("Rare", "Usual", "Odd", "Common")]
+        parts = split(replace(Run(**{**self.bundle.facts["runs"][0], "systems": ("linux",)}), parts=2,
+                              first=r"\.(Usual|Common)$"), rows)
+        self.assertEqual([[row[3] for row in dealt] for _, dealt in parts], [["Common", "Usual"], ["Odd", "Rare"]])
 
     def test_a_long_run_deals_every_test_to_exactly_one_process(self):
         rows = [["Render.Tests", f"Tests.C{group}.Case{number}", f"{group}.{number}", str(number)]
@@ -702,7 +831,7 @@ class VerdictTests(unittest.TestCase):
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
                  open_issues=(), reason="differs", skipped=(), unproven=0, window=False, windows_seen=(), alone=False,
-                 stopped=None, most_instances=0, reloads=None):
+                 stopped=None, most_instances=0, reloads=None, selected=2, named=None, starts=()):
         folder = self.folder if alone else self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
@@ -714,7 +843,8 @@ class VerdictTests(unittest.TestCase):
                                              "driver_reloads": reloads})
         rows = [{"test": test, "method": test, "reason": reason} for test in failed]
         self.write(folder / "rings/render/run.json", {
-            "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": 2,
+            "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": selected,
+            "named": named or {}, "starts": list(starts),
             "outcomes": {"Passed": passed}, "unproven": unproven, "windows": list(windows_seen),
             "most_instances": most_instances,
             "surface_maintenance": {"machine": False, "archive": True} if windows_seen else None,
@@ -774,6 +904,35 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("With the loader's switch: 40 instances, 1 loads and 0 unloads of the driver, unloaded libraries: none. "
                       "Without it: 27 instances, 27 loads and 27 unloads of the driver, then no more (-9), "
                       "unloaded libraries: libGLX_nvidia.so.580 27 times.", text)
+
+    def test_the_summary_counts_each_group_and_the_named_tests(self):
+        self.evidence(HARDWARE, failed=["Tests.Ring"], passed=3, not_run=["Tests.Late"], selected=5,
+                      named={NAMED[0]: {"Passed": 2, "NotRun": 1}})
+        folder = self.folder / f"{ARTIFACTS[HARDWARE]}linux"
+        facts = json.loads((folder / "bundle.json").read_text())
+        run, record = facts["runs"][0], json.loads((folder / "rings/render/run.json").read_text())
+        facts["runs"] = [{**run, "name": name} for name in ("render-1", "render-2", "render-fixture")]
+        facts["selected"]["rings/render-fixture"] = 4
+        self.write(folder / "bundle.json", facts)
+        for name in ("render-1", "render-2"):
+            self.write(folder / f"rings/{name}/run.json", record)
+        result = self.judge(HARDWARE)["systems"][0]
+        self.assertEqual(result["groups"], {
+            "rings/render": {"selected": 10, "reached": 8, "passed": 6, "failed": 2, "skipped": 0, "not_reached": 2},
+            "rings/render-fixture": {"selected": 4, "reached": 0, "passed": 0, "failed": 0, "skipped": 0, "not_reached": 4}})
+        text = "\n".join(table(result, HARDWARE))
+        self.assertIn("| rings/render | 10 | 8 | 6 | 2 | 0 | 2 |", text)
+        self.assertIn(f"| {NAMED[0]} | 4 | 0 | 2 |", text)
+        self.assertIn(f"| {NAMED[1]} | 0 | 0 | 0 |", text)
+
+    def test_the_summary_shows_both_starts_of_the_cache_run(self):
+        cold = {"start": "cold", "ended": "finished", "seconds": 9.5, "bytes": 500, "vendor": 0x10DE, "seeds": [[0, 0]],
+                "failures": []}
+        self.evidence(HARDWARE, starts=[cold, {**cold, "start": "warm", "seconds": 4.5, "seeds": [[500, 0], [500, -3]],
+                                               "failures": ["the driver did not take it"]}])
+        text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
+        self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)
+        self.assertIn("| warm | 4.5 s | 500 | 0x10DE | 500 bytes, taken, 500 bytes, -3 | the driver did not take it |", text)
 
     def test_a_dropped_test_is_no_pass(self):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])

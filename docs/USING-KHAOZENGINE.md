@@ -16039,31 +16039,14 @@ type, `TileWorldRefusal.ObjectMissing` and `ObjectId`. Required foliage calls us
 Mutation service calls propagate the command and document reasons. MCP error responses retain human-readable
 text. See the [tool refusal table](../KhaozEngine.TileEdit.Tool/README.md#refusals).
 
-**Wiring into Claude Code.** To run TileEdit from source, pass the host library directory as
-`KhaozNativeLibPath`. See the [TileEdit source-run requirements](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
-
-```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
-```
-
-Or against the packaged tool, once installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
+**Wiring into Claude Code.** With the packaged tool installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
 
 ```bash
 claude mcp add ke-tileedit -- ke-tileedit
 ```
 
-Equivalent `.mcp.json` entry (repo-local form):
-
-```json
-{
-  "mcpServers": {
-    "ke-tileedit": {
-      "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
-    }
-  }
-}
-```
+A source run needs a native library, and renders need its gpu domain. The commands are in the
+[tool's README](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
 `TileEditingDocument`, the directory it came from, and the catalog paths it resolved. The world is
@@ -21465,8 +21448,9 @@ without sleeping.
 
 ## The engine's own backends are the only backends (default in 17.40.0, sole in 18.0.0)
 
-macOS boots on `MetalNative`, Windows on `Direct3D11Native`, Linux and everything else on `VulkanNative`.
-17.40.0 made those three the default and kept the Veldrid incumbents as a one-release opt-out. 18.0.0 deleted
+Which of them a platform boots on is in the
+[platform table](CROSS-PLATFORM.md#platform--backend-desktop-scope).
+17.40.0 made them the default and kept the Veldrid incumbents as a one-release opt-out. 18.0.0 deleted
 the incumbent backend, so there is nothing to opt out to: the three engine-owned backends are the only
 implementations the engine has, and `GpuBackendKind.Metal`, `.Vulkan`, `.Direct3D11` and `.OpenGL` are RETIRED
 tokens rather than live choices.
@@ -21483,8 +21467,8 @@ Four things a game has to know:
   registers the one it wants itself (`KhaozEngineMetal.Register()` and its two siblings). A default with no
   registered provider now throws `GpuBackendProviderMissingException` naming the package and the call, because
   there is no incumbent left to fall back to.
-- **A settings picker offers three rows, and maps the retired four.** `GpuBackendSelector.SupportedBackends()`
-  returns the live kinds only, and `IsBackendSupported` answers false for every retired member. A picker that
+- **A settings picker offers what the machine and the game support, and maps the retired four.** How to build the
+  list is in [Offer only backends that actually work](#offer-only-backends-that-actually-work). A picker that
   still lists `Metal` / `Vulkan` / `Direct3D11` shows a row that cannot be selected, and a stored preference
   naming one is redirected (see below) rather than honoured.
 - **The boot line says `(default)`.** It said `(OS probe)`, which was fine while a native backend could only be
@@ -21669,7 +21653,7 @@ registered again with a DIFFERENT instance is re-probed, including when that reg
 outgoing provider's probe is still running. `IsBackendSupported(kind)` asks about one. `OpenGL` is never
 offered, because there is no windowed GL device path.
 
-**Since 18.0.0 the list carries exactly the three native kinds**, in the order `MetalNative`, `VulkanNative`,
+**The list can hold only the three native kinds**, in the order `MetalNative`, `VulkanNative`,
 `Direct3D11Native`. A kind appears only where its provider is registered, and the retired members are never
 offered, because `IsBackendSupported` answers false for every one of them. **Map every kind you can be
 handed.** A picker written against the three retired Veldrid kinds renders the machine's DEFAULT as an unknown
@@ -21934,13 +21918,11 @@ resolved at runtime, and a machine without one is answered by the probe rather t
 package's registration surface is that one method. Its structured refusal enums and exceptions also expose
 engine-only reasons and diagnostic values.
 
-Whether the machine can run it is the separate question `IsBackendSupported` answers, through this package's own
-functional probe: a Vulkan loader, a throwaway instance at the 1.3 floor, then every physical device checked for
-apiVersion at or above 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, a host-visible
-`HOST_COHERENT` memory type, `maxDescriptorSetUniformBuffersDynamic` at or above what the engine's pipeline
-layouts spend, and a graphics queue family. The instance is destroyed before the answer comes back. The probe
-never throws, so a machine with no loader, no ICD or a pre-1.3 driver is a plain false: on macOS, which has no
-Vulkan loader, that is the answer you get and it is the correct one.
+Whether the machine can run it is the separate question `IsBackendSupported` answers. The probe never throws, so a
+machine with no loader, no driver or a driver below Vulkan 1.3 is a plain false. It opens a whole device, see
+[Offer only backends that actually work](#offer-only-backends-that-actually-work) for when to ask. An ordinary
+start on the default backend does not ask first. It opens the device directly and refuses with a
+[reason](../KhaozEngine.Gpu.Vulkan/README.md#refusals).
 
 ### Diagnostics and levers on the native Vulkan backend (17.32.0)
 
@@ -22295,15 +22277,9 @@ Veldrid backends accepted the combination and nothing in this engine creates it:
 rebased per frame by the uniform ring, and a structured binding of the same buffer would read whichever frame
 segment it landed on. Create two buffers.
 
-**And the ring's other consequence holds here exactly as it does on the two native siblings (17.39.0): a uniform
-write lands when you make it, not when the list is submitted.** A record-time `IGpuCommandList.UpdateBuffer` to a
-uniform buffer on `MetalNative` is a memcpy into that frame's own segment, so two writes to the SAME range inside
-one frame leave the second value for every draw of that frame, including the draws you recorded between them.
-The deleted `GpuBackendKind.Metal` ordered the write against the draws instead, so this was a real difference
-between the two Metal backends rather than a note about Metal, measured on both in one machine and one process
-by `RecordTimeUniformRewriteGpuTests` while both shipped. Address per-draw or per-pass uniforms by dynamic offset
-(`GpuBufferRange` plus the offset overload of `SetGraphicsResourceSet`), which is what the engine's own renderers
-do, or re-upload a whole CPU mirror whose already-recorded slots keep the bytes they had.
+**A record-time uniform write keeps its place in the list.** A draw reads what the list wrote before it, and a later
+write to the same bytes does not reach back to it. Direct3D 11 behaves differently, so read
+[Two writes to one uniform range](#two-writes-to-one-uniform-range) before you rewrite a range in a recording.
 
 WINDOWED creation is real
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581), and what a windowed request can still be refused for is
@@ -22486,18 +22462,10 @@ those bodies are `NoInlining`, so registering off macOS loads no Objective-C and
 Registering is a fact about your app's WIRING, and whether this machine can run the backend is the separate
 question `IsBackendSupported` answers.
 
-Whether the machine can run it is that separate question, answered through this package's own functional probe:
-the device `KE_METAL_DEVICE` names (the system default when it names none), then four reads off it. It asks
-about the device the backend would actually USE, so on a dual-GPU Mac with that variable set the probe and the
-created device are the same device rather than two that happen to agree. A device that reports a NAME, which is what
-`GpuCapabilities.DeviceName` parity depends on. `supportsFamily:` at or above the floor, meaning any
-`MTLGPUFamilyApple` generation or `MTLGPUFamilyMac2`, so an Apple silicon Mac clears it on both arms and an
-Intel Mac on a supported macOS clears it on the second. A device buffer-offset alignment that divides the
-uniform ring's 256-byte stride, which is the one number that would otherwise corrupt every ring bind on a
-machine with coarser granularity. And `supportsTextureSampleCount:` for 1, which is where the MSAA limit walk
-starts. The device is released before the answer comes back, and the probe never throws, so a machine that
-cannot answer at all is a plain false. Off macOS the answer is false with the PLATFORM named rather than the
-machine, which is not a fault and is the same shape the Direct3D 11 package gives off Windows.
+The probe opens the system default device and closes it, see
+[Offer only backends that actually work](#offer-only-backends-that-actually-work) for when to ask. It needs the
+engine's native library, which ships for Apple silicon only, so an Intel Mac answers false. It never throws. Off
+macOS the answer is false too, which is not a fault.
 
 ### How many command lists may be open at once (`IGpuCommandList.Begin` / `End`, 17.30.0)
 
@@ -22680,8 +22648,8 @@ depth above 4 can destroy a resource the GPU has not finished reading.
 
 ### Uniform buffers on the native Vulkan backend (17.32.0)
 
-The same three things are true on `GpuBackendKind.VulkanNative`, for the same reason and with one different
-number, and again only the first can make it refuse something the other backends accept.
+`GpuBackendKind.VulkanNative` keeps one copy of a uniform buffer per frame too. Of the three points below only the
+first can make it refuse something the other backends accept.
 
 **A uniform buffer may not also be something else there either.** Creating a buffer as
 `GpuBufferUsage.UniformBuffer | GpuBufferUsage.StructuredBufferReadOnly` (or with either read-write structured
@@ -22694,17 +22662,13 @@ carries that base, so the vertex, index, indirect or storage read would address 
 read addressed the current one, and one frame's data would be read as another's with nothing thrown. Create two
 buffers instead. Nothing in the engine or in any game does this today, which is why the refusal is safe to have.
 
-**A uniform write lands when you make it, not when the list is submitted.** A record-time
-`IGpuCommandList.UpdateBuffer` to a uniform buffer there is a memcpy straight into GPU-visible memory. On that
-backend the write it replaces was not a stall but a render-pass split plus a full pipeline flush plus a global
-memory barrier, so the same rule applies with a different cost behind it: two writes to the SAME range inside
-one recording leave the second value for every draw of that recording, including draws you recorded between them.
+**A record-time uniform write keeps its place in the list**, unlike on Direct3D 11. See
+[Two writes to one uniform range](#two-writes-to-one-uniform-range).
 A recording submitted with writes of its own keeps them, as on Direct3D 11: the next recording's writes go to
-another copy, so a headless loop that never presents still draws each frame with its own uniforms. Address
-per-draw uniforms by dynamic offset, which is what the engine's own renderers do. The three ordering rules in the
-Direct3D 11 section above apply here unchanged, and rule 2 always applies, because a Vulkan draw fixes its copy
-when it is recorded: make a recording's first uniform write before its first draw or dispatch. The read-side
-rule applies unchanged too: once a recording that follows a writing submission has written a uniform, every
+another copy, so a headless loop that never presents still draws each frame with its own uniforms. The three
+ordering rules in the Direct3D 11 section above apply here unchanged, and rule 2 always applies, because a Vulkan
+draw fixes its copy when it is recorded: make a recording's first uniform write before its first draw or
+dispatch. The read-side rule applies unchanged too: once a recording that follows a writing submission has written a uniform, every
 uniform buffer it binds is read from the fresh copy, so write each one it reads inside it or through
 `IGpuDevice.UpdateBuffer`. A setup-buffer flush from a `WaitForIdle` or a `Map` in the middle of a recording is
 not a submission and moves nothing, and an upload only appends to the setup buffer.
@@ -22719,6 +22683,30 @@ The field lever is `KE_VULKAN_FRAMES_IN_FLIGHT=<n>`, default 3, and its range is
 16**. One frame in flight is honest on Direct3D 11, where the number sizes uniform rings alone. Here it also
 sizes each command list's pools, so 1 would make every `Begin` wait for its own previous record to finish on the
 GPU, which is a synchronous round trip per recording rather than one frame of latency.
+
+### Two writes to one uniform range
+
+One recording writes red, draws A, writes blue to the same bytes and draws B:
+
+| Backend | A | B |
+| --- | --- | --- |
+| Vulkan and Metal | red | blue |
+| Direct3D 11, and the managed control providers of the comparison suites | blue | blue |
+
+Vulkan and Metal copy the bytes in list order. Direct3D 11 puts them into the frame's memory at once, so the last
+write counts for every draw of the recording. Before 25.0.0 Vulkan and Metal did that too. A draw between two
+writes of one recording can therefore look different after a repin.
+
+`IGpuDevice.UpdateBuffer` is not part of a list and has no place in its order. What it writes reaches every draw
+of a recording that is not submitted yet, also a draw recorded before the call. On Vulkan and Metal a draw that
+follows the list's own write to those bytes keeps that write. Metal refuses the call when the GPU already works on
+a part of that recording that reads the bytes.
+
+**Give each draw or pass its own range**, and the picture is the same on every backend. Pack one slot per draw,
+upload the slots before the first draw and select one with a dynamic offset (`GpuBufferRange` plus the offset
+overload of `SetGraphicsResourceSet`). The engine's renderers do this. A whole CPU mirror can go up again as long
+as the slots of earlier draws keep their bytes. On Vulkan and Metal a recorded write also ends the open render
+pass, so one upload ahead of the draws costs less than one per draw.
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 
@@ -22900,9 +22888,9 @@ nature, so a value that is right on one machine is wrong on the next, and "nothi
 sends you to check your spelling when the real answer is usually that the machine changed. There is no
 unrecognized VALUE, because anything that is not `warp`, `hardware` or an integer is read as a name substring.
 
-The reason this exists is CI integrity rather than convenience. The engine's Windows golden leg runs on WARP only
-because `windows-latest` carries no hardware adapter and DXGI falls back, so a runner image that grew a
-paravirtual adapter would silently change the rasterizer the committed goldens are compared on. If you gate
+The reason this exists is CI integrity rather than convenience. The engine's Direct3D 11 golden leg pins WARP.
+Without the pin DXGI would pick the adapter, so a runner image that grew a paravirtual one would silently change
+the rasterizer the committed goldens are compared on. If you gate
 anything on golden images, pin the adapter rather than inheriting whatever the machine has.
 
 **`KE_D3D11_DEBUG=1` also switches on the Direct3D debug layer**, alongside the shader-compile half described
@@ -28442,7 +28430,7 @@ on Render3D, so a Game2D-only game can use `Shot2D` without dragging in the 3D r
 `Shot3D` method is an extension in **`KhaozEngine.Snapshot.Render3D`** (which adds the Render3D dependency). These
 are tooling packages and are **not** in the `Game2D`/`Game3D` umbrellas, so a snapshot tool project adds the ref(s)
 it needs directly: `KhaozEngine.Snapshot` for 2D, plus `KhaozEngine.Snapshot.Render3D` for 3D. A runnable example
-lives in `SnapshotTool` (`dotnet run --project SnapshotTool -- /tmp/ke-snapshot-demo`), the canonical shape every
+lives in `SnapshotTool` ([how to run it](../SnapshotTool/README.md#run)), the canonical shape every
 game's `tools/SnapshotTool` mirrors (same `SnapshotHost.Main(args, Register)` entry point and `SnapshotTool` name).
 
 **Comparing renders from the command line: `SnapshotTool diff` / `score`.** Both subcommands compare PNGs through
@@ -28456,7 +28444,7 @@ original render form, unchanged.
 dotnet run --project SnapshotTool -- diff a.png b.png --tolerance 0.06 --grid 32x18 --out heat.png
 
 # Score a rendered PNG against a committed golden grid txt (dimensions read from its header).
-dotnet run --project SnapshotTool -- score render.png KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal.txt
+dotnet run --project SnapshotTool -- score render.png KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal-native.txt
 ```
 
 `diff` requires equal dimensions and downsamples both to the grid; `score` deserializes the golden, reads its

@@ -97,11 +97,19 @@ void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window
         create_instance(desc.validation, wsi);
     }
     if (window_lease_ != nullptr) {
-        if (instance_api_.vkGetPhysicalDeviceSurfaceSupportKHR == nullptr ||
-            instance_api_.vkGetPhysicalDeviceSurfaceFormatsKHR == nullptr ||
-            instance_api_.vkGetPhysicalDeviceSurfacePresentModesKHR == nullptr)
-            gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
-                               "The instance lacks Vulkan surface query commands", {.kind = window_kind_});
+        const std::array queries{
+            std::pair{"vkGetPhysicalDeviceSurfaceSupportKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfaceSupportKHR != nullptr},
+            std::pair{"vkGetPhysicalDeviceSurfaceFormatsKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfaceFormatsKHR != nullptr},
+            std::pair{"vkGetPhysicalDeviceSurfacePresentModesKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfacePresentModesKHR != nullptr},
+        };
+        for (const auto& [command, available] : queries) {
+            if (!available)
+                gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                                   "The Vulkan driver lacks a window surface command", {.kind = window_kind_}, command);
+        }
         surface_.emplace(*window_lease_, get_instance_proc_, instance_, nullptr);
     }
     select_adapter(desc);

@@ -158,7 +158,10 @@ internal static class PairedRendererParity
         Assert.Equal(managed.ResolvedPointShadows, native.ResolvedPointShadows);
         Assert.Equal(PointShadowWork(managed.LastShadowPassDiagnostics), PointShadowWork(native.LastShadowPassDiagnostics));
         Assert.Equal(managed.PointLightClusters, native.PointLightClusters);
-        Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
+        // Native carries no volume records yet and draws a column plane only where its record reaches no receiver.
+        if (managed.WaterColumnLightDiagnostics.OptedInPlanes == 0)
+            Assert.Equal(managed.WaterVolumeClusters, native.WaterVolumeClusters);
+        Assert.Equal(managed.WaterColumnLightDiagnostics, native.WaterColumnLightDiagnostics);
         Assert.Equal(managed.LastWaterStats, native.LastWaterStats);
     }
 

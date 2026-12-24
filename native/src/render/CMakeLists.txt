@@ -47,6 +47,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_state.cpp
     water_clipmap.cpp
     water_clipmap_buffers.cpp
+    water_column_copy.cpp
     water_images.cpp
     water_pass.cpp
     point_caster_index.cpp
@@ -144,7 +145,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 7 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 8 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)

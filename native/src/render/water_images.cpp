@@ -7,7 +7,8 @@
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t accepted_parts = KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CLIPMAP;
+constexpr uint32_t accepted_parts =
+    uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP | KHAOZ_RENDER_WATER_COLUMN_LIGHT;
 constexpr int32_t maximum_swell_components = 8;
 constexpr int32_t maximum_ripple_components = 12;
 
@@ -47,6 +48,8 @@ template <typename Row> Row read_row(std::span<const std::byte> rows, std::size_
     std::memcpy(&row, rows.data() + index * sizeof(Row), sizeof(Row));
     return row;
 }
+
+bool lights_column(const khaoz_render_water_look& look) noexcept { return look.column_extinction[3] != 0.0F; }
 
 bool displaces(const khaoz_render_water_look& look) noexcept {
     return look.swell_amplitude > 0.0F && look.swell_wavelength > 0.0F;
@@ -140,6 +143,9 @@ void pack_look(water_uniform& uniform, const khaoz_render_water_look& look, floa
     uniform.surf_params = {unit(look.surf_strength), 0.0F, managed_max(look.surf_band_width, 1e-3F),
                            look.surf_crest_bias};
     uniform.surf_shape = {managed_max(look.surf_trail_width, 0.0F), unit(look.surf_amplitude_collapse), 0.0F, 0.0F};
+    uniform.column_extinction = lanes(look.column_extinction);
+    uniform.column_scattering = lanes(look.column_scattering);
+    uniform.column_albedo = lanes(look.column_albedo);
 }
 
 void append_quad(std::vector<frame_vec3>& vertices, const khaoz_render_water_plane& plane) {
@@ -168,6 +174,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     clipmaps.clear();
     clipmap_extent = {};
     draws.clear();
+    column_planes = 0;
     queued = count != 0 || packet.water.parts != 0;
     supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
                 (packet.water.parts & ~accepted_parts) == 0;
@@ -187,6 +194,7 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         supported = supported && draws_natively(plane, look);
         if (!supported)
             return;
+        column_planes += lights_column(look) ? 1U : 0U;
         for (std::size_t axis = 0; axis < 3; ++axis)
             plane.center[axis] -= origin.at(axis);
         const auto route = route_of(plane, look);
@@ -212,6 +220,8 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         uniform = frame;
         pack_look(uniform, look, packet.view.effect_time_seconds);
         uniform.surf_shape[2] = plane.center[1];
+        if (lights_column(look))
+            uniform.column_albedo[3] = view.column_noise;
     }
     if (!clipmaps.empty())
         clipmap_extent = rings;

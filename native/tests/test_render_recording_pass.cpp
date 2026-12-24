@@ -4,6 +4,8 @@
 #include "render/gfx/recorder.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render/point_shadow_pass.hpp"
+#include "render/water_column_copy.hpp"
+#include "render/water_pass.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <algorithm>
@@ -93,6 +95,21 @@ class after_fixture final : public recording_pass {
     void abandon() noexcept override {}
 };
 
+// Writes what the water reads, apart from the shadow atlas.
+class water_input_fixture final : public recording_pass {
+  public:
+    water_input_fixture() : recording_pass(recording_slot::opaque) {}
+
+    pass_access access(const pass_context&) const override {
+        static constexpr std::array<recording_target, 4> targets{frame_target::color, frame_target::depth,
+                                                                 frame_target::depth_color, water_column_color};
+        return {.writes = targets};
+    }
+    void prepare(pass_context&) override {}
+    void record(pass_context&) override {}
+    void abandon() noexcept override {}
+};
+
 struct view_packet {
     khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(view_packet), 2};
     std::array<khaoz_render_packet_block, 2> blocks{{
@@ -152,7 +169,7 @@ struct recording_fixture {
 };
 
 TEST_SUITE("RenderRecordingPass") {
-    TEST_CASE("Opaque point shadow sampling requires a preceding atlas publication") {
+    TEST_CASE("Shadow sampling requires a preceding atlas publication") {
         khaoz::gpu::test::headless device;
         {
             recording_fixture fixture{device.id};
@@ -162,19 +179,35 @@ TEST_SUITE("RenderRecordingPass") {
             frame.view.internal_height = 6;
             frame.view.display_width = 6;
             frame.view.display_height = 6;
-            frame.images.point_lights.records.resize(1);
-            pass_list passes;
-            const directional_shadow_pass* directional{};
-            SUBCASE("Point only") {}
-            SUBCASE("Combined") {
+            const auto map_shadows = [&] {
                 frame.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
                 frame.shadow.resolution = 256;
                 frame.shadow.cascade_count = 1;
-                auto producer = std::make_unique<directional_shadow_pass>(upload);
-                directional = producer.get();
-                passes.push_back(std::move(producer));
+            };
+            pass_list passes;
+            auto slot = recording_slot::opaque;
+            auto atlas = point_shadow_target.front();
+            SUBCASE("Point only") {
+                frame.images.point_lights.records.resize(1);
+                passes.push_back(std::make_unique<p1_opaque>(upload));
             }
-            passes.push_back(std::make_unique<p1_opaque>(upload, directional));
+            SUBCASE("Combined") {
+                frame.images.point_lights.records.resize(1);
+                map_shadows();
+                auto producer = std::make_unique<directional_shadow_pass>(upload);
+                const auto* directional = producer.get();
+                passes.push_back(std::move(producer));
+                passes.push_back(std::make_unique<p1_opaque>(upload, directional));
+            }
+            SUBCASE("Water column") {
+                map_shadows();
+                frame.images.water.queued = true;
+                frame.images.water.column_planes = 1;
+                passes.push_back(std::make_unique<water_input_fixture>());
+                passes.push_back(std::make_unique<water_pass>());
+                slot = recording_slot::after_opaque;
+                atlas = directional_shadow_target.front();
+            }
             const khaoz_render_renderer_desc desc{sizeof(desc),
                                                   KHAOZ_RENDER_DESCRIPTOR_VERSION,
                                                   device.id,
@@ -187,10 +220,10 @@ TEST_SUITE("RenderRecordingPass") {
             fixture.begin(6, fixture_frame::successful);
             try {
                 recording.record(fixture.renderer, frame, fixture.list.borrow(), {});
-                FAIL("Opaque recording accepted an absent point shadow writer");
+                FAIL("The recording accepted an absent shadow writer");
             } catch (const recording_dependency_failure& failure) {
-                CHECK(failure.slot == recording_slot::opaque);
-                CHECK(failure.target == point_shadow_target.front());
+                CHECK(failure.slot == slot);
+                CHECK(failure.target == atlas);
             }
             fixture.submit();
         }

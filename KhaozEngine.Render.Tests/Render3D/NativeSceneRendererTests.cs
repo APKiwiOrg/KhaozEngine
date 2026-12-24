@@ -151,9 +151,11 @@ public sealed partial class NativeSceneRendererTests
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
+        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: 0);
         scene.Begin();
         scene.Draw(in draw);
         scene.DrawSkinned(skin, pose);
+        scene.DrawWater(in water);
         scene.PrepareFrame(Width, Height);
         using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
             Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
@@ -168,6 +170,7 @@ public sealed partial class NativeSceneRendererTests
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Draw(in keyed);
             scene.DrawSkinned(keyedSkin, pose);
+            scene.DrawWater(in water);
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
             scene.PrepareFrame(Width, Height);
@@ -183,6 +186,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
+        Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);

@@ -15,7 +15,8 @@ order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
 waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
-resolve, and refuses a frame that uses any other water input described here.
+resolve. It lights the water column of a plane whose body has no depth, with the same colour copy, and
+refuses a frame that uses any other water input described here.
 
 ## The flow
 

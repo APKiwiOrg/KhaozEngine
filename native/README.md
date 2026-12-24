@@ -1306,26 +1306,30 @@ and the frame block turns fog on when atmosphere is active.
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
 light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The
-palette travels here because environment settings carry it only for a Sky background, and water
-reflects it over any background. Look rows (kind 29) hold one distinct look each, with its overrides
-applied, and the row index is the look number. Plane rows (kind 30) keep queue order and absolute
-centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 31)
-with 97 line positions per axis relative to the render origin. A plane on the clipmap grid carries its
-level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
-The producer computes the axes, the level counts, the angles and the palette, because their powers,
-logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
-row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT`, more than ten levels with
-`WATER_LEVEL_COUNT`, and more planes than a 32-bit buffer size can name at their largest grid with
-`BLOCK_COUNT`.
+palette travels here because environment settings carry it only for a Sky background, and water reflects
+it over any background. Look rows (kind 29) hold one distinct look each, with its overrides applied, and
+the row index is the look number. A look that lights the water column also carries the extinction,
+scattering and albedo derived from its color and clarity, so that fit has one implementation, in
+Render3D. Plane rows (kind 30) keep queue order and absolute centres. Each names its look and, when it
+draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
+to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
+carry the cell size, ring size and geomorph band all planes share. The producer computes the axes, the
+level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
+.NET bit for bit. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
+reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
+than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES` and `WATER_CLIPMAP` as its only parts. Every look
-must use procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels.
-The FFT ocean, optical fields, bathymetry, column light, volume records, caustics and bounded surfaces each
-refuse the frame as Water. Packing subtracts the render origin, skips each plane whose box, grown by the
-reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane,
-zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a
-clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
-queue index.
+Water (19) needs at least one plane, and `WATER_PLANES`, `WATER_CLIPMAP` and `WATER_COLUMN_LIGHT` as its
+only parts. Every look must use procedural waves, and a plane whose swell displaces it needs either
+focus axes or clipmap levels. The FFT ocean, optical fields, bathymetry, volume records, caustics and
+bounded surfaces each refuse the frame as Water. A plane that lights the column also dims every lit
+receiver in its body, through a volume record. The producer therefore adds `WATER_VOLUMES` for such a
+plane, which refuses the frame, unless the floor of the body is its surface and the body holds no
+receiver. Packing subtracts the render origin, skips each plane whose box, grown by the reach of its
+swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane, zero for a
+skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a clipmap.
+Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the queue
+index.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
@@ -1345,6 +1349,18 @@ and atmosphere rows of the rigid set once every pass has published them, and bin
 for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches.
+
+A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
+Directly before the water pass, a frame with such a plane copies the scene color, whether or not the
+view reaches the plane. With MSAA that is a resolve into the single-sample scene color that preserves
+the multisampled source, which the water still draws into and the final resolve overwrites. Otherwise it
+is a copy of the base level into `water.column-color`, a one-level image of the scene format and
+internal size. The copy belongs to the frame targets, is replaced with them, and leaves with the first
+recorded frame that has no such plane. It holds the ground decals, which the opaque copy of a resolving
+frame does not. The column also reads the cascade atlas and the frame block, whose shadow strength is
+zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
+any other. Recorded diagnostic 24 holds the number of planes that light the column, seen or not, and
+which of the two copies ran. A view without such a plane has none.
 
 A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
 record, and the sets of both programs that name the old slot buffer leave with it. A refused record forgets

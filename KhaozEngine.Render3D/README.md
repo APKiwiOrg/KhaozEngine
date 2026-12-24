@@ -40,7 +40,11 @@ Blob shadows and ground decals draw natively in HDR, LDR, 4x MSAA, atmosphere fo
 its own look and as a flat quad, through the camera-focused grid or on the clipmap. `LastWaterStats` reports the
 clipmap grids the last recorded view with water built, as the managed renderer does, so a preparation that is
 never drawn and a refused draw leave it alone. A frame refuses with `Water` when it uses the FFT ocean, an
-optical field, `Post.Water.Bathymetry`, `WaterColumnLight`, `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
+optical field, `Post.Water.Bathymetry`, `UnderwaterSunlight`, caustics or a `WaterSurfaceMesh`.
+`WaterColumnLight` draws natively for a plane whose `FloorY` equals its `SurfaceY`, and
+`WaterColumnLightDiagnostics` reports it as the managed renderer does. Any deeper or unbounded body also dims
+the lit receivers under it, which the native renderer cannot do yet, so such a plane refuses with `Water`.
+`WaterVolumeClusters` stays empty on the native renderer.
 Contact ambient occlusion draws natively in the lit and MotionVectors views and on frames that resolve
 temporally with either history detail. The native renderer creates its GPU resources while it records, so a refusal shows in
 `EffectiveAmbientOcclusion` after the draw and not after `PrepareFrame`. A later view that does not record

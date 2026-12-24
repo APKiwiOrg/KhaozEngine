@@ -180,12 +180,14 @@ PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
 PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
-PIN_SIZE(water_look, 248);
+PIN_SIZE(water_look, 296);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
 PIN_FIELD(water_look, swell_components, 164);
 PIN_FIELD(water_look, ripple_components, 188);
 PIN_FIELD(water_look, wave_source, 244);
+PIN_FIELD(water_look, column_extinction, 248);
+PIN_FIELD(water_look, column_albedo, 280);
 PIN_SIZE(water_plane, 32);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
@@ -531,9 +533,11 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
+    const auto noise_phase = frame.temporal.resolve() ? view.frame_index % water_column_noise_phases : 0;
     frame.images.water.pack(*this, {.raster = std::span{frame.images.model}.first<16>(),
                                     .light_color = frame.post.key_color,
-                                    .atmosphere = frame.images.environment.has_atmosphere});
+                                    .atmosphere = frame.images.environment.has_atmosphere,
+                                    .column_noise = static_cast<float>(noise_phase)});
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.rigid.pack(rigid, view, lookup,

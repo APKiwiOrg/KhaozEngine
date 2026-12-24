@@ -1,8 +1,10 @@
 #include "water_pass.hpp"
 
+#include "directional_shadow_pass.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "renderer_state.hpp"
+#include "water_column_copy.hpp"
 
 namespace khaoz::render {
 namespace {
@@ -10,9 +12,12 @@ namespace {
 using binding = gfx::resource_binding;
 using enum frame_target;
 
-constexpr std::array water_targets{recording_target{color}, recording_target{depth}, recording_target{depth_color},
-                                   atmosphere_sky_view_target[0]};
-constexpr std::array ms_water_targets{ms_scene_color, water_targets[1], water_targets[2], water_targets[3]};
+// The parts that come and go stand at the ends, so every frame reads one run of the list.
+constexpr std::array water_targets{
+    atmosphere_sky_view_target[0], recording_target{color}, recording_target{depth},
+    recording_target{depth_color}, water_column_color,      directional_shadow_target[0]};
+constexpr std::array ms_water_targets{water_targets[0], ms_scene_color,   water_targets[2],
+                                      water_targets[3], water_targets[4], water_targets[5]};
 constexpr std::array point_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
 constexpr std::array point_attributes{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
 constexpr std::array ring_stream{gfx::vertex_stream{sizeof(water_clipmap_vertex)}};
@@ -93,9 +98,14 @@ void water_neutral_resources::abandon() noexcept {
 pass_access water_pass::access(const pass_context& context) const {
     const auto& images = context.frame.images;
     const std::span targets = context.targets.layout().key().output.samples > 1 ? ms_water_targets : water_targets;
-    return {.reads = targets.first(images.environment.has_atmosphere ? 4U : 3U),
-            .writes = targets.first(1),
-            .active = images.water.queued};
+    const std::size_t first = images.environment.has_atmosphere ? 0 : 1;
+    std::size_t last = targets.size();
+    if (images.water.column_planes == 0)
+        last -= 2;
+    else if (!has_directional_shadow(context.frame.shadow))
+        --last;
+    return {
+        .reads = targets.subspan(first, last - first), .writes = targets.subspan(1, 1), .active = images.water.queued};
 }
 
 void water_pass::ensure_buffers(gfx::device gpu, const water_images& water) {
@@ -135,6 +145,8 @@ void water_pass::bind_shared_rows(pass_context& context) {
     const auto& rows = rigid.bindings();
     const binding field{neutral_.field.borrow().id()};
     const binding point{rigid.point_sampler().id()};
+    const auto scene_color =
+        context.frame.images.water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
     const std::array bindings{field,
                               binding{neutral_.linear_clamp.borrow().id()},
                               binding{neutral_.ocean.borrow().id()},
@@ -150,7 +162,7 @@ void water_pass::bind_shared_rows(pass_context& context) {
                               rows.shared(7),
                               rows.shared(8),
                               rows.shared(0),
-                              binding{neutral_.color.borrow().id()},
+                              binding{scene_color.id()},
                               binding{neutral_.point_clamp.borrow().id()}};
     for (auto* program : {&surface_, &rings_}) {
         if (program->pipeline != nullptr)

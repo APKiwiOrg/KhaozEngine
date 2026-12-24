@@ -597,6 +597,16 @@ of planes, draw no water, switch to the focused grid and back, and turn one plan
 the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
 Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
 swell facet and whitecap checks of the managed renderer on native pixels.
+The column light cases draw clear and murky water beside a plane without column light, over a shallow shelf with
+decals and a deep bed. One caster crosses the waterline, one throws its shadow on open water and one lies below the
+surface. They run in HDR with bloom and ambient occlusion, LDR, 4x MSAA in both, supersampling, an orthographic
+view, 300 km from the origin, atmosphere fog, a temporal frame with default settings and a combined frame with MSAA,
+fog, a light and a skin that stands in the water. The frames also hide the lit plane, drop the opt-in, draw no
+water, turn the shadow map off, put the sun below the horizon, switch to the focused grid and replace the shadow
+atlas. Each compares the plane slots with their noise phase, `WaterColumnLightDiagnostics` and the pixels. Two more
+rows opt in and out, change the internal size and the sample count, and drop or refuse another view before each
+frame. All of them use bodies without depth, and `WaterVolumeClusters` is not compared while a plane lights the
+column, because only managed makes a volume record for it.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -650,6 +660,9 @@ the recorded one in use. A refused water image, buffer, set or pipeline fails it
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
+replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
+sizes and sample counts on both renderers and finds the column copy alive in the same frames.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request

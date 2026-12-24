@@ -814,6 +814,10 @@ typedef struct khaoz_render_water_look {
     float surf_trail_width;
     float surf_amplitude_collapse;
     uint32_t wave_source;
+    /* All zero without column light. RGB extinction and scattering are per metre. */
+    float column_extinction[4]; /* The last lane is one with column light. */
+    float column_scattering[4]; /* The last lane is zero. */
+    float column_albedo[4];     /* The last lane is zero. The renderer writes the noise phase there. */
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
@@ -1060,8 +1064,21 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
     /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
+    /* One khaoz_render_water_column. A view without a plane that lights the column has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24
 };
+
+/* How a record made the scene color before water readable. */
+enum khaoz_render_water_column_path {
+    KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE = 1,
+    KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY = 2
+};
+
+typedef struct khaoz_render_water_column {
+    uint32_t planes; /* Queued planes whose look lights the column, seen or not. */
+    uint32_t path;
+} khaoz_render_water_column;
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
@@ -1328,9 +1345,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES and WATER_CLIPMAP as the only */
-/* parts, procedural waves in every look a plane names, and either focus axes or clipmap levels for each plane */
-/* whose swell displaces it. */
+/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP and */
+/* WATER_COLUMN_LIGHT as the only parts, procedural waves in every look a plane names, and either focus axes or */
+/* clipmap levels for each plane whose swell displaces it. A look that lights the column also dims the lit */
+/* receivers in the body of its plane, so a producer adds WATER_VOLUMES unless each such body is empty. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

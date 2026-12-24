@@ -19,24 +19,6 @@ namespace KhaozEngine.Gpu.Metal.Internal
     /// </summary>
     internal static partial class MetalFormats
     {
-        /// <summary>
-        /// <c>MTLFormats.VdToMTLVertexFormat</c>, restricted to the four members
-        /// <see cref="GpuVertexElementFormat"/> has.
-        /// </summary>
-        /// <exception cref="ArgumentOutOfRangeException">A seam format this map has not been taught. Every
-        /// declared member is listed, so this is a new <see cref="GpuVertexElementFormat"/> rather than a caller
-        /// error, and guessing at one would read every vertex of the stream through the wrong component
-        /// count.</exception>
-        internal static MTLVertexFormat ToVertexFormat(GpuVertexElementFormat format) => format switch
-        {
-            GpuVertexElementFormat.Float1 => MTLVertexFormat.Float,
-            GpuVertexElementFormat.Float2 => MTLVertexFormat.Float2,
-            GpuVertexElementFormat.Float3 => MTLVertexFormat.Float3,
-            GpuVertexElementFormat.Float4 => MTLVertexFormat.Float4,
-            _ => throw new ArgumentOutOfRangeException(nameof(format), format,
-                "The native Metal backend has no MTLVertexFormat for that GPU seam vertex element format."),
-        };
-
         /// <summary>Component size in bytes, which is what packs a slot's elements and what a zero stride sums
         /// to.</summary>
         /// <exception cref="ArgumentOutOfRangeException">A seam format this map has no size for.</exception>

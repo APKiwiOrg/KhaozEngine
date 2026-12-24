@@ -114,8 +114,16 @@ STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
 # How a run ends that got through its whole selection.
 COMPLETE = "finished", "passed"
-# The windows of the C++ backend that the window stage opens.
-WINDOWS = "cpp-silk", "cpp-sdl"
+# How a window learns that a present is over: from a fence, or by waiting until the present queue is idle.
+FENCE, IDLE = "present fence", "queue idle"
+# What each Vulkan loader of the window stage has to lead the C++ backend to. The loader of Ubuntu 22.04 hides the
+# extensions behind the fences from every driver, and the lavapipe of that system has none to hide.
+ROUTES = {
+    (HARDWARE, "linux"): {"archive": FENCE, "machine": IDLE},
+    (HARDWARE, "windows"): {"machine": FENCE},
+    (REHEARSAL, "linux"): {"archive": IDLE, "machine": IDLE},
+    (REHEARSAL, "windows"): {"machine": FENCE},
+}
 # Short, and a fault here moves every later picture. So a clock that runs out never reaches them.
 MOTION_PASSES = "MotionTarget|FarFromOrigin"
 # The passes that store, discard and reload depth run before the other ones.
@@ -153,8 +161,6 @@ def runs(golden_filter):
     )
 
 
-# Red on software under Windows as well, so no statement about the NVIDIA driver while it ends the same way.
-KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners"): "finished, exit 1"}
 # GPU facts that no stage runs, by the attribute and name they carry. The first match names them.
 LEFT_OUT = {
     "tests of other backends": "Metal|D3D11",
@@ -174,6 +180,11 @@ def open_issues(checkout):
     # The skin upload inside the cascade pass ends it on the C++ providers, and the discarded depth is gone.
     shadow_pass = re.search(r"\n    void RenderShadowDepthPass\(.*?\n    }\n", source, re.S)
     return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
+
+
+def windows(system):
+    """The windows of the C++ backend: both hosts, once for each Vulkan loader."""
+    return tuple(f"cpp-{host}-{loader}" for loader in ROUTES[HARDWARE, system] for host in ("silk", "sdl"))
 
 
 def stage_minutes(stage, golden_filter=""):

@@ -8,7 +8,6 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
-using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using KhaozEngine.Probes.WindowSystem;
 
@@ -92,9 +91,9 @@ static class Program
             MetalWindow.Require(RequestedHost is not null, "Select the window host with KE_WINDOW_PROVIDER=silk or native.");
             receipt.LoadedNative = NativeImage.Read();
             if (options.Provider == "cpp")
-                GpuBackendProviders.Register(GpuBackendKind.MetalNative, new CppMetalProvider());
-            else
                 KhaozEngineMetal.Register();
+            else
+                GpuBackendProviders.Register(GpuBackendKind.MetalNative, KhaozEngineMetal.CreateControl());
 
             void Checkpoint(string stage)
             {

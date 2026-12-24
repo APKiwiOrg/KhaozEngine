@@ -38,7 +38,7 @@ public sealed partial class CandidateTests
         khaoz_gpu_borrowed_window_desc sent = default;
         ulong device;
         khaoz_gpu_refusal refusal;
-        CppVulkanWindowedDevice.Open(in host, default, admissionOnly: false, &device, &refusal, (wire, _, _) =>
+        CppVulkanWindowedDevice.Open(in host, default, &device, &refusal, (wire, _, _) =>
         {
             sent = wire->window;
             return 0;
@@ -57,7 +57,7 @@ public sealed partial class CandidateTests
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_HANDLES, VulkanBackendCreationRefusal.InvalidWindowHandles)]
     public unsafe void CandidatePlatformWindowRefusalNamesTheRealWindowKind(uint reason, VulkanBackendCreationRefusal expected)
     {
-        var candidate = new CppVulkanProvider(createWindow: (_, _, refusal) =>
+        IGpuWindowHostPreparation candidate = new CppVulkanProvider(createWindow: (_, _, refusal) =>
         {
             *refusal = new()
             {
@@ -70,10 +70,45 @@ public sealed partial class CandidateTests
         var host = new GpuWindowHostRequest(new(new(GpuWindowKind.Wayland, 7, 9), 320, 240, true), PlatformWindow: 41);
         using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))
         {
-            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => candidate.OpenWindowFixture(in host));
+            var failure = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => candidate.CreateForPreparedWindow(in host));
             Assert.Equal(expected, failure.Reason);
             Assert.Equal(GpuWindowKind.Wayland, failure.WindowKind);
         }
+    }
+
+    [NativeTheory]
+    [InlineData((uint)KHAOZ_GPU_REASON_LOADER, 2, VulkanBackendCreationRefusal.DriverMissing)]
+    [InlineData((uint)KHAOZ_GPU_REASON_NO_DRIVER, 2, VulkanBackendCreationRefusal.DriverMissing)]
+    [InlineData((uint)KHAOZ_GPU_REASON_NO_DEVICES, 2, VulkanBackendCreationRefusal.DriverMissing)]
+    [InlineData((uint)KHAOZ_GPU_REASON_LOADER_VERSION, 2, VulkanBackendCreationRefusal.DriverTooOld)]
+    [InlineData((uint)KHAOZ_GPU_REASON_LOADER_VERSION_EXPORT, 2, VulkanBackendCreationRefusal.DriverTooOld)]
+    [InlineData((uint)KHAOZ_GPU_REASON_LOADER_ENTRY_POINT, 2, VulkanBackendCreationRefusal.MachineUnsupported)]
+    [InlineData((uint)KHAOZ_GPU_REASON_ADAPTER, 2, VulkanBackendCreationRefusal.DriverTooOld)]
+    [InlineData((uint)KHAOZ_GPU_REASON_ADAPTER, 3, VulkanBackendCreationRefusal.EligibleDeviceMissing)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED, 2, VulkanBackendCreationRefusal.DriverTooOld)]
+    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_ADAPTERS_REJECTED, 3, VulkanBackendCreationRefusal.WindowAdaptersRejected)]
+    public unsafe void CandidateWindowRefusalTellsAMissingDriverFromATooOldOne(uint reason, int newestMinor,
+        VulkanBackendCreationRefusal expected)
+    {
+        var provider = new CppVulkanProvider(createWindow: (request, _, refusal) =>
+        {
+            var legacy = request->startup.legacy;
+            var adapters = stackalloc khaoz_gpu_adapter[2];
+            adapters[0] = new() { api_version = (1u << 22) | (2u << 12) };
+            adapters[1] = new() { api_version = (1u << 22) | ((uint)newestMinor << 12) };
+            fixed (byte* rejection = "refused\0"u8)
+            {
+                adapters[0].rejection = adapters[1].rejection = (sbyte*)rejection;
+                legacy.select_adapter(adapters, 2, legacy.selection_context);
+            }
+            *refusal = new() { reason = reason };
+            return (int)khaoz_status_code.KHAOZ_ERROR_UNSUPPORTED;
+        });
+
+        using var audit = VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal);
+        var failure = Record.Exception(() => provider.CreateForWindow(new(new(GpuWindowKind.X11, 7, 9), 320, 240, true)));
+
+        Assert.Equal(expected, CreationReason(failure));
     }
 
     [Theory, Trait("Category", "Native")]
@@ -99,8 +134,6 @@ public sealed partial class CandidateTests
         VulkanBackendCreationRefusal.WindowSwapchainExtensionMissing, "VK_KHR_swapchain")]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, VulkanBackendCreationRefusal.WindowPresentQueueMissing, null)]
     [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, VulkanBackendCreationRefusal.WindowSurfaceProfileUnsupported, null)]
-    [InlineData((uint)KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION,
-        VulkanBackendCreationRefusal.WindowPresentCompletionUnavailable, null)]
     public void CandidateRefusalIdentifiesTheWindowAdapterRule(uint reason, VulkanBackendCreationRefusal expected,
         string? extension)
     {
@@ -148,7 +181,7 @@ public sealed partial class CandidateTests
     [NativeFact]
     public void CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair()
     {
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         var request = new GpuWindowedDeviceRequest(new(GpuWindowKind.Cocoa, 1), 320, 240, true);
         VulkanBackendCreationUnsupportedException cocoa, pair;
         using (VulkanTestAudit.Enter(VulkanTestPurpose.ExpectedCreationRefusal))

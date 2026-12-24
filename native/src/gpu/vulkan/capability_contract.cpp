@@ -35,7 +35,7 @@ khaoz_gpu_device_info_v3 device::describe_capabilities(khaoz_gpu_handle) {
 
 void device::require_resolve_recording(gpu::resolve_recording recording) {
     std::lock_guard lock(mutex);
-    require_live();
+    require_operational();
     require_recording(recording.owner, recording.commands);
 }
 

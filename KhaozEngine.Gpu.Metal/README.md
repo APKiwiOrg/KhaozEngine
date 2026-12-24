@@ -8,15 +8,25 @@ anything. It was opt-in and in no umbrella while the deleted Veldrid incumbent s
 the past tense, because what it did is the behaviour this backend was built to reproduce or to diverge from,
 and that reasoning is what makes the code readable. Nothing selects it any more.
 
-The public `KhaozEngineMetal.Register()` entry point selects the Objective-C implementation described below.
-The package also contains an internal C++ adapter for headless engine tests on Apple silicon. It opens the
-default adapter and its queue through the shared native ABI. It records and submits Shared-buffer blits,
+The public `KhaozEngineMetal.Register()` entry point registers the C++ backend in `khaoz_native`, which this
+section describes up to the status block. It needs Apple silicon, because the engine ships no native library
+for `osx-x64`. The status block and the sections after it describe the Objective-C provider, which stays in
+this package as the control of the comparison suites and has no public registration.
+
+The C++ backend opens the
+default adapter and its queue through the shared native ABI. A `KE_METAL_DEVICE` request that lands on
+another device warns and still opens the default. It reads and reports `KE_METAL_VALIDATION` and
+`KE_METAL_FRAMES_IN_FLIGHT` as [described below](#the-device-the-queue-and-the-two-variables-that-steer-them), and
+logs the reason once when the support check answers no. It records and submits Shared-buffer blits,
 supports completion fences and reads staging bytes through ordinary maps and nonblocking fenced copies.
 Recorded uniform uploads snapshot the input and apply byte ranges in list order. Deferred device writes
 replay once the segment's completion prefix and any overlapping CPU map have cleared.
+Unlike the ring described below, the adapter also defers a device write to the current segment while the GPU reads that
+segment, but a segment held by an unsubmitted recording takes the write at once, after a wait if submitted work
+still reads it.
 A pending fence stays pending while healthy device teardown drains. It becomes terminal on loss or when
 disposal completes.
-The candidate loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches
+The C++ backend loads graphics and compute programs from Slang v3 bundles through the shared native ABI. It compiles and caches
 successful MSL stages by source, entry name, stage and Apple compile options. Bundled indices drive each
 stage's buffer, texture and sampler batches. Metal pipeline reflection identifies the stages that use
 each binding, and pipeline creation refuses a layout that omits a required stage or a bundle that omits an active
@@ -35,10 +45,12 @@ generation on an independent texture preserve the clear. Mip generation applies 
 base level before the blit. Preserving resolve stores the original samples for later draws.
 The device-owned point and linear samplers wrap on all axes.
 
-Recording through the native GPU ABI on the candidate's managed command list leaves the native
+Recording through the native GPU ABI on the C++ backend's managed command list leaves the native
 framebuffer, store actions, scissor and other bindings in place. Before resuming managed draws,
 call `(list as IGpuCommandListNativeRecording)?.AfterNativeRecording()` and rebind the framebuffer
-with its intended store actions, the pipeline and the bindings the draws use. Set a managed scissor
+with its intended store actions, the pipeline and the bindings the draws use. The list leaves out a bind
+of what it last bound to the same slot, so without that call a rebind can go missing. Such a repeated bind also
+returns inside a validation callback, where a new bind and the next draw are refused. Set a managed scissor
 if needed. The first draw after the framebuffer bind applies that scissor or the full target.
 
 The coverage pass recorder reads pending clears and the count of clear-bearing encoders opened by
@@ -96,17 +108,18 @@ capacity or driver error details.
 `GpuBackendKind.MetalNative` in `Backend`. Its `MetalResourceUnsupportedRefusal` reason
 `TextureFormatUsage` carries the requested `Format` and `Usage`.
 `SamplerBorderColor` carries the requested sampler description in `Sampler`.
-The managed test support selects it only with `KE_METAL_TEST_PROVIDER=candidate`.
-The non-packable friend assembly `KhaozEngine.Gpu.Qualification` selects the C++ candidate
-shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-candidate-startup-qualification).
-The `desktop-packed` dispatch pins `metal-native` and calls `CandidateStartup.RegisterPinned()`
-before creating a device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) separates
+Both Metal providers leave `GpuCapabilities.AttachmentUsages` null. `GetAttachmentUsages` then says the
+capability is unreported, not that a format is unsupported.
+The engine's test hosts use it unless `KE_METAL_TEST_PROVIDER=control` selects the Objective-C provider.
+`candidate` names it explicitly.
+The non-packable friend assembly `KhaozEngine.Gpu.Qualification` opens the backend
+shipped in `KhaozEngine.Native` for [desktop qualification](../docs/CROSS-PLATFORM.md#desktop-startup-qualification). The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) separates
 macOS 15 headless proof and macOS 26 Cocoa readback from physical display and retirement
-observations. Stock registration uses the Objective-C backend.
+observations.
 
 ### Cocoa host ownership
 
-With the C++ candidate explicitly registered, `GpuDeviceContext.CreateForWindow` accepts a
+`GpuDeviceContext.CreateForWindow` accepts a
 borrowed `GpuWindowHandle(GpuWindowKind.Cocoa, nsWindow)` with a zero display handle. Create the
 context, request resizes in backing pixels, and dispose it on AppKit main. The caller keeps the
 `NSWindow` and its content view alive through disposal and any retry. The device retains a
@@ -120,14 +133,15 @@ Any other layer the host supplied, a missing view or a wrong calling thread repo
 `MetalBackendCreationRefusal`. Two rare kinds of host layer look like AppKit's own and are replaced
 instead. The [native package guide](../native/README.md#gpu-domain) names them.
 Concurrent opens of the same presentation target report `PresentationTargetInUse`. This route
-also serves a Silk `AppWindow` when the candidate is selected. Stock registration selects the
-Objective-C provider.
+also serves a Silk `AppWindow`.
 Cocoa publishes backing pixels and availability on main. The owner applies queued resize and VSync
 requests at the present boundary. The swapchain extent starts at the host's backing pixels, and
 afterwards only `ResizeSwapchain` changes it, as in the control. A host scale or size change renews
 the drawable without resizing the swapchain. While a drawable is unavailable, the frame can still
-render into a private target and submit. Only the present is skipped.
-The headless and windowed candidates provide a close drain for already submitted GPU commands.
+render into a private target and submit. Only the present is skipped. That holds while AppKit reports the
+window hidden or fully covered. `SwapchainCopyable` is false then, so a screenshot needs a visible window, and
+nothing but the frame cap paces the loop.
+Headless and windowed devices provide a close drain for already submitted GPU commands.
 It uses the same budget as Cocoa close and leaves ownership intact. A pending command gives the
 owner a retryable close outcome. The drain reports a latched device fault as a `MetalQueueException`.
 During window disposal, `AppWindow` saves that failure ahead of managed cleanup and reports it once
@@ -166,7 +180,7 @@ for qualified library staging and test receipts.
 > refused for is the world rather than the package: this operating system, this machine, or a handle that is not
 > an `NSWindow` with a content view.
 >
-> **THE DEFAULT ON MACOS SINCE 17.40.0.** The OS probe answers `GpuBackendKind.MetalNative` there now, so a game that
+> **THE DEFAULT ON MACOS SINCE 17.40.0**, and the C++ backend since 25.0.0. The OS probe answers `GpuBackendKind.MetalNative` there now, so a game that
 > references this package and calls `Register()` gets it without naming anything. The flip was taken by
 > DECISION on 2026-08-22, ahead of the field-evidence gates the rollout still had open, and the dated addendum
 > in section 17 of the design records which of them remain open as issues. Since 18.0.0 the package rides the
@@ -352,6 +366,11 @@ Every failure latches, not only the codes that sound device-level. The GPU seam 
 command buffer whose work Metal discarded, so a frame that failed would otherwise be followed by one reading its
 results, and stopping is the conservative direction.
 
+The C++ backend latches the same first failure in the library and reports it with the same ERROR line and
+`deviceLossReason`. Submits, uploads, recording, waits, presents and releases after it do nothing and throw nothing,
+and a window closes. A map still returns the memory, `TryReadBuffer` throws `ObjectDisposedException`, and
+timestamps refuse.
+
 Teardown drains first, then flips liveness, then releases the queue and the device, in that order. Metal has no
 device-level wait, so the drain is an empty command buffer committed and waited on, which covers the whole queue
 because a queue executes in enqueue order.
@@ -390,7 +409,9 @@ record every current-frame drawable-resolution API attempt and its full duration
 nil attempts. Resolution happens at the first swapchain framebuffer bind, or on demand for a present-only
 call. Repeated binds reuse the resolved frame, including nil. Construction and `Present` do not pre-acquire
 the next frame. The recorded duration includes API work and is not isolated blocking time. A headless device
-with no swapchain reports zero for `FramesBegun` and both acquire fields.
+with no swapchain reports zero for `FramesBegun` and both acquire fields. The C++ backend counts the same
+nine channels and keeps the last totals after disposal. The readings that can differ are listed in
+[Using KhaozEngine](../docs/USING-KHAOZENGINE.md#the-native-metal-package-khaozenginegpumetal-17350).
 
 **`GpuDeviceDiagnostics.SoftwareAdapter` is FALSE with confidence rather than null**, because Apple ships no
 software Metal rasterizer at all. That is a different fact from "nobody asked", which is what null means and
@@ -407,7 +428,7 @@ An arm is consumed at a PRESENT boundary, which a windowed device reaches every 
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581). A HEADLESS device consumes none, which is honest rather
 than unbuilt: it presents no frames, so there is no frame to capture.
 
-The Cocoa candidate fixture checks for an arm after scheduling present, including an arm set from
+The C++ backend checks for an arm after scheduling present, including an arm set from
 a host callback during that present. An unarmed boundary allows offscreen recording to continue.
 Beginning a command list reserves its recording segment, and Metal allocates the command buffer
 when work needs it. An already allocated, unsubmitted buffer leaves the arm pending until a later
@@ -545,6 +566,10 @@ resource API and remain unsupported.
 Staging ownership stores capacity inline by native handle. Once tracking storage is warm at the live-block
 high-water mark, repeated native staging creation and release allocate no managed accounting leases,
 including blocks above the arena's native retention cap. Resource-lifetime buffer and texture leases remain.
+
+The C++ backend reports the same fields through one library read. It counts a buffer until the last GPU work that
+uses it has finished. A texture can leave the totals at its release, as on the control. Its Metal command buffers own the setup and recording uploads, so the staging capacity and the
+resource count leave those out, and `Source` says so. The device-wide allocation below includes them.
 
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and
@@ -1213,7 +1238,7 @@ resize or vsync changes, publishes resized dimensions and services the capture b
 frame unresolved. A present-only call acquires its own current drawable on demand before presenting it.
 This timing is an optimization candidate. It does not establish an FPS gain.
 
-The Cocoa C++ candidate exposes `IGpuSwapchainCapture` on its window device. A request
+The Cocoa C++ backend exposes `IGpuSwapchainCapture` on its window device. A request
 changes which textures the layer can allocate at the next AppKit-owner present boundary. Copyability
 comes from the acquired texture itself, which can come from the earlier pool. Copy into a matching
 texture on the recording that bound the current frame. The copy follows the pending clear and completes
@@ -1430,8 +1455,11 @@ These backend policies use required reason enums and preserve the BCL base type,
 | `GpuBackendCreationArgumentException`, `GpuBackendCreationRefusal.ForeignDiagnosticSettings` | Refuses headless creation with diagnostic settings not owned by the requested backend. | `ParamName`, `ExpectedBackend`, `ActualType` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
-| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.EligibleDeviceMissing` | Refuses creation when no eligible Metal device remains after the support probe. | `Detail` |
-| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.CommandQueueUnavailable` | Refuses a Metal device that cannot create its native command queue. | `DeviceName` |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.EligibleDeviceMissing` | Refuses creation when no eligible Metal device remains after the support probe. | `Detail`, plus `Operation` and `WindowKind` on the C++ backend |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.CommandQueueUnavailable` | Refuses a Metal device that cannot create its native command queue. | `DeviceName`, plus `Detail` with the native call, `Operation` and `WindowKind` on the C++ backend |
+| `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.PinnedAdapterUnavailable` | Refuses frozen diagnostic settings that name another Metal device. | `AdapterKey` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.NativeLibraryUnavailable` | Refuses C++ backend creation when the shared native asset is missing, unsupported on this RID, built for another ABI or lacks a required export. | `RuntimeIdentifier`, `ExpectedAbi`, `ActualAbi` when available, `Backend`, `Operation`, `WindowKind` |
+| `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.CandidateUnavailable` | Refuses C++ backend creation when the loaded native library has no Metal or Cocoa support. | `Backend`, `Operation`, `WindowKind` |
 | `MetalBackendCreationArgumentException`, `MetalBackendCreationRefusal.ContentViewMissing` | Refuses a Cocoa window that has no content view. | `ParamName`, `WindowKind` |
 | `MetalBackendCreationUnsupportedException`, `MetalBackendCreationRefusal.MachineUnsupported` | Refuses Metal creation when the machine probe reports a missing requirement. | `MissingRequirement`, `Backend` |
 | `MetalBackendCreationStateException`, `MetalBackendCreationRefusal.NativeLayerUnavailable` | Refuses creation when a CAMetalLayer cannot be materialized. | `Detail`, `NativeClass` |

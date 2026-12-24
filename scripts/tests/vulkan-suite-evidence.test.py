@@ -6,6 +6,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import runpy
 import shutil
 import subprocess
@@ -100,7 +101,8 @@ class ReceiptTests(unittest.TestCase):
             "".join(json.dumps(row) + "\n" for row in (*self.trace, *self.suite_instances)))
 
 
-    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1", differential=False):
+    def receipt(self, validation="strict", observed=True, provider="candidate", scope="render-1", differential=False,
+                **platform):
         discovery = self.root / "discover.jsonl"
         entries = [(self.ASSEMBLY, test) for test in self.inventory] + self.consumer_inventory
         discovery.write_text("".join(
@@ -110,8 +112,8 @@ class ReceiptTests(unittest.TestCase):
             self.write_observations(self.observations)
         ET.ElementTree(self.results).write(self.root / "suite.trx")
         return EVIDENCE["receipt"](provider, self.observations, self.root, discovery,
-                                   "digest" if provider == "candidate" else None,
-                                   validation, scope, self.roster, differential=differential)
+                                   None if provider == "control" else "digest",
+                                   validation, scope, self.roster, differential=differential, **platform)
 
     def add_failed_case(self, message="", boundaries=()):
         name = "Example.Additional"
@@ -199,7 +201,7 @@ class ReceiptTests(unittest.TestCase):
         for provider, identity in EVIDENCE["PROVIDERS"].items():
             with self.subTest(provider=provider):
                 self.proof.update(Provider=identity[0], Device=identity[1],
-                                  NativeSha256="digest" if provider == "candidate" else None,
+                                  NativeSha256=None if provider == "control" else "digest",
                                   MsaaFour=True, SampleMask=5)
                 result = self.receipt(provider=provider)
                 self.assertEqual([], result["problems"])
@@ -217,6 +219,72 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual([], self.receipt()["problems"])
         self.proof["Armed"] = False
         self.assertIn("VALIDATION_NOT_ARMED", self.receipt()["problems"])
+
+    def test_the_off_tier_proves_the_host_and_refuses_an_armed_layer(self):
+        self.proof["Armed"] = False
+        self.trace = lifetime(1, layer=False)
+        self.pumps = []
+        self.assertEqual([], self.receipt("off")["problems"])
+        self.assertIn("VALIDATION_NOT_ARMED", self.receipt("strict")["problems"])
+        self.proof["NativeSha256"] = "another"
+        self.assertEqual(["NATIVE_DIGEST_MISMATCH"], self.receipt("off")["problems"])
+        self.proof.update(NativeSha256="digest", Armed=True)
+        self.assertEqual(["VALIDATION_TIER_MISMATCH"], self.receipt("off")["problems"])
+        self.proof["Armed"] = False
+        self.trace = lifetime(1)
+        self.assertIn("VALIDATION_TIER_MISMATCH", self.receipt("off")["problems"])
+
+    def windows_leg(self, adapter="llvmpipe (LLVM 21.1.4, 256 bits)", versions=(104865797,)):
+        self.proof.update(Armed=False, Adapter=adapter)
+        self.pumps = []
+        self.trace = [row for index, version in enumerate(versions, 1) for row in lifetime(index, layer=False)]
+        for row, version in zip((row for row in self.trace if row["kind"] == "device"), versions):
+            row["driver_version"] = version
+        return self.receipt("off", scope="focused", windows=True, leg="windows-vulkan-native")
+
+    def test_the_windows_leg_refuses_every_driver_but_its_pin(self):
+        self.assertEqual([], self.windows_leg()["problems"])
+        self.assertEqual([], self.windows_leg("llvmpipe (LLVM 21.1.4, 128 bits)", (104865797, 104865797))["problems"])
+        for case, adapter, versions in (
+                ("another build", "llvmpipe (LLVM 22.1.8, 256 bits)", (109060100,)),
+                ("another version", "llvmpipe (LLVM 21.1.4, 256 bits)", (1,)),
+                ("another compiler", "llvmpipe (LLVM 21.1.8, 256 bits)", (104865797,)),
+                ("another build first", "llvmpipe (LLVM 21.1.4, 256 bits)", (109060100, 104865797)),
+                ("another build last", "llvmpipe (LLVM 21.1.4, 256 bits)", (104865797, 109060100)),
+                ("no version", "llvmpipe (LLVM 21.1.4, 256 bits)", (None,))):
+            with self.subTest(case):
+                self.assertEqual(["PINNED_DRIVER_MISMATCH"], self.windows_leg(adapter, versions)["problems"])
+
+    def test_the_entry_identity_skips_hold_for_three_cases_on_one_windows_compiler(self):
+        shipped = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())["skips"]
+        approval, = (row for row in shipped if "windows_compiler" in row)
+        entry = "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_"
+        cases = [entry + "on_every_frame(preset: Native)", entry + "on_every_frame(preset: Quality)",
+                 entry + "with_the_edge_outline_on(preset: Quality)"]
+        self.roster["skips"] = [{**approval, "assembly": self.ASSEMBLY}]
+        kept = list(self.results)
+
+        def skip(case, reason=approval["reason"]):
+            self.results[:] = kept
+            self.inventory = [self.CASE, case]
+            self.row(case, "NotExecuted", reason, method=case.partition("(")[0])
+
+        for case in cases:
+            with self.subTest(case):
+                skip(case)
+                self.assertEqual([], self.windows_leg()["problems"])
+        for case in (entry + "on_every_frame(preset: Performance)", entry + "with_the_edge_outline_on",
+                     entry + "across_power_of_two_columns(preset: Native)"):
+            with self.subTest(case):
+                skip(case)
+                self.assertEqual(["UNRECOGNIZED_SKIP"], self.windows_leg()["problems"])
+        skip(cases[0], "another reason")
+        self.assertEqual(["UNRECOGNIZED_SKIP"], self.windows_leg()["problems"])
+        skip(cases[0])
+        self.assertIn("UNRECOGNIZED_SKIP", self.windows_leg("llvmpipe (LLVM 22.1.8, 256 bits)", (109060100,))["problems"])
+        self.proof.update(Armed=True, Adapter="llvmpipe (LLVM 21.1.4, 256 bits)")
+        self.trace, self.pumps = lifetime(1), [pump(1)]
+        self.assertEqual(["UNRECOGNIZED_SKIP"], self.receipt("strict", windows=False)["problems"])
 
     def test_setup_proof_alone_does_not_cover_the_suite_host(self):
         setup = self.root / "setup"
@@ -287,19 +355,39 @@ class ReceiptTests(unittest.TestCase):
             self.row(display, "Passed", method="Example.Text")
         self.assertEqual([], self.receipt()["problems"])
 
-    def test_consumer_host_uses_stock_registration_in_the_candidate_arm(self):
+    def test_a_host_that_ignores_the_provider_choice_is_named_with_the_provider_it_ran(self):
         consumer = "Consumer.Tests"
         method = "Example.ConsumerDraw"
-        self.roster["control_only_hosts"] = [consumer]
+        self.roster["stock_hosts"] = {consumer: method}
         self.roster["required"]["render-1"].append([consumer, method])
         self.consumer_inventory.append((consumer, method))
-        self.row(method, "Passed", assembly=consumer, process=None)
-        receipt = self.receipt()
-        self.assertEqual([], receipt["problems"])
-        self.assertEqual([{"assembly": consumer, "provider": "control", "outcomes": {"Passed": 1}}],
-                         receipt["control_only_hosts"])
-        self.results[-1].find(f"{TRX}Output/{TRX}StdOut").text = "KE_VULKAN_TEST_HOST 1"
-        self.assertIn("CONTROL_ONLY_HOST_INSTRUMENTED", self.receipt()["problems"])
+        self.row(method, "Passed", assembly=consumer, process=None, boundary="KE_GPU_STOCK_PROVIDER CppVulkanProvider")
+        printed = self.results[-1].find(f"{TRX}Output/{TRX}StdOut")
+        for arm in ("candidate", "control"):
+            if arm == "control":
+                self.proof.update(Provider="VulkanBackendProvider", Device="VulkanGpuDevice", NativeSha256=None)
+            receipt = self.receipt(provider=arm)
+            self.assertEqual([], receipt["problems"], arm)
+            self.assertEqual([{"assembly": consumer, "provider": "CppVulkanProvider", "outcomes": {"Passed": 1}}],
+                             receipt["stock_hosts"], arm)
+        for text in ("", "KE_GPU_STOCK_PROVIDER VulkanBackendProvider"):
+            printed.text = text
+            self.assertEqual(["STOCK_HOST_PROVIDER_UNPROVEN"], self.receipt(provider="control")["problems"], text)
+        printed.text = "KE_GPU_STOCK_PROVIDER CppVulkanProvider\nKE_VULKAN_TEST_HOST 1"
+        self.assertEqual(["STOCK_HOST_INSTRUMENTED"], self.receipt(provider="control")["problems"])
+
+    def test_a_stock_receipt_proves_the_cpp_provider_and_its_library(self):
+        skipped = "Example.ControlOnly"
+        self.roster["skips"] = [{"assembly": self.ASSEMBLY, "provider": "candidate", "reason": "control only",
+                                 "methods": [skipped]}]
+        self.inventory.append(skipped)
+        self.row(skipped, "NotExecuted", "control only")
+        receipt = self.receipt(provider="stock")
+        self.assertEqual(([], "stock"), (receipt["problems"], receipt["provider"]))
+        self.proof["NativeSha256"] = "other"
+        self.assertEqual(["NATIVE_DIGEST_MISMATCH"], self.receipt(provider="stock")["problems"])
+        self.proof.update(Provider="VulkanBackendProvider", Device="VulkanGpuDevice", NativeSha256="digest")
+        self.assertEqual(["PROVIDER_SUBSTITUTION"], self.receipt(provider="stock")["problems"])
 
     def test_known_control_finding_is_bound_to_the_filed_test_and_vuid(self):
         vuid = "VUID-vkDestroyDevice-device-05137"
@@ -336,6 +424,26 @@ class ReceiptTests(unittest.TestCase):
         self.consumer_inventory.append((assembly, "Example.New"))
         self.row("Example.New", "NotExecuted", reason, assembly=assembly)
         self.assertIn("UNRECOGNIZED_SKIP", self.receipt()["problems"])
+
+    def test_every_metal_test_that_skips_on_vulkan_is_approved(self):
+        attributes = {"MetalCandidateFact", "MetalCandidateTheory", "MetalWindowFixtureFact"}
+        sources = [path.read_text(encoding="utf-8-sig")
+                   for path in (SCRIPTS.parent / "KhaozEngine.Render.Tests").rglob("*.cs")]
+        # The native renderer's own suites run them.
+        elsewhere = {name for text in sources for name in re.findall(
+            r'\[Trait\("NativeRendererGpu", "Required"\)\]\s+(?:\[[^\n]+\]\s+)*(?:\w+ )*class (\w+)', text)}
+        declared, seen = set(), set()
+        for text in sources:
+            for attribute, method in re.findall(
+                    r"\[(Metal\w+)[^\]\n]*\]\s+(?:\[[^\n]+\]\s+)*public (?:async )?\w+ (\w+)\(", text):
+                owner = re.search(r"\bclass (\w+)", text)[1]
+                if attribute in attributes and owner not in elsewhere:
+                    seen.add(attribute)
+                    declared.add((owner, method))
+        self.assertEqual(attributes, seen)
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        approved = {tuple(method.split(".")[-2:]) for skip in roster["skips"] for method in skip.get("methods", [])}
+        self.assertEqual(set(), declared - approved)
 
     def test_skip_approval_requires_and_matches_the_exact_assembly(self):
         assembly = "KhaozEngine.Audio.Tests"
@@ -460,7 +568,7 @@ class ReceiptTests(unittest.TestCase):
 
         for provider, (provider_type, device_type) in EVIDENCE["PROVIDERS"].items():
             self.proof.update(Provider=provider_type, Device=device_type,
-                              NativeSha256="digest" if provider == "candidate" else None)
+                              NativeSha256=None if provider == "control" else "digest")
             with self.subTest(provider=provider):
                 self.assertEqual([], receipt_for_cases(provider, cases)["problems"])
             for display in cases:
@@ -587,6 +695,18 @@ class ReceiptTests(unittest.TestCase):
                          [path.read_bytes() for path in self.root.rglob(f"native/{library.name}")])
 
 
+class RequiredRowTests(unittest.TestCase):
+    def test_every_required_row_runs_on_one_shard_of_each_windows_plan(self):
+        roster = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())
+        shards, required = EVIDENCE["SHARDS"]["shards"], EVIDENCE["required_rows"]
+        for part, field in enumerate(("required", "required_theory_rows")):
+            linux = [row for scope in shards("vulkan-native") for row in required(roster, scope)[part]]
+            self.assertTrue(linux, field)
+            for leg in ("windows-vulkan-native", "vulkan-headless-windows"):
+                windows = [row for scope in shards(leg) for row in required(roster, scope, leg)[part]]
+                self.assertCountEqual(map(json.dumps, linux), map(json.dumps, windows), (leg, field))
+
+
 class ProbeTests(unittest.TestCase):
     def test_candidate_survives_probe_and_later_no_build_runs(self):
         action = SCRIPTS.parent / ".github/actions/vulkan-suite-setup/action.yml"
@@ -668,15 +788,16 @@ class MatrixTests(unittest.TestCase):
     def test_push_ignores_candidate_request(self):
         output = self.expand("push", "both")
         row, = json.loads(output["matrix"])["include"]
-        self.assertEqual("control", row["provider"])
+        self.assertEqual("stock", row["provider"])
         self.assertFalse(row["vulkanEvidence"])
         self.assertEqual([], json.loads(output["sync"]))
 
-    def test_stock_control_dispatch_avoids_comparison_setup(self):
-        for legs, expected in (("all", False), ("vulkan-native", True)):
-            output = self.expand("workflow_dispatch", "control", legs=legs)
-            rows = json.loads(output["matrix"])["include"] + json.loads(output["sync"])
-            self.assertEqual({("control", expected)}, {(row["provider"], row["vulkanEvidence"]) for row in rows})
+    def test_only_a_chosen_provider_sets_up_the_comparison(self):
+        for legs in ("all", "vulkan-native"):
+            for provider, compared in (("stock", False), ("control", True), ("candidate", True)):
+                output = self.expand("workflow_dispatch", provider, legs=legs)
+                rows = json.loads(output["matrix"])["include"] + json.loads(output["sync"])
+                self.assertEqual({(provider, compared)}, {(row["provider"], row["vulkanEvidence"]) for row in rows})
 
     def test_only_full_candidate_rest_runs_native_contracts(self):
         full = json.loads(self.expand("workflow_dispatch", "both")["matrix"])["include"]
@@ -684,10 +805,6 @@ class MatrixTests(unittest.TestCase):
                          [(row["provider"], row["shard"]) for row in full if row["nativeContracts"]])
         focused = self.expand("workflow_dispatch", "candidate", render_filter="FullyQualifiedName~Golden")
         self.assertTrue(all(not row["nativeContracts"] for row in json.loads(focused["matrix"])["include"]))
-
-    def test_candidate_golden_bake_is_refused(self):
-        with self.assertRaises(subprocess.CalledProcessError):
-            self.expand("workflow_dispatch", "candidate", bake="true")
 
 
 class HostedLinuxProfileTests(unittest.TestCase):

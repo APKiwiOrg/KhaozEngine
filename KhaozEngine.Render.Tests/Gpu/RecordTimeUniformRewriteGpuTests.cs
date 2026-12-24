@@ -41,7 +41,7 @@ namespace KhaozEngine.Tests.Gpu
                 {
                     Assert.Equal(Red, first);
                 }
-                catch (EqualException) when (!MetalTestProvider.IsCandidate && first == Blue && second == Blue)
+                catch (EqualException) when (!MetalTestProvider.RunsCpp && first == Blue && second == Blue)
                 {
                     knownFailure = true;
                 }

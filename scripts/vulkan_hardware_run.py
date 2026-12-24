@@ -13,7 +13,7 @@ import time
 import xml.etree.ElementTree as ET
 
 from vulkan_hardware_host import environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, COMPLETE, HARDWARE, STAGES, WATCHED, WINDOWS
+from vulkan_hardware_plan import ADAPTERS, COMPLETE, FENCE, HARDWARE, IDLE, ROUTES, STAGES, WATCHED, windows
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -28,8 +28,8 @@ RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
 GRACE_SECONDS = 40
 # How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
-# What the stages before the window leave it, and what it needs for three programs and two loader queries.
-WINDOW_RESERVE, WINDOW_SECONDS, QUERY_SECONDS = 180, 45, 10
+# What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
+WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
 
 def digest(path):
@@ -66,7 +66,7 @@ class Session:
         return self.state["deadline"] - time.time()
 
 
-def begin(bundle, kind, minutes, since=None):
+def begin(bundle, kind, minutes, since=None, fences=False):
     session = Session(bundle)
     if session.state is not None:
         raise ValueError("This machine already began a run")
@@ -77,8 +77,10 @@ def begin(bundle, kind, minutes, since=None):
     if bundle.windows:
         register_layer(bundle.layer)
     began = since or time.time()
+    routes = ROUTES[kind, bundle.facts["system"]]
     session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
-                     "validation": False, "github_run": os.environ.get("GITHUB_RUN_ID"),
+                     "validation": False, "routes": dict.fromkeys(routes, FENCE) if fences else routes,
+                     "github_run": os.environ.get("GITHUB_RUN_ID"),
                      "runner": os.environ.get("RUNNER_NAME")}
     session.save()
     write(bundle.evidence / "bundle.json", bundle.facts)
@@ -290,7 +292,14 @@ def run_native(session, run):
     return record
 
 
-def window_failures(receipt, code, provider, kind, host, session):
+def present_route(receipt):
+    """What the opened device itself says about how it learns that a present is over."""
+    features = receipt.get("deviceFeatures") or {}
+    fence, idle = features.get("presentFence"), features.get("presentQueueIdle")
+    return None if bool(fence) == bool(idle) else FENCE if fence else IDLE
+
+
+def window_failures(receipt, code, provider, kind, host, session, expected):
     failures = [] if code == 0 else [f"exit:{code}"]
     if receipt.get("error"):
         return [*failures, f"error:{receipt['error'].get('operation')}"]
@@ -306,17 +315,27 @@ def window_failures(receipt, code, provider, kind, host, session):
     loaded = receipt.get("loadedNative") or {}
     if provider == "cpp" and loaded.get("sha256") != session.bundle.facts["qualification"]["sha256"]:
         failures.append("library")
+    if provider == "cpp" and (route := present_route(receipt)) != expected:
+        failures.append(f"route:{route or 'unknown'}")
     return failures
 
 
-def open_window(session, run, provider, host, folder):
+def window_seconds(count):
+    return min(WINDOW_SECONDS, (WINDOW_RESERVE - WINDOW_SLACK - 2 * QUERY_SECONDS) // count)
+
+
+def open_window(session, run, name, folder, seconds):
     bundle = session.bundle
     kind = "Win32" if bundle.windows else "X11"
-    name = f"{provider}-{host}"
+    provider, host, loader = name.split("-")
+    expected = session.state["routes"][loader]
     receipt_path = folder / f"{name}.json"
     env = environment(bundle, run, session.kind, validation=session.state["validation"])
     env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off",
-               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.loader))
+               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.loaders[loader]))
+    if loader == "machine":
+        # The managed backend and the window library find a loader by its name.
+        env.pop("LD_LIBRARY_PATH", None)
     for key in ("KE_VULKAN_DEVICE", "KE_VULKAN_TEST_PROVIDER", "KE_VULKAN_SUITE_LOADER"):
         env.pop(key)
     command = [bundle.dotnet, bundle.tools / "window/VulkanWindowSmoke.dll", provider, kind, receipt_path]
@@ -324,22 +343,25 @@ def open_window(session, run, provider, host, folder):
         env["XDG_SESSION_TYPE"] = "x11"
         command = ["xvfb-run", "-a", *command]
     try:
-        ending = launch(command, env, folder / f"{name}.log", WINDOW_SECONDS)
+        ending = launch(command, env, folder / f"{name}.log", seconds)
     except OSError as error:
-        return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0}
+        return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0, "route": None,
+                "expected": expected, "fence": None}
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         receipt = {"error": {"operation": "no receipt"}}
     failures = window_failures(receipt, ending.code if ending.how == "finished" else ending.how, provider, kind, host,
-                               session)
+                               session, expected)
     if not session.state["validation"]:
         failures = [failure for failure in failures if failure.rpartition(":")[2] != "validation"]
-    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb}
+    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb,
+            "route": present_route(receipt), "expected": expected,
+            "fence": (receipt.get("deviceFeatures") or {}).get("presentFence")}
 
 
 def surface_maintenance(session, run, loader):
-    """Whether a loader and the driver offer the present fences without which the C++ backend refuses a window."""
+    """Whether a loader and the driver offer present fences. It explains a route and never stands for one."""
     query = [sys.executable, "-B", Path(__file__).with_name("vulkan_loader_extensions.py"), loader]
     try:
         listed = subprocess.run([str(part) for part in query], env=environment(session.bundle, run, session.kind),
@@ -354,29 +376,28 @@ def run_window(session, run):
     folder = session.bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
     started, results = time.monotonic(), []
-    names = "managed-silk", *WINDOWS
-    if session.seconds_left() >= len(names) * WINDOW_SECONDS + 2 * QUERY_SECONDS:
-        results = [open_window(session, run, *name.split("-"), folder) for name in names]
+    ours = windows(session.bundle.facts["system"])
+    names = f"managed-silk-{ours[0].rpartition('-')[2]}", *ours
+    seconds = window_seconds(len(names))
+    if session.seconds_left() >= len(names) * seconds + 2 * QUERY_SECONDS:
+        results = [open_window(session, run, name, folder, seconds) for name in names]
     cpp = [row for row in results if row["window"].startswith("cpp-")]
     failed = [row for row in cpp if row["failures"]]
-    offered = {name: surface_maintenance(session, run, loader) for name, loader in
-               (("used", session.bundle.loader), ("system", session.bundle.system_loader))}
-    refused = offered["used"] is False and all("error:open" in row["failures"] for row in cpp)
-    presentable = any(row["opened"] for row in results) and not refused
-    verdict = ("dropped" if not results else "passed" if not failed else "failed" if presentable else
-               "unsupported" if refused else "unavailable")
+    offered = {name: surface_maintenance(session, run, loader) for name, loader in session.bundle.loaders.items()}
+    presentable = any(row["opened"] for row in results)
+    verdict = "dropped" if not results else "passed" if not failed else "failed" if presentable else "unavailable"
     for row in results:
-        print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}", flush=True)
+        print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}, {row['route'] or 'no route reported'}", flush=True)
     print(f"  surface maintenance: {offered}", flush=True)
     if not presentable:
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
-    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": len(WINDOWS),
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": len(ours),
               "seconds": round(time.monotonic() - started, 1),
               "peak_mb": max((row["peak_mb"] for row in results), default=0),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
               "surface_maintenance": offered,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
-              "not_run": [] if presentable else list(WINDOWS),
+              "not_run": [] if presentable else list(ours),
               "failed": [{"test": row["window"], "method": row["window"], "assembly": "window",
                           "reason": " ".join(row["failures"])} for row in failed] if presentable else []}
     write(folder / "run.json", record)

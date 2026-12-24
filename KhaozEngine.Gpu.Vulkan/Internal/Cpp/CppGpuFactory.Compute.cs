@@ -37,7 +37,7 @@ internal sealed unsafe partial class CppGpuFactory
             throw new GpuCompiledShaderUnsupportedException(GpuCompiledShaderRefusal.CompiledProgramsUnavailable,
                 program.Id, program.Variant, GetType());
 
-        Check(status, in refusal, nameof(CreateComputeShader), nameof(program), kind: "compute program");
+        device.Check(status, in refusal, nameof(CreateComputeShader), nameof(program), kind: "compute program");
         return new CppGpuComputeShader(device, handle, program, identity);
     }
 
@@ -64,7 +64,7 @@ internal sealed unsafe partial class CppGpuFactory
                 Set = (int)refusal.invalid_value,
                 Binding = (int)refusal.binding,
             };
-        Check(status, in refusal, nameof(CreateComputePipeline), "shader", "compute program");
+        device.Check(status, in refusal, nameof(CreateComputePipeline), "shader", "compute program");
         return new CppGpuComputePipeline(device, handle, construction);
     }
 }
@@ -95,6 +95,8 @@ internal sealed class CppGpuComputeShader(CppGpuDevice owner, ulong handle, GpuC
 internal sealed class CppGpuComputePipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
     : CppGpuDiagnosticPipeline(owner, handle, "compute pipeline", construction), IGpuComputePipeline
 {
+    internal ulong HandleOrNone => HandleOrZero;
+
     internal ulong BindingHandle
     {
         get

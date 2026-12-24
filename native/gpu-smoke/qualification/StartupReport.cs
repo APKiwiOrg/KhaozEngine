@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using KhaozEngine.Native.Interop;
@@ -18,9 +19,12 @@ public sealed record StartupResult<T>(T? Host, StartupReport Report) : IDisposab
     public void Dispose() => Host?.Dispose();
 }
 
-public sealed record StartupReport(int Schema, string Pin, GpuBackendKind Backend, StartupRuntimeMode RuntimeMode,
+public sealed record StartupReport(int Schema, string? Pin, GpuBackendKind Backend, StartupRuntimeMode RuntimeMode,
     StartupSuccess? Started = null, StartupRefusal? Refusal = null)
 {
+    internal static StartupRuntimeMode CurrentRuntimeMode => RuntimeFeature.IsDynamicCodeSupported
+        ? StartupRuntimeMode.Jit : StartupRuntimeMode.NativeAot;
+
     public void Write(Stream destination) => JsonSerializer.Serialize(destination, this, StartupJson.Default.StartupReport);
 }
 
@@ -33,7 +37,7 @@ public sealed record StartupSuccess(GpuBackendSource SelectionSource, GpuWindowK
         GpuWindowKind? window) => new(selection.Source, window, StartupAssemblyIdentity.Read(provider.GetType()),
         StartupAssemblyIdentity.Read(device.GetType()), NativeModuleIdentity.Read(), StartupDeviceIdentity.Read(device),
         StartupAssemblyIdentity.Read(typeof(GpuDeviceContext)), window.HasValue ? StartupAssemblyIdentity.Read(typeof(AppWindow)) : null,
-        StartupAssemblyIdentity.Read(typeof(KhaozNative)), StartupAssemblyIdentity.Read(typeof(CandidateStartup)),
+        StartupAssemblyIdentity.Read(typeof(KhaozNative)), StartupAssemblyIdentity.Read(typeof(StartupReport)),
         StartupValidation.Read(device));
 }
 

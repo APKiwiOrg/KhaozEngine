@@ -564,7 +564,8 @@ it into the throwaway `ViewportWorld` the render call builds (`ViewportWorld.Tex
 render call gets the same textured-vs-flat choice the GUI viewport does without a live editor session
 open. Additive parameter, no new verb.
 
-For source runs without a staged native image library, set `KE_RUNTIME_IMAGE_CODEC=managed` in the MCP
+Renders open an offscreen GPU device, so a source run needs a staged native library with the gpu domain.
+Without its image domain, set `KE_RUNTIME_IMAGE_CODEC=managed` in the MCP
 server's environment before requesting captures that load visual assets. Flattened props can also decode a
 base-colour texture to average its colour.
 

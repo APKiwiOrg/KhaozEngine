@@ -32,30 +32,7 @@ namespace KhaozEngine.Windowing
     /// </summary>
     public static class GpuBackends
     {
-        /// <summary>
-        /// Register the native backend for the running operating system: Metal on macOS, Direct3D 11 on
-        /// Windows, Vulkan on Linux and everything else. Returns the kind it registered, and never null:
-        /// <see cref="GpuBackendSelector.ProbeOS"/> has a Vulkan CATCH-ALL arm rather than a Linux arm, so an
-        /// operating system none of the three recognizes still resolves to (and registers) Vulkan. The nullable
-        /// return is kept because it is the same shape
-        /// <see cref="RegisterResolvedIfUnregistered(GpuBackendKind?)"/> answers with, where null is a real
-        /// answer, and collapsing one of the pair to a plain <see cref="GpuBackendKind"/> would leave two
-        /// registration entry points a caller has to read differently.
-        /// <para>
-        /// Idempotent and thread-safe, and <c>AppWindow</c> calls it at boot, so an ordinary windowed game
-        /// needs no startup line of its own. A headless host (a snapshot or bake tool, a server-side renderer)
-        /// calls it once itself, because nothing else in a headless process will.
-        /// </para>
-        /// <para>
-        /// It registers ONE provider rather than all three, deliberately. Loading the other two is harmless
-        /// (each package is platform-guarded and its interop sits behind a <c>NoInlining</c> body the JIT never
-        /// compiles off its platform), but registering them is not: a machine with a registered provider
-        /// answers <see cref="GpuBackendSelector.IsBackendSupported"/> through that provider's own functional
-        /// probe, which is what a settings screen offers the player, and offering a Direct3D 11 row on a Mac is
-        /// a choice that cannot boot. Use <see cref="RegisterAll"/> when a process really does mean to reach
-        /// every backend it can, which in practice is a test harness.
-        /// </para>
-        /// </summary>
+        /// <summary>Registers this system's default backend, Metal on macOS and Vulkan everywhere else, and returns its kind.</summary>
         public static GpuBackendKind? RegisterPlatformDefault()
         {
             if (OperatingSystem.IsMacOS())
@@ -64,15 +41,6 @@ namespace KhaozEngine.Windowing
                 return GpuBackendKind.MetalNative;
             }
 
-            if (OperatingSystem.IsWindows())
-            {
-                Gpu.D3D11.KhaozEngineD3D11.Register();
-                return GpuBackendKind.Direct3D11Native;
-            }
-
-            // Vulkan is the catch-all rather than a Linux special case, matching GpuBackendSelector.ProbeOS: an
-            // operating system the probe does not recognize resolves to VulkanNative, so the registration that
-            // answers for it has to be reachable on the same arm.
             Gpu.Vulkan.KhaozEngineVulkan.Register();
             return GpuBackendKind.VulkanNative;
         }
@@ -106,7 +74,7 @@ namespace KhaozEngine.Windowing
         /// IT REGISTERS FOR THE RESOLVED KIND, not for the platform's, and that is the whole point of the
         /// member. A stored preference and <c>KE_GRAPHICS_BACKEND</c> both outrank the OS probe, so the kind a
         /// game is about to ask for is routinely NOT this platform's default: a Windows player who chose
-        /// <see cref="GpuBackendKind.VulkanNative"/> from a settings screen, or a developer who pinned
+        /// <see cref="GpuBackendKind.Direct3D11Native"/> from a settings screen, or a developer who pinned
         /// <c>vulkan-native</c> on a Mac. Registering only the platform's own left both of those asking for a
         /// backend whose package the umbrella already ships, and being told to add a package reference.
         /// </para>

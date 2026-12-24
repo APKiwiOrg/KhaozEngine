@@ -11,14 +11,15 @@ See [`../KhaozEngine.Snapshot/README.md`](../KhaozEngine.Snapshot/README.md) for
 ## Requirements
 
 - .NET 10.
-- Captures need an offscreen GPU device. The included shots create their geometry and colours in code.
-  For source-built captures that load textures, set `KE_RUNTIME_IMAGE_CODEC=managed` before starting the tool
-  when running without the native image library.
+- Captures need an offscreen GPU device. A source build needs the native library with the gpu domain for it.
+  [Build it](../native/README.md#build-and-test) and pass its directory as `KhaozNativeLibPath`.
+- The included shots create their geometry and colours in code. A capture that loads textures also needs
+  the image domain, or `KE_RUNTIME_IMAGE_CODEC=managed` in the environment.
 
 ## Run
 
 ```bash
-dotnet run --project SnapshotTool -- /tmp/ke-snapshot-demo
+dotnet run --project SnapshotTool -p:KhaozNativeLibPath="$PWD/native/out/build/$preset" -- /tmp/ke-snapshot-demo
 ```
 
 The argument is the output directory. With no argument it writes to `<temp>/ke-snapshots`. Each shot

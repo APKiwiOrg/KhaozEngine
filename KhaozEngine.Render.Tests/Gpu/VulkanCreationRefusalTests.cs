@@ -3,6 +3,7 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -42,13 +43,22 @@ public sealed class VulkanCreationRefusalTests
     [InlineData(true)]
     public void MachineAdmissionIsDeviceFreeAndCarriesTheDriverRemedy(bool noDriver)
     {
-        string missing = noDriver ? VulkanSupportProbe.NoDriverInstalled : VulkanSupportProbe.NoLoaderResolved;
+        var missing = noDriver ? new VulkanMissingRequirement(VulkanBackendCreationRefusal.DriverMissing, "driver", "package")
+            : new VulkanMissingRequirement(VulkanBackendCreationRefusal.DriverTooOld, "loader");
         var refusal = Assert.Throws<VulkanBackendCreationUnsupportedException>(() => VulkanBackendProvider.RequireMachineSupportForTests(missing));
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, refusal.Reason);
-        Assert.Equal(missing, refusal.MissingRequirement);
+        Assert.Equal(missing, new(refusal.Reason, refusal.MissingRequirement!, refusal.DriverPackage));
         Assert.Equal("GpuBackendSelector.IsBackendSupported", refusal.Probe);
-        Assert.Equal(noDriver ? "mesa-vulkan-drivers" : null, refusal.DriverPackage);
         Assert.IsAssignableFrom<NotSupportedException>(refusal);
         VulkanBackendProvider.RequireMachineSupportForTests(null);
+    }
+
+    [Fact]
+    public void TheCppProbeReportsAMissingDriverAsMissing()
+    {
+        var refusal = new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.DriverMissing, "native message")
+        {
+            MissingRequirement = CppVulkanStartup.MissingDriver,
+        };
+        Assert.Equal(VulkanSupportProbe.NoDriverInstalled, CppVulkanStartup.UnsupportedReason(refusal));
     }
 }

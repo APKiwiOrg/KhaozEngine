@@ -23,14 +23,15 @@ Windowing and input foundation for KhaozEngine.
     headless host should call. It registers a provider for the kind the selector RESOLVES to with the stored
     preference in the chain, AND for this platform's own kind, which is where a failed request falls back to.
     Registering only the platform's own is the bug it was written to fix: a Windows player who picked
-    `VulkanNative`, or a developer who pinned `vulkan-native` on a Mac, was told to add a package the umbrella
-    already ships. It touches nothing already registered, per kind, so a host's own provider (a wrapper that
+    `Direct3D11Native`, or a developer who pinned `vulkan-native` on a Mac, was told to add a package the umbrella
+    already ships. So `GpuBackendSelector.SupportedBackends()` lists Direct3D 11 on Windows only when it is the
+    stored or pinned choice, or when the game registered it with `KhaozEngineD3D11.Register()` before it asked. It touches nothing already registered, per kind, so a host's own provider (a wrapper that
     counts allocations, a fake in a test) stays authoritative even though `AppWindow` writes late. It returns
     the kind it registered, or null when both were already there. A package that cannot run on this OS is not
     registered at all, so a `d3d11-native` request on a Mac gets the ordinary missing-provider throw rather than
     a seated provider that answers no to everything.
-  - `RegisterPlatformDefault()` - this OS's own backend and nothing else: Metal on macOS, Direct3D 11 on
-    Windows, Vulkan on Linux and everything else. Idempotent, thread-safe, and never null, since the probe's
+  - `RegisterPlatformDefault()` - this OS's own backend and nothing else: Metal on macOS, Vulkan on Windows,
+    Linux and everything else. Idempotent, thread-safe, and never null, since the probe's
     Vulkan arm is a catch-all rather than a Linux special case.
   - `RegisterAll()` - all three whatever the OS, for a process that means to reach every backend it can, which
     in practice is a test harness or a tool comparing two implementations in one process. A GAME does not want
@@ -610,10 +611,10 @@ and the main thread rule on macOS are the same on both hosts. Rumble does nothin
 On macOS, create and run the window on the process main thread. On all desktop platforms, keep
 window operations and disposal on the UI owner thread.
 
-A registered C++ GPU candidate receives the SDL window itself and holds an exclusive
+A C++ GPU backend receives the SDL window itself and holds an exclusive
 [lease](../native/README.md#gpu-domain) on it until the device's close is definitive. Each window has its own
-lease. The managed Vulkan, Metal and Direct3D 11 providers take the window's native handles instead, so a
-failed candidate can fall back to one of them on the same window. `AppWindow` opens the device in its
+lease. The Direct3D 11 backend takes the window's native handles instead, so a stored Direct3D 11 choice that
+fails can fall back to Vulkan on the same window. `AppWindow` opens the device in its
 constructor, before it pumps events.
 
 One blocking `Run` pumps SDL once per iteration and takes a separate input snapshot for each
@@ -724,7 +725,7 @@ SDL can deliver a fullscreen event inside any of them. An interrupted restore ke
 for the next windowed interval. A host callback that tries to dispose a window during a native platform
 call receives `WindowPlatformFailureReason.OperationInProgress` and can retry after the call returns. While minimized
 or at zero drawable extent, the loop services events and update callbacks but does not resize, render or present.
-On return it applies the newest valid drawable size before rendering or presenting. A C++ GPU candidate also renews
+On return it applies the newest valid drawable size before rendering or presenting. A C++ GPU backend also renews
 its presentation before it records that frame, so the first frame after a restore presents at the live pixel size even
 when the size did not change. The host registers SDL text clipboard transport when its
 window is ready. The newest registration handles reads and writes, and disposal clears it only when that

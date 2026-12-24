@@ -140,13 +140,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// <summary>The INFO line for a run WITH validation on, so a capture proves the lever was set rather than
         /// resting on the tester believing they set it. A run on the default says nothing, because a line on
         /// every session is a line nobody reads.</summary>
-        internal static string ActiveDescription(VulkanValidationMode mode) => mode switch
+        internal static string ActiveDescription(VulkanValidationMode mode, bool namesObjects = true) => mode switch
         {
             VulkanValidationMode.On =>
                 $"Vulkan validation is ACTIVE for this device (from {EnvVarName}=1): {LayerName} plus a "
                 + "VK_EXT_debug_utils messenger pumping into this log at a rate limit, with warning and error "
-                + "severities promoted. Objects this backend creates are named, so a message names a buffer "
-                + "instead of a handle. Expect a large performance cost.",
+                + "severities promoted. "
+                + (namesObjects ? "Objects this backend creates are named, so a message names a buffer instead of a handle. " : "")
+                + "Expect a large performance cost.",
             VulkanValidationMode.Strict =>
                 $"Vulkan validation is ACTIVE and STRICT for this device (from {EnvVarName}=strict): everything "
                 + "the 1 rung does, and the first error-severity message is latched and thrown at the next "

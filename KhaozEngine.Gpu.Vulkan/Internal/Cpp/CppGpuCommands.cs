@@ -8,18 +8,24 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe partial class CppGpuCommands(CppGpuDevice owner, ulong handle)
-    : CppGpuResource(owner, handle, "command list"), IGpuCommandList, INativeGpuToken
+    : CppGpuResource(owner, handle, "command list"), IGpuCommandList, INativeGpuToken, IGpuCommandListNativeRecording
 {
+    readonly NativeGpuBindings _bindings = new();
+
     ulong INativeGpuToken.NativeToken => HandleOrZero;
+
+    void IGpuCommandListNativeRecording.AfterNativeRecording() => _bindings.Reset();
 
     public void Begin()
     {
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_begin(Owner.Handle, Handle, &refusal), in refusal, nameof(Begin));
+        _bindings.Reset();
     }
 
     public void End()
     {
+        _bindings.Reset();
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_commands_end(Owner.Handle, Handle, &refusal), in refusal, nameof(End));
     }

@@ -30,6 +30,24 @@ class wait_counter {
     std::atomic_uint64_t nanoseconds_{};
 };
 
+// Records one wait when it ends, also when the wait throws. A null counter measures nothing.
+class measured_wait {
+  public:
+    explicit measured_wait(wait_counter* counter) noexcept
+        : counter_(counter),
+          start_(counter != nullptr ? wait_counter::clock::now() : wait_counter::clock::time_point{}) {}
+    ~measured_wait() {
+        if (counter_ != nullptr)
+            counter_->record(start_);
+    }
+    measured_wait(const measured_wait&) = delete;
+    measured_wait& operator=(const measured_wait&) = delete;
+
+  private:
+    wait_counter* counter_;
+    wait_counter::clock::time_point start_;
+};
+
 class device_counter_values {
   public:
     using order = std::memory_order;

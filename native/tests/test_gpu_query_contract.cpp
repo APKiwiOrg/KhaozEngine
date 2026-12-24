@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <memory>
+#include <string_view>
 #include <vulkan/vulkan.h>
 
 namespace {
@@ -286,10 +287,13 @@ TEST_SUITE("GpuQueryContract") {
         registry().set_device_fault(live.owner, {encode(VK_ERROR_INITIALIZATION_FAILED), false});
         CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_STATE));
-        registry().set_device_fault(live.owner, {encode(VK_ERROR_DEVICE_LOST), true});
-        registry().set_device_fault(live.owner, {encode(VK_ERROR_OUT_OF_HOST_MEMORY), false});
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_DEVICE_LOST), true, "first"});
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_DEVICE_LOST), true, "second"});
+        registry().set_device_fault(live.owner, {encode(VK_ERROR_OUT_OF_HOST_MEMORY), false, "third"});
         CHECK(live.poll() == KHAOZ_ERROR_FAULTED);
         CHECK(live.refusal.reason == abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
+        REQUIRE(live.refusal.driver_call != nullptr);
+        CHECK(std::string_view{live.refusal.driver_call} == "first");
         CHECK(live.ticks == std::array<uint64_t, 3>{99, 99, 99});
     }
 

@@ -89,15 +89,14 @@ namespace KhaozEngine.Tests.Gpu
         public void CreateForWindow_GivesTheFallbackProviderTheHandlesOfAPlatformWindow()
         {
             GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-            GpuBackendKind requested = fallback == NativeKind ? GpuBackendKind.VulkanNative : NativeKind;
             var candidate = new OwnerThreadProvider { CreationThrows = new NotSupportedException() };
             var managed = new FakeBackendProvider(fallback);
             var host = HostRequest(41);
 
             using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
-            using var first = new BackendProviderScope(requested, candidate);
+            using var first = new BackendProviderScope(NativeKind, candidate);
             using var second = new BackendProviderScope(fallback, managed);
-            using var context = GpuDeviceContext.CreateForWindow(in host, requested);
+            using var context = GpuDeviceContext.CreateForWindow(in host, NativeKind);
 
             Assert.Equal(host, candidate.Prepared);
             Assert.Equal(host.Device, managed.LastRequest);
@@ -173,12 +172,7 @@ namespace KhaozEngine.Tests.Gpu
                 GpuBackendSelection selection = GpuBackendSelector.Resolve((GpuBackendKind?)NativeKind);
                 Assert.Equal(NativeKind, selection.Backend);
                 Assert.False(selection.WasPinnedByEnvironment);
-                // The fallback is ARMED only when the requested kind differs from the backend a failure falls
-                // back TO, which since 18.0.0 is the platform default itself. So this row exercises the probe
-                // path on every OS except Windows, where Direct3D11Native IS the default and there is nothing to
-                // fall back to. The assertion is written that way round rather than skipped, because the
-                // interesting half is that the support probe ran at all.
-                if (GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()) == NativeKind) return;
+                Assert.NotEqual(NativeKind, GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()));
 
                 using GpuDeviceContext ctx =
                     GpuDeviceContext.CreateForWindow(default, 640, 480, true, (GpuBackendKind?)NativeKind);

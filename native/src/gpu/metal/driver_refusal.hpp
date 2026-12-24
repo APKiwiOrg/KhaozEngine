@@ -4,8 +4,17 @@
 
 #include <Foundation/Foundation.hpp>
 #include <algorithm>
+#include <span>
 
 namespace khaoz::metal {
+
+inline void copy_diagnostic(const char* text, std::span<char> destination) noexcept {
+    auto bytes = std::min(std::strlen(text), destination.size() - 1);
+    while (bytes != 0 && (static_cast<unsigned char>(text[bytes]) & 0xc0u) == 0x80u)
+        --bytes;
+    std::memcpy(destination.data(), text, bytes);
+    destination[bytes] = '\0';
+}
 
 [[noreturn]] inline void refuse_apple(khaoz_gpu_reason reason, const NS::Error* error, const char* operation,
                                       uint32_t stage = 0) {
@@ -21,11 +30,7 @@ namespace khaoz::metal {
     const auto* message = description == nullptr ? nullptr : description->utf8String();
     if (message == nullptr)
         message = "Metal returned no diagnostic.";
-    auto bytes = std::min(std::strlen(message), sizeof(diagnostic) - 1);
-    while (bytes != 0 && (static_cast<unsigned char>(message[bytes]) & 0xc0u) == 0x80u)
-        --bytes;
-    std::memcpy(diagnostic, message, bytes);
-    diagnostic[bytes] = '\0';
+    copy_diagnostic(message, diagnostic);
     throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, diagnostic};
 }
 

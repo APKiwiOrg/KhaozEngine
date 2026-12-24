@@ -107,24 +107,27 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             => Resolve(Environment.GetEnvironmentVariable(EnvVarName), out unrecognizedValue);
 
         /// <summary>The WARN body for a value that was set and understood as nothing.</summary>
-        internal static string UnrecognizedWarning(string value)
+        internal static string UnrecognizedWarning(string value, bool poolsPerFrame = true)
             => $"{EnvVarName}='{value}' is not a whole number of frames between {Minimum} and {Maximum}. The "
-                + $"native Vulkan backend keeps {Default} frames in flight, which is the default. The floor is "
-                + $"{Minimum} rather than 1 because at 1 every command list would own one pool and every Begin "
-                + "would wait for its own previous record to finish on the GPU.";
+                + $"native Vulkan backend keeps {Default} frames in flight, which is the default. "
+                + (poolsPerFrame
+                    ? $"The floor is {Minimum} rather than 1 because at 1 every command list would own one pool and "
+                        + "every Begin would wait for its own previous record to finish on the GPU."
+                    : $"The floor is {Minimum} rather than 1 because at 1 every frame would wait for the one before it.");
 
         /// <summary>The INFO line naming how many frames this run got, so a capture proves the number its
         /// backpressure counter was measured against rather than resting on the tester believing they set the
         /// variable. MV3's exit criterion is a count taken at a specific depth, so the two belong in one session
         /// log.</summary>
-        internal static string ActiveDescription(int framesInFlight)
+        internal static string ActiveDescription(int framesInFlight, bool poolsPerFrame = true)
             => framesInFlight == Default
-                ? $"The native Vulkan backend runs {Default} frames in flight, the default: {Default} command "
-                    + $"pools per list and {Default} segments per uniform ring. Set {EnvVarName}=<n> to change "
-                    + "it, which is the MV3 lever."
+                ? $"The native Vulkan backend runs {Default} frames in flight, the default: "
+                    + (poolsPerFrame ? $"{Default} command pools per list and " : "")
+                    + $"{Default} segments per uniform ring. Set {EnvVarName}=<n> to change it, which is the MV3 lever."
                 : $"The native Vulkan backend runs {framesInFlight} frames in flight (from "
-                    + $"{EnvVarName}={framesInFlight}) rather than the default {Default}. Every command list "
-                    + "allocates that many command pools and every uniform buffer that many segments, and the "
-                    + "backpressure counter for this run describes that depth.";
+                    + $"{EnvVarName}={framesInFlight}) rather than the default {Default}. "
+                    + (poolsPerFrame ? "Every command list allocates that many command pools. " : "")
+                    + "Every uniform buffer allocates that many segments, and the backpressure counter for this run "
+                    + "describes that depth.";
     }
 }

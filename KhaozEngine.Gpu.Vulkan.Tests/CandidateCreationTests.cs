@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -27,7 +28,7 @@ public sealed partial class CandidateTests
     [InlineData("cpu")]
     public void CandidateAcceptsTheSharedAdapterSelector(string selector)
     {
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         string? previous = Environment.GetEnvironmentVariable(VulkanPhysicalDeviceSelection.EnvVarName);
         try
         {
@@ -50,8 +51,7 @@ public sealed partial class CandidateTests
         using var control = controlProvider.CreateHeadless(settings).Device;
         string adapter = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control)
             .DiagnosticConfiguration.AdapterKey;
-        var candidateProvider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(
-            KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider candidateProvider = new CppVulkanProvider();
         using var device = candidateProvider.CreateHeadless(settings.WithAdapter(adapter)).Device;
         var expected = control.Capabilities;
         var actual = device.Capabilities;
@@ -105,7 +105,7 @@ public sealed partial class CandidateTests
     [NativeFact]
     public void RefusedPinnedAdapterCarriesItsKey()
     {
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         var settings = provider.ResolveHeadlessSettings(new(false, false));
         const string unavailable = "uuid:00000000000000000000000000000000";
         VulkanBackendCreationStateException error;
@@ -124,11 +124,10 @@ public sealed partial class CandidateTests
     public void ZeroEnumeratedDevicesCarryTheCount()
     {
         using var fixture = new CandidateFixture();
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         fixture.Invoke(CandidateFixture.Command.NoDevices);
         var error = Assert.Throws<VulkanBackendCreationStateException>(() => provider.CreateHeadless());
-        Assert.Equal(VulkanBackendCreationRefusal.PhysicalDevicesMissing, error.Reason);
-        Assert.Equal(0u, error.PhysicalDeviceCount);
+        Assert.Equal((VulkanBackendCreationRefusal.DriverMissing, 0u), (error.Reason, error.PhysicalDeviceCount));
 
         using var device = provider.CreateHeadless().Device;
         AssertValidated(device);
@@ -139,7 +138,7 @@ public sealed partial class CandidateTests
     public void IneligibleDevicesCarryTheCandidateDiagnostics()
     {
         using var fixture = new CandidateFixture();
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         fixture.Invoke(CandidateFixture.Command.RejectAdapters);
         var error = Assert.Throws<VulkanBackendCreationStateException>(() => provider.CreateHeadless());
         Assert.Equal(VulkanBackendCreationRefusal.EligibleDeviceMissing, error.Reason);
@@ -160,7 +159,7 @@ public sealed partial class CandidateTests
     public void DeviceCreationFailureReportsTheDriverCallAndResult()
     {
         using var fixture = new CandidateFixture();
-        var provider = KhaozEngineVulkan.CreateCandidate();
+        var provider = new CppVulkanProvider();
         fixture.Invoke(CandidateFixture.Command.FailNextDeviceCreation);
         var error = Assert.Throws<VulkanResultException>(() => provider.CreateHeadless());
         Assert.Equal(VulkanResultRefusal.NativeCallFailed, error.Reason);

@@ -28,8 +28,8 @@ What it owns today:
   (`metal`/`metal-native`/`vulkan`/`vulkan-native`/`d3d11`/`d3d11-native`/`gl`, case-insensitive, plus the
   `mtl-native`, `vk-native`, `direct3d11`, `direct3d11-native` and `opengl` aliases) and otherwise probes the
   OS. **Since 17.40.0 every arm of that probe answers the ENGINE'S OWN backend**: macOS -> `MetalNative`,
-  Windows -> `Direct3D11Native`, Linux and everything else -> `VulkanNative`, and since 18.0.0 those are the
-  only backends. A `metal` / `d3d11` / `vulkan` / `gl` token names a retired member and RESOLVES to that API's
+  Windows, Linux and everything else -> `VulkanNative`. `Direct3D11Native` is a choice on Windows, by preference or
+  override. A `metal` / `d3d11` / `vulkan` / `gl` token names a retired member and RESOLVES to that API's
   native backend with a WARN. `IncumbentFor` is deleted, so `ProbeOS` is the single map and is what a failed
   device creation and an unrecognized override both fall back TO, along with a stored `OpenGL`. A stored
   `Metal` / `Vulkan` / `Direct3D11` takes `NativeReplacementFor` instead, the same map the token takes, so a
@@ -57,12 +57,13 @@ What it owns today:
   override if it does not parse) while still carrying its raw text for the warning. With a null preference the
   behaviour is identical to before.
 - **`IsBackendSupported` / `SupportedBackends()`** (17.23.0) - which backends this machine can actually run, as
-  a FUNCTIONAL probe run by the backend's own provider (it loads the library, creates an instance, enumerates
-  devices, checks the required Vulkan surface extensions), cached for the process lifetime. **A settings UI must
+  a FUNCTIONAL probe run by the backend's own provider, cached for the process lifetime. The C++ Vulkan and Metal
+  backends open a whole device for it, so a settings screen asks before the frame loop starts. **A settings UI must
   offer only what `SupportedBackends()` returns.** Since 18.0.0 that list is the three native kinds, and every
   retired member answers false, so a picker that maps only the three retired Veldrid kinds renders the default
   as an unknown row. A kind appears ONLY where its provider is registered, which the `Game2D` / `Game3D`
-  umbrellas and `AppWindow` take care of for an ordinary game.
+  umbrellas and `AppWindow` take care of for an ordinary game. On Windows that is Vulkan plus the stored or pinned
+  choice, so a game that offers Direct3D 11 calls `KhaozEngineD3D11.Register()` first.
   Necessary but NOT sufficient, so it is paired with the creation fallback below rather than trusted alone.
 - **`GpuBackendProviders` / `IGpuBackendProvider`** (17.30.0) - the registry for a backend that ships in its own opt-in
   package, which this package cannot reference without a cycle. The consuming app registers it with one explicit
@@ -111,7 +112,7 @@ What it owns today:
 - **`GpuThreadingCaps` / `GpuThreadingDiagnostics`** (17.22.0) - the backend reports
   `DriverCommandLists` and `DriverConcurrentCreates` on `GpuDeviceContext.ThreadingCaps`
   and `AppWindow.ThreadingCaps`. Direct3D11 reads them through `D3D11_FEATURE_THREADING`.
-  The headless native Vulkan candidate reports driver command lists and leaves concurrent
+  The headless C++ Vulkan backend reports driver command lists and leaves concurrent
   creation unadvertised. It supports completion fences and reports timestamp queries unavailable.
   `GpuThreadingDiagnostics` formats the value and identifies the Direct3D11 emulation warning.
   - **Why it exists.** A driver reporting `DriverCommandLists=FALSE` cannot build deferred-context command lists,
@@ -426,7 +427,7 @@ What it owns today:
   the selected queue's counter bits and the device period. Direct3D 11 probes timestamp and disjoint
   query creation on the actual device. Metal probes the timestamp counter set, supported sampling
   boundaries and sample-buffer creation. Its tick period comes from correlated CPU/GPU hardware clocks.
-  The headless C++ Metal candidate uses the same probe and reports its period per resolved batch.
+  The headless C++ Metal backend uses the same probe and reports its period per resolved batch.
   Marker cost is part of instrumented GPU time and is never subtracted.
   `CreateTimestampPool(capacity)` and the
   optional command defaults throw `NotSupportedException` without support. A fixed-capacity
@@ -549,7 +550,7 @@ What it owns today:
   carry a binding table, validated workgroup dimensions and the stored `PreciseMath` flag. Either inherited factory default throws
   `GpuCompiledShaderUnsupportedException`, derived from `NotSupportedException`.
   Pipeline creation requires the program's bindings and the pipeline's layouts to match one to one, refused with
-  `BundleLayoutMismatch`. Objective-C Metal and the headless C++ Metal candidate load both program kinds.
+  `BundleLayoutMismatch`. Objective-C Metal and the headless C++ Metal backend load both program kinds.
   See the [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for graphics and readback limits.
   [docs/SHADERS.md](../docs/SHADERS.md) owns the authoring, build and loading rules.
 - **Precise math** follows the compiled program's vertex or compute policy. See the
@@ -611,8 +612,8 @@ for the resolver behavior and the opt-out.
 
 ## Native Vulkan vertex input
 
-The candidate matches the compiled vertex entry point's inputs to layout attributes by
-location and numeric class. Only matched streams need a vertex buffer bind. The candidate
+The C++ backend matches the compiled vertex entry point's inputs to layout attributes by
+location and numeric class. Only matched streams need a vertex buffer bind. The C++ backend
 checks non-indexed vertex windows and instance windows against the bound streams.
 
 Every index in an indexed draw, plus the signed base vertex, must select valid elements from
@@ -650,14 +651,14 @@ The Vulkan shader-module cache's byte-length guard uses `ShaderValidationArgumen
 | `GpuBackendCreationArgumentException`, `GpuBackendCreationRefusal.ForeignDiagnosticSettings` | Refuses headless creation with diagnostic settings not owned by the requested backend. | `ParamName`, `ExpectedBackend`, `ActualType` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` | Refuses a framebuffer-dependent command when no framebuffer is bound. | `Command` |
 | `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.DepthAttachmentMissing` | Refuses a depth clear when the bound framebuffer declares no depth attachment. | `Command` |
-| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.PipelineOutputsIncompatible` | Refuses a native Vulkan candidate draw when pipeline and framebuffer outputs differ. | `Command`, `PipelineColourCount` and `FramebufferColourCount` for a count mismatch, or `ColourAttachmentIndex`, `PipelineFormat` and `FramebufferFormat` for a format mismatch. The index is null for depth and the format is null for an absent attachment. |
-| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.AttachmentSampled` | Refuses a native Vulkan candidate draw that samples an attachment of its bound framebuffer. | `Command`, `Slot`, `Binding` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetNotBound` | Refuses a native Vulkan candidate draw or Metal dispatch with a required resource set missing. | `Backend`, `Command`, `Slot` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a native Vulkan candidate draw with an incompatible layout or a Metal dispatch with a same-namespace incompatible layout. | `Backend`, `Command`, `Slot` |
+| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.PipelineOutputsIncompatible` | Refuses a C++ Vulkan backend draw when pipeline and framebuffer outputs differ. | `Command`, `PipelineColourCount` and `FramebufferColourCount` for a count mismatch, or `ColourAttachmentIndex`, `PipelineFormat` and `FramebufferFormat` for a format mismatch. The index is null for depth and the format is null for an absent attachment. |
+| `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.AttachmentSampled` | Refuses a C++ Vulkan backend draw that samples an attachment of its bound framebuffer. | `Command`, `Slot`, `Binding` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetNotBound` | Refuses a C++ Vulkan backend draw or Metal dispatch with a required resource set missing. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.ResourceSetIncompatible` | Refuses a C++ Vulkan backend draw with an incompatible layout or a Metal dispatch with a same-namespace incompatible layout. | `Backend`, `Command`, `Slot` |
 | `MetalBindRecordsStateException`, `MetalBindRecordsRefusal.IndexSpaceMismatch` | Refuses a Metal dispatch or managed Metal draw with an argument in the wrong namespace. | `Set`, `Binding`, `Stage`, `ExpectedSpace`, `ActualSpace`, `ArgumentIndex` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexBufferNotBound` | Refuses a native Vulkan candidate draw with a required vertex input slot unbound. | `Backend`, `Command`, `Slot` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.IndexBufferNotBound` | Refuses a native Vulkan candidate indexed draw with no index buffer. | `Backend`, `Command` |
-| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexFetchOutOfRange` | Refuses a native Vulkan candidate draw whose non-indexed vertex or instance window exceeds its stream. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexBufferNotBound` | Refuses a C++ Vulkan backend draw with a required vertex input slot unbound. | `Backend`, `Command`, `Slot` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.IndexBufferNotBound` | Refuses a C++ Vulkan backend indexed draw with no index buffer. | `Backend`, `Command` |
+| `GpuRecordingStateException`, `GpuRecordingStateRefusal.VertexFetchOutOfRange` | Refuses a C++ Vulkan backend draw whose non-indexed vertex or instance window exceeds its stream. | `Backend`, `Command`, `Slot` |
 | `GpuRecordingStateException`, `GpuRecordingStateRefusal.ValidationSinkReentry` | Refuses same-thread reentry or teardown of a device with busy validation delivery from a sink. | `Backend`, `Command` |
 | `ShaderValidationException`, `ShaderValidationRefusal.VertexInputMissing` or `VertexInputTypeMismatch` | Refuses native Vulkan graphics pipeline creation if a vertex input is missing or has the wrong numeric class. | `Label`, `Stage`, `Location` |
 | `GpuDynamicBindingException`, `GpuDynamicBindingRefusal.DynamicElementMissing` | Refuses a nonzero dynamic offset on a set with no dynamic layout element, on all three native backends. | `ParamName`, `Backend`, `Set`, `DynamicOffset` |
@@ -797,7 +798,7 @@ is required. Messages are developer prose. `ParamName` and `ActualValue` keep th
 | `GpuStagingMapStateException`, `GpuStagingMapRefusal.MappingMissing` | A Vulkan staging write without mapped backing memory | `Backend` |
 | `GpuStagingMapArgumentException`, `GpuStagingMapRefusal.StagingUsageRequired` | A map or read of a resource without the required staging usage | `ParamName` where previously supplied, `Backend`, `ResourceKind`, `RequiredBufferUsage` or `RequiredTextureUsage` |
 
-The native Vulkan candidate enforces the `UsedWhileMapped` guard. Managed backends leave
+The C++ Vulkan backend enforces the `UsedWhileMapped` guard. Managed backends leave
 copy, update and submit ordering against an open map to the caller.
 
 The state exception derives from `InvalidOperationException`, the staging and shape argument exceptions
@@ -824,7 +825,7 @@ measured frames. These contracts do not add members to `IGpuPipeline`, `IGpuComp
 Vulkan and D3D11 compiler capture require an explicitly requested diagnostic device. Metal retains
 source identity and cold capability/limit evidence without enabling reflection or capture. Its native
 compiler artifact, physical register, spill and occupancy fields remain unavailable with reasons.
-The headless C++ Metal candidate exposes construction identities and cold compiler reports for bundled
+The headless C++ Metal backend exposes construction identities and cold compiler reports for bundled
 graphics and compute pipelines. Explicit Metal settings can disable counter metadata independently of
 compute pipeline limits.
 
@@ -960,7 +961,7 @@ is presented.
   `DestinationShapeMismatch` and both shapes. `commands` must have bound `SwapchainFramebuffer` in its current recording, which makes it the frame's
   own list. Only that list is ordered after the image's acquire and holds what the frame drew. A list that never
   bound it is refused with `GpuSwapchainCopyStateException` and `SwapchainNotBound` on every backend.
-  The native Vulkan candidate and the native Metal Cocoa fixture also require the current acquired frame.
+  The C++ Vulkan backend and the native Metal Cocoa fixture also require the current acquired frame.
   A list that bound an earlier frame receives the same refusal.
   An uncopyable swapchain carries `SwapchainNotCopyable` on the same type. Nothing is recorded on any refusal.
 - **Direct3D 11.** The request is stored and changes nothing, because a `RenderTargetOutput` back buffer is

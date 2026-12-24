@@ -429,19 +429,25 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Requires the explicitly selected Metal candidate.",
+      "reason": "Requires the C++ Metal provider on the Metal backend.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ABindOutsideARecordingIsRefusedAheadOfItsResource",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.AnUnusableSettingWarnsOnceAndTheDefaultOpens",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DiagnosticSettingsFreezeTheRequestedEvidence",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedDeviceRevokesFactoryAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ForeignDiagnosticSettingsUseTheBackendArgumentContract",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ScissorIndexRefusalCarriesTheIndex",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampCapabilityAgreesWithPoolAdmission",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.UndeclaredFragmentTextureReportsItsMetalArgument",
+        "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ValidationRequestIsCheckedAgainstTheLaunchEnvironment",
+        "KhaozEngine.Tests.Gpu.MetalMemoryReportGpuTests.MemoryTotalsFollowEachResourceLikeTheControl",
+        "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.AManagedBindReplacesThePipelineThatNativeCodeBound",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind"
       ]
     },
@@ -689,6 +695,16 @@
       "reason": "set KE_DUMP_VISIBILITY_DXBC=1 to print the visibility DXBC",
       "methods": [
         "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly"
+      ]
+    },
+    {
+      "assembly": "KhaozEngine.Render.Tests",
+      "reason": "lavapipe with LLVM 21.1.4 on Windows compiles the two temporal entry points further apart than the software rule measured on Linux allows. The Linux vulkan-native leg runs this case under that rule. The metal-native and direct3d11-native legs compare it bit for bit.",
+      "windows_compiler": "LLVM 21.1.4",
+      "cases": [
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_on_every_frame(preset: Native)",
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_on_every_frame(preset: Quality)",
+        "KhaozEngine.Tests.Gpu.TemporalEntryIdentityGpuTests.Both_entry_points_write_the_same_history_with_the_edge_outline_on(preset: Quality)"
       ]
     },
     {
@@ -1049,12 +1065,13 @@
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Requires the Apple Metal window fixture build and KE_GPU_TESTS=1.",
       "methods": [
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowReportsDeviceLossAheadOfCleanupAfterCloseRetry",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainCanRetryAWindowedDevice",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CloseDrainReportsOrdinaryDeviceLoss",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.CountersMatchTheControlOverTheSameFrames",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.DeviceLossIsQuietAndSaysWhyOnce",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.HeadlessCloseDrainCanRetry",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
@@ -1064,6 +1081,7 @@
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.VsyncReenableAppliesAtTheOwnerBoundary",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WindowedDeviceLossIsQuietAndLetsTheWindowClose",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.WorkerDisposeCannotWithdrawTheOwnersWindow",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateCopiesThePresentedFrame",
         "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
@@ -1081,9 +1099,9 @@
       ]
     }
   ],
-  "control_only_hosts": [
-    "KhaozEngine.WorldMap.Gui.Tests"
-  ],
+  "stock_hosts": {
+    "KhaozEngine.WorldMap.Gui.Tests": "KhaozEngine.Tests.WorldMap.Gui.WorldMapViewSnapshotGoldenTests.Capture_SubmitsDrawsAfterEvictionAndViewDisposal"
+  },
   "known_control_findings": [
     {
       "issue": 1758,

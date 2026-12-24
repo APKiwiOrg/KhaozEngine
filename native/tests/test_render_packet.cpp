@@ -495,7 +495,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_OUTLINE_PARTS + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -638,6 +638,9 @@ TEST_SUITE("RenderPacket") {
                     if (row->kind == KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES ||
                         row->kind == KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_skinned_instance, first_bone), 0,
+                                    2 * sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_outline_group, first_part), 0,
                                     2 * sizeof(uint32_t));
                     if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SETTINGS) {
                         khaoz_render_water_settings water{};

@@ -18,6 +18,20 @@ std::span<const std::byte> recorded_frame_diagnostics::payload(uint32_t kind) co
     return entry->second;
 }
 
+void recorded_frame_diagnostics::publish_image(uint32_t kind, gfx::texture_handle image,
+                                               const gfx::texture_desc& description) {
+    images_.insert_or_assign(kind, recorded_lut{image,
+                                                {.width = description.width,
+                                                 .height = description.height,
+                                                 .format = description.format,
+                                                 .usage = gfx::texture_usage::render_target}});
+}
+
+std::optional<recorded_lut> recorded_frame_diagnostics::image(uint32_t kind) const noexcept {
+    const auto entry = images_.find(kind);
+    return entry == images_.end() ? std::nullopt : std::optional{entry->second};
+}
+
 khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
                                               std::span<const recorded_diagnostic_reader> readers) const noexcept {
     output.size = 0;

@@ -126,8 +126,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         {
             box = scene.LoadMesh(MeshPrimitives.Box());
             RefusedNativeView.Request(scene);
-        }, (scene, _) => scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true }),
-            shadows: null, feature);
+        }, (scene, _) =>
+        {
+            scene.Draw(new RigidInstanceDraw(box, Matrix4x4.Identity) { Dissolve = .4f, CutInsideInteriors = true });
+            scene.DrawMeshSilhouette(box, Matrix4x4.Identity, Color.White, .1f, cutInsideInteriors: true);
+            scene.DrawMeshOutlineDissolved(scene.BeginMeshOutline(Color.White, 2f), box, Matrix4x4.Identity, .4f,
+                dissolveComplement: false, cutInsideInteriors: true);
+        }, shadows: null, feature);
     }
 
     internal static void VerifyRefusal(int width, int height, Action<Scene3D, IGpuDevice> setup, Action<Scene3D, int> draw,

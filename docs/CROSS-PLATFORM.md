@@ -787,6 +787,18 @@ a second view change the skinning arm on every frame, and the combined one betwe
 compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
 two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
 queued after a record, and a mesh that is unloaded before its frame is prepared.
+The highlight pairs draw silhouettes and target outlines over eight frames. The silhouettes have two widths, each second
+one lies over the one before, around boxes and cones of which some dissolve, with a post in front of the first two. The
+outlines have one part and several, widths from 0.5 to 8 pixels, a cutout, a dissolving part beside its complement, an
+anchored one that dissolves, both occlusion modes and groups with nothing to draw. The rows cover LDR, HDR with bloom, 4x
+MSAA, supersampling, a pixelated and a smooth fixed size, a frame that writes motion, two temporal presets, a render
+origin 73 km out, a wider second view, the MotionVectors view and one frame with skins, water and decals. Every frame
+compares the slots and composites with the managed uploads, the three masks of the last group and the motion target bit
+for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
+a highlight, dropped, refused, resized or with other samples, one refused for a skinned part, and queue meshes that are
+unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and attachment outline
+fixtures of the managed suite run on each renderer, the silhouette golden among them, apart from the continuity fixture,
+whose prop meshes the native renderer does not load.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
@@ -808,6 +820,8 @@ draws on the retry, and refused growth of the water buffers leaves the earlier p
 clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written, and
 also the cascade atlas, the static point row and the atmosphere tables it drew over. The next frame draws them again.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+It refuses each buffer, mask image, set and pipeline of the first silhouette and target outline under 4x MSAA, of queues
+that outgrow their slots and of another outline group.
 It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
 replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
 sizes and sample counts on both renderers and finds the column copy alive in the same frames.

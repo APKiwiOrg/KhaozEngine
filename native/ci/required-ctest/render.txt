@@ -4,6 +4,7 @@ render.Cpu.SkinnedPacker
 render.Cpu.SkinDeform
 render.Cpu.SkinMotion
 render.Cpu.GroundDecals
+render.Cpu.Highlights
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades
 render.Cpu.PointLights

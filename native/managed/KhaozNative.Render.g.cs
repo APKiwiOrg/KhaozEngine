@@ -56,6 +56,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
+    KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
 }
 
 internal enum khaoz_render_feature
@@ -147,6 +148,9 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
     KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
     KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36,
+    KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
+    KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
+    KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2182,6 +2186,109 @@ internal partial struct khaoz_render_water_caustic_view
     }
 }
 
+internal partial struct khaoz_render_silhouette
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float width;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_outline_occlusion
+{
+    KHAOZ_RENDER_OUTLINE_SCENE_DEPTH = 0,
+    KHAOZ_RENDER_OUTLINE_NOT_OCCLUDED = 1,
+}
+
+internal enum khaoz_render_outline_part_kind
+{
+    KHAOZ_RENDER_OUTLINE_RIGID = 0,
+    KHAOZ_RENDER_OUTLINE_SKINNED = 1,
+}
+
+internal partial struct khaoz_render_outline_group
+{
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float width;
+
+    [NativeTypeName("uint32_t")]
+    public uint occlusion;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_part;
+
+    [NativeTypeName("uint32_t")]
+    public uint part_count;
+
+    public float internal_to_display_log2;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_outline_part
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_x;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_y;
+
+    [NativeTypeName("int64_t")]
+    public long anchor_z;
+
+    [NativeTypeName("float[16]")]
+    public _transform_e__FixedBuffer transform;
+
+    public float dissolve;
+
+    public float dissolve_complement;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [InlineArray(16)]
+    public partial struct _transform_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal enum khaoz_render_quality_flags
 {
     KHAOZ_RENDER_QUALITY_FXAA = ((int)(1U << 0)),
@@ -2520,6 +2627,9 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    KHAOZ_RENDER_IMAGE_SILHOUETTES = 43,
+    KHAOZ_RENDER_IMAGE_OUTLINE_PARTS = 44,
+    KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES = 45,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
 }
@@ -2556,10 +2666,13 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
     KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE = 31,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS = 33,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
 }
 
 internal enum khaoz_render_water_column_path

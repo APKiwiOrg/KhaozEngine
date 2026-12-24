@@ -66,7 +66,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
             ReadOnlySpan<byte> indices = upload.Indices16 is null
                 ? MemoryMarshal.AsBytes(upload.Streams.Indices.AsSpan())
                 : MemoryMarshal.AsBytes(upload.Indices16.AsSpan());
-            ulong key = ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
+            ulong key = MeshKey(handle);
             ulong mesh = renderer.CreateMesh(key, material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
                 upload.Format, indices);
             KeepTextures(textures);

@@ -74,7 +74,9 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
-    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51
+    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
+    /* Descriptor_value is the outline group, expected the part count of the packet and actual the end of its range. */
+    KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52
 };
 
 enum khaoz_render_feature {
@@ -163,7 +165,10 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
     KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
-    KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36
+    KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36,
+    KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
+    KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
+    KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39
 };
 
 enum khaoz_render_rigid_flags {
@@ -893,6 +898,45 @@ typedef struct khaoz_render_water_caustic_view {
     uint32_t reserved;
 } khaoz_render_water_caustic_view;
 
+/* An inverted hull. The transform is absolute, and the width pushes the vertices out along the outline normals. */
+typedef struct khaoz_render_silhouette {
+    uint64_t mesh_key;
+    float transform[16];
+    float color[4];
+    float width; /* World units. */
+    uint32_t reserved;
+} khaoz_render_silhouette;
+
+/* What hides the border of a target outline. */
+enum khaoz_render_outline_occlusion { KHAOZ_RENDER_OUTLINE_SCENE_DEPTH = 0, KHAOZ_RENDER_OUTLINE_NOT_OCCLUDED = 1 };
+
+enum khaoz_render_outline_part_kind { KHAOZ_RENDER_OUTLINE_RIGID = 0, KHAOZ_RENDER_OUTLINE_SKINNED = 1 };
+
+/* One border around the union of its parts, which are a range of the outline part rows. */
+typedef struct khaoz_render_outline_group {
+    float color[4];
+    float width; /* Display pixels. */
+    uint32_t occlusion;
+    uint32_t first_part;
+    uint32_t part_count;
+    /* The base 2 logarithm of the larger ratio of an internal extent to its display extent, negative when upscaled. */
+    float internal_to_display_log2;
+    uint32_t reserved;
+} khaoz_render_outline_group;
+
+/* A part of an outlined target. The mesh key is one of a rigid or of a skinned mesh, after the part's kind. */
+typedef struct khaoz_render_outline_part {
+    uint64_t mesh_key;
+    int64_t anchor_x;
+    int64_t anchor_y;
+    int64_t anchor_z;
+    float transform[16]; /* Absolute, or relative to the anchor with KHAOZ_RENDER_RIGID_ANCHORED. */
+    float dissolve;
+    float dissolve_complement;
+    uint32_t kind;
+    uint32_t flags; /* KHAOZ_RENDER_RIGID_ANCHORED or zero. */
+} khaoz_render_outline_part;
+
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
     KHAOZ_RENDER_QUALITY_MIP_DOWNSAMPLE = 1u << 1u,
@@ -1090,6 +1134,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
     KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    KHAOZ_RENDER_IMAGE_SILHOUETTES = 43,        /* A 256-byte slot per queued hull. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_PARTS = 44,      /* A 256-byte slot per drawn part, in submission order. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES = 45, /* 48 bytes per group that draws a part. */
     /* A 256-byte slot per body with a caustic layer, in queue order, and the 12-byte patches of their light sheets. */
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48
@@ -1137,6 +1184,9 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
     /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
+    /* The r8 coverage of the last outline group of the record, at the internal size. A record without one has none. */
+    /* Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE = 31,
     /* One khaoz_render_water_volumes, all zero without a body that dims its receivers. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
     /* One khaoz_render_water_caustics. A view without a body that opts in to caustics has none. */
@@ -1144,7 +1194,10 @@ enum khaoz_render_diagnostic_kind {
     /* The rgba16 atlases of the caustics as they stand, once a record has drawn them: where the light of each */
     /* 0.125 m of a surface lands, and how dense it is. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    /* The rg16 float coverage and the r32 depth of what the scene leaves visible of the last group it can hide. */
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39
 };
 
 /* How a record made the scene color before water readable. */
@@ -1228,8 +1281,9 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, one */
-    /* for a queue of water planes, and the outline and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, silhouettes, target outlines with their masks, decals, ambient occlusion, */
+    /* background, distortion sprites, display lines, one for a queue of water planes, three for each body with a */
+    /* caustic layer, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */

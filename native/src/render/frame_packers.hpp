@@ -5,12 +5,14 @@
 #include "ground_decal_images.hpp"
 #include "khaoz/khaoz_render.h"
 #include "lighting_clusters.hpp"
+#include "outline_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
 #include "shadow_cast_kind.hpp"
+#include "silhouette_images.hpp"
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
@@ -91,6 +93,8 @@ struct packed_frame_images {
     ambient_occlusion_image ambient_occlusion;
     water_images water;
     water_caustic_images caustics;
+    silhouette_images silhouettes;
+    outline_images outlines;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

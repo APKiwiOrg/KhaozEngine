@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
+#include "outline_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
@@ -10,6 +11,7 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "silhouette_pass.hpp"
 #include "skin_motion_upload.hpp"
 #include "skinned_geometry_pass.hpp"
 #include "temporal_count_probe.hpp"
@@ -71,6 +73,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<temporal_opaque_copy>());
+    passes.push_back(std::make_unique<silhouette_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
@@ -92,6 +95,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<p1_blit>(buffers));
     passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<temporal_debug_view>(resolved));
+    passes.push_back(std::make_unique<outline_pass>());
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;
@@ -114,22 +118,18 @@ std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const 
     return std::nullopt;
 }
 
-std::optional<recorded_lut> frame_recording::motion_target(uint32_t kind) const {
+std::optional<recorded_lut> frame_recording::recorded_image(uint32_t kind) const {
+    const bool caustics =
+        kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD || kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP;
+    if (caustics && calls_.caustics != nullptr)
+        return calls_.caustics->drawn_atlas(kind);
     if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
-        return std::nullopt;
+        return diagnostics_.recorded ? diagnostics_.image(kind) : std::nullopt;
     const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
     if (targets == nullptr || !targets->layout().key().output.motion)
         return recorded_lut{};
     return recorded_lut{targets->texture(frame_target::motion),
                         targets->layout().describe_resolved(frame_target::motion)};
-}
-
-std::optional<recorded_lut> frame_recording::caustic_atlas(uint32_t kind) const noexcept {
-    const bool atlas =
-        kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD || kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP;
-    if (atlas && calls_.caustics != nullptr)
-        return calls_.caustics->drawn_atlas(kind);
-    return std::nullopt;
 }
 
 uint32_t frame_recording::caustic_layers() const noexcept {

@@ -1340,6 +1340,46 @@ reads it again. Ground decals draw after that resolve and the background, and re
 The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
 and the frame block turns fog on when atmosphere is active.
 
+Silhouette rows (kind 37) are 96 bytes in queue order: a mesh key, an absolute transform, the color and the width
+in metres. Silhouettes (27) needs at least one row. Each row owns a 256-byte slot (image kind 43) with the jittered
+raster view-projection and the transform relative to the render origin. A row whose mesh is gone keeps its slot and
+draws nothing. Record uploads the slots once, into a buffer that at least doubles when it grows.
+
+The hulls draw in queue order after the opaque copy of a resolving frame, so the resolve sees them as transparent
+content, and before depth and normals resolve. `outline.silhouette` pushes each vertex along the welded normal of its
+mesh and culls front faces, which leaves a rim around the model that wrote the depth. A frame that writes motion uses
+`outline.silhouette-motion`. The draws blend over scene color, test depth without writing it and leave every other
+attachment as the opaque pass wrote it, so the pixels of a rim keep the motion of what is behind it. Any transparent
+draw on the model targets builds its pipeline through the same helper. The managed renderer profiles this stage as
+`effects.silhouettes`.
+
+A target outline takes two blocks. Group rows (kind 38) are 40 bytes: the color, the width in display pixels, what
+hides the border, the range of its parts and the base 2 logarithm of how far the internal image exceeds the displayed
+one, which the producer takes so that it matches .NET bit for bit. Part rows (kind 39) are 112 bytes: a mesh key, a
+transform with the exact integer anchor of a rigid row, the dissolve pair and the kind of mesh. Prepare refuses a range
+that ends outside the part rows with `OUTLINE_PART_RANGE` and names the group.
+
+TargetOutlines (28) needs at least one part, and every part that would draw must be rigid. A live skinned part refuses
+the frame, and so does an occlusion value the header does not name. A part whose mesh is gone or that has dissolved
+completely draws nothing, and a group left without a part costs nothing. The parts that draw take consecutive 256-byte
+slots (image kind 44) in submission order, with the unjittered view-projection, because the border goes over the
+resolved image. Each group that draws has a 48-byte composite uniform (kind 45). Record uploads the slots once, before
+the first mask.
+
+The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
+`outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
+dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and
+writes what stays visible and how far away it is. A group nothing hides skips that draw. A part whose material cuts out
+samples its albedo, any other a white texel. `outline.composite` blends the border over the host target from both masks
+and the resolved depth. With MSAA each mask has a multisampled twin and resolves. The coverage images carry mip levels
+where scene color does, and the logarithm picks the level that is as fine as the display.
+
+The masks belong to the frame targets, at the internal size and sample count. The first group that draws makes them, a
+frame without an outline never does, and they leave with the targets. Diagnostic kinds 31, 38 and 39 read back the
+coverage, the visible coverage and the visible depth that the last group of the record left. The managed renderer
+profiles these stages as `outline.uploads`, `outline.mask`, `outline.mask-resolve`, `outline.mask-mips`,
+`outline.visible-mask`, `outline.visible-resolve`, `outline.visible-mips` and `outline.composite`.
+
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
 light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The

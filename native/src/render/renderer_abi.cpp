@@ -253,12 +253,15 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
         return KHAOZ_OK;
     using enum khaoz::render::gfx::pixel_format;
     const auto format = lut.description.format;
-    output.size = lut.description.width * lut.description.height * (format == rgba16_float ? 8U : 4U);
+    const auto texel_bytes = format == rgba16_float ? 8U : format == r8_unorm ? 1U : 4U;
+    output.size = lut.description.width * lut.description.height * texel_bytes;
     return copy_recorded_texture(output, details, [&] {
         if (format == r32_float)
             return khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description);
         if (format == rg16_float)
             return khaoz::render::gfx::read_rg16(gpu, lut.texture, lut.description);
+        if (format == r8_unorm)
+            return khaoz::render::gfx::read_r8(gpu, lut.texture, lut.description);
         return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description);
     });
 }
@@ -402,6 +405,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
             frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
+            frame.outline_meshes = entry.state->assets.outline_meshes();
 
             try {
                 entry.state->resources.collect();
@@ -496,10 +500,8 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
                     return copy_recorded_lut(entry.state->gpu, *lut, output, details);
                 if (const auto atlas = recording.cascade_atlas(kind))
                     return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
-                if (const auto motion = recording.motion_target(kind))
-                    return copy_recorded_lut(entry.state->gpu, *motion, output, details);
-                if (const auto atlas = recording.caustic_atlas(kind))
-                    return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
+                if (const auto image = recording.recorded_image(kind))
+                    return copy_recorded_lut(entry.state->gpu, *image, output, details);
                 if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);
                 return recording.copy_diagnostics(output, details);

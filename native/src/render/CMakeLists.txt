@@ -33,6 +33,9 @@ add_library(khaoz_render_objects OBJECT
     lighting_clusters.cpp
     material_sets.cpp
     motion_poses.cpp
+    outline_images.cpp
+    outline_masks.cpp
+    outline_pass.cpp
     pass_resources.cpp
     p1_display_lines.cpp
     p1_post_passes.cpp
@@ -85,6 +88,8 @@ add_library(khaoz_render_objects OBJECT
     rigid_binding_table.cpp
     rigid_packer.cpp
     rigid_resources.cpp
+    silhouette_images.cpp
+    silhouette_pass.cpp
     skin_deform.cpp
     skin_motion_upload.cpp
     skin_pass.cpp
@@ -94,7 +99,8 @@ add_library(khaoz_render_objects OBJECT
     skinned_packer.cpp
     skinned_rows.cpp
     skinned_upload.cpp
-    staged_buffer.cpp)
+    staged_buffer.cpp
+    transparent_model_pipeline.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -105,6 +111,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
+    silhouette_images.cpp outline_images.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -120,6 +127,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
@@ -159,6 +167,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
+    khaoz_add_doctest(render.Cpu.Highlights 6 --test-suite=RenderHighlights)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 11 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)

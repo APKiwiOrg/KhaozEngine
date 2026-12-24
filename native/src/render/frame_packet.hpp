@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
+#include "outline_mesh_lookup.hpp"
 
 #include <optional>
 
@@ -70,9 +71,13 @@ struct frame_packet {
     khaoz_render_water_bathymetry water_bathymetry{};
     std::span<const std::byte> water_optics;
     khaoz_render_water_caustic_view water_caustic_view{};
-    // The reader of the packet sets it before it packs a frame.
+    std::span<const std::byte> silhouettes;
+    std::span<const std::byte> outline_groups;
+    std::span<const std::byte> outline_parts;
+    // The reader of the packet sets these before it packs a frame.
     water_field_lookup water_fields{};
-    // The layers the caustic atlases of the renderer hold already. The reader sets this too.
+    outline_mesh_lookup outline_meshes{};
+    // The layers the caustic atlases of the renderer hold already.
     uint32_t caustic_atlas_layers{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},

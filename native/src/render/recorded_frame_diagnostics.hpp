@@ -51,11 +51,15 @@ struct recorded_frame_diagnostics {
 
     void publish(uint32_t kind, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const std::byte> payload(uint32_t kind) const noexcept;
+    // Publishes the base level of an image that the targets of the record keep.
+    void publish_image(uint32_t kind, gfx::texture_handle image, const gfx::texture_desc& description);
+    [[nodiscard]] std::optional<recorded_lut> image(uint32_t kind) const noexcept;
     khaoz_status copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
                       std::span<const recorded_diagnostic_reader> readers) const noexcept;
 
   private:
     std::map<uint32_t, std::vector<std::byte>> payloads_;
+    std::map<uint32_t, recorded_lut> images_;
 };
 
 template <uint32_t Kind>
@@ -108,6 +112,10 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES>,
     read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS>,
+    // The renderer reads outline images from the GPU. A record without a group has no payload.
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE>,
+    read_recorded_diagnostic<KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH>,
     {KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES,
      [](const recorded_frame_diagnostics& diagnostics) noexcept {
          return std::span<const std::byte>{std::as_bytes(std::span{&diagnostics.scene_raster_samples, 1})};

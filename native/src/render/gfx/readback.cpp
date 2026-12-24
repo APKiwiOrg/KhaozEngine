@@ -50,7 +50,9 @@ std::vector<uint8_t> read_pixels(const device& gpu, texture_handle source, const
     const auto commands = gpu.create_commands();
     const recorder record{gpu.borrow(), commands.borrow()};
     record.begin();
-    record.copy_texture(source, staging.borrow());
+    // The description leaves the smaller levels of a mipped source out.
+    const texture_copy base_level{source_desc.width, source_desc.height};
+    record.copy_texture(source, staging.borrow(), &base_level);
     record.end();
     gpu.submit(commands.borrow());
     return map_pixels(gpu, staging.borrow(), source_desc, row_bytes);

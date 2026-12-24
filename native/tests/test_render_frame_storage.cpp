@@ -294,6 +294,9 @@ TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::t
     packet.point_cluster_view.has_inverse = 1;
     khaoz_render_water_look look{};
     look.underwater_sunlight = 1;
+    look.underwater_caustics = 1;
+    look.caustic_strength = 1.0F;
+    packet.water.light_direction[1] = -1.0F;
     packet.water_looks = std::as_bytes(std::span{&look, 1});
     std::array<khaoz_render_water_plane, 40> planes{};
     for (auto& plane : planes) {
@@ -335,6 +338,7 @@ TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::t
     prepare(1);
     watch_allocations = false;
     CHECK(watched_count == 0);
+    CHECK(frames.current().images.caustics.slots.size() == 1);
     CHECK(image()[cluster] == 1);
     CHECK(image()[first_number + 1] == 0);
 }

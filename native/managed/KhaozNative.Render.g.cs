@@ -144,6 +144,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
     KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
+    KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -1994,6 +1995,11 @@ internal partial struct khaoz_render_water_look
 
     public float underwater_penumbra_per_metre;
 
+    [NativeTypeName("uint32_t")]
+    public uint underwater_caustics;
+
+    public float caustic_strength;
+
     [InlineArray(4)]
     public partial struct _deep_color_e__FixedBuffer
     {
@@ -2151,6 +2157,24 @@ internal partial struct khaoz_render_water_optics
 
     [InlineArray(2)]
     public partial struct _size_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_caustic_view
+{
+    [NativeTypeName("float[16]")]
+    public _inverse_view_projection_e__FixedBuffer inverse_view_projection;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_inverse;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(16)]
+    public partial struct _inverse_view_projection_e__FixedBuffer
     {
         public float e0;
     }
@@ -2488,6 +2512,8 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -2550,6 +2576,36 @@ internal partial struct khaoz_render_water_volumes
 
     [NativeTypeName("uint32_t")]
     public uint overflowed_cluster_count;
+}
+
+internal partial struct khaoz_render_water_caustics
+{
+    [NativeTypeName("uint32_t")]
+    public uint opted_in_planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint drawn_planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint ocean_planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint overflow_planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint layers;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("float[4]")]
+    public _receiver_window_e__FixedBuffer receiver_window;
+
+    [InlineArray(4)]
+    public partial struct _receiver_window_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -2912,4 +2968,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u")]
     public const uint KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES = 28U;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_CAUSTIC_SLOT_BYTES 256u")]
+    public const uint KHAOZ_RENDER_WATER_CAUSTIC_SLOT_BYTES = 256U;
 }

@@ -187,6 +187,56 @@ TEST_SUITE("RenderWater") {
         CHECK(water[0] == water_volume_record{2, -9, 6, -7, 4, none, {0, 0, 0.75F}, 0.0F});
     }
 
+    TEST_CASE("EveryOptedInBodyIsCountedAndOnlyProceduralOnesGetALayer") {
+        water_packet packet;
+        packet.settings.light_direction[1] = -1.0F;
+        for (auto& look : packet.looks) {
+            look.underwater_caustics = 1;
+            look.caustic_strength = 1.0F;
+        }
+        packet.looks[1].wave_source = KHAOZ_RENDER_WATER_FFT_OCEAN;
+        for (auto& plane : packet.planes)
+            std::ranges::copy(std::array{2.0F, 1.0F}, plane.half_extents);
+        const auto plan = [&](uint32_t held_layers = 0) {
+            frame_packet decoded;
+            khaoz_render_refusal refusal{};
+            REQUIRE(read_frame_packet(&packet, sizeof(packet), decoded, refusal));
+            decoded.caustic_atlas_layers = held_layers;
+            water_caustic_images caustics;
+            caustics.pack(decoded);
+            return caustics;
+        };
+        const auto counts = [](const water_caustic_images& caustics) {
+            const auto& total = caustics.plan.counts();
+            return std::array{total.opted_in_planes, total.drawn_planes, total.ocean_planes, total.overflow_planes,
+                              total.layers};
+        };
+        using expected = std::array<uint32_t, 5>;
+
+        auto caustics = plan();
+        CHECK(counts(caustics) == expected{3, 2, 1, 0, 2});
+        CHECK(caustics.atlas_layers == 2);
+        REQUIRE(caustics.slots.size() == 2);
+        CHECK(caustics.slots[1].uniform.atlas == frame_vec4{1.0F, 2.0F, 1.0F, 0.0F});
+        // The atlases never shrink, and every reader addresses all their layers.
+        caustics = plan(4);
+        CHECK(caustics.slots[1].uniform.atlas == frame_vec4{1.0F, 4.0F, 1.0F, 0.0F});
+        CHECK(caustics.receiver_window()[3] == 4.0F);
+
+        // A sun below the horizon draws nothing, and the atlases still make room.
+        packet.settings.light_direction[1] = 0.0F;
+        caustics = plan();
+        CHECK(counts(caustics) == expected{3, 0, 1, 0, 0});
+        CHECK(caustics.atlas_layers == 2);
+        CHECK(caustics.slots.empty());
+        packet.looks[0].caustic_strength = 0.0F;
+        caustics = plan();
+        CHECK(counts(caustics) == expected{3, 0, 1, 0, 0});
+        CHECK(caustics.atlas_layers == 0);
+        packet.looks[0].underwater_caustics = packet.looks[1].underwater_caustics = 0;
+        CHECK(counts(plan()) == expected{});
+    }
+
     TEST_CASE("TheColumnNoiseMovesOnlyWhileAFrameResolves") {
         water_packet packet;
         packet.looks[1].column_extinction[3] = 1.0F;

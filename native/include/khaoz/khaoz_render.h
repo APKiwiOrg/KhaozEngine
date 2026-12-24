@@ -160,7 +160,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
-    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
+    KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36
 };
 
 enum khaoz_render_rigid_flags {
@@ -832,6 +833,9 @@ typedef struct khaoz_render_water_look {
     /* Nonzero dims the key light on lit receivers in the body, by absorption or by the extinction of column light. */
     uint32_t underwater_sunlight;
     float underwater_penumbra_per_metre;
+    /* Nonzero with a positive strength and procedural waves throws moving bands of light on lit receivers below. */
+    uint32_t underwater_caustics;
+    float caustic_strength;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
@@ -841,6 +845,7 @@ typedef struct khaoz_render_water_look {
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
 #define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u
 #define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u
+#define KHAOZ_RENDER_WATER_CAUSTIC_SLOT_BYTES 256u
 
 /* The centre is absolute. A plane drawn through the focused grid names its row of focus axes, and one drawn */
 /* through the clipmap grid carries its level count. A plane that uses neither carries zero levels. */
@@ -877,6 +882,14 @@ typedef struct khaoz_render_water_optics {
     float size[2]; /* Positive. */
     uint32_t reserved;
 } khaoz_render_water_optics;
+
+/* Finds the water at the bottom of the screen, from which the caustic window reaches forward. Invert the unjittered */
+/* view-projection before GPU clip correction. Without an inverse the window starts below the eye. */
+typedef struct khaoz_render_water_caustic_view {
+    float inverse_view_projection[16];
+    uint32_t has_inverse;
+    uint32_t reserved;
+} khaoz_render_water_caustic_view;
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
@@ -1072,7 +1085,10 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
-    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    /* A 256-byte slot per body with a caustic layer, in queue order, and the 12-byte patches of their light sheets. */
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1132,6 +1148,19 @@ typedef struct khaoz_render_water_volumes {
     uint32_t reference_count;
     uint32_t overflowed_cluster_count;
 } khaoz_render_water_volumes;
+
+/* Queued bodies whose look opts in to caustics, seen or not. */
+typedef struct khaoz_render_water_caustics {
+    uint32_t opted_in_planes;
+    uint32_t drawn_planes;    /* Bodies with a layer. */
+    uint32_t ocean_planes;    /* Bodies without procedural waves, which never get one. */
+    uint32_t overflow_planes; /* Bodies in the window that found all four layers taken. */
+    uint32_t layers;
+    uint32_t reserved;
+    /* What the lit receivers read: the corner of the window, its reciprocal extent and the layers of the atlas. */
+    /* All zero when the record drew no caustics or had no cluster image. */
+    float receiver_window[4];
+} khaoz_render_water_caustics;
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
@@ -1318,7 +1347,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30), focus axes (31), a bathymetry (34) and optics bindings (35). */
+/* looks (29), planes (30), focus axes (31), a bathymetry (34), optics bindings (35) and the view of the */
+/* caustics (36). */
 /* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */

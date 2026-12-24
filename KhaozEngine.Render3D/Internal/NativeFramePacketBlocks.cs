@@ -159,6 +159,9 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Optics).CopyTo(bytes),
             count: static (in Inputs input) => input.Water.Optics.Length,
             present: static (in Inputs input) => !input.Water.Optics.IsEmpty),
+        Block.Of<khaoz_render_water_caustic_view>(KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Water.Caustics),
+            present: static (in Inputs input) => input.Water.ThrowsCaustics),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

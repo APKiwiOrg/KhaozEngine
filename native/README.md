@@ -1336,7 +1336,10 @@ of bindings (kind 35), which holds the key of the field, the absolute corner and
 rectangle it covers and its size. The producer computes the axes, the
 level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
 .NET bit for bit. A bathymetry row (kind 34) names the depth field under the whole view by its key and carries
-its absolute rectangle. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
+its absolute rectangle. A look also carries its caustic opt-in and strength. A frame with a body that takes part in
+the caustics, which needs both and procedural waves, sends the inverse of the unjittered view-projection before clip
+correction (kind 36) and says whether there is one, because .NET inverts a matrix along another path on x64 than
+on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`.
 
@@ -1477,6 +1480,14 @@ earlier frame left in it does not matter. A frame with bodies keeps the grid whe
 Without the inverse there is no grid and no body dims anything. The producer's fused policy, the order of
 every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
 [`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
+
+Prepare plans the caustics of a view as [Water caustics](../docs/RENDER-PIPELINE.md#water-caustics) describes them, and
+no pass draws them yet. The plan takes the inverse from the packet and repeats every other operation of the managed
+one in its order of single and double precision. Two bodies share a look when they name the same row, so two rows with
+equal values stay two looks. A sun at or below the horizon, a rectangle that is empty or not finite and a strength of
+zero leave the counts and take the layers away.
+Packed images 47 and 48 hold a 256-byte slot for each body with a layer and the 12-byte corners of its patches, slice by
+slice. They have the bytes this view uses and no spare capacity.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand

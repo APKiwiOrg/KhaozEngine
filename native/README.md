@@ -1448,8 +1448,7 @@ when it was gone at prepare and when it goes before the record. Render3D refuses
 exception the managed renderer throws.
 
 A bounded surface row (kind 61) names a flat mesh and draws inside the domain that mesh holds. It carries the key of
-the mesh, its look, the matrix from mesh space to the space the render origin is subtracted from, the inverse as .NET
-computed it, and the still height of its water. Its uniform slot follows the slots of all queued planes, the unseen
+the mesh, its look, the matrix from mesh space to render-relative space, the inverse as .NET computed it, and the still height of its water. Its uniform slot follows the slots of all queued planes, the unseen
 ones included. Its two matrices take a 256-byte slot of an image of their own (kind 50), of which the shader reads 128
 bytes. A surface counts as a plane does for the ocean, the bathymetry and the color copy of column light. It is no body
 that dims or lights receivers, and it has no optics field.
@@ -1483,24 +1482,25 @@ the first record in which no surface names the mesh. A surface whose key has no 
 not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
-Directly before the water pass, a frame with such a plane copies the scene color, whether or not the
-view reaches the plane. With MSAA that is a resolve into the single-sample scene color that preserves
+Directly before the water pass, a frame with such a plane or bounded surface copies the scene color, whether or not
+the view reaches the plane. With MSAA that is a resolve into the single-sample scene color that preserves
 the multisampled source, which the water still draws into and the final resolve overwrites. Otherwise it
 is a copy of the base level into `water.column-color`, a one-level image of the scene format and
 internal size. The copy belongs to the frame targets, is replaced with them, and leaves with the first
-recorded frame that has no such plane. It holds the ground decals, which the opaque copy of a resolving
+recorded frame that has no such water. It holds the ground decals, which the opaque copy of a resolving
 frame does not. The column also reads the cascade atlas and the frame block, whose shadow strength is
 zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
-any other. Recorded diagnostic 24 holds the number of planes that light the column, seen or not, and
-which of the two copies ran. A view without such a plane has none.
+any other. Recorded diagnostic 24 holds the number of planes, seen or not, and bounded surfaces that light the
+column, and which of the two copies ran. A view without either has none.
 
-Directly before the water pass, a view with an ocean plane evolves its sea in the same command list, whether or not
-the plane is in view. The list writes the parameter block for the frame's own effect time, dispatches `ocean.row` and
+Directly before the water pass, a view with ocean water evolves its sea in the same command list, whether or not
+a plane of it is in view. The list writes the parameter block for the frame's own effect time, dispatches `ocean.row` and
 then `ocean.column`, and the water of the frame reads the result. The GPU library orders the two dispatches and the
 draws, so the ocean needs no list of its own and nothing ever waits for it. `LastWaterStats` therefore never reports a
 stall. The work buffer, the foam, the RGBA16F map with two layers per cascade and the two kernels belong to one shape:
-points per side, cascades and whether the clipmap asks for the smaller levels. Those live in a second image, because a
-storage binding covers one level, and the base levels are copied into it before the chain is made. A new shape creates
+points per side, cascades and whether `WATER_CLIPMAP` asks for the smaller levels, which bounded water reads too.
+Those live in a second image, because a storage binding covers one level, and the base levels are copied into it before
+the chain is made. A new shape creates
 all of it first, starts without foam and replaces the old one when its record succeeds. A new spectrum of the same
 shape gets a set of its own and keeps the foam. A view without an ocean keeps everything, and a renderer that never
 sees one creates none of it.

@@ -896,7 +896,7 @@ typedef struct khaoz_render_water_plane {
 } khaoz_render_water_plane;
 
 /* A bounded surface draws the flat mesh of its key inside the water domain that mesh holds. */
-/* Both matrices map between mesh space and the space the render origin is subtracted from. */
+/* Both matrices map between mesh space and render-relative space. */
 typedef struct khaoz_render_water_surface {
     uint64_t mesh_key;
     float local_to_render[16];
@@ -1263,7 +1263,7 @@ enum khaoz_render_water_column_path {
 };
 
 typedef struct khaoz_render_water_column {
-    uint32_t planes; /* Queued planes whose look lights the column, seen or not. */
+    uint32_t planes; /* Queued planes, seen or not, and bounded surfaces whose look lights the column. */
     uint32_t path;
 } khaoz_render_water_column;
 
@@ -1569,8 +1569,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
 /* Water planes, bounded surfaces or any water part imply Water (19). It is native with WATER_PLANES whenever planes */
 /* are queued, WATER_BOUNDED whenever surfaces are, WATER_OCEAN whenever the look of either has FFT waves, and either */
-/* focus axes or clipmap levels for each plane whose waves displace it. The looks of planes decide which bodies dim */
-/* their lit receivers, so WATER_VOLUMES asks for nothing more. Bounded surfaces draw last and are never culled. */
+/* focus axes or clipmap levels for each plane whose waves displace it. WATER_CLIPMAP also gives the ocean maps their */
+/* smaller levels, so a view whose only ocean is bounded sets it to get them. The looks of planes decide which bodies */
+/* dim their lit receivers, so WATER_VOLUMES asks for nothing more. Bounded surfaces draw last and are never culled. */
 /* The record of ocean water evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
 /* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
 /* written in place, so a host that submits the list of such a record has grown it by one step. */

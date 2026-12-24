@@ -154,6 +154,13 @@ void record_instance(VkInstance instance, const VkInstanceCreateInfo& info) {
     std::fclose(log);
 }
 
+std::string json_text(const char* text) {
+    std::string value(text);
+    for (char& letter : value)
+        if (letter == '"' || letter == '\\' || static_cast<unsigned char>(letter) < 0x20) letter = '_';
+    return value;
+}
+
 void record_driver(VkPhysicalDevice physical, VkDevice device) {
     FILE* log = receipt();
     if (log == nullptr) return;
@@ -167,10 +174,13 @@ void record_driver(VkPhysicalDevice physical, VkDevice device) {
     std::fprintf(log, "{\"kind\":\"device\",\"handle\":%" PRIuPTR ",\"physical\":%" PRIuPTR ",\"purpose\":%d,"
                      "\"session\":%" PRId64 ",\"vendor\":%u,\"device\":%u,\"driver_id\":%u,\"driver_version\":%u,"
                      "\"api_version\":%u,"
-                     "\"color_samples\":%u,\"depth_samples\":%u}\n",
+                     "\"color_samples\":%u,\"depth_samples\":%u,\"device_type\":%u,\"name\":\"%s\","
+                     "\"driver_name\":\"%s\",\"driver_info\":\"%s\"}\n",
                  id(device), id(physical), purpose, session, info.properties.vendorID, info.properties.deviceID,
                  static_cast<unsigned>(driver.driverID), info.properties.driverVersion, info.properties.apiVersion,
-                 info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts);
+                 info.properties.limits.framebufferColorSampleCounts, info.properties.limits.framebufferDepthSampleCounts,
+                 static_cast<unsigned>(info.properties.deviceType), json_text(info.properties.deviceName).c_str(),
+                 json_text(driver.driverName).c_str(), json_text(driver.driverInfo).c_str());
     std::fclose(log);
 }
 }

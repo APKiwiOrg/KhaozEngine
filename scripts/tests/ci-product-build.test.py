@@ -326,7 +326,8 @@ def check_resolver_checkout_history():
     consumers = re.compile(r'uses: \./[^\n]*physics-test-stage\b|scripts/(?:resolve-native-stage\.py|ci-product-physics-stage\.sh)\b')
     problems = []
     for name in ('ci', 'cross-platform-gpu', 'gpu-vulkan-sync', 'terrain-format', 'physics-rebase-perf',
-                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance'):
+                 'tooling-validation', 'gpu-hosted-bench', 'product-ci', 'foliage-conformance',
+                 'cpp-vulkan-prepare'):
         workflow = (ROOT / f'.github/workflows/{name}.yml').read_text().split('\njobs:\n', 1)[1]
         assert consumers.search(workflow), name
         for job, body in re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)', workflow, re.M | re.S):

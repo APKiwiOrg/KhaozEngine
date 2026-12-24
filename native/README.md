@@ -15,8 +15,13 @@ to a new directory. The shipping build matrix and toolchains come from
 [`ci/build-recipe.json`](ci/build-recipe.json). Product CI installs the recipe's exact build tools from
 SHA-256-pinned release archives on every shipping RID. CI caches the archives by RID and recipe hash, verifies restored archives before extraction and downloads replacements for any
 that fail verification. Failed downloads retry with increasing delays. Qualified staging compares
-the recorded tool versions, compiler and build image with the recipe. The macOS and Windows
-compiler and image rules allow the hosted runner's AppleClang and MSVC versions to roll.
+the recorded tool versions, compiler and build image with the recipe. The macOS and Windows image
+rules allow the hosted image to roll, and so does the AppleClang rule. Windows builds select MSVC
+toolset 14.44 and the recipe accepts only cl 19.44. The newer cl 19.52 compiles a loop that starts at
+a negative constant wrongly: a counter that is only used as an unsigned 32-bit value keeps its sign in the
+upper half of the register, so a pair `{-1, 0}` arrives as `{-1, -1}`. CMake runs that loop when it
+configures an MSVC build and refuses a compiler that gets it wrong. Install the `v143` build tools
+and open the developer shell with `-vcvars_ver=14.44` for a local build.
 Qualified Windows builds with `worlddata` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
 download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the

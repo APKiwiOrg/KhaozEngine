@@ -60,7 +60,8 @@ namespace KhaozEngine.Tests.Gpu
                 && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KE_VULKAN_GOLDEN_REFERENCE"));
             AssertOrUpdate(name, rgba, w, h, GoldenDir(kind), EvidenceDir(), GoldenBackendToken(kind),
                 qualificationBake || Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1",
-                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"));
+                BakeRefusal(kind, Environment.GetEnvironmentVariable(FamilyOverrideEnvVar) == "1"),
+                Environment.GetEnvironmentVariable("KE_GOLDEN_KEEP_PICTURES") == "1");
         }
 
         internal static void AssertAgainstFamily(string name, byte[] rgba, int w, int h,
@@ -171,15 +172,16 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         internal static void AssertOrUpdate(string name, byte[] rgba, int w, int h,
             string goldenDir, string evidenceDir, string backend, bool updateGoldens,
-            string? bakeRefusal = null) =>
-            CompareOrUpdate(name, rgba, w, h, goldenDir, evidenceDir, backend, updateGoldens, bakeRefusal)?.Throw();
+            string? bakeRefusal = null, bool keepPicture = false) =>
+            CompareOrUpdate(name, rgba, w, h, goldenDir, evidenceDir, backend, updateGoldens, bakeRefusal, keepPicture)
+                ?.Throw();
 
         /// <summary>Returns comparison, missing-reference and bake-policy failures as values, with evidence paths
         /// or the bake refusal. A successful comparison or bake returns null. Malformed golden grids retain their
         /// existing assertion path.</summary>
         internal static GoldenComparisonFailure? CompareOrUpdate(string name, byte[] rgba, int w, int h,
             string goldenDir, string evidenceDir, string backend, bool updateGoldens,
-            string? bakeRefusal = null)
+            string? bakeRefusal = null, bool keepPicture = false)
         {
             float[] grid = Downsample(rgba, w, h);
             string path = Path.Combine(goldenDir, name + "." + backend + ".txt");
@@ -224,6 +226,11 @@ namespace KhaozEngine.Tests.Gpu
             // Direct3D 11 backend wants the observed worst-cell delta of the 36 goldens from a GREEN run, and a
             // green run is exactly the one that used to compute this number and drop it. See GoldenDeltaLog.
             GoldenDeltaLog.Append(evidenceDir, backend, name, worst);
+            if (keepPicture)
+            {
+                WriteEvidence(evidenceDir, name, backend, "got", rgba, w, h);
+                File.WriteAllText(Path.Combine(evidenceDir, $"{name}.{backend}.got.txt"), Serialize(grid));
+            }
 
             if (offenders.Count > 0)
             {

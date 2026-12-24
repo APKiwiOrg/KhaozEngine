@@ -279,7 +279,8 @@ and names the endpoint and wait. A verified-stage miss gives the Product CI disp
 ## Decision 6: GPU selection and landing coverage
 
 Changes reaching `map-editor`, `render`, `tile-edit` or `world-map-gui` select GPU validation.
-The weekly GPU schedule and explicit dispatch run all three full suites. Direct3D 11 and Vulkan run
+The weekly GPU schedule and explicit dispatch run all four full suites. The
+[Windows Vulkan leg](../CROSS-PLATFORM.md#windows-vulkan-leg) runs on those two triggers alone. Direct3D 11 and Linux Vulkan run
 the golden subset on pull requests, merge groups and pushes. Metal also uses the golden subset on
 pull requests. It runs the full suite in four shards on merge groups and in one job on a selected push.
 Each merge-group shard is required by the Metal `full suite` summary. See the

@@ -1,6 +1,10 @@
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
+#include "worlddata/tiles/channel_inputs.hpp"
+#include "worlddata/tiles/cover_objects.hpp"
+#include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
+#include "worlddata/tiles/ground_lattice.hpp"
 #include "worlddata/tiles/height_channel.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
@@ -158,6 +162,36 @@ region_coord chosen_region(const exported_world& world, const product_view& view
         ->first;
 }
 
+/// One layer with every rule on, over ground of any kind.
+foliage_rows measured_layers(const tile_origin& origin) {
+    foliage_rows layers;
+    auto& layer = layers.emplace_back().emplace();
+    const auto metres = origin.metres_per_tile;
+    layer.origin_x = static_cast<float>(origin.x) * metres;
+    layer.origin_z = -static_cast<float>(std::int64_t{origin.z} + 64) * metres;
+    layer.cell_size = metres * 32.0F;
+    layer.width = layer.height = 3;
+    layer.density.emplace(9, std::byte{255});
+    layer.door_clearance = layer.edge_fade = 1.5F;
+    return layers;
+}
+
+/// Samples the middle of each tile of a region.
+std::unique_ptr<float> sample_region(const khaoz::fp::FpScope& scope, const product_view& view,
+                                     const cover_surface& surface, const tile_origin& origin) {
+    constexpr std::int32_t edge = 64;
+    product_outcome outcome;
+    auto density = std::make_unique<float>(0.0F);
+    for (std::int32_t z = 0; z < edge; ++z)
+        for (std::int32_t x = 0; x < edge; ++x) {
+            const auto metres = origin.metres_per_tile;
+            const planar_point middle{(static_cast<float>(origin.x + x) + 0.5F) * metres,
+                                      -(static_cast<float>(origin.z + z) + 0.5F) * metres};
+            *density += sample_cover(scope, view, surface, middle, outcome).density;
+        }
+    return outcome.failed() ? nullptr : std::move(density);
+}
+
 template <class Build> double microseconds(Build build) {
     const auto start = std::chrono::steady_clock::now();
     const auto channel = build();
@@ -219,6 +253,20 @@ void measure(const std::vector<std::string>& arguments) {
     add_channel("archetypes", tile_channel::Archetypes, [&] {
         return build_archetypes_channel(product_view_of(*snapshot, product_need::catalog), snapshot->generation());
     });
+    const auto view = product_view_of(*snapshot, product_need::catalog);
+    const auto origin = region_origin(view, region);
+    const auto layers = measured_layers(origin);
+    const auto ring = ring_around(region);
+    const auto collected = [&] {
+        product_outcome outcome;
+        auto objects =
+            std::make_unique<cover_objects>(collect_cover_objects(scope, view, layers, region, ring.named(), outcome));
+        return outcome.failed() ? nullptr : std::move(objects);
+    };
+    add_row("cover objects", collected);
+    const auto objects = collected();
+    add_row("cover samples",
+            [&] { return sample_region(scope, view, {required_row(layers.front()), objects->on(0), true}, origin); });
     add_row("world description", [&] {
         return build_world_description(product_view_of(*snapshot, product_need::world), snapshot->generation());
     });

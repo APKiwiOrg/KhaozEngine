@@ -213,6 +213,18 @@ internal static class SourceInventory
             "2dc0d52a09ed10b455a0bda6d921772b202e51d026c71e6104d33c8146195878"),
     ];
 
+    internal static readonly Pin[] CoverSources =
+    [
+        new("KhaozEngine.TileWorld.Render3D/TileFoliageSurface.cs", "06ad3fd3c1e1a2b738bc2f8a60a13babc31bbab2",
+            "ed09eb0f4e39b7c0450e877d56d0ca3017b115f2fadbad543b071dffb032d2c5"),
+        new("KhaozEngine.TileWorld.Render3D/TileCoverObjectIndex.cs", "7cae991f6ce634a4ba6fc4dbae29855f1c1b84c7",
+            "a32156f68d08e15788b8f20f9160c07e36d197dfe0e76a3ab858f54744cdcd35"),
+        new("KhaozEngine.TileWorld.Render3D/TileFoliageDecision.cs", "79e4a6e2ad5838c436c805859f513b13eebcca0f",
+            "e466c79700f27f59ac25fc9a5a1298cc5293ddd03dd839cb4a73fb944d39e64e"),
+        new("KhaozEngine.TileWorld.Render3D/TileGroundMesher.cs", "6e384ff12c70e1108fad50281ca5bb35c55a528b",
+            "09cbd1f96616a8ec64fb8d81f1940cd553df04aa1d0fe42862d54d4224ee6456"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -260,6 +272,7 @@ internal static class SourceInventory
         .. SolidSources,
         .. ProbeSources,
         .. PlanSources,
+        .. CoverSources,
     ];
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)

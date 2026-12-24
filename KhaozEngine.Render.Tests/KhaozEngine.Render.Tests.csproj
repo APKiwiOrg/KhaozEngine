@@ -218,6 +218,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../test-shared/CapacityDemandProbe.cs" Link="Shared/CapacityDemandProbe.cs" />
+    <Compile Include="../KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs" Link="TileWorld/CoverSampleOracle.cs" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

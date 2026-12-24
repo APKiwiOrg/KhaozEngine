@@ -250,7 +250,7 @@ inline std::vector<command> read_commands(byte_span bytes) {
         const auto step = reader.word();
         const auto opcode = reader.word();
         check_step(seen, step);
-        if (opcode == 0 || opcode > 24 || step / 1000 != opcode - 1)
+        if (opcode == 0 || opcode > 25 || step / 1000 != opcode - 1)
             throw std::runtime_error("Unknown TileWorld opcode or step outside its range");
         commands.push_back({step, opcode, reader.block()});
     }

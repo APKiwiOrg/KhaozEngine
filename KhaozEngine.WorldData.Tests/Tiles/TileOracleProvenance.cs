@@ -711,6 +711,26 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object Cover => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CoverSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileTriangulation.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted worlds: a world of the placement steps, the collision kind and tags of each archetype, the tags of each object, materials as key, id and kind, unloaded regions and foliage layers. Queries of region x and z, layer, smooth normals, world x and z follow, which every world answers",
+            "TileWorldDocument -> the 16 tiles around a point with their corner heights, from the frozen copies in latticeOracle and cellsOracle",
+            "TileFoliageSurface.IndexObjects and TileCoverObjectIndex.Capture -> one look at every object for each question, without the sets of tiles and the door list",
+            "TileFoliageSurface.SampleDetailed and its rules, TileGroundMesher.CornerNormal -> copies over plain values, TileTriangulation and TileGroundTriangles -> copies, so that a project without the native bridge can compile them",
+            "Vector2 of a point inside a tile -> Plan, GroundMaterialKind -> the list of the water keys, TileFoliageRejection -> Reason with the same numbers",
+            "ArgumentException for a point that is not finite left out, InvalidOperationException for a point without a triangle -> fields 900 and 901",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

@@ -93,6 +93,9 @@ public sealed partial class CandidateTests
         var expected = Read(controlRead: true);
         var actual = Read(controlRead: false);
         CompareCompilerEvidence(expected, actual, witness, witness);
+        var report = ExpectedCompilerReport(scenario);
+        AssertCompilerReport(report, expected, limits, witness, VulkanResultRefusal.NativeCallFailed);
+        AssertCompilerReport(report, actual, limits, witness);
         if (scenario is "throw-at-count" or "throw-after-snapshot")
         {
             Assert.Same(callbackError, Assert.Single(expected.Failures).Error);

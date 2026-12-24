@@ -33,6 +33,11 @@ public sealed partial class CandidateTests
             limits, _ => { }, default, witness);
         Assert.True(expected.Complete);
         var actual = pipeline.ReadCompilerReport(limits, _ => { }, default, written + delta);
+        var whole = EverythingRead(2, 2);
+        AssertCompilerReport(new([1, 1], whole), expected, limits, witness);
+        AssertCompilerReport(delta >= 0 ? new([1, 1], whole)
+            : new([1, 0], whole with { OmittedStatistics = 1, RefusedExecutableIndex = 1 }, typeof(InvalidOperationException)),
+            actual, limits, witness);
         if (delta >= 0)
             CompareCompilerEvidence(expected, actual, witness, witness);
         else
@@ -92,6 +97,17 @@ public sealed partial class CandidateTests
         var expected = Read(control, controlPipeline);
         var actual = Read(candidate, candidatePipeline);
         CompareCompilerEvidence(expected.Result, actual.Result, expected.Witness, actual.Witness);
+        CompilerExpectation report = (state, supported, throwAt) switch
+        {
+            ("live", false, _) => new([], NothingKnown with { EnumerationRequired = false, CountsComplete = true }),
+            ("live", true, null) => new([1, 1], EverythingRead(2, 2)),
+            ("live", _, _) => new([], NothingKnown, typeof(FormatException)),
+            ("pipeline-disposed", _, _) => new([], NothingKnown, typeof(InvalidOperationException)),
+            ("faulted" or "fault-at-start", _, _) => new([], NothingKnown, typeof(VulkanResultException), "vkQueueSubmit2"),
+            _ => new([], NothingKnown, typeof(ObjectDisposedException)),
+        };
+        AssertCompilerReport(report, expected.Result, VulkanPipelineDiagnostics.MaximumRequest, expected.Witness, VulkanResultRefusal.NativeCallFailed);
+        AssertCompilerReport(report, actual.Result, VulkanPipelineDiagnostics.MaximumRequest, actual.Witness);
         Assert.Equal(state == "live" && throwAt is null, expected.Result.Complete);
         if (state == "live" && throwAt is not null)
         {

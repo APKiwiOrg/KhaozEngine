@@ -40,6 +40,14 @@ public sealed partial class CandidateTests
         var program = LoadCompiledProgram();
         var expected = Read(control);
         var actual = Read(candidate);
+        var refused = new CompilerExpectation([], NothingKnown, scenario switch
+        {
+            "cancelled" or "cancel-in-check" => typeof(OperationCanceledException),
+            "throwing-check" => typeof(FormatException),
+            _ => typeof(InvalidOperationException),
+        });
+        AssertCompilerReport(refused, expected, request, expected.Report.Identity);
+        AssertCompilerReport(refused, actual, request, actual.Report.Identity);
         Assert.False(expected.Complete);
         Assert.False(actual.Complete);
         Assert.Equal(expected.Report.Status, actual.Report.Status);

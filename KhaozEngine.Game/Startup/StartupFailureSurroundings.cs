@@ -1,0 +1,22 @@
+using System;
+using KhaozEngine.Platform;
+
+namespace KhaozEngine.Game;
+
+/// <summary>Where this process runs, as far as it decides whether a message would reach a player.</summary>
+internal readonly record struct StartupFailureSurroundings(
+    bool Desktop, bool ContinuousIntegration, StandardStreamKind Output, StandardStreamKind Error)
+{
+    internal static StartupFailureSurroundings Read() => new(
+        DesktopSession.IsPresent,
+        !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")),
+        StandardStream.Output,
+        StandardStream.Error);
+
+    internal bool HasPlayer(bool suppressed)
+        => !suppressed && Desktop && !ContinuousIntegration && !IsCaptured(Output) && !IsCaptured(Error);
+
+    // A box in a run nobody watches would hold it for ever, so a stream the system can't name counts as captured.
+    static bool IsCaptured(StandardStreamKind stream)
+        => stream is StandardStreamKind.File or StandardStreamKind.Pipe or StandardStreamKind.Unknown;
+}

@@ -292,6 +292,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `NativeWindowException.BackendFailure` tells an unsupported runtime, a failed load, a missing export and an ABI
   mismatch apart, with the runtime identifier and both ABI numbers. `AppWindow` checks every platform export it
   calls before it creates a window. [Windowing](KhaozEngine.Windowing/README.md)
+- A game whose window or graphics device can't be created tells the player why. When the process ends because of it,
+  `GameApp` shows one error box of the operating system after the crash file is written, with the reason, what helps and
+  the path of the file. The texts are the `startup.failure.*` keys of the new `StartupFailureStrings`. CI runs, runs
+  without a desktop, redirected output and games that handle the failure show nothing, and
+  `GameAppOptions.SuppressStartupFailureMessage` turns it off. The exception, the crash file and the exit code stay the
+  same. [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
 - The platform domain exports `khaoz_platform_message_box_show`, an error box that needs no window.
   [Native package](native/README.md#platform-domain)
 - A frame trace on the C++ Metal candidate stays open across a present boundary with no submitted work.

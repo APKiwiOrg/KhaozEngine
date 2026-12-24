@@ -236,6 +236,47 @@ which routes every fatal to your game's `game.log` regardless of console. `Khaoz
 desktop head and ships as `WinExe`, and it runs the `SessionLog.Configure` bootstrap at its entry point before
 the window opens, so the richer path is wired in the reference head too.
 
+### When the window or the graphics can't start
+
+A player who starts a `WinExe` has no console, so the exception text reaches nobody. When the window or its graphics
+device can't be created and the process ends because of it, `GameApp` shows one error box of the operating system.
+Its title is `GameAppOptions.Title`. Its text says what is wrong, what helps and where the
+[crash file](#the-crash-file-when-there-is-no-log-to-read-crashreport-17360) is.
+
+| Key in `StartupFailureStrings` | The player reads it when |
+|---|---|
+| `startup.failure.driverLacksFeature` | No graphics driver on the computer offers what the engine needs. |
+| `startup.failure.gameFilesIncomplete` | `khaoz_native` is missing or belongs to another build. |
+| `startup.failure.general` | Anything else, a window that can't be created included. |
+| `startup.failure.crashFile` | A crash file was written. The line stands above its path. |
+
+**Translate it** like the boot screen, with the keys in your catalog. Set `LocalizationContext.Catalog` and the UI culture
+before you construct the `GameApp`. Its constructor opens the window, so a catalog wired in the body of your own
+constructor or in `OnLoad` comes too late. A key the catalog lacks shows in English, from
+`StartupFailureStrings.EnglishDefaults`. The text follows from the refusal's public reason and never contains the
+exception text.
+
+**It opens last.** The crash file and the `AppDomain.UnhandledException` handlers your game registered before the
+failure come first, so your log is complete while the box waits for the player. The exception and the exit code are the
+same as without a box. A game that catches the exception and goes on shows nothing. One that catches it, logs it and
+throws it again, or throws its own exception around it, shows one box. A failure after the window and the device exist,
+such as one in `OnLoad` or in a frame, shows none.
+
+**It stays silent** where no player would see it:
+
+- `CI` is set.
+- There is no desktop. That is a Windows service, a Mac session without graphics access such as SSH, Linux without
+  `DISPLAY` and `WAYLAND_DISPLAY`, or `SDL_VIDEO_DRIVER` set to `offscreen` or `dummy`.
+- Standard output or standard error goes to a file or a pipe. A start from Explorer, Finder, a desktop menu or a
+  terminal does not count. An X11 session that keeps the output of its programs in a file such as `~/.xsession-errors` does.
+- `GameAppOptions.SuppressStartupFailureMessage` is `true`. Set it if your game tells the player itself.
+
+**What Linux and a missing library change.** The box comes from SDL inside `khaoz_native`, whichever window host the game
+uses. On Linux SDL draws it through X11, which a Wayland desktop provides as XWayland. A Wayland desktop without it, or a
+run with `SDL_VIDEO_DRIVER=wayland`, has only the crash file, because the bundled SDL can't start `zenity`. If
+`khaoz_native` itself doesn't load, Windows shows its own box and macOS and Linux have only the crash file. A box that
+can't be shown leaves one error line in the log, if the log is still open by then.
+
 ### Publishing (self-contained, single-file)
 
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
@@ -327,8 +368,9 @@ game.Run();
 `ResumeGapThresholdSeconds` (see the resume hook below), `PresentMode` + `FrameCapHz` + `WindowMode` (see below), and optional
 `WindowFactory` / `ViewportFactory` (e.g. `AppWindow.Scaled` for a display-fitted window, or an `AdaptiveViewport`
 for responsive layout), `AppUserModelId` (Windows taskbar identity), `SuppressParentConsoleAttach` (opt out of
-the WinExe parent-console attach - see [Game head build settings](#game-head-build-settings-cetcompat)), and
-`SuppressCrashReportFile` (opt out of the last-chance crash file). Use
+the WinExe parent-console attach - see [Game head build settings](#game-head-build-settings-cetcompat)),
+`SuppressCrashReportFile` (opt out of the last-chance crash file) and `SuppressStartupFailureMessage` (opt out of the
+[message a player gets](#when-the-window-or-the-graphics-cant-start) when the window or the graphics can't start). Use
 `GameAppOptions.For(title, w, h)` for the common case.
 
 **Present mode + frame cap.** `GameAppOptions.PresentMode` (`Vsync` default / `Immediate`) selects the swapchain's

@@ -455,6 +455,16 @@ KhaozEngine.Game -> KhaozEngine.Diagnostics   (was already transitive via Gui ->
                                                directly)
 ```
 
+`GameApp`'s message for a start that fails adds one more direct edge that was already reachable:
+
+```
+KhaozEngine.Game -> KhaozEngine.Platform      (was already transitive via Windowing -> Platform; made direct because
+                                               the message reads the desktop session and the standard streams)
+```
+
+`KhaozEngine.Platform` and `KhaozEngine.Diagnostics` grant `InternalsVisibleTo` to `KhaozEngine.Game` for it: the stream
+and session facts, and the path of the crash file written for one exception. None of them is public API.
+
 `ISingleInstanceLock` splits into two independent OS operations: ownership (claim-and-hold a key) and a
 foreground-request signal (a losing second launch telling the current owner "come forward"). Ownership is a
 named `Mutex` - confirmed the one named synchronization primitive .NET actually implements off Windows. The

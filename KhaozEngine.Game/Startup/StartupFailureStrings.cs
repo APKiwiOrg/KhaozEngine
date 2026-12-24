@@ -1,0 +1,56 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using KhaozEngine.App;
+
+namespace KhaozEngine.Game;
+
+/// <summary>The localization keys of the message a player reads when the window or the graphics can't start, with English defaults.</summary>
+public static class StartupFailureStrings
+{
+    /// <summary>The graphics driver lacks something the game needs. No arguments.</summary>
+    public static readonly StringId DriverLacksFeature = new("startup.failure.driverLacksFeature");
+
+    /// <summary>A file that belongs to the game is missing or does not fit. No arguments.</summary>
+    public static readonly StringId GameFilesIncomplete = new("startup.failure.gameFilesIncomplete");
+
+    /// <summary>Every other reason, a window that can't be created included. No arguments.</summary>
+    public static readonly StringId General = new("startup.failure.general");
+
+    /// <summary>Stands above the path of the crash file. No arguments, the path follows on a line of its own.</summary>
+    public static readonly StringId CrashFile = new("startup.failure.crashFile");
+
+    /// <summary>The text of <paramref name="id"/> from <see cref="LocalizationContext.Catalog"/> when it has the key, otherwise in English.</summary>
+    public static string Resolve(StringId id)
+        => LocalizationContext.Catalog is { } catalog && catalog.TryGet(id.Key, out string? text)
+            ? text : EnglishDefaults.Get(id.Key);
+
+    /// <summary>The built-in English texts by key.</summary>
+    public static IStringCatalog EnglishDefaults { get; } = new EnglishCatalog();
+
+    sealed class EnglishCatalog : IStringCatalog
+    {
+        static readonly Dictionary<string, string> Texts = new(StringComparer.Ordinal)
+        {
+            [DriverLacksFeature.Key] = "The graphics driver lacks something this game needs. "
+                + "Install the newest driver from the maker of the graphics card.",
+            [GameFilesIncomplete.Key] = "Some of the game's files are missing or damaged. Install the game again. "
+                + "If you downloaded it as an archive, unpack all of it into an empty folder.",
+            [General.Key] = "The game could not open its window or start its graphics. "
+                + "Restart the computer and install the newest updates for it and for the graphics card. Then start the game again.",
+            [CrashFile.Key] = "If that does not help, send this file to the makers of the game:",
+        };
+
+        public string Get(string key) => Texts.GetValueOrDefault(key, key);
+
+        public string Format(string key, params object?[] args)
+            => IStringCatalog.SafeFormat(CultureInfo.InvariantCulture, Get(key), args);
+
+        public bool TryGet(string key, out string value)
+        {
+            bool found = Texts.TryGetValue(key, out string? text);
+            value = text ?? key;
+            return found;
+        }
+    }
+}

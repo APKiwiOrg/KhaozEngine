@@ -143,9 +143,13 @@ namespace KhaozEngine.Game
             // The window + viewport come from the options' factories when set (e.g. AppWindow.Scaled +
             // AdaptiveViewport for a responsive, display-fitted game); otherwise the plain defaults. The window is
             // born hidden (AppWindow's ctor); it is revealed by Show() below, after the icon is applied.
-            _window = options.WindowFactory?.Invoke(options)
-                ?? new AppWindow(options.Title, options.Width, options.Height, options.PresentMode, requestedCap,
-                    options.GraphicsBackendPreference, options.FocusOnLaunch ?? true);
+            try
+            {
+                _window = options.WindowFactory?.Invoke(options)
+                    ?? new AppWindow(options.Title, options.Width, options.Height, options.PresentMode, requestedCap,
+                        options.GraphicsBackendPreference, options.FocusOnLaunch ?? true);
+            }
+            catch (Exception failure) when (StartupFailureMessage.Mark(failure, options)) { throw; }
             _window.ClearColor = options.ClearColor;
             _window.RendererInitializesSwapchain = options.RendererInitializesSwapchain;
             // Launch monitor: a post-construction request (AppWindow applies it in Run, after OnLoad), so it works on

@@ -1362,7 +1362,7 @@ record to report the new refusal, even when another pass refused the frame that 
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
 An inactive image has size zero. A short destination returns the capacity refusal, the image
 kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
-The model, instance and post images reuse capacity across frames. Both candidate GPU backends
+The model, instance and post images reuse capacity across frames. Both C++ GPU backends
 use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the

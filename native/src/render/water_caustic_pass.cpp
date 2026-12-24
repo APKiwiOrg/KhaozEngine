@@ -95,6 +95,9 @@ void water_caustic_pass::record(pass_context& context) {
     context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, std::as_bytes(std::span{&counts, 1}));
     if (!draws_)
         return;
+    // The host can submit the list of a refused record, which has then drawn over the recorded atlases.
+    if (!pending_)
+        live_->drawn = false;
     const auto& commands = context.commands;
     upload(commands, slots_.buffer(), caustics.slots);
     if (!caustics.instances.empty())

@@ -719,7 +719,8 @@ The caustic cases compare the uniform slots, the patch instances, the window and
 atlases texel for texel and only then the pixels. Seven routes draw the ground of the column cases with a ramp, a wall
 and a skin under one body, under several with looks of their own, one above another, outside the window and without
 strength, and under five that overlap, of which one gets no layer. Their frames add 40 point lights, turn the shadow
-map off, put the sun below the horizon and leave the water out. One row draws the scenes of the managed caustic tests,
+map off, put the sun below the horizon and leave the water out, and the skin changes its skinning arm on every one.
+One row draws the scenes of the managed caustic tests,
 with a flat surface, a body cut in two, a bank, a river that shares a layer of a larger atlas, a far origin, a moved
 render origin, a caster, column light, MSAA and the sun from 1 to 89 degrees. Another follows moving bands through 24
 resolved frames, and one moves an orthographic and a perspective camera until the edge of the window shows. Two rows
@@ -818,7 +819,8 @@ first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each image, buffer, set and pipeline of the first caustics and of a larger atlas. The counts, both atlases
 and the pixels of the frame before stand, the live images are the same, and the retry draws. A framebuffer asks neither
-backend for anything that could be refused.
+backend for anything that could be refused. Two rows submit the list of a record that was refused after it drew the
+atlases: a larger pair leaves at once, and the recorded pair reads back only while no refused record drew over it.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
 changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same

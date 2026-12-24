@@ -7,6 +7,23 @@
 #include <utility>
 
 namespace khaoz::render {
+namespace {
+
+// Lets go of what only the sets of a refused record name. Sets that cannot be made now follow with the next record.
+void rebind_recorded_rows(renderer_state& renderer, frame_targets& targets,
+                          const rigid_binding_table& refused) noexcept {
+    try {
+        const auto dropped = renderer.rigid.bindings().retired_since(refused);
+        if (dropped.empty())
+            return;
+        targets.passes().release_sets_naming(dropped);
+        renderer.assets.ensure_material_sets();
+    } catch (...) {
+        return;
+    }
+}
+
+} // namespace
 
 const frame_pipeline& pass_context::pipeline(frame_pipeline_request request, const gfx::pipeline_desc& description,
                                              gfx::layout_handle set_zero) const {
@@ -84,8 +101,10 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
             },
             [&](size_t index) { passes_[index]->record(context); });
     } catch (...) {
+        const auto refused = renderer.rigid.bindings();
         for (const auto& pass : passes_)
             pass->discard();
+        rebind_recorded_rows(renderer, targets, refused);
         throw;
     }
     pending.scene_raster_samples = targets.raster_sample_count();

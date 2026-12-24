@@ -1394,8 +1394,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
-/* selects complete-list lighting. A look that dims lit receivers needs kind 13 too, with or without lights, and */
-/* dims none without its inverse. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
+/* selects complete-list lighting. A look that dims lit receivers or throws caustics on them needs kind 13 too, */
+/* with or without lights, and reaches none without its inverse. Kind 15 owns the point shadow enable flag, */
+/* layout, filter and budgets. */
 /* A nonzero light shadow mode with that flag set implies PointShadows (17). */
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */

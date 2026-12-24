@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -40,7 +41,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             var scene = rig.Scene;
             var ponds = Bands(scene);
             for (int i = 0; i < 3; i++) Recorded();
-            var (pixels, counts, atlases, images) = (rig.Pixels(), scene.WaterCausticDiagnostics, Atlases(), rig.Live().Images);
+            var (pixels, counts, atlases, images) = (rig.Pixels(), scene.WaterCausticDiagnostics, Atlases(scene), rig.Live().Images);
             Assert.Equal(later ? 1 : 0, counts.Layers);
             Assert.Equal(later, atlases.Length != 0);
             if (refused == 0) Assert.Equal(creations, rig.Created(fault, () => rig.Record(_ => ponds(6))));
@@ -50,7 +51,7 @@ public sealed partial class NativeScreenEffectsFaultTests
                 ponds(6);
                 Assert.False(rig.TryRecordView(fault, refused));
                 Assert.Equal(counts, scene.WaterCausticDiagnostics);
-                Assert.Equal(atlases, Atlases());
+                Assert.Equal(atlases, Atlases(scene));
                 Recorded();
                 Assert.Equal(pixels, rig.Pixels());
                 Assert.Equal(images, rig.Live().Images);
@@ -64,16 +65,6 @@ public sealed partial class NativeScreenEffectsFaultTests
             return (pixels, after);
 
             void Recorded() => rig.Record(_ => ponds(later ? 1 : 0));
-
-            byte[] Atlases() =>
-                [.. Recording((uint)KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD), .. Recording((uint)KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP)];
-
-            byte[] Recording(uint kind)
-            {
-                var bytes = new byte[scene.CopyNativeRecordedDiagnostics(kind, [])];
-                if (bytes.Length != 0) Assert.Equal(bytes.Length, scene.CopyNativeRecordedDiagnostics(kind, bytes));
-                return bytes;
-            }
         }
     }
 
@@ -93,6 +84,47 @@ public sealed partial class NativeScreenEffectsFaultTests
         Assert.Equal(new(6, 0, 0, 0, 0), rig.Scene.WaterCausticDiagnostics);
         Assert.Equal(images, rig.Live().Images);
         rig.Close();
+    }
+
+    // The host target is refused in the last passes, when both atlases have been drawn and the lit sets name the map.
+    [NativeRendererFaultTheory]
+    [InlineData(1)]
+    [InlineData(6)]
+    public void ASubmittedRefusalLeavesNoCausticAtlasThatNoRecordDrew(int bodies)
+    {
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var other = NativeRendererParityTests.OpenCandidate();
+        using var foreignTexture = other.GpuDevice.Factory.CreateTexture(Rig.HostTexture(48));
+        using var foreignTarget = other.GpuDevice.Factory.CreateFramebuffer(null, foreignTexture);
+        using var rig = new Rig(gpu, 48);
+        var scene = rig.Scene;
+        var ponds = Bands(scene);
+        for (int i = 0; i < 2; i++) rig.Record(_ => ponds(1));
+        var (pixels, atlases, images) = (rig.Pixels(), Atlases(scene), rig.Live().Images);
+        Assert.NotEmpty(atlases);
+
+        scene.Begin();
+        ponds(bodies);
+        Assert.False(rig.TryRecordView(fault: null, host: foreignTarget, submitRefused: true));
+        Assert.Equal(images, rig.Live().Images);
+        Assert.Equal(bodies == 1 ? [] : atlases, Atlases(scene));
+
+        rig.Record(_ => ponds(1));
+        Assert.Equal(pixels, rig.Pixels());
+        Assert.Equal(atlases, Atlases(scene));
+        rig.Close();
+    }
+
+    static byte[] Atlases(Scene3D scene)
+    {
+        return [.. Recording(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD), .. Recording(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP)];
+
+        byte[] Recording(khaoz_render_diagnostic_kind kind)
+        {
+            var bytes = new byte[scene.CopyNativeRecordedDiagnostics((uint)kind, [])];
+            if (bytes.Length != 0) Assert.Equal(bytes.Length, scene.CopyNativeRecordedDiagnostics((uint)kind, bytes));
+            return bytes;
+        }
     }
 
     /// <summary>Six bodies that dim the floor, of which the first ones throw bands. All six need every growth at once.</summary>

@@ -1035,8 +1035,8 @@ to preserve byte identity across math runtimes. An absent inverse or invalid gri
 submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
 receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
-matrices across runtimes. A frame whose water dims lit receivers supplies the cluster view too, with or
-without lights.
+matrices across runtimes. A frame whose water dims lit receivers or throws caustics on them supplies the
+cluster view too, with or without lights.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
@@ -1513,7 +1513,9 @@ A record of a view with such a body runs one pass between the point shadows and 
 and map atlases for every body that takes part, whether or not the window or the sun reaches it, to one, two or four
 layers. They never shrink. Larger atlases, the slot and instance buffers and the sets are created first, and they
 replace the recorded ones when the record succeeds. The new map takes binding 16 of set 0 before the lit sets are
-built. A refused record puts the last row back and keeps the atlases with their texels, and the next record tries again.
+built. A refused record puts the last row back and binds it to the lit sets again, so the larger atlases leave with it,
+and the next record tries again. The recorded atlases stay. When the refused record had begun to draw over them, their
+texels can no longer be read back, because the host can submit its list.
 The pass uploads both images, clears the field to zero and draws a quad per body, then clears the map to one and draws a
 quad and the patches of each body. A scissor keeps each draw in its layer. `scene_draw_count` and `recorded_draw_count`
 rise by three per body with a layer. The programs `water.caustic-field`, `water.caustic-subtract` and
@@ -1524,7 +1526,8 @@ corner of the window, its reciprocal extent and the number of layers the atlas h
 buffer, after an image with records and only when a body got a layer. A lit fragment reads them only through a record
 with a layer, so words an earlier frame left there do not matter.
 Recorded diagnostic 33 holds the counts and those four words, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
-packed RGBA16F rows once a record has drawn them, also after a view that drew none.
+packed RGBA16F rows once a record has drawn them, also after a view that drew none, but not after a refused view that
+drew over them.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand

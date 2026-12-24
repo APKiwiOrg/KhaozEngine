@@ -1,8 +1,8 @@
 # Using KhaozEngine - the consumer contract
 
 This is the authoritative guide to what KhaozEngine does and **how it must be used** by the games that depend
-on it. The stack uses Silk.NET windowing and input by default, the engine's own Metal, Direct3D 11 and Vulkan backends
-behind `KhaozEngine.Gpu` for the GPU, native and OpenAL providers for audio, and `System.Numerics` math throughout. Read
+on it. The stack uses Silk.NET windowing and input by default, the engine's own Vulkan (Windows and Linux) and Metal
+(macOS) backends behind `KhaozEngine.Gpu` for the GPU with Direct3D 11 as a choice on Windows, native and OpenAL providers for audio, and `System.Numerics` math throughout. Read
 the [Hard rules](#hard-rules) first. The rest is reference. Every package is listed in
 [PACKAGES.md](PACKAGES.md).
 
@@ -21549,11 +21549,11 @@ So the choice is reported with its provenance, and the engine logs it. `GpuDevic
 per created device, plus a WARN when the override was set but is not a recognized backend:
 
 ```
-GPU backend: Vulkan (KE_GRAPHICS_BACKEND override)
-GPU backend: Direct3D11Native (default)
-GPU backend: Vulkan (stored user preference)
-GPU backend: Direct3D11 (fallback, Direct3D11Native failed)
-KE_GRAPHICS_BACKEND='vulcan' is not a recognized backend (metal/metal-native/vulkan/vulkan-native/d3d11/d3d11-native/gl). Using Direct3D11 instead.
+GPU backend: Direct3D11Native (KE_GRAPHICS_BACKEND override)
+GPU backend: VulkanNative (default)
+GPU backend: Direct3D11Native (stored user preference)
+GPU backend: VulkanNative (fallback, Direct3D11Native failed)
+KE_GRAPHICS_BACKEND='vulcan' is not a recognized backend (metal/metal-native/vulkan/vulkan-native/d3d11/d3d11-native/gl). Using VulkanNative instead.
 ```
 
 Read it yourself to put the backend on a game's own debug overlay. `GameApp.Window` is `protected`, so a
@@ -21600,8 +21600,8 @@ launcher exporting the variable empty has not asked for anything. Only a non-bla
 
 ## Letting the player choose the graphics backend (17.23.0)
 
-The backend is not always a detail the engine should decide alone. A Windows machine whose driver emulates D3D11
-command lists (the section above) can run many times faster on Vulkan on the same hardware, and
+The backend is not always a detail the engine should decide alone. On Windows a player whose Vulkan driver
+misbehaves can be better off on Direct3D 11 on the same hardware, and
 `KE_GRAPHICS_BACKEND` is a developer lever, not something a player can be asked to set. So a game can put the
 backend in its own settings screen. The engine supplies selection, a support probe, a fallback, and the restart
 primitive; **the settings UI and the stored setting belong to the game.**
@@ -21625,13 +21625,20 @@ picked. A custom `WindowFactory` must forward the preference itself, exactly lik
 ### Offer only backends that actually work
 
 ```csharp
-foreach (GpuBackendKind kind in GpuBackendSelector.SupportedBackends())
-    dropdown.Add(kind);        // up to six kinds, whichever this machine can really run
+// At startup, before the frame loop.
+KhaozEngineD3D11.Register();   // only for a game that offers Direct3D 11 on Windows
+IReadOnlyList<GpuBackendKind> offered = GpuBackendSelector.SupportedBackends();
+
+// In the settings screen.
+foreach (GpuBackendKind kind in offered)
+    dropdown.Add(kind);
 ```
 
-`SupportedBackends()` is a FUNCTIONAL probe, not a platform guess: it loads each backend's library, creates an
-instance, enumerates physical devices, and for Vulkan checks the required surface extensions. A result is cached
-against the provider that produced it, so a settings screen may call it freely and a backend whose provider is
+`SupportedBackends()` is a FUNCTIONAL probe, not a platform guess. **Ask once at startup, before the frame loop.**
+The C++ Vulkan and Metal backends answer by opening a whole device and closing it, which would show as a stall in
+a running game. A normal start on Windows registers Vulkan and the stored or pinned choice, so the list
+holds Direct3D 11 only if the game registered it or the player already uses it. A result is cached
+against the provider that produced it, so later calls are cheap, and a backend whose provider is
 registered again with a DIFFERENT instance is re-probed, including when that registration lands while the
 outgoing provider's probe is still running. `IsBackendSupported(kind)` asks about one. `OpenGL` is never
 offered, because there is no windowed GL device path.
@@ -21650,6 +21657,12 @@ own default (`GpuBackendSelector.ProbeOS`, the single map since `IncumbentFor` w
 18.0.0), WARNs, and boots anyway rather than leaving the player with a client that will not start and a setting
 they cannot reach to fix. When the request already IS that default there is nothing to fall back to, so the
 failure comes out exactly as the provider raised it.
+
+On Windows that default is Vulkan, and nothing falls back to Direct3D 11. A PC without a Vulkan 1.3 driver gets
+`VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, with a `Reason` a game can
+turn into a message from the [table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals). The
+exception text names the two ways out: a current driver from the maker of the GPU, or
+`KE_GRAPHICS_BACKEND=d3d11-native`.
 
 **A backend pinned in `KE_GRAPHICS_BACKEND` is exempt, on this path as well as the headless one (#719).** A pin
 means measure THIS backend or fail loudly, so a pinned request that cannot be created propagates its provider's
@@ -21675,6 +21688,10 @@ if (sel.Source == GpuBackendSource.FallbackAfterFailure)
 
 1. **Clear the stored preference** when you see `FallbackAfterFailure`, and tell the player what happened.
 2. **Only ever offer `SupportedBackends()`** in the UI, so the common case is prevented rather than recovered.
+
+A stored `Direct3D11`, the member retired in 18.0.0, takes the same report. The player gets Direct3D 11 for that
+start, the game clears the setting, and the next start runs Vulkan. A game that wants to keep such players on
+Direct3D 11 stores `Direct3D11Native` instead of clearing it.
 
 **`GpuBackendSource.DefaultProviderMissing` (17.40.0, ordinal 5) is RETIRED at 18.0.0 and has NO PRODUCER.**
 Nothing in the engine reports it any more, and no code path can produce it on an 18.0.0 run. It named the case
@@ -21807,15 +21824,13 @@ using KhaozEngine.Gpu.D3D11;
 KhaozEngineD3D11.Register();   // unconditionally, on every OS
 ```
 
-**Device creation is real, and since 17.40.0 the OS probe selects this backend on Windows.** Both creation
+**This backend is a choice on Windows, not the default.** Both creation
 entry points build a device on Windows, and off Windows they refuse with a `PlatformNotSupportedException`
-naming the operating system, which the fallback path turns into a WARN and a boot on `Direct3D11`.
-Referencing the package and calling `Register()` is all it takes on Windows, and naming it
-(`KE_GRAPHICS_BACKEND=direct3d11-native`, or an explicit `GpuBackendKind.Direct3D11Native`) is still how you
-reach it from anywhere else. The `direct3d11-native` CI leg is blocking and verifies the shared `direct3d11`
-goldens on a pinned WARP adapter. Its recorded evidence, and gate M1, which the flip did not close, are
-https://github.com/APKiwiOrg/KhaozEngine/issues/460. `GpuBackendKind.Direct3D11` stays selectable by
-`KE_GRAPHICS_BACKEND=d3d11` for ONE release and is removed in the next.
+naming the operating system, which the fallback path turns into a WARN and a boot on the platform default.
+Reach it with a stored preference of `Direct3D11Native`, with
+`KE_GRAPHICS_BACKEND=d3d11-native`, or with an explicit `GpuBackendKind.Direct3D11Native` in code. The
+`direct3d11-native` CI leg is blocking and verifies its own goldens on a pinned WARP adapter. Its recorded
+evidence is in https://github.com/APKiwiOrg/KhaozEngine/issues/460. The retired `d3d11` token runs this backend with a WARN.
 
 Call `Register()` unconditionally. It is safe on macOS and Linux and names no Direct3D type: the package targets
 `net10.0` rather than `net10.0-windows`, and every body that touches the interop sits behind
@@ -21872,10 +21887,9 @@ bind**, so a storage texture a dispatch wrote and a later draw samples needs no 
 rule already says (both in one list, the texture created `Storage | Sampled`). **Compute rule 2 is satisfied by
 one global memory barrier**, emitted before the first dispatch or draw that binds a storage buffer an earlier
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
-read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
-Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
-with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate and
-returns typed refusals for windowed requests. The managed provider supplies windowed Vulkan.
+read-only binding of a buffer no dispatch wrote costs nothing. **The default on Windows and Linux is `GpuBackendKind.VulkanNative`**,
+the C++ backend in `khaoz_native`. The umbrellas carry the package and `AppWindow` registers it, so a head boots on it
+with no call of its own. The managed Vulkan provider stays in the package as the control of the comparison suites.
 See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
@@ -21956,7 +21970,7 @@ run that proved nothing.
 `strict` is the rung to reach for when you want a validation error to stop the run rather than scroll past. The
 throw happens at a controlled point after the error is latched and logged, never inside the driver callback that
 saw it, because unwinding a managed exception through native driver frames destroys the stack the diagnostic was
-about. RenderDoc attaches externally and needs nothing from the engine.
+about. RenderDoc attaches externally and needs nothing from the engine. PIX does not record Vulkan.
 
 **`sync` is NOT `strict` plus synchronisation validation, and the difference is the one thing to know about the
 ladder.** The rungs are ordered by cost, not by containment: `sync` is `1` plus `VkValidationFeaturesEXT`, and it
@@ -22065,7 +22079,7 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. The opt-in C++ candidate has only the semaphore acquire, so `stall`
+stall path and was taken on the other one. The C++ backend has only the semaphore acquire, so `stall`
 warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
@@ -22153,7 +22167,7 @@ in a pass with no draws. The resolve opens its own render encoder, so the next d
 argument tables, viewport, scissor and vertex streams.
 
 For a preserving resolve, pass `preserveSource: true` when subsequent draws need the multisampled
-contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture
+contents. The headless C++ Metal backend uses the same standalone color resolve. Its staging texture
 maps expose packed mip-zero rows. Call `IGpuFencedReadback.MapForRead` with a completion fence covering
 the staging copy, then call `Unmap` when CPU access ends. Device-level Private image uploads are ordered
 with the next submission or idle drain. For a Metal cube or cube array, copy layer indices address
@@ -22180,13 +22194,12 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-The headless C++ Metal candidate reports unsupported texture format and usage pairs and sampler border
+The headless C++ Metal backend reports unsupported texture format and usage pairs and sampler border
 colors through `MetalResourceUnsupportedException`, derived from `NotSupportedException`.
 `Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
-The Objective-C Metal provider relies on macOS to cache native library compilation. The internal
-C++ candidate loads Slang v3 graphics and compute programs and keeps a device-owned cache of compiled
+The C++ backend loads Slang v3 graphics and compute programs and keeps a device-owned cache of compiled
 stages keyed by source, entry name, stage and effective compile options. See the
 [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for its rendering and readback limits.
 
@@ -22277,7 +22290,7 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default. The opt-in C++ candidate opens only the system default device. It accepts a request that lands on
+the default. The C++ backend opens only the system default device. It accepts a request that lands on
 that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
@@ -22680,7 +22693,7 @@ and usage, including when the cube faces are nonsquare. Both factories check dev
 and format conversion before checking cube geometry, mip limits or cached adapter profiles.
 Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
 Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
-The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+The C++ backend also aligns every staging mip to four bytes. If that padding takes the allocation above
 `uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
 
 A copy between a staging buffer and an image requires a single-sample image. Both providers report
@@ -22692,11 +22705,11 @@ whole copy's shape mismatch, a disposed list, a closed recording, a mip level or
 lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
 records nothing and leaves a pending render pass open. An upload checks its subresource, region and
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
-Both providers check for an open staging map before testing fence completion. The candidate reads the
+Both providers check for an open staging map before testing fence completion. The C++ backend reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
+Both providers check device disposal first. After device loss, the C++ backend can report a staging usage
 refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
+A short upload to a released texture can also outrank the C++ backend's loss refusal. The managed provider
 checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
 a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
 
@@ -23086,8 +23099,8 @@ A null result means the backend supplied no threading capability value. `Describ
 `UnknownDescription` for that result, and `ShouldWarn` returns false.
 
 The Direct3D11 driver probe runs only on Windows for a Direct3D11 device. It returns no
-value when the query fails. Other backends can report their own capabilities. The headless
-native Vulkan candidate reports driver command lists and leaves concurrent creation unadvertised.
+value when the query fails. Other backends can report their own capabilities. The
+C++ Vulkan backend reports driver command lists and leaves concurrent creation unadvertised.
 
 ---
 
@@ -23102,7 +23115,7 @@ D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS is ACTIVE for this 
 KE_D3D11_PREVENT_THREADING_OPTIMIZATIONS). The Direct3D11 runtime will not apply its internal threading
 optimizations. This is a diagnostic lever and it can cost performance, so unset the variable to go back to the
 default.
-GPU backend: Direct3D11Native (default)
+GPU backend: Direct3D11Native (stored user preference)
 GPU adapter: NVIDIA GeForce RTX 4070
 D3D11 driver threading: DriverCommandLists=TRUE, DriverConcurrentCreates=TRUE (the driver builds command lists)
 Graphics overlay software: RTSSHooks64.dll (RivaTuner Statistics Server, as used by MSI Afterburner)
@@ -27555,7 +27568,7 @@ overload that forwards zero or one fence and throws `NotSupportedException` for 
 
 ### GPU timestamps without waiting
 
-The internal native Vulkan candidate supports timestamp pools and final-on-End on queues with
+The C++ Vulkan backend supports timestamp pools and final-on-End on queues with
 usable timestamp counters. Candidate pipelines retain a detached construction identity even with
 compiler capture disabled. Request compiler capture in frozen headless settings and read the
 bounded report outside measured frames. On devices without the required Vulkan extension or
@@ -27566,7 +27579,7 @@ through the typed feature refusal.
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan
 reports the selected graphics queue's counter support. Direct3D 11 probes both native query kinds on
 the actual device without timing a workload. Metal probes the timestamp counter set, supported sampling
-boundaries and sample-buffer creation. The headless C++ Metal candidate uses the same probe and calibrates
+boundaries and sample-buffer creation. The headless C++ Metal backend uses the same probe and calibrates
 each batch against paired CPU and GPU clocks. Its bundled pipelines retain their construction identities
 after disposal and report bounded hardware metadata through cold reads. Explicit Metal settings with
 compiler metadata disabled retain compute limits and omit counter metadata. An unsupported
@@ -31551,7 +31564,7 @@ recording needs its own framebuffer bind. A depth clear against a colour-only ta
 `DepthAttachmentMissing` and `Command = "ClearDepthStencil"` on all three backends. Bind a target with the
 required attachment before retrying.
 
-On the native Vulkan candidate, bind the pipeline and framebuffer in either order. The draw checks the
+On the C++ Vulkan backend, bind the pipeline and framebuffer in either order. The draw checks the
 pair before opening rendering. A different number of colour attachments throws
 `GpuBoundFramebufferException` with `PipelineOutputsIncompatible`, `Command`, `PipelineColourCount`
 and `FramebufferColourCount`. A format mismatch carries `Command`, `ColourAttachmentIndex`,
@@ -31562,18 +31575,18 @@ with `AttachmentSampled`, `Command`, `Slot` and `Binding`.
 The draw also checks the resource sets the pipeline declares. A missing required set throws
 `GpuRecordingStateException` with `ResourceSetNotBound`. A set whose layout differs from the pipeline
 layout at its slot throws `ResourceSetIncompatible`. Both carry `Backend`, `Command` and `Slot`.
-The candidate performs these checks in every validation mode.
+The C++ backend performs these checks in every validation mode.
 
-Bind the vertex buffers for the graphics pipeline's input slots before drawing. The native Vulkan
-candidate throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
+Bind the vertex buffers for the graphics pipeline's input slots before drawing. The C++ Vulkan
+backend throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
 and `Slot` when a required vertex slot is unbound. An indexed draw also needs an index buffer.
-Without it the candidate reports `IndexBufferNotBound`, `Backend` and `Command`.
+Without it the C++ backend reports `IndexBufferNotBound`, `Backend` and `Command`.
 `SetIndexBuffer(buffer, format)` binds from the start of the buffer. Use `DrawIndexed`'s
 `indexStart` to select a subrange of indices. Each index plus the signed base vertex must
 refer to an element inside every bound per-vertex stream, including when the GPU writes the
 indices.
 
-When creating a graphics pipeline, the candidate matches the vertex entry point's user
+When creating a graphics pipeline, the C++ backend matches the vertex entry point's user
 inputs to the layout by location and numeric class. A missing input or a mismatched type throws
 `ShaderValidationException` with `VertexInputMissing` or `VertexInputTypeMismatch`,
 `Label`, `Stage` and `Location`. Unused layout streams need no bind. A draw whose
@@ -31603,17 +31616,17 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures. When the C++ candidate cannot load a matching native library, headless and windowed creation
+custody failures. When the C++ backend cannot load a matching native library, headless and windowed creation
 throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
 `ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
-The explicitly selected C++ candidate opens borrowed Cocoa windows through
+The C++ backend opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains
 the context while GPU close remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
-Candidate pipeline reflection reports an active argument missing from its bundle as
+Pipeline reflection of the C++ backend reports an active argument missing from its bundle as
 `ShaderValidationArgumentException` with `MetalBindingIndexInvalid`. The
 [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the physical argument identifiers.
 `MetalRingLayoutRefusal` carries frame-depth bounds. `GpuDynamicBindingRangeException` identifies
@@ -31647,22 +31660,20 @@ also attaches the load exception as `InnerException`. Use the structured identif
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
-The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
+The C++ backend reports `CandidateDeviceFaulted` with `Call` for engine state failures and
 `CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
-carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
+carries `Call`. A submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
-`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. The admission-only candidate returns
-`CandidateHeadlessOnly` with `WindowKind` after successful native admission. The
-[desktop qualification host](CROSS-PLATFORM.md#desktop-candidate-startup-qualification)
-enables Vulkan swapchains explicitly. Admission failures carry the structured
-[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md). Unsupported candidate features carry
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. Admission
+failures of a window carry the structured
+[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md#refusals). Unsupported features carry
 `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired
+On a headless C++ Vulkan backend, `Present()` opens the next uniform segment and releases retired
 resources. It waits if that segment is still busy and leaves queued setup alone.
 `Counters` exposes the headless device's nine readings. After disposal, `Present()` throws
 `ObjectDisposedException`.
 Headless `ResizeSwapchain()` has no effect.
-Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid
+Create compute shaders on the C++ Vulkan backend from a compiled `GpuComputeProgram`. Invalid
 SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
 `WorkgroupDimensionInvalid` carries `Stage`, the zero-based `WorkgroupAxis` and `RejectedValue`
 for a zero dimension, a size that disagrees with the entry's local size, or a dimension that

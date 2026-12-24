@@ -208,8 +208,9 @@ MTL::RenderCommandEncoder* render_recording::prepare(device& device, recording& 
         for (const auto& [use, listed] : draw_uses_)
             require_gpu_access(use);
     }
-    work.reserve_uses(draw_uses_.size());
+    // A split hands the recording's list to its prefix, so the room is reserved in the list that takes this draw.
     device.prepare_drawable_write(work);
+    work.reserve_uses(draw_uses_.size());
     work.compute.close();
     auto& encoder = pass.prepare(work.buffer());
     work.encoded = true;

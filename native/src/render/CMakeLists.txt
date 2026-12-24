@@ -90,7 +90,8 @@ add_library(khaoz_render_objects OBJECT
     skinned_packer.cpp
     skinned_rows.cpp
     skinned_upload.cpp
-    staged_buffer.cpp)
+    staged_buffer.cpp
+    transparent_model_pipeline.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()

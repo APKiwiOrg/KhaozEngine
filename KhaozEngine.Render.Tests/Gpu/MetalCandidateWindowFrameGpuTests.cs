@@ -205,12 +205,15 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         device.Unmap(staging);
         Assert.IsAssignableFrom<IGpuCloseDrain>(device).DrainForClose();
 
+        // The quiet calls report the loss themselves, before anybody reads the diagnostics.
+        Assert.Contains(site, LoggedError().Message, StringComparison.Ordinal);
         Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
         GpuMemoryTotals.AssertInvalid(device);
         device.Dispose();
         Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
-        var error = Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Error);
-        Assert.Contains(site, error.Message, StringComparison.Ordinal);
+        LoggedError();
+
+        LogEntry LoggedError() => Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
     [SupportedOSPlatform("macos")]

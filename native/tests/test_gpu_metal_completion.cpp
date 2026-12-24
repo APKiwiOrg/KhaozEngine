@@ -924,17 +924,21 @@ TEST_SUITE("GpuMetal") {
         ok(khaoz_gpu_commands_update_buffer(device.owner, list, staging, 0, &payload, sizeof(payload), nullptr));
         ok(khaoz_gpu_commands_end(device.owner, list, nullptr));
         ok(khaoz_gpu_submit(device.owner, list, nullptr, 0, nullptr));
-        std::shared_ptr<submission> submitted;
+        // The GPU never finishes this signal, so only the loss can end the map.
+        auto delayed = std::make_shared<completion_signal>();
         {
             const std::lock_guard lock(candidate->state());
-            submitted = candidate->conflicting_work({staging, storage, {0, sizeof(payload)}});
+            const auto submitted = candidate->conflicting_work({staging, storage, {0, sizeof(payload)}});
+            REQUIRE(submitted != nullptr);
+            const std::lock_guard admission(candidate->readback_gate());
+            submitted->completion = delayed;
         }
-        REQUIRE(submitted != nullptr);
+        held->setSignaledValue(1);
 
         void* mapped{};
         khaoz_gpu_refusal loss{};
         auto entered_or_mapped = dispatch_semaphore_create(0);
-        completion_wait_test_access::observe(*submitted->completion, entered_or_mapped);
+        completion_wait_test_access::observe(*delayed, entered_or_mapped);
         auto map = std::async(std::launch::async, [&] {
             const auto status =
                 khaoz_gpu_buffer_map(device.owner, staging, abi_u32(KHAOZ_GPU_MAP_READ), &mapped, &loss);
@@ -942,12 +946,14 @@ TEST_SUITE("GpuMetal") {
             return status;
         });
         dispatch_semaphore_wait(entered_or_mapped, DISPATCH_TIME_FOREVER);
-        const bool waited = completion_wait_test_access::was_observed(*submitted->completion);
+        const bool waited = completion_wait_test_access::was_observed(*delayed);
         candidate->route().publish(2);
+        const bool ended_by_loss = map.wait_for(schedule_guard) == std::future_status::ready;
+        delayed->signal();
         const auto status = map.get();
-        held->setSignaledValue(1);
         dispatch_release(entered_or_mapped);
         REQUIRE(waited);
+        CHECK(ended_by_loss);
         ok(status);
         CHECK(mapped != nullptr);
         CHECK(loss.reason == KHAOZ_GPU_REASON_DEVICE_LOST);

@@ -633,12 +633,14 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
 - **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend. Its lines with the
   bytes held, released and settled are in `passes/memory/run.log` and `passes/memory-managed/run.log`.
 - **Simulated losses.** Six fixture cases close a managed device without a window after a simulated loss. It destroys
-  the instance before the device then, which can end the process. So each case has a process of its own (`rings/loss-*`),
-  without the loader's switch. One case runs a second time with the switch (`loss-faulted-count-kept`), because the crash
-  can come from the unload. `scripts/vulkan_crash_stack.py` runs these cases. It lets the kernel write a core dump, puts
-  the native stack beside the result as `stack-<pid>.txt`, and names the place: `vkDestroyInstance`, code of a library that
-  had left the process, or another one. The verdict shows it for each case. The first crash installs gdb and may take 60
-  seconds for that, each later stack 15. If no stack could be read, the core dump stays in the evidence, up to 200 MB.
+  the instance before the device then, which can end the process. Two more cases (`loss-alone-cpp`,
+  `loss-alone-managed`) lose and close the device of one backend while no other one is in the process, so a crash
+  there names its backend. Each case has a process of its own (`rings/loss-*`), without the loader's switch. One case
+  runs a second time with the switch (`loss-faulted-count-kept`), because the crash can come from the unload.
+  `scripts/vulkan_crash_stack.py` runs these cases. It lets the kernel write a core dump, puts the native stack beside
+  the result as `stack-<pid>.txt`, and names the place: `vkDestroyInstance`, code of a library that had left the
+  process, or another one. The verdict shows it for each case. The first crash installs gdb and may take 60 seconds
+  for that, each later stack 15. If no stack could be read, the core dump stays in the evidence, up to 200 MB.
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
@@ -662,7 +664,8 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
+  those within the usual 0.01. `GoldenSnapshotShaderTraceTests` draws one of these scenes again and
+  has to match the same picture. A red golden is a difference between the backends on one GPU. A fault of the renderer
   cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
   grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
   scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of

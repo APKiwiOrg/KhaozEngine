@@ -445,6 +445,9 @@ CHARACTER_CASES = {
                     "crowded lamps on a CPU skin", "caster that vanishes", "caster that stays", "moving casters, hard",
                     "moving casters, soft", "caster gone before its row", "casters in an aged scene", "half dissolved prop",
                     "half dissolved prop, fine history")
+} | {
+    CHARACTER_CLASS + f'ACharacterSceneMatchesManagedOnEveryFrame(image: "{image}", cpuSkinning: {cpu})'
+    for image, cpu in (("resolved", "False"), ("resolved", "True"), ("msaa", "False"))
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

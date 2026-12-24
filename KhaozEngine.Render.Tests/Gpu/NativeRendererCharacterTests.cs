@@ -8,7 +8,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeRendererCharacterTests(ITestOutputHelper output)
+public sealed partial class NativeRendererCharacterTests(ITestOutputHelper output)
 {
     // The rows with outlines stand with the highlights, and those of one skinned path with the skins and their shadows.
     [NativeRendererCandidateTheory]

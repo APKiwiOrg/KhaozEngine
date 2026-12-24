@@ -817,6 +817,14 @@ the garment with one skinning arm are among the skinned, the skinned shadow and 
 more fixtures needed skins or a dissolve that resolves: a blob under its caster and after the caster left, an emissive
 skin, a skin among 40 lamps in either arm, the cascades of a caster that leaves and of one that stays, the split point
 shadow rows of moving mixed casters with both filters, and a prop held at half dissolve in both history details.
+The character scene draws all of this in one place for 26 frames, 73 km from the origin: keyed skins that walk and bend,
+one that hands over to another through a dissolve, leaves and comes back, one that only casts at first, one under water,
+a masked one, and from the 18th frame a crowd that outgrows every skinning buffer. A box moves beside a shadowed lamp,
+decals and blobs lie under the skins, and a silhouette, a rigid and a skinned outline group are drawn over them. Shadow
+maps change to blobs and back. A view is refused before one frame and another is dropped before a later one, and the
+internal size shrinks and grows again. Two rows resolve with bloom in either skinning arm, and one runs at 4x MSAA. Every
+frame compares what the pairs above compare: shadow slots and atlases, last poses and motion, decals, water, highlight
+slots and masks, and the pixels.
 The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
 shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
 moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,

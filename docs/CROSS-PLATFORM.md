@@ -938,8 +938,9 @@ The managed suite includes the CPU comparison tests and excludes the candidate r
 `NativeRendererCostDiagnosticTests` prints what a warm frame costs with each renderer on one C++ device: the
 CPU time of prepare and record, the native packet call repeated on a prepared frame, and the GPU time where the
 device has timestamps. The repeated call finds its storage and caches warm, so it is not the call's share of
-prepare. The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it
-alone in a heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
+prepare. Its crowd rows draw 200 skins and repeat the native run on a renderer that keeps its uploads for a test.
+The test checks no time, and its `Diagnostic` category keeps it out of every hosted selection. Run it alone in a
+heavy build slot, without a validation layer, with `KE_NATIVE_RENDER_TESTS=1`, `KE_GPU_TESTS=1`
 and `KE_METAL_TEST_PROVIDER=candidate` or `KE_VULKAN_TEST_PROVIDER=candidate`.
 
 Paired parity uses one candidate device and two instances of the same scene in one process. The

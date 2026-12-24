@@ -26,6 +26,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   - Graphics need the native library, which ships for `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`.
     `osx-x64`, `win-arm64` and musl refuse with `NativeLibraryUnavailable`. Intel Macs lose graphics with this.
   - `IsBackendSupported` and `SupportedBackends` open a whole device per backend. Ask before the frame loop.
+  - Two writes to one uniform range in one recording now apply in order on Vulkan and Metal, so a draw between them
+    shows the first value where it showed the last one before. Give each draw its own range and pick it with a
+    dynamic offset, which looks the same on [every backend](docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
   - Changed on Windows: with vsync on, a late frame can tear where the driver offers `FIFO_RELAXED`, and vsync off
     takes mailbox, then immediate. `KE_D3D11_*` variables have no effect. The closest are `KE_VULKAN_DEVICE`,
     `KE_VULKAN_VALIDATION` and `KE_VULKAN_FRAMES_IN_FLIGHT`. The driver threading warning is gone with its cause.

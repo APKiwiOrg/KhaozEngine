@@ -38,6 +38,23 @@ KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Categ
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
+### Library for source runs
+
+The Showcase and the tools of this repository run from source against a local library. Build it once with the
+domains they need, from the repository root:
+
+```bash
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
+```
+
+The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
+`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
+library, so it opens no GPU device. Configuring the same folder with fewer domains later replaces the library.
+
+### Test runners and sanitizers
+
 The portable Linux GPU tests use both the shared-library runner and the object-linked
 native test runner. The object-linked runner installs a per-device observer to park a
 release and observe teardown entering its wait. All consumers of the native object

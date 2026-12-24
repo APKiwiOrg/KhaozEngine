@@ -714,6 +714,8 @@ After an early prefix commits, an overlapping CPU write is refused until final c
 difference between the two Metal backends, and it was measured on both in one process by the engine's
 `RecordTimeUniformRewriteGpuTests`. Per-draw and per-pass uniforms are addressed by dynamic offset rather than by
 rewriting one range, which is what the engine's renderers do and what makes the ring possible at all.
+**The C++ backend records the write in list order instead**, so a draw between two writes reads the first one. See
+[Two writes to one uniform range](../docs/USING-KHAOZENGINE.md#two-writes-to-one-uniform-range).
 
 **A device-level `UpdateBuffer` on a uniform buffer reaches EVERY segment**, gated on the same completion read,
 with a segment an earlier recording is still reading queued as a pending patch applied at its next claim rather

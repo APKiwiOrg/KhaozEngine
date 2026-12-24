@@ -16,19 +16,20 @@ Installs the `ke-mapedit` command. This README ships inside the tool's nupkg (`P
 
 ## Wiring into an MCP client
 
-For a source checkout, create the repository's `local-feed` directory before the first restore.
-From the checkout root, resolve a verified host library with the `worlddata` domain:
+For a source checkout, build the [native library for source runs](../native/README.md#library-for-source-runs)
+first. Its worlddata domain answers terrain queries and its gpu domain draws the renders. Replace
+`/path/to/KhaozEngine` with the absolute path of the checkout and `macos-arm64` with the preset of your host.
+
+```bash
+claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine/KhaozEngine.MapEdit.Tool -c Debug "-p:KhaozNativeLibPath=/path/to/KhaozEngine/native/out/build/macos-arm64"
+```
+
+To edit without renders, a library with the `worlddata` domain is enough. This command prints the folder of a
+verified one, which can lack the gpu domain. Use `python` on Windows, and create `local-feed` before the first
+restore.
 
 ```bash
 python3 -B scripts/resolve-native-stage.py --host --world-data --allow-local-build
-```
-
-Use `python` on Windows. Replace `/path/to/verified/host-library-directory` in either source
-registration with the absolute directory printed by the resolver. The build stages that library
-alongside the tool for terrain queries.
-
-```bash
-claude mcp add ke-mapedit -- dotnet run --project /path/to/KhaozEngine.MapEdit.Tool -c Debug "-p:KhaozNativeLibPath=/path/to/verified/host-library-directory"
 ```
 
 Against the packaged tool, once installed globally:
@@ -51,8 +52,8 @@ Equivalent `.mcp.json` entry (repo-local form):
     "ke-mapedit": {
       "command": "dotnet",
       "args": [
-        "run", "--project", "/path/to/KhaozEngine.MapEdit.Tool", "-c", "Debug",
-        "-p:KhaozNativeLibPath=/path/to/verified/host-library-directory"
+        "run", "--project", "/path/to/KhaozEngine/KhaozEngine.MapEdit.Tool", "-c", "Debug",
+        "-p:KhaozNativeLibPath=/path/to/KhaozEngine/native/out/build/macos-arm64"
       ]
     }
   }

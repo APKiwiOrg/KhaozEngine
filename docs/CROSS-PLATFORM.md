@@ -870,8 +870,8 @@ renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 Set `legs=metal-native` and `metalImplementation=control`, `candidate` or `both` for a hosted comparison
 on `macos-26`. `control` is the Objective-C provider. The default `stock` is the C++ provider that
 `Register()` seats, with no provider variable. Pushes, pull requests, merge groups, the weekly schedule and
-golden bakes always run it, and it runs the whole suite. It needs the verified library below in every shard,
-`projects-1` included.
+golden bakes always run it. How much of the suite a trigger runs is in [Shards and tiers](#shards-and-tiers). The
+stock provider needs the verified library below in every shard, `projects-1` included.
 Each provider runs in its own test processes with `KE_GRAPHICS_BACKEND=metal-native` and the committed
 `metal-native` goldens. The control runs the full suite, including Cocoa and the MapEditor tooling shard.
 The candidate runs the Render and TileEdit comparison cases declared in

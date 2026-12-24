@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <utility>
 
 namespace khaoz::worlddata::tiles {
 
@@ -40,7 +41,7 @@ class channel_flights {
         }
         flight_outcome built;
         built.status = abi::guard([&]() -> khaoz_status {
-            const build_scope here(*this);
+            const build_scope here;
             built.product = build(own.retired);
             return KHAOZ_OK;
         });
@@ -56,8 +57,8 @@ class channel_flights {
         return detach();
     }
 
-    /// Whether this thread is inside a build of these flights.
-    [[nodiscard]] bool building_here() const noexcept;
+    /// Whether this thread is inside a build of any cache.
+    [[nodiscard]] static bool building_here() noexcept { return building_; }
 
     /// Tells the observer of this thread, if a test has set one.
     static void reach(flight_step step, const product_key& key) noexcept {
@@ -93,19 +94,15 @@ class channel_flights {
 
     class build_scope {
       public:
-        explicit build_scope(const channel_flights& owner) noexcept;
-        ~build_scope();
+        build_scope() noexcept : outer_(std::exchange(building_, true)) {}
+        ~build_scope() { building_ = outer_; }
         build_scope(const build_scope&) = delete;
         build_scope& operator=(const build_scope&) = delete;
 
-        [[nodiscard]] static bool runs_for(const channel_flights& owner) noexcept;
-
       private:
-        inline static thread_local const build_scope* innermost_ = nullptr;
-
-        const channel_flights* owner_;
-        const build_scope* outer_;
+        bool outer_;
     };
+    inline static thread_local bool building_ = false;
 
     using observer = void (*)(flight_step step, const product_key& key) noexcept;
     inline static thread_local observer observer_ = nullptr;

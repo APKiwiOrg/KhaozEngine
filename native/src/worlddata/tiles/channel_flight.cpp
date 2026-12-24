@@ -18,20 +18,6 @@ void channel_flights::waiter::deliver(const flight_outcome& outcome) noexcept {
     ready_.notify_one();
 }
 
-channel_flights::build_scope::build_scope(const channel_flights& owner) noexcept
-    : owner_(&owner), outer_(std::exchange(innermost_, this)) {}
-
-channel_flights::build_scope::~build_scope() { innermost_ = outer_; }
-
-bool channel_flights::build_scope::runs_for(const channel_flights& owner) noexcept {
-    for (const auto* active = innermost_; active; active = active->outer_)
-        if (active->owner_ == &owner)
-            return true;
-    return false;
-}
-
-bool channel_flights::building_here() const noexcept { return build_scope::runs_for(*this); }
-
 bool channel_flights::join_or_start(flight& own, waiter& waiting) noexcept {
     const std::scoped_lock lock(mutex_);
     for (auto* running = first_; running; running = running->next)

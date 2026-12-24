@@ -532,7 +532,8 @@ TEST_SUITE("tiles_flights") {
         CHECK((described_refusal.reason == region_read_refusal_reason::ReentrantRead));
         CHECK(described_refusal.request.expected_lineage == world.context.expected_lineage);
         misasked.check_refused(region_read_refusal_reason::WrongCatalog, wrong);
-        CHECK(outside.status == KHAOZ_OK);
+        // Two builds that read each other's cache would wait for good.
+        outside.check_refused(region_read_refusal_reason::ReentrantRead, world.ask(Height));
         REQUIRE(builder.answer.status == KHAOZ_OK);
         CHECK((admitted_products(cache, world.before, world.ask(Height)).height == builder.answer.products.height));
         CHECK((admitted_products(cache, world.before, world.ask(Walk)).walk == warm.walk));

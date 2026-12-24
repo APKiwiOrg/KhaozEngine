@@ -90,8 +90,9 @@ void water_caustic_pass::prepare_draws(pass_context& context) {
 
 void water_caustic_pass::record(pass_context& context) {
     const auto& caustics = context.frame.images.caustics;
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS,
-                                std::as_bytes(std::span{&caustics.plan.counts(), 1}));
+    auto counts = caustics.plan.counts();
+    std::ranges::copy(context.frame.images.lighting.caustic_window, counts.receiver_window);
+    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, std::as_bytes(std::span{&counts, 1}));
     if (!draws_)
         return;
     const auto& commands = context.commands;

@@ -556,7 +556,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.caustics.pack(*this);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
-    frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);
+    frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

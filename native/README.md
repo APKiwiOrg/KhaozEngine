@@ -1468,12 +1468,11 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
-Every body whose look has underwater sunlight or lights the column becomes a 48-byte record in queue order,
+Every body whose look has underwater sunlight, lights the column or throws caustics becomes a 48-byte record in queue order,
 also when its floor stands at its surface. Column light brings its extinction, and any other look its absorption.
 The first 4096 bodies count and the rest are reported as dropped. The records are binned into the camera
 grid of the lights, which is prepared once for both. Binding 15 of set 0 holds a count for each cluster, 32
-record numbers for each cluster and the records, 652,816 bytes with the four words at the end that caustics
-will use. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
+record numbers for each cluster and the records, 652,816 bytes with the caustic window at the end. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
 above 32 bodies stores 255 and no numbers, and its fragments scan every record. The number of records stands in the
 last word of the cluster camera in the frame block, and at zero no shader reads the buffer, so what an
 earlier frame left in it does not matter. A frame with bodies keeps the grid when its lights cannot be assigned.
@@ -1499,7 +1498,11 @@ quad and the patches of each body. A scissor keeps each draw in its layer. `scen
 rise by three per body with a layer. The programs `water.caustic-field`, `water.caustic-subtract` and
 `water.caustic-sheet` are created for the first body that gets one, and a view without a body that takes part creates
 and draws nothing.
-Recorded diagnostic 33 holds the counts, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
+The record of a body with a layer carries the number of the layer plus one and the depth of its deepest slice. The
+corner of the window, its reciprocal extent and the number of layers the atlas holds go up as the last four words of the
+buffer, after an image with records and only when a body got a layer. A lit fragment reads them only through a record
+with a layer, so words an earlier frame left there do not matter.
+Recorded diagnostic 33 holds the counts and those four words, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
 packed RGBA16F rows once a record has drawn them, also after a view that drew none.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing

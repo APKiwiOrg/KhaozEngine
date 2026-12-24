@@ -505,26 +505,27 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(environment(self.bundle, run, HARDWARE, self.root).get(KEEP_DRIVER), kept)
                 self.assertEqual(run.dumps, dumped)
 
-    def test_the_time_of_a_stack_does_not_count_for_the_case_that_crashed(self):
+    def test_a_crash_counts_even_after_the_last_result_and_the_time_of_its_stack_does_not(self):
         crash = {"signal": "SIGSEGV", "process": 77, "place": "vkDestroyInstance"}
-        given, found = [], [[], [crash], [crash]]
+        # What the console says, its exit code, the crashes, the time for a stack and how the run ended.
+        cases = [("Passed: 1", 0, [], 60, "finished"), ("Test Run Aborted.", 1, [], 60, "crashed"),
+                 ("Test Run Aborted.", 1, [crash], 60, "crashed"), ("Test Run Aborted.", 1, [crash], 15, "crashed"),
+                 ("Passed: 1", 0, [crash], 15, "crashed")]
+        for number, (log, code, crashes, stack, ended) in enumerate(cases):
+            def capture(command, env, folder, seconds, stack_seconds, **options):
+                self.assertEqual((seconds, stack_seconds), (60 + GRACE_SECONDS, stack))
+                (folder / "run.log").write_text(log)
+                (folder / "results.trx").write_text(self.results("Passed"))
+                time.sleep(0.2)
+                return {"ending": Ending("finished", code, 900, 9000), "seconds": 0.1, "driver_kept": False,
+                        "crashes": crashes}
 
-        def capture(command, env, folder, seconds, stack_seconds, **options):
-            given.append((seconds, stack_seconds))
-            (folder / "run.log").write_text("Test Run Aborted.")
-            time.sleep(0.2)
-            return {"ending": Ending("finished", 1, 900, 9000), "seconds": 0.1, "driver_kept": False,
-                    "crashes": found[len(given) - 1]}
-
-        runs = [replace(self.bundle.runs[0], name=f"loss-{number}", loader="fixture", dumps=True) for number in range(3)]
-        for run in runs:
+            run = replace(self.bundle.runs[0], name=f"loss-{number}", loader="fixture", dumps=True)
             shutil.copyfile(self.bundle.inventory(self.bundle.runs[0]), self.bundle.inventory(run))
-        with patch("vulkan_hardware_run.capture", capture):
-            records = [run_tests(self.session, run, 60) for run in runs]
-        self.assertEqual(given, [(60 + GRACE_SECONDS, 60), (60 + GRACE_SECONDS, 60), (60 + GRACE_SECONDS, 15)])
-        self.assertEqual([(record["ended"], record["seconds"]) for record in records], [("crashed", 0.1)] * 3)
-        self.assertEqual([record["stacks"] for record in records],
-                         [{"driver_kept": False, "crashes": crashes} for crashes in found])
+            with self.subTest(log=log, crashes=crashes, stack=stack), patch("vulkan_hardware_run.capture", capture):
+                record = run_tests(self.session, run, 60)
+                self.assertEqual((record["ended"], record["seconds"]), (ended, 0.1))
+                self.assertEqual(record["stacks"], {"driver_kept": False, "crashes": crashes})
 
     def test_the_processes_of_a_group_count_once_in_their_step(self):
         self.assertEqual(sum(run.minutes for run in runs("") if run.group == "loss"), 7 * 3)

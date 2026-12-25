@@ -139,7 +139,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_gpu_refusal.existing_map_mode), nameof(khaoz_gpu_refusal.requested_map_mode),
                  nameof(khaoz_gpu_refusal.invalid_value), nameof(khaoz_gpu_refusal.shader_stage),
                  nameof(khaoz_gpu_refusal.binding), nameof(khaoz_gpu_refusal.required_usage), nameof(khaoz_gpu_refusal.limit),
-                 nameof(khaoz_gpu_refusal.driver_call), nameof(khaoz_gpu_refusal.dynamic_offset)]);
+                 nameof(khaoz_gpu_refusal.driver_call), nameof(khaoz_gpu_refusal.dynamic_offset),
+                 nameof(khaoz_gpu_refusal.device_name)]);
             CheckNativeLayout<khaoz_gpu_device_info>(native, ref member,
                 [nameof(khaoz_gpu_device_info.adapter_name), nameof(khaoz_gpu_device_info.validation_armed),
                  nameof(khaoz_gpu_device_info.validation_errors), nameof(khaoz_gpu_device_info.software_adapter),

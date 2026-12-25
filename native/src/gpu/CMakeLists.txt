@@ -383,6 +383,7 @@ if(BUILD_TESTING)
     if(APPLE)
         target_sources(khaoz_native_gpu_tests PRIVATE ../../tests/test_gpu_metal_buffer_queue.cpp)
         target_sources(khaoz_native_tests PRIVATE ../../tests/test_gpu_metal_completion.cpp
+            ../../tests/test_gpu_metal_queue_refusal.cpp
             ../../tests/test_gpu_metal_readback.cpp
             ../../tests/test_gpu_metal_graphics.cpp ../../tests/test_gpu_metal_transfers.cpp
             ../../tests/test_gpu_metal_compute.cpp ../../tests/test_gpu_metal_uniform_writes.cpp
@@ -400,7 +401,7 @@ if(BUILD_TESTING)
             MetalLossWhileRecordingLeavesNothingToCatch MetalLossEndsAMapThatWaitsForTheGpu
             MetalTeardownDrainsTheHeldCommitBeforeRevokingChildren MetalWrappedUniformReplaysDeferredWritesAfterUnmap
             MetalWrappedUniformWaitsForAnEarlierCompletionReceipt MetalMslProgramDistinguishesSourceEntryAndStage
-            MetalCountersCountOnlyTheWaitsThatBlock
+            MetalCountersCountOnlyTheWaitsThatBlock MetalQueueRefusalNamesItsDevice
             MetalUniformWriteDuringASubmitReachesEveryFrameSegment MetalRepeatedBindsAndInstancesRecordNoExtraCommands
             MetalUniformWriteReachesAnUnsubmittedListOnABusySegment MetalDrawsUseTheStateBoundSinceThePreviousDraw
             MetalUniformWritesAheadOfTheirDrawsKeepOnePass MetalUniformWriteBehindAUseStaysBehindIt

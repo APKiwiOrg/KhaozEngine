@@ -92,16 +92,29 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
         PairedRendererParity.Run(device, "interior_cut_path_" + between.Replace(' ', '_'), Width, Height, scene =>
         {
             var stage = new InteriorCutStage(scene, handedBack ? "bloom" : "ldr");
-            InteriorHeightField? other = null;
-            if (handedBack) SetFromTheCamera();
+            var camera = scene.CameraOverride!;
+            if (handedBack)
+            {
+                scene.RenderOrigin = new Vector3(4f, 0f, 0f);
+                scene.Post.ColorGrade.Strength = .5f;
+            }
             return index =>
             {
                 var step = steps[index];
                 if (step.Rebased) scene.RenderOrigin = new Vector3(8f, 0f, -8f);
                 if (handedBack)
                 {
-                    other = step.Between;
                     scene.Post.ColorGrade.Look = look;
+                    // Only a camera that arrives after Begin gets an origin back that it did not have.
+                    scene.CameraOverride = new HandedBackCamera(camera)
+                    {
+                        HandedBack = () =>
+                        {
+                            returns[scene] = returns.GetValueOrDefault(scene) + 1;
+                            scene.InteriorCut = step.Between;
+                            scene.Post.ColorGrade.Look = otherLook;
+                        },
+                    };
                 }
                 else if (index > 0)
                 {
@@ -118,21 +131,6 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
                 scene.InteriorCut = step.Field;
                 if (!later || index == 0) stage.Draw(0);
             };
-
-            void SetFromTheCamera()
-            {
-                scene.RenderOrigin = new Vector3(4f, 0f, 0f);
-                scene.Post.ColorGrade.Strength = .5f;
-                scene.CameraOverride = new HandedBackCamera(scene.CameraOverride!)
-                {
-                    HandedBack = () =>
-                    {
-                        returns[scene] = returns.GetValueOrDefault(scene) + 1;
-                        scene.InteriorCut = other;
-                        scene.Post.ColorGrade.Look = otherLook;
-                    },
-                };
-            }
         }, output, compareGolden: false, frames: steps.Length, compareEveryFrame: true,
             repeatRender: index => index > 0 && !handedBack, shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
             {

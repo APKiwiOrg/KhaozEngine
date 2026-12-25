@@ -14,14 +14,16 @@ class refused_command_queues {
   public:
     refused_command_queues() {
         const auto device = NS::TransferPtr(MTL::CreateSystemDefaultDevice());
-        method_ = class_getInstanceMethod(object_getClass(reinterpret_cast<id>(device.get())),
+        method_ = class_getInstanceMethod(object_getClass(static_cast<id>(device.get())),
                                           sel_registerName("newCommandQueueWithMaxCommandBufferCount:"));
         REQUIRE(method_ != nullptr);
-        const auto refuse = +[](id, SEL, NS::UInteger) -> id { return nullptr; };
-        driver_ = method_setImplementation(method_, reinterpret_cast<IMP>(refuse));
+        void* const refuse = ^id(id, NS::UInteger) {
+          return nullptr;
+        };
+        driver_ = method_setImplementation(method_, imp_implementationWithBlock(static_cast<id>(refuse)));
     }
 
-    ~refused_command_queues() { method_setImplementation(method_, driver_); }
+    ~refused_command_queues() { imp_removeBlock(method_setImplementation(method_, driver_)); }
 
     refused_command_queues(const refused_command_queues&) = delete;
     refused_command_queues& operator=(const refused_command_queues&) = delete;

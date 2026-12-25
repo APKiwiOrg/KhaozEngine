@@ -80,31 +80,54 @@ class handles {
         const auto expected_kind = abi_u32(kind);
         const auto item = slots_.inspect(id);
         if (!item) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_STALE);
-            details.subject = id;
-            details.expected_kind = expected_kind;
-            throw refusal_error{KHAOZ_ERROR_STALE_HANDLE, details, "The GPU handle is invalid or has been released"};
+            throw refusal_error{
+                KHAOZ_ERROR_STALE_HANDLE,
+                {KHAOZ_GPU_REASON_STALE, 0, id, 0, 0, expected_kind, 0, 0, 0, 0, 0, 0, 0, 0, nullptr, {}, nullptr},
+                "The GPU handle is invalid or has been released"};
         }
         const auto actual_kind = item->kind();
         if ((expected_kind != 0 && actual_kind != expected_kind) ||
             (owner != 0 && actual_kind == abi_u32(KHAOZ_GPU_KIND_DEVICE))) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_KIND);
-            details.subject = id;
-            details.expected_kind = expected_kind;
-            details.actual_kind = actual_kind;
-            throw refusal_error{KHAOZ_ERROR_WRONG_KIND, details, "The GPU handle has the wrong kind"};
+            throw refusal_error{KHAOZ_ERROR_WRONG_KIND,
+                                {KHAOZ_GPU_REASON_KIND,
+                                 0,
+                                 id,
+                                 0,
+                                 0,
+                                 expected_kind,
+                                 actual_kind,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 nullptr,
+                                 {},
+                                 nullptr},
+                                "The GPU handle has the wrong kind"};
         }
         if (item->owner != owner) {
-            khaoz_gpu_refusal details{};
-            details.reason = abi_u32(KHAOZ_GPU_REASON_OWNER);
-            details.subject = id;
-            details.expected_owner = owner;
-            details.actual_owner = item->owner;
-            details.expected_kind = expected_kind;
-            details.actual_kind = actual_kind;
-            throw refusal_error{KHAOZ_ERROR_WRONG_OWNER, details, "The resource belongs to another device"};
+            throw refusal_error{KHAOZ_ERROR_WRONG_OWNER,
+                                {KHAOZ_GPU_REASON_OWNER,
+                                 0,
+                                 id,
+                                 owner,
+                                 item->owner,
+                                 expected_kind,
+                                 actual_kind,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 0,
+                                 nullptr,
+                                 {},
+                                 nullptr},
+                                "The resource belongs to another device"};
         }
         return *item;
     }

@@ -7,6 +7,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 using static KhaozEngine.Tests.Gpu.HighlightStage;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
 using static KhaozEngine.Tests.Gpu.NativeRendererMotionTests;
@@ -75,6 +76,46 @@ public sealed partial class NativeRendererHighlightTests(ITestOutputHelper outpu
             });
         Assert.Equal(later, repeatCompared);
         CheckValidation(device);
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData(1)]
+    [InlineData(4)]
+    public void AGroupWhoseMeshIsGoneLeavesTheMasksOfTheGroupBefore(int samples)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
+        scene.Post.Quality.AntiAliasing = samples == 1 ? AntiAliasing.Off : AntiAliasing.Msaa(samples);
+        var kept = scene.LoadMesh(MeshPrimitives.Box());
+
+        var alone = Masks(besideAGoneMesh: false);
+        Assert.Equal(samples, scene.RenderTargetSampleCount);
+        Assert.All(alone, mask => Assert.Contains(mask, value => value != 0));
+        Assert.Equal(alone, Masks(besideAGoneMesh: true));
+        CheckValidation(device);
+
+        byte[][] Masks(bool besideAGoneMesh)
+        {
+            var gone = scene.LoadMesh(MeshPrimitives.Box());
+            var world = Matrix4x4.CreateTranslation(scene.Camera.Target);
+            scene.Begin();
+            scene.Draw(kept, world);
+            scene.DrawMeshOutline(kept, world, Color.White, 2f);
+            if (besideAGoneMesh) scene.DrawMeshOutline(gone, world, Color.Black, 2f);
+            scene.PrepareFrame(Width, Height);
+            scene.UnloadMesh(gone);
+            using var commands = device.Factory.CreateCommandList();
+            using (GpuRecording.Open(device, commands, nameof(NativeRendererHighlightTests)))
+                scene.RenderInternal(commands, Width, Height, target);
+            device.Submit(commands);
+            return [PairedHighlights.Mask(scene, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE),
+                PairedHighlights.Mask(scene, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE),
+                PairedHighlights.Mask(scene, KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH)];
+        }
     }
 
     [NativeRendererCandidateTheory]

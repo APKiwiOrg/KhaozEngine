@@ -230,8 +230,11 @@ public sealed class NativeRendererWaterRefusalTests
         void Draw(MeshHandle mesh) => scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
     }
 
-    /// <summary>Records the prepared view without the checks of the scene and returns how many draws it holds.</summary>
-    static unsafe uint LibraryDraws(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
+    static uint LibraryDraws(IGpuDevice device, Scene3D scene, IGpuFramebuffer target) =>
+        LibraryResults(device, scene, target).recorded_draw_count;
+
+    /// <summary>Records the prepared view without the checks of the scene and returns what the library counted.</summary>
+    internal static unsafe khaoz_render_record_results LibraryResults(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
     {
         khaoz_render_record_results results;
         using var commands = device.Factory.CreateCommandList();
@@ -244,7 +247,7 @@ public sealed class NativeRendererWaterRefusalTests
         }
         device.Submit(commands);
         device.WaitForIdle();
-        return results.recorded_draw_count;
+        return results;
     }
 
     static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)

@@ -412,6 +412,9 @@ HIGHLIGHT_CASES = {
     for path in ("none for a frame", "mesh unloaded", "every mesh unloaded", "dropped", "refused", "skinned part", "resized",
                  "samples changed")
 } | {
+    HIGHLIGHT_CLASS + f"AGroupWhoseMeshIsGoneLeavesTheMasksOfTheGroupBefore(samples: {samples})"
+    for samples in (1, 4)
+} | {
     HIGHLIGHT_CLASS + f'HighlightFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("hull", "hull queue", "grouped parts", "samples", "near wall", "close wall", "widths", "cutout",
                     "two-sided sheet", "sizes and upscale", "dissolved part", "border over a wall", "ring on a covering wall",
@@ -630,6 +633,10 @@ P2_DECAL_CASES = {
     for route in ("msaa_fog", "ldr")
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
+}
+DRAW_COUNT_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativeRendererDrawCountTests.CausticAndCascadeDrawsCountOnce(shadows: {shadows})"
+    for shadows in ("Off", "ShadowMap")
 }
 WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
@@ -1618,7 +1625,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
-                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | DRAW_COUNT_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

@@ -75,12 +75,14 @@ std::optional<outline_mesh> find_mesh(const asset_store& assets, const outline_p
     return skin ? std::optional{describe(*skin, skin->cuts_out())} : std::nullopt;
 }
 
+bool holds_a_mesh(const asset_store& assets, std::span<const outline_part> parts) {
+    return std::ranges::any_of(parts, [&](const auto& part) { return find_mesh(assets, part).has_value(); });
+}
+
 } // namespace
 
 pass_access outline_pass::access(const pass_context& context) const {
-    const auto& assets = context.renderer.assets;
-    const bool drawn = std::ranges::any_of(context.frame.images.outlines.parts,
-                                           [&](const auto& part) { return find_mesh(assets, part).has_value(); });
+    const bool drawn = holds_a_mesh(context.renderer.assets, context.frame.images.outlines.parts);
     return {.reads = outline_reads, .writes = outline_writes, .active = drawn};
 }
 
@@ -179,15 +181,15 @@ void outline_pass::record(pass_context& context) {
     uint32_t draws = 0;
     for (std::size_t index = 0; index < images.groups.size(); ++index) {
         const auto& group = images.groups[index];
+        // The masks keep the last group that draws.
+        if (!holds_a_mesh(context.renderer.assets, std::span{images.parts}.subspan(group.first, group.count)))
+            continue;
         commands.set_framebuffer(masks_.full);
         commands.clear_color(0, {});
         commands.clear_depth(1.0F);
-        const auto parts = draw_parts(context, group, full_);
-        if (parts == 0)
-            continue;
+        draws += draw_parts(context, group, full_) + 1;
         masks_.coverage.finish(commands);
         context.diagnostics.outline_coverage = masks_.coverage.recorded();
-        draws += parts + 1;
         if (group.occluded) {
             commands.set_framebuffer(masks_.visible_only);
             commands.clear_color(0, {});

@@ -196,6 +196,7 @@ void directional_shadow_pass::record(pass_context& context) {
         return;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0) {
         const auto& commands = context.commands;
+        const auto counted = context.result.scene_draw_count;
         // The host can submit a refused list, so the atlas is unknown until this record publishes.
         atlas_rendered_ = false;
         upload(commands, uniforms_.borrow(), pending_depth_image_);
@@ -210,6 +211,7 @@ void directional_shadow_pass::record(pass_context& context) {
             diagnostics_.skinned_draw_calls += skins_.draw_posed(context, cascade);
         }
         commands.set_full_scissor();
+        context.result.recorded_draw_count += context.result.scene_draw_count - counted;
         ++context.result.recorded_pass_count;
         context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
                                         std::as_bytes(std::span{pending_depth_image_}));

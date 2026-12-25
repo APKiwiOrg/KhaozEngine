@@ -255,8 +255,9 @@ void p1_opaque::record(pass_context& context) {
     result.visible_rigid_instance_count =
         frame.results.rigid_instance_count - images.rigid.culled_count - images.rigid.shadow_only_count;
     result.rigid_instance_upload_bytes = static_cast<uint32_t>(images.rigid.images.size() * sizeof(rigid_image));
+    const auto counted = result.scene_draw_count;
     draw_rigid(context);
-    result.recorded_draw_count += result.scene_draw_count;
+    result.recorded_draw_count += result.scene_draw_count - counted;
 }
 
 void p1_opaque::draw_rigid(pass_context& context) const {

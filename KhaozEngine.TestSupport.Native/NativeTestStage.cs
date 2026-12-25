@@ -10,8 +10,10 @@ namespace KhaozEngine.Tests.Native;
 /// <summary>Read-only copies of the test output, one per native library, that child processes share until their last user is disposed.</summary>
 public sealed class NativeTestStage : IDisposable
 {
+    const string Prefix = "ke-native-test-";
+    const string OwnerSuffix = ".owner";
     static readonly Lock Gate = new();
-    static readonly Dictionary<string, string> Folders = new(StringComparer.Ordinal);
+    static readonly Dictionary<string, (string Path, FileStream Owner)> Folders = new(StringComparer.Ordinal);
     static int s_users;
 
     public NativeTestStage()
@@ -24,18 +26,23 @@ public sealed class NativeTestStage : IDisposable
         lock (Gate)
         {
             string key = library ?? "";
-            if (Folders.TryGetValue(key, out string? folder)) return folder;
-            folder = Directory.CreateTempSubdirectory("ke-native-test-").FullName;
+            if (Folders.TryGetValue(key, out var folder)) return folder.Path;
+            RemoveAbandoned();
+            string path = Path.Combine(Path.GetTempPath(), Prefix + Path.GetRandomFileName());
+            // The system drops this lock however the host ends, so a later host can tell that the folder is abandoned.
+            var owner = OpenOwner(path + OwnerSuffix, FileMode.CreateNew);
             try
             {
-                Fill(folder, library);
+                Directory.CreateDirectory(path);
+                Fill(path, library);
             }
             catch
             {
-                Remove(folder);
+                Remove(path, owner);
                 throw;
             }
-            return Folders[key] = folder;
+            Folders[key] = (path, owner);
+            return path;
         }
     }
 
@@ -45,11 +52,43 @@ public sealed class NativeTestStage : IDisposable
         lock (Gate)
         {
             if (--s_users > 0) return;
-            string[] folders = [.. Folders.Values];
+            var folders = Folders.Values.ToArray();
             Folders.Clear();
-            foreach (string folder in folders) Remove(folder);
+            var failures = new List<Exception>();
+            foreach (var (path, owner) in folders)
+            {
+                try
+                {
+                    Remove(path, owner);
+                }
+                catch (Exception failure)
+                {
+                    failures.Add(failure);
+                }
+            }
+            if (failures.Count > 0) throw new AggregateException(failures);
         }
     }
+
+    static void RemoveAbandoned()
+    {
+        foreach (string file in Directory.EnumerateFiles(Path.GetTempPath(), Prefix + "*" + OwnerSuffix))
+        {
+            string path = file[..^OwnerSuffix.Length];
+            // A starting host creates and locks its owner file before the folder.
+            if (!Directory.Exists(path)) continue;
+            try
+            {
+                Remove(path, OpenOwner(file, FileMode.Open));
+            }
+            catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
+            {
+                // Its host still runs, or a child of a dead host still uses the folder. A later host tries again.
+            }
+        }
+    }
+
+    static FileStream OpenOwner(string file, FileMode mode) => new(file, mode, FileAccess.ReadWrite, FileShare.None);
 
     static void Fill(string folder, string? library)
     {
@@ -71,7 +110,20 @@ public sealed class NativeTestStage : IDisposable
                 File.Copy(file, Path.Combine(destination, Path.GetFileName(file)));
     }
 
-    static void Remove(string folder)
+    static void Remove(string path, FileStream owner)
+    {
+        try
+        {
+            using (owner) Delete(path);
+        }
+        finally
+        {
+            // A folder that cannot go keeps its owner file, so a later host removes both.
+            if (!Directory.Exists(path)) File.Delete(owner.Name);
+        }
+    }
+
+    internal static void Delete(string folder)
     {
         SetAttributes(folder, FileAttributes.Normal);
         Directory.Delete(folder, recursive: true);

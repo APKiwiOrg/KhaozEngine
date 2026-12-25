@@ -3972,9 +3972,10 @@ beside other test classes.
 
 A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
 the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
-`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. On macOS
-and Linux a child that writes beside its assemblies fails. Windows only protects the files already there. Have a child
-write to a temporary directory of its own.
+`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. A test
+host holds a lock on an `.owner` file beside each copy. A copy whose lock is free was left by a crashed or cancelled run,
+and the next host that makes a copy removes it. On macOS and Linux a child that writes beside its assemblies fails. Windows
+only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping

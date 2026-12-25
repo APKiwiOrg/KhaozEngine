@@ -693,6 +693,9 @@ public sealed partial class NativeLoaderTests
             case "diagnostics-utf8":
                 NativeDiagnosticProbe.VerifyUtf8();
                 break;
+            case "stage-host":
+                NativeTestStageTests.Host();
+                break;
             case "native-gate":
                 NativeTestGateProbe.Verify(args.Length == 2 ? args[1] : null).GetAwaiter().GetResult();
                 break;

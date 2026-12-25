@@ -11,7 +11,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 internal sealed unsafe class CppGpuWindowDevice : CppGpuDevice, IGpuSwapchainCapture, IGpuWindowHostResume
 {
-    static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
+    internal static readonly ILogger LogSink = Log.For<CppGpuWindowDevice>();
 
     internal CppGpuWindowDevice(ulong handle, CppValidationDelivery? validation,
         GpuPipelineDiagnosticRequest diagnostics, VulkanValidationMode validationMode, string? pipelineCache)

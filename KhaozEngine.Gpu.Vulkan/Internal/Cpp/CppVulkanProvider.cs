@@ -15,7 +15,7 @@ internal sealed unsafe class CppVulkanProvider(Func<GpuWindowHandle, nint>? reso
 {
     enum CreationPurpose { Selection, Diagnostics, SupportProbe }
 
-    static readonly ILogger LogSink = Log.For<CppVulkanProvider>();
+    internal static readonly ILogger LogSink = Log.For<CppVulkanProvider>();
 
     public bool IsSupported()
     {

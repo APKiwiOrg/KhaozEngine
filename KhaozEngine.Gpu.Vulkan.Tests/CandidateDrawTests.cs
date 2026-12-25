@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
@@ -66,6 +67,12 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, recording.Reason);
         Assert.Equal("Drawing", recording.Command);
         Assert.Equal(GpuBackendKind.VulkanNative, recording.Backend);
+        var outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetPipeline(null!));
+        Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, "Binding a graphics pipeline"),
+            (outside.Reason, outside.Command));
+        outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetFramebuffer(null!));
+        Assert.Equal((GpuRecordingStateRefusal.CommandOutsideRecording, "Binding a framebuffer"),
+            (outside.Reason, outside.Command));
 
         commands.Begin();
         var unbound = Assert.Throws<GpuRecordingStateException>(() => commands.Draw(3));
@@ -74,9 +81,97 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuBackendKind.VulkanNative, unbound.Backend);
 
         commands.SetPipeline(pipeline);
+        commands.SetPipeline(pipeline);
         var framebuffer = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
         Assert.Equal(GpuBoundFramebufferRefusal.FramebufferNotBound, framebuffer.Reason);
         Assert.Equal(nameof(IGpuCommandList.Draw), framebuffer.Command);
+        commands.End();
+        outside = Assert.Throws<GpuRecordingStateException>(() => commands.SetPipeline(pipeline));
+        Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, outside.Reason);
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void ADrawWithUnchangedBindingsStillFollowsItsTexture()
+    {
+        using var device = Open();
+        var factory = device.Factory;
+        using var green = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled));
+        using var source = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.Sampled | GpuTextureUsage.RenderTarget));
+        using var target = factory.CreateTexture(new(2, 1, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var sourceFrame = factory.CreateFramebuffer(null, source);
+        using var shaders = factory.CreateShaders(LoadCompiledProgram());
+        using var layout = PipelineLayout(factory, GpuResourceKind.TextureReadOnly);
+        using var pipeline = factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var set = factory.CreateResourceSet(new(layout, source, device.PointSampler));
+        using var commands = factory.CreateCommandList();
+        device.UpdateTexture(green, [0, 255, 0, 255], 0, 0, 1, 1);
+        device.UpdateTexture(source, [255, 0, 0, 255], 0, 0, 1, 1);
+
+        commands.Begin();
+        commands.SetGraphicsResourceSet(0, set);
+        commands.SetFramebuffer(framebuffer);
+        commands.SetPipeline(pipeline);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
+        commands.Draw(3);
+        commands.CopyTexture(green, source);
+        commands.SetScissorRect(0, 1, 0, 1, 1);
+        commands.Draw(3);
+        commands.SetFramebuffer(sourceFrame);
+        var refusal = Assert.Throws<GpuBoundFramebufferException>(() => commands.Draw(3));
+        Assert.Equal(GpuBoundFramebufferRefusal.AttachmentSampled, refusal.Reason);
+        commands.End();
+        device.Submit(commands);
+
+        Assert.Equal(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255 }, GpuReadback.ToRgba(device, target, 2, 1));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void AManagedBindReplacesTheSetThatNativeCodeBound()
+    {
+        const uint second = 256;
+        using var device = (CppGpuDevice)Open();
+        var factory = device.Factory;
+        using var shaders = factory.CreateShaders(GpuShaderBundle.FromAssembly(typeof(CandidateTests).Assembly).Get("draw-uniform"));
+        using var layout = factory.CreateResourceLayout(new(
+            new GpuResourceLayoutElement("tint", GpuResourceKind.UniformBuffer, GpuShaderStages.Fragment)));
+        using var constants = factory.CreateBuffer(new(second + 16, GpuBufferUsage.UniformBuffer));
+        using var managed = factory.CreateResourceSet(new(layout, new GpuBufferRange(constants, 0, 16)));
+        using var native = factory.CreateResourceSet(new(layout, new GpuBufferRange(constants, second, 16)));
+        using var pipeline = factory.CreateGraphicsPipeline(PipelineDescription(shaders, layout));
+        using var target = factory.CreateTexture(new(1, 1, DrawFormat, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var commands = factory.CreateCommandList();
+
+        commands.Begin();
+        commands.UpdateBuffer(constants, 0, new Vector4(1, 0, 0, 1));
+        commands.UpdateBuffer(constants, second, new Vector4(0, 1, 0, 1));
+        commands.SetFramebuffer(framebuffer);
+        commands.SetPipeline(pipeline);
+        commands.SetGraphicsResourceSet(0, managed);
+        NativeGpuRecording.BindGraphicsSet(device.Handle, ((CppGpuCommands)commands).Handle, ((CppGpuResourceSet)native).Handle);
+        (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+        commands.SetGraphicsResourceSet(0, managed);
+        commands.Draw(3);
+        commands.End();
+        device.Submit(commands);
+
+        Assert.Equal(new byte[] { 255, 0, 0, 255 }, GpuReadback.ToRgba(device, target, 1, 1));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void ScissorIndexRefusalCarriesTheIndex()
+    {
+        using var device = Open();
+        using var commands = device.Factory.CreateCommandList();
+        commands.Begin();
+        var refusal = Assert.Throws<ArgumentOutOfRangeException>(() => commands.SetScissorRect(1, 0, 0, 1, 1));
+        Assert.Equal("index", refusal.ParamName);
+        Assert.Equal(1u, refusal.ActualValue);
+        commands.SetScissorRect(0, 0, 0, 1, 1);
         commands.End();
         AssertValidated(device);
     }

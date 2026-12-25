@@ -15,7 +15,7 @@ public sealed partial class NativeShadowAtlasFaultTests
 {
     const byte DelayImageFailure = 110;
     const byte DelayBufferFailure = 114;
-    const byte DelaySamplerFailure = 115;
+    const byte DelaySamplerFailure = 121;
 
     [StructLayout(LayoutKind.Sequential)]
     struct FixtureCreations { internal uint Images, Buffers, DescriptorSets, Pipelines; }

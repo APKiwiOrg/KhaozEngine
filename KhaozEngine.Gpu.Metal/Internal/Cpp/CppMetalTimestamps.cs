@@ -26,6 +26,7 @@ internal unsafe partial class CppMetalDevice
         khaoz_gpu_refusal refusal;
         ulong pool;
         int status = khaoz_gpu_timestamp_pool_create(owner, &request, &pool, &refusal);
+        NoteLoss(in refusal);
         CppMetalTimestampPool.CheckTimestamp(status, in refusal, command, nameof(capacity));
         return new CppMetalTimestampPool(this, pool, capacity);
     }
@@ -71,6 +72,7 @@ internal sealed unsafe partial class CppMetalCommands
         if (refusal.reason == (uint)KHAOZ_GPU_REASON_TIMESTAMP_NOT_RECORDING)
             throw new GpuTimestampStateException(GpuTimestampRefusal.WrongRecording, NativeGpuApi.Message(command))
             { Backend = Owner.Backend, Command = command };
+        Owner.NoteLoss(in refusal);
         CppMetalTimestampPool.CheckTimestamp(status, in refusal, command, parameter);
     }
 }
@@ -116,6 +118,7 @@ internal sealed unsafe class CppMetalTimestampPool(CppMetalDevice owner, ulong h
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_timestamp_try_resolve(owner, HandleOrZero, &request, &result, &refusal);
             if (status != 0 && Owner.HandleOrZero == 0) throw DeviceUnavailable();
+            Owner.NoteLoss(in refusal);
             CheckTimestamp(status, in refusal, command, nameof(ticks));
         }
         tickPeriodNanoseconds = BitConverter.UInt64BitsToDouble(result.period_bits);
@@ -140,7 +143,7 @@ internal sealed unsafe class CppMetalTimestampPool(CppMetalDevice owner, ulong h
         }
         if (NativeGpuTimestampRefusal.Translate(in refusal, GpuBackendKind.MetalNative, command, message, parameter) is { } error)
             throw error;
-        Check(status, in refusal, command, parameter, "timestamp pool");
+        CppMetalCall.Check(status, in refusal, command, parameter, "timestamp pool");
     }
 
     internal static GpuResourceOwnershipArgumentException ForeignResource(object resource, Type expected,

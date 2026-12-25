@@ -1,14 +1,18 @@
 """Each required Gate 3 row names a job, steps, archives and runner that its own route really has."""
 
+from collections import defaultdict
+import json
 from pathlib import Path
 import re
+import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
-sys.path.insert(0, str(SCRIPTS))
+sys.path[:0] = [str(SCRIPTS), str(ROOT / "native/scripts")]
 from packed_gpu_gate_host import workflow
 from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, WSI, required_rows
 from packed_gpu_gate_workflows import EXECUTE, Dispatch, Unreadable
@@ -39,6 +43,7 @@ OPEN = {
     ("all/vulkan-stage", "archive", "vulkan-suite-native-linux-x64"):
         "needs.legs.outputs.vulkan_candidate == 'true' && steps.stage.outputs.available == 'true'",
 }
+SHARD = re.compile(r" / (rest|projects-\d+|render-\d+)$")
 HOSTED = {"macos-15", "macos-26", "ubuntu-24.04", "ubuntu-24.04-arm", "ubuntu-26.04", "ubuntu-26.04-arm",
           "windows-2025", "windows-latest"}
 
@@ -52,6 +57,9 @@ def mismatches(workflows=WORKFLOWS, root=ROOT):
     rows = required_rows()
     routes = {route: jobs(route, workflows, root) for route in {row.route for row in rows}}
     found = {(route, "diagnosis", job.name) for route in routes for job in routes[route] if job.runner and "Diagnose:" in job.name}
+    required = {(row.route, row.job) for row in rows}
+    found |= {(route, "shard without a row", job.name) for route in routes for job in routes[route]
+              if job.runner and SHARD.search(job.name) and (route, job.name) not in required}
     for row in rows:
         named = [job for job in routes[row.route] if job.name == row.job]
         if len(named) != 1 or not named[0].runner:
@@ -74,6 +82,26 @@ def mismatches(workflows=WORKFLOWS, root=ROOT):
     return found
 
 
+def named_tests(node):
+    if isinstance(node, dict):
+        # The Metal roster also selects by prefixes, which name no single test.
+        node = [item for key, value in node.items() if key != "candidate_prefixes" for item in (key, value)]
+    if isinstance(node, str):
+        return {node.split("(")[0]} if node.startswith("KhaozEngine.Tests.") else set()
+    return set().union(*map(named_tests, node)) if isinstance(node, (list, set)) else set()
+
+
+def undeclared(names):
+    """The named tests whose class file no longer has a method of that name."""
+    listing = subprocess.check_output(["git", "grep", "-oE", "class [A-Za-z0-9_]+", "--", "*Test*.cs"], cwd=ROOT, text=True)
+    files = defaultdict(set)
+    for file, declaration in (line.split(":") for line in listing.splitlines()):
+        files[declaration.removeprefix("class ")].add(file)
+    methods = {name: set().union(*(re.findall(r"\b(\w+)\(", (ROOT / file).read_text(encoding="utf-8-sig"))
+                                   for file in files[name])) for name in {test.split(".")[-2] for test in names}}
+    return sorted(test for test in names if test.split(".")[-1] not in methods[test.split(".")[-2]])
+
+
 def edit(file, job, old, new):
     block = re.search(rf"^  {job}:\n(?:(?: {{3}}.*)?\n)*", WORKFLOWS[file], re.M)[0]
     assert WORKFLOWS[file].count(block) == block.count(old) == 1, (file, job, old)
@@ -83,6 +111,15 @@ def edit(file, job, old, new):
 class RosterTests(unittest.TestCase):
     def test_every_row_matches_the_job_its_route_runs(self):
         self.assertEqual(set(), mismatches(), 'See "Gate 3 receipt" in docs/CROSS-PLATFORM.md.')
+
+    def test_every_test_a_roster_names_is_declared(self):
+        required = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["REQUIRED"]
+        rosters = {path.name: json.loads(path.read_text()) for path in SCRIPTS.glob("*-suite-roster.json")}
+        for name, roster in (rosters | {"check-required-tests.py": required}).items():
+            with self.subTest(name):
+                tests = named_tests(roster)
+                self.assertTrue(tests)
+                self.assertEqual([], undeclared(tests))
 
     def test_a_workflow_change_that_breaks_a_row_is_reported_for_that_row(self):
         product, headless, cell = "product-ci.yml", "vulkan-headless-qualification.yml", "gpu-packed-cell.yml"

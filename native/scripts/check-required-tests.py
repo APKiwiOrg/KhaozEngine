@@ -981,9 +981,11 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "HeadlessCreationUsesTheCandidate",
             "CandidateWindowedRefusalIdentifiesTheCocoaRouteAndMalformedPair",
-            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: False)",
-            "ManagedWindowAdmissionReleasesBeforeRefusingPresentation(idleFails: True)",
+            "WindowAdmissionReturnsTheLeaseWithoutADevice(idleFails: False)",
+            "WindowAdmissionReturnsTheLeaseWithoutADevice(idleFails: True)",
             "ManagedWindowAdmissionKeepsEachAdapterRefusal",
+            "ManagedWindowCreationNamesTheMissingDriver(driverWithoutDevice: False)",
+            "ManagedWindowCreationNamesTheMissingDriver(driverWithoutDevice: True)",
             'ManagedMixedSoftwareAdapterSelection(request: "llvmpipe", expectedAdapter: "llvmpipe")',
             'ManagedMixedSoftwareAdapterSelection(request: "0", expectedAdapter: "SwiftShader")',
             "ManagedWindowPresentRoutesTheBorrowedFramebufferAndRejectsStaleRecordings",
@@ -991,6 +993,17 @@ REQUIRED = {
             "ManagedWindowDetachAllocationFailureRetainsDeviceForRetry",
             "ManagedWindowCaptureSeparatesRequestedSupportAndCurrentImage",
             "ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers",
+            "ManagedWindowWithoutPresentFencesWarnsOnceAndReportsItsRoute",
+            "MemoryTotalsFollowEachResourceLikeTheControl",
+            'ManagedWindowLossSaysWhyOnceAndLetsTheWindowClose(scenario: "window-surface-loss-fixture")',
+            'ManagedWindowLossSaysWhyOnceAndLetsTheWindowClose(scenario: "window-device-loss-fixture")',
+            "PipelineCacheStartsTheNextDeviceWarm(compute: False, frozen: False)",
+            "PipelineCacheStartsTheNextDeviceWarm(compute: True, frozen: False)",
+            "PipelineCacheStartsTheNextDeviceWarm(compute: True, frozen: True)",
+            'PipelineCacheReplacesAFileFromElsewhere(defect: "corrupt")',
+            'PipelineCacheReplacesAFileFromElsewhere(defect: "foreign")',
+            "PipelineCacheTurnedOffOpensNoFile",
+            "PipelineCacheOfAWindowIsWrittenOnlyOnceItsWorkFinished",
             "ContextPreparesTheWin32PairOutsideTheCreationGate",
             "ResourceSetCreatesGraphicsDescriptors",
             'GraphicsLayoutAdmitsWritableDescriptors(kind: StructuredBufferReadWrite)',
@@ -1062,6 +1075,9 @@ REQUIRED = {
             "FramebufferBindChecksRecordingAndDisposalBeforeTheArgument",
             "FullscreenDrawUsesFramebufferViewportAndScissor",
             "GraphicsDrawRefusesMissingRecordingPipelineAndFramebufferInOrder",
+            "ScissorIndexRefusalCarriesTheIndex",
+            "ADrawWithUnchangedBindingsStillFollowsItsTexture",
+            "AManagedBindReplacesTheSetThatNativeCodeBound",
             "DrawChecksFramebufferOutputsAndAcceptsEitherBindOrder",
             "FullscreenDrawRestoresDynamicStateAcrossSwitches",
             'DrawRefusesInvalidBoundResources(mode: "on", scenario: "missing", indexed: False)',
@@ -1162,6 +1178,17 @@ REQUIRED = {
             'PinnedStartupReportsLibraryAndDriverRefusals(scenario: "no-compatible-driver")',
             'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "on")',
             'PinnedVulkanHeadlessStartupReportsTheAdapter(validation: "off")',
+            "OnlyCiRefusesAMissingValidationLayer(ci: True)",
+            "OnlyCiRefusesAMissingValidationLayer(ci: False)",
+            "AnInstalledValidationLayerThatFailsIsStillRefused",
+            'AnUnusableSettingWarnsOnceWhereItIsRead(variable: "KE_VULKAN_FRAMES_IN_FLIGHT", value: "2", headless: 0, windowed: 0)',
+            'AnUnusableSettingWarnsOnceWhereItIsRead(variable: "KE_VULKAN_FRAMES_IN_FLIGHT", value: "99", headless: 1, windowed: 1)',
+            'AnUnusableSettingWarnsOnceWhereItIsRead(variable: "KE_VULKAN_ACQUIRE", value: "stall", headless: 0, windowed: 1)',
+            'AnUnusableSettingWarnsOnceWhereItIsRead(variable: "KE_VULKAN_ACQUIRE", value: "blocking", headless: 0, windowed: 1)',
+            'OrdinaryCreationReportsItsDepthAndItsArmedValidation(mode: "off", lines: 1)',
+            'OrdinaryCreationReportsItsDepthAndItsArmedValidation(mode: "on", lines: 2)',
+            "OrdinaryCreationHonoursTheStatisticsVariable(value: null, requested: False)",
+            'OrdinaryCreationHonoursTheStatisticsVariable(value: "1", requested: True)',
             "PipelineCompilerReportPreservesNativeAvailability(status: Unsupported, reason: NotRequested)",
             "PipelineCompilerReportPreservesNativeAvailability(status: Invalid, reason: QueryFailed)",
             "TimestampLossRefusalUsesTheTimestampFamily",
@@ -1177,14 +1204,34 @@ REQUIRED = {
             "(reason: 126, expected: InvalidWindowHandles)",
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 1, extension: "VK_KHR_surface")',
             'CandidateMissingWindowExtensionIdentifiesTheRequiredExtension(missing: 2, extension: "VK_KHR_wayland_surface")',
+            'CandidateUnavailableSurfaceNamesTheCommandTheDriverLacks(command: "vkCreateXlibSurfaceKHR")',
+            "CandidateUnavailableSurfaceNamesTheCommandTheDriverLacks(command: null)",
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             '(reason: 134, expected: WindowSwapchainExtensionMissing, extension: "VK_KHR_swapchain")',
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             "(reason: 135, expected: WindowPresentQueueMissing, extension: null)",
             "CandidateRefusalIdentifiesTheWindowAdapterRule"
             "(reason: 136, expected: WindowSurfaceProfileUnsupported, extension: null)",
-            "CandidateRefusalIdentifiesTheWindowAdapterRule"
-            "(reason: 143, expected: WindowPresentCompletionUnavailable, extension: null)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 5, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 6, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 24, newestMinor: 2, expected: DriverMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 26, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 89, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 25, newestMinor: 2, expected: MachineUnsupported)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 7, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 7, newestMinor: 3, expected: EligibleDeviceMissing)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 137, newestMinor: 2, expected: DriverTooOld)",
+            "CandidateWindowRefusalTellsAMissingDriverFromATooOldOne"
+            "(reason: 137, newestMinor: 3, expected: WindowAdaptersRejected)",
         )
     } | {
         COMPUTE_REFUSAL_CLASS + case for case in (
@@ -1202,6 +1249,9 @@ REQUIRED = {
         GPU_CLASS + case for case in (
             "ComputePipelineReportsTheDynamicUniformLimit",
             "InconclusiveWaitPreservesWorkForTheNextDrain",
+            "PipelineCacheDiscardsASeedTheDriverRefuses",
+            "PipelineCacheOfALostDeviceIsNeverWritten(lostWhileClosing: False)",
+            "PipelineCacheOfALostDeviceIsNeverWritten(lostWhileClosing: True)",
             "InterleavedRecordingsKeepTheirDataAcrossListAndFenceReuse",
             "ControlResetPendingFenceTracksOnlyReplacementSubmission",
             "ResetPendingFenceTracksOnlyReplacementSubmission",
@@ -1252,9 +1302,14 @@ REQUIRED = {
             'InstanceVersionRefusalsMatchControl(scenario: "version-diagnostic-missing-extensions")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-globals-create-failure")',
             'InstanceVersionRefusalsMatchControl(scenario: "version-omit-layers")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-none")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-zero")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-rejected")',
+            'InstanceVersionRefusalsMatchControl(scenario: "version-adapters-low")',
             "IneligibleDevicesCarryTheCandidateDiagnostics",
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "no-physical-devices")',
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-rejected")',
+            'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "all-devices-too-old")',
             'PinnedStartupReportsAdapterAndVersionRefusals(scenario: "old-loader-api")',
             "FixtureReportsTheBelowThreeFragmentStorageLimit",
             "FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks",
@@ -1338,7 +1393,9 @@ REQUIRED = {
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-matrix-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-msaa-copy-candidate")',
-            "DeviceStateIsRefusedAheadOfTextureUsageAndPayload",
+            "ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly",
+            "ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
+            "MemoryTotalsOfALostDeviceAreInvalidWithAReason",
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-control")',
             'TextureAdmissionRefusalsMatchControl(scenario: "texture-probe-transfer-candidate")',
             "MipCreationRefusesMultisampling",
@@ -1706,6 +1763,9 @@ COCOA_TESTS = {
     "gpu.Metal.MetalRejectsAnActualDrawableTextureOfTheWrongSize",
     "gpu.Metal.MetalPresentationBindingDefersAcquisitionUntilAWrite",
     "gpu.Metal.MetalSplitRetryProtectsEachSubmittedPrefix",
+    "gpu.Metal.MetalRepeatedDrawAfterASplitIsListedForItsOwnSubmit",
+    "gpu.Metal.MetalUniformWriteReachesAnOlderOpenList",
+    "gpu.Metal.MetalUniformWriteRefusesBytesAnOlderPrefixHasRead",
     "gpu.Metal.MetalCocoaCloseRefusesWhileAWorkerIsInTheLayer",
     "gpu.Metal.MetalCocoaCloseRefusesFromAPresentCallback",
     "gpu.Metal.MetalCocoaCloseRetiresTheLeaseWithNoHostCall",
@@ -1734,6 +1794,9 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | FOLIAGE_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
+REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
+    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
+}
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

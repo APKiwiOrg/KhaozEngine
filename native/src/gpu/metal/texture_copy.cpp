@@ -153,7 +153,7 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
             require_gpu_access(use);
     }
 
-    work.uses.reserve(work.uses.size() + uses.size());
+    work.reserve_uses(uses.size());
     work.finish();
     auto encoder = work.open_blit();
     for (const auto& job : jobs)
@@ -168,7 +168,9 @@ void record_copies(device& adapter, recording& work, std::span<const copy_job> j
 // NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
 khaoz_status legacy::commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                                    khaoz_gpu_handle destination, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& adapter) {
+    return with_work(owner, refusal, [&](auto& adapter) {
+        if (adapter.route().lost())
+            static_cast<void>(require_live_recording(adapter, *list_for(owner, commands), commands));
         const auto frame = adapter.copyable_frame(owner);
         const auto& source = *frame.target->colors.front();
         const auto list = list_for(owner, commands);
@@ -188,9 +190,9 @@ khaoz_status legacy::commands_copy_swapchain_color(khaoz_gpu_handle owner, khaoz
 khaoz_status legacy::commands_copy_texture(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
                                            khaoz_gpu_handle source_id, khaoz_gpu_handle target_id,
                                            const khaoz_gpu_texture_copy_desc* region, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& adapter) {
+    return with_work(owner, refusal, [&](auto& adapter) {
         const auto list = list_for(owner, commands);
-        auto& work = list->require_recording(commands);
+        auto& work = require_live_recording(adapter, *list, commands);
         const auto source = texture_for(owner, source_id);
         const auto target = texture_for(owner, target_id);
         if (region != nullptr) {

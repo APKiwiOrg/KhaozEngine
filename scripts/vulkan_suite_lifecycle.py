@@ -46,6 +46,8 @@ class Lifecycle:
             self.attach(row, instance, self.messengers, "messengers")
         elif kind == "invalid_device_lookup":
             self.issues.add("INVALID_VULKAN_DEVICE_LOOKUP")
+        elif kind == "instance_refused":
+            return
         elif kind.startswith("destroy_"):
             self.retire(kind, row)
         elif kind == "destroyed":

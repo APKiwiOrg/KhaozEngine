@@ -49,7 +49,8 @@ def result_rows(paths, *, prefix="KE_VULKAN", assemblies=None):
                    "case_id": result.attrib["testId"], "codebase": method.attrib["codeBase"],
                    "outcome": result.attrib["outcome"], "reason": message or stdout.strip(),
                    "boundary": payloads, "execution": result.get("executionId"),
-                   "hosts": re.findall(host_pattern, stdout, re.MULTILINE), **evidence}
+                   "hosts": re.findall(host_pattern, stdout, re.MULTILINE),
+                   "stock_providers": re.findall(r"^[ \t]*KE_GPU_STOCK_PROVIDER (\w+)[ \t]*$", stdout, re.MULTILINE), **evidence}
 
 
 def case_identity(row):

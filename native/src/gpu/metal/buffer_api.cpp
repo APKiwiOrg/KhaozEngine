@@ -66,13 +66,16 @@ khaoz_status khaoz::metal::legacy::buffer_create(khaoz_gpu_handle owner, const k
             refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_INVALID_ARGUMENT,
                    "A ring-backed Metal uniform cannot also have a structured binding");
         auto value = std::make_shared<buffer>(device.adapter(), request, device.frame_count());
+        const bool retained = value->staging || value->stride != 0;
+        value->memory = {device.memory(),
+                         {.buffers = value->logical_size, .capacity = retained ? value->storage->length() : 0}};
         result = registry().add_memory(owner, KHAOZ_GPU_KIND_BUFFER, value, value->logical_size, value->staging);
     });
 }
 
 khaoz_status khaoz::metal::legacy::buffer_update(khaoz_gpu_handle owner, khaoz_gpu_handle id, uint32_t offset,
                                                  const void* data, uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return with_work(owner, refusal, [&](auto& device) {
         auto target = buffer_for(owner, id);
         require_data(data, length);
         require_range(target->logical_size, {offset, length}, id);
@@ -92,12 +95,18 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
         buffer_use use{id, target, {0, target->logical_size}};
         uint64_t reservation{};
+        // Both waits of one read map count as one drain.
+        std::optional<gpu::measured_wait> waiting;
+        // Metal memory stays mapped after a loss, so a map gives its address and waits for nothing.
+        if (target->stride != 0)
+            end_on_loss(owner, nullptr,
+                        [&] { device.settle_current_segment(*target, mode == read_mode ? &waiting : nullptr); });
         {
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             use.window.offset = uint64_t{target->stride} * device.current_segment();
             std::shared_ptr<submission> busy;
-            if (mode != read_mode) {
+            if (mode != read_mode && !device.route().lost()) {
                 device.completed_value();
                 busy = device.conflicting_write(use);
             }
@@ -109,18 +118,21 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
                 refuse_busy(use, *busy);
             reservation = ++target->map_generation;
             target->map = mapping{mode, use.window};
+            device.note_cpu_access();
             registry().set_map(id, mode);
         }
 
         try {
             device.test_checkpoints().buffer_map_reserved.pause();
             if (mode != write_mode)
-                static_cast<void>(device.drain(wait_budget(infinite_wait)));
+                end_on_loss(owner, nullptr,
+                            [&] { static_cast<void>(device.drain(wait_budget(infinite_wait), waiting)); });
             const std::lock_guard lock(device.state());
             registry().inspect(owner, id, KHAOZ_GPU_KIND_BUFFER);
             if (!target->map || target->map_generation != reservation)
                 refuse(KHAOZ_ERROR_INVALID_ARGUMENT, KHAOZ_GPU_REASON_NOT_MAPPED, "The Metal map was revoked", id);
             result = target->contents + use.window.offset;
+            report_loss(owner, refusal);
         } catch (...) {
             const std::lock_guard lock(device.state());
             if (target->map && target->map_generation == reservation) {
@@ -137,7 +149,7 @@ khaoz_status khaoz::metal::legacy::buffer_map(khaoz_gpu_handle owner, khaoz_gpu_
 
 khaoz_status khaoz::metal::legacy::buffer_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                 khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); }, false);
+    return with_device(owner, refusal, [&](auto& device) { device.unmap_buffer(owner, id); });
 }
 
 khaoz_status khaoz::metal::legacy::buffer_try_read(khaoz_gpu_handle owner, khaoz_gpu_handle id,
@@ -194,8 +206,10 @@ bool device::copy_completed_buffer(const buffer_use& use, const fence& completio
             (writing && overlaps(use.window, *writing)))
             return false;
         ++use.target->readbacks;
+        note_cpu_access();
     }
     const readback_lease reading{*use.target};
+    test_checkpoints_.buffer_read_reserved.pause();
     if (use.window.length != 0)
         std::memcpy(data, use.target->contents + use.window.offset, use.window.length);
     return true;
@@ -267,53 +281,58 @@ void device::write_all(khaoz_gpu_handle owner, const buffer_use& use, const void
 
     std::list<uniform_patch> deferred;
     std::array<bool, max_segments> writes{};
-    std::unique_lock lock(state_);
-    if (frames_in_flight_ == 1) {
-        while (true) {
-            route().require_live();
-            completed_value();
-            auto work = conflicting_work(use);
-            if (!work)
-                break;
-            lock.unlock();
-            wait_for(work);
-            work.reset();
-            lock.lock();
-        }
-    }
-    registry().inspect(owner, use.id, KHAOZ_GPU_KIND_BUFFER);
-    route().require_live();
-    completed_value();
-    for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
-        auto physical = use;
-        physical.window.offset += uint64_t{use.target->stride} * segment;
-        const auto work = conflicting_write(physical);
-        if (work && segment == current_segment_)
-            refuse_busy(physical, *work);
+    const auto plan_or_blocking_value = [&]() -> uint64_t {
+        deferred.clear();
+        registry().inspect(owner, use.id, KHAOZ_GPU_KIND_BUFFER);
+        route().require_live();
+        completed_value();
+        for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
+            auto physical = use;
+            physical.window.offset += uint64_t{use.target->stride} * segment;
+            // A patch lands at the segment's next claim, too late for a recording that already holds it.
+            const bool unsubmitted = (*unsubmitted_)[segment] != 0;
+            const auto prefix = protected_prefix(physical);
+            if (prefix && (unsubmitted || segment == current_segment_))
+                refuse_busy(physical, *prefix);
+            const auto work = conflicting_work(physical);
+            if (work && (unsubmitted || frames_in_flight_ == 1))
+                return work->value;
 
-        const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
-            return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
-        });
-        const auto recording_elsewhere = segment != current_segment_ && !segment_reservations_[segment].expired();
-        writes[segment] = !has_patch && !work && !recording_elsewhere;
-        if (writes[segment]) {
-            require_gpu_access(physical);
-        } else {
-            const auto* bytes = static_cast<const std::byte*>(data);
-            deferred.push_back({std::move(physical), {bytes, bytes + use.window.length}});
+            const bool has_patch = std::ranges::any_of(patches_, [&](const auto& patch) {
+                return patch.use.target == physical.target && overlaps(patch.use.window, physical.window);
+            });
+            writes[segment] = !has_patch && !prefix && !work;
+            if (writes[segment]) {
+                require_gpu_access(physical);
+            } else {
+                const auto* bytes = static_cast<const std::byte*>(data);
+                deferred.push_back({std::move(physical), {bytes, bytes + use.window.length}});
+            }
         }
+        return 0;
+    };
+    std::unique_lock lock(state_);
+    std::optional<gpu::measured_wait> stall;
+    while (const auto value = plan_or_blocking_value()) {
+        if (!stall)
+            stall.emplace(counters_ != nullptr ? &counters_->stalls : nullptr);
+        await_completion(lock, value);
     }
+    stall.reset();
     for (uint32_t segment = 0; segment < frames_in_flight_; ++segment) {
         if (writes[segment]) {
             const auto offset = use.window.offset + uint64_t{use.target->stride} * segment;
             std::memcpy(use.target->contents + offset, data, use.window.length);
         }
     }
+    if (counters_ != nullptr)
+        counters_->defer(static_cast<uint32_t>(deferred.size()));
     patches_.splice(patches_.end(), deferred);
 }
 
 void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) {
     completed_value();
+    const auto queued = patches_.size();
     for (auto it = patches_.begin(); it != patches_.end();) {
         const auto& use = it->use;
         const bool blocked_by_older_patch = std::ranges::any_of(patches_.begin(), it, [&](const auto& earlier) {
@@ -327,6 +346,32 @@ void device::apply_patches(uint32_t segment, std::list<uniform_patch>& applied) 
         std::memcpy(use.target->contents + use.window.offset, it->bytes.data(), it->bytes.size());
         applied.splice(applied.end(), patches_, it++);
     }
+    if (counters_ != nullptr)
+        counters_->retire(static_cast<uint32_t>(queued - patches_.size()));
+}
+
+void device::settle_current_segment(const buffer& target, std::optional<gpu::measured_wait>* waiting) {
+    std::list<uniform_patch> applied;
+    std::unique_lock lock(state_);
+    const auto blocking_value = [&]() -> uint64_t {
+        completed_value();
+        for (const auto& patch : patches_) {
+            const auto& use = patch.use;
+            if (use.target.get() != &target || use.window.offset / target.stride != current_segment_)
+                continue;
+            if (const auto work = conflicting_work(use))
+                return work->value;
+        }
+        return 0;
+    };
+    if (waiting != nullptr) {
+        while (const auto value = blocking_value()) {
+            if (!*waiting)
+                waiting->emplace(counters_ != nullptr ? &counters_->drains : nullptr);
+            await_completion(lock, value);
+        }
+    }
+    apply_patches(current_segment_, applied);
 }
 
 void device::unmap_buffer(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
@@ -362,6 +407,8 @@ void device::release_child(khaoz_gpu_handle owner, khaoz_gpu_handle id) {
             else
                 ++it;
         }
+        if (counters_ != nullptr)
+            counters_->retire(static_cast<uint32_t>(dropped.size()));
     }
 }
 

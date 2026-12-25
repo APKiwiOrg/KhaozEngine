@@ -1,13 +1,18 @@
 #include "timeline.hpp"
+#include "driver_refusal.hpp"
 #include "gpu/handles.hpp"
 
-#include <bit>
+#include <Metal/Metal.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 
 namespace khaoz::metal {
 namespace {
+
+// Metal reports every failure through the completion of a command buffer, so each loss has this one site.
+constexpr auto loss_call = "addCompletedHandler (a submitted command buffer)";
 
 uint64_t steady_ns() noexcept {
     using namespace std::chrono;
@@ -120,23 +125,50 @@ void completion_route::bind(khaoz_gpu_handle owner) noexcept {
     const std::lock_guard lock(publication_);
     owner_ = owner;
     if (owner != 0)
-        gpu::registry().set_device_fault(owner, {std::bit_cast<uint32_t>(code_.load()), true});
+        gpu::registry().set_device_fault(owner, {std::bit_cast<uint32_t>(code_.load()), true, loss_call});
 }
 
-void completion_route::publish(int32_t code) noexcept {
+void completion_route::publish_failure(const MTL::CommandBuffer& finished) noexcept {
+    if (!enabled() || finished.status() != MTL::CommandBufferStatusError)
+        return;
+    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
+    const auto* error = finished.error();
+    const auto* description = error == nullptr ? nullptr : error->localizedDescription();
+    publish(error == nullptr ? 0 : static_cast<int32_t>(error->code()),
+            description == nullptr ? nullptr : description->utf8String());
+}
+
+void completion_route::publish(int32_t code, const char* detail) noexcept {
     const std::lock_guard lock(publication_);
     if (!enabled() || lost())
         return;
     const auto fault = code == 0 ? -1 : code;
+    if (detail != nullptr)
+        copy_diagnostic(detail, detail_);
     if (owner_ != 0)
-        gpu::registry().set_device_fault(owner_, {std::bit_cast<uint32_t>(fault), true});
+        gpu::registry().set_device_fault(owner_, {std::bit_cast<uint32_t>(fault), true, loss_call});
     code_.store(fault);
 }
 
+std::optional<khaoz_gpu_refusal> completion_route::loss() const noexcept {
+    const auto code = fault();
+    if (code == 0)
+        return std::nullopt;
+    khaoz_gpu_refusal record{};
+    record.reason = gpu::abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST);
+    record.driver_result = code;
+    record.driver_call = loss_call;
+    return record;
+}
+
+void completion_route::describe(khaoz_gpu_device_loss& output) const noexcept {
+    const std::lock_guard lock(publication_);
+    std::ranges::copy(detail_, output.detail);
+}
+
 void completion_route::require_live() const {
-    if (const auto code = code_.load(); code != 0)
-        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "A Metal command buffer failed", code,
-                           "MTLCommandBuffer.error");
+    if (const auto record = loss())
+        throw gpu::refusal_error{KHAOZ_ERROR_FAULTED, *record, "A Metal command buffer failed"};
 }
 
 wait_budget::wait_budget(uint64_t timeout_ns) noexcept : timeout_ns_(timeout_ns), started_(steady_ns()) {}

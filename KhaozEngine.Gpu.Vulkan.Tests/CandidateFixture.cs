@@ -48,6 +48,7 @@ internal sealed partial class CandidateFixture : IDisposable
         OmitInstanceExtensions = 45,
         FailNextInstanceCreation = 46,
         OmitInstanceLayers = 47,
+        LoseNextCounterRead = 48,
         LimitComputeDynamicUniforms = 52,
         EnableLegacyDispatch = 57,
         DisableLegacyDispatch = 58,
@@ -67,6 +68,10 @@ internal sealed partial class CandidateFixture : IDisposable
         OmitPipelineExecutableFeature = 81,
         ZeroExecutableStatistics = 88,
         MalformedExecutableStatistic = 89,
+        RefuseNextPipelineCacheSeed = 115,
+        LimitAdapterVersion = 117,
+        EmptyDeviceList = 118,
+        FailNextTwoBufferCreations = 119,
     }
 
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -120,6 +125,11 @@ internal sealed partial class CandidateFixture : IDisposable
             NativeLibrary.GetExport(_library, "gpu_fixture_recorded_commands"))();
         return (packed & 0xffff, packed >> 16);
     }
+
+    /// <summary>Whether the last graphics and the last compute pipeline were created from one pipeline cache.</summary>
+    internal bool PipelinesShareACache()
+        => Marshal.GetDelegateForFunctionPointer<ReadRecordedCommands>(
+            NativeLibrary.GetExport(_library, "gpu_fixture_pipelines_share_cache"))() != 0;
 
     internal uint TransferSourceState()
         => Marshal.GetDelegateForFunctionPointer<ReadTransferSourceState>(

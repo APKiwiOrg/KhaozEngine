@@ -11,6 +11,7 @@ from packed_gpu_gate_distribution import (cell, feed_proof, minimum, product_ide
                                           stage_proof, vulkan_pair)
 from packed_gpu_gate_host import Archives
 from packed_gpu_gate_physical import COCOA
+from packed_gpu_receipt import STOCK_GAPS
 from packed_gpu_refusals import CASES, refusal
 from packed_gpu_sizes import NO_BASELINE, comparison
 from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SCRIPTS, WSI, required_rows
@@ -165,4 +166,4 @@ def collect(source, branch, runs, inspect, physical):
                              "Windowed NativeAOT is unqualified (#2195). Window cells use JIT.",
                              "Linux uses deterministic zero extent and restore. Hosted iconification is unavailable.",
                              "Hosted WSI cannot prove physical DPI, monitor or display changes.",
-                             "Windows software ICDs cannot approve hardware. D3D11 is the Windows default."])
+                             "Windows software ICDs cannot approve hardware.", *STOCK_GAPS.values()])

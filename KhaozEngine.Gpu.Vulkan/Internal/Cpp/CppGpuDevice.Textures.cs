@@ -68,7 +68,7 @@ internal unsafe partial class CppGpuDevice
         khaoz_gpu_refusal refusal;
         int status = khaoz_gpu_texture_try_map(device, target.MapHandle, fence, (uint)mode, &mapped, &refusal);
         RequireStagingAfter(status, in refusal, target);
-        Check(status, in refusal, operation, fence != 0 && refusal.subject == fence ? "fence" : "staging", "texture");
+        CheckMap(status, in refusal, operation, fence != 0 && refusal.subject == fence ? "fence" : "staging", "texture");
         if (fence != 0 && mapped.data == null)
             throw new GpuStagingMapStateException(GpuStagingMapRefusal.CompletionNotSignaled,
                 "The staging texture or its fence has unfinished GPU work.")

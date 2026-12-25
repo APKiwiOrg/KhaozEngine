@@ -98,14 +98,20 @@ namespace KhaozEngine.Tests.Gpu
             finally { device.Unmap(staging); }
         }
 
-        // Every WaitForIdle on the device's timeline, including one that found nothing to wait for. Direct3D 11
-        // counts every drain in DrainCount already, so its reading is that.
+        // The managed Vulkan and Metal timelines count every WaitForIdle, including one with nothing to wait for.
+        // Direct3D 11 counts every drain in DrainCount, and the C++ devices count the drains that waited.
         static long DrainCalls(IGpuDevice gd) => gd switch
         {
             MetalGpuDevice metal => metal.Timeline.WaitForIdleCalls,
             VulkanGpuDevice vulkan => vulkan.Timeline.WaitForIdleCalls,
-            _ => gd.Counters.DrainCount,
+            _ => CountedDrains(gd.Counters),
         };
+
+        static long CountedDrains(GpuDeviceCounters counters)
+        {
+            Assert.True(counters.HasValue);
+            return counters.DrainCount;
+        }
 
         // A value that changes from each byte to the next, alpha included, so a shifted row or a swapped channel
         // fails the comparison.

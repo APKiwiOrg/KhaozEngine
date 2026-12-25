@@ -105,8 +105,8 @@ releases/
 `latest-<rid>.json` is a tiny JSON pointer per RID (at minimum `{"version": "..."}`). Its `required`
 field is informational only: the client decides mandatoriness from the `required` bit in the SIGNED
 manifest (see [Required (mandatory) updates](#required-mandatory-updates) below), never from this
-unsigned pointer. Desktop RIDs are `win-x64`, `osx-arm64`, `osx-x64`, and `linux-x64` (a game ships the
-subset it targets).
+unsigned pointer. Desktop RIDs are `win-x64`, `osx-arm64`, `linux-x64` and `linux-arm64`, the four the
+engine ships its native library for (a game ships the subset it targets).
 
 The manifest lists every file in the build with its install-relative path, SHA-256, and byte size, sorted
 by path, plus a publish timestamp:

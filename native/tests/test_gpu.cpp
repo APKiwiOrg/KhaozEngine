@@ -1051,8 +1051,7 @@ TEST_SUITE("GpuWait") {
         const uint32_t contents = 0xfeed;
         khaoz_gpu_refusal refusal{};
         control.invoke(gpu_fixture_command::lose_next_submit);
-        REQUIRE(khaoz_gpu_buffer_update(device.id, buffer, 0, &contents, sizeof(contents), &refusal) ==
-                KHAOZ_ERROR_FAULTED);
+        ok(khaoz_gpu_buffer_update(device.id, buffer, 0, &contents, sizeof(contents), &refusal));
         REQUIRE(refusal.reason == khaoz::gpu::abi_u32(KHAOZ_GPU_REASON_DEVICE_LOST));
         khaoz_gpu_device_info info{};
         ok(describe_device(device.id, &info, nullptr));

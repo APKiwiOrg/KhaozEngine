@@ -30,7 +30,7 @@ internal sealed unsafe partial class CppGpuFactory
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_framebuffer_create(device.Handle, &desc, &handle, &refusal);
             CheckFramebuffer(in refusal, colors, depthAttachment);
-            Check(status, in refusal, nameof(CreateFramebuffer), nameof(colour));
+            device.Check(status, in refusal, nameof(CreateFramebuffer), nameof(colour));
             var first = colors.Length == 0 ? depthAttachment! : colors[0];
             var outputs = new GpuOutputDescription(depthAttachment?.Format, Array.ConvertAll(colors, texture => texture.Format))
                 .WithSampleCount((int)first.SampleCount);
@@ -122,6 +122,10 @@ internal sealed class CppGpuFramebuffer(CppGpuDevice owner, ulong handle, GpuOut
     public GpuOutputDescription Outputs { get; } = outputs;
     public uint Width { get; } = width;
     public uint Height { get; } = height;
+
+    /// <summary>The live handle of a framebuffer of this backend, otherwise zero.</summary>
+    internal static ulong HandleOrNone(IGpuFramebuffer? framebuffer)
+        => framebuffer is CppGpuFramebuffer or CppGpuPresentationFramebuffer ? ((INativeGpuToken)framebuffer).NativeToken : 0;
 
     internal static ulong RequireHandle(IGpuFramebuffer? framebuffer)
         => framebuffer switch

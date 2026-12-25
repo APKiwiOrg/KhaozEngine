@@ -26,12 +26,53 @@ void require_loader_entry_point(bool available, khaoz_gpu_loader_entry_point ent
     throw gpu::refusal_error{KHAOZ_ERROR_UNSUPPORTED, details, diagnostic};
 }
 
+void enumerate_portability(VkInstanceCreateInfo& desc, std::vector<const char*>& extensions,
+                           std::span<const VkExtensionProperties> available) {
+    if (!has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
+        return;
+    extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
+    desc.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
+}
+
+VkResult open_instance(VkInstanceCreateInfo desc, std::span<const char* const> extensions, const char* name,
+                       VkInstance& instance) {
+    auto application = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
+    application.pApplicationName = name;
+    application.apiVersion = api_version;
+    desc.pApplicationInfo = &application;
+    desc.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
+    desc.ppEnabledExtensionNames = extensions.data();
+    const VkResult created = vkCreateInstance(&desc, nullptr, &instance);
+    if (created == VK_ERROR_INCOMPATIBLE_DRIVER) {
+        gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DRIVER,
+                           "No compatible Vulkan driver is available", created, "vkCreateInstance");
+    }
+    return created;
+}
+
+void require_driver(std::span<const VkExtensionProperties> available) {
+    auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
+    std::vector<const char*> extensions;
+    enumerate_portability(desc, extensions, available);
+    VkInstance probe{};
+    // scripts/vulkan-suite-loader.cpp files an instance of this name as a support probe.
+    if (open_instance(desc, extensions, "KhaozEngine driver probe", probe) != VK_SUCCESS)
+        return;
+    VolkInstanceTable api{};
+    volkLoadInstanceTable(&api, probe);
+    uint32_t count{};
+    const VkResult counted = enumerate_adapters(api, probe, &count, nullptr);
+    api.vkDestroyInstance(probe, nullptr);
+    if (counted == VK_SUCCESS && count == 0)
+        refuse_no_devices();
+}
+
 } // namespace
 
 void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window_lease> lease,
                   PFN_vkGetInstanceProcAddr injected_loader, bool enable_frames) {
     window_lease_ = std::move(lease);
-    present_fences_.required = enable_frames;
+    present_fences_.requested = enable_frames;
     window_extension_request wsi{};
     if (window_lease_ != nullptr) {
         const auto& host = window_lease_->host();
@@ -56,11 +97,19 @@ void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window
         create_instance(desc.validation, wsi);
     }
     if (window_lease_ != nullptr) {
-        if (instance_api_.vkGetPhysicalDeviceSurfaceSupportKHR == nullptr ||
-            instance_api_.vkGetPhysicalDeviceSurfaceFormatsKHR == nullptr ||
-            instance_api_.vkGetPhysicalDeviceSurfacePresentModesKHR == nullptr)
-            gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
-                               "The instance lacks Vulkan surface query commands", {.kind = window_kind_});
+        const std::array queries{
+            std::pair{"vkGetPhysicalDeviceSurfaceSupportKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfaceSupportKHR != nullptr},
+            std::pair{"vkGetPhysicalDeviceSurfaceFormatsKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfaceFormatsKHR != nullptr},
+            std::pair{"vkGetPhysicalDeviceSurfacePresentModesKHR",
+                      instance_api_.vkGetPhysicalDeviceSurfacePresentModesKHR != nullptr},
+        };
+        for (const auto& [command, available] : queries) {
+            if (!available)
+                gpu::refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                                   "The Vulkan driver lacks a window surface command", {.kind = window_kind_}, command);
+        }
         surface_.emplace(*window_lease_, get_instance_proc_, instance_, nullptr);
     }
     select_adapter(desc);
@@ -76,6 +125,7 @@ void device::open(const khaoz_gpu_device_desc& desc, std::unique_ptr<gpu::window
     allocation.physicalDevice = physical.handle;
     allocation.vulkanApiVersion = api_version;
     allocation.pVulkanFunctions = &functions;
+    allocation.preferredLargeHeapBlockSize = memory_block_bytes;
     create_handle(allocator, [&](auto* out) { return vmaCreateAllocator(&allocation, out); },
                   {"vmaCreateAllocator", "Could not create the GPU allocator"});
 }
@@ -113,8 +163,11 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
                     }),
           {"vkEnumerateInstanceExtensionProperties", "Could not enumerate instance extensions"});
 
+    // The drivers bring the window extensions, so a loader without a driver lists none of them.
+    if (!std::ranges::all_of(wsi.required, [&](const char* name) { return has_extension(available, name); }))
+        require_driver(available);
     auto extensions = window_instance_extensions(wsi, available);
-    if (present_fences_.required && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
+    if (present_fences_.requested && has_extension(available, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
         present_fences_.khr = has_extension(available, VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
         present_fences_.ext = has_extension(available, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
         if (present_fences_.khr || present_fences_.ext)
@@ -125,10 +178,7 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
             extensions.push_back(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
     }
     auto desc = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
-    if (has_extension(available, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME)) {
-        extensions.push_back(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
-        desc.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
-    }
+    enumerate_portability(desc, extensions, available);
 
     auto debug = validation_.create_info();
     const VkValidationFeatureEnableEXT sync = VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
@@ -139,10 +189,12 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
               {"vkEnumerateInstanceLayerProperties", "Could not enumerate validation layers"});
         const bool found = std::ranges::any_of(
             layers, [](const auto& layer) { return std::strcmp(layer.layerName, validation_layer) == 0; });
-        if (!found || !has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME)) {
+        if (!found)
+            refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION_LAYER_MISSING,
+                   "The Khronos validation layer is not installed");
+        if (!has_extension(available, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
             refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
-                   "The requested validation layer is unavailable");
-        }
+                   "The loader does not provide the validation messenger extension");
         extensions.push_back(VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
         desc.enabledLayerCount = 1;
         desc.ppEnabledLayerNames = &validation_layer;
@@ -165,25 +217,15 @@ void device::create_instance(uint32_t validation_mode, window_extension_request 
         }
     }
 
-    auto application = info<VkApplicationInfo>(VK_STRUCTURE_TYPE_APPLICATION_INFO);
-    application.pApplicationName = "KhaozEngine";
-    application.apiVersion = api_version;
-    desc.pApplicationInfo = &application;
-    desc.enabledExtensionCount = static_cast<uint32_t>(extensions.size());
-    desc.ppEnabledExtensionNames = extensions.data();
     VkInstance candidate{};
-    const VkResult created = vkCreateInstance(&desc, nullptr, &candidate);
-    if (created == VK_ERROR_INCOMPATIBLE_DRIVER) {
-        gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DRIVER,
-                           "No compatible Vulkan driver is available", created, "vkCreateInstance");
-    }
+    const VkResult created = open_instance(desc, extensions, "KhaozEngine", candidate);
     if (created == VK_ERROR_LAYER_NOT_PRESENT && enable_validation) {
         gpu::refuse_driver(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_VALIDATION,
                            "The requested validation layer could not load", created, "vkCreateInstance");
     }
     check(created, {"vkCreateInstance", "Could not create the GPU instance"});
     instance_ = candidate;
-    instance_api_version_ = application.apiVersion;
+    instance_api_version_ = api_version;
     constexpr std::array wsi_features{
         std::pair{VK_KHR_SURFACE_EXTENSION_NAME, KHAOZ_GPU_WINDOW_INSTANCE_SURFACE},
         std::pair{"VK_KHR_win32_surface", KHAOZ_GPU_WINDOW_INSTANCE_WIN32},
@@ -275,6 +317,8 @@ void device::create_device() {
         const bool khr = std::strcmp(presentation->fence_extension, VK_KHR_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME) == 0;
         device_features_ |=
             abi_u32(khr ? KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE : KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE);
+    } else if (present_fences_.requested) {
+        device_features_ |= abi_u32(KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE);
     }
     desc.ppEnabledExtensionNames = extensions.data();
     create_handle(handle, [&](auto* out) { return instance_api_.vkCreateDevice(physical.handle, &desc, nullptr, out); },
@@ -408,7 +452,7 @@ void device::close(device_state_lock& lock) {
             const std::unique_lock queue(submission_gate);
             const auto result = api.vkDeviceWaitIdle(handle);
             if (result == VK_ERROR_DEVICE_LOST)
-                publish_fault(result);
+                publish_fault(result, "vkDeviceWaitIdle");
             else
                 check(result, {"vkDeviceWaitIdle", "Could not drain the device for teardown"});
         }
@@ -438,7 +482,7 @@ void device::release() noexcept {
         window_frames_.orphan.reset();
         window_frames_.generation.reset();
         window_frames_.retiring.clear();
-        pipelines.clear();
+        cached_pipelines.clear();
         pipeline_layouts.clear();
         descriptors.clear();
         descriptor_layouts.clear();

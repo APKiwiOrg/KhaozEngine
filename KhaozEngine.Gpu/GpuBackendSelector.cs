@@ -170,11 +170,10 @@ namespace KhaozEngine.Gpu
     /// environment variable as an override (case-insensitive, one of
     /// <c>metal-native</c>/<c>vulkan-native</c>/<c>d3d11-native</c>, with the retired
     /// <c>metal</c>/<c>vulkan</c>/<c>d3d11</c>/<c>gl</c> tokens still accepted and redirected) and otherwise
-    /// probes the OS (macOS -> MetalNative, Windows -> Direct3D11Native, Linux -> VulkanNative, with
-    /// VulkanNative as the catch-all default). <see cref="Resolve()"/> answers the same question but also
-    /// reports WHERE the answer came from, via <see cref="GpuBackendSelection"/>. The pure overloads
-    /// <see cref="Select(string?, OSPlatformKind)"/> / <see cref="Resolve(string?, OSPlatformKind)"/> make the
-    /// logic headless-testable without touching the real environment.
+    /// probes the OS (macOS -> MetalNative, everything else -> VulkanNative). <see cref="Resolve()"/> answers the
+    /// same question but also reports WHERE the answer came from, via <see cref="GpuBackendSelection"/>. The pure
+    /// overloads <see cref="Select(string?, OSPlatformKind)"/> / <see cref="Resolve(string?, OSPlatformKind)"/>
+    /// make the logic headless-testable without touching the real environment.
     /// <para>
     /// RETIREMENT LIVES HERE, and deliberately not in the provider registry. The four members the removed
     /// Veldrid incumbent owned still parse, still deserialize and still name a backend a player may have stored,
@@ -288,15 +287,8 @@ namespace KhaozEngine.Gpu
                 // ahead of GpuBackendProviders.Require, is decision 5.2 of the removal design: Require throws by
                 // contract, and a saved settings file must never be able to make the engine throw at boot.
                 //
-                // WHAT IT LANDS ON IS THE SAME MAP THE ENV TOKEN TAKES, NativeReplacementFor rather than
-                // ProbeOS, and the two used to disagree: a Windows player's stored Vulkan resolved to
-                // Direct3D11Native while KE_GRAPHICS_BACKEND=vulkan on the same machine resolved to
-                // VulkanNative. The player chose Vulkan OVER this platform's default, so the faithful
-                // replacement is that API's native backend, and dropping them onto the default silently
-                // reverses a choice they made deliberately. Where the replacement cannot be created, the
-                // ordinary fallback at creation still takes them to the platform default and warns. OpenGL has
-                // no native sibling and NativeReplacementFor answers ProbeOS for it, so that one arm is
-                // unchanged.
+                // It takes the same map as the environment token, so the API the player named is never swapped
+                // for the platform default here. Creation falls back to that default when the API cannot run.
                 if (IsRetired(preferred))
                 {
                     return new GpuBackendSelection(NativeReplacementFor(preferred, os),
@@ -423,41 +415,9 @@ namespace KhaozEngine.Gpu
         /// </summary>
         internal const string RecognizedTokens = "metal-native/vulkan-native/d3d11-native";
 
-        /// <summary>
-        /// The default backend for an OS family: macOS -> <see cref="GpuBackendKind.MetalNative"/>,
-        /// Windows -> <see cref="GpuBackendKind.Direct3D11Native"/>, Linux and everything else ->
-        /// <see cref="GpuBackendKind.VulkanNative"/>.
-        /// <para>
-        /// FLIPPED IN 17.40.0. Every arm used to answer the API's Veldrid incumbent and to say, at length, that
-        /// it was waiting on the last gate of that backend's rollout (decisions I4, V-RO3 and M-RO5). The flip
-        /// was taken by decision on 2026-08-22 ahead of the gates that were still open, and each of the three
-        /// designs carries a dated addendum in its rollout record saying so, naming which gates remain open as
-        /// issues. Read those before concluding from a green run that every gate was met.
-        /// </para>
-        /// <para>
-        /// SINCE 18.0.0 THIS IS ALSO WHAT A FALLBACK LANDS ON. The Veldrid incumbent is gone and
-        /// <c>IncumbentFor</c> went with it, so a failed device creation and an unrecognized override both end
-        /// up here, as does a stored preference for <see cref="GpuBackendKind.OpenGL"/>, the one retired member
-        /// with no native sibling. The other three retired members resolve to their own API's native backend
-        /// (<see cref="NativeReplacementFor"/>) and reach this only if that backend cannot be created. There is exactly one default per platform now,
-        /// which is what makes the fallback's "nothing to fall back TO when the request already IS the default"
-        /// guard a complete statement rather than a first approximation.
-        /// </para>
-        /// <para>
-        /// This stays PURE, and answers the same whether or not the platform's native provider is registered in
-        /// this process. Making the probe read the provider registry would have made an OS default depend on
-        /// process-wide mutable state, so the same call would answer differently before and after a registration
-        /// line. A consumer that registered nothing is handled at CREATION instead, where
-        /// <see cref="GpuBackendProviders.Require"/> throws and names the package and the call.
-        /// </para>
-        /// </summary>
-        public static GpuBackendKind ProbeOS(OSPlatformKind os) => os switch
-        {
-            OSPlatformKind.MacOS => GpuBackendKind.MetalNative,
-            OSPlatformKind.Windows => GpuBackendKind.Direct3D11Native,
-            OSPlatformKind.Linux => GpuBackendKind.VulkanNative,
-            _ => GpuBackendKind.VulkanNative,
-        };
+        /// <summary>The default backend and fallback target of a system: Metal on macOS and Vulkan everywhere else, whether or not a provider is registered.</summary>
+        public static GpuBackendKind ProbeOS(OSPlatformKind os)
+            => os == OSPlatformKind.MacOS ? GpuBackendKind.MetalNative : GpuBackendKind.VulkanNative;
 
         // The backends the engine can create a WINDOWED device on, in a stable presentation order. One row per
         // API since 18.0.0, because there is one implementation of each again: the pair of rows the 17.40.0 flip
@@ -478,45 +438,12 @@ namespace KhaozEngine.Gpu
             GpuBackendKind.Direct3D11Native,
         };
 
-        // Machine capability does not change while the process runs, and the Vulkan probe is genuinely
-        // expensive (it loads the loader, creates an instance, and enumerates physical devices). A settings
-        // screen may ask every frame, so each answer is computed at most once per answerer.
-        //
-        // THE ANSWERER IS STORED WITH THE ANSWER, and that is the whole of issue 472. An entry is only trusted
-        // while the provider that produced it is still the registered one, so a stale answer cannot outlive the
-        // provider that gave it however the two interleave. Storing the bool alone did not survive a probe that
-        // finished LATE: Register invalidates by removing the entry, so a thread already inside P1's probe when
-        // Register(P2) landed wrote P1's answer back afterwards, under P2's registration, where nothing would
-        // ever drop it again.
+        // A probe can open a whole device, so each answer is kept. The answerer is kept with it, because a probe that
+        // finishes after Register replaced its provider must not answer for the new one.
         static readonly ConcurrentDictionary<GpuBackendKind, (IGpuBackendProvider Answerer, bool Supported)>
             _supportCache = new();
 
-        /// <summary>
-        /// Whether this machine can actually run the given backend, as a FUNCTIONAL probe rather than a guess:
-        /// the backend's registered <see cref="IGpuBackendProvider"/> loads its own loader library, creates an
-        /// instance, and enumerates devices (for Vulkan that includes checking the required surface extensions).
-        /// An answer is cached against the PROVIDER that gave it, so it lasts the process lifetime for as long
-        /// as that provider stays registered and is re-probed once
-        /// <see cref="GpuBackendProviders.Register"/> puts a different one in its place, whether that call
-        /// happens before, during or after the probe it displaces.
-        /// <para>
-        /// With no provider registered the answer is false and is NOT cached, so a later registration still gets
-        /// to answer for real. That false is for a settings screen only: it is not why a device creation fails,
-        /// since the creation path asks the registry FIRST and throws
-        /// (<see cref="GpuBackendProviders.Require"/>), which is what keeps a forgotten registration from reading
-        /// as an incapable machine and falling back to a different backend (decision I2).
-        /// </para>
-        /// <para>
-        /// Always false for a RETIRED member, which has no implementation to probe. Never throws: a probe that
-        /// blows up is reported as unsupported.
-        /// </para>
-        /// <para>
-        /// A true answer is NECESSARY but not SUFFICIENT. A broken or partial driver can pass this and still
-        /// fail at device creation, which is why <c>GpuDeviceContext.CreateForWindow</c> pairs the probe with a
-        /// try/catch fallback rather than trusting it alone. Use this to decide what to OFFER in a settings UI;
-        /// use the fallback to survive what actually happens.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether the backend's registered provider can open a device here. The first call may open and close a whole device, so ask before the frame loop. A yes doesn't promise that the device can present.</summary>
         public static bool IsBackendSupported(GpuBackendKind backend)
             => !IsRetired(backend) && ProviderSupport(backend);
 
@@ -565,15 +492,7 @@ namespace KhaozEngine.Gpu
         internal static void InvalidateSupportCache(GpuBackendKind backend)
             => _supportCache.TryRemove(backend, out _);
 
-        /// <summary>
-        /// Every backend this machine can actually run a windowed device on, in a stable order: MetalNative,
-        /// VulkanNative, Direct3D11Native. A kind appears only where its provider is registered, and a RETIRED
-        /// member never appears at all, so a settings screen cannot offer the player a backend that was removed.
-        /// This is the list a game's graphics settings screen must offer: presenting
-        /// a backend that is not on it hands the player a choice that cannot start, which is precisely the
-        /// lock-out the fallback exists to catch after the fact. Probed via <see cref="IsBackendSupported"/>, so
-        /// the first call pays the probe cost and later ones are cached.
-        /// </summary>
+        /// <summary>The registered backends <see cref="IsBackendSupported"/> accepts, in a fixed order, for a graphics settings screen. A normal Windows start registers Vulkan only.</summary>
         public static IReadOnlyList<GpuBackendKind> SupportedBackends()
         {
             var supported = new List<GpuBackendKind>(_windowCandidates.Length);

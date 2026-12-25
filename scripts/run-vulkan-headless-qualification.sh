@@ -2,6 +2,8 @@
 set -euo pipefail
 
 scope=${1:?Pass a Vulkan shard, sync or reference}
+leg=vulkan-native
+if [[ "$scope" != reference ]]; then leg=${VULKAN_SUITE_LEG:?Name the shard plan of this route}; fi
 python=${VULKAN_SUITE_PYTHON:-python3}
 render=KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
 probe=KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj
@@ -52,7 +54,7 @@ run_suite() {
         status=0
     fi
     "$python" -B scripts/vulkan-suite-evidence.py check "$provider" "$KE_VULKAN_SUITE_EVIDENCE" "$output" \
-        "$output/suite.json" --validation "$KE_VULKAN_VALIDATION" --scope "$suite_scope" \
+        "$output/suite.json" --validation "$KE_VULKAN_VALIDATION" --leg "$leg" --scope "$suite_scope" \
         --profile "$profile" --discovery "$output/discovery.jsonl" "${options[@]}" || status=$?
     return "$status"
 }
@@ -73,7 +75,7 @@ if [[ -n "${VULKAN_SUITE_DIAGNOSTIC:-}" ]]; then
     mkdir -p "$reference/grids"
     build "$render"
     export KE_VULKAN_GOLDEN_REFERENCE="$reference/grids" KE_VULKAN_GOLDEN_RECORD=1
-    filter="(Category!=LiveSocket&Category!=Diagnostic)&($("$python" -B scripts/gpu-test-shards.py filter vulkan-native "$scope"))"
+    filter="(Category!=LiveSocket&Category!=Diagnostic)&($("$python" -B scripts/gpu-test-shards.py filter "$leg" "$scope"))"
     if [[ -n "${VULKAN_SUITE_DIAGNOSTIC_FILTER:-}" ]]; then filter="($filter)&($VULKAN_SUITE_DIAGNOSTIC_FILTER)"; fi
     run_suite control diagnostic "$filter" "$render" "$results/control"
     exit
@@ -97,11 +99,11 @@ case "$scope" in
     rest|projects-*)
         target="$results/project-shard.slnx"
         build_target="$results/build-shard.slnx"
-        "$python" -B scripts/gpu-test-shards.py solution vulkan-native "$scope" KhaozEngine.slnx "$target"
-        "$python" -B scripts/gpu-test-shards.py build-solution vulkan-native "$scope" KhaozEngine.slnx "$build_target"
+        "$python" -B scripts/gpu-test-shards.py solution "$leg" "$scope" KhaozEngine.slnx "$target"
+        "$python" -B scripts/gpu-test-shards.py build-solution "$leg" "$scope" KhaozEngine.slnx "$build_target"
         ;;
     render-*)
-        slice=$("$python" -B scripts/gpu-test-shards.py filter vulkan-native "$scope")
+        slice=$("$python" -B scripts/gpu-test-shards.py filter "$leg" "$scope")
         filter="($filter)&($slice)"
         ;;
     *) exit 2 ;;
@@ -124,7 +126,7 @@ build "$build_target"
 
 if [[ "$scope" == render-* ]]; then
     dotnet test "$render" -c Release --no-build --list-tests > "$results/render-list.log"
-    "$python" -B scripts/gpu-test-shards.py check-render vulkan-native "$results/render-list.log"
+    "$python" -B scripts/gpu-test-shards.py check-render "$leg" "$results/render-list.log"
 fi
 
 status=0
@@ -136,7 +138,7 @@ for provider in control candidate; do
         outcome=failure
     fi
     if [[ "$scope" != sync ]]; then
-        "$python" -B scripts/gpu-test-shards.py report vulkan-native "$scope" "$outcome" "$output" "$output/shard.json"
+        "$python" -B scripts/gpu-test-shards.py report "$leg" "$scope" "$outcome" "$output" "$output/shard.json"
     fi
     if [[ "$scope" == rest ]]; then
         probe_filter='FullyQualifiedName~VulkanSuiteSelectionTests|FullyQualifiedName~PublishedTestKitIgnoresTheCandidateSelector'

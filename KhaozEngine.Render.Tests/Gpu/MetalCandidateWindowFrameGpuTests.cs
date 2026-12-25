@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
@@ -50,7 +51,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
 
     [MetalWindowFixtureFact]
     [Trait("Issue", "2151")]
-    public Task AppWindowReportsDeviceLossAheadOfCleanupAfterCloseRetry() => Run("appwindow-close-cleanup");
+    public Task AppWindowOfALostDeviceReportsOnlyItsCleanupFailure() => Run("appwindow-close-cleanup");
 
     [MetalWindowFixtureFact]
     public Task CloseDrainCanRetryAWindowedDevice() => Run("close-drain-windowed");
@@ -59,7 +60,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     public Task HeadlessCloseDrainCanRetry() => Run("close-drain-headless");
 
     [MetalWindowFixtureFact]
-    public Task CloseDrainReportsOrdinaryDeviceLoss() => Run("close-drain-loss");
+    public Task DeviceLossIsQuietAndSaysWhyOnce() => Run("close-drain-loss");
+
+    [MetalWindowFixtureFact]
+    public Task WindowedDeviceLossIsQuietAndLetsTheWindowClose() => Run("windowed-loss");
 
     internal static Task Run(string scenario) => Run(scenario, MetalWindowFixtureFactAttribute.Fixture);
 
@@ -106,7 +110,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
             case "appwindow-close-cleanup": VerifyAppWindowClose(host, cleanupFails: true); break;
             case "close-drain-windowed": VerifyCloseDrain(host, windowed: true); break;
             case "close-drain-headless": VerifyCloseDrain(host, windowed: false); break;
-            case "close-drain-loss": VerifyCloseDrainLoss(host); break;
+            case "close-drain-loss": VerifyDeviceLoss(host, windowed: false); break;
+            case "windowed-loss": VerifyDeviceLoss(host, windowed: true); break;
+            case "counters": VerifyCounters(host); break;
             case "split":
                 byte[][] unsplit = Render(host, split: false);
                 byte[][] split = Render(host, split: true);
@@ -144,22 +150,73 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         drain.DrainForClose();
         Assert.True(fence.Signaled);
         commands.Begin();
+        if (!windowed)
+        {
+            commands.End();
+            device.Submit(commands);
+            device.WaitForIdle();
+            return;
+        }
+
+        using var held = host.HoldCommands(device, commands);
         commands.End();
         device.Submit(commands);
-        device.WaitForIdle();
+        var closing = Assert.Throws<MetalPresentationException>(device.Dispose);
+        Assert.Equal(MetalPresentationRefusal.CloseInconclusive, closing.Reason);
+        GpuMemoryTotals.AssertInvalid(device);
+        Assert.True(device.Counters.HasValue);
     }
 
     [SupportedOSPlatform("macos")]
-    static void VerifyCloseDrainLoss(MetalWindowFrameFixture host)
+    static void VerifyDeviceLoss(MetalWindowFrameFixture host, bool windowed)
     {
-        using var device = (CppMetalDevice)new CppMetalProvider().CreateHeadless().Device;
-        var drain = Assert.IsAssignableFrom<IGpuCloseDrain>(device);
-        drain.DrainForClose();
+        const string site = "addCompletedHandler (a submitted command buffer)";
+        const string reason = "MTLCommandBufferErrorNotPermitted at " + site;
+        using var log = new LogCapture();
+        using var device = windowed ? host.Open() : (CppMetalDevice)new CppMetalProvider().CreateHeadless().Device;
+        var factory = device.Factory;
+        using var source = factory.CreateBuffer(new(16, GpuBufferUsage.VertexBuffer));
+        using var staging = factory.CreateBuffer(new(16, GpuBufferUsage.Staging));
+        using var fence = factory.CreateFence();
+        using var commands = factory.CreateCommandList();
+        commands.Begin();
         host.Fault(device, 7);
-        var failure = Assert.Throws<MetalQueueException>(drain.DrainForClose);
-        Assert.Equal(MetalQueueRefusal.DeviceLost, failure.Reason);
-        Assert.Equal(7, failure.DriverErrorCode);
-        Assert.False(((IGpuCloseOutcome)failure).CloseInconclusive);
+
+        for (int frame = 0; frame < 2; frame++)
+        {
+            if (device.SwapchainFramebuffer is { } framebuffer)
+            {
+                commands.SetFramebuffer(framebuffer);
+                commands.ClearColorTarget(0, Color.White);
+            }
+            commands.CopyBuffer(source, 0, staging, 0, sizeof(uint));
+            commands.End();
+            device.Submit(commands, fence);
+            Assert.True(fence.Signaled);
+            fence.Reset();
+            device.UpdateBuffer(source, 0, 1u);
+            device.Present();
+            device.WaitForIdle();
+            if (windowed)
+            {
+                device.ResizeSwapchain(MetalWindowFrameFixture.Width + 1, MetalWindowFrameFixture.Height);
+                device.SyncToVerticalBlank = !device.SyncToVerticalBlank;
+            }
+            commands.Begin();
+        }
+        Assert.NotEqual(0, device.Map(staging, GpuMapMode.Read).Data);
+        device.Unmap(staging);
+        Assert.IsAssignableFrom<IGpuCloseDrain>(device).DrainForClose();
+
+        // The quiet calls report the loss themselves, before anybody reads the diagnostics.
+        Assert.Contains(site, LoggedError().Message, StringComparison.Ordinal);
+        Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
+        GpuMemoryTotals.AssertInvalid(device);
+        device.Dispose();
+        Assert.Equal(reason, device.Diagnostics.DeviceLossReason);
+        LoggedError();
+
+        LogEntry LoggedError() => Assert.Single(log.Entries, entry => entry.Level >= LogLevel.Error);
     }
 
     [SupportedOSPlatform("macos")]
@@ -381,10 +438,11 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         var silk = DispatchProxy.Create<IWindow, CloseHost>();
         var host = (CloseHost)(object)silk;
         bool cleanupReached = false;
+        var cleanup = new InvalidOperationException("Injected submission cleanup failure.");
         var app = cleanupFails ? CreateWindowWithSubmission(silk, device, () =>
         {
             cleanupReached = true;
-            throw new InvalidOperationException("Injected submission cleanup failure.");
+            throw cleanup;
         }) : new AppWindow(silk, device);
         const int deviceFailure = 7;
         fixture.Fault(device, deviceFailure);
@@ -405,10 +463,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         Assert.False(host.Alive);
         Assert.Equal(khaoz_status_code.KHAOZ_ERROR_STALE_HANDLE, NativePresentationStatus(device.Identity));
         using var reopened = fixture.Open();
-        var loss = Assert.IsType<MetalQueueException>(terminal);
-        Assert.Equal(MetalQueueRefusal.DeviceLost, loss.Reason);
-        Assert.Equal(deviceFailure, loss.DriverErrorCode);
-        Assert.Equal(nameof(IGpuCloseDrain.DrainForClose), loss.Command);
+        if (cleanupFails)
+            Assert.Same(cleanup, Assert.Single(Assert.IsType<GpuDiagnosticFailureException>(terminal).Failures).Error);
+        else
+            Assert.Null(terminal);
         app.Dispose();
     }
 

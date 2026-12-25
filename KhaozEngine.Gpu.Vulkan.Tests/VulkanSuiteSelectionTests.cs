@@ -63,7 +63,7 @@ public sealed class VulkanSuiteSelectionTests
     {
         VulkanTestProvider.Register();
         var proof = VulkanSuiteObservation.Read();
-        var expected = VulkanTestProvider.ExplicitMode == "candidate"
+        var expected = VulkanTestProvider.RunsCpp
             ? ("CppVulkanProvider", "CppGpuDevice") : ("VulkanBackendProvider", "VulkanGpuDevice");
         Assert.Equal(expected, (proof.Provider, proof.Device));
         Assert.True(proof.Armed);

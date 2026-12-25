@@ -15,11 +15,13 @@ internal sealed unsafe partial class CppGpuCommands
     {
         ulong commands = Handle;
         ulong owner = Owner.Handle;
-        khaoz_gpu_refusal refusal;
         const string context = "Binding a framebuffer";
-        int status = khaoz_gpu_commands_require_recording(owner, commands, &refusal);
-        CheckRendering(status, in refusal, nameof(SetFramebuffer), context);
-        ulong targetHandle = CppGpuFramebuffer.RequireHandle(fb);
+        ulong targetHandle = CppGpuFramebuffer.HandleOrNone(fb);
+        if (targetHandle == 0)
+        {
+            RequireRecording(owner, commands, nameof(SetFramebuffer), context);
+            targetHandle = CppGpuFramebuffer.RequireHandle(fb);
+        }
         var desc = new khaoz_gpu_attachment_store_desc
         {
             size = (uint)sizeof(khaoz_gpu_attachment_store_desc),
@@ -28,7 +30,8 @@ internal sealed unsafe partial class CppGpuCommands
             discard_depth = stores.DiscardDepth ? 1u : 0u,
             discard_stencil = stores.DiscardStencil ? 1u : 0u,
         };
-        status = khaoz_gpu_commands_set_framebuffer(owner, commands, targetHandle, &desc, &refusal);
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_set_framebuffer(owner, commands, targetHandle, &desc, &refusal);
         CheckRendering(status, in refusal, nameof(SetFramebuffer), context, "framebuffer");
     }
 
@@ -60,7 +63,15 @@ internal sealed unsafe partial class CppGpuCommands
         CheckRendering(status, in refusal, nameof(ClearDepthStencil), "Clearing the depth attachment");
     }
 
-    static void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
+    // A list that is not recording is refused ahead of its resource. The setter does that itself for a live handle.
+    void RequireRecording(ulong owner, ulong commands, string command, string context)
+    {
+        khaoz_gpu_refusal refusal;
+        int status = khaoz_gpu_commands_require_recording(owner, commands, &refusal);
+        CheckRendering(status, in refusal, command, context);
+    }
+
+    void CheckRendering(int status, in khaoz_gpu_refusal refusal, string command, string recordingContext,
         string? parameter = null, string kind = "buffer")
     {
         var reason = (khaoz_gpu_reason)refusal.reason;

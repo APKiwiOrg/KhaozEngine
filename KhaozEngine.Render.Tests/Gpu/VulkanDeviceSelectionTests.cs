@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using Xunit;
 
@@ -20,10 +21,12 @@ namespace KhaozEngine.Tests.Gpu
     {
         static VulkanPhysicalDeviceInfo Eligible(string name, VulkanPhysicalDeviceClass kind,
             bool llvmpipe = false)
-            => new(name, kind, llvmpipe, MeetsRequirements: true, RejectionReason: null);
+            => new(name, kind, llvmpipe, MeetsRequirements: true, RejectionReason: null,
+                ApiVersion: VulkanDeviceRequirements.MinimumApiVersion);
 
         static VulkanPhysicalDeviceInfo Ineligible(string name, VulkanPhysicalDeviceClass kind, string why)
-            => new(name, kind, IsLlvmpipe: false, MeetsRequirements: false, RejectionReason: why);
+            => new(name, kind, IsLlvmpipe: false, MeetsRequirements: false, RejectionReason: why,
+                ApiVersion: VulkanDeviceRequirements.MinimumApiVersion);
 
         static readonly VulkanPhysicalDeviceInfo[] TwoGpusAndLlvmpipe =
         [
@@ -95,20 +98,49 @@ namespace KhaozEngine.Tests.Gpu
 
         // ---- the choice ----
 
-        /// <summary>
-        /// THE DEFAULT REPRODUCES <c>physicalDevices[0]</c>, which is decision V-N3 and section 2.9's continuity
-        /// prior. Scoring devices was rejected: it changes which GPU the engine runs on for reasons unrelated to
-        /// swapping the backend, and it breaks <c>DeviceName</c> parity in a design demanding zero capability
-        /// differences.
-        /// </summary>
-        [Fact]
-        public void TheDefault_TakesDeviceZero()
+        /// <summary>The default and a pin nothing matches take the same device, and only Windows prefers a GPU over the driver's order.</summary>
+        [Theory]
+        [InlineData("Discrete,Integrated,Cpu", 0, 0)]
+        [InlineData("Integrated,Discrete", 1, 0)]
+        [InlineData("Integrated,!Discrete", 0, 0)]
+        [InlineData("!Discrete,Integrated,Discrete", 2, 1)]
+        [InlineData("Integrated,Discrete,Discrete", 1, 0)]
+        [InlineData("Cpu,Integrated", 1, 0)]
+        [InlineData("Cpu,Virtual,Discrete", 2, 0)]
+        [InlineData("Cpu,!Integrated", 0, 0)]
+        public void TheDefault_PrefersAGpuOnWindowsOnly(string enumerated, int onWindows, int elsewhere)
         {
-            int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse(null), TwoGpusAndLlvmpipe, out string? warning);
+            VulkanPhysicalDeviceInfo[] devices = [.. enumerated.Split(',').Select((entry, index) =>
+            {
+                var kind = Enum.Parse<VulkanPhysicalDeviceClass>(entry.TrimStart('!'));
+                string name = $"adapter {index}";
+                return entry[0] == '!' ? Ineligible(name, kind, "it reports no dynamicRendering") : Eligible(name, kind);
+            })];
 
-            Assert.Equal(0, chosen);
-            Assert.Null(warning);
+            foreach ((bool windows, int expected) in new[] { (true, onWindows), (false, elsewhere) })
+            {
+                Assert.Equal(expected, VulkanPhysicalDeviceSelection.Choose(
+                    VulkanPhysicalDeviceSelection.Parse(null), devices, windows, out string? silent));
+                Assert.Null(silent);
+                Assert.Equal(expected, VulkanPhysicalDeviceSelection.Choose(
+                    VulkanPhysicalDeviceSelection.Parse("no such GPU"), devices, windows, out string? unmatched));
+                Assert.NotNull(unmatched);
+            }
+        }
+
+        /// <summary>The log names the GPU it preferred and the usable device it passed over, and calls that no substitution.</summary>
+        [Fact]
+        public void ThePreferredDefault_NamesTheDeviceItPassedOver()
+        {
+            VulkanPhysicalDeviceInfo[] devices =
+                [Eligible("Intel UHD", VulkanPhysicalDeviceClass.Integrated), Eligible("GeForce", VulkanPhysicalDeviceClass.Discrete)];
+            VulkanDeviceRequest request = VulkanPhysicalDeviceSelection.Parse(null);
+
+            string described = VulkanPhysicalDeviceSelection.Describe(1, request, devices);
+
+            Assert.Contains("GeForce", described, StringComparison.Ordinal);
+            Assert.Contains("Intel UHD", described, StringComparison.Ordinal);
+            Assert.DoesNotContain("SUBSTITUTED", described, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -127,7 +159,7 @@ namespace KhaozEngine.Tests.Gpu
             ];
 
             VulkanDeviceRequest request = VulkanPhysicalDeviceSelection.Parse(null);
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, devices, out string? warning);
+            int chosen = VulkanPhysicalDeviceSelection.Choose(request, devices, onWindows: false, out string? warning);
 
             Assert.Equal(1, chosen);
             Assert.Null(warning);
@@ -146,7 +178,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Llvmpipe_FindsTheSoftwareRasterizerWhereverItIs()
         {
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse("llvmpipe"), TwoGpusAndLlvmpipe, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse("llvmpipe"), TwoGpusAndLlvmpipe, onWindows: false, out string? warning);
 
             Assert.Equal(2, chosen);
             Assert.Null(warning);
@@ -163,7 +195,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AnExplicitRequest_SelectsItsEligibleDevice(string value, int expected)
         {
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse(value), TwoGpusAndLlvmpipe, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse(value), TwoGpusAndLlvmpipe, onWindows: false, out string? warning);
 
             Assert.Equal(expected, chosen);
             Assert.Null(warning);
@@ -180,7 +212,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AnAbsentName_WarnsAndTakesTheDefault()
         {
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse("Radeon"), TwoGpusAndLlvmpipe, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse("Radeon"), TwoGpusAndLlvmpipe, onWindows: false, out string? warning);
 
             Assert.Equal(0, chosen);
             Assert.NotNull(warning);
@@ -195,7 +227,7 @@ namespace KhaozEngine.Tests.Gpu
         public void AnOutOfRangeIndex_WarnsAndTakesTheDefault(string value)
         {
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse(value), TwoGpusAndLlvmpipe, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse(value), TwoGpusAndLlvmpipe, onWindows: false, out string? warning);
 
             Assert.Equal(0, chosen);
             Assert.NotNull(warning);
@@ -218,7 +250,7 @@ namespace KhaozEngine.Tests.Gpu
             ];
 
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse("1"), devices, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse("1"), devices, onWindows: false, out string? warning);
 
             Assert.Equal(0, chosen);
             Assert.NotNull(warning);
@@ -239,7 +271,7 @@ namespace KhaozEngine.Tests.Gpu
             ];
 
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse("llvmpipe"), devices, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse("llvmpipe"), devices, onWindows: false, out string? warning);
 
             Assert.Equal(VulkanPhysicalDeviceSelection.NoDevice, chosen);
             Assert.Null(warning);
@@ -253,7 +285,7 @@ namespace KhaozEngine.Tests.Gpu
             var empty = Array.Empty<VulkanPhysicalDeviceInfo>();
 
             int chosen = VulkanPhysicalDeviceSelection.Choose(
-                VulkanPhysicalDeviceSelection.Parse("2"), empty, out string? warning);
+                VulkanPhysicalDeviceSelection.Parse("2"), empty, onWindows: false, out string? warning);
 
             Assert.Equal(VulkanPhysicalDeviceSelection.NoDevice, chosen);
             Assert.Null(warning);
@@ -289,7 +321,7 @@ namespace KhaozEngine.Tests.Gpu
             VulkanPhysicalDeviceInfo[] devices =
                 [Eligible("SwiftShader", VulkanPhysicalDeviceClass.Cpu), .. TwoGpusAndLlvmpipe];
             VulkanDeviceRequest request = VulkanPhysicalDeviceSelection.Parse(choice);
-            int chosen = VulkanPhysicalDeviceSelection.Choose(request, devices, out _);
+            int chosen = VulkanPhysicalDeviceSelection.Choose(request, devices, onWindows: false, out _);
 
             string described = VulkanPhysicalDeviceSelection.Describe(chosen, request, devices);
 

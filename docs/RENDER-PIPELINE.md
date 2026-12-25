@@ -35,7 +35,7 @@ flowchart TD
         GC["scene.Draw(mesh, world, tint)  (3D)<br/>spriteBatch.Draw(tex, rect)  (2D)"]
     end
 
-    subgraph win["KhaozEngine.Windowing - AppWindow (Silk.NET / GLFW)"]
+    subgraph win["KhaozEngine.Windowing - AppWindow (SDL3, or GLFW through Silk.NET)"]
         LOOP["Run(onFrame, onPrepare): the per-frame loop<br/>pump input -> build Frame -> onPrepare(frame)<br/>-> open the frame's list -> onFrame(frame) -> Present()"]
     end
 

@@ -40,6 +40,7 @@ struct completion_test_checkpoints {
     test_checkpoint before_drawable_host;
     test_checkpoint buffer_map_reserved;
     test_checkpoint buffer_write_reserved;
+    test_checkpoint buffer_read_reserved;
 };
 
 struct timestamp_test_checkpoints {

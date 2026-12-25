@@ -1,3 +1,4 @@
+#include "gpu/handles.hpp"
 #include "gpu_draw_shader_fixture.hpp"
 #include "gpu_metal_draw_shader_fixture.hpp"
 #include "gpu_test_device.hpp"
@@ -579,6 +580,22 @@ TEST_SUITE("RenderGfxMetal") {
         const validated_metal_device host;
         REQUIRE(host.validation_armed);
         check_packed_readback(gfx::device{gfx::device_handle{host.id}});
+    }
+
+    TEST_CASE("ReadbackAfterADeviceLossIsRefusedAlthoughMetalStillMaps") {
+        const validated_metal_device host;
+        const gfx::device gpu{gfx::device_handle{host.id}};
+        const auto image = gpu.create_texture(triangle_target);
+        CHECK_NOTHROW(static_cast<void>(gfx::read_rgba(gpu, image.borrow(), triangle_target)));
+        khaoz::gpu::registry().set_device_fault(host.id, {7, true, "completion"});
+        try {
+            static_cast<void>(gfx::read_rgba(gpu, image.borrow(), triangle_target));
+            FAIL("The readback returned pixels from a lost device");
+        } catch (const gfx::error& failure) {
+            CHECK(failure.action == gfx::operation::map_texture);
+            CHECK(failure.refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+            CHECK(failure.refusal.driver_result == 7);
+        }
     }
 
     TEST_CASE("RendersFixtureTriangleAndReadsPackedRgba") {

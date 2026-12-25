@@ -31,11 +31,17 @@ void device::require_open() const {
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The GPU device is closing");
 }
 
-void device::require_live() const {
+void device::require_operational() const {
     require_open();
     if (window_frames_.close_pending)
         gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "The window is awaiting close", token_);
-    require_unfaulted(fault());
+    if (token_ != 0)
+        gpu::require_known_outcome(gpu::registry().inspect(0, token_, KHAOZ_GPU_KIND_DEVICE), token_);
+}
+
+void device::require_live() const {
+    require_operational();
+    gpu::require_not_lost(token_);
 }
 
 VkResult device::fault() const {
@@ -45,15 +51,16 @@ VkResult device::fault() const {
     return static_cast<VkResult>(std::bit_cast<int32_t>(state.payload()));
 }
 
-void device::publish_fault(VkResult result) {
+void device::publish_fault(VkResult result, const char* call) {
     if (token_ != 0)
         gpu::registry().set_device_fault(
-            token_, {std::bit_cast<uint32_t>(static_cast<int32_t>(result)), result == VK_ERROR_DEVICE_LOST});
+            token_, {std::bit_cast<uint32_t>(static_cast<int32_t>(result)), result == VK_ERROR_DEVICE_LOST, call});
 }
 
 void device::queue_check(VkResult result, driver_call call) {
     if (result == VK_ERROR_DEVICE_LOST) {
-        publish_fault(result);
+        publish_fault(result, call.name);
+        gpu::require_not_lost(token_);
         gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, call.diagnostic, result, call.name);
     }
     check(result, call);
@@ -79,7 +86,7 @@ bool device::flush_detached_texture_setup(gate_access access) {
             try {
                 setup.work->end();
             } catch (const gpu::refusal_error& error) {
-                publish_fault(static_cast<VkResult>(error.details.driver_result));
+                publish_fault(static_cast<VkResult>(error.details.driver_result), error.details.driver_call);
                 throw;
             }
             setup.sealed = true;
@@ -154,7 +161,8 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
     submission.pSignalSemaphoreInfos = &signal;
 
     poll();
-    require_unfaulted(fault());
+    if (token_ != 0)
+        gpu::require_unfaulted(token_);
     // MoltenVK signals the submit fence after its Metal timestamp completion handlers.
     const VkFence done = physical.moltenvk && window_frames_.framebuffer_token != 0 && work->has_timestamps()
                              ? work->prepare_host_completion()
@@ -173,7 +181,7 @@ uint64_t device::submit_to_queue(const std::shared_ptr<recording>& work, gate_ac
         // Retirement cannot reach this slot until the submitter publishes its timeline value.
         slot->work = work;
         if (result != VK_SUCCESS)
-            publish_fault(result);
+            publish_fault(result, "vkQueueSubmit2");
     }
     queue_check(result, {"vkQueueSubmit2", "Could not submit GPU work"});
     return index;
@@ -196,8 +204,7 @@ void device::query_completion(uint64_t cutoff) {
 
 bool device::drain(submission_admission admission, uint64_t timeout_ns) {
     require_open();
-    if (is_lost())
-        return true;
+    gpu::require_not_lost(token_);
     require_live();
 
     const bool unbounded = timeout_ns == std::numeric_limits<uint64_t>::max();
@@ -371,7 +378,10 @@ void device::release_completed(device_state_lock& lock, uint64_t cutoff, std::op
 }
 
 bool device::retire_recordings(uint64_t cutoff, gate_access access) noexcept {
-    return retire_recordings(cutoff, access, {}).has_value();
+    const auto result = retire_recordings(cutoff, access, {});
+    if (result == VK_ERROR_DEVICE_LOST)
+        publish_fault(*result, "vkWaitForFences");
+    return result.has_value();
 }
 
 std::optional<VkResult> device::retire_recordings(uint64_t cutoff, gate_access access,

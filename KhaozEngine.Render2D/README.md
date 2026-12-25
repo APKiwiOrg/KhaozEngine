@@ -112,7 +112,7 @@ flushes are safe. Calling it before `Begin` or after `End` throws `InvalidOperat
   submit.
 
 The graphics backend stays behind `KhaozEngine.Gpu`. Windowing and input come from
-`KhaozEngine.Windowing` (`AppWindow`, Silk.NET windowing and GLFW natives bundled per RID).
+`KhaozEngine.Windowing` (`AppWindow`, on SDL3 from the native library or on GLFW, both bundled per RID).
 
 ## Visual image decoding
 

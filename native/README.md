@@ -43,6 +43,23 @@ KE_NATIVE_TESTS=1 dotnet test KhaozEngine.Native.Tests -c Release --filter Categ
   -p:KhaozNativeLibPath="$native_build" -p:KhaozNativeFixturePath="$native_build"
 ```
 
+### Library for source runs
+
+The Showcase and the tools of this repository run from source against a local library. Build it once with the
+domains they need, from the repository root:
+
+```bash
+preset=macos-arm64
+mkdir -p local-feed
+(cd native && cmake --preset "$preset" -DKHAOZ_NATIVE_DOMAINS="gpu;image;audio;platform;physics;worlddata" && cmake --build --preset "$preset")
+```
+
+The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
+`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
+library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+
+### Test runners and sanitizers
+
 The portable Linux GPU tests use both the shared-library runner and the object-linked
 native test runner. The object-linked runner installs a per-device observer to park a
 release and observe teardown entering its wait. All consumers of the native object
@@ -107,6 +124,13 @@ the cursor restore SDL emits during an explicit release. Pointer modifiers are s
 posts each event. Mouse coordinates use window points, with event-time scales for
 conversion to framebuffer pixels. Captured movement carries relative deltas while the pointer
 position stays anchored.
+The platform makes the pointer of a touch from the finger events and ignores the mouse events that SDL makes
+from it. SDL sends their release to the window under the mouse, so it would be lost when the mouse leaves
+during a touch. SDL's translation stays on all the same, because it moves SDL's own mouse place to the
+finger. The next real mouse event takes its delta, and a click without a move its place, from there. The
+tracked finger belongs to its window and is forgotten on a lift, a cancel, a focus loss and an input reset.
+Its last place is kept during capture too, so motion after a capture starts from the finger. Fingers that
+SDL reports for a mouse, a trackpad or a pen are ignored, because those already give pointer events.
 Two-axis wheel records are independent of native gesture samples. Cocoa and Win32 hooks run on the UI owner
 thread and enqueue window-scoped gesture records in SDL event order. Wheel records identify whether they need
 a fallback gesture sample. Cocoa preserves precise scrolling, phase, momentum and magnification, while Win32
@@ -115,10 +139,18 @@ the first typed failure. Hooks detach before SDL destroys their window. SDL rece
 and scroll momentum hints before video initialization. If SDL selects Cocoa, the platform applies process-local
 overrides before creating the first window, including when another part of the process created NSApp first.
 
-The fullscreen flag follows SDL enter and leave events. Show, fullscreen and geometry controls validate
-the owner and handle under the runtime mutex, then release the mutex for SDL. All platform ABI calls
-refuse owner-thread re-entry with `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call
-returns. This keeps the window and SDL runtime alive while a host callback runs.
+SDL would keep the display awake from the first window on, so the platform sets the hint that allows a screen saver.
+It then asks SDL to hold the screen saver off while a window that is visible and not minimized is in fullscreen or
+has no border, which is how borderless fullscreen looks to SDL. The state is read again after each window event,
+after a border change, which gives no event, and after a window is destroyed. A refusal by the desktop is not an
+error of the window.
+
+The fullscreen flag follows SDL enter and leave events. `KHAOZ_PLATFORM_WINDOW_MAXIMIZED` is SDL's own flag,
+which a minimized window does not have and a fullscreen one can. On X11 it can come a turn after the window's
+return from a minimized state. Show, fullscreen and geometry controls validate the owner and handle under the
+runtime mutex, then release the mutex for SDL. All platform ABI calls refuse owner-thread re-entry with
+`KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS` until the active call returns. This keeps the window and SDL
+runtime alive while a host callback runs.
 Visible fullscreen requests and deferred requests at show use SDL's synchronization result.
 `KHAOZ_PLATFORM_REASON_FULLSCREEN_UNRESOLVED` means synchronization failed and the request may still
 complete. The window then reports `KHAOZ_PLATFORM_WINDOW_FULLSCREEN_UNSETTLED` until a later
@@ -153,6 +185,16 @@ udev and D-Bus load at use. D-Bus also carries Fcitx input method traffic. The b
 KMSDRM, libdecor and the Linux console keyboard path. X11 and Wayland handle their own keyboard
 input, and the Linux joystick backend retains its evdev timestamps. Configuration writes the
 extracted timestamp source before Ninja records its compile dependency.
+
+SDL prefers Wayland when the compositor has `fifo-v1`, and without libdecor its window there has a title bar
+only if the compositor draws one. Before `SDL_Init` the platform therefore looks for
+`zxdg_decoration_manager_v1` in the compositor's registry. When it is missing, `SDL_HINT_VIDEO_DRIVER` becomes
+`x11,wayland`, and SDL takes the first of the two that opens. It goes on to Wayland only when the X11 driver
+does not open, not when that driver fails later. A hint or an environment variable that is already set skips the
+question. So do an inherited `WAYLAND_SOCKET`, which one connection uses up, and a session that names another
+type and no Wayland display. The question loads `libwayland-client.so.0` at use and ends after 500 ms at the
+latest, because libwayland's own roundtrip has no limit.
+
 The bundled build disables SDL's optional `.note.dlopen` metadata because the Ubuntu 24.04
 runtime-floor auditor cannot decode that FDO note type.
 
@@ -232,17 +274,16 @@ python3 native/scripts/check-native-abi.py --source
 ## GPU domain
 
 Product CI builds the `gpu` domain into all four desktop RIDs. This package ships the C++ Vulkan
-and Metal candidates for headless work and presentation. The `desktop-packed` harness pins the
-API and registers the candidate through `CandidateStartup.RegisterPinned()` before opening a
-device. The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
-package and each loaded runtime against the same tree. Public registration uses the managed Vulkan
-and Objective-C Metal backends, and D3D11 is the Windows default.
+and Metal backends that every game runs, for headless work and presentation: Vulkan on Windows and
+Linux, Metal on macOS. A RID without this library has no default backend, and creation refuses there.
+The [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) verifies the exact
+package and each loaded runtime against the same tree.
 
 The library loads without a Vulkan driver. Device creation resolves the system
 loader and requires a Vulkan 1.3 graphics queue, timeline semaphores, synchronization2 and
 host-visible memory. A missing instance-version export is treated as a Vulkan 1.0 loader.
 An error returned by that export carries the original function name and result. A caller can pass a name or a synchronous selection callback. The managed
-candidate applies the same environment selector and frozen adapter pin as the managed provider.
+wrapper applies the same environment selector and frozen adapter pin as the managed provider.
 Selection uses an enumerated snapshot and may create another device before returning.
 The qualification job sets `KE_VULKAN_DEVICE=llvmpipe` and requires the Mesa software adapter.
 The sized `khaoz_gpu_device_describe_v2` record reports the adapter's
@@ -304,12 +345,21 @@ frame until the boundary, which signals its present semaphore after the last wri
 receipt. Split families use concurrent image sharing. The window owner presents on the presenting
 queue and acquires the next image. A boundary with no image writer keeps its current acquire.
 Graphics timelines track acquire semaphore reuse, recording retirement and abandoned acquisition
-waits. The frame route requires KHR or EXT swapchain maintenance with its matching instance
-dependencies and device feature. A render-finished semaphore belongs to its image. The matching
-present fence gates reuse and generation retirement alongside all graphics use and recording
-references. A fence poll error preserves the remaining retirements for a retry. Out-of-date and
-surface-lost presents still enqueue their waits. An out-of-memory
+waits. A render-finished semaphore belongs to its image. With KHR or EXT swapchain maintenance, its matching
+instance dependencies and device feature, a present fence gates semaphore reuse and generation retirement
+alongside all graphics use and recording references. A fence poll error preserves the remaining retirements for a
+retry. Out-of-date and surface-lost presents still enqueue their waits. An out-of-memory
 enqueue rejection keeps the graphics signal available for retry.
+
+A driver without swapchain maintenance opens too, and `device_features` in the v2 presentation read then reports
+`KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE` in place of a present fence. Reusing a render-finished semaphore never
+waits on this route, because an image comes back from acquire only after its previous present released it. A replaced
+generation waits for the present queue to go idle once its graphics work has finished. That wait runs inside a frame
+boundary and blocks it. Close waits the same way before it releases anything. The wait holds the submission gate only
+when graphics and presentation share a queue. It has no timeout of its own, so close enters it only after the graphics
+wait has finished inside its budget. Device loss ends the wait, and any other failure keeps the window for a close
+retry. Vulkan promises the release of presentation engine references only with the maintenance extension, so this
+route is best effort.
 
 An out-of-date acquire allows one recreate and reacquire at a boundary. Suboptimal acquire keeps
 the drawable for its frame. Out-of-date and suboptimal presents request recreation. Either a zero
@@ -323,9 +373,9 @@ orphan rendering available and ends WSI for that device. Device loss latches and
 cleanup, including the instance surface.
 
 Before close, `khaoz_gpu_device_drain_for_close` can wait for the submitted graphics and setup
-commands on either native candidate. It does not submit pending setup, wait for presentation or
+commands on either C++ backend. It does not submit pending setup, wait for presentation or
 revoke handles. Its timeout is capped at the backend close budget. Use zero for a non-waiting
-probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and device loss keeps its ordinary refusal.
+probe. Timeout reports `WINDOW_CLOSE_INCONCLUSIVE`, and a lost device returns success at once.
 A host call in progress returns a retryable refusal without waiting for the host.
 
 Window close withdraws acquisition and waits for graphics and each outstanding present outside
@@ -372,9 +422,9 @@ device can open before or after the window's first pump, and again after an earl
 pump AppKit can give a view with no device its own backing layer, which the attachment replaces as the next
 paragraph describes. An open device is unaffected by later pumps.
 
-The C++ Metal candidate admits Cocoa attachments on the AppKit main thread. A foreign caller
+The C++ Metal backend admits Cocoa attachments on the AppKit main thread. A foreign caller
 supplies a live `NSWindow` and permits reversible attachment to its content view. An existing
-`CAMetalLayer` is retained. The candidate installs its own layer when the view has no backing
+`CAMetalLayer` is retained. The C++ backend installs its own layer when the view has no backing
 layer or only the one AppKit made for it. AppKit makes that layer when the host turns `wantsLayer`
 on, and also with `wantsLayer` off once the window has processed events. Close restores
 `wantsLayer`, and `layerContentsRedrawPolicy` unless the host changed it while the device was open.
@@ -398,7 +448,7 @@ missing content view reports
 `KHAOZ_GPU_REASON_WINDOW_COCOA_VIEW_MISSING`. The private target can also lend a provider-owned
 `CAMetalLayer`, which stays with the provider. Platform-owned windows must use their platform lease.
 An admission-only call returns a zero device token after returning the lease. An explicit Metal
-window request opens the candidate device through the same Cocoa lease. Opening
+window request opens the C++ backend device through the same Cocoa lease. Opening
 configures the layer on main with the selected Metal device, linear BGRA8, a two- or three-drawable
 pool matching the frames in flight, and the requested display sync. Framebuffer-only is the default.
 A provider-owned layer keeps its own geometry. Cocoa presentation takes exclusive custody of the
@@ -481,7 +531,7 @@ with the device token and leaves the lease active for a retry. Once admitted, cl
 host calls. A write or boundary that reaches host admission after close reports `STALE` with the
 device token before touching the host.
 
-If an offscreen prefix has encoded work, the candidate commits it before acquiring the drawable.
+If an offscreen prefix has encoded work, the C++ backend commits it before acquiring the drawable.
 The tail keeps the same uniform segment and protects the CPU-visible ranges of every submitted
 prefix through final GPU completion. An abandoned
 tail releases its reservation after any prefix work completes. An open timestamp
@@ -534,6 +584,11 @@ discovery refuses. The same session then runs the [matched AppWindow comparison]
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
 has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
+`KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
+maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
+synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
+that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
 Profile qualification requires both native probes and the application comparison against the verified Product CI RID
 part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
 process must name the pinned manifest. Every pinned profile must qualify.
@@ -541,7 +596,7 @@ The artifacts include both provider receipts of each host and the expected run r
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the
 [stock window host](../docs/CROSS-PLATFORM.md#gate-3-receipt) have the plain names. The other host has its name
-before the provider, which today is `-sdl`.
+before the provider, which today is `-silk`.
 
 On macOS, `khaoz_gpu_device_create_v2` can open a headless Metal device and command queue on the
 system default GPU. Its frame depth freezes at creation. Requests for native diagnostic capture or
@@ -619,19 +674,46 @@ range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
-`khaoz_gpu_device_read_counters` samples the headless Vulkan device from any thread without a
+A device loss ends work without a refusal. The device keeps the first Vulkan call that returned
+`VK_ERROR_DEVICE_LOST`, or Metal's first failed command buffer, with its driver result. From then on recording,
+upload, submit, wait, frame boundary, close drain and destroy calls succeed, do nothing and put
+`KHAOZ_GPU_REASON_DEVICE_LOST` with that first call in the refusal record. Fences read as signaled. Fenced buffer
+reads, timestamps, pipeline reports and pipeline cache reads refuse with the same call and result. So do Vulkan
+maps and every Vulkan creation except a fence and a framebuffer. A Metal map succeeds with that record, and Metal
+still creates.
+`khaoz_gpu_device_read_loss` returns the call, the result and Metal's own description at any time. A frame
+boundary that loses the window surface succeeds with `KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST` once.
+
+`khaoz_gpu_device_read_counters` samples a Vulkan or Metal device from any thread without a
 registry or device lock or a driver call. Initialize the output size and version before the call.
 It reports cumulative drain and ring-stall counts and nanoseconds while the device token is live,
 including after a fault or device loss. Explicit drains and ordinary read maps poll the submitted
 cutoff and count waits for work still outstanding. Write-only maps and fenced probes leave the
-drain pair unchanged. A frame boundary waits outside the device
+drain pair unchanged. On Vulkan a frame boundary waits outside the device
 and submission gates when the next uniform segment is busy. A device-level uniform update
 counts each busy inactive segment whose write the GPU queue orders after earlier work. The
-outstanding gauge falls when the upload submission retires. Each atomic reading is whole.
-Frames begun and swapchain acquisition readings are zero on this headless provider.
-A live Metal token returns the typed unsupported refusal and clears a correctly sized output record.
+outstanding gauge falls when the upload submission retires. On Metal the claim of a segment by
+`khaoz_gpu_commands_begin` waits and counts the stall. A device-level uniform update also waits and counts one
+when submitted work still reads the written bytes of the only segment, or of a segment that an unsubmitted
+recording holds. Otherwise it counts each segment that has to take its bytes later, and the gauge falls when the
+claim of that segment writes them or when the buffer is released first.
+Each atomic reading is whole. Frames begun and swapchain acquisition readings are zero on a
+headless device.
 
-The candidate supports buffer and texture upload, copy, staging map and fenced readback.
+`khaoz_gpu_device_read_memory` is a cold read that takes locks. It returns the bytes that live buffers and textures
+asked for, the staging and uniform ring bytes behind them, the peak payload and the number of live resources. A
+resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
+buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
+driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
+Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
+type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
+their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
+land in slower memory while a shared block still has room. `architecture` says whether Metal memory is
+unified and is unknown on Vulkan. A Vulkan device still answers when its window close gave up or a submit had an
+unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its close has started, also when that
+close gave up.
+
+The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
 The device records the adapter's image format and usage profiles at startup. Texture creation
 checks the format, usage and shape against these profiles. `KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE`
@@ -648,7 +730,7 @@ Two images must share a sample count, and two staging textures may declare diffe
 An upload checks its region and payload length before the sample count. Texture creation refuses
 unknown usage flags as an invalid argument carrying the flags, after the nonzero shape, staging mix
 and format checks and before cube geometry. Staging textures use a buffer
-regardless of their declared sample count. The candidate aligns each mip to four bytes and limits
+regardless of their declared sample count. The C++ backend aligns each mip to four bytes and limits
 the padded buffer to `UINT32_MAX` bytes.
 
 Texture transfers select mip levels and actual array layers. Regional color copies accept
@@ -690,7 +772,7 @@ over-limit refusal reports the axis, count and limit. The managed bridge throws
 `ArgumentOutOfRangeException` with `ParamName` equal to `groupCountX`, `groupCountY` or
 `groupCountZ` and `ActualValue` equal to the rejected `uint` count.
 
-The Metal candidate resolves the bundled MSL kernel, reflects its active arguments and checks the local
+The C++ Metal backend resolves the bundled MSL kernel, reflects its active arguments and checks the local
 group against the adapter's per-axis limits and the pipeline's total thread limit. Its dispatch group counts
 cover the full unsigned range. A zero group axis records no GPU work after recording and pipeline admission.
 A serial compute encoder orders dispatches, and tracked buffers and images order render and blit handoffs
@@ -698,7 +780,7 @@ at encoder boundaries. Compute dispatch, buffer blits and unrelated mip generati
 attachment clears. Mip generation applies a clear owed to the texture's base level before the blit.
 Dispatch checks the bound layout for each reflected active set before encoding.
 A storage image binds the entire Private texture, including all array slices, with shader read and write access.
-The candidate advertises compute in its feature mask.
+The C++ backend advertises compute in its feature mask.
 
 `khaoz_gpu_commands_read_attachment_clear_state` reads the open or sealed Metal recording on its
 recording thread. Initialize `size` and `version` in `khaoz_gpu_attachment_clear_state` before calling.
@@ -707,7 +789,7 @@ mask and depth/stencil flag describe the clears still queued. The query performs
 wait. A new recording starts with an empty snapshot. Reads validate owner, command kind and record
 header. Refusals preserve the caller's record. Vulkan reports the typed unsupported reason.
 
-The Vulkan candidate reads the limits from the selected physical device. Compute recording
+The C++ Vulkan backend reads the limits from the selected physical device. Compute recording
 ends rendering before dispatch. Storage writes and read-only buffer accesses are tracked for
 the sets reachable through the current pipeline layout. A conflicting draw or dispatch emits
 one shader dependency barrier. Image layout transitions cover mip zero and every layer for a
@@ -719,7 +801,7 @@ format and attachment usage combination. The device-wide mask is the set callers
 across the engine's render targets. These masks describe admission. Texture creation still
 checks the requested extent and usage against the adapter. Timestamp valid bits, binary64
 period bits, diagnostics availability and storage texture formats are zero while unavailable.
-The Vulkan candidate advertises compute and completion fences in the feature mask.
+The C++ Vulkan backend advertises compute and completion fences in the feature mask.
 
 `khaoz_gpu_device_describe_v4` uses the device token to return its `khaoz_gpu_backend` value
 and the v3 capability record. Initialize the outer size and version. The capability record has
@@ -732,7 +814,7 @@ to validate a graphics pipeline against the framebuffer. Set `size` to the recor
 entries set to zero. `depth_format` is `UINT32_MAX` when depth is absent. `sample_count` gives the
 attachments' sample count.
 
-Both candidates describe offscreen and device-owned window framebuffers. The query leaves GPU and
+Both C++ backends describe offscreen and device-owned window framebuffers. The query leaves GPU and
 recording state untouched and can run while another thread records. A window reports one color,
 no depth and one sample before or after acquiring an image. Vulkan uses the negotiated format
 and reports `WINDOW_SURFACE_PROFILE` if the format is unavailable. Metal uses its configured BGRA8
@@ -745,7 +827,7 @@ render target to a single-sample texture of the same dimensions and format. A
 The shared entry checks the handle kinds, ownership, record header and texture shape
 before dispatch, and reports a shape mismatch before a closed recording. An unsupported backend refuses after handle admission, before texture shape validation.
 Both entries refuse reentry from a validation sink delivering for the same
-device. The Vulkan candidate ends rendering before recording the resolve and retains both textures
+device. The C++ Vulkan backend ends rendering before recording the resolve and retains both textures
 through submission. Both settings keep source samples when the render pass stores the source attachment. The command list serializes
 recording while the resolve driver calls run outside the shared device lock.
 
@@ -790,7 +872,7 @@ request enables no native executable statistics or runtime invocation capture.
 The ABI's Available status means a snapshot was published. A complete Vulkan enumeration with zero
 statistics publishes an Unsupported compiler report that retains its executable rows. The result
 reports the availability reason, written bytes and required bytes when known. On this raw read, failed calls and
-unavailable results leave the byte span unchanged. The Vulkan candidate reports support in
+unavailable results leave the byte span unchanged. The C++ Vulkan backend reports support in
 `diagnostics_available` when the selected adapter advertises the executable extension and
 feature. `khaoz_gpu_device_describe_diagnostics` reports the adapter UUID, driver version and
 actual capture flags. Compiler capture must be requested before opening the device.
@@ -812,7 +894,7 @@ member names and object, array, string, unsigned 32-bit integer and null values.
 levels and a `CompilerFlags` string of at most 16,384 decoded UTF-8 bytes. Vulkan requires literal
 `CompilerFlags`. Metal accepts JSON escapes and valid surrogate pairs, preserving the original JSON bytes.
 The caller owns the schema
-and correspondence to the compiled pipeline. The managed Vulkan and Metal candidates supply a
+and correspondence to the compiled pipeline. The managed wrappers of both C++ backends supply a
 `GpuPipelineConstructionIdentity` for graphics creation. If the Metal flags exceed the wire budget,
 the native witness uses `metal.compiler-flags.sha256:` followed by the SHA-256 of the managed flag text
 in UTF-8. The managed construction identity keeps the full flags and bundle names. The Metal compute
@@ -846,8 +928,17 @@ keep the full set alive through submission retirement. Resource sets support fra
 uniforms, read-only and writable structured buffers, sampled and storage textures, and samplers.
 Graphics pipelines compile from the program's shader modules and entry points. Each ordered
 set layout list shares one pipeline layout. Dynamic rendering takes the color and depth formats
-from the pipeline description, and the driver cache lives in memory for the device's lifetime.
+from the pipeline description.
 The pipeline and its layout stay alive through any recording that retains them.
+
+One `VkPipelineCache` per device serves graphics and compute pipelines.
+`khaoz_gpu_device_seed_pipeline_cache` gives it the bytes of an earlier run, once and before the
+first pipeline. A driver that refuses them returns `KHAOZ_GPU_REASON_PIPELINE_CACHE_SEED`, and the
+device goes on with an empty cache. `khaoz_gpu_device_read_pipeline_cache` reports the adapter identity
+that keys a cache file, the size, and the bytes when the caller's buffer holds all of them. A lost
+device refuses the read. The caller owns the file, and the library opens none. Both calls run
+outside the device mutex, and teardown waits for them. A device that captures compiler statistics
+compiles without the cache.
 Color and depth attachments and graphics pipelines share the framebuffer's sample count. The device
 description reports separate masks for attachment-only and sampled attachment use. The common sample
 mask intersects the engine's render target formats and color, depth and stencil framebuffer limits.
@@ -958,14 +1049,13 @@ ABI refuses calls into the same device on the delivering thread with `KHAOZ_GPU_
 For the frame boundary, this refusal also applies during final delivery after the device token is detached.
 Calls from a sink defer exit delivery to the next blocking boundary or teardown. Teardown from a sink
 uses the same refusal when the target's delivery is busy. The
-managed candidate logs warnings and errors through the shared pump, which reports a strict
+managed wrapper logs warnings and errors through the shared pump, which reports a strict
 error at creation, submission or wait. The native error count remains available in every armed mode.
 
-The internal Vulkan candidate uses the existing managed provider slot. The package's public
-registration selects the managed Vulkan provider. The candidate requires the shared native
+Public registration seats the C++ Vulkan backend under `GpuBackendKind.VulkanNative`. It requires the shared native
 package at the engine version and reports the RID and both ABI values when its runtime is
-unavailable. The candidate prelinks its required CoreCLR imports at startup so native library
-resolution stays outside the frame path. The headless candidate reports `DriverCommandLists=true`,
+unavailable. The C++ backend prelinks its required CoreCLR imports at startup so native library
+resolution stays outside the frame path. The headless C++ backend reports `DriverCommandLists=true`,
 `DriverConcurrentCreates=false` and completion fences. It reports timestamps when the selected
 graphics queue has 1 to 64 valid counter bits and the physical device supplies a finite positive
 tick period. A Vulkan recording retains its pools through completion. Resolving uses preallocated
@@ -992,7 +1082,7 @@ the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps bo
 `vulkan-textured-results`.
 
 When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
-own ASan and UBSan library, repeats the candidate test against it and keeps its results in
+own ASan and UBSan library, repeats the C++ backend test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
 occlusion, the combined point shadow scenario, the character scene and the combined casting skins, both
@@ -1715,7 +1805,7 @@ record to report the new refusal, even when another pass refused the frame that 
 from the last successful prepare. Pass a null destination and zero capacity to query its size.
 An inactive image has size zero. A short destination returns the capacity refusal, the image
 kind and required and supplied byte counts. The diagnostics layouts follow the shaders.
-The model, instance and post images reuse capacity across frames. Both candidate GPU backends
+The model, instance and post images reuse capacity across frames. Both C++ GPU backends
 use identity clip correction, with Vulkan's negative-height viewport matching Metal's clip Y.
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
@@ -4178,7 +4268,8 @@ separate reference to the checked module so the runtime can release a losing con
 ## Native-backed managed tests
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
-`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
+`[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
+`[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
 `KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
@@ -4201,7 +4292,11 @@ refusal also runs against the staged shipping library. The startup refusals run 
 `khaoz_native_stale_abi_fixture`, `khaoz_native_missing_export_fixture`, `khaoz_native_diagnostics_fixture`,
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
-capture replay uses SDL's headless dummy driver, which supports relative mouse mode.
+capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
+replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
+Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
+first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
+includes it.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -4218,12 +4313,14 @@ renderer warm-up. The build job requires the WorldData test project
 when the fixture build includes `worlddata`. The physics job requires the TileWorld physics test project and its suite.
 Each listed project must produce a passing, nonempty result
 with no skips. Suites with required witnesses check their names in the TRX so a passing unrelated
-case cannot hide an omitted witness.
+case cannot hide an omitted witness. On a Windows host the Render tests must include the Direct3D 11 window case.
 
 Product CI stages verified host parts before building selected physics or world-data tests.
-Release CI uses verified Product CI artifacts for packaging. Standalone GPU, foliage, terrain and
-tooling test jobs can qualify an in-job host library when a retained stage is unavailable.
-Evidence runs that identify a specific GPU producer use its verified artifact.
+Release CI uses verified Product CI artifacts for packaging. Standalone foliage, terrain and tooling
+test jobs and the GPU jobs on Direct3D 11 can qualify an in-job host library when a retained stage is
+unavailable. That library has no `gpu` domain. The GPU jobs on Vulkan and Metal test the C++ backends, so
+they fail without a retained stage. Evidence runs that identify a specific GPU producer use its verified
+artifact.
 On pull requests targeting main, GPU, terrain and navigation use their RID part from the
 Product CI run or an attested retained part resolved by Scope. They keep their normal filters. A narrow CI filter uses the `NativePhysicsStageCanary` trait to
 require one successful Jolt test before applying its regular filter. The PR receipt binds the

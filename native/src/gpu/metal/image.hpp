@@ -43,6 +43,7 @@ struct texture {
     staging_layout layout(image_plane plane) const noexcept;
     NS::SharedPtr<MTL::Texture> image;
     std::shared_ptr<buffer> readback;
+    gpu::memory_lease memory;
 };
 
 struct sampler {

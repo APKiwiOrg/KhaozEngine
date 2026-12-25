@@ -74,6 +74,11 @@ foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
     add_subdirectory("src/${domain}")
 endforeach()
 
+if(KHAOZ_NATIVE_PRECOMPILED_HEADERS)
+    include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PrecompiledHeaders.cmake")
+    khaoz_precompile_headers("${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 set(area_manifest "${CMAKE_CURRENT_SOURCE_DIR}/areas.txt")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${area_manifest}")
 file(STRINGS "${area_manifest}" areas)

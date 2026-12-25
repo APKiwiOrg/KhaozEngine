@@ -58,6 +58,43 @@ The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativ
 `dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
 library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
 
+### Local development build
+
+`macos-arm64-dev` is `macos-arm64` with precompiled headers, for repeated builds on a Mac. Configure it once per
+worktree and build the same folder, `native/out/build/macos-arm64-dev`, again after each change:
+
+```sh
+cd native
+cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
+cmake --build --preset macos-arm64-dev
+ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+```
+
+The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
+
+| Preset | Use |
+| --- | --- |
+| `macos-arm64-dev` | Repeated local builds and tests. Never evidence for a gate |
+| `macos-arm64`, `linux-x64`, `linux-arm64`, `windows-x64` | Shipping, hosted and qualified builds, and every gate |
+| `linux-x64-asan` | The sanitizer and lint job |
+
+A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
+that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`.
+
+[`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
+more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
+volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
+one.
+
+The header is parsed with the options its users share, and a source with other options builds without it. Clang marks
+a function for strict floating point when it parses it. With a header parsed without `-frounding-math`, `std::isnan`
+compiles to other instructions in the world data sources and fewer library calls are inlined. Contraction options are
+read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+
+`cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
+warning has no object, and the next build compiles it again.
+
 ### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked

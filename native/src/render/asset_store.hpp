@@ -33,6 +33,10 @@ struct mesh_view {
     ground_surface ground;
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
+    // Splat ground is terrain, with or without its material. Every other mesh always casts.
+    [[nodiscard]] bool casts_shadows(bool terrain_casts) const noexcept {
+        return terrain_casts || ground.program != KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT;
+    }
 };
 
 struct skinned_mesh_view {

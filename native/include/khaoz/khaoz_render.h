@@ -207,7 +207,7 @@ typedef struct khaoz_render_shadow_settings {
     uint32_t cascade_count;
     uint32_t cascade_culling;
     int32_t cull_merge_gap;
-    uint32_t terrain_casts_shadows;
+    uint32_t terrain_casts_shadows; /* Lets splat ground cast, also for point lights without a shadow mode. */
     uint32_t fused_transforms;
     float near_distance;
     float max_distance;

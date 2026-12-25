@@ -59,20 +59,20 @@ uint64_t caster_word(const rigid_shadow_source& source) noexcept {
 
 } // namespace
 
-void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused,
-                                   uint64_t interior_version) {
-    interior_version_ = interior_version;
+void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets,
+                                   const point_caster_rules& rules) {
+    interior_version_ = rules.interior_version;
     casters_.clear();
     index_.reset();
     for (const auto& run : rigid.runs) {
         const auto mesh = assets.mesh_for_packet(run.mesh_key);
-        if (!mesh)
+        if (!mesh || !mesh->casts_shadows(rules.terrain_casts))
             continue;
         for (uint32_t slot = run.start; slot < run.start + run.count; ++slot) {
             const auto& source = rigid.shadow_sources[slot];
             if (source.casts()) {
                 casters_.push_back({*mesh, run.mesh_key, slot, source});
-                index_.add(shadow_world_sphere(source, mesh->shadow_bounds, fused));
+                index_.add(shadow_world_sphere(source, mesh->shadow_bounds, rules.fused_transforms));
             }
         }
     }

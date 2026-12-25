@@ -210,7 +210,7 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.Assets 16 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
-        khaoz_add_doctest(render.Device.GroundMaterials 6 ${portable} --test-suite=RenderGroundMaterials)
+        khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
             PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)

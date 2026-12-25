@@ -100,7 +100,7 @@ void directional_shadow_pass::prepare(pass_context& context) {
         return;
     if (!atlas_)
         configure(context.renderer, {settings.resolution, settings.cascade_count});
-    casters_.collect(frame.images.rigid, context.renderer.assets, settings.fused_transforms != 0);
+    casters_.collect(frame.images.rigid, context.renderer.assets, settings);
     diagnostics_.cascade_count = fits.count;
     diagnostics_.caster_candidates = candidates_;
     diagnostics_.skinned_caster_count = frame.images.skins.caster_count;

@@ -1784,6 +1784,11 @@ apply replacements through `khaoz_render_configure_shadow_layout` before prepari
 Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
 are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+
+A mesh of `ground.splat` is terrain, with or without its material. It casts into the cascades and the point faces only when
+block 4 sets `terrain_casts_shadows`, which counts for the point faces also when the block asks for no key shadow. A change
+of it redraws the cascade atlas and every kept face that terrain touches. Every other mesh casts whatever it says, tile
+ground included.
 A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
 complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
 threshold, complement and flag, and a caster span ends where the kind changes. A solid mesh draws with

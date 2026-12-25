@@ -1,4 +1,6 @@
 #include "render/asset_checks.hpp"
+#include "render/directional_shadow_casters.hpp"
+#include "render/point_shadow_casters.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <algorithm>
@@ -408,6 +410,66 @@ TEST_SUITE("RenderGroundMaterials") {
             CHECK(surface_of(chunk).set.id() == 0);
             for (const auto token : {terrain, chunk, layers})
                 ok(khaoz_assets_release(renderer, token, nullptr));
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("TerrainCastsOnlyWhereTheSceneLetsIt") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            const auto renderer = scene.renderer;
+            register_ground_programs(renderer);
+            const auto layers = create_array(renderer, {.layers = KHAOZ_ASSETS_GROUND_SPLAT_LAYERS});
+            const auto splat = create_ground(renderer, splat_request(1, layers, layers));
+            const auto tile = create_ground(renderer, ground_request(2, layers));
+            create_mesh(renderer,
+                        ground_mesh({.material = tile, .program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE, .key = 1}));
+            create_mesh(renderer,
+                        ground_mesh({.material = splat, .program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, .key = 2}));
+            create_mesh(renderer, ground_mesh({.material = 0, .program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, .key = 3}));
+            std::array<khaoz_render_rigid_instance, 3> drawn{};
+            for (uint64_t key = 1; auto& instance : drawn) {
+                instance.mesh_key = key++;
+                instance.flags = KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
+                for (const size_t diagonal : {0, 5, 10, 15})
+                    instance.transform[diagonal] = 1;
+            }
+            packed_rigid_instances rigid;
+            rigid.pack(std::as_bytes(std::span{drawn}), {}, {}, true);
+
+            directional_shadow_casters cascades;
+            point_shadow_casters faces;
+            const point_shadow_source light{};
+            const auto counted = [&](bool terrain_casts) {
+                khaoz_render_shadow_settings settings{};
+                settings.terrain_casts_shadows = terrain_casts ? 1 : 0;
+                const auto& assets = resolve(renderer).assets;
+                cascades.collect(rigid, assets, settings);
+                faces.collect(rigid, assets, {.terrain_casts = terrain_casts});
+                std::vector<point_caster_span> spans;
+                faces.append_spans({.radius = 10}, point_caster_layer::all, spans);
+                return std::array<size_t, 2>{cascades.candidates(), spans.size()};
+            };
+            const auto signature = [&] {
+                point_shadow_request request{.source = &light, .absolute = {.radius = 10}, .relative = {}};
+                faces.classify(request);
+                return request.signature;
+            };
+            CHECK(counted(false) == std::array<size_t, 2>{1, 1});
+            const auto without = signature();
+            cascades.commit();
+            CHECK(counted(false) == std::array<size_t, 2>{1, 1});
+            CHECK_FALSE(cascades.changed());
+            CHECK(signature() == without);
+
+            CHECK(counted(true) == std::array<size_t, 2>{3, 3});
+            CHECK(cascades.changed());
+            CHECK(signature() != without);
+            cascades.commit();
+            CHECK(counted(false) == std::array<size_t, 2>{1, 1});
+            CHECK(cascades.changed());
+            CHECK(signature() == without);
         }
         device.verify_and_close();
     }

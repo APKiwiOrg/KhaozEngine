@@ -336,8 +336,8 @@ The check does not see everything:
 - **A test that runs on one backend only.** It counts as run when one job passed it. The full suites of the
   [Gate 3 run set](../CROSS-PLATFORM.md#gate-3-receipt) cover every backend.
 - **A row of a theory.** A theory counts as run when one of its rows passed. A row that every job skips is not named.
-- **A test that only a Windows or macOS build has.** The names come from the Linux build, so such a test is not missed
-  when no job selects it.
+- **A test that only a Windows or macOS build has.** The names come from the Linux build, so the check does not notice
+  when no job selects such a test.
 - **A test that returns early.** It counts as passed. A test that lacks something it needs has to skip with its reason.
 - **A native test that no CTest run selects.** Only C# names are listed. `native/ci/required-ctest` requires the GPU and
   render cases by name.

@@ -2,14 +2,17 @@
 
 from contextlib import redirect_stderr, redirect_stdout
 from email.message import Message
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import importlib.util
 from io import BytesIO, StringIO
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -28,15 +31,27 @@ sys.modules[SPEC.name] = RULE
 SPEC.loader.exec_module(RULE)
 ROSTER = json.loads(RULE.ROSTER.read_text())
 LOCAL = "./.github/workflows/"
-# A call with one of these conditions never runs below Product CI.
-ELSEWHERE = ("github.event_name == 'workflow_dispatch' && ", "inputs.pr-stage-source == ''")
+# How the condition of a call starts when the scope of a landing decides.
+SCOPED = "!cancelled() && needs.scope.result == 'success' && "
+# Each of these is false in a landing, and so is a condition that only joins it to others with &&.
+ELSEWHERE = {"github.event_name == 'workflow_dispatch'", "inputs.pr-stage-source == ''"}
+PLAIN = re.compile(r"always\(\)|[\w.-]+ [!=]= '[^']*'")
+
+
+def landing_makes_call(condition):
+    if condition is None or condition.startswith(SCOPED):
+        return True
+    parts = condition.split(" && ")
+    if all(PLAIN.fullmatch(part) for part in parts) and not ELSEWHERE.isdisjoint(parts):
+        return False
+    raise ValueError(f"Does a landing make this call? Teach landing_makes_call its condition: {condition}")
 
 
 def landing_workflows(name="product-ci.yml"):
     """The workflow of a landing with every workflow that it can call."""
     found = {name: Document(name, (ROOT / ".github/workflows" / name).read_text()).read()}
     for job in found[name]["jobs"].values():
-        if job.get("uses", "").startswith(LOCAL) and not any(part in str(job.get("if")) for part in ELSEWHERE):
+        if job.get("uses", "").startswith(LOCAL) and landing_makes_call(job.get("if")):
             found |= landing_workflows(job["uses"].removeprefix(LOCAL))
     return found
 
@@ -152,9 +167,10 @@ def archive(**files):
 
 def refused(code, body=b"", **headers):
     message = Message()
+    body = body if isinstance(body, BytesIO) else BytesIO(body)
     for name, value in headers.items():
         message[name.replace("_", "-")] = str(value)
-    return HTTPError("https://example.test", code, "refused", message, BytesIO(body))
+    return HTTPError("https://example.test", code, "refused", message, body)
 
 
 def listing(key, *rows):
@@ -174,22 +190,49 @@ GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RU
 DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
 
 
+class Stalled(BytesIO):
+    def read1(self, size=-1):
+        raise TimeoutError
+
+    read = read1
+
+
 class DownloadTests(unittest.TestCase):
     """GitHub answers each request with the next entry of its list, and stays with the last one."""
 
+    def dripping(self, content, seconds):
+        """An answer that needs these seconds of the test's clock for each tenth of its content."""
+        test, size = self, len(content) // 9
+
+        class Dripping(BytesIO):
+            def read1(self, _=-1):
+                test.clock += seconds
+                return super().read1(size)
+
+            def read(self, wanted=-1):
+                return b"".join(iter(self.read1, b""))
+
+        return lambda: Dripping(content)
+
     def ask(self, action, answers):
-        asked, self.waits = [], []
+        asked, self.waits, self.clock, self.timeouts = [], [], 0, []
+
+        def pause(seconds):
+            self.waits.append(seconds)
+            self.clock += seconds
 
         def answer(request, timeout):
+            self.timeouts.append(timeout)
             endpoint = request.full_url.partition("/actions/")[2].partition("?")[0]
             asked.append(endpoint)
             given = answers[endpoint]
             given = given[min(asked.count(endpoint), len(given)) - 1] if isinstance(given, list) else given
             if isinstance(given, Exception):
                 raise given
-            return BytesIO(given)
+            return given() if callable(given) else BytesIO(given)
 
-        with tempfile.TemporaryDirectory() as scratch, patch.object(RULE, "urlopen", answer), patch.object(RULE, "sleep", self.waits.append), \
+        with tempfile.TemporaryDirectory() as scratch, patch.object(RULE, "urlopen", answer), patch.object(RULE, "sleep", pause), \
+                patch.object(RULE, "monotonic", lambda: self.clock), \
                 patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/engine", "GH_TOKEN": "token", "GITHUB_STEP_SUMMARY": scratch + "/summary"}), \
                 redirect_stderr(StringIO()), redirect_stdout(StringIO()) as self.output:
             return action(Path(scratch) / "results")
@@ -202,8 +245,10 @@ class DownloadTests(unittest.TestCase):
         return self.ask(action, {"runs/7/jobs": listing("jobs", LINUX, VERDICT), "runs/7/artifacts": listing("artifacts", ARCHIVE),
                                  "artifacts/1/zip": GOOD, **answers})
 
-    def landing(self, answers, full="true", reused=None):
+    def landing(self, answers, full="true", reused=None, unset=()):
         def action(folder):
+            for name in unset:
+                del os.environ[name]
             command = ["script", "landing", str(folder), "--run", "7", "--full", full, *(["--reused", reused] if reused else [])]
             roster = folder.with_name("roster.json")
             roster.write_text(json.dumps(dict(groups=[], tests=[])))
@@ -217,7 +262,9 @@ class DownloadTests(unittest.TestCase):
         for name, endpoint, fault in (
                 ("server", "artifacts/1/zip", refused(502)), ("network", "runs/7/jobs", URLError("reset")),
                 ("time", "artifacts/1/zip", TimeoutError()), ("broken JSON", "runs/7/artifacts", b'{"total_count": 1, "arti'),
-                ("other JSON", "runs/7/jobs", b"{}"), ("no archive", "artifacts/1/zip", b"PK"), ("damaged archive", "artifacts/1/zip", DAMAGED)):
+                ("other JSON", "runs/7/jobs", b"{}"), ("a JSON list", "runs/7/artifacts", b"[]"),
+                ("refusal without its text", "runs/7/jobs", refused(403, Stalled())),
+                ("no archive", "artifacts/1/zip", b"PK"), ("damaged archive", "artifacts/1/zip", DAMAGED)):
             with self.subTest(name):
                 good = {"artifacts/1/zip": GOOD, "runs/7/jobs": listing("jobs", LINUX), "runs/7/artifacts": listing("artifacts", ARCHIVE)}[endpoint]
                 self.assertEqual({(PROJECT, RUNS)}, self.fetch({endpoint: [fault, fault, fault, good]}))
@@ -237,6 +284,51 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(RULE.Unavailable):
             self.fetch({"artifacts/1/zip": [refused(429, retry_after=3600), GOOD]})
         self.assertEqual([], self.waits)
+
+    def test_an_answer_that_only_drips_ends_at_the_time_limit(self):
+        piece = RULE.SECONDS // 4
+        self.assertEqual({(PROJECT, RUNS)}, self.fetch({"artifacts/1/zip": [self.dripping(GOOD, piece), GOOD]}))
+        self.assertEqual([5], self.waits)
+        self.assertLessEqual(self.clock, RULE.SECONDS + piece + 5)
+        self.assertLessEqual(max(self.timeouts), RULE.SECONDS)
+
+    def test_the_token_does_not_follow_an_archive_to_its_host(self):
+        seen = {}
+
+        class Host(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen[self.server.server_port] = self.headers.get("Authorization")
+                storage = self.server is hosts[1]
+                self.send_response(200 if storage else 302)
+                if not storage:
+                    self.send_header("Location", f"http://localhost:{hosts[1].server_port}/archive")
+                self.end_headers()
+                self.wfile.write(GOOD if storage else b"")
+
+            def log_message(self, *_):
+                pass
+
+        hosts = [HTTPServer(("127.0.0.1", 0), Host) for _ in range(2)]
+        for host in hosts:
+            threading.Thread(target=host.serve_forever, daemon=True).start()
+            self.addCleanup(host.server_close)
+            self.addCleanup(host.shutdown)
+        api, storage = (host.server_port for host in hosts)
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+                "GITHUB_API_URL": f"http://127.0.0.1:{api}", "GITHUB_REPOSITORY": "owner/engine", "GH_TOKEN": "token", "no_proxy": "*"}):
+            RULE.GitHub().unpack(ARCHIVE, folder)
+            self.assertTrue((Path(folder) / "tests.trx").is_file())
+        self.assertEqual({api: "Bearer token", storage: None}, seen)
+
+    def test_a_check_without_its_token_or_repository_says_so(self):
+        for unset in (["GH_TOKEN"], ["GITHUB_REPOSITORY"], ["GH_TOKEN", "GITHUB_REPOSITORY"]):
+            for full, expected in (("true", 1), ("false", 0)):
+                with self.subTest(unset=unset, full=full):
+                    self.assertEqual(expected, self.landing({}, full=full, unset=unset))
+                    self.assertEqual(([], []), (self.timeouts, self.waits))
+                    for part in (RULE.SETUP, *unset):
+                        self.assertIn(part, self.output.getvalue())
+                    self.assertNotIn(RULE.MISSING, self.output.getvalue())
 
     def test_the_archive_of_the_last_attempt_counts(self):
         older = dict(ARCHIVE, id=5, created_at="2026-01-01T09:00:00Z")
@@ -316,6 +408,11 @@ class RepositoryTests(unittest.TestCase):
         named = {name for line in lines for name in self.SCRIPT.findall(line)} - seen
         return any(self.starts_tests((ROOT / name).read_text(), seen | named) for name in named if (ROOT / name).is_file())
 
+    def step_starts_tests(self, step):
+        # A job can check this repository out into a folder of its own and use the action from there.
+        local = re.fullmatch(r"\./(?:[\w-]+/)?(\.github/actions/[\w-]+)", step.get("uses", ""))
+        return self.starts_tests((ROOT / local[1] / "action.yml").read_text() if local else step.get("run", ""))
+
     def test_the_scripts_that_start_tests_are_seen(self):
         for name, starts in (("scripts/ci-product-sql.sh", True), ("scripts/test-native-physics-stage.sh", True),
                              ("native/scripts/run-managed-tests.py", True), ("native/scripts/test-sanitized-gpu-driver.sh", True),
@@ -323,13 +420,23 @@ class RepositoryTests(unittest.TestCase):
             with self.subTest(name):
                 self.assertEqual(starts, self.starts_tests(f"sh {name} now"))
 
+    def test_a_call_is_left_out_only_by_a_condition_that_is_known(self):
+        dispatch = "github.event_name == 'workflow_dispatch' && inputs.legs == 'desktop-packed'"
+        self.assertTrue(landing_makes_call(None))
+        self.assertTrue(landing_makes_call(SCOPED + "needs.scope.outputs.pr-gpu == 'true'"))
+        self.assertFalse(landing_makes_call(dispatch))
+        for unknown in (f"!({dispatch})", f"{dispatch} || inputs.always == 'true'", "inputs.legs == 'desktop-packed'",
+                        f"!(inputs.more == 'true' && {dispatch})"):
+            with self.subTest(unknown), self.assertRaises(ValueError):
+                landing_makes_call(unknown)
+
     def test_every_job_that_runs_tests_keeps_its_results(self):
         found = 0
         for file, workflow in WORKFLOWS.items():
             for name, job in workflow["jobs"].items():
                 steps = job.get("steps", [])
                 kept = {step["name"].removeprefix(RULE.KEEP): step for step in steps if step.get("name", "").startswith(RULE.KEEP)}
-                if not any(self.starts_tests(step.get("run", "")) for step in steps):
+                if not any(map(self.step_starts_tests, steps)):
                     self.assertFalse(kept)
                     continue
                 found += 1

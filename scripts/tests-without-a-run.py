@@ -26,6 +26,7 @@ KEEP = "Keep test results: "
 FULL = "ci-passed-full-"
 NAMES = "test-names.txt"
 MISSING = "The result files of this landing are missing"
+SETUP = "The check for tests without a run is not set up"
 CTEST = "CTest"
 VERDICT = "CI passed"
 SECONDS = 120
@@ -40,7 +41,7 @@ SHOWN = 10
 
 
 # Every way in which an answer can be missing, broken off or damaged.
-FAULTS = (OSError, HTTPException, ValueError, LookupError, EOFError, RuntimeError, BadZipFile, zlib.error)
+FAULTS = (OSError, HTTPException, ValueError, TypeError, LookupError, EOFError, RuntimeError, BadZipFile, zlib.error)
 DAMAGED = (ET.ParseError, ValueError, LookupError, AttributeError)
 
 
@@ -60,6 +61,13 @@ class Evidence:
         return self.ran | self.skipped.keys() | self.listed
 
 
+def names_a_rate_limit(error):
+    try:
+        return b"secondary rate" in error.read1(CHUNK)
+    except FAULTS:
+        return False
+
+
 def rate_limit_wait(error):
     """The seconds until GitHub takes requests again, or None when the error is no rate limit."""
     if getattr(error, "code", None) not in (403, 429):
@@ -71,7 +79,7 @@ def rate_limit_wait(error):
         named.append(max(0, int(headers["x-ratelimit-reset"]) - time()) + 1)
     if named:
         return max(named)
-    return RATE_LIMIT_SECONDS if used_up or error.code == 429 or b"secondary rate" in error.read(CHUNK) else None
+    return RATE_LIMIT_SECONDS if used_up or error.code == 429 or names_a_rate_limit(error) else None
 
 
 class GitHub:
@@ -79,16 +87,18 @@ class GitHub:
 
     def __init__(self):
         self.base = f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}/actions/"
+        self.token = os.environ["GH_TOKEN"]
         self.end = monotonic() + BUDGET_SECONDS
 
     def attempt(self, endpoint, take):
         end = min(self.end, monotonic() + SECONDS)
         request = Request(self.base + endpoint, headers={"Accept": "application/vnd.github+json"})
         # An archive is a redirect to another host, which must not get the token.
-        request.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+        request.add_unredirected_header("Authorization", "Bearer " + self.token)
         with tempfile.TemporaryFile() as content:
             with urlopen(request, timeout=max(1, end - monotonic())) as answer:
-                while chunk := answer.read(CHUNK):
+                # Not read, which waits for a whole chunk however slowly it comes.
+                while chunk := answer.read1(CHUNK):
                     if monotonic() > end:
                         raise TimeoutError("no whole answer in time")
                     content.write(chunk)
@@ -111,7 +121,7 @@ class GitHub:
     def rows(self, endpoint, key):
         def page(content):
             answer = json.load(content)
-            return answer[key], answer["total_count"]
+            return list(answer[key]), int(answer["total_count"])
 
         found = []
         while True:
@@ -330,6 +340,9 @@ def main():
         return check(args.folders, roster["tests"])
     shutil.rmtree(args.folder, ignore_errors=True)
     judged = args.full == "true"
+    if unset := [name for name in ("GH_TOKEN", "GITHUB_REPOSITORY") if not os.environ.get(name)]:
+        report(SETUP, [f"It needs {' and '.join(unset)}.", "  This says nothing about a test."], judged)
+        return int(judged)
     runs = [(args.run, judged and not args.reused)]
     github = GitHub()
     try:

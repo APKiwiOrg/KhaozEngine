@@ -98,11 +98,26 @@ the lint database below.
 
 [`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
 does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
-build. It takes the native files changed since the merge base with `origin/main` and parses each unit that used the
-precompiled header and is changed or reads a changed header. Ninja's dependency log names those units, and the dev
-build has compiled the others without the header. The check exits 1 with a `FAILED` line for a source that does not
-parse, and with an `UNCHECKED` line for a changed file that no unit of the build reads, such as a source of another
-platform or a header without an includer. Those need a host or a set of domains that compiles them.
+build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
+changed file that the build reads. A path passes only when the script can show that everything that reads it was parsed
+or compiled without the precompiled header:
+
+- Ninja's dependency log names the units that read a file, whatever kind of file it is.
+- A file that decided the configuration, such as a `CMakeLists.txt`, a template or an export list, counts as read by
+  every unit.
+- The includes and the build files of the whole folder name the readers that this build does not compile, such as the
+  sources of another platform or of a domain that is not configured.
+
+| Exit status | Meaning |
+| --- | --- |
+| 0 | Every changed path passed |
+| 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
+| 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
+
+The check parses 60 units at most, which stays within two minutes at load 75, where 92 units took 134 s. It leaves out
+the paths with the most readers first, such as a build file or `khaoz_core.h`, which more than 400 units read.
+`--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
+C# and the tests of the scripts are left out, because no native build reads them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS

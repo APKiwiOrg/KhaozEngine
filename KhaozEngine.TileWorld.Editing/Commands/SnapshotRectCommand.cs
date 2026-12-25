@@ -146,7 +146,7 @@ public sealed class SnapshotRectCommand : TileCommandBase
     void RestoreTiles(TileWorldDocument doc, TileRegion region, NullTileLayers absent, PlaneCapture c)
     {
         absent.Reapply(region, c.Plane);
-        TileRect tiles = region.Coord.Rect.Intersect(_rect);
+        TileRect tiles = Within(region.Coord, _rect.X, _rect.Z, _rect.Width, _rect.Height);
         for (int z = tiles.Z; z < tiles.Z1; z++)
             for (int x = tiles.X; x < tiles.X1; x++)
             {
@@ -168,10 +168,19 @@ public sealed class SnapshotRectCommand : TileCommandBase
             region.Dirty = true;
             return;
         }
-        TileRect corners = region.Coord.Rect.Intersect(CornerRect());
+        TileRect corners = Within(region.Coord, _rect.X, _rect.Z, _rect.Width + 1, _rect.Height + 1);
         for (int z = corners.Z; z < corners.Z1; z++)
             for (int x = corners.X; x < corners.X1; x++)
                 doc.SetCornerHeightCm(x, z, c.Plane, c.Corners[(z - _rect.Z) * (_rect.Width + 1) + x - _rect.X]);
+    }
+
+    // The last region ends behind the largest coordinate, so its own rect has no far edge to clip with.
+    static TileRect Within(RegionCoord region, int x, int z, int width, int height)
+    {
+        int x0 = Math.Max(region.OriginX, x), z0 = Math.Max(region.OriginZ, z);
+        long x1 = Math.Min((long)region.OriginX + TileRegion.Size, (long)x + width);
+        long z1 = Math.Min((long)region.OriginZ + TileRegion.Size, (long)z + height);
+        return new TileRect(x0, z0, (int)Math.Max(0, x1 - x0), (int)Math.Max(0, z1 - z0));
     }
 
     // One wider and one taller than the tiles, so the far corner column and row can lie in the next region.

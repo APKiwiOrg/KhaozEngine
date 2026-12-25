@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
+using System.Collections.Immutable;
 using System.Linq;
 
 namespace KhaozEngine.TileWorld;
@@ -15,8 +15,9 @@ public sealed class TileFoliageLayer
     public const int MaxDensitySamples = 16_777_216;
 
     readonly byte[] _density;
-    readonly ReadOnlyCollection<TileFoliageArchetype> _archetypes;
-    readonly ReadOnlyCollection<ushort> _allowedUnderlays;
+    // Array.AsReadOnly would hand out its array through ICollection.SyncRoot.
+    readonly IReadOnlyList<TileFoliageArchetype> _archetypes;
+    readonly IReadOnlyList<ushort> _allowedUnderlays;
 
     public string Id { get; }
     public int Plane { get; }
@@ -53,8 +54,8 @@ public sealed class TileFoliageLayer
         ScaleMin = row.ScaleMin;
         ScaleMax = row.ScaleMax;
         RootOffset = row.RootOffset;
-        _archetypes = Array.AsReadOnly(row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToArray());
-        _allowedUnderlays = Array.AsReadOnly(row.AllowedUnderlays!.ToArray());
+        _archetypes = row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToImmutableArray();
+        _allowedUnderlays = row.AllowedUnderlays!.ToImmutableArray();
         ExcludeIndoors = row.ExcludeIndoors;
         ExcludeSolidObjects = row.ExcludeSolidObjects;
         DoorClearance = row.DoorClearance;
@@ -166,8 +167,8 @@ public sealed class TileFoliageLayer
         ScaleMin = scaleMin;
         ScaleMax = scaleMax;
         RootOffset = rootOffset;
-        _archetypes = Array.AsReadOnly(modelRows);
-        _allowedUnderlays = Array.AsReadOnly(materialRows);
+        _archetypes = ImmutableArray.Create(modelRows);
+        _allowedUnderlays = ImmutableArray.Create(materialRows);
         ExcludeIndoors = excludeIndoors;
         ExcludeSolidObjects = excludeSolidObjects;
         DoorClearance = doorClearance;

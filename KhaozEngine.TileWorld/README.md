@@ -124,8 +124,9 @@ changes.
 - **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
   coverage of the header, the foliage and the clearance. Its bytes are made again when something in it changed or when the
   publication before did not cover all of it.
-- **A scoped read between two full ones makes the next full one send every region.** A scoped publication covers only what
-  it names, so nothing says that the other regions are still current. The full read after that one sends what changed.
+- **A scoped publication makes the next full one send every region.** It covers only what it names, so nothing says that
+  the other regions are still current. The full read after that one sends what changed. A scoped read that finds a current
+  full publication uses that one and changes nothing.
 
 A native refusal gets no second try in another form. The next read sends the regions of the refused patch again.
 
@@ -428,7 +429,7 @@ Three objects keep that safe:
 | Object | Rule |
 | --- | --- |
 | The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
-| `TileLayerBuffer`, internal | One native share. It never points to other memory, and its finalizer ends the share |
+| `TileLayerBuffer`, internal | One native share. It never points to other memory. The share ends when no code can reach the buffer any more, also after the finalizer of another object handed its layer back |
 | `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
 
 - Whoever hands a buffer out calls `Lend` or `Share` on the document's thread. Both mark it first, and nobody takes the

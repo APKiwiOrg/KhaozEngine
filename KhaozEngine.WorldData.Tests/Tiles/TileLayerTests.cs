@@ -168,6 +168,47 @@ public sealed class TileLayerTests
         Assert.Same(lent, layer.Lend());
     }
 
+    private static TileLayer<short>? _handedBack;
+
+    private sealed class HandsItsLayerBack(TileLayer<short> layer)
+    {
+        ~HandsItsLayerBack() => _handedBack = layer;
+    }
+
+    [NativeFact]
+    public void ALayerThatAFinalizerHandsBackKeepsItsValuesUntilItIsReallyGone()
+    {
+        var start = Settle();
+        LeaveNew();
+        Assert.Equal(start.Holders + 1, Settle().Holders);
+        // The second time the layer has been through a finalizer already.
+        LeaveAgain();
+        Assert.Equal(start.Holders + 1, Settle().Holders);
+        CheckAndDrop();
+        Assert.Equal(start, Settle());
+
+        // Methods of their own, so no register of this one still names the layer.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Leave(TileLayer<short> layer) => _ = new HandsItsLayerBack(layer);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void LeaveNew() => Leave([1, 2, 3]);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void LeaveAgain()
+        {
+            Leave(_handedBack!);
+            _handedBack = null;
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void CheckAndDrop()
+        {
+            Assert.Equal([1, 2, 3], _handedBack!);
+            _handedBack = null;
+        }
+    }
+
     [NativeFact]
     public void EveryShareEndsOnceWithItsLayers()
     {

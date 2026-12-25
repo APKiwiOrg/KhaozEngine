@@ -113,6 +113,9 @@ The open world plus its editing state, and the one mutation path a frontend uses
   it. `MarkSaved()` seals the current gesture first, so a later same-gesture edit can never merge into the
   saved command and hide itself. If a fresh edit discards the history branch that held the saved point, that
   state is unreachable and `IsDirty` stays true until the next save.
+- An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, so `IsDirty` is
+  true after it, and the collision map and `PendingRebuilds` take the rects of the step. No event is raised. A save
+  made in that state stops counting with the next undo or redo.
 - `SealGesture()` forwards to the history.
 - `CommandApplied`, `CommandUndone` and `CommandRedone` fire after the collision map is up to date, carrying
   the command. `CommandApplied` fires on EVERY execute, including one that coalesced into the current undo

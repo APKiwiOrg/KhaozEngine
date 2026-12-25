@@ -39,6 +39,8 @@ public sealed class TileEditHistory
     /// <summary>The command that <see cref="Redo"/> would reapply next, or null when empty.</summary>
     internal ITileCommand? PeekRedo() => _redo.Count > 0 ? _redo[^1] : null;
 
+    internal bool Holds(ITileCommand command) => _undo.Contains(command) || _redo.Contains(command);
+
     /// <summary>Marks the end of the current gesture: the NEXT <see cref="Execute"/> never merges into the
     /// current top command (the same barrier mechanism Undo/Redo already use). Call on gesture end (drag
     /// release, focus loss). Idempotent.</summary>
@@ -61,10 +63,10 @@ public sealed class TileEditHistory
     {
         if (_undo.Count == 0) return false;
         ITileCommand c = _undo[^1];
+        _mergeBarrier = true;
         c.Revert(doc);
         _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(c);
-        _mergeBarrier = true;
         return true;
     }
 
@@ -74,10 +76,10 @@ public sealed class TileEditHistory
     {
         if (_redo.Count == 0) return false;
         ITileCommand c = _redo[^1];
+        _mergeBarrier = true;
         c.Apply(doc);
         _redo.RemoveAt(_redo.Count - 1);
         _undo.Add(c);
-        _mergeBarrier = true;
         return true;
     }
 }

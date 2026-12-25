@@ -156,11 +156,19 @@ public class CompositeAndSnapshotTests
     sealed class StubbornCommand(ITileCommand inner) : ITileCommand
     {
         public bool FailNextRevert { get; set; }
+        public bool FailAfterNextApply { get; set; }
 
         public string Label => inner.Label;
         public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
         public bool TryMerge(ITileCommand next) => false;
-        public void Apply(TileWorldDocument doc) => inner.Apply(doc);
+
+        public void Apply(TileWorldDocument doc)
+        {
+            inner.Apply(doc);
+            bool fail = FailAfterNextApply;
+            FailAfterNextApply = false;
+            if (fail) throw new TileWorldException("apply failed");
+        }
 
         public void Revert(TileWorldDocument doc)
         {
@@ -208,6 +216,136 @@ public class CompositeAndSnapshotTests
         Assert.True(ed.Undo());
 
         static ITileCommand Paint(ushort material, int x = 2) => new SetTilesCommand(new(x, 2, 2, 2), 0, material, null, null, null, null);
+    }
+
+    static ITileCommand Block() => new SetTilesCommand(new(3, 3, 1, 1), 0, null, null, null, null, TileSettings.Blocked);
+
+    static void AssertBlocked(TileEditingDocument ed, bool blocked)
+    {
+        Assert.Equal(blocked, ed.Document.GetSettings(3, 3, 0) == TileSettings.Blocked);
+        Assert.Equal(blocked, (ed.Collision.Get(3, 3, 0) & TileCollisionFlags.Blocked) != 0);
+        Assert.Contains(new TileDirtyRect(new(3, 3, 1, 1), 0), ed.PendingRebuilds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_undo_that_stops_half_way_is_a_change_and_no_save_of_it_names_a_later_state(bool saveBetween)
+    {
+        TileEditingDocument ed = Editing(out _);
+        ed.MarkSaved();
+        var first = new StubbornCommand(new SetTilesCommand(new(5, 5, 1, 1), 0, 7, null, null, null, null));
+        ed.Execute(new CompositeCommand("Two", [first, Block()]));
+        AssertBlocked(ed, true);
+
+        for (int round = 0; round < 2; round++)
+        {
+            // The first round leaves a save from before the step, the second one a save of the whole step.
+            ed.AcknowledgeRebuilds();
+            first.FailNextRevert = true;
+            Assert.Throws<TileWorldException>(() => ed.Undo());
+            Assert.True(ed.IsDirty);
+            AssertBlocked(ed, false);
+            if (saveBetween)
+            {
+                ed.MarkSaved();
+                Assert.False(ed.IsDirty);
+            }
+
+            Assert.True(ed.Undo());
+            Assert.Equal(saveBetween || round == 1, ed.IsDirty);
+            Assert.True(ed.Redo());
+            Assert.True(ed.IsDirty);
+            AssertBlocked(ed, true);
+            ed.MarkSaved();
+        }
+        Assert.True(ed.Undo());
+        Assert.True(ed.Redo());
+        Assert.False(ed.IsDirty);
+    }
+
+    [Fact]
+    public void A_redo_that_stops_half_way_is_a_change_until_the_next_save_of_a_whole_state()
+    {
+        TileEditingDocument ed = Editing(out _);
+        var step = new StubbornCommand(Block());
+        ed.Execute(step);
+        Assert.True(ed.Undo());
+        ed.MarkSaved();
+        ed.AcknowledgeRebuilds();
+        step.FailAfterNextApply = true;
+        Assert.Throws<TileWorldException>(() => ed.Redo());
+        Assert.True(ed.IsDirty);
+        AssertBlocked(ed, true);
+        ed.MarkSaved();
+        Assert.False(ed.IsDirty);
+
+        // Back at the depth of that save, but without what it held.
+        Assert.True(ed.Redo());
+        Assert.True(ed.Undo());
+        AssertBlocked(ed, false);
+        Assert.True(ed.IsDirty);
+
+        // A new edit drops the step, so a save counts again.
+        step.FailAfterNextApply = true;
+        Assert.Throws<TileWorldException>(() => ed.Redo());
+        ed.Execute(new SetTilesCommand(new(8, 8, 1, 1), 0, 6, null, null, null, null));
+        ed.MarkSaved();
+        Assert.True(ed.Undo());
+        Assert.True(ed.Redo());
+        Assert.False(ed.IsDirty);
+    }
+
+    [Fact]
+    public void An_edit_after_an_undo_that_threw_does_not_join_its_step()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld();
+        long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
+        var history = new TileEditHistory();
+        var move = new JoinsEverything();
+        history.Execute(doc, move);
+        Assert.Throws<TileWorldException>(() => history.Undo(doc));
+        history.Execute(doc, new RemoveObjectCommand(Cat, tree));
+        Assert.Equal(2, history.UndoDepth);
+    }
+
+    sealed class JoinsEverything() : TileCommandBase("Drag")
+    {
+        public override void Apply(TileWorldDocument doc) { }
+        public override void Revert(TileWorldDocument doc) => throw new TileWorldException("revert failed");
+        public override bool TryMerge(ITileCommand next) => true;
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue - 10, 1)]
+    [InlineData(1, int.MaxValue - 10)]
+    [InlineData(int.MaxValue - 64, 1)] // Only its far corners lie in the last region.
+    public void A_snapshot_beside_the_end_of_the_world_comes_back(int x, int z)
+    {
+        var doc = new TileWorldDocument { Id = "edge", PlaneCount = 1 };
+        doc.GetOrCreateRegion(RegionCoord.Of(x, z));
+        doc.GetOrCreateRegion(RegionCoord.Of(x + 1, z));
+        doc.SetUnderlay(x, z, 0, 3);
+        doc.SetCornerHeightCm(x + 1, z, 0, 50);
+        var history = new TileEditHistory();
+        var failure = new TileWorldException("mutation failed");
+
+        Assert.Same(failure, Assert.Throws<TileWorldException>(() => history.Execute(doc, Stamp(failure))));
+        AssertValues(3, 50);
+        history.Execute(doc, Stamp(null));
+        AssertValues(7, 90);
+        Assert.True(history.Undo(doc));
+        AssertValues(3, 50);
+
+        void AssertValues(ushort underlay, short corner) =>
+            Assert.Equal((underlay, corner), (doc.GetUnderlay(x, z, 0), doc.CornerHeightCm(x + 1, z, 0)));
+
+        SnapshotRectCommand Stamp(Exception? fail) => new("Stamp", new TileRect(x, z, 1, 1), [0], d =>
+        {
+            d.SetUnderlay(x, z, 0, 7);
+            d.SetCornerHeightCm(x + 1, z, 0, 90);
+            if (fail is not null) throw fail;
+        });
     }
 
     [Fact]

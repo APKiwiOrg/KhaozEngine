@@ -1,4 +1,5 @@
 using System;
+using System.Collections;
 using System.IO;
 using System.Text.Json.Nodes;
 using KhaozEngine.TileWorld;
@@ -40,6 +41,21 @@ public class TileFoliageLayerPersistenceTests
         string json = File.ReadAllText(tmp.Sub("world/world.json"));
         Assert.DoesNotContain("foliageLayers", json, StringComparison.Ordinal);
         Assert.Equal(before, TileWorldHash.OfWorld(TileWorldFile.Load(tmp.Sub("world"))));
+    }
+
+    // A published header keeps the layer object, so a rule that could change would never reach the native copy.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_rules_of_a_layer_hand_out_nothing_that_can_be_written(bool loaded)
+    {
+        TileFoliageLayer layer = loaded ? new(TileWorldFile.FoliageToDto(Layer())) : Layer();
+        foreach (IEnumerable rules in (IEnumerable[])[layer.Archetypes, layer.AllowedUnderlays])
+        {
+            Assert.False(rules is Array);
+            Assert.True(((IList)rules).IsReadOnly);
+            Assert.Throws<NotSupportedException>(() => ((ICollection)rules).SyncRoot);
+        }
     }
 
     [Fact]

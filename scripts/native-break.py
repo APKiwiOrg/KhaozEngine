@@ -81,6 +81,8 @@ class Lock:
 
 
 def private_folder(path):
+    if path.resolve().is_relative_to(ROOT):
+        raise ValueError(f"{path} is inside the tree")
     path.mkdir(mode=0o700, exist_ok=True)
     status = path.lstat()
     if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid() or status.st_mode & 0o077:
@@ -230,8 +232,6 @@ def main():
             return 0
         key = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
         work = private_folder(args.work or Path(f"/tmp/khaozengine-native-faults-{key}"))
-        if work.is_relative_to(ROOT):
-            raise ValueError(f"{work} is inside the tree")
         mine = shards[index - 1]
         results, status = run_shard(faults, mine, args.build.resolve(), work, args.jobs)
         caught = summarize(mine, results)

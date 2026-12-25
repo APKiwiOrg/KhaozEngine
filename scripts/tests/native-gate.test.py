@@ -31,7 +31,7 @@ NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "lib
 ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
 WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
                 "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
-ONLY_MANAGED = [word for group in GROUPS if group not in ("managed", "guards") for word in ("--skip", group)]
+ONLY_MANAGED = ("--skip", ",".join(group for group in GROUPS if group not in ("managed", "guards")))
 READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
                        "native interface", "sources without the precompiled header"}
 
@@ -61,8 +61,8 @@ class GateRuns(unittest.TestCase):
 
     def listed(self, *arguments, **environment):
         """What a run would do and why, once the native build is done."""
-        if "native-build" in self.fixture.gate("--list", **environment).output:
-            self.assertEqual(self.fixture.gate(*ONLY_MANAGED, "--skip", "managed", **environment).code, 0)
+        if "native-build" in self.fixture.gate("--list", *arguments, **environment).output:
+            self.assertEqual(self.fixture.gate("--skip", ",".join(GROUPS), *arguments, **environment).code, 0)
         output = self.fixture.gate("--list", *arguments, **environment).output
         lines = (line.strip().partition(": ") for line in output.splitlines())
         return {name: reason for name, _, reason in lines if name in self.first.steps}
@@ -82,6 +82,13 @@ class GateRuns(unittest.TestCase):
     def test_a_changed_header_reruns_what_reads_it(self):
         self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
         self.assertEqual(self.listed().keys(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build"})
+
+    def test_a_changed_header_is_linted_once_and_by_every_reader_in_a_final_run(self):
+        self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
+        sources = {name for name in self.listed("--base", "HEAD") if name.startswith(("tidy", "signed"))}
+        self.assertEqual(sources, lint("tests/test_render.cpp"))
+        sources = {name for name in self.listed("--base", "HEAD", "--final") if name.startswith(("tidy", "signed"))}
+        self.assertEqual(sources, lint("src/render/render.cpp", "tests/test_render.cpp"))
 
     def test_a_changed_project_file_or_setting_reruns_what_reads_it(self):
         self.fixture.append("KhaozEngine.Plain/KhaozEngine.Plain.csproj", "<!-- changed -->\n")
@@ -116,22 +123,26 @@ class GateRuns(unittest.TestCase):
             fixture.replace(f"KhaozEngine.{'Plain' if name[0] == 'P' else 'Render'}.Tests/Tests.cs", f"{name} ", f"{name} outcome=Failed ")
         fixture.replace("KhaozEngine.Physics.Tests/Tests.cs", "W.Native.A ", "W.Native.A outcome=Failed ")
         fixture.write("KhaozEngine.Tests/Tests.cs", "class Empty { }\n")
-        for name in ("Golden3D_One", "X.MetalCandidate.A", "F.One.A", "F.Two.A"):
+        for name in ("Golden3D_One", "X.MetalCandidate.A", "F.One.A", "F.Two.A", "G.Two.A"):
             fixture.replace(RENDER_TESTS, f"{name} ", f"{name} outcome=Failed ")
         fixture.replace(RENDER_TESTS, "// test G.Five.A ", "// renamed G.Six.A ")
         for name in ("V.One.A", "V.Wait.A"):
             fixture.replace(VULKAN_TESTS, f"{name} ", f"{name} outcome=Failed ")
-        run = fixture.gate(jobs=True)
+        # A failure is tolerated only in the suite and for the reason the list names.
+        known = fixture.folder / "known-failures"
+        known.write_text("# Known here\nvulkan-native-renderer: G.Two.A => golden '\nPlain.Tests ordinary: P.One.A => timed out\n"
+                         "managed-gpu-render-faults: F.One.A\nmanaged-gpu-render-faults: F.Two.A => regressed\n")
+        run = fixture.gate("--known-failures", str(known), jobs=True)
         self.assertEqual(run.code, 1)
         self.assertEqual(run.states("failed") | run.states("not run"), {
             "native tests", "format", "doc versions", "whitespace", "scripts/tests/example.test.sh", *NATIVE_CHECKS,
             *lint("src/render/render.cpp"), "Plain.Tests ordinary", "Render.Tests ordinary", "Tests ordinary",
-            "Physics.Tests native", *(METAL - {"Metal renderer 1", "Metal renderer 2"}), "Vulkan managed goldens", "Vulkan renderer faults 1",
-            "Vulkan renderer faults 2", *CANDIDATES, "Vulkan renderer roster"}, run.output)
+            "Physics.Tests native", *(METAL - {"Metal renderer 2"}), "Vulkan managed goldens", *CANDIDATES, "Vulkan renderer roster"}, run.output)
         self.assertIn("found no test", run.steps["Tests ordinary"]["reason"])
         for name in run.states("failed"):
             self.assertIn(name, run.output)
-        self.assertEqual(self.listed().keys(), run.states("failed") - ROSTERS, "a failed step left a receipt")
+        self.assertEqual(self.listed("--known-failures", str(known)).keys(), run.states("failed") - ROSTERS,
+                         "a failed step left a receipt")
 
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")
@@ -151,7 +162,7 @@ class GateRuns(unittest.TestCase):
     def test_a_guard_of_the_final_run_is_named(self):
         for name in GUARDS[:-1]:
             self.fixture.append("README.md", f"FAULT {name}\n")
-        run = self.fixture.gate("--final", *ONLY_MANAGED, "--skip", "managed")
+        run = self.fixture.gate("--final", "--skip", ",".join(group for group in GROUPS if group != "guards"))
         self.assertEqual((run.code, run.states("failed")), (1, {*GUARDS[:-1]}), run.output)
         presets = [call[call.index("--preset") + 1] for call in self.fixture.called("cmake")]
         self.assertTrue(presets and not any(preset.endswith("-dev") for preset in presets), presets)

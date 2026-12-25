@@ -127,10 +127,12 @@ class ManagedTests(Step):
 
     def _verdict(self, code, root, results):
         ran = [result for result in results if result.outcome != "NotExecuted"]
-        failed = [result.name for result in ran if result.outcome != "Passed"]
+        failures = [result for result in ran if result.outcome != "Passed"]
+        failed = [result.name for result in failures]
         suite = self.details.get("suite")
         part = "classes" in self.details or "without" in self.details
-        unknown = [name for name in failed if not self.gate.expects_failure(suite or self.name, name)]
+        unknown = [result.name for result in failures
+                   if not self.gate.expects_failure(suite or self.name, result.name, result.message)]
         if unknown:
             more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
             raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}")

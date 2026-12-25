@@ -108,20 +108,22 @@ class Gate:
 
     @functools.cached_property
     def known_failures(self):
-        """Tests a caller expects to fail on this machine. Each line is a step or a suite, a colon and a test name."""
+        """Tests a caller expects to fail on this machine, by step or suite, each with the text its failure must hold."""
         known = {}
         if self.options.known_failures:
             text = Path(self.options.known_failures).read_text(encoding="utf-8")
             for line in filter(None, map(str.strip, text.splitlines())):
                 if not line.startswith("#"):
-                    step, separator, name = line.partition(": ")
+                    step, separator, rest = line.partition(": ")
                     if not separator:
                         raise GateError(f"{self.options.known_failures}: a line needs a step, a colon and a test: {line}")
-                    known.setdefault(step.strip(), []).append(name.strip())
+                    name, _, message = rest.partition(" => ")
+                    known.setdefault(step.strip(), []).append([name.strip(), message.strip()])
         return known
 
-    def expects_failure(self, step, test):
-        return any(test == entry or test.endswith("." + entry) for entry in self.known_failures.get(step, ()))
+    def expects_failure(self, step, test, message=None):
+        return any((test == name or test.endswith("." + name)) and (message is None or text in message)
+                   for name, text in self.known_failures.get(step, ()))
 
     def renew_build(self):
         """Read the build folder again after a build changed it."""

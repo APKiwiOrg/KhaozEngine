@@ -351,10 +351,10 @@ with the commit the branch left `--base` at, `origin/main` unless you name anoth
 | `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Before a merge. Counts as evidence |
 
 - `--list` prints the steps a run would take and why, and runs nothing. `--domains gpu,render` builds fewer domains
-  and `--skip GROUP` leaves out a group. Both name what they left out, and the verdict then reads `passed in part`.
+  and `--skip gpu,scripts` leaves out groups. Both name what they left out, and the verdict reads `passed in part`.
 - Ninja's dependency log says which domains and sources read a native file. The project graph and the exported
-  names say which test projects can call a domain. A file that neither places selects every step but lint, which
-  covers the changed sources and the readers of changed headers.
+  names say which test projects can call a domain. A file that neither places selects every step but lint. Lint
+  covers each changed file once, and `--final` adds every source that reads a changed header.
 - Each step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of all the step reads: files,
   headers, project files, tool versions, the environment that changes results, its command and the gate's own
   scripts. A native library counts by its objects without debug information, so a changed comment keeps test
@@ -363,8 +363,8 @@ with the commit the branch left `--base` at, `origin/main` unless you name anoth
 - There is one build folder per preset and worktree. Each part of a run declares the folders it writes. A plan in
   which two parts could write one folder together is refused, a lock on each folder keeps a second run out, and a test
   that writes into a build output fails.
-- `--known-failures FILE` names tests that fail on this machine for a known reason, one `step: test` on each line.
-  They stay in the report.
+- `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
+  `step or suite: test => text of the failure`. Another text still fails, and the report counts what was tolerated.
 - With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another.
 
 The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,

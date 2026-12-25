@@ -175,8 +175,9 @@ def dotnet_test(library):
     root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
     for name, *traits in tests:
         skipped = "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
-        ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
-                      outcome="NotExecuted" if skipped else "Failed" if "outcome=Failed" in traits else "Passed")
+        result = ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
+                               outcome="NotExecuted" if skipped else "Failed" if "outcome=Failed" in traits else "Passed")
+        ET.SubElement(result, "Message").text = "golden 'one' regressed"
     ET.SubElement(root, "Counters", total=str(len(tests)))
     file = value("/Logger:trx;LogFileName=")
     ET.ElementTree(root).write(Path(value("/ResultsDirectory:")) / file)

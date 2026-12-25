@@ -21,6 +21,7 @@ GUESSES = {"Tidy": 5, "SignedEnums": 3, "ManagedTests": 45, "ScriptTest": 25, "R
 FILL = {"lint": 60, "test": 110}
 SHARD_ABOVE = 150
 SOURCE_WORKERS = 4
+SOURCE_LINE = re.compile(r"\s*(?:(?:[\w./-]+\.(?:c|cpp|h|hpp|m|mm)\s*)*\)?\s*|khaoz_add_doctest\(.*)")
 
 GPU = {"KE_NATIVE_TESTS": "1", "KE_NATIVE_RENDER_TESTS": "1", "KE_GPU_TESTS": "1"}
 METAL = {**GPU, "KE_GRAPHICS_BACKEND": "metal-native", "KE_METAL_TEST_PROVIDER": "candidate", "MTL_DEBUG_LAYER": "1"}
@@ -61,9 +62,8 @@ def make_step(gate, description):
     return STEPS[description["type"]](gate, description["name"], **description["details"])
 
 
-def native_part(gate, sliced):
-    step = native_steps.NativeCompile(gate, "native build", **({"sliced": True} if sliced else {}))
-    return Part("native-build", "build", [step], writes=[_relative(gate, gate.build.folder)])
+def native_part(gate):
+    return Part("native-build", "build", [native_steps.NativeCompile(gate, "native build")], writes=[_relative(gate, gate.build.folder)])
 
 
 def needs_native_build(gate):
@@ -164,25 +164,42 @@ class Planner:
         return steps
 
     def _lint(self):
-        """The sources a change touches: their own text, a header they read, their compile options or the rules."""
+        """Every changed file through its own source or one that reads it. A final run takes all readers of a changed header."""
         gate, build = self.gate, self.gate.build
         chosen, headers = set(), set()
         known = {unit.source for unit in build.units}
         for path in sorted(gate.changed):
             if not path.startswith("native/") or path.startswith("native/managed/"):
                 continue
-            if is_compiled(path):
+            if path in known:
+                chosen.add(path)
+            elif is_compiled(path):
                 headers.add(path)
-                if not path.endswith((".h", ".hpp", ".inc", ".inl")) and path in gate.tree.files and path not in known \
+                if not path.endswith((".h", ".hpp", ".inc", ".inl")) and path in gate.tree.files \
                         and not path.startswith("native/third_party/"):
                     self.plan.left_out.append(f"{path}: this host does not compile it, so only a hosted run checks it")
-            elif path == "native/.clang-tidy" or path.endswith((".cmake", "CMakePresets.json", "CMakeLists.txt")):
+            elif path == "native/.clang-tidy" or path.endswith((".cmake", "CMakePresets.json", "CMakeLists.txt")) \
+                    and self._changes_options(path):
                 folder = re.match(r"native/(src/\w+/)", path)
                 chosen |= {unit.source for unit in build.units if folder is None or unit.source.startswith(f"native/{folder[1]}")
                            or unit.output.startswith(folder[1])}
-        chosen |= {unit.source for unit in build.readers(headers)}
+        readers = {unit.source: unit for unit in build.readers(headers)}
+        if gate.options.final:
+            chosen |= readers.keys()
+        for header in sorted(headers):
+            reading = sorted(source for source, unit in readers.items() if header in build.files_read(unit))
+            if reading and not chosen.intersection(reading):
+                chosen.add(min(reading, key=lambda source: len(build.files_read(readers[source]))))
+        if later := readers.keys() - chosen:
+            self.plan.left_out.append(f"lint of {len(later)} more sources that read a changed header: --final takes them")
         return [kind(gate, f"{label} {source}", source=source) for source in sorted(chosen)
                 for kind, label in ((lint_steps.Tidy, "tidy"), (lint_steps.SignedEnums, "signed enums"))]
+
+    def _changes_options(self, path):
+        """A listing that only gained or lost sources or test cases leaves the options of the other sources alone."""
+        now = (self.gate.root / path).read_text(encoding="utf-8") if path in self.gate.tree.files else ""
+        changed = set(now.splitlines()) ^ set((self.gate.before(path) or "").splitlines())
+        return not all(SOURCE_LINE.fullmatch(line) for line in changed)
 
     def _projects(self):
         """The affected test projects whose native domains this build holds."""

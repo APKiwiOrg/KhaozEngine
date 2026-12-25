@@ -13,7 +13,7 @@ from .tree import digest
 ROSTER = "native/scripts/check-required-tests.py"
 NAMESPACE = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
-Result = namedtuple("Result", "name outcome seconds")
+Result = namedtuple("Result", "name outcome seconds message")
 
 
 def read_results(path):
@@ -28,7 +28,8 @@ def read_results(path):
     results = []
     for case in root.iter(f"{NAMESPACE}UnitTestResult"):
         hours, minutes, seconds = case.get("duration", "0:0:0").split(":")
-        results.append(Result(case.get("testName"), case.get("outcome"), int(hours) * 3600 + int(minutes) * 60 + float(seconds)))
+        results.append(Result(case.get("testName"), case.get("outcome"), int(hours) * 3600 + int(minutes) * 60 + float(seconds),
+                              case.findtext(f".//{NAMESPACE}Message") or ""))
     counters = root.find(f".//{NAMESPACE}Counters")
     if counters is None or int(counters.get("total")) != len(results):
         raise StepFailed("the totals of the test results do not match their cases")

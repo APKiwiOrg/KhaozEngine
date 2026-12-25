@@ -80,7 +80,7 @@ class Summary:
 def list_steps(root, options):
     """Print what a run would do, without running it."""
     gate = Gate(root, options, "list")
-    if needs_native_build(gate) and not native_part(gate, False).steps[0].receipt():
+    if needs_native_build(gate) and not native_part(gate).steps[0].receipt():
         print("native-build: native build")
         print("The other steps are planned from its dependency log, once it is built")
         return 0
@@ -143,7 +143,7 @@ def _finish(gate, options, summary, started):
 
 def _build_native(gate, runner, summary):
     """Build first, since the dependency log and the library decide what the other steps have to do."""
-    part = native_part(gate, runner.slices)
+    part = native_part(gate)
     step, = part.steps
     if receipt := step.receipt():
         path = gate.receipts.path(step.name, step.inputs().key).relative_to(gate.root).as_posix()

@@ -28,8 +28,6 @@ def job(parts, plan):
 class InOrder:
     """Runs every part itself, in the order of the plan. A part whose need failed does not run."""
 
-    slices = False
-
     def __init__(self, root, prefix=None):
         self.root = root
         self.prefix = prefix or (lambda part: [])
@@ -47,8 +45,6 @@ class InOrder:
 
 class Slots(InOrder):
     """Runs one part at a time, each in a slot of its own kind."""
-
-    slices = True
 
     def __init__(self, root, program):
         super().__init__(root, lambda part: [program, "--kind", part.kind, "--label", f"native-gate: {part.name}", "--"])

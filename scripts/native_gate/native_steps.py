@@ -33,7 +33,7 @@ class NativeCompile(Step):
 
     kind = "build"
     reads = staticmethod(native_sources)
-    # A slot is shared, so a cold build gives it back after a while and goes on in the next part.
+    # A slot is shared, so a cold build in one gives it back after a while and goes on in the next.
     SLICE = 150
 
     def inputs(self):
@@ -51,7 +51,7 @@ class NativeCompile(Step):
     def perform(self, log):
         gate = self.gate
         started = time.monotonic()
-        budget = self.SLICE if self.details.get("sliced") else None
+        budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         self._configure(log)
         left = max(20, budget - (time.monotonic() - started)) if budget else None
         jobs = min(gate.options.jobs, os.cpu_count() or 1)

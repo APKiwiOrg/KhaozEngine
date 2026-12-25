@@ -15,6 +15,7 @@ internal interface IRendererPerfArtifactIdentity
 {
     SafeFileHandle Open(SafeFileHandle? parent, string path, bool directory);
     void ExcludeWriters(SafeFileHandle handle);
+    void AdmitWriters(SafeFileHandle handle);
     RendererPerfFileStatus Handle(SafeFileHandle handle);
     RendererPerfFileStatus Entry(SafeFileHandle? parent, string path);
 }
@@ -81,11 +82,14 @@ internal sealed class RendererPerfArtifactIdentity : IRendererPerfArtifactIdenti
                     ? "Artifact writer exclusion is contended."
                     : "Artifact writer exclusion is unavailable or failed.", new Win32Exception(error));
             }
-            // The descriptor is never duplicated. Closing its retained SafeFileHandle releases
-            // the flock on every success/refusal path, after the reader's final validation.
         }
         catch (EntryPointNotFoundException error) { throw new PlatformNotSupportedException("Artifact writer exclusion facility unavailable.", error); }
         catch (DllNotFoundException error) { throw new PlatformNotSupportedException("Artifact writer exclusion facility unavailable.", error); }
+    }
+    public void AdmitWriters(SafeFileHandle handle)
+    {
+        // Closing alone does not end a flock: a process that another thread starts holds a copy of the descriptor until its exec.
+        if (!Windows) _ = Flock(handle, 8);
     }
     static void RequireLocalFileSystem(SafeFileHandle handle)
     {

@@ -225,13 +225,14 @@ class Planner:
         steps = []
         for path in gate.references.tests if self.unplaced else sorted(
                 gate.references.affected(gate.changed, gate.projects.ignored)):
+            step = native_steps.ScriptTest(gate, path)
             seconds = self.timings.get(path, 0)
             if reason := gate.references.elsewhere.get(path):
                 self.plan.leave_out(f"{path}: {reason}")
-            elif seconds > TEST_LIMIT and not gate.options.final:
+            elif seconds > TEST_LIMIT and not gate.options.final and not step.receipt():
                 self.plan.leave_out(f"{path}: it took {seconds:.0f} s, so --final runs it")
             else:
-                steps.append(native_steps.ScriptTest(gate, path))
+                steps.append(step)
         return steps
 
     def _add_scripts(self, steps):

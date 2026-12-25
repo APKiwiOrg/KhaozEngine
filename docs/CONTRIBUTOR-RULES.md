@@ -354,12 +354,15 @@ with the commit the branch left `--base` at, `origin/main` unless you name anoth
   and `--skip gpu,scripts` leaves out groups. Both name what they left out, and the verdict reads `passed in part`.
 - Ninja's dependency log says which domains and sources read a native file. The project graph and the exported
   names say which test projects can call a domain. A file that neither places selects every step but lint. Lint
-  covers each changed file once, and `--final` adds every source that reads a changed header.
+  covers each changed file once, and `--final` adds every source that reads a changed header. A working run parses
+  those sources without the precompiled headers instead, which finds a missing include.
+- A script test that took longer than 3 minutes waits for `--final`. The verdict names it.
 - Each step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of all the step reads: files,
   headers, project files, tool versions, the environment that changes results, its command and the gate's own
   scripts. A native library counts by its objects without debug information, so a changed comment keeps test
   receipts. A failed step leaves none. `--final` accepts no receipt older than the branch base, and a CI environment
-  or `--no-receipts` uses none.
+  or `--no-receipts` uses none. Worktrees share step times and CMake's probe answers in the user's cache folder, and
+  never a verdict.
 - There is one build folder per preset and worktree. Each part of a run declares the folders it writes. A plan in
   which two parts could write one folder together is refused, and a lock on each folder keeps a second run out until
   every process of the first has ended. A test that writes into a build output fails.

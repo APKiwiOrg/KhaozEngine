@@ -1,12 +1,17 @@
-"""A small repository with the layout the native gate reads, and stand-ins for the tools it runs."""
+"""A small repository with the layout the native gate reads, stand-ins for the tools it runs and the steps to expect."""
 
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
+import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+from native_gate.planner import GROUPS
+
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
@@ -248,3 +253,55 @@ class Run:
 
     def states(self, state):
         return {name for name, row in self.steps.items() if row["state"] == state}
+
+
+def lint(*sources):
+    return {f"{step} native/{source}" for step in ("tidy", "signed enums") for source in sources}
+
+
+RENDER_CPP, RENDER_TESTS, VULKAN_TESTS = "native/src/render/render.cpp", f"{RENDER}/Tests.cs", f"{VULKAN}/Tests.cs"
+ORDINARY = {"Plain.Tests ordinary", "Physics.Tests ordinary", "Render.Tests ordinary", "Tests ordinary"}
+METAL = {"Metal renderer 1", "Metal renderer 2", "Metal managed goldens", "Metal candidate"} if sys.platform == "darwin" else set()
+RENDERERS = METAL | {*(f"Vulkan renderer {number}" for number in range(1, 5)), "Vulkan managed goldens",
+                     "Vulkan renderer faults 1", "Vulkan renderer faults 2"}
+CANDIDATES = {"Vulkan candidate", "Vulkan candidate waits"}
+NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
+ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
+WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
+                "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
+ONLY_MANAGED = ("--skip", ",".join(group for group in GROUPS if group not in ("managed", "guards")))
+READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
+                       "native interface"}
+
+
+class GateCase(unittest.TestCase):
+    """Every test changes the branch, runs the gate and puts the branch back, so all share the receipts of the first run."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = tempfile.TemporaryDirectory(prefix="native-gate-")
+        cls.addClassCleanup(folder.cleanup)
+        cls.fixture = Repository(folder.name).create()
+        # No rule places the first file, so every step is chosen.
+        cls.fixture.write("unknown.dat", "1\n")
+        cls.fixture.append("native/CMakeLists.txt", "# flag -O1\n")
+        cls.fixture.append(RENDER_CPP, "int more = 1;\n")
+        cls.fixture.commit("branch")
+        cls.first = cls.fixture.gate(jobs=True)
+
+    def setUp(self):
+        self.addCleanup(self.fixture.restore)
+
+    def ran(self, run):
+        """What a run did, without the native build, which every restored file makes stale."""
+        self.assertEqual(run.code, 0, run.output)
+        return run.states("passed") - ROSTERS - {"native build"}
+
+    def listed(self, *arguments, **environment):
+        """What a run would do and why, once the native build is done."""
+        output = self.fixture.gate("--list", *arguments, **environment).output
+        if "native-build" in output:
+            self.assertEqual(self.fixture.gate("--skip", ",".join(GROUPS), *arguments, **environment).code, 0)
+            output = self.fixture.gate("--list", *arguments, **environment).output
+        lines = (line.strip().partition(": ") for line in output.splitlines())
+        return {name: reason for name, _, reason in lines if name in self.first.steps}

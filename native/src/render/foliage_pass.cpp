@@ -54,24 +54,40 @@ const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t progra
     return context.pipeline({output.motion ? motion : still, output.model_variant(), slot_offset}, desc, material);
 }
 
-// Visits the visible patches whose batch and mesh are still live. Ground has no material a plant could draw with.
-void each_patch(const pass_context& context, const auto& visit) {
+// Visits the visible patches whose batch and mesh are still live until one answers true. Ground has no material a plant
+// could draw with.
+bool any_patch(const pass_context& context, const auto& visit) {
     auto& assets = context.renderer.assets;
-    for (const auto& row : context.frame.images.foliage.draws) {
-        const auto batch = assets.foliage().published(row.batch_key);
+    const auto published = assets.foliage().lookup();
+    const auto& foliage = context.frame.images.foliage;
+    for (std::size_t index = 0; index < foliage.draws.size(); ++index) {
+        const auto batch = foliage.packed_batch(index, published);
         if (batch.token == 0)
             continue;
+        const auto& row = foliage.draws[index];
         const auto& patch = batch.patches[row.patch];
-        if (const auto mesh = assets.mesh_for_packet(patch.mesh_key); mesh && !mesh->ground.is_ground())
-            visit(row, batch, patch, *mesh);
+        const auto mesh = assets.mesh_for_packet(patch.mesh_key);
+        if (mesh && !mesh->ground.is_ground() && visit(row, batch, patch, *mesh))
+            return true;
     }
+    return false;
+}
+
+void each_patch(const pass_context& context, const auto& visit) {
+    any_patch(context, [&](const auto&... patch) {
+        visit(patch...);
+        return false;
+    });
+}
+
+// Assets can leave after the frame was packed, and a frame that lost its last plant rolls no state.
+bool draws_foliage(const pass_context& context) {
+    return any_patch(context, [](const auto&...) { return true; });
 }
 
 } // namespace
 
-pass_access foliage_upload::access(const pass_context& context) const {
-    return {.active = !context.frame.images.foliage.draws.empty()};
-}
+pass_access foliage_upload::access(const pass_context& context) const { return {.active = draws_foliage(context)}; }
 
 gfx::resource_binding foliage_upload::slot_binding() const noexcept {
     return {slots_.buffer().id(), 0, static_cast<uint32_t>(sizeof(foliage_slot))};
@@ -103,15 +119,14 @@ void foliage_upload::record(pass_context& context) {
 uint64_t foliage_upload::claim_instances(pass_context& context) {
     batches_ = &context.renderer.assets.foliage();
     uint64_t bytes = 0;
-    for (const auto& row : context.frame.images.foliage.draws) {
-        const auto token = batches_->published(row.batch_key).token;
-        const auto unclaimed = batches_->unclaimed_upload(token);
+    each_patch(context, [&](const auto&, const foliage_batch_view& batch, const auto&, const auto&) {
+        const auto unclaimed = batches_->unclaimed_upload(batch.token);
         if (unclaimed == 0)
-            continue;
-        claims_.push_back(token);
-        batches_->claim_upload(token);
+            return;
+        claims_.push_back(batch.token);
+        batches_->claim_upload(batch.token);
         bytes += unclaimed;
-    }
+    });
     return bytes;
 }
 
@@ -136,7 +151,7 @@ void reserve_foliage_pipelines(pass_context& context) {
 pass_access foliage_pass::access(const pass_context& context) const {
     // The opaque pass runs in every frame and already requires the maps the foliage programs sample.
     const auto attachments = opaque_attachments(context);
-    return {.reads = attachments, .writes = attachments, .active = !context.frame.images.foliage.draws.empty()};
+    return {.reads = attachments, .writes = attachments, .active = draws_foliage(context)};
 }
 
 void foliage_pass::prepare(pass_context& context) {

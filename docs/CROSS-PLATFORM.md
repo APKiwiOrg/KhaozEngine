@@ -862,12 +862,13 @@ sprigs around two boxes, in the sun and beside a static and a dynamic lamp. The 
 with thinning, fades and walkers, and the view zooms from frame to frame. The rows cover HDR with bloom, LDR, 4x MSAA, two
 temporal presets, ambient occlusion, a physical atmosphere, a render origin 73 km out, an orthographic view and an interior
 cut. Every frame first compares the bytes of each uniform slot and the patch, plants, indices, slot and program of each
-draw, then the instances, statistics and motion, and then the pixels. Ten more rows show the motion vectors and hold the
+draw, then the instances, statistics and motion, and then the pixels. Eleven more rows show the motion vectors and hold the
 state that rolls from frame to frame: submissions left out and reordered, a view dropped, refused or followed by another
-one, motion switched on between the submission and the view, other render sizes, a batch first seen late, a batch disposed
-and a mesh unloaded after their submission, and a camera that changes the culling while the view is captured. The colour,
-profile and motion fixtures of the managed suite run on each renderer. Of those, the splat and tile ground row waits for
-splat ground, and the pixel identity of the opaque material cut waits for casting foliage and the visibility target.
+one of another size, plants released between the preparation and the record, motion switched on between the submission
+and the view, other render sizes, a batch first seen late, a batch disposed and a mesh unloaded after their submission,
+and a camera that changes the culling while the view is captured. The colour, profile and motion fixtures of the
+managed suite run on each renderer. Of those, the splat and tile ground row waits for splat ground, and the pixel
+identity of the opaque material cut waits for casting foliage and the visibility target.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its

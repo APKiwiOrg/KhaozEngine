@@ -503,7 +503,7 @@ FOLIAGE_CASES = {
     for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "combined", "atmosphere", "origin", "orthographic", "cut")
 } | {
     FOLIAGE_CLASS + f'FoliageKeepsTheStateOfManagedFromFrameToFrame(path: "{path}")'
-    for path in ("submissions", "dropped", "refused", "later view", "late motion", "resized", "first sight", "disposed",
+    for path in ("submissions", "dropped", "refused", "later view", "released", "late motion", "resized", "first sight", "disposed",
                  "unloaded", "handed back")
 } | {
     FOLIAGE_CLASS + f'FoliageThatCastsOrComesPreparedStillRefusesTheFrame(kind: "{kind}")'

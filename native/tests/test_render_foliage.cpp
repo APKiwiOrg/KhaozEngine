@@ -312,6 +312,28 @@ TEST_SUITE("RenderAssets") {
             expect_stale_release(scene, KHAOZ_ASSETS_FOLIAGE_BATCH, first);
             CHECK(store.batch(first).token == 0);
             CHECK(lookup(batch_key).token == second);
+
+            foliage_packet packet;
+            packet.draws[3] = foliage_packet::whole_patch(1);
+            frame_packet frame;
+            REQUIRE(read(packet, lookup, frame) == refused_row{});
+            frame.foliage_batches = lookup;
+            prepared_frame prepared;
+            frame.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN);
+            const auto& foliage = prepared.images.foliage;
+            REQUIRE(foliage.draws.size() == foliage_packet::rows);
+            CHECK(foliage.packed_batch(3, lookup).token == second);
+            // Another batch takes the key before the record, and it has no second patch.
+            ok(khaoz_assets_foliage_batch_unpublish(scene.renderer, second, nullptr));
+            CHECK(foliage.packed_batch(3, lookup).token == 0);
+            auto shorter = desc;
+            shorter.patch_count = 1;
+            shorter.patch_bytes = sizeof(khaoz_assets_foliage_patch);
+            khaoz_render_resource_token third{};
+            ok(khaoz_assets_foliage_batch_create(scene.renderer, &shorter, &third, nullptr));
+            CHECK(lookup(batch_key).token == third);
+            CHECK(foliage.packed_batch(3, lookup).token == 0);
+            ok(khaoz_assets_release(scene.renderer, third, nullptr));
             ok(khaoz_assets_release(scene.renderer, second, nullptr));
             CHECK(lookup(batch_key).token == 0);
         }

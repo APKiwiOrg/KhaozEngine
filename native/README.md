@@ -1875,9 +1875,11 @@ A foliage batch holds the packed 96-byte plants of one batch and the table of it
 range of plants, their bounds, the range of their roots, the heights their motion depends on, and whether they cast. One
 call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
 past the plants, an empty patch and a value that is not finite. The key is a number the scene gives its batches in turn.
-Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. A batch
-the device has no room for keeps that copy, stays out of the frame with a logged error and is tried again by the next
-view. Unpublishing drops the key at once and keeps the plants until the host releases the token.
+Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
+buffer is the only copy from there, so whatever native derives from the plants it derives in the create call. A batch
+the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
+the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A frame draws
+the batches it was prepared with, never another one that took a key since.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

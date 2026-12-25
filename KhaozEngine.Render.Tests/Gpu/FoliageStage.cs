@@ -19,9 +19,8 @@ internal sealed class FoliageStage
     readonly Vector3 _at;
     readonly bool _decals;
     readonly FlyCamera3D? _camera;
-    readonly MeshHandle _floor, _box, _shrub, _glow;
-    readonly FoliageBatch _meadow;
-    FoliageBatch _thicket;
+    readonly MeshHandle _floor, _box, _blade, _shrub, _glow;
+    FoliageBatch _meadow, _thicket;
 
     internal FoliageStage(Scene3D scene, string row)
     {
@@ -53,19 +52,14 @@ internal sealed class FoliageStage
 
         _floor = scene.LoadMesh(MeshPrimitives.Tile(24f, .1f));
         _box = scene.LoadMesh(MeshPrimitives.Box());
-        var blade = scene.LoadMesh(Painted(MeshPrimitives.Tile(.07f, .6f), new(.35f, .75f, .2f, 1f)));
+        _blade = scene.LoadMesh(Painted(MeshPrimitives.Tile(.07f, .6f), new(.35f, .75f, .2f, 1f)));
         const int texels = AlphaCutoutShadowGpuTests.TexN;
         Card = scene.LoadMesh(Sprig(), new Scene3D.SurfaceMaps(
             scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels), alphaCutoff: .5f));
         // Tangents alone keep a mesh without maps on the textured program.
         _shrub = scene.LoadMesh(MeshOps.WithTangents(Painted(MeshPrimitives.Cone(.24f, .55f, 7), new(.2f, .5f, .3f, 1f))));
         _glow = scene.LoadMesh(Sprig(), new Scene3D.SurfaceMaps(default, default, default, 0f, default, new Vector3(1.6f, .7f, .2f)));
-        _meadow = scene.CreateFoliageBatch([.. Enumerable.Range(0, (int)MeadowBytes / 96).Select(plant =>
-        {
-            float rank = plant * .618034f % 1f;
-            return new FoliageInstance(plant % 3 == 0 ? Card : blade, Grown(plant, .8f + .5f * rank,
-                new(-4.4f + .8f * (plant % Row) + .3f * rank, 0f, -7.2f + .8f * (plant / Row) - .25f * rank)), rank);
-        })], patchSize: 3f);
+        _meadow = Sow();
         _thicket = Plant();
     }
 
@@ -138,6 +132,21 @@ internal sealed class FoliageStage
     internal void FellTheThicket() => _thicket.Dispose();
 
     internal void PlantTheThicketAgain() => _thicket = Plant();
+
+    internal void Clear()
+    {
+        _meadow.Dispose();
+        _thicket.Dispose();
+    }
+
+    internal void PlantAgain() => (_meadow, _thicket) = (Sow(), Plant());
+
+    FoliageBatch Sow() => _scene.CreateFoliageBatch([.. Enumerable.Range(0, (int)MeadowBytes / 96).Select(plant =>
+    {
+        float rank = plant * .618034f % 1f;
+        return new FoliageInstance(plant % 3 == 0 ? Card : _blade, Grown(plant, .8f + .5f * rank,
+            new(-4.4f + .8f * (plant % Row) + .3f * rank, 0f, -7.2f + .8f * (plant / Row) - .25f * rank)), rank);
+    })], patchSize: 3f);
 
     FoliageBatch Plant() => _scene.CreateFoliageBatch([.. Enumerable.Range(0, (int)ThicketBytes / 96).Select(plant =>
         new FoliageInstance(plant % 2 == 0 ? _shrub : _glow, Grown(plant, 1f + .06f * plant,

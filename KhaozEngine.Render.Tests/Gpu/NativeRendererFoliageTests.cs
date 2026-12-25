@@ -78,6 +78,7 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
     [InlineData("dropped")]
     [InlineData("refused")]
     [InlineData("later view")]
+    [InlineData("released")]
     [InlineData("late motion")]
     [InlineData("resized")]
     [InlineData("first sight")]
@@ -91,7 +92,7 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
         const long all = MeadowBytes + ThicketBytes;
         long[] uploads = path switch
         {
-            "later view" => [0, 0, 0, 0, 0, 0],
+            "later view" or "released" => [0, 0, 0, 0, 0, 0],
             "first sight" => [MeadowBytes, ThicketBytes, 0, 0, 0, 0],
             "disposed" => [all, 0, 0, ThicketBytes, 0, 0],
             _ => [all, 0, 0, 0, 0, 0],
@@ -99,7 +100,9 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
         // Whether motion is on while the plants are submitted, and when the view is drawn.
         (bool Submitted, bool Drawn)[] motion = path == "late motion"
             ? [(false, false), (true, true), (false, true), (true, true), (true, false), (true, true)] : [];
-        bool later = path == "later view", between = later || path is "dropped" or "refused";
+        bool later = path is "later view" or "released", between = later || path is "dropped" or "refused";
+        // The view before a later one has a size of its own.
+        var (width, height) = later ? (132, 90) : (Width, Height);
         var repeats = new Dictionary<Scene3D, RepeatView>();
         var firstViews = new Dictionary<Scene3D, FoliageFrameStats>();
         var returned = new Dictionary<Scene3D, int>();
@@ -117,12 +120,17 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
                 {
                     scene.Begin();
                     if (path == "refused") RefusedNativeView.Request(scene);
+                    if (path == "released" && frame == 3) stage.PlantAgain();
                     stage.Draw(2 * frame);
-                    scene.PrepareFrame(Width, Height);
-                    if (path == "refused") RefusedNativeView.Refuse(device, scene, renderer, Width, Height);
+                    scene.PrepareFrame(width, height);
+                    if (path == "refused") RefusedNativeView.Refuse(device, scene, renderer, width, height);
                     if (later)
                     {
-                        repeats[scene] = RecordRepeat(device, scene, Width, Height);
+                        bool leaves = path == "released" && frame == 2;
+                        if (leaves) stage.Clear();
+                        var view = RecordRepeat(device, scene, width, height);
+                        // Native wrote its packet while the plants still stood, and managed writes one as it draws.
+                        repeats[scene] = leaves ? view with { Digest = 0 } : view;
                         firstViews[scene] = scene.LastFoliageStats;
                         stage.Aim(2 * frame + 1, yaw: 1f);
                         return;
@@ -184,10 +192,10 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
         }, output, compareGolden: false, frames: uploads.Length, compareEveryFrame: true, repeatRender: _ => between,
             shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
             {
-                if (CompareRepeats(device, $"foliage_first_view_{observed}", repeats, managed, native, Width, Height, output))
+                if (CompareRepeats(device, $"foliage_first_view_{observed}", repeats, managed, native, width, height, output))
                 {
                     Assert.Equal(firstViews[managed], firstViews[native]);
-                    Assert.Equal(observed == 0 ? all : 0, firstViews[native].InstanceUploadBytes);
+                    Assert.Equal(observed == 0 || path == "released" && observed == 3 ? all : 0, firstViews[native].InstanceUploadBytes);
                     repeated++;
                 }
                 if (path == "handed back") Assert.Equal(observed + 1, returned[native]);

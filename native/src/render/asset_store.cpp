@@ -69,6 +69,7 @@ void asset_store::abandon() noexcept {
     for (auto& [_, entry] : grade_looks_)
         entry.atlas.abandon();
     water_fields_.abandon();
+    interior_fields_.abandon();
     skinned_sets_.abandon();
     material_sampler_.abandon();
 }
@@ -85,6 +86,7 @@ void asset_store::clear_completed() noexcept {
     grade_keys_.clear();
     grade_looks_.clear();
     water_fields_.clear();
+    interior_fields_.clear();
     const auto sampler = std::move(material_sampler_);
 }
 
@@ -384,6 +386,8 @@ void asset_store::release(resource_token token) {
     case KHAOZ_ASSETS_WATER_BATHYMETRY:
     case KHAOZ_ASSETS_WATER_SPECTRUM:
         return water_fields_.release(token);
+    case KHAOZ_ASSETS_INTERIOR_FIELD:
+        return interior_fields_.release(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,

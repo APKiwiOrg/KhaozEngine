@@ -30,6 +30,7 @@ add_library(khaoz_render_objects OBJECT
     gfx/recorder.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
+    interior_fields.cpp
     lighting_clusters.cpp
     material_sets.cpp
     mesh_water_domain.cpp
@@ -135,6 +136,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_interior_cut.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_outline_poses.cpp"
@@ -198,7 +200,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
-        khaoz_add_doctest(render.Device.Assets 14 ${portable} --test-suite=RenderAssets)
+        khaoz_add_doctest(render.Device.Assets 15 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)

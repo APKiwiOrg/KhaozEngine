@@ -222,10 +222,17 @@ PIN_FIELD(water_optics, size, 20);
 PIN_SIZE(water_caustic_view, 72);
 PIN_FIELD(water_caustic_view, has_inverse, 64);
 
+PIN_SIZE(interior_cut, 32);
+PIN_FIELD(interior_cut, window_min, 8);
+PIN_FIELD(interior_cut, inverse_cell_size, 16);
+PIN_FIELD(interior_cut, base_height, 20);
+PIN_FIELD(interior_cut, inverse_height_step, 24);
+
 PIN_SIZE(silhouette, 96);
 PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
 PIN_FIELD(silhouette, width, 88);
+PIN_FIELD(silhouette, flags, 92);
 
 PIN_SIZE(outline_group, 40);
 PIN_FIELD(outline_group, width, 16);
@@ -236,6 +243,7 @@ PIN_FIELD(outline_part, anchor_x, 8);
 PIN_FIELD(outline_part, transform, 32);
 PIN_FIELD(outline_part, dissolve, 96);
 PIN_FIELD(outline_part, kind, 104);
+PIN_FIELD(outline_part, flags, 108);
 PIN_FIELD(outline_part, first_bone, 112);
 PIN_FIELD(outline_part, bone_count, 116);
 

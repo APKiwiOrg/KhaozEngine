@@ -1625,6 +1625,11 @@ Recorded diagnostic 33 holds the counts and those four words, for any view with 
 packed RGBA16F rows once a record has drawn them, also after a view that drew none, but not after a refused view that
 drew over them.
 
+An interior cut row (kind 62) names an interior field by its key and carries where it lies: the render-relative corner of
+its window, the cells per metre, the render-relative height of code zero and the codes per metre. The cells per side come
+from the field, so no packet describes a window without one. Which instances the cut applies to is a flag of their rows,
+which Render3D sets only where the bounds of a mesh can reach an interior.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
@@ -1781,7 +1786,7 @@ calling it between recordings. The helper copies to staging textures and returns
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
-bathymetries and ocean spectra into the renderer.
+bathymetries, ocean spectra and interior fields into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1809,6 +1814,11 @@ An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 6
 with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
 it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
 changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
+
+An interior field holds the RGBA8 texels of a square of 1 to 4096 cells a side, one packed floor and top a cell. Render3D
+packs them, and nothing in the call says who did. Its key is the version of the managed field, which counts every field of
+the process. It is uploaded, replaced and retired as a bathymetry is, and a recorded view without a field retires the last
+one too, because the managed renderer frees it there.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

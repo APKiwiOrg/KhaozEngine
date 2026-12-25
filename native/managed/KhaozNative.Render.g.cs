@@ -154,6 +154,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
+    KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2255,6 +2256,30 @@ internal partial struct khaoz_render_water_caustic_view
     }
 }
 
+internal partial struct khaoz_render_interior_cut
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[2]")]
+    public _window_min_e__FixedBuffer window_min;
+
+    public float inverse_cell_size;
+
+    public float base_height;
+
+    public float inverse_height_step;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(2)]
+    public partial struct _window_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_silhouette
 {
     [NativeTypeName("uint64_t")]
@@ -2269,7 +2294,7 @@ internal partial struct khaoz_render_silhouette
     public float width;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint flags;
 
     [InlineArray(16)]
     public partial struct _transform_e__FixedBuffer

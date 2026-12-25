@@ -236,6 +236,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         ClearOptics();
         _bathymetry.Clear();
         _spectrum.Clear();
+        _interiorField.Clear();
     }
 
     sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable

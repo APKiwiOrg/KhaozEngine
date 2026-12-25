@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_fallback.hpp"
 #include "frame_packers.hpp"
+#include "interior_field_lookup.hpp"
 #include "outline_mesh_lookup.hpp"
 
 #include <optional>
@@ -72,12 +73,14 @@ struct frame_packet {
     std::span<const std::byte> water_optics;
     std::span<const std::byte> water_surfaces;
     khaoz_render_water_caustic_view water_caustic_view{};
+    khaoz_render_interior_cut interior_cut{};
     std::span<const std::byte> silhouettes;
     std::span<const std::byte> outline_groups;
     std::span<const std::byte> outline_parts;
     std::span<const std::byte> outline_bones;
     // The reader of the packet sets these before it packs a frame.
     water_field_lookup water_fields{};
+    interior_field_lookup interior_fields{};
     outline_mesh_lookup outline_meshes{};
     // The layers the caustic atlases of the renderer hold already.
     uint32_t caustic_atlas_layers{};

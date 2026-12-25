@@ -75,6 +75,7 @@ public enum NativeRendererAssetKind : uint
     SkinnedMesh,
     WaterOptics,
     WaterBathymetry,
+    InteriorField = 10,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>

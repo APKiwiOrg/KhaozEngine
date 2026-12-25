@@ -417,6 +417,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
+            frame.interior_fields = entry.state->assets.interior_fields().lookup();
             frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
             frame.outline_meshes = entry.state->assets.outline_meshes(skins);
 

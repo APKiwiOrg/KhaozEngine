@@ -12,6 +12,9 @@
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
     "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ANativeSceneInAWindowMatchesTheManagedOne",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameWithoutASystemWindowDrawsNativeLikeManaged",
+    "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameInAVisibleWindowDrawsNativeLikeManaged",
     "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow"
   ],
   "candidate_prefixes": [

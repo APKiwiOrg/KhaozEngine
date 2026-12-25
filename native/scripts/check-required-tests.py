@@ -315,6 +315,9 @@ P4_OUTPUT_CASES = {
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
     'hdr: True, samples: 4)',
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererWindowFormatTests.ABgraTargetMatchesManagedPixels(route: "{route}")'
+    for route in ("hdr_bloom", "ldr_msaa", "upscaled", "split", "fused")
 }
 P4_POST_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostChainMatchesManaged'
@@ -838,8 +841,18 @@ CAUSTIC_FAULTS = (
     ("True", 110, 2), ("True", 114, 3), ("True", 111, 4),
 )
 OCEAN_FAULTS = ((110, 2), (114, 3), (111, 4), (112, 2))
+METAL_WINDOW_CLASS = "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests."
+NATIVE_WINDOW_CASES = {
+    METAL_WINDOW_CLASS + f'ANativeSceneInAWindowMatchesTheManagedOne(scenario: "{scenario}", host: "{host}")'
+    for scenario in ("frames", "uncleared", "resize", "suppressed", "preview", "lifetime", "close")
+    for host in ("layer", "silk", "native")
+} | {
+    METAL_WINDOW_CLASS + "AGameWithoutASystemWindowDrawsNativeLikeManaged",
+} | {
+    METAL_WINDOW_CLASS + f'AGameInAVisibleWindowDrawsNativeLikeManaged(host: "{host}")' for host in ("silk", "native")
+}
 REQUIRED = {
-    "managed-metal-window-qualification": {
+    "managed-metal-window-qualification": NATIVE_WINDOW_CASES | {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",

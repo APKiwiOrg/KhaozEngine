@@ -1066,8 +1066,8 @@ until the new extent applies. A shared event holds a later writer while the earl
 completes on the same queue. Run
 `MetalCandidateWindowFrameGpuTests` with `KE_GPU_TESTS=1`, `MTL_DEBUG_LAYER=1` and
 `KE_METAL_WINDOW_FIXTURE_LIBRARY` set to the Apple build's `libkhaoz_gpu_window_fixture.dylib`.
-Configure that build with `KHAOZ_NATIVE_DOMAINS=gpu;platform`, because the SDL rows run on the vendored
-SDL3 linked into the fixture.
+Configure that build with `KHAOZ_NATIVE_DOMAINS=gpu;platform;render`, because the SDL rows run on the vendored
+SDL3 and the scene rows on the native renderer, both linked into the fixture.
 A fresh process enters the managed candidate on the
 AppKit main thread. For the fixture-owned layer, a command buffer proxy forwards the Metal present
 call and records the drawable and queue used for scheduling. Independent GPU gates distinguish the last writer's
@@ -1083,6 +1083,31 @@ fallback texture through the fixture. The SDL resize row does the same on a leas
 The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
 then closes, checks that the window is gone and opens another in the same process. The standalone
 roster requires each of these results on each leg.
+
+### Native 3D scenes in a window
+
+Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
+compare every frame under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
+Vulkan window yet. There, as on Metal, `NativeRendererWindowFormatTests` covers the BGRA8 format of the usual window
+offscreen.
+
+| Host | System window | Drawables | Rows |
+| --- | --- | --- | --- |
+| `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
+| `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
+| `silk`, `native` (SDL), visible | Yes, shown | Real ones the system composites | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
+does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded, a `Render3DPreview`
+drawn by the 2D pass, scenes disposed unused or with their last frame in flight, and a window closed with a live
+scene. The game rows run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a resize, and
+compare three frames that a capture tap reads. The first frame after a resize still goes into the old extent on both
+renderers, because Metal applies a new extent with the next present.
+
+The visible rows show a window for a few seconds and can take the focus, so they need
+`KE_METAL_VISIBLE_WINDOW_DIR`, the absolute path of a folder. They write their captures and a `result.<host>.json`
+there. The window has to stay uncovered on a display that is awake, or the run stops with the frame that had no
+drawable. The hosted window contract step sets the variable and requires every row above.
 
 ### Metal Cocoa window-system probe
 

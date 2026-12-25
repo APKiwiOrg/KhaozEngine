@@ -15,12 +15,13 @@ internal static class PairedRendererParity
         RendererKind comparisonRenderer = RendererKind.Native, Action<Scene3D, uint>? verifyNativeDraws = null,
         Action<Scene3D>? verifyFrame = null, Action<byte[]>? captureComparison = null, bool compareCascadeUploads = false,
         Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareUploads = null, bool compareEveryFrame = false,
-        Func<int, bool>? repeatRender = null, Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareBeforePixels = null)
+        Func<int, bool>? repeatRender = null, Action<Scene3D, Scene3D, RecordingGpuCommandList>? compareBeforePixels = null,
+        GpuPixelFormat format = GpuPixelFormat.R8G8B8A8UNorm)
     {
         Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames: 0);
         RendererSelection.RequireManagedForGoldenBake(comparisonRenderer);
         var factory = device.Factory;
-        var target = GpuTextureDescription.Texture2D((uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,
+        var target = GpuTextureDescription.Texture2D((uint)width, (uint)height, format,
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
         using var managedTexture = factory.CreateTexture(target);
         using var comparisonTexture = factory.CreateTexture(target);
@@ -93,8 +94,8 @@ internal static class PairedRendererParity
 
         PairedPixelComparison ComparePixels(string label, ulong managedDigest, ulong comparisonDigest)
         {
-            byte[] managed = GpuReadback.ToRgba(device, managedTexture, width, height);
-            byte[] comparison = GpuReadback.ToRgba(device, comparisonTexture, width, height);
+            byte[] managed = WindowPixels.ReadTarget(device, managedTexture);
+            byte[] comparison = WindowPixels.ReadTarget(device, comparisonTexture);
             var result = PairedPixelComparison.AssertWithinBar(managedDigest, comparisonDigest, managed, comparison,
                 width, height, label, GoldenCompare.GoldenBackendToken(device.Backend), GoldenCompare.EvidenceDir(), output,
                 comparisonRenderer == RendererKind.Native ? "native" : "control");

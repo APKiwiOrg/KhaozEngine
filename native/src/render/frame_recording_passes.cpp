@@ -65,7 +65,7 @@ pass_list production_passes(recording_calls& calls) {
     auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins, interiors, foliage);
     const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
-    auto point = std::make_unique<point_shadow_pass>(buffers, skins, interiors);
+    auto point = std::make_unique<point_shadow_pass>(buffers, skins, interiors, foliage);
     auto* point_shadows = calls.point_shadows = point.get();
     passes.push_back(std::move(point));
     auto caustics = std::make_unique<water_caustic_pass>();

@@ -437,6 +437,11 @@ TEST_SUITE("RenderGroundMaterials") {
             }
             packed_rigid_instances rigid;
             rigid.pack(std::as_bytes(std::span{drawn}), {}, {}, true);
+            // A foliage patch that names ground neither draws nor casts.
+            for (const auto& instance : drawn) {
+                CHECK(resolve(renderer).assets.mesh_for_packet(instance.mesh_key));
+                CHECK_FALSE(resolve(renderer).assets.plant_mesh(instance.mesh_key));
+            }
 
             directional_shadow_casters cascades;
             point_shadow_casters faces;
@@ -446,7 +451,7 @@ TEST_SUITE("RenderGroundMaterials") {
                 settings.terrain_casts_shadows = terrain_casts ? 1 : 0;
                 const auto& assets = resolve(renderer).assets;
                 cascades.collect(rigid, assets, settings);
-                faces.collect(rigid, assets, {.terrain_casts = terrain_casts});
+                faces.collect(rigid, {}, assets, {.terrain_casts = terrain_casts});
                 std::vector<point_caster_span> spans;
                 faces.append_spans({.radius = 10}, point_caster_layer::all, spans);
                 return std::array<size_t, 2>{cascades.candidates(), spans.size()};

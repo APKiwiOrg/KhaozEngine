@@ -56,6 +56,19 @@ public sealed partial class CoverageGpuArithmeticTests(ITestOutputHelper output)
         output.WriteLine("Bundled SPIR-V NoContraction, HLSL precise, FXC IEEE_STRICTNESS=0x2000, MSL fast math off");
     }
 
+    [Theory]
+    [InlineData(3, 0x7fc00000u, 0x7fffffffu, true)]
+    [InlineData(32, 0x7fc00000u, 0xffc00000u, true)]
+    [InlineData(3, 0x7fc00000u, 0x3f800000u, false)]
+    [InlineData(3, 0x7fc00000u, 0x7f800000u, false)]
+    [InlineData(3, 0x3f800000u, 0x7fc00000u, false)]
+    [InlineData(3, 0x00000000u, 0x80000000u, false)]
+    [InlineData(0, 0x7fc00000u, 0x7fffffffu, false)]
+    [InlineData(35, 0x7fc00000u, 0x7fffffffu, false)]
+    [InlineData(36, 0x7fc00000u, 0x7fffffffu, false)]
+    public void Only_a_NaN_from_arithmetic_may_have_other_bits(int field, uint expected, uint actual, bool matches)
+        => Assert.Equal(matches, CoverageGpuArithmeticProbe.Matches(field, expected, actual));
+
     internal static void AssertPinnedWords(uint[] inputs, uint[] words)
     {
         uint At(uint a, uint b, int field)

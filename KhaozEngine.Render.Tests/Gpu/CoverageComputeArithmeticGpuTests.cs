@@ -40,9 +40,9 @@ public sealed class CoverageComputeArithmeticGpuTests(ITestOutputHelper output)
         device.WaitForIdle();
         uint[] actual = GpuReadback.ReadBuffer<uint>(device, result, expected.Length);
         for (int i = 0; i < expected.Length; i++)
-            Assert.True(expected[i] == actual[i],
+            Assert.True(CoverageGpuArithmeticProbe.Matches(i % CoverageGpuArithmeticProbe.OutputWords, expected[i], actual[i]),
                 $"Row {i / CoverageGpuArithmeticProbe.OutputWords}, field {i % CoverageGpuArithmeticProbe.OutputWords}: expected 0x{expected[i]:x8}, actual 0x{actual[i]:x8}");
         CoverageGpuArithmeticTests.AssertPinnedWords(inputs, actual);
-        output.WriteLine($"Exact inventory comparison: {actual.Length} words, {inputs[0]} dynamic rows");
+        output.WriteLine($"Inventory comparison: {actual.Length} words, {inputs[0]} dynamic rows");
     }
 }

@@ -89,10 +89,10 @@ struct foliage_packet {
             view.absolute_view_projection[lane * 5] = 1.0F;
         for (auto& row : draws)
             row = whole_patch(0);
-        casters = whole_patch(0);
+        casters = whole_patch(1);
     }
 
-    // The patches of a batch_request hold one plant and two.
+    // The patches of a batch_request hold one plant and two, and only the second casts.
     static khaoz_render_foliage_draw whole_patch(uint32_t patch) {
         khaoz_render_foliage_draw row{};
         row.batch_key = batch_key;
@@ -150,6 +150,8 @@ TEST_SUITE("RenderFoliage") {
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, draws, 0, {1, most}});
         CHECK(refusal([](auto& packet) { packet.casters.instance_count = 0; }) ==
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, casters, 0, {1, 0}});
+        CHECK(refusal([](auto& packet) { packet.casters = foliage_packet::whole_patch(0); }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_CASTER, casters, 0, {KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS, 0}});
         // Nobody knows the patches of a batch that is gone, and nothing draws them.
         CHECK(refusal([](auto& packet) {
                   packet.draws[1].batch_key = batch_key + 1;
@@ -171,7 +173,8 @@ TEST_SUITE("RenderFoliage") {
         const batch_request batch;
         foliage_packet packet;
         packet.uniforms[1].focus_radius[3] = 60.0F;
-        packet.header.block_count = 3;
+        // Far behind the camera, from where its shadow can still fall into the picture.
+        packet.casters.bounds_min[2] = packet.casters.bounds_max[2] = -500.0F;
         const auto kept = [&](auto edit) {
             auto changed = packet;
             // Beyond the near plane, where a cascade would still keep it.
@@ -192,7 +195,8 @@ TEST_SUITE("RenderFoliage") {
             std::vector<uint32_t> rows;
             std::span<const std::byte> image;
             REQUIRE(prepared.images.image(KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS, image));
-            for (const auto& draw : prepared.images.foliage.draws)
+            CHECK(same_bytes(std::span{prepared.images.foliage.casters.rows}, std::span{&changed.casters, 1}));
+            for (const auto& draw : prepared.images.foliage.draws.rows)
                 for (uint32_t row = 0; row < foliage_packet::rows; ++row)
                     if (same_bytes(std::span{&draw, 1}, std::span{changed.draws}.subspan(row, 1)))
                         rows.push_back(row);
@@ -280,6 +284,12 @@ TEST_SUITE("RenderAssets") {
                           KHAOZ_ASSETS_PATCH_RANGE) == bounds{1, 0});
             CHECK(refuses([](auto& request, auto&) { request.patches[1].first_instance = UINT32_MAX; },
                           KHAOZ_ASSETS_PATCH_RANGE) == bounds{3, huge + 1});
+            CHECK(refuses(
+                      [](auto& request, auto&) {
+                          request.patches[0].instance_count = 2;
+                          request.patches[0].flags = KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS;
+                      },
+                      KHAOZ_ASSETS_PATCH_RANGE) == bounds{2, 1});
             CHECK(refuses([](auto& request, auto&) { request.patches[0].bounds_max[2] = infinite; },
                           KHAOZ_ASSETS_PATCH_VALUE) == bounds{0, bits(infinite)});
             CHECK(refuses([](auto& request, auto&) { request.patches[0].root_max[1] = infinite; },
@@ -321,18 +331,20 @@ TEST_SUITE("RenderAssets") {
             prepared_frame prepared;
             frame.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN);
             const auto& foliage = prepared.images.foliage;
-            REQUIRE(foliage.draws.size() == foliage_packet::rows);
-            CHECK(foliage.packed_batch(3, lookup).token == second);
+            REQUIRE(foliage.draws.rows.size() == foliage_packet::rows);
+            CHECK(foliage.draws.batch(3, lookup).token == second);
+            CHECK(foliage.casters.batch(0, lookup).token == second);
             // Another batch takes the key before the record, and it has no second patch.
             ok(khaoz_assets_foliage_batch_unpublish(scene.renderer, second, nullptr));
-            CHECK(foliage.packed_batch(3, lookup).token == 0);
+            CHECK(foliage.draws.batch(3, lookup).token == 0);
             auto shorter = desc;
             shorter.patch_count = 1;
             shorter.patch_bytes = sizeof(khaoz_assets_foliage_patch);
             khaoz_render_resource_token third{};
             ok(khaoz_assets_foliage_batch_create(scene.renderer, &shorter, &third, nullptr));
             CHECK(lookup(batch_key).token == third);
-            CHECK(foliage.packed_batch(3, lookup).token == 0);
+            CHECK(foliage.draws.batch(3, lookup).token == 0);
+            CHECK(foliage.casters.batch(0, lookup).token == 0);
             ok(khaoz_assets_release(scene.renderer, third, nullptr));
             ok(khaoz_assets_release(scene.renderer, second, nullptr));
             CHECK(lookup(batch_key).token == 0);

@@ -46,6 +46,16 @@ class frustum_planes {
         });
     }
 
+    // The same for a box. The origin is where the space of the planes starts in the one of its corners.
+    [[nodiscard]] bool intersects_box(frame_vec3 minimum, frame_vec3 maximum, frame_vec3 origin) const noexcept {
+        return std::ranges::none_of(std::span{planes_}.first(count_), [&](const frame_vec4& plane) {
+            frame_vec3 corner{};
+            for (std::size_t axis = 0; axis < corner.size(); ++axis)
+                corner[axis] = plane[axis] >= 0.0F ? maximum[axis] : minimum[axis];
+            return dot(xyz(std::span{plane}.first<3>()), corner - origin) + plane[3] < 0.0F;
+        });
+    }
+
   private:
     std::array<frame_vec4, 6> planes_{};
     std::size_t count_{};

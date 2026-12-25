@@ -61,6 +61,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
+    KHAOZ_RENDER_REASON_FOLIAGE_CASTER = 101,
 }
 
 internal enum khaoz_render_feature
@@ -2949,6 +2950,11 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS = 69,
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW = 71,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS = 72,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS = 73,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES = 74,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75,
 }
 
 internal partial struct khaoz_render_ground_draw
@@ -3012,6 +3018,54 @@ internal partial struct khaoz_render_foliage_call
 
     [NativeTypeName("uint32_t")]
     public uint opaque;
+}
+
+internal partial struct khaoz_render_foliage_shadow_stats
+{
+    [NativeTypeName("uint32_t[4]")]
+    public _cascade_draw_counts_e__FixedBuffer cascade_draw_counts;
+
+    [NativeTypeName("uint64_t")]
+    public ulong cascade_instance_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong cascade_triangle_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong point_upload_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint point_draw_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint caster_count;
+
+    [InlineArray(4)]
+    public partial struct _cascade_draw_counts_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_foliage_point_run
+{
+    [NativeTypeName("uint64_t")]
+    public ulong batch_key;
+
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint light;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_water_column_path

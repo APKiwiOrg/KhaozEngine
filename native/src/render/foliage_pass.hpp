@@ -1,6 +1,6 @@
 #pragma once
 
-#include "foliage_images.hpp"
+#include "casting_patch.hpp"
 #include "p1_recording_passes.hpp"
 #include "staged_buffer.hpp"
 
@@ -11,7 +11,7 @@ namespace khaoz::render {
 
 class foliage_batch_store;
 
-// Uploads the uniform slots before any pass that draws foliage.
+// Uploads the uniform slots before any pass that draws foliage or its shadows.
 class foliage_upload final : public recording_pass {
   public:
     foliage_upload() : recording_pass(recording_slot::frame_begin) {}
@@ -23,6 +23,8 @@ class foliage_upload final : public recording_pass {
     void discard() noexcept override;
     void abandon() noexcept override { slots_.abandon(); }
 
+    // The live casting patches in submission order, seen by the camera or not. A frame without one has none.
+    [[nodiscard]] std::span<const casting_patch> casting() const noexcept { return casting_; }
     // The slot a dynamic offset selects.
     [[nodiscard]] gfx::resource_binding slot_binding() const noexcept;
 
@@ -31,6 +33,7 @@ class foliage_upload final : public recording_pass {
 
     staged_buffer slots_{{sizeof(foliage_slot), 4, gfx::buffer_usage::uniform}};
     std::vector<foliage_slot> image_;
+    std::vector<casting_patch> casting_;
     // The batches whose instances this record is the first to count, given back when it is refused.
     foliage_batch_store* batches_{};
     std::vector<resource_token> claims_;

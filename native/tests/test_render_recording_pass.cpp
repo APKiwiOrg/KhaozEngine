@@ -1,4 +1,5 @@
 #include "render/directional_shadow_pass.hpp"
+#include "render/foliage_pass.hpp"
 #include "render/frame_recording.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
@@ -198,6 +199,7 @@ TEST_SUITE("RenderRecordingPass") {
             const skinned_upload posed;
             const interior_cut_pass interiors;
             const deformed_skin_upload deformed;
+            const foliage_upload plants;
             auto slot = recording_slot::opaque;
             auto atlas = point_shadow_target.front();
             SUBCASE("Point only") {
@@ -208,7 +210,7 @@ TEST_SUITE("RenderRecordingPass") {
                 frame.images.point_lights.records.resize(1);
                 map_shadows();
                 auto producer =
-                    std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed}, interiors);
+                    std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed}, interiors, plants);
                 const auto* directional = producer.get();
                 passes.push_back(std::move(producer));
                 passes.push_back(std::make_unique<p1_opaque>(upload, directional));

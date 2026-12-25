@@ -1,5 +1,6 @@
 #pragma once
 
+#include "cascade_foliage.hpp"
 #include "cascade_skins.hpp"
 #include "directional_shadow_casters.hpp"
 #include "recording_pass.hpp"
@@ -17,15 +18,16 @@ bool valid_shadow_layout(const khaoz_render_shadow_layout& layout) noexcept;
 class directional_shadow_pass final : public recording_pass {
   public:
     directional_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins,
-                            const interior_cut_pass& interiors)
-        : recording_pass(recording_slot::before_opaque), buffers_(buffers), interiors_(interiors), skins_(skins) {}
+                            const interior_cut_pass& interiors, const foliage_upload& foliage)
+        : recording_pass(recording_slot::before_opaque), buffers_(buffers), interiors_(interiors), skins_(skins),
+          foliage_(foliage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void bind_shared_rows(pass_context& context) override;
     void record(pass_context& context) override;
     void publish() noexcept override;
-    void discard() noexcept override { skins_.discard(); }
+    void discard() noexcept override;
     void abandon() noexcept override;
     void configure(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
     // The cascades the next record of this packet fits, without moving the held light.
@@ -60,6 +62,7 @@ class directional_shadow_pass final : public recording_pass {
     gfx::owned_handle<gfx::object_kind::buffer> uniforms_;
     cascade_depth_routes routes_;
     cascade_skins skins_;
+    cascade_foliage foliage_;
     std::optional<cascade_light_basis> held_light_;
     std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};

@@ -85,7 +85,9 @@ enum khaoz_render_reason {
     /* expected is the patch count of the row's live batch. */
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     /* A row draws at least one instance. expected is what the patch holds, or one for a row that asks for none. */
-    KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100
+    KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
+    /* A casting row names a patch that casts none. expected is KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS, actual its flags. */
+    KHAOZ_RENDER_REASON_FOLIAGE_CASTER = 101
 };
 
 enum khaoz_render_feature {
@@ -260,6 +262,7 @@ typedef struct khaoz_render_shadow_layout {
     uint32_t cascade_count;
 } khaoz_render_shadow_layout;
 
+/* Casting foliage has no flag of its own. RENDERED is set while it casts, and in the first view without it. */
 enum khaoz_render_shadow_pass_flags {
     KHAOZ_RENDER_SHADOW_RENDERED = 1u << 0u,
     KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = 1u << 1u,
@@ -1323,12 +1326,22 @@ enum khaoz_render_diagnostic_kind {
     /* The scene color at the internal size, after a multisample resolve and before a temporal one, with any smaller */
     /* levels. Submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR = 65,
-    /* One khaoz_render_foliage_stats. A view that sees no foliage has none. */
+    /* One khaoz_render_foliage_stats. A view without foliage to see or to cast has none. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
     /* The uploaded 512-byte slots, those past the last submission included. Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS = 69,
     /* A khaoz_render_foliage_call per draw, in order. Needs KEEPS_UPLOADS. */
-    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70,
+    /* One khaoz_render_foliage_shadow_stats. A view without casting foliage has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW = 71,
+    /* The uploaded 256-byte slot of each cascade. Needs KEEPS_UPLOADS, as the three below. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS = 72,
+    /* A khaoz_render_foliage_call per draw into the cascades, one cascade after the other. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS = 73,
+    /* The 128-byte rigid instances of the casting plants that this record wrote, batch after batch. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES = 74,
+    /* A khaoz_render_foliage_point_run per run, each drawn once into every face of its row. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75
 };
 
 /* A run of ground as the record bound it. */
@@ -1356,8 +1369,28 @@ typedef struct khaoz_render_foliage_call {
     uint32_t instance_count;
     uint32_t index_count;
     uint32_t slot_offset; /* The dynamic offset of its uniforms, in bytes. */
-    uint32_t opaque;      /* Whether its mesh draws without a texture, a cutoff and a tangent basis. */
+    uint32_t opaque;      /* Whether its mesh draws without a texture, a cutoff and a tangent basis. A call into a */
+                          /* cascade says instead whether it casts without a cutout. */
 } khaoz_render_foliage_call;
+
+typedef struct khaoz_render_foliage_shadow_stats {
+    uint32_t cascade_draw_counts[KHAOZ_RENDER_MAX_CASCADES]; /* One for each patch the cascade reaches. */
+    uint64_t cascade_instance_count;
+    uint64_t cascade_triangle_count;
+    uint64_t point_upload_bytes;
+    uint32_t point_draw_count; /* Counted among the face draws of the point shadows too. */
+    uint32_t caster_count;     /* Casting patches with a live batch and mesh. */
+} khaoz_render_foliage_shadow_stats;
+
+/* Neighbouring plants of one mesh that a lamp sees, in their rest pose. */
+typedef struct khaoz_render_foliage_point_run {
+    uint64_t batch_key;
+    uint64_t mesh_key;
+    uint32_t light;          /* Its row of the packet. */
+    uint32_t first_instance; /* Among the casting plants of the batch. */
+    uint32_t instance_count;
+    uint32_t reserved;
+} khaoz_render_foliage_point_run;
 
 /* How a record made the scene color before water readable. */
 enum khaoz_render_water_column_path {
@@ -1597,7 +1630,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* caster or not. Both count in slots, or with CPU skinning in deformed vertices. descriptor_value names the skin or */
 /* group, expected what still fits and actual what it asks for. */
 /* A foliage row past the uniforms of the packet is refused with FOLIAGE_SLOT, one past the patches of its live batch */
-/* with FOLIAGE_PATCH and one without instances, or with more than its patch holds, with FOLIAGE_COUNT. */
+/* with FOLIAGE_PATCH, one without instances, or with more than its patch holds, with FOLIAGE_COUNT, and a */
+/* casting row whose patch casts none with FOLIAGE_CASTER. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */
@@ -1688,7 +1722,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* The record of ocean water evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
 /* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
 /* written in place, so a host that submits the list of such a record has grown it by one step. */
-/* Foliage rows imply Foliage (36). It is native without casters and without an anchored row. */
+/* Foliage rows imply Foliage (36). It is native without an anchored row. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

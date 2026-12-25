@@ -26,6 +26,8 @@ static_assert(sizeof(khaoz_render_water_caustics) == 40);
 static_assert(sizeof(khaoz_render_ground_draw) == 24);
 static_assert(sizeof(khaoz_render_foliage_stats) == 40);
 static_assert(sizeof(khaoz_render_foliage_call) == 32);
+static_assert(sizeof(khaoz_render_foliage_shadow_stats) == 48);
+static_assert(sizeof(khaoz_render_foliage_point_run) == 32);
 
 struct recorded_diagnostic_reader {
     uint32_t kind;
@@ -68,6 +70,7 @@ struct recorded_frame_values {
     std::optional<khaoz_render_water_volumes> water_volumes;
     std::optional<khaoz_render_water_caustics> water_caustics;
     std::optional<khaoz_render_foliage_stats> foliage;
+    std::optional<khaoz_render_foliage_shadow_stats> foliage_shadow;
     // Images that the targets of the record keep.
     std::optional<recorded_lut> outline_coverage;
     std::optional<recorded_lut> outline_visible;
@@ -138,6 +141,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     {KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES, read_recorded_value<&recorded_frame_values::water_volumes>},
     {KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, read_recorded_value<&recorded_frame_values::water_caustics>},
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE, read_recorded_value<&recorded_frame_values::foliage>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW, read_recorded_value<&recorded_frame_values::foliage_shadow>},
     // The renderer reads armed counts and outline images from the GPU. A record without them has no payload.
     {KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS, read_nothing},
     {KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE, read_nothing},
@@ -158,6 +162,11 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     {KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS>},
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS>},
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES,
+     read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS>},
 };
 
 } // namespace khaoz::render

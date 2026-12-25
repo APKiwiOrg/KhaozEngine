@@ -34,6 +34,7 @@ class foliage_batch_store {
     struct entry {
         gfx::owned_handle<gfx::object_kind::buffer> instances;
         std::vector<khaoz_assets_foliage_patch> patches;
+        foliage_rest_pose rest;
         uint64_t caller_key;
         uint32_t instance_bytes;
         bool claimed{};

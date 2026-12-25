@@ -57,8 +57,14 @@ resource_token foliage_batch_store::create(const khaoz_assets_foliage_batch_desc
     require_stream(desc.patches, desc.patch_bytes, uint64_t{desc.patch_count} * sizeof(khaoz_assets_foliage_patch),
                    KHAOZ_ASSETS_PATCHES, KHAOZ_ASSETS_PATCH_BYTES);
     const std::span patches{desc.patches, desc.patch_count};
-    for (const auto& patch : patches)
+    uint64_t casting_end = 0;
+    for (const auto& patch : patches) {
         require_patch(patch, desc.instance_count);
+        if (!casts_shadow(patch))
+            continue;
+        require_field(patch.first_instance >= casting_end, KHAOZ_ASSETS_PATCH_RANGE, casting_end, patch.first_instance);
+        casting_end = uint64_t{patch.first_instance} + patch.instance_count;
+    }
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
     const auto token = next_asset_token(KHAOZ_ASSETS_FOLIAGE_BATCH);
     const auto [held, inserted] = keys_.try_emplace(desc.caller_key, token);
@@ -68,10 +74,15 @@ resource_token foliage_batch_store::create(const khaoz_assets_foliage_batch_desc
                             "The caller key already names a live foliage batch",
                             {0, desc.caller_key}};
     try {
+        const auto bytes = byte_span(desc.instances, desc.instance_bytes);
+        foliage_rest_pose rest{patches, bytes};
         auto instances = gpu_.create_buffer(desc.instance_bytes, gfx::buffer_usage::vertex);
-        gpu_.upload_buffer(instances.borrow(), 0, byte_span(desc.instances, desc.instance_bytes));
-        batches_.emplace(
-            token, entry{std::move(instances), {patches.begin(), patches.end()}, desc.caller_key, desc.instance_bytes});
+        gpu_.upload_buffer(instances.borrow(), 0, bytes);
+        batches_.emplace(token, entry{std::move(instances),
+                                      {patches.begin(), patches.end()},
+                                      std::move(rest),
+                                      desc.caller_key,
+                                      desc.instance_bytes});
     } catch (...) {
         keys_.erase(held);
         throw;
@@ -111,7 +122,7 @@ foliage_batch_view foliage_batch_store::batch(resource_token token) const noexce
     const auto found = batches_.find(token);
     if (found == batches_.end())
         return {};
-    return {token, found->second.instances.borrow(), found->second.patches};
+    return {token, found->second.instances.borrow(), found->second.patches, &found->second.rest};
 }
 
 uint32_t foliage_batch_store::unclaimed_upload(resource_token token) const noexcept {

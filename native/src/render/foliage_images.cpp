@@ -8,29 +8,46 @@
 
 namespace khaoz::render {
 
+void packed_patches::clear() noexcept {
+    rows.clear();
+    batches.clear();
+}
+
+void packed_patches::add(const khaoz_render_foliage_draw& row, khaoz_render_resource_token batch) {
+    rows.push_back(row);
+    batches.push_back(batch);
+}
+
+foliage_batch_view packed_patches::batch(std::size_t row, foliage_batch_lookup published) const noexcept {
+    const auto found = published(rows[row].batch_key);
+    return found.token == batches[row] ? found : foliage_batch_view{};
+}
+
 void foliage_images::pack(const frame_packet& packet) {
     slots.resize(packet_row_count<khaoz_render_foliage_uniforms>(packet.foliage_uniforms));
     for (std::size_t index = 0; index < slots.size(); ++index)
         slots[index].uniforms = packet_row<khaoz_render_foliage_uniforms>(packet.foliage_uniforms, index);
 
     draws.clear();
-    batches.clear();
+    casters.clear();
     queued = !packet.foliage_draws.empty() || !packet.foliage_casters.empty();
     supported = packet.foliage_casters.empty();
     const frustum_planes camera{packet.view.absolute_view_projection};
-    const auto count = packet_row_count<khaoz_render_foliage_draw>(packet.foliage_draws);
-    for (std::size_t index = 0; index < count; ++index) {
-        const auto row = packet_row<khaoz_render_foliage_draw>(packet.foliage_draws, index);
-        supported &= (row.flags & KHAOZ_RENDER_FOLIAGE_ANCHORED) == 0;
-        const auto batch = packet.foliage_batches(row.batch_key).token;
-        if (batch == 0)
-            continue;
-        const auto center = (xyz(row.bounds_min) + xyz(row.bounds_max)) * 0.5F;
-        if ((row.flags & KHAOZ_RENDER_FOLIAGE_UNCULLED) != 0 || camera.intersects(center, row.cull_radius)) {
-            draws.push_back(row);
-            batches.push_back(batch);
+    const auto collect = [&](std::span<const std::byte> rows, packed_patches& patches, const auto& wanted) {
+        const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto row = packet_row<khaoz_render_foliage_draw>(rows, index);
+            supported &= (row.flags & KHAOZ_RENDER_FOLIAGE_ANCHORED) == 0;
+            const auto batch = packet.foliage_batches(row.batch_key).token;
+            if (batch != 0 && wanted(row))
+                patches.add(row, batch);
         }
-    }
+    };
+    collect(packet.foliage_draws, draws, [&](const khaoz_render_foliage_draw& row) {
+        const auto center = (xyz(row.bounds_min) + xyz(row.bounds_max)) * 0.5F;
+        return (row.flags & KHAOZ_RENDER_FOLIAGE_UNCULLED) != 0 || camera.intersects(center, row.cull_radius);
+    });
+    collect(packet.foliage_casters, casters, [](const auto&) { return true; });
 }
 
 bool foliage_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
@@ -39,16 +56,11 @@ bool foliage_images::image(uint32_t kind, std::span<const std::byte>& bytes) con
         bytes = std::as_bytes(std::span{slots});
         return true;
     case KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS:
-        bytes = std::as_bytes(std::span{draws});
+        bytes = std::as_bytes(std::span{draws.rows});
         return true;
     default:
         return false;
     }
-}
-
-foliage_batch_view foliage_images::packed_batch(std::size_t draw, foliage_batch_lookup published) const noexcept {
-    const auto batch = published(draws[draw].batch_key);
-    return batch.token == batches[draw] ? batch : foliage_batch_view{};
 }
 
 void repeat_submission(khaoz_render_foliage_uniforms& uniforms) noexcept {

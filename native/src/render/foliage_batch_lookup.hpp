@@ -1,5 +1,6 @@
 #pragma once
 
+#include "foliage_rest_pose.hpp"
 #include "gfx/types.hpp"
 #include "khaoz/khaoz_assets.h"
 
@@ -11,6 +12,7 @@ struct foliage_batch_view {
     khaoz_render_resource_token token{};
     gfx::buffer_handle instances;
     std::span<const khaoz_assets_foliage_patch> patches;
+    const foliage_rest_pose* rest{};
 };
 
 // Resolves a packet key to the live batch, or to no token when the key is stale.

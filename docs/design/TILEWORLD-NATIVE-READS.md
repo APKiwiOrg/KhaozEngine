@@ -32,14 +32,15 @@ change it [publishes what changed](../../KhaozEngine.TileWorld/README.md#what-a-
 |---|---|---|
 | Nothing changed | 43 us | nothing |
 | One corner changed | 0.6 ms | 0.4 MB |
-| One corner changed, in a world with the largest foliage raster | 3.6 ms | 0.4 MB |
+| One corner changed, in a world with the largest foliage raster | 3.7 ms | 0.4 MB |
 | One region loaded | 0.6 ms | 0.4 MB |
-| One region unloaded | 0.15 ms | 22 KB |
+| One region unloaded | 0.16 ms | 23 KB |
 | First read of a document | 18 ms | 14 MB |
 
 The header goes with each patch, and it holds the density of every foliage layer. That is why a large raster costs time
 even when nobody touched it. Placing an object changes the header, because the next object id is in it. Beside the
-largest raster, which has 16 million samples, that takes about 10 ms and allocates 84 MB.
+largest raster, which has 16 million samples, that takes about 5 ms and allocates 34 MB, and twice as much when the rest
+of the header is longer than a kilobyte.
 
 A public function that asks for one height would pay the comparison for every call. Reads of a single tile stay in C#
 anyway, over the native memory of the layers, because a call into native code costs more than the read of one value.
@@ -49,30 +50,30 @@ Loops over many tiles belong in one native call or in a region table.
 
 | Query, per call | C# | Native, read held | Native, whole call |
 |---|---|---|---|
-| Corner height | 15 ns | 196 ns | 44 us |
-| Bilinear height | 68 ns | 249 ns | 44 us |
-| Drawn ground height | 284 ns | 340 ns | 46 us |
-| Walk height | 1.6 us | 2.4 us | 51 us |
-| Whether a tile is drawn | 21 ns | 192 ns | 47 us |
-| Placement of an object | 126 ns | 513 ns | 45 us |
-| Ground mesh of a region | 1.1 ms | 552 us | 600 us |
-| Water of a region | 140 us | 102 us | 145 us |
-| Bake of all collision | 3.1 ms | 1.8 ms | 1.8 ms |
-| Rebake after an edit of one tile | 17 us | 179 us | 1.1 ms |
-| One step | 61 ns | 267 ns | 291 ns |
-| Path, near | 4.3 us | 7.2 us | 7.5 us |
-| Path, far | 678 us | 1.2 ms | 1.2 ms |
-| Ground ray | 5.1 us | 2.4 us | 45 us |
-| Walk ray | 12 us | 14 us | 59 us |
-| Clearance check | 4.1 ms | 3.8 ms | 22 ms |
+| Corner height | 16 ns | 202 ns | 42 us |
+| Bilinear height | 68 ns | 247 ns | 42 us |
+| Drawn ground height | 285 ns | 338 ns | 43 us |
+| Walk height | 1.6 us | 2.4 us | 46 us |
+| Whether a tile is drawn | 21 ns | 191 ns | 42 us |
+| Placement of an object | 127 ns | 507 ns | 44 us |
+| Ground mesh of a region | 1.1 ms | 551 us | 598 us |
+| Water of a region | 134 us | 102 us | 145 us |
+| Bake of all collision | 3.1 ms | 1.7 ms | 1.8 ms |
+| Rebake after an edit of one tile | 15 us | 172 us | 1.0 ms |
+| One step | 59 ns | 269 ns | 232 ns |
+| Path, near | 4.0 us | 7.0 us | 7.1 us |
+| Path, far | 666 us | 1.2 ms | 1.2 ms |
+| Ground ray | 5.1 us | 2.6 us | 45 us |
+| Walk ray | 12 us | 14 us | 57 us |
+| Clearance check | 4.0 ms | 3.9 ms | 22 ms |
 
 "Read held" is a call on a copy that is already open. The whole call opens it as well. For the rebake that is a new
 copy after the edit, and for the clearance check the first copy of a fresh document. Steps and paths read a native
-collision map, which is cheap to open.
+collision map, which is cheap to open. The whole call of a short query is timed on every eighth question only, so for a
+step it can come out below the call with the read held.
 
-All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 on a busy Apple
-M2 Max. They show the size of a cost and are no limit. Those of the region tables below are older than the native layers,
-from `1b1ab6486`, and for cover, interiors and the fill from `eaef38de3`.
+All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 at `f5df699d3` on
+a busy Apple M2 Max. They show the size of a cost and are no limit.
 
 ## Region tables
 
@@ -118,19 +119,19 @@ whole world. "Built" is the builder alone. The first read of a version also prov
 
 | Table | Built | Read again |
 |---|---|---|
-| Height | 130 us | 708 ns |
-| Ground | 628 us | 584 ns |
-| Materials | 1.2 us | 375 ns |
-| Water | 95 us | 458 ns |
-| Walk | 10 us | 541 ns |
-| Reach | 36 us | 584 ns |
-| Objects | 52 us | 541 ns |
-| Archetypes | 36 us | 417 ns |
-| Ground cover, smooth, 3,598 plants | 2.1 ms | 0.7 us |
-| Ground cover, flat | 1.5 ms | 0.6 us |
-| Interiors of the world, 394 roofs and no room | 0.7 ms | 0.4 us |
+| Height | 127 us | 709 ns |
+| Ground | 604 us | 542 ns |
+| Materials | 1.3 us | 375 ns |
+| Water | 96 us | 584 ns |
+| Walk | 10 us | 542 ns |
+| Reach | 35 us | 542 ns |
+| Objects | 51 us | 542 ns |
+| Archetypes | 37 us | 375 ns |
+| Ground cover, smooth, 3,598 plants | 2.2 ms | 625 ns |
+| Ground cover, flat | 1.5 ms | 708 ns |
+| Interiors of the world, 394 roofs and no room | 0.7 ms | 416 ns |
 | Indoor fill of 4,096 tiles | 0.3 ms | not kept |
-| World description | 333 ns | |
+| World description | 417 ns | |
 
 ## Memory
 

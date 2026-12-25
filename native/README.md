@@ -2770,13 +2770,21 @@ tile read beside its native counterpart, on a generated world or on the world fo
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
-microseconds, the nanoseconds per call, the managed bytes that the calling thread allocated, and the microseconds of an
-equal measurement just before, which also compiled the code. The two times show how far a row can be trusted. The part is
-`open` for opening a read, `kernel` for the native call and its public answer on a read that is already open, and `whole`
-for the public operation, which on the native side also opens the read. A native `whole` finds a current copy of the
-world, with two exceptions. The rebake opens the first read after an edit, so it publishes the edited region. The clearance
-check starts without a copy, makes one and ends it. Any other operation that finds no copy also pays the `open` row for
-the first of a document. A case that managed code cannot call says `not there`.
+microseconds and the nanoseconds per call of the fastest of seven equal measurements, the managed bytes that the calling
+thread allocated in it, and the microseconds of the measurement before the seven, which also compiled the code. A busy
+machine slows whole runs, so compare two builds in turn and over several runs. The part is `open` for opening a read,
+`kernel` for the native call and its public answer on a read that is already open, and `whole` for the public operation,
+which on the native side also opens the read. With thousands of questions such a native `whole` row asks each eighth of
+them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
+publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
+finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+
+The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
+have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
+first write to a layer that the last publication shares and the writes after it, one step of an editor stroke with its
+rebakes, without and with a publication, the interiors of the world, a region from its file, and the opens after a region
+came or went and beside the largest foliage raster. A world without a room gets its lowest storeys made indoors for the
+interiors.
 
 The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
 is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`

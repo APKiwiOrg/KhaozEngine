@@ -1216,8 +1216,8 @@ do its internal adapters for the collision bake, the path search and the clearan
 and no TileWorld read, bake, search or check routes through them yet.
 TileWorld.Physics uses TileWorld's shared yaw conversion through its existing friend access.
 [`KhaozEngine.WorldData.Tests`](../KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj)
-references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits without the native library
-and Terrain for public sampling parity.
+references MapDoc and TileWorld for their production JSON options, TileWorld.Editing for edits that fail and for timed
+strokes, and Terrain for public sampling parity.
 
 ### Optional native map rendering
 

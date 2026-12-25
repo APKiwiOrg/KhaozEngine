@@ -268,17 +268,27 @@ In this repository:
   `python3 -B scripts/native-break.py LIST.toml` on macOS or Linux, not by editing a source, building it and restoring
   it by hand. The list gives each deliberate fault a name, a file, the old and the new text and the tests that have to
   fail. The top of the script describes its keys. The tool runs those tests without a fault first, then each fault up
-  to its first failing test, and names what was caught, what survived and what did not run. It exits with 0 only when
-  every fault was caught.
+  to its first failing test. It exits with 0 only when every fault was caught, with 1 when one was not, and with 2 for a
+  list or a build that it refuses.
+  - **A verdict the tool is not sure of is never "caught".** Caught means that a named test ran the fault and failed. A
+    hang, a crash, a run without a result and a failure before the fault was reached are `unclear`, and `unclear` fails
+    the run. Give a fault `expect = "hang"` or `expect = "crash"` when that is the failure the test is there for.
   - C++ faults read the finished [development build](../native/README.md#local-development-build), or another Clang
-    build given with `--build`. C# faults read the Release output of their test project. Build either one first. The
-    faults go into a folder outside the tree, so a stopped run leaves the tree and its builds as they were.
-  - Faults inside a function are compiled once, each behind a guard. Set `own-build = true` for a fault about floating
-    point contraction, inlining or data layout, because a guard can hide it. Such a fault that no test executes
-    counts as survived, while behind a guard the tool can tell that it was not reached.
+    build given with `--build`. C# faults read the Release output of their test project. The tool refuses either one
+    when a build of the tree would still change it, so build it first, and again after a commit. The faults go into a
+    folder outside the tree, so a stopped run leaves the tree and its builds as they were.
+  - A fault inside an ordinary function is compiled once with the others, behind a guard. Everything else gets a build
+    of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
+    inlining or data layout, because a guard can hide it.
+  - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
+    one, the tool compiles those projects again too.
+  - Each test runs in a folder and a temporary folder of its own, beside other runs. Use `--jobs 1` for tests that share
+    anything else, such as a port.
   - `--shard I/N` runs one part of a long list, and `--list` names the faults in each part.
   - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
     to pass in a shipping build.
+  - The tool's own tests are `scripts/tests/native-break.test.py`, which needs Clang, CMake and Ninja, and
+    `scripts/tests/native-break-csharp.test.py`, which needs the .NET 10 SDK and NuGet.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.

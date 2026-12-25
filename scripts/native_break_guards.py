@@ -74,17 +74,17 @@ def assigns(head):
 
 
 def brace_kind(head):
-    """Classify the brace that follows the head as a scope, a function body or a part of a declaration."""
+    """Classify the brace that follows the head: a scope, a function body, one for the compiler too, or a part."""
     head = without_template_head(ATTRIBUTE.sub(" ", head))
     if head.count("(") != head.count(")") or REQUIRES_EXPRESSION.search(head):
         return "part"
     if NAMESPACE_HEAD.search(head) or CLASS_HEAD.search(head) and not re.search(r"\benum\b", head):
         return "scope"
-    if "(" not in head or assigns(head) or re.search(r"\bconsteval\b", head):
+    if "(" not in head or assigns(head):
         return "part"
-    if CONSTRUCTOR_LIST.search(head):
-        return "function" if head.rstrip()[-1] in ")}" else "part"
-    return "function" if FUNCTION_TAIL.search(head) else "part"
+    if head.rstrip()[-1] not in ")}" if CONSTRUCTOR_LIST.search(head) else not FUNCTION_TAIL.search(head):
+        return "part"
+    return "constant" if re.search(r"\bconst(?:expr|eval)\b", head) else "function"
 
 
 def function_bodies(text):
@@ -105,6 +105,7 @@ def function_bodies(text):
                     return bodies
                 if kind == "function":
                     bodies.append(Body(position, end))
+                if kind != "part":
                     head = end + 1
                 position = end
         position += 1
@@ -171,7 +172,7 @@ def support_header(names):
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#define KHAOZ_BREAK_CHOSEN(number) (!__builtin_is_constant_evaluated() && khaoz_break::chosen == (number))
+#define KHAOZ_BREAK_CHOSEN(number) (khaoz_break::chosen == (number))
 namespace khaoz_break {{
 inline int find() {{
     constexpr const char* names[] = {{{table}}};

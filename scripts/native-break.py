@@ -12,23 +12,24 @@ The list is a TOML file. A key above the first [[fault]] is a default for every 
     new = "Limit = 249;"
     tests = ["Namespace.Class.Method"]        # one of these has to fail, tried in this order
     own-build = true                          # C++ only, for a fault about inlining, layout or contraction
+    expect = "hang"                           # or "crash", when that is what the tests are there for
 
 C++ tests are CTest names of the dev build. C# tests are full names, or ~ and a part of a display name.
-The exit status is 0 when every fault was caught, 1 when one was not, and 2 for a list or a build that cannot be
-used. A run is never evidence for a gate.
+
+A fault is caught when one of its tests ran it and failed. It survived when all of them passed. It is unclear when a
+test hung, crashed, gave no result or failed before it reached the fault. It was not run when no test reached it, when
+it did not build, or when the compiler gave the same code as without it. The exit status is 0 when every fault was
+caught, 1 when one was not, and 2 for a list or a build that cannot be used. A run is never evidence for a gate.
 """
 
 import argparse
 from dataclasses import asdict
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
-import stat
 import subprocess
 import sys
 import threading
@@ -36,6 +37,7 @@ import threading
 import native_break_cpp as cpp
 import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
+from native_break_work import Lock, private_folder, run_folder
 
 # What a fault costs beside a guarded one, so that the shards get equal work.
 COST = {"guard": 1, "C#": 5, "own build": 6}
@@ -62,34 +64,6 @@ def shard_of(text):
     return int(match[1]), int(match[2])
 
 
-class Lock:
-    """A file lock that ends with its process, however that ends."""
-
-    def __init__(self, path, *, shared=False, wait=True):
-        self.file = path.open("a")
-        self.held = True
-        try:
-            fcntl.flock(self.file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
-        except BlockingIOError:
-            self.held = False
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.file.close()
-
-
-def private_folder(path):
-    if path.resolve().is_relative_to(ROOT):
-        raise ValueError(f"{path} is inside the tree")
-    path.mkdir(mode=0o700, exist_ok=True)
-    status = path.lstat()
-    if not stat.S_ISDIR(status.st_mode) or status.st_uid != os.getuid() or status.st_mode & 0o077:
-        raise ValueError(f"{path} is not a folder that only this user can use")
-    return path.resolve()
-
-
 def identity(faults, build):
     """Name what the shards of a list can share: the faults, their sources, this tool and the dev build."""
     state = hashlib.sha256(json.dumps([asdict(fault) for fault in faults]).encode())
@@ -99,14 +73,6 @@ def identity(faults, build):
     if log.is_file():
         state.update(f"{build} {log.stat().st_mtime_ns} {log.stat().st_size}".encode())
     return state.hexdigest()[:16]
-
-
-def remove_unused(work, name):
-    for folder in work.iterdir():
-        if folder.is_dir() and folder.name != name:
-            with Lock(work / f"{folder.name}.lock", wait=False) as lock:
-                if lock.held:
-                    shutil.rmtree(folder)
 
 
 def phase_command(kind, plan):
@@ -164,12 +130,7 @@ def run_phase(kind, path):
 
 def run_shard(faults, mine, build, work, jobs):
     """Build and run the shard. Return its results and the exit status of the last half that ran."""
-    name = identity(faults, build)
-    with Lock(work / f"{name}.lock", shared=True):
-        remove_unused(work, name)
-        run = work / name / f"run-{os.getpid()}"
-        shutil.rmtree(run, ignore_errors=True)
-        run.mkdir(parents=True)
+    with run_folder(work, identity(faults, build)) as run:
         plan = run / "plan.json"
         plan.write_text(json.dumps({"build": str(build), "jobs": jobs, "faults": [asdict(fault) for fault in faults],
                                     "mine": [asdict(fault) for fault in mine]}), encoding="utf-8")
@@ -186,14 +147,12 @@ def run_shard(faults, mine, build, work, jobs):
                     break
         except KeyboardInterrupt:
             status = 1
-        results = Record(run / "results.jsonl").read()
-        shutil.rmtree(run, ignore_errors=True)
-        return results, status
+        return Record(run / "results.jsonl").read(), status
 
 
 def summarize(mine, results):
     """Name each fault under its outcome and return whether every one was caught."""
-    outcomes = {"caught": [], "survived": [], "not run": []}
+    outcomes = {"caught": [], "survived": [], "unclear": [], "not run": []}
     for fault in mine:
         outcome, _ = results.get(fault.name, ("no result", ""))
         if outcome in outcomes:

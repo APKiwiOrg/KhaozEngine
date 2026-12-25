@@ -1,13 +1,13 @@
 """Build C++ sources with deliberate faults beside a dev build that is only read, and run its CTest cases on them."""
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from importlib import import_module
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -15,7 +15,8 @@ import time
 
 import native_break_guards as guards
 from native_break_faults import CONTROL, ROOT, ControlFailure
-from native_break_runs import CONTROL_LIMIT, clone, first_error, last_lines, limit_for, run_limited
+from native_break_runs import (CONTROL_LIMIT, clone, copy_outputs, ending_of, first_error, last_lines, limit_for,
+                               run_limited)
 
 sys.path.insert(0, str(ROOT / "native/scripts"))
 dev_sources = import_module("check-native-dev-sources")
@@ -23,6 +24,33 @@ include_guard = dev_sources.include_guard
 
 DEV_BUILD = dev_sources.DEV_BUILD
 GUARDED_SUFFIXES = {".cpp", ".h", ".hpp"}
+# CTest would read the result, prepare the environment or order the tests in ways that this tool does not follow.
+NOT_FOLLOWED = {"PASS_REGULAR_EXPRESSION", "FAIL_REGULAR_EXPRESSION", "SKIP_REGULAR_EXPRESSION", "SKIP_RETURN_CODE",
+                "WILL_FAIL", "ENVIRONMENT_MODIFICATION", "RUN_SERIAL", "RESOURCE_LOCK"}
+DOCTEST_RESULT = "[doctest] Status:"
+MARKS = ("LOADED", "ENDED", "REACHED")
+# Every faulted object holds this. It declares the three functions itself, so that it includes nothing before the
+# source does, and under other names, because C libraries declare them in different ways.
+MARK_HEADER = """#define KHAOZ_BREAK_TEXT(text) #text
+#define KHAOZ_BREAK_SYMBOL(prefix, name) KHAOZ_BREAK_TEXT(prefix) name
+#ifdef __cplusplus
+extern "C" {
+#endif
+char* khaoz_break_getenv(const char*) __asm__(KHAOZ_BREAK_SYMBOL(__USER_LABEL_PREFIX__, "getenv"));
+int khaoz_break_creat(const char*, int) __asm__(KHAOZ_BREAK_SYMBOL(__USER_LABEL_PREFIX__, "creat"));
+int khaoz_break_close(int) __asm__(KHAOZ_BREAK_SYMBOL(__USER_LABEL_PREFIX__, "close"));
+static void khaoz_break_mark(const char* name) {
+    const char* path = khaoz_break_getenv(name);
+    const int file = path ? khaoz_break_creat(path, 0600) : -1;
+    if (file >= 0)
+        khaoz_break_close(file);
+}
+static __attribute__((constructor)) void khaoz_break_loaded(void) { khaoz_break_mark("KHAOZ_NATIVE_BREAK_LOADED"); }
+static __attribute__((destructor)) void khaoz_break_ended(void) { khaoz_break_mark("KHAOZ_NATIVE_BREAK_ENDED"); }
+#ifdef __cplusplus
+}
+#endif
+"""
 
 
 def wants_own_build(fault):
@@ -34,6 +62,7 @@ class DevBuild:
 
     def __init__(self, folder):
         self.folder = folder.resolve()
+        self.check_place()
         self.entries = {}
         for entry in dev_sources.read_compile_commands((self.folder / "compile_commands.json").read_bytes()):
             self.entries[dev_sources.object_path(entry, Path(entry["directory"]))] = entry
@@ -43,44 +72,69 @@ class DevBuild:
             listing = subprocess.run(["ctest", "--test-dir", start, "--show-only=json-v1"],
                                      check=True, capture_output=True, text=True).stdout
         self.tests = {test["name"]: test for test in json.loads(listing)["tests"] if "command" in test}
-        self.links = {}
-        for entry in json.loads(dev_sources.ninja_tool(self.folder, "compdb")):
-            if entry["command"].startswith(": && ") and (output := self.folder / entry["output"]) not in self.entries:
-                self.links[output] = entry["command"]
+        rules = dev_sources.ninja_tool(self.folder, "targets", "all").decode("utf-8")
+        linked = set(re.findall(r"^(.+): \S*_LINKER__\S+$", rules, re.M))
+        self.links = {(self.folder / entry["output"]).resolve(): entry["command"]
+                      for entry in json.loads(dev_sources.ninja_tool(self.folder, "compdb", "-x"))
+                      if entry["output"] in linked}
+
+    def check_place(self):
+        """Refuse a build whose commands name other paths than the ones that a fault replaces."""
+        cache = self.folder / "CMakeCache.txt"
+        if not cache.is_file():
+            raise ValueError(f"{self.folder} holds no CMake build. Finish a dev build first")
+        known = dict(re.findall(r"^(CMAKE_\w+):INTERNAL=(.+)$", cache.read_text(encoding="utf-8"), re.M))
+        source = known["CMAKE_HOME_DIRECTORY"]
+        if known["CMAKE_CACHEFILE_DIR"] != str(self.folder) or source != str(Path(source).resolve()):
+            raise ValueError(f"{self.folder} was moved or configured through a symbolic link. Configure it by its path")
+        if not Path(source).is_relative_to(ROOT):
+            raise ValueError(f"{self.folder} builds {source} and not this tree")
+        if re.search(r"\s", f"{self.folder}{source}"):
+            raise ValueError(f"{self.folder} has a space in its path")
+
+    def moved(self, text, place):
+        """Return the text with every path of the build in the given place."""
+        return re.sub(re.escape(str(self.folder)) + r"(?![^/\s;:,\"'=])", lambda _: str(place), text)
+
+    def properties(self, name):
+        return {row["name"]: row["value"] for row in self.tests[name].get("properties", [])}
+
+    def working_folder(self, name):
+        return Path(self.properties(name).get("WORKING_DIRECTORY", self.folder))
 
     def require_tests(self, names):
         if missing := sorted(set(names) - set(self.tests)):
             raise ValueError(f"no such CTest case in {self.folder}: {', '.join(missing)}")
         for name in names:
-            if any(row["name"] == "WILL_FAIL" and row["value"] for row in self.tests[name].get("properties", [])):
-                raise ValueError(f"{name} is expected to fail, so it cannot show a fault")
+            properties = self.properties(name)
+            if other := sorted(key for key in NOT_FOLLOWED & properties.keys() if properties[key]):
+                raise ValueError(f"{name} sets {', '.join(other)}, which this tool does not follow")
 
     def programs(self, names):
-        """Return the built files that the tests start or name in their arguments and environment."""
+        """Return the linked files that the tests name, and every linked file for a test that names none."""
         used = set()
         for name in names:
-            test = self.tests[name]
-            words = [*test["command"], *(value.partition("=")[2] for row in test.get("properties", [])
-                                         if row["name"] == "ENVIRONMENT" for value in row["value"])]
-            used.update(path for word in words if (path := Path(word)) in self.links)
+            words = [*self.tests[name]["command"], *self.properties(name).get("ENVIRONMENT", [])]
+            parts = {part for word in words for part in re.split(r"[\s;:,\"'=]", word)}
+            named = {(self.working_folder(name) / part).resolve() for part in parts}
+            used |= self.links.keys() & named or self.links.keys()
         return used
 
-    def require_current(self, names):
-        targets = [path.relative_to(self.folder) for path in self.programs(names)]
+    def require_current(self):
+        targets = [path.relative_to(self.folder) for path in self.links]
         if work := dev_sources.unfinished_work(self.folder, targets):
             raise ValueError(f"{work}\n{self.folder} is not up to date with the tree. Finish a dev build first")
 
 
 class Variant:
-    """One set of changed sources, the objects that read them and the programs that link those objects."""
+    """One set of changed sources, the objects that read them, and a copy of the build that links those objects."""
 
     def __init__(self, build, folder):
         self.build = build
         self.folder = folder
-        self.replaced = {}
-
-    def output(self, path):
-        return self.folder / "out" / path.relative_to(self.build.folder)
+        self.out = folder / "build"
+        self.objects = {}
+        self.linked = {}
 
     def overlay(self, sources):
         """Write the sources beside each other and name them in a file system overlay for Clang."""
@@ -97,6 +151,8 @@ class Variant:
     def compile(self, sources, jobs):
         """Compile every object that reads a source. Return the sources and the output of each that failed."""
         overlay = self.overlay(sources)
+        marks = self.folder / "marks.h"
+        marks.write_text(MARK_HEADER, encoding="utf-8")
         read = dev_sources.included_headers(self.build.folder, set(sources))
         affected = [path for path in self.build.entries if read.get(path)]
         unread = set(sources) - {source for path in affected for source in read[path]}
@@ -105,45 +161,50 @@ class Variant:
 
         def run(path):
             entry = self.build.entries[path]
-            output = self.output(path)
+            output = self.folder / "objects" / path.relative_to(self.build.folder)
             output.parent.mkdir(parents=True, exist_ok=True)
             options = include_guard.own_options(entry)
-            command = [include_guard.compile_arguments(entry, windows=False)[0], "-ivfsoverlay", str(overlay), *options,
-                       "-w", "-ferror-limit=0", "-c", "-o", str(output), entry["file"]]
-            return subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                  text=True)
+            command = [include_guard.compile_arguments(entry, windows=False)[0], "-ivfsoverlay", str(overlay),
+                       "-include", str(marks), *options, "-w", "-ferror-limit=0", "-c", "-o", str(output),
+                       entry["file"]]
+            return output, subprocess.run(command, cwd=entry["directory"], stdout=subprocess.PIPE,
+                                          stderr=subprocess.STDOUT, text=True)
 
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             results = list(zip(affected, pool.map(run, affected)))
-        self.replaced = {path: self.output(path) for path in affected}
-        return [(read[path], result.stdout) for path, result in results if result.returncode != 0]
+        self.objects = {path: output for path, (output, _) in results}
+        return [(read[path], result.stdout) for path, (_, result) in results if result.returncode != 0]
 
     def link(self, programs):
+        """Copy the build and link the programs there, with every library between them and the changed objects."""
+        copy_outputs(self.build.folder, self.out)
         for path in sorted(programs):
             self.link_one(path)
 
     def link_one(self, path):
-        """Link the output again if it takes a replaced file, and return whether it does."""
-        if path in self.replaced or path not in self.build.links:
-            return path in self.replaced
-        words = self.build.links[path].split()
-        parts = {word: (self.build.folder / word).resolve() for word in words if not word.startswith("-")}
-        changed = {word: part for word, part in parts.items() if part != path and self.link_one(part)}
-        if not changed:
-            return False
-        output = self.output(path)
-        output.parent.mkdir(parents=True, exist_ok=True)
-        names = {word: str(self.replaced[part]) for word, part in changed.items()}
-        names.update({word: str(output) for word, part in parts.items() if part == path})
-        command = re.sub(r"(?<!\S)\S+", lambda match: names.get(match[0], match[0]), self.build.links[path])
-        # The loader searches the folders in this order, so a changed library is found before the one of the dev build.
-        command = command.replace(f"-o {output}", f"-o {output} -Wl,-rpath,{output.parent}")
-        subprocess.run(command, shell=True, cwd=self.build.folder, check=True, capture_output=True, text=True)
-        self.replaced[path] = output
-        return True
+        """Link the output again if it takes a changed object, and return whether it does."""
+        if path not in self.build.links:
+            return path in self.objects
+        if path not in self.linked:
+            command = self.build.links[path]
+            inputs = {(self.build.folder / word).resolve() for word in command.split() if not word.startswith("-")}
+            self.linked[path] = any([self.link_one(part) for part in sorted(inputs - {path})])
+            if self.linked[path]:
+                subprocess.run(re.sub(r"\S+", self.word, command), shell=True, cwd=self.out, check=True,
+                               capture_output=True, text=True)
+        return self.linked[path]
 
-    def state(self):
-        return {str(path): str(output) for path, output in self.replaced.items()}
+    def word(self, match):
+        """Return a word of a link command as it is in the copy, which has none of CMake's own folders."""
+        if "CMakeFiles/" not in match[0]:
+            return self.build.moved(match[0], self.out)
+        path = (self.build.folder / match[0]).resolve()
+        if not path.exists():
+            raise ValueError(f"a link command names {match[0]}, which is not a file of {self.build.folder}")
+        return str(self.objects.get(path, path))
+
+    def has_the_code_of(self, other):
+        return all(output.read_bytes() == other.objects[path].read_bytes() for path, output in self.objects.items())
 
 
 def guarded_variant(build, folder, faults, programs, jobs):
@@ -169,32 +230,6 @@ def guarded_variant(build, folder, faults, programs, jobs):
     return None, unguarded
 
 
-def run_test(test, replaced, scratch, fault, limit):
-    """Run a CTest case with its files replaced. Return whether it passed, how it ended, its seconds and its output."""
-    def current(word):
-        name, separator, value = word.partition("=")
-        return replaced.get(word) or name + separator + replaced.get(value, value)
-
-    properties = {row["name"]: row["value"] for row in test.get("properties", [])}
-    environment = {**os.environ, "KHAOZ_NATIVE_BREAK": fault, "KHAOZ_NATIVE_BREAK_REACHED": str(scratch / "reached")}
-    for row in properties.get("ENVIRONMENT", []):
-        name, _, value = current(row).partition("=")
-        environment[name] = value
-    command = [current(word) for word in test["command"]]
-    if fault != CONTROL and any(word.startswith("--khaoz-expect-cases=") for word in command):
-        command.append("--abort-after=1")
-    # Some tests write into their folder, which is a part of the dev build, and several run at a time.
-    folder = scratch / "folder"
-    clone(properties["WORKING_DIRECTORY"], folder)
-    started = time.monotonic()
-    status, output = run_limited(command, limit, cwd=folder, env=environment)
-    if status is None:
-        ending = f"no end in {limit:.0f} s"
-    else:
-        ending = signal.Signals(-status).name if status < 0 else f"exit {status}"
-    return status == 0, ending, time.monotonic() - started, output
-
-
 def build_guarded(build, folder, faults, programs, jobs):
     """Build the guarded variant for every shard, or take the one that another shard built."""
     answer = folder / "guarded.json"
@@ -202,80 +237,127 @@ def build_guarded(build, folder, faults, programs, jobs):
         shutil.rmtree(folder / "guarded", ignore_errors=True)
         variant, unguarded = guarded_variant(build, folder / "guarded", faults, programs, jobs)
         draft = answer.with_suffix(".draft")
-        draft.write_text(json.dumps([variant.state() if variant else {}, unguarded]), encoding="utf-8")
+        draft.write_text(json.dumps([str(variant.out) if variant else "", unguarded]), encoding="utf-8")
         draft.rename(answer)
     return json.loads(answer.read_text(encoding="utf-8"))
 
 
 def build_faults(build, folder, run, faults, mine, jobs, record):
-    """Build this shard's faults. Return the replaced files by fault, and whether a guard holds the fault."""
+    """Build this shard's faults. Return the copy of the build for each, and whether a guard holds the fault."""
     names = sorted({test for fault in faults for test in fault.tests})
     build.require_tests(names)
-    build.require_current(names)
+    build.require_current()
     guarded = [fault for fault in faults if not wants_own_build(fault)]
-    replaced, unguarded = build_guarded(build, folder, guarded, build.programs(names), jobs)
+    place, unguarded = build_guarded(build, folder, guarded, build.programs(names), jobs)
     behind_guard = {fault.name for fault in guarded} - set(unguarded)
-    built = {fault.name: (replaced, True) for fault in mine if fault.name in behind_guard}
+    built = {fault.name: (place, True) for fault in mine if fault.name in behind_guard}
 
     alone = [fault for fault in mine if fault.name not in behind_guard]
-    versions = [(fault.name, {fault.source: fault.broken_text()}, fault.tests) for fault in alone]
     if alone:
-        versions.insert(0, (CONTROL, {fault.source: fault.text() for fault in alone},
-                            {test for fault in alone for test in fault.tests}))
-    for name, sources, tests in versions:
-        variant = Variant(build, run / "own" / name)
+        clean = Variant(build, run / "own" / CONTROL)
+        clean.folder.mkdir(parents=True)
+        if failures := clean.compile({fault.source: fault.text() for fault in alone}, jobs):
+            raise ControlFailure(f"the sources do not build without a fault. {first_error(failures[0][1])}")
+        clean.link(build.programs({test for fault in alone for test in fault.tests}))
+        built[CONTROL] = (str(clean.out), False)
+    for fault in alone:
+        variant = Variant(build, run / "own" / fault.name)
         variant.folder.mkdir(parents=True)
-        if failures := variant.compile(sources, jobs):
-            if name == CONTROL:
-                raise ControlFailure(f"the sources do not build without a fault. {first_error(failures[0][1])}")
-            record.add(name, "not built", first_error(failures[0][1]))
+        if failures := variant.compile({fault.source: fault.broken_text()}, jobs):
+            record.add(fault.name, "not built", first_error(failures[0][1]))
+        elif variant.has_the_code_of(clean):
+            record.add(fault.name, "same code", "the compiler gave what it gives without the fault")
         else:
-            variant.link(build.programs(tests))
-            built[name] = (variant.state(), False)
+            variant.link(build.programs(fault.tests))
+            built[fault.name] = (str(variant.out), False)
     # A change to the tree or to the dev build during the build would mix two states.
-    build.require_current(names)
+    build.require_current()
     return built
+
+
+@dataclass(frozen=True)
+class TestRun:
+    ending: str
+    detail: str
+    seconds: float
+    output: str
+    marks: frozenset
+
+
+def run_test(build, place, name, fault, scratch, limit):
+    """Run a CTest case in a copy of the variant's build, which it may write to."""
+    copy, temporary = scratch / "build", scratch / "tmp"
+    clone(place, copy)
+    temporary.mkdir()
+    folder = build.working_folder(name)
+    if folder.is_relative_to(build.folder):
+        folder = copy / folder.relative_to(build.folder)
+    else:
+        clone(folder, scratch / "folder")
+        folder = scratch / "folder"
+    marks = {mark: scratch / mark for mark in MARKS}
+    environment = {**os.environ, "TMPDIR": str(temporary), "KHAOZ_NATIVE_BREAK": fault,
+                   **{f"KHAOZ_NATIVE_BREAK_{mark}": str(path) for mark, path in marks.items()}}
+    environment.update(build.moved(row, copy).split("=", 1) for row in build.properties(name).get("ENVIRONMENT", []))
+    command = [build.moved(word, copy) for word in build.tests[name]["command"]]
+    if fault != CONTROL and any(word.startswith("--khaoz-expect-cases=") for word in command):
+        command.append("--abort-after=1")
+    started = time.monotonic()
+    status, output = run_limited(command, limit, cwd=folder, env=environment)
+    seconds = time.monotonic() - started
+    return TestRun(*ending_of(status, limit), seconds, output,
+                   frozenset(mark for mark, path in marks.items() if path.exists()))
+
+
+def ending_beside(run, control):
+    """Return how the run ended. A failure without what the control left behind is not the test's own."""
+    if run.ending == "failure":
+        if "ENDED" in control.marks and "LOADED" in run.marks and "ENDED" not in run.marks:
+            return "crash"
+        if DOCTEST_RESULT in control.output and DOCTEST_RESULT not in run.output:
+            return "lost"
+    return run.ending
 
 
 def run_faults(build, run, mine, built, jobs, record):
     ready = [fault for fault in mine if fault.name in built]
 
-    def attempt(replaced, test, name, limit=CONTROL_LIMIT):
+    def attempt(place, test, name, limit=CONTROL_LIMIT):
         with tempfile.TemporaryDirectory(dir=run) as scratch:
-            result = run_test(build.tests[test], replaced, Path(scratch), name, limit)
-            return *result, (Path(scratch) / "reached").exists()
+            return run_test(build, place, test, name, Path(scratch), limit)
 
-    def control(key):
-        guarded, test = key
-        shared = (built[fault.name][0] for fault in ready if built[fault.name][1])
-        return attempt(next(shared) if guarded else built[CONTROL][0], test, CONTROL)
+    def clean_place(fault):
+        place, guarded = built[fault.name]
+        return place if guarded else built[CONTROL][0]
 
-    seconds = {}
-    keys = sorted({(built[fault.name][1], test) for fault in ready for test in fault.tests})
+    controls = {}
+    keys = sorted({(clean_place(fault), test) for fault in ready for test in fault.tests})
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for (_, test), (passed, ending, took, output, _) in zip(keys, pool.map(control, keys)):
-            if not passed:
-                raise ControlFailure(f"{test} fails without a fault, {ending}\n{last_lines(output)}")
-            seconds[test] = max(took, seconds.get(test, 0))
+        for key, result in zip(keys, pool.map(lambda key: attempt(*key, CONTROL), keys)):
+            if result.ending != "passed":
+                raise ControlFailure(f"{key[1]} fails without a fault, {result.detail}\n{last_lines(result.output)}")
+            controls[key] = result
     if ready:
-        record.add(f"{CONTROL} C++", "passed", f"{len(seconds)} CTest cases without a fault")
+        record.add(f"{CONTROL} C++", "passed", f"{len({test for _, test in keys})} CTest cases without a fault")
 
     def judge(fault):
-        replaced, guarded = built[fault.name]
-        reached_once = False
+        place, guarded = built[fault.name]
+        doubts, touched = [], False
         for test in fault.tests:
-            passed, ending, _, output, reached = attempt(replaced, test, fault.name, limit_for(seconds[test]))
-            reached_once |= reached
-            if passed:
+            control = controls[clean_place(fault), test]
+            limit = float(build.properties(test).get("TIMEOUT", limit_for(control.seconds)))
+            result = attempt(place, test, fault.name, limit)
+            touches = ("REACHED" if guarded else "LOADED") in result.marks
+            touched |= touches
+            ending = ending_beside(result, control)
+            if ending == "passed":
                 continue
-            if ending == "SIGKILL":
-                return "killed", test
-            if guarded and not reached:
-                return "failed early", f"{test} did not reach the fault. {last_lines(output, 3)}"
-            return "caught", f"{test}, {ending}"
-        if guarded and not reached_once:
-            return "not reached", ", ".join(fault.tests)
-        return "survived", ", ".join(fault.tests)
+            if touches and ending in ("failure", fault.expect):
+                return "caught", f"{test}, {result.detail}"
+            doubts.append(f"{test}, {ending}, {result.detail}" + ("" if touches else ", before it reached the fault"))
+        if doubts:
+            return "unclear", doubts[0]
+        return "survived" if touched else "not reached", ", ".join(fault.tests)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         for fault, answer in zip(ready, pool.map(judge, ready)):

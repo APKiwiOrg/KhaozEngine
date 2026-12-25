@@ -10,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 CONTROL = "control"
 CPP_SUFFIXES = {".c", ".cpp", ".h", ".hpp", ".m", ".mm"}
 NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-KEYS = {"name", "file", "old", "new", "tests", "project", "own-build"}
+KEYS = {"name": str, "file": str, "old": str, "new": str, "tests": list, "project": str, "own-build": bool,
+        "expect": str}
+ENDINGS = ("failure", "crash", "hang")
 
 
 class ControlFailure(Exception):
@@ -26,10 +28,11 @@ class Fault:
     tests: tuple
     project: str
     own_build: bool
+    expect: str
 
     @property
     def source(self):
-        return ROOT / self.file
+        return (ROOT / self.file).resolve()
 
     @property
     def is_csharp(self):
@@ -45,7 +48,7 @@ class Fault:
 def problems_of(fault):
     if not NAME.fullmatch(fault.name) or fault.name == CONTROL:
         yield f"a name has letters, digits, dots, dashes and underscores, and is not {CONTROL}"
-    if not fault.source.is_file() or not fault.source.resolve().is_relative_to(ROOT):
+    if not fault.source.is_file() or not fault.source.is_relative_to(ROOT):
         yield f"{fault.file} is not a file of this tree"
         return
     if fault.source.suffix not in CPP_SUFFIXES and not fault.is_csharp:
@@ -59,6 +62,8 @@ def problems_of(fault):
         yield "it names no test"
     if fault.is_csharp and not fault.project:
         yield "a C# fault names its test project"
+    if fault.expect not in ENDINGS:
+        yield f"expect is one of {', '.join(ENDINGS)}"
 
 
 def read_faults(path):
@@ -66,12 +71,17 @@ def read_faults(path):
     rows = defaults.pop("fault", [])
     faults, problems = [], []
     for number, row in enumerate(rows, 1):
-        row = {"project": "", "own-build": False, "tests": [], **defaults, **row}
+        row = {"project": "", "own-build": False, "tests": [], "expect": "failure", **defaults, **row}
         name = str(row.get("name", f"fault {number}"))
-        if row.keys() != KEYS:
-            problems.append(f"{name}: missing or unknown keys, {', '.join(sorted(row.keys() ^ KEYS))}")
+        if row.keys() != KEYS.keys():
+            problems.append(f"{name}: missing or unknown keys, {', '.join(sorted(row.keys() ^ KEYS.keys()))}")
             continue
-        fault = Fault(name, row["file"], row["old"], row["new"], tuple(row["tests"]), row["project"], row["own-build"])
+        if wrong := [key for key, kind in KEYS.items() if not isinstance(row[key], kind)] or [
+                "tests" for test in row["tests"] if not isinstance(test, str)]:
+            problems.append(f"{name}: a value of the wrong type for {', '.join(wrong)}")
+            continue
+        fault = Fault(name, row["file"], row["old"], row["new"], tuple(row["tests"]), row["project"], row["own-build"],
+                      row["expect"])
         problems.extend(f"{name}: {problem}" for problem in problems_of(fault))
         if name in {known.name for known in faults}:
             problems.append(f"{name}: used by more than one fault")
@@ -84,7 +94,7 @@ def read_faults(path):
 class Record:
     """The results of one run, written as they come, so that a stopped run still has them.
 
-    An outcome is caught, survived or the reason why the fault proved nothing.
+    An outcome is caught, survived, unclear or the reason why the fault was not run.
     """
 
     def __init__(self, path):

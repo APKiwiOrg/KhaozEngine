@@ -12,10 +12,11 @@ import threading
 ROOT = Path(__file__).resolve().parents[2]
 TOOLS = ("scripts/native-break.py", "scripts/native_break_cpp.py", "scripts/native_break_csharp.py",
          "scripts/native_break_faults.py", "scripts/native_break_guards.py", "scripts/native_break_runs.py",
+         "scripts/native_break_work.py",
          *(f"native/scripts/{name}.py" for name in
            ("check-native-dev-sources", "check-vendored-includes", "compile_commands", "native_compile_sources",
             "native_isa", "ninja_qualification")))
-RESULT = re.compile(r"^(caught|survived|not run) \d+: (.*)$", re.M)
+RESULT = re.compile(r"^(caught|survived|unclear|not run) \d+: (.*)$", re.M)
 NAME = re.compile(r"([\w-]+)(?: \(([^)]*)\))?")
 
 

@@ -25,6 +25,7 @@ class Summary:
         self.gate = gate
         self.rows = []
         self.left_out = []
+        self.partial = False
 
     def add(self, part, step, result):
         self.rows.append({"part": part, "step": step, **result})
@@ -50,7 +51,7 @@ class Summary:
                 print(f"  {line}")
         kind = "final" if gate.options.final else "working"
         verdict = "passed" if self.passed else "FAILED"
-        if self.passed and any("because of --" in line or "left out by --" in line for line in self.left_out):
+        if self.passed and self.partial:
             verdict = "passed in part"
         print(f"\nnative-gate: {verdict}, {kind} run of {len(self.rows)} steps on preset {gate.preset} "
               f"against {gate.fork[:12]} in {elapsed:.0f}s")
@@ -66,6 +67,8 @@ class Summary:
         if "tests" in data:
             skipped = f", {data['skipped']} skipped" if data.get("skipped") else ""
             detail += f", {data['tests']} tests{skipped}"
+        if data.get("note"):
+            detail += f", {data['note']}"
         if data.get("known failures"):
             detail += f", {len(data['known failures'])} known failures"
         if row.get("reason"):
@@ -115,7 +118,7 @@ def _run(gate, options, name, started):
         return _finish(gate, options, summary, started)
     gate.renew_build()
     plan = Planner(gate).make()
-    summary.left_out = plan.left_out
+    summary.left_out, summary.partial = plan.left_out, plan.partial
     for step, receipt in plan.unchanged:
         path = gate.receipts.path(step.name, step.inputs().key).relative_to(gate.root).as_posix()
         summary.add("", step.name, {"state": "unchanged", "passed": receipt["passed"], "head": receipt["head"],

@@ -59,6 +59,13 @@ def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
 SHARDS = "print('NativeRendererGpu=Required')\n"
+# Stands in for the fault tool: a fault survives when its new text says so.
+BREAK = """import re, sys
+faults = dict(re.findall(r'name = "(.*)"\\nfile = ".*"\\nnew = "(.*)"', open(sys.argv[1]).read()))
+survived = [name for name, new in faults.items() if new == "survives"]
+print(f"caught {len(faults) - len(survived)}: some\\nsurvived {len(survived)}: {', '.join(survived)}\\nnot run 0: none")
+sys.exit(bool(survived))
+"""
 SCOPE = """full: build/** test-shared/** *.*proj *.props *.slnx
 tooling: scripts/** native/scripts/**
 ignore: docs/**/*.md README.md
@@ -101,7 +108,7 @@ def files():
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
-        "scripts/gpu-test-shards.py": SHARDS,
+        "scripts/gpu-test-shards.py": SHARDS, "scripts/native-break.py": BREAK,
         "scripts/example.sh": "exit 0\n", "scripts/tests/example.test.sh": "sh scripts/example.sh\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),

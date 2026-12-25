@@ -144,6 +144,20 @@ class GateRuns(unittest.TestCase):
         self.assertEqual(self.listed("--known-failures", str(known)).keys(), run.states("failed") - ROSTERS,
                          "a failed step left a receipt")
 
+    def test_a_list_of_faults_runs_only_on_request_and_names_what_survived(self):
+        faults = self.fixture.folder / "faults.toml"
+        fault = '[[fault]]\nname = "{}"\nfile = "{}"\nnew = "{}"\nproject = "KhaozEngine.Plain.Tests"\n'
+        native, managed = fault.format("one", "native/src/gpu/gpu.cpp", "2"), fault.format("two", "KhaozEngine.Plain/Plain.cs", "{}")
+        faults.write_text(native + managed.format("caught"))
+        run = self.fixture.gate("--faults", str(faults))
+        self.assertEqual(self.ran(run) - {"managed build"}, {"faults faults 1/1"}, run.output)
+        self.assertIn("2 faults caught", run.output)
+        self.assertEqual(self.listed("--faults", str(faults)).keys(), set())
+        faults.write_text(native + managed.format("survives"))
+        run = self.fixture.gate("--faults", str(faults))
+        self.assertEqual((run.code, run.states("failed")), (1, {"faults faults 1/1"}), run.output)
+        self.assertIn("survived 1: two", run.steps["faults faults 1/1"]["reason"])
+
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")
         run = self.fixture.gate()

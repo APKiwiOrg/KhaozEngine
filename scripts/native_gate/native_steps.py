@@ -48,6 +48,13 @@ class NativeCompile(Step):
             return [folder / "build.ninja"]
         return [*(folder / product.path for product in self.gate.build.products), folder / "lint/compile_commands.json"]
 
+    def receipt(self):
+        """Ninja goes by time, so sources written anew count as changed for all that read its folder."""
+        receipt = super().receipt()
+        if receipt and any((self.gate.root / path).lstat().st_mtime > receipt["epoch"] for path in self.gate.tree.select(native_sources)):
+            return None
+        return receipt
+
     def perform(self, log):
         gate = self.gate
         started = time.monotonic()

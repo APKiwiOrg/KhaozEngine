@@ -97,3 +97,15 @@ class ManagedOutputs:
 
     def forget(self, project):
         self._record_path(project).unlink(missing_ok=True)
+
+    def require_newer(self, project):
+        """Forget an output with a source written after its library. The fault tool goes by time and refuses it."""
+        gate = self.gate
+        folder = gate.root / (self.record(project).get("folder") or "missing")
+        for path in gate.projects.inputs(project):
+            owner = gate.projects.owner(path)
+            if path.endswith(".cs") and owner:
+                library = stamp(folder / f"{Path(owner).stem}.dll")
+                if library and (gate.root / path).stat().st_mtime_ns > library[1]:
+                    self.forget(project)
+                    return

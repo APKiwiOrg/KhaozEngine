@@ -365,6 +365,7 @@ with the commit the branch left `--base` at, `origin/main` unless you name anoth
   that writes into a build output fails.
 - `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
   `step or suite: test => text of the failure`. Another text still fails, and the report counts what was tolerated.
+- `--faults LIST.toml` also proves a list of deliberate faults with `scripts/native-break.py`, where the tree has it.
 - With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another.
 
 The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,

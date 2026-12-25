@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 import posixpath
 import re
 
-from . import lint_steps, managed_steps, native_steps
+from . import fault_steps, lint_steps, managed_steps, native_steps
 from .managed_steps import ORDINARY, REGISTERED
 from .receipts import read_json, write_json
 from .rosters import class_of
@@ -12,7 +12,7 @@ from .tree import GateError, is_compiled, matches
 
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
-STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps) for name in dir(module)
+STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps, fault_steps) for name in dir(module)
          if isinstance(getattr(module, name), type)}
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
@@ -20,6 +20,7 @@ TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-i
 GUESSES = {"Tidy": 5, "SignedEnums": 3, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
 SHARD_ABOVE = 150
+WITHOUT_PCH = "sources without the precompiled header"
 SOURCE_WORKERS = 4
 SOURCE_LINE = re.compile(r"\s*(?:(?:[\w./-]+\.(?:c|cpp|h|hpp|m|mm)\s*)*\)?\s*|khaoz_add_doctest\(.*)")
 
@@ -56,6 +57,12 @@ class Plan:
     unchanged: list = field(default_factory=list)
     suites: dict = field(default_factory=dict)
     left_out: list = field(default_factory=list)
+    partial: bool = False
+
+    def leave_out(self, line, by_request=False):
+        """Note what the run does not cover. A run that a caller made smaller did not pass as a whole."""
+        self.left_out.append(line)
+        self.partial |= by_request
 
 
 def make_step(gate, description):
@@ -70,7 +77,7 @@ def needs_native_build(gate):
     """Tell whether the change reaches the native library or a test project that loads it."""
     if any(native_steps.native_sources(path) or path.startswith("native/managed/") for path in gate.changed):
         return True
-    return bool(affected_projects(gate))
+    return bool(gate.options.faults) or bool(affected_projects(gate))
 
 
 def affected_projects(gate):
@@ -95,14 +102,18 @@ class Planner:
                               ("guards", self._guards)):
             chosen = choose()
             if chosen and group in self.gate.options.skip:
-                self.plan.left_out.append(f"{group}: {len(chosen)} steps, because of --skip {group}")
+                self.plan.leave_out(f"{group}: {len(chosen)} steps, because of --skip {group}", by_request=True)
                 chosen = []
             steps[group] = self._pending(chosen)
+        faults = self._pending(self._faults())
         folder = _relative(self.gate, self.gate.build.folder)
         self._add("native-tests", "test", steps["native-tests"], writes=[folder])
-        self._add("checks", "lint", steps["checks"])
+        # The one check that compiles may take as long as all the others.
+        slow = [step for step in steps["checks"] if step.name == WITHOUT_PCH]
+        self._add("checks", "lint", [step for step in steps["checks"] if step not in slow])
+        self._add("sources", "lint", slow)
         self._add_packed("lint", "lint", steps["lint"], workers=SOURCE_WORKERS)
-        self._add_managed(steps["managed"], steps["gpu"])
+        self._add_managed(steps["managed"], steps["gpu"], faults)
         self._add_scripts(steps["scripts"])
         self._add_packed("guards", "lint", steps["guards"])
         check_writes(self.plan.parts)
@@ -153,7 +164,7 @@ class Planner:
         steps = [native_steps.NativeCheck(gate, name) for name in (
             "build flags", "floating point scope", "native interface", "library interface", "generated bindings")]
         if gate.fast_build:
-            steps.append(native_steps.NativeCheck(gate, "sources without the precompiled header"))
+            steps.append(native_steps.NativeCheck(gate, WITHOUT_PCH))
         steps += [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
         steps = [step for step in steps if self._reached(step)]
         files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED)]
@@ -177,7 +188,7 @@ class Planner:
                 headers.add(path)
                 if not path.endswith((".h", ".hpp", ".inc", ".inl")) and path in gate.tree.files \
                         and not path.startswith("native/third_party/"):
-                    self.plan.left_out.append(f"{path}: this host does not compile it, so only a hosted run checks it")
+                    self.plan.leave_out(f"{path}: this host does not compile it, so only a hosted run checks it")
             elif path == "native/.clang-tidy" or path.endswith((".cmake", "CMakePresets.json", "CMakeLists.txt")) \
                     and self._changes_options(path):
                 folder = re.match(r"native/(src/\w+/)", path)
@@ -191,7 +202,7 @@ class Planner:
             if reading and not chosen.intersection(reading):
                 chosen.add(min(reading, key=lambda source: len(build.files_read(readers[source]))))
         if later := readers.keys() - chosen:
-            self.plan.left_out.append(f"lint of {len(later)} more sources that read a changed header: --final takes them")
+            self.plan.leave_out(f"lint of {len(later)} more sources that read a changed header: --final takes them")
         return [kind(gate, f"{label} {source}", source=source) for source in sorted(chosen)
                 for kind, label in ((lint_steps.Tidy, "tidy"), (lint_steps.SignedEnums, "signed enums"))]
 
@@ -208,7 +219,7 @@ class Planner:
         for project in sorted(affected_projects(gate)):
             missing = gate.projects.native_domains(project) - {"core"} - set(gate.build.domains)
             if missing:
-                self.plan.left_out.append(f"{project}: it can call {', '.join(sorted(missing))}, left out by --domains")
+                self.plan.leave_out(f"{project}: it can call {', '.join(sorted(missing))}, left out by --domains", by_request=True)
             else:
                 selected.append(project)
         return selected
@@ -243,7 +254,7 @@ class Planner:
             steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
                                      {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
         if (render or candidate) and not gate.vulkan:
-            self.plan.left_out.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
+            self.plan.leave_out("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
             return steps
         if render:
             steps += self._split("Vulkan renderer", RENDER, gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
@@ -298,12 +309,22 @@ class Planner:
                 steps.append(step)
         return steps
 
-    def _add_managed(self, managed, gpu):
-        steps = managed + gpu
-        projects = sorted({step.details["project"] for step in steps})
-        if not projects:
-            return
+    def _faults(self):
         gate = self.gate
+        steps = []
+        for path in gate.options.faults:
+            if fault_steps.TOOL in gate.tree.files:
+                steps += fault_steps.fault_steps(gate, path)
+            else:
+                self.plan.leave_out(f"{path}: this tree has no {fault_steps.TOOL}", by_request=True)
+        return steps
+
+    def _add_managed(self, managed, gpu, faults):
+        gate = self.gate
+        faulted = {project for step in faults for project in step.details["projects"]}
+        projects = sorted({step.details["project"] for step in managed + gpu} | faulted)
+        for project in faulted:
+            gate.outputs.require_newer(project)
         needs = []
         if any(gate.outputs.state(project) != "current" for project in projects):
             members = {member for project in projects for member in gate.projects.closure(project)}
@@ -312,13 +333,15 @@ class Planner:
             needs = ["managed-build"]
         self._add_packed("managed", "test", managed, needs=needs)
         self._add_packed("gpu", "test", gpu, needs=needs)
+        for number, step in enumerate(faults, 1):
+            self._add(f"faults-{number}", "break", [step], needs=needs if step.details["projects"] else [])
 
     def _scripts(self):
         gate = self.gate
         steps = []
         for path in gate.references.tests if self.unplaced else sorted(gate.references.affected(gate.changed)):
             if reason := gate.references.elsewhere.get(path):
-                self.plan.left_out.append(f"{path}: {reason}")
+                self.plan.leave_out(f"{path}: {reason}")
             else:
                 steps.append(native_steps.ScriptTest(gate, path))
         return steps

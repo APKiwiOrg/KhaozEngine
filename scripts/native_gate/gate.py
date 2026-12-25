@@ -27,6 +27,7 @@ class Options:
     skip: list = field(default_factory=list)
     receipts: bool = True
     known_failures: str = ""
+    faults: list = field(default_factory=list)
     jobs: int = 8
 
     def record(self):

@@ -32,6 +32,8 @@ def main():
                         help=f"leave out groups of steps, and say so: {', '.join(GROUPS)}")
     parser.add_argument("--known-failures", default="", metavar="FILE",
                         help="tests expected to fail on this machine, one 'step: test => text of the failure' on each line")
+    parser.add_argument("--faults", type=Path, action="append", default=[], metavar="FILE",
+                        help="a list of deliberate faults that scripts/native-break.py proves, for each option one list")
     parser.add_argument("--no-receipts", action="store_true", help="run every step, as a CI environment always does")
     parser.add_argument("--list", action="store_true", help="print the steps a run would take and why, and run nothing")
     parser.add_argument("--jobs", type=int, default=8, help="compile jobs of the native build")
@@ -45,7 +47,8 @@ def main():
             return run_planned_part(ROOT, args.part, args.plan)
         known = str(Path(args.known_failures).resolve()) if args.known_failures else ""
         return (list_steps if args.list else run_gate)(ROOT, Options(
-            base=args.base, final=args.final, domains=args.domains, skip=args.skip, receipts=not args.no_receipts, known_failures=known, jobs=args.jobs))
+            base=args.base, final=args.final, domains=args.domains, skip=args.skip, receipts=not args.no_receipts,
+            known_failures=known, faults=[str(path.resolve()) for path in args.faults], jobs=args.jobs))
     except GateError as error:
         print(f"native-gate: {error}", file=sys.stderr)
         return 2

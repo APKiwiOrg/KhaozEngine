@@ -24,7 +24,7 @@ def dump(blocks):
         place = 0x200 * index
         struct.pack_into(f"<14xH{len(block['calls'])}Q", stacks, place, len(block["calls"]), *block["calls"])
         at = block["record"] - HEAP
-        heap[at:at + 104] = record(block, STACKS + place)
+        heap[at:at + 104] = record(block, STACKS + place + block.get("stack_shift", 0))
     memory = [(STACKS, stacks), (HEAP, heap), (IN_USE["region"], SECRET * 512)]
     head = struct.pack("<4sIII16x", b"MDMP", 0xA793, 1, 32) + struct.pack("<III4x", 9, 0, 48)
     listed = b"".join(struct.pack("<QQ", start, len(content)) for start, content in memory)

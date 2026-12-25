@@ -4089,13 +4089,18 @@ case. The dump never leaves the runner, because a dump holds the memory and the 
 log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
 thread, the stacks of every thread and the modules. It names a block in use with the stack that allocated it and a released block with the stack that
 released it. Page heap drops the stack of the allocation when a block is released, so the report cannot have it. When no
-block can be named, the report says why. Registers, stack words and other contents stay out.
+block can be named, the report says why. Registers, stack words and other contents stay out. After heap damage a pointer
+can hold bytes of data. An address where the process had memory is a real address and no content, so the report shows it,
+and also one near null. For every other address it says `outside every library`. When the debugger fails or stops early,
+the report says that it is incomplete.
 
 [The page heap script](../scripts/windows-page-heap.ps1) arms page heap and writes the report. It takes the block from
 page heap's own records in the dump ([`windows_page_heap.py`](../scripts/windows_page_heap.py)), because `!heap -p -a` of
 Microsoft's debugger [prints nothing since version 10.0.22621](https://github.com/microsoft/WinDbg-Feedback/issues/99).
 Before the tests start, each run damages a block on purpose (`crash-report` in
-[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it.
+[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it. No native test has run at that
+point, so the fault then lies in the crash report and not in the product. A new Windows can change the layout of page heap's
+records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
 The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)
 lets Windows write a dump only in the program with this name. doctest itself ends a crashed process with `exit(1)`, which

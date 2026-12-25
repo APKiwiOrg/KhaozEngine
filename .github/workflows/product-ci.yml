@@ -729,6 +729,8 @@ jobs:
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
       - name: Report where Windows native tests crashed
         if: ${{ failure() && runner.os == 'Windows' }}
+        # The debugger loads symbols from the network. A job that runs into its own limit uploads nothing.
+        timeout-minutes: 10
         shell: pwsh
         run: >-
           scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/native-crash-report-win-x64"

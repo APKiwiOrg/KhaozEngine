@@ -25,6 +25,14 @@ class RecordTests(unittest.TestCase):
         block, _ = find(Dump(dump([{**IN_USE, "calls": ()}])), IN_USE["address"])
         self.assertEqual((IN_USE["address"], ()), (block.address, block.calls))
 
+    def test_a_stack_word_that_leads_nowhere_costs_no_block(self):
+        # Read from 4 bytes further, the first call holds a depth of 3, and 12 bytes follow it.
+        broken = {**RELEASED, "calls": (0x7FF700031D43, 0), "stack_shift": 4}
+        memory = Dump(dump([IN_USE, broken]))
+        for wanted in (IN_USE, broken):
+            with self.subTest(address=f"{wanted['address']:#x}"):
+                self.assertEqual((wanted["address"], 2), (find(memory, wanted["address"])[0].address, find(memory, wanted["address"])[1]))
+
     def test_an_address_outside_every_block_has_none(self):
         memory = Dump(dump([IN_USE, RELEASED]))
         for address in (0x10, IN_USE["region"] - 1, IN_USE["region"] + IN_USE["region_size"]):

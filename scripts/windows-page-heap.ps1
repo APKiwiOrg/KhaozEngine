@@ -33,7 +33,7 @@ if ($Image) {
 # Registers, stack words and most parameters hold what the process had in memory, and the job log is public. A section
 # of the debugger's output therefore keeps only the lines whose shape is known here.
 $number = '[0-9a-f`]+'
-$recordLines = '^(ExceptionAddress|\s*ExceptionCode|\s*ExceptionFlags): |^Attempt to [a-z -]+ address [0-9a-f]+$'
+$outside = 'outside every library'
 $python = (Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1).Source
 
 function Read-Dump([IO.FileInfo]$File, [Collections.IDictionary]$Steps) {
@@ -49,10 +49,11 @@ function Read-Dump([IO.FileInfo]$File, [Collections.IDictionary]$Steps) {
             $sections[$section] = [Collections.Generic.List[string]]::new()
         } else { $sections[$section].Add($line.TrimEnd()) }
     }
+    if (-not $sections.ContainsKey('closing')) { $script:unfinished = "The debugger did not finish (exit $LASTEXITCODE), so this report is incomplete." }
     $sections
 }
 
-function Get-Place([string]$Site) { $Site -match '^[^\s!+]+(!|\+0x)' ? $Site : 'outside every module' }
+function Get-Place([string]$Site) { $Site -match '^[^\s!+]+(!|\+0x)' ? $Site : $outside }
 
 function Get-Calls([string[]]$Lines) {
     foreach ($line in $Lines) {
@@ -74,7 +75,7 @@ function Get-NearestSymbols([string[]]$Addresses, [IO.FileInfo]$File) {
             "^\($number\)\s+([^\s!]+!.+?)\s+\|" { $site = $Matches[1] }
             '^(\S.*)\((\d+)\)(\+0x[0-9a-f]+)?$' { $line = " [$($Matches[1]) @ $($Matches[2])]" }
         }
-        '  {0:x2} {1}{2}' -f $index, (Get-Place $site), $line
+        '  {0:x2} {1}{2}' -f $index, (($site -or -not $script:unfinished) ? (Get-Place $site) : 'not read'), $line
     }
 }
 
@@ -82,29 +83,32 @@ function Get-Parameters([string[]]$Record) {
     $Record | Where-Object { $_ -match '^\s+Parameter\[\d+\]: ([0-9a-f]{16})$' } | ForEach-Object { $Matches[1] }
 }
 
-function Get-Block([string[]]$Record, [IO.FileInfo]$File) {
+function Find-Block([string]$Address, [IO.FileInfo]$File) {
+    $found = & $python -B "$PSScriptRoot/windows_page_heap.py" $File.FullName $Address | Out-String
+    if (-not $LASTEXITCODE) { $found | ConvertFrom-Json }
+}
+
+# After heap damage a pointer can hold bytes of data. Its value is public only where the process had memory, or near null.
+function Get-PublicAddress([string]$Address, [object]$Found) {
+    ([Convert]::ToUInt64($Address, 16) -lt 64KB -or $Found.block -or $Found.mapped) ? $Address : $outside
+}
+
+function Get-Block([string[]]$Record, [string]$Address, [object]$Found, [IO.FileInfo]$File) {
     if ($Record -match 'ExceptionCode: c0000374') {
-        $heaps = (Read-Dump $File ([ordered]@{ heaps = '!heap -s' })).heaps
-        $named = @($heaps | Where-Object { $_ -match '^Error (address: [0-9a-f]+|type:\s+HEAP_FAILURE_\w+)$' })
-        if ($named) { return @('Windows found this block damaged. Without page heap it keeps no stack of it.') + $named }
+        $named = @(switch -Regex ((Read-Dump $File ([ordered]@{ heaps = '!heap -s' })).heaps) {
+            '^Error address: ([0-9a-f]+)$' { "Error address: $(Get-PublicAddress $Matches[1] (Find-Block $Matches[1] $File))" }
+            '^Error type:\s+HEAP_FAILURE_\w+$' { $_ }
+        })
+        if ($named) { return @('Windows reports heap damage at this address. Without page heap no block keeps a stack.') + $named }
         return 'No heap block can be named, because the debugger does not say which one Windows found damaged.'
     }
-    $values = @(Get-Parameters $Record)
-    $address = switch -Regex ($Record) {
-        'ExceptionCode: c0000005' { $values[1] }
-        # A verifier stop holds its magic number, the stop code, the heap, the block and the size of the block. For a
-        # block that is released twice it names the heap's own record of the block.
-        'ExceptionCode: c0000421' { $values[3] }
+    if (-not $Address) { return 'No heap block can be named, because this exception does not say which one it is about.' }
+    if (-not $Found) { return 'No heap block can be named, because the dump could not be read.' }
+    if (-not $Found.block) {
+        if (-not $Found.known) { return 'No heap block can be named, because the dump has no record of page heap that this report can read.' }
+        return "No heap block can be named. The address, $(Get-PublicAddress $Address $Found), is in none of the $($Found.known) blocks that page heap knows."
     }
-    if (-not $address) { return 'No heap block can be named, because this exception does not say which one it is about.' }
-    $found = & $python -B "$PSScriptRoot/windows_page_heap.py" $File.FullName $address | Out-String
-    if ($LASTEXITCODE) { return 'No heap block can be named, because the dump could not be read.' }
-    $found = $found | ConvertFrom-Json
-    if (-not $found.block) {
-        return $found.known ? "No heap block can be named, because $address is in none of the $($found.known) that page heap knows." :
-            'No heap block can be named, because the dump has no record of page heap that this report can read.'
-    }
-    $block = $found.block
+    $block = $Found.block
     "Block $($block.address), $($block.size) bytes, $($block.released ? 'released' : 'in use')"
     if (-not $block.calls) { return 'Its stack could not be read.' }
     if ($block.released) { 'Released by this stack. Page heap drops the stack of the allocation at that moment.' }
@@ -112,7 +116,7 @@ function Get-Block([string[]]$Record, [IO.FileInfo]$File) {
     Get-NearestSymbols $block.calls $File
 }
 
-function Get-Report([IO.FileInfo]$File) {
+function Get-Sections([IO.FileInfo]$File) {
     $seen = Read-Dump $File ([ordered]@{ record = '.exr -1'; context = '.ecxr'; stack = 'kn 200'; threads = '~*kn 200'; modules = 'lm' })
     $stopped = $seen.opening -match 'has an exception of interest'
     # A .NET crash dump carries no exception stream, and .NET fails on purpose after a fault, so the stream can be about
@@ -124,19 +128,43 @@ function Get-Report([IO.FileInfo]$File) {
         $found = Read-Dump $File ([ordered]@{ record = ".exr $frame+4f0"; context = ".cxr $frame"; stack = 'kn 200' })
         $seen.record, $seen.stack = $found.record, $found.stack
     } elseif (-not $stopped) { $seen.record = $seen.stack = @() }
-    $record = @($seen.record | Where-Object { $_ -match $recordLines })
-    if ($record -match 'ExceptionCode: c0000421') { $record += "Verifier stop code: $(@(Get-Parameters $seen.record)[1].TrimStart('0'))" }
-    "== $($File.Name), $($File.Length) bytes"
+
+    $values = @(Get-Parameters $seen.record)
+    $address = switch -Regex ($seen.record) {
+        'ExceptionCode: c0000005' { $values[1] }
+        # A verifier stop holds its magic number, the stop code, the heap, the block and the size of the block. For a
+        # block that is released twice it names the heap's own record of the block.
+        'ExceptionCode: c0000421' { $values[3] }
+    }
+    $found = $address ? (Find-Block $address $File) : $null
+    $record = @(switch -Regex ($seen.record) {
+        '^ExceptionAddress: [0-9a-f]+(?: \((.+)\))?$' { (Get-Place $Matches[1]) -eq $outside ? "ExceptionAddress: $outside" : $_ }
+        '^\s*Exception(Code|Flags): ' { $_ }
+        '^(Attempt to [a-z -]+ address )([0-9a-f]+)$' { $Matches[1] + (Get-PublicAddress $Matches[2] $found) }
+    })
+    if ($record -match 'ExceptionCode: c0000421' -and $values[1]) { $record += "Verifier stop code: $($values[1].TrimStart('0'))" }
+    $missing = -not $record -and $script:unfinished
     '== exception'
-    $record ? $record : 'The dump holds no exception.'
+    $record ? $record : ($missing ? 'Not read.' : 'The dump holds no exception.')
     '== heap block'
-    Get-Block $seen.record $File
+    $missing ? 'Not read.' : (Get-Block $seen.record $address $found $File)
     '== stack of the stopped thread'
     Get-Calls $seen.stack
     '== every thread'
     Get-Calls $seen.threads
     '== modules'
     $seen.modules | Where-Object { $_ -match "^($number $number\s+\S+)" } | ForEach-Object { $Matches[1] }
+}
+
+function Get-Report([IO.FileInfo]$File) {
+    "== $($File.Name), $($File.Length) bytes"
+    $script:unfinished = $null
+    $lines = [Collections.Generic.List[string]]::new()
+    # The text of the error can hold what the debugger printed.
+    try { Get-Sections $File | ForEach-Object { $lines.Add($_) } }
+    catch { $lines.Add("The report of this dump failed in line $($_.InvocationInfo.ScriptLineNumber) and ends here ($($_.Exception.GetType().Name)).") }
+    if ($script:unfinished) { $script:unfinished }
+    $lines
 }
 
 function Get-DumpFiles {
@@ -155,7 +183,9 @@ if ($Check) {
     $text = $lines -join "`n"
     if ($files.Count -ne 1 -or $text -notmatch "Block $block, .* in use(?s:.*)take_damaged_block(?s:.*)== stack of the stopped(?s:.*)release_damaged_block") {
         $lines
-        throw "The crash report does not name the block that $Check damaged on purpose. It printed '$block' and left $($files.Count) dump(s)."
+        "The program printed the block '$block' and left $($files.Count) dump(s)."
+        throw ('This is a fault of the crash report, not of the product. No native test has run yet. The program damaged a block on purpose, ' +
+            'and the report above does not name it. A new Windows image or debugger can cause this, see "crash report" in native/README.md.')
     }
     'The crash report names the block that the check damaged on purpose, with the stacks of its allocation and of the stop'
     return

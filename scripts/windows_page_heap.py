@@ -28,7 +28,8 @@ class Block(NamedTuple):
     region: int
     region_size: int
     released: bool
-    calls: tuple
+    stack: int
+    calls: tuple = ()
 
 
 class Dump:
@@ -67,7 +68,8 @@ def calls(dump, entry):
     head = dump.read(entry, STACK_ENTRY.size)
     depth = STACK_ENTRY.unpack(head)[0] if len(head) == STACK_ENTRY.size else 0
     addresses = dump.read(entry + STACK_ENTRY.size, 8 * depth) if depth <= MOST_CALLS else b""
-    return struct.unpack(f"<{len(addresses) // 8}Q", addresses)
+    whole = len(addresses) // 8
+    return struct.unpack(f"<{whole}Q", addresses[:8 * whole])
 
 
 def blocks(dump):
@@ -81,22 +83,24 @@ def blocks(dump):
             if (not region_size or region_size % PAGE or flags & ~KNOWN_FLAGS or not flags & (RELEASED | IN_USE)
                     or not region <= user <= user + size <= region + region_size):
                 continue
-            yield Block(start + 8 * (at + NODE), user, size, region, region_size, not flags & IN_USE, calls(dump, words[at + STACK]))
+            yield Block(start + 8 * (at + NODE), user, size, region, region_size, not flags & IN_USE, words[at + STACK])
 
 
 def find(dump, address):
     """The block of an address, and how many blocks page heap knew. The address may also be that of a block's record."""
     known = list(blocks(dump))
-    held = [block for block in known if address == block.record or block.region <= address < block.region + block.region_size]
+    held = [block._replace(calls=calls(dump, block.stack)) for block in known
+            if address == block.record or block.region <= address < block.region + block.region_size]
     return max(held, key=lambda block: bool(block.calls), default=None), len(known)
 
 
 def main():
     try:
-        block, known = find(Dump(Path(sys.argv[1]).read_bytes()), int(sys.argv[2], 16))
+        dump, address = Dump(Path(sys.argv[1]).read_bytes()), int(sys.argv[2], 16)
+        block, known = find(dump, address)
     except (ValueError, struct.error) as error:
         sys.exit(f"The dump could not be read: {error}")
-    print(json.dumps({"known": known, "block": block and {
+    print(json.dumps({"known": known, "mapped": bool(dump.read(address, 1)), "block": block and {
         "address": f"{block.address:016x}", "size": block.size, "released": block.released,
         "calls": [f"{call:x}" for call in block.calls]}}))
 

@@ -17,6 +17,7 @@ public sealed partial class Scene3D
 
     // A camera is caller code and can change the scene when it is asked, so a packet takes one answer from it.
     Vector3 _packetEye, _packetForward;
+    khaoz_render_transition_settings? _packetTransition;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -50,11 +51,18 @@ public sealed partial class Scene3D
         _transitionResetGeneration = unchecked(_transitionResetGeneration + 1);
     }
 
+    // The camera and the transition are caller code that can change the scene, so a packet asks each once and first.
+    void LatchPacketAnswers(IIsoCamera3D camera)
+    {
+        (_packetEye, _packetForward) = (camera.Eye, camera.Forward);
+        _packetTransition = NativeScreenEffects.Ask(ScreenTransition, _transitionResetGeneration);
+    }
+
     NativeScreenEffects CaptureScreenEffects()
     {
         var sprites = CollectionsMarshal.AsSpan(_distortionSprites);
         return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, sprites.IsEmpty ? default : _packetForward,
-            ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
+            ParticleSoftFade, DistortionQuality, in _packetTransition);
     }
 
     NativeFrameViewInputs FramePacketInputs(int width, int height, in NativeDetailRequest detail) =>
@@ -163,6 +171,7 @@ public sealed partial class Scene3D
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water);
         NotePacketDraws();
+        native.Assets.ReportFailures();
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is
         // written by then, because the setter can change the scene, and native has not claimed it, because it can throw.
         if (first) saved.ReturnOrigin(this);

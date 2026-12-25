@@ -624,7 +624,7 @@ P4_EFFECTS_CASES = {
     for route in ("field", "ldr", "wave4")
 } | {
     EFFECTS_CLASS + f'TransitionCoversDisplayLinesAndRetainsTheOrigin(style: "{style}")'
-    for style in ("solid", "frozen", "invalid")
+    for style in ("solid", "frozen", "invalid", "draws when asked")
 } | {
     EFFECTS_CLASS + f'CrossfadeRequiresAnUnchangedResolvedSource(change: "{change}")'
     for change in ("bloom", "msaa", "mips", "bloom_after")

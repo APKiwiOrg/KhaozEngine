@@ -54,6 +54,9 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_PARAMS_BYTES = 31,
     KHAOZ_ASSETS_SAMPLER_FILTER = 32,
     KHAOZ_ASSETS_PROGRAM = 33,
+    KHAOZ_ASSETS_RESERVED = 44,
+    KHAOZ_ASSETS_FAMILY = 45,
+    KHAOZ_ASSETS_SURFACE = 46,
 }
 
 internal enum khaoz_assets_reason
@@ -335,6 +338,12 @@ internal enum khaoz_assets_program
     KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3,
 }
 
+internal enum khaoz_assets_ground_family
+{
+    KHAOZ_ASSETS_FAMILY_TILE = 1,
+    KHAOZ_ASSETS_FAMILY_RELIEF = 2,
+}
+
 internal unsafe partial struct khaoz_assets_ground_material_desc
 {
     [NativeTypeName("uint32_t")]
@@ -345,6 +354,12 @@ internal unsafe partial struct khaoz_assets_ground_material_desc
 
     [NativeTypeName("uint64_t")]
     public ulong caller_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint family;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [NativeTypeName("khaoz_render_resource_token")]
     public ulong albedo;

@@ -222,9 +222,10 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                    KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
     require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format});
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    require_field(desc.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, desc.reserved);
     const bool ground = desc.program != KHAOZ_ASSETS_PROGRAM_MODEL;
     if (ground)
-        ground_.require_program(desc.material, desc.program);
+        ground_.require_program({.material = desc.material, .program = desc.program});
     else
         require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL);
     const auto token = next_asset_token(KHAOZ_ASSETS_MESH);
@@ -417,7 +418,7 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                    {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes},
                    {}};
     if (mesh.program != KHAOZ_ASSETS_PROGRAM_MODEL) {
-        view.ground = ground_.surface(mesh.material, mesh.program);
+        view.ground = ground_.surface({.material = mesh.material, .program = mesh.program});
         return view;
     }
     const auto& material = materials_.at(mesh.material);

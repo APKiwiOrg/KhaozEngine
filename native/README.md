@@ -1854,13 +1854,16 @@ every layer, layer by layer from the base level down, or the base level of each 
 others. An array of one layer is still an array to the shaders. `khaoz_assets_ground_read` copies an array back in the order it was
 given, or the params of a ground material.
 
-A ground material names one array, or an albedo and a surface array, and holds the finished params block of its programs,
-a sampler description and a caller key. The params are 2,080 bytes for `ground.tile` and 4,144 for the relief programs,
-whose block starts with the tile one. Native checks that size against the arrays and never reads the block, because the
-caller packs it. The surface array holds only the layers that have a surface, so it can have fewer. A rigid mesh loaded for
-ground names the material and one of the three programs in place of its maps. It does not keep the material alive: once the
-material is unpublished or released the mesh draws nothing and still casts its shadow, as in the managed renderer, and a
-mesh may name no material at all from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
+A ground material belongs to a family, which decides its arrays, the size of its params block and its binding sets, so
+nothing is read out of the other fields. `KHAOZ_ASSETS_FAMILY_TILE` takes an albedo array and 2,080 bytes for
+`ground.tile`. `KHAOZ_ASSETS_FAMILY_RELIEF` takes an albedo and a surface array and 4,144 bytes for the relief programs,
+whose block starts with the tile one, so it serves `ground.tile` too. The material also holds a sampler description and
+a caller key. Native checks the size of the block and never reads it, because the caller packs it. The surface array
+holds only the layers that have a surface, so it can have fewer. A reserved word of these descriptors is zero and
+anything else is refused with `KHAOZ_ASSETS_RESERVED`. A rigid mesh loaded for ground names the material and one of the
+three programs in place of its maps. It does not keep the material alive: once the material is unpublished or released
+the mesh draws nothing and still casts its shadow, as in the managed renderer, and a mesh may name no material at all
+from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
 
 Each ground material owns set 1 of its programs. That set names the cascade map, its sampler and both point shadow maps,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and

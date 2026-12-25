@@ -70,7 +70,10 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_PARAMS = 30,
     KHAOZ_ASSETS_PARAMS_BYTES = 31,
     KHAOZ_ASSETS_SAMPLER_FILTER = 32,
-    KHAOZ_ASSETS_PROGRAM = 33
+    KHAOZ_ASSETS_PROGRAM = 33,
+    KHAOZ_ASSETS_RESERVED = 44,
+    KHAOZ_ASSETS_FAMILY = 45,
+    KHAOZ_ASSETS_SURFACE = 46
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -117,7 +120,7 @@ typedef struct khaoz_assets_texture_desc {
 typedef struct khaoz_assets_image {
     const void* pixels;   /* Tightly packed row-major texels. */
     uint32_t pixel_bytes; /* Exactly the width times the height of the image times four. */
-    uint32_t reserved;
+    uint32_t reserved;    /* Zero. */
 } khaoz_assets_image;
 
 /* An array of images of one size. Its smaller levels come from the caller or from level zero on the GPU. */
@@ -215,15 +218,23 @@ enum khaoz_assets_program {
     KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3
 };
 
+/* Which ground programs a material serves. It decides the arrays, the size of the params and the binding sets. */
+enum khaoz_assets_ground_family {
+    KHAOZ_ASSETS_FAMILY_TILE = 1,  /* GROUND_TILE alone: albedo and GROUND_TILE_PARAMS_BYTES. */
+    KHAOZ_ASSETS_FAMILY_RELIEF = 2 /* All three tile programs: albedo, surface and GROUND_RELIEF_PARAMS_BYTES. */
+};
+
 /* What the ground programs read besides a mesh. A vertex names its layers by number. */
 typedef struct khaoz_assets_ground_material_desc {
     uint32_t size;                       /* sizeof(khaoz_assets_ground_material_desc), in bytes. */
     uint32_t version;                    /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
     uint64_t caller_key;                 /* Nonzero facade identity. */
+    uint32_t family;                     /* khaoz_assets_ground_family. */
+    uint32_t reserved;                   /* Zero. */
     khaoz_render_resource_token albedo;  /* Texture array token with up to GROUND_MAX_LAYERS layers. */
-    khaoz_render_resource_token surface; /* Texture array token of the relief programs, or zero without them. */
+    khaoz_render_resource_token surface; /* The second texture array of a family that reads two, otherwise zero. */
     const void* params;                  /* The finished uniform block of the programs. Only its size is checked. */
-    uint32_t params_bytes;               /* GROUND_TILE_PARAMS_BYTES, or GROUND_RELIEF_PARAMS_BYTES with a surface. */
+    uint32_t params_bytes;               /* Exactly the size of the family. */
     uint32_t sampler_filter;             /* khaoz_gpu_sampler_filter. The addresses always wrap. */
     uint32_t max_anisotropy;             /* Read by the anisotropic filter. */
     int32_t mip_lod_bias;                /* Whole levels added to the computed one. Metal has no such bias. */
@@ -232,24 +243,23 @@ typedef struct khaoz_assets_ground_material_desc {
 /* Each model vertex is float32 position[3], normal[3], color[4], UV[2] and tangent[4], in that order. */
 /* Each outline vertex is a float32 normal[3]. Floats and indices are little-endian. */
 typedef struct khaoz_assets_mesh_desc {
-    uint32_t size;    /* sizeof(khaoz_assets_mesh_desc), in bytes. */
-    uint32_t version; /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    khaoz_render_resource_token
-        material;                /* A live material token, or for a ground program a ground material or zero. */
-    uint64_t caller_key;         /* A nonzero renderer-independent identity used by frame packets. */
-    uint32_t vertex_count;       /* Nonzero element count in both vertex streams. */
-    uint32_t vertex_stride;      /* 64 bytes per model vertex. */
-    const void* vertices;        /* The packed model vertex stream. */
-    uint32_t vertex_bytes;       /* Exactly vertex_count times vertex_stride. */
-    uint32_t outline_stride;     /* 12 bytes per outline normal. */
-    const void* outline_normals; /* One packed outline normal in the same order as each model vertex. */
-    uint32_t outline_bytes;      /* Exactly vertex_count times outline_stride. */
-    uint32_t index_count;        /* Nonzero number of indices. */
-    const void* indices;         /* The packed unsigned index stream. */
-    uint32_t index_bytes;        /* Exactly index_count times the format's index width in bytes. */
-    uint32_t index_format;       /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
-    uint32_t program;            /* khaoz_assets_program. */
-    uint32_t reserved;
+    uint32_t size;                        /* sizeof(khaoz_assets_mesh_desc), in bytes. */
+    uint32_t version;                     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token material; /* A material, or a ground material or zero for a ground program. */
+    uint64_t caller_key;                  /* A nonzero renderer-independent identity used by frame packets. */
+    uint32_t vertex_count;                /* Nonzero element count in both vertex streams. */
+    uint32_t vertex_stride;               /* 64 bytes per model vertex. */
+    const void* vertices;                 /* The packed model vertex stream. */
+    uint32_t vertex_bytes;                /* Exactly vertex_count times vertex_stride. */
+    uint32_t outline_stride;              /* 12 bytes per outline normal. */
+    const void* outline_normals;          /* One packed outline normal in the same order as each model vertex. */
+    uint32_t outline_bytes;               /* Exactly vertex_count times outline_stride. */
+    uint32_t index_count;                 /* Nonzero number of indices. */
+    const void* indices;                  /* The packed unsigned index stream. */
+    uint32_t index_bytes;                 /* Exactly index_count times the format's index width in bytes. */
+    uint32_t index_format;                /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
+    uint32_t program;                     /* khaoz_assets_program. */
+    uint32_t reserved;                    /* Zero. */
 } khaoz_assets_mesh_desc;
 
 /* Each rest vertex is float32 position[3], normal[3], color[4], UV[2], bone index[4], bone weight[4] and tangent[4], */

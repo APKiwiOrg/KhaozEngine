@@ -103,7 +103,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_texture_array_desc.images), nameof(khaoz_assets_texture_array_desc.image_count)]);
             CheckNativeLayout<khaoz_assets_ground_material_desc>(native, ref member,
                 [nameof(khaoz_assets_ground_material_desc.size), nameof(khaoz_assets_ground_material_desc.version),
-                 nameof(khaoz_assets_ground_material_desc.caller_key), nameof(khaoz_assets_ground_material_desc.albedo),
+                 nameof(khaoz_assets_ground_material_desc.caller_key), nameof(khaoz_assets_ground_material_desc.family),
+                 nameof(khaoz_assets_ground_material_desc.reserved), nameof(khaoz_assets_ground_material_desc.albedo),
                  nameof(khaoz_assets_ground_material_desc.surface), nameof(khaoz_assets_ground_material_desc.@params),
                  nameof(khaoz_assets_ground_material_desc.params_bytes), nameof(khaoz_assets_ground_material_desc.sampler_filter),
                  nameof(khaoz_assets_ground_material_desc.max_anisotropy), nameof(khaoz_assets_ground_material_desc.mip_lod_bias)]);

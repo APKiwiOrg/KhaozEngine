@@ -49,8 +49,8 @@ internal sealed unsafe partial class NativeRendererHandle
         }
     }
 
-    internal ulong CreateGroundMaterial(ulong key, ulong albedo, ulong surface, ReadOnlySpan<Vector4> uniforms,
-        in TerrainSamplerConfig sampler)
+    internal ulong CreateGroundMaterial(ulong key, khaoz_assets_ground_family family, ulong albedo, ulong surface,
+        ReadOnlySpan<Vector4> uniforms, in TerrainSamplerConfig sampler)
     {
         RequireAssetOwner();
         fixed (Vector4* block = uniforms)
@@ -60,6 +60,7 @@ internal sealed unsafe partial class NativeRendererHandle
                 size = (uint)sizeof(khaoz_assets_ground_material_desc),
                 version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
                 caller_key = key,
+                family = (uint)family,
                 albedo = albedo,
                 surface = surface,
                 @params = block,

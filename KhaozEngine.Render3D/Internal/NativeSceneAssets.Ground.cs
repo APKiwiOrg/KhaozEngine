@@ -9,8 +9,14 @@ namespace KhaozEngine.Render3D.Internal;
 /// <summary>The layers of one texture array of ground, all of one size.</summary>
 internal readonly record struct GroundImages(int Width, int Height, IReadOnlyList<byte[]> Layers);
 
-/// <summary>What the native half of a tile ground material is made from.</summary>
-internal readonly record struct GroundSource(GroundImages Albedo, GroundImages? Surface, Vector4[] Uniforms, TerrainSamplerConfig Sampler);
+/// <summary>What the native half of a ground material is made from.</summary>
+internal readonly record struct GroundSource(khaoz_assets_ground_family Family, GroundImages Albedo, GroundImages? Surface,
+    Vector4[] Uniforms, TerrainSamplerConfig Sampler)
+{
+    internal static GroundSource Tile(GroundImages albedo, GroundImages? surface, Vector4[] uniforms, TerrainSamplerConfig sampler) =>
+        new(surface is null ? khaoz_assets_ground_family.KHAOZ_ASSETS_FAMILY_TILE : khaoz_assets_ground_family.KHAOZ_ASSETS_FAMILY_RELIEF,
+            albedo, surface, uniforms, sampler);
+}
 
 internal sealed partial class NativeSceneAssets
 {
@@ -40,7 +46,7 @@ internal sealed partial class NativeSceneAssets
         {
             ground.Albedo = CreateArray(source.Albedo);
             if (source.Surface is { } surface) ground.Surface = CreateArray(in surface);
-            ground.Material = renderer.CreateGroundMaterial((ulong)slot + 1, ground.Albedo, ground.Surface,
+            ground.Material = renderer.CreateGroundMaterial((ulong)slot + 1, source.Family, ground.Albedo, ground.Surface,
                 source.Uniforms, source.Sampler);
             _grounds.Add(slot, ground);
         }

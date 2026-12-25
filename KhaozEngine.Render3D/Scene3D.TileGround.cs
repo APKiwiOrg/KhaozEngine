@@ -151,7 +151,7 @@ namespace KhaozEngine.Render3D
                 IGpuBuffer ubo = _model.CreateTileGroundParamsUbo(tail);
                 unpublished.Add(ubo);
                 GroundSource? native = _nativeRenderer is null ? null
-                    : new(new(width, height, [.. layers.Select(layer => layer.AlbedoRgba)]), surfaceImages, tail,
+                    : GroundSource.Tile(new(width, height, [.. layers.Select(layer => layer.AlbedoRgba)]), surfaceImages, tail,
                         sampler ?? TerrainSamplerConfig.Default);
                 return LoadTileGroundMaterial(albedo, ubo, sampler, unpublished, reusableSlot: false, surface, needs, native);
             }

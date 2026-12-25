@@ -117,6 +117,9 @@ public enum NativeRendererAssetField : uint
     ParamsBytes,
     SamplerFilter,
     Program = 33,
+    Reserved = 44,
+    Family = 45,
+    Surface,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

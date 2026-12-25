@@ -66,6 +66,7 @@ resource_token texture_array_store::create(const khaoz_assets_texture_array_desc
     each_image([](const khaoz_assets_image& image, const gfx::texture_region& region) {
         require_stream(image.pixels, image.pixel_bytes, packed_rgba8(region.width, region.height), KHAOZ_ASSETS_PIXELS,
                        KHAOZ_ASSETS_PIXEL_BYTES);
+        require_field(image.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, image.reserved);
     });
 
     const bool generates = desc.supplied_levels < desc.level_count;

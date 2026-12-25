@@ -758,7 +758,8 @@ to a standing sea, let the surf break, edit, replace, resize and remove the fiel
 Three more change the sea and change it back, change its points, cascades and grid, switch it off and on, turn it
 out of view and jump a minute ahead and half of one back, which grows the foam by its longest step and by none. They
 drop or refuse another view before each frame or draw a second one. The managed scene of these rows does
-not see that view, because it would count it as a step of the foam. The ocean fixtures of the managed suite run on
+not see that view, because it would count it as a step of the foam. Three rows let the camera
+set another shore, none, or another wind while its view is captured. The ocean fixtures of the managed suite run on
 each renderer, except those that read managed bindings or run the managed producer alone.
 Three rows run the triangle field fixture of the managed renderer on native pixels, and two refuse a field that is
 unloaded before the draw, the preparation or the record on each renderer.
@@ -833,17 +834,29 @@ its slots. The rows cover HDR with bloom, LDR, 4x MSAA, two temporal presets and
 presets with ambient occlusion, bloom and decals. Every frame compares the instances, the shadow maps and slots of
 cascades and lamps, the highlight slots and masks, the motion target and the pixels. The silhouette continuity fixture,
 whose tree has a part per triangle, and the emissive fixtures of the managed suite run on each renderer.
-The interior cut pairs draw a house in the sun and beside a static and a dynamic lamp. Its walls, its roof and some props
-opt in and lie across the edge of the cut, across the edge of the window or outside both, among them a block that only
-casts, a masked sheet, a dissolving block and an anchored one. A wall and a table inside the cut do not opt in. Three
-silhouettes and three outline groups lie over models of both kinds. The rows cover HDR with bloom, LDR, 4x MSAA, a
+The interior cut pairs draw a house in the sun and beside a static and a dynamic lamp. Its walls, its roof and some
+props opt in and lie across the edge of the cut, across the edge of the window or outside both, among them a block that
+only casts, a masked sheet, a dissolving block and an anchored one. A wall and a table inside the cut do not opt in.
+Three silhouettes and three outline groups lie over models of both kinds. The rows cover HDR with bloom, LDR, 4x MSAA, a
 temporal preset, a render origin 73 km out and an orthographic view, and over six frames the cut moves, ends and comes
 back. Every frame first compares the texels of the field and its window in the frame block, the cascades, the point
 faces, the silhouettes and the outlines, then the instances, shadow decisions, masks and motion, and then the pixels.
-Three more rows hold the scene still and change only the field and the render origin, with a view of another cut dropped,
-refused or drawn before each frame. The colour, shadow and highlight fixtures of the cut run on each renderer. On
-MoltenVK a black block stands behind the view of the colour and highlight ones, for the reason given under the MSL
-discards below.
+Five more rows hold the scene still and change only the field and the render origin, with a view of another cut dropped,
+refused or drawn before each frame, or with a camera that sets another cut while its view is captured. The colour,
+shadow and highlight fixtures of the cut and the one of a tile world run on each renderer. On MoltenVK a black block
+stands behind the view of the colour and highlight ones, for the reason given under the MSL discards below.
+The ground pairs draw tile ground of the plain, the relief and the hex-tiled program among rigid meshes and a prop,
+queued so that no two runs of one kind follow each other. The layers carry normal, roughness and height maps, a feather
+breakup, both kinds of hex tiling and steep companions, and one plain mesh draws from the relief set. A rigid sheet
+repeats the triangles of the ground above it, so the order of the two passes shows. Other ground only casts, dissolves
+in the shadow maps, stands out of view between two visible instances, moves, and loses its material after its draw is
+queued. Six frames run in HDR with bloom, LDR, 4x MSAA, two temporal presets, with ambient occlusion, under a physical
+atmosphere in an orthographic view and 73 km from the origin, with decals and blobs in four of the rows. Each compares
+the ground runs with their material and program, the params, the instances, the shadow maps of cascades and lamps, the
+motion target and the pixels. One row changes the size of the cascade atlas and brings the lamps and takes them away.
+Two compare every level of every layer of both arrays. The tile world goldens, the steep wall, the slot, relief, feather
+and hex fixtures, the prop forest over coarse ground, the authored water over a saddle and over ten other shapes of
+ground, and the tile rows of the many lights fixture run on each renderer.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its

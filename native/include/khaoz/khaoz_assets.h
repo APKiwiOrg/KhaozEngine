@@ -18,6 +18,9 @@ extern "C" {
 #define KHAOZ_ASSETS_WATER_DOMAIN_VERSION 1u
 #define KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES 16777216u
 #define KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE 4096u
+#define KHAOZ_ASSETS_GROUND_MAX_LAYERS 64u
+#define KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES 2080u
+#define KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES 4144u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -29,7 +32,9 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_WATER_OPTICS = 7,
     KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
     KHAOZ_ASSETS_WATER_SPECTRUM = 9,
-    KHAOZ_ASSETS_INTERIOR_FIELD = 10
+    KHAOZ_ASSETS_INTERIOR_FIELD = 10,
+    KHAOZ_ASSETS_TEXTURE_ARRAY = 11,
+    KHAOZ_ASSETS_GROUND_MATERIAL = 12
 };
 
 enum khaoz_assets_field {
@@ -57,7 +62,15 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_SOURCE = 22,
     KHAOZ_ASSETS_BOUNDS = 23,
     KHAOZ_ASSETS_MODE = 24,
-    KHAOZ_ASSETS_CASCADE_COUNT = 25
+    KHAOZ_ASSETS_CASCADE_COUNT = 25,
+    KHAOZ_ASSETS_LAYER_COUNT = 26,
+    KHAOZ_ASSETS_LEVEL_COUNT = 27,
+    KHAOZ_ASSETS_SUPPLIED_LEVELS = 28,
+    KHAOZ_ASSETS_IMAGE_COUNT = 29,
+    KHAOZ_ASSETS_PARAMS = 30,
+    KHAOZ_ASSETS_PARAMS_BYTES = 31,
+    KHAOZ_ASSETS_SAMPLER_FILTER = 32,
+    KHAOZ_ASSETS_PROGRAM = 33
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -99,6 +112,27 @@ typedef struct khaoz_assets_texture_desc {
     const void* pixels;   /* Tightly packed row-major RGBA8 bytes for level zero. */
     uint32_t pixel_bytes; /* Exactly width times height times four. */
 } khaoz_assets_texture_desc;
+
+/* One packed RGBA8 image. */
+typedef struct khaoz_assets_image {
+    const void* pixels;   /* Tightly packed row-major texels. */
+    uint32_t pixel_bytes; /* Exactly the width times the height of the image times four. */
+    uint32_t reserved;
+} khaoz_assets_image;
+
+/* An array of images of one size. Its smaller levels come from the caller or from level zero on the GPU. */
+typedef struct khaoz_assets_texture_array_desc {
+    uint32_t size;                    /* sizeof(khaoz_assets_texture_array_desc), in bytes. */
+    uint32_t version;                 /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint32_t width;                   /* Nonzero width of level zero in texels. */
+    uint32_t height;                  /* Nonzero height of level zero in texels. */
+    uint32_t format;                  /* KHAOZ_GPU_FORMAT_RGBA8_UNORM. */
+    uint32_t layer_count;             /* Nonzero number of layers. */
+    uint32_t level_count;             /* From 1 to the full chain of the longer side. */
+    uint32_t supplied_levels;         /* level_count, or 1 to generate the smaller levels. */
+    const khaoz_assets_image* images; /* The layers in turn, each with its supplied levels from the base down. */
+    uint32_t image_count;             /* Exactly layer_count times supplied_levels. */
+} khaoz_assets_texture_array_desc;
 
 typedef struct khaoz_assets_grade_look_desc {
     uint32_t size;        /* sizeof(khaoz_assets_grade_look_desc), in bytes. */
@@ -173,24 +207,49 @@ typedef struct khaoz_assets_material_desc {
     khaoz_render_resource_token emissive;  /* Texture token or zero for white. */
 } khaoz_assets_material_desc;
 
+/* What draws a mesh in the opaque pass. */
+enum khaoz_assets_program {
+    KHAOZ_ASSETS_PROGRAM_MODEL = 0, /* The rigid programs, with the four maps of a material. */
+    KHAOZ_ASSETS_PROGRAM_GROUND_TILE = 1,
+    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF = 2,
+    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3
+};
+
+/* What the ground programs read besides a mesh. A vertex names its layers by number. */
+typedef struct khaoz_assets_ground_material_desc {
+    uint32_t size;                       /* sizeof(khaoz_assets_ground_material_desc), in bytes. */
+    uint32_t version;                    /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;                 /* Nonzero facade identity. */
+    khaoz_render_resource_token albedo;  /* Texture array token with up to GROUND_MAX_LAYERS layers. */
+    khaoz_render_resource_token surface; /* Texture array token of the relief programs, or zero without them. */
+    const void* params;                  /* The finished uniform block of the programs. Only its size is checked. */
+    uint32_t params_bytes;               /* GROUND_TILE_PARAMS_BYTES, or GROUND_RELIEF_PARAMS_BYTES with a surface. */
+    uint32_t sampler_filter;             /* khaoz_gpu_sampler_filter. The addresses always wrap. */
+    uint32_t max_anisotropy;             /* Read by the anisotropic filter. */
+    int32_t mip_lod_bias;                /* Whole levels added to the computed one. Metal has no such bias. */
+} khaoz_assets_ground_material_desc;
+
 /* Each model vertex is float32 position[3], normal[3], color[4], UV[2] and tangent[4], in that order. */
 /* Each outline vertex is a float32 normal[3]. Floats and indices are little-endian. */
 typedef struct khaoz_assets_mesh_desc {
-    uint32_t size;                        /* sizeof(khaoz_assets_mesh_desc), in bytes. */
-    uint32_t version;                     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    khaoz_render_resource_token material; /* A live material token from this renderer. */
-    uint64_t caller_key;                  /* A nonzero renderer-independent identity used by frame packets. */
-    uint32_t vertex_count;                /* Nonzero element count in both vertex streams. */
-    uint32_t vertex_stride;               /* 64 bytes per model vertex. */
-    const void* vertices;                 /* The packed model vertex stream. */
-    uint32_t vertex_bytes;                /* Exactly vertex_count times vertex_stride. */
-    uint32_t outline_stride;              /* 12 bytes per outline normal. */
-    const void* outline_normals;          /* One packed outline normal in the same order as each model vertex. */
-    uint32_t outline_bytes;               /* Exactly vertex_count times outline_stride. */
-    uint32_t index_count;                 /* Nonzero number of indices. */
-    const void* indices;                  /* The packed unsigned index stream. */
-    uint32_t index_bytes;                 /* Exactly index_count times the format's index width in bytes. */
-    uint32_t index_format;                /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
+    uint32_t size;    /* sizeof(khaoz_assets_mesh_desc), in bytes. */
+    uint32_t version; /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    khaoz_render_resource_token
+        material;                /* A live material token, or for a ground program a ground material or zero. */
+    uint64_t caller_key;         /* A nonzero renderer-independent identity used by frame packets. */
+    uint32_t vertex_count;       /* Nonzero element count in both vertex streams. */
+    uint32_t vertex_stride;      /* 64 bytes per model vertex. */
+    const void* vertices;        /* The packed model vertex stream. */
+    uint32_t vertex_bytes;       /* Exactly vertex_count times vertex_stride. */
+    uint32_t outline_stride;     /* 12 bytes per outline normal. */
+    const void* outline_normals; /* One packed outline normal in the same order as each model vertex. */
+    uint32_t outline_bytes;      /* Exactly vertex_count times outline_stride. */
+    uint32_t index_count;        /* Nonzero number of indices. */
+    const void* indices;         /* The packed unsigned index stream. */
+    uint32_t index_bytes;        /* Exactly index_count times the format's index width in bytes. */
+    uint32_t index_format;       /* khaoz_gpu_index_format selects 2-byte or 4-byte indices. */
+    uint32_t program;            /* khaoz_assets_program. */
+    uint32_t reserved;
 } khaoz_assets_mesh_desc;
 
 /* Each rest vertex is float32 position[3], normal[3], color[4], UV[2], bone index[4], bone weight[4] and tangent[4], */
@@ -318,8 +377,30 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_interior_field_read(khaoz_rendere
                                                                    khaoz_render_resource_token field, void* pixels,
                                                                    uint32_t pixel_bytes, khaoz_render_refusal* refusal);
 
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_array_create(khaoz_renderer_token renderer,
+                                                                    const khaoz_assets_texture_array_desc* desc,
+                                                                    khaoz_render_resource_token* array,
+                                                                    khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_material_create(khaoz_renderer_token renderer,
+                                                                      const khaoz_assets_ground_material_desc* desc,
+                                                                      khaoz_render_resource_token* material,
+                                                                      khaoz_render_refusal* refusal);
+
+/* Take the material from its meshes and keep it until release. They still cast shadows and draw nothing else. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_material_unpublish(khaoz_renderer_token renderer,
+                                                                         khaoz_render_resource_token material,
+                                                                         khaoz_render_refusal* refusal);
+
+/* Synchronous readback of a live texture array, layer by layer and each from its base level down, or of the params */
+/* of a live ground material. The size has to be exact. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer,
+                                                           khaoz_render_resource_token asset, void* bytes,
+                                                           uint32_t byte_count, khaoz_render_refusal* refusal);
+
 /* The host proves GPU completion before release. */
-/* Release views before their source, meshes before their materials and materials before their textures. */
+/* Release views before their source, meshes before their materials and materials before their textures. A ground */
+/* material may go before its meshes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer,
                                                        khaoz_render_resource_token resource,
                                                        khaoz_render_refusal* refusal);

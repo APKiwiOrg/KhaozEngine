@@ -77,6 +77,8 @@ public enum NativeRendererAssetKind : uint
     WaterBathymetry,
     WaterSpectrum = 9,
     InteriorField = 10,
+    TextureArray = 11,
+    GroundMaterial,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
@@ -107,6 +109,14 @@ public enum NativeRendererAssetField : uint
     Bounds,
     Mode,
     CascadeCount = 25,
+    LayerCount,
+    LevelCount,
+    SuppliedLevels,
+    ImageCount,
+    Params,
+    ParamsBytes,
+    SamplerFilter,
+    Program = 33,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

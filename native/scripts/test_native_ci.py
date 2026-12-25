@@ -624,7 +624,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 790), ("vulkan-native-renderer", 791)):
+        for suite, expected_count in (("metal-native-renderer", 821), ("vulkan-native-renderer", 822)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -671,7 +671,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
                 f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26))
+                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8))
             ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
@@ -845,6 +845,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for following, sets in (("first", 7), ("another", 6), ("none", 6))
             ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AnInteriorFieldLivesAsLongAsManagedKeepsIt(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
+                for motion, sets in (("False", 1), ("True", 2))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
                 f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'

@@ -411,6 +411,11 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_caustics.layers),
                  nameof(khaoz_render_water_caustics.reserved),
                  nameof(khaoz_render_water_caustics.receiver_window)]);
+            CheckNativeLayout<khaoz_render_ground_draw>(native, ref member,
+                [nameof(khaoz_render_ground_draw.mesh_key),
+                 nameof(khaoz_render_ground_draw.material_key),
+                 nameof(khaoz_render_ground_draw.program),
+                 nameof(khaoz_render_ground_draw.instance_count)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

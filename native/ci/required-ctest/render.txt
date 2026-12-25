@@ -18,6 +18,7 @@ render.Device.Gfx
 render.Device.Programs
 render.Device.Resources
 render.Device.SkinnedAssets
+render.Device.GroundMaterials
 render.Device.Destroy
 render.Device.Limits
 render.Device.Assets

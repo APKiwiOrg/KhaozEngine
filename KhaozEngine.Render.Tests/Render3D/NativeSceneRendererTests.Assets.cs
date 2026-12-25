@@ -82,7 +82,11 @@ public sealed partial class NativeSceneRendererTests
         var skin = SkinnedMeshBuilder.BuildTube(.5f, 4f, 6, 6, 4, Axis.Z);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadSkinnedMesh(skin)).Token);
         var tile = scene.LoadTileGroundMaterial(1, 1, [new TileGroundLayerImage { AlbedoRgba = pixels }]);
-        Assert.Equal(NativeResourceGap.TileGround, scene.NativeResource(scene.LoadMesh(box, tile)).Gap);
+        var ground = scene.LoadMesh(box, tile);
+        Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
+        scene.UnloadTileGroundMaterial(tile);
+        Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, tile)).Token);
 
         var uploadData = new SceneUploadData(box, null, null, default);
         using (var upload = scene.PrepareResourceUpload(uploadData, new NativeUploadReservation(scene.MeasureResourceUpload(uploadData))))

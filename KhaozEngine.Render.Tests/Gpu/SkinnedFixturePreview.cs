@@ -79,21 +79,58 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     /// <summary>A snapshot of a fixture, added to the trace when there is one.</summary>
     internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)
     {
-        if (s_trace is not { } trace) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames);
-        Scene3D? drawn = null;
+        if (s_trace is null) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames);
         byte[] pixels = [];
+        Sequence(width, height, setup, (scene, _) => drawFrame(scene), frames, (_, capture) => pixels = capture.Rgba, warmupFrames: frames - 1);
+        return pixels;
+    }
+
+    /// <summary>A sequence of a fixture, whose delivered frames are added to the trace when there is one.</summary>
+    internal static void Sequence(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> drawFrame, int frames,
+        Action<int, Render3DCapture> onFrame, int warmupFrames)
+    {
+        var trace = s_trace;
+        Scene3D? drawn = null;
         Render3DSnapshot.CaptureSequence(width, height, scene =>
         {
             drawn = scene;
-            if (s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+            if (trace is not null && s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
             setup(scene);
-        }, (scene, _) => drawFrame(scene), frames, (_, capture) =>
+        }, drawFrame, frames, (frame, capture) =>
         {
-            pixels = capture.Rgba;
-            Assert.Equal(s_renderer, drawn!.LastFrameRenderer);
-            trace.Add(Describe(drawn, pixels, width, height, GoldenCompare.GoldenBackendToken(capture.Backend)));
-        }, warmupFrames: frames - 1);
-        return pixels;
+            if (trace is not null)
+            {
+                Assert.Equal(s_renderer, drawn!.LastFrameRenderer);
+                trace.Add(Describe(drawn, capture.Rgba, width, height, GoldenCompare.GoldenBackendToken(capture.Backend)));
+            }
+            onFrame(frame, capture);
+        }, warmupFrames);
+    }
+
+    /// <summary>The same for a capture that makes its own scene, which it hands to the given setup before the first frame.</summary>
+    internal static byte[] Snapshot(int width, int height, Func<Action<Scene3D>, byte[]> capture)
+    {
+        if (s_trace is not { } trace) return capture(static _ => { });
+        Scene3D? drawn = null;
+        Shot shot = default;
+        var observed = Render3DSnapshotRunner.FrameRecorded;
+        Render3DSnapshotRunner.FrameRecorded = renderer =>
+        {
+            observed?.Invoke(renderer);
+            Assert.Equal(s_renderer, renderer);
+            shot = Describe(drawn!, [], width, height, GoldenCompare.GoldenBackendToken(GpuBackendSelector.Select()));
+        };
+        try
+        {
+            byte[] pixels = capture(scene =>
+            {
+                drawn = scene;
+                if (s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+            });
+            trace.Add(shot with { Pixels = pixels });
+            return pixels;
+        }
+        finally { Render3DSnapshotRunner.FrameRecorded = observed; }
     }
 
     /// <summary>The cascade atlas of the renderer that drew the last frame.</summary>

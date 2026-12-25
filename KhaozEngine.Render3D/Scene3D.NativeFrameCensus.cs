@@ -89,9 +89,9 @@ public sealed partial class Scene3D
             if (gap == NativeResourceGap.ManagedRenderer)
             {
                 features.AddWhen(mesh.SplatMaterial >= 0, Splat);
-                features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-                features.AddWhen(mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0, Terrain);
+                features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
             }
+            features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
             features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }
     }

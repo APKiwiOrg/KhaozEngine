@@ -112,7 +112,7 @@ public sealed partial class Scene3D
     // list, or the public load's list of what it has not yet published.
     TileGroundMaterialHandle LoadTileGroundMaterial(IGpuTexture albedo, IGpuBuffer ubo,
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
-        TileGroundProgram[]? layerPrograms = null)
+        TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
     {
         IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
@@ -130,7 +130,11 @@ public sealed partial class Scene3D
             _tileGroundMaterials[index] = entry;
             return new(index);
         }
+        int slot = _tileGroundMaterials.Count;
+        _tileGroundMaterials.EnsureCapacity(slot + 1);
+        // Last, so that a refusal leaves only what this load retires itself.
+        if (native is { } source) _nativeRenderer?.Assets.LoadGround(slot, in source, _retired);
         _tileGroundMaterials.Add(entry);
-        return new(_tileGroundMaterials.Count - 1);
+        return new(slot);
     }
 }

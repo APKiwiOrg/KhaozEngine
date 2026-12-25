@@ -107,6 +107,7 @@ namespace KhaozEngine.Render3D
         public void UnloadTileGroundMaterial(TileGroundMaterialHandle h)
         {
             if (_disposalComplete || !h.IsValid || h.ListIndex >= _tileGroundMaterials.Count) return;
+            _nativeRenderer?.Assets.RetireGround(h.ListIndex, _retired);
             // A null slot (already unloaded) is retired as nothing: the queue ignores it, so there is no guard here.
             _retired.Retire(_tileGroundMaterials[h.ListIndex]);
             _tileGroundMaterials[h.ListIndex] = null;

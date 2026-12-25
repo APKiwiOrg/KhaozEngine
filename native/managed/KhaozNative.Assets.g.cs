@@ -15,6 +15,8 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
     KHAOZ_ASSETS_WATER_SPECTRUM = 9,
     KHAOZ_ASSETS_INTERIOR_FIELD = 10,
+    KHAOZ_ASSETS_TEXTURE_ARRAY = 11,
+    KHAOZ_ASSETS_GROUND_MATERIAL = 12,
 }
 
 internal enum khaoz_assets_field
@@ -44,6 +46,14 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_BOUNDS = 23,
     KHAOZ_ASSETS_MODE = 24,
     KHAOZ_ASSETS_CASCADE_COUNT = 25,
+    KHAOZ_ASSETS_LAYER_COUNT = 26,
+    KHAOZ_ASSETS_LEVEL_COUNT = 27,
+    KHAOZ_ASSETS_SUPPLIED_LEVELS = 28,
+    KHAOZ_ASSETS_IMAGE_COUNT = 29,
+    KHAOZ_ASSETS_PARAMS = 30,
+    KHAOZ_ASSETS_PARAMS_BYTES = 31,
+    KHAOZ_ASSETS_SAMPLER_FILTER = 32,
+    KHAOZ_ASSETS_PROGRAM = 33,
 }
 
 internal enum khaoz_assets_reason
@@ -92,6 +102,51 @@ internal unsafe partial struct khaoz_assets_texture_desc
 
     [NativeTypeName("uint32_t")]
     public uint pixel_bytes;
+}
+
+internal unsafe partial struct khaoz_assets_image
+{
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal unsafe partial struct khaoz_assets_texture_array_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint format;
+
+    [NativeTypeName("uint32_t")]
+    public uint layer_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint level_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint supplied_levels;
+
+    [NativeTypeName("const khaoz_assets_image *")]
+    public khaoz_assets_image* images;
+
+    [NativeTypeName("uint32_t")]
+    public uint image_count;
 }
 
 internal unsafe partial struct khaoz_assets_grade_look_desc
@@ -272,6 +327,47 @@ internal partial struct khaoz_assets_material_desc
     }
 }
 
+internal enum khaoz_assets_program
+{
+    KHAOZ_ASSETS_PROGRAM_MODEL = 0,
+    KHAOZ_ASSETS_PROGRAM_GROUND_TILE = 1,
+    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF = 2,
+    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3,
+}
+
+internal unsafe partial struct khaoz_assets_ground_material_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong albedo;
+
+    [NativeTypeName("khaoz_render_resource_token")]
+    public ulong surface;
+
+    [NativeTypeName("const void *")]
+    public void* @params;
+
+    [NativeTypeName("uint32_t")]
+    public uint params_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint sampler_filter;
+
+    [NativeTypeName("uint32_t")]
+    public uint max_anisotropy;
+
+    [NativeTypeName("int32_t")]
+    public int mip_lod_bias;
+}
+
 internal unsafe partial struct khaoz_assets_mesh_desc
 {
     [NativeTypeName("uint32_t")]
@@ -318,6 +414,12 @@ internal unsafe partial struct khaoz_assets_mesh_desc
 
     [NativeTypeName("uint32_t")]
     public uint index_format;
+
+    [NativeTypeName("uint32_t")]
+    public uint program;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal unsafe partial struct khaoz_assets_skinned_mesh_desc
@@ -457,6 +559,22 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_texture_array_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_texture_array_desc *")] khaoz_assets_texture_array_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* array, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_ground_material_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_ground_material_desc *")] khaoz_assets_ground_material_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* material, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_ground_material_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong material, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_ground_read([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong asset, void* bytes, [NativeTypeName("uint32_t")] uint byte_count, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
@@ -491,4 +609,13 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE 4096u")]
     public const uint KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE = 4096U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GROUND_MAX_LAYERS 64u")]
+    public const uint KHAOZ_ASSETS_GROUND_MAX_LAYERS = 64U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES 2080u")]
+    public const uint KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES = 2080U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES 4144u")]
+    public const uint KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES = 4144U;
 }

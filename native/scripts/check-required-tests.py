@@ -476,7 +476,25 @@ INTERIOR_CASES = {
     for fixture in ("colour", "colour and motion", "no opt in", "opted in miss", "reused scene", "rebased boundary",
                     "cascade", "point", "cascade opt out", "point opt out", "reused shadows", "outline coverage",
                     "extruded hull", "highlight opt out", "reused highlights", "hull below the top", "cell boundaries",
-                    "height boundaries")
+                    "height boundaries", "tile world")
+}
+GROUND_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererGroundTests."
+GROUND_CASES = {
+    GROUND_CLASS + f'GroundMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "origin", "ortho", "combined")
+} | {
+    GROUND_CLASS + f"EveryLevelOfEveryGroundLayerEqualsManaged(width: {width}, height: {height}, "
+    f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
+    for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
+} | {
+    GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
+} | {
+    GROUND_CLASS + f'GroundFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("tile world from the south east", "tile world from above", "tile world with checkers",
+                    "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
+                    "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
+                    "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
+                    "forest over coarse ground", "water over uneven ground")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1472,6 +1490,13 @@ REQUIRED = {
         ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AnInteriorFieldLivesAsLongAsManagedKeepsIt(extent: 48)",
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
+            for motion, sets in (("False", 1), ("True", 2))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
             for frame, cpu, sets, pipelines in (
@@ -1555,7 +1580,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26))
+            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
@@ -1665,7 +1690,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
-                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]

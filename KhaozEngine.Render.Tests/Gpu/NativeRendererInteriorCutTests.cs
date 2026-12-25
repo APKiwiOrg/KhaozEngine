@@ -4,6 +4,7 @@ using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.TileWorld;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Gpu.InteriorCutStage;
@@ -165,10 +166,11 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
     [InlineData("hull below the top")]
     [InlineData("cell boundaries")]
     [InlineData("height boundaries")]
+    [InlineData("tile world")]
     public void InteriorFixturesHoldOnNative(string fixture)
     {
-        // Those three build a field on each run, so its key differs between the two renderers.
-        bool ownFields = fixture is "hull below the top" or "cell boundaries" or "height boundaries";
+        // Those build a field on each run, so its key differs between the two renderers.
+        bool ownFields = fixture is "hull below the top" or "cell boundaries" or "height boundaries" or "tile world";
         SkinnedFixturePreview.HoldOnNative("interior_" + fixture.Replace(' ', '_'), fixture switch
         {
             "colour" => Colour(tests => tests.ColourCutsOnlyInteriorPixels()),
@@ -190,8 +192,16 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
             "cell boundaries" => Highlight(tests => tests.RepresentedCellBoundariesMatchCpuInColourOutlineAndSilhouette()),
             "height boundaries" => Highlight(tests =>
                 tests.RepresentedHeightBoundariesMatchCpuAwayFromOriginInEveryHighlightPath()),
+            "tile world" => TileWorld,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output, ownFields: ownFields);
+
+        static void TileWorld()
+        {
+            var tests = new TileWorldInteriorCutCaptureGpuTests();
+            tests.SnapshotCutsIndoorPropAndPreservesOutdoorPixelsOnTheFirstFrame();
+            tests.UnsetOptionsPreserveExistingSnapshotBytes();
+        }
 
         static Action Colour(Action<InteriorCutGpuTests> run) => () =>
         {

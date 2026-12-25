@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D;
@@ -32,4 +33,23 @@ public sealed partial class Scene3D
     });
     internal int TileGroundMaterialSlotsForTests => _tileGroundMaterials.Count;
     internal object? TileGroundMaterialIdentityForTests(int index) => _tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
+    internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface) =>
+        surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
+    internal void ReadNativeGround(TileGroundMaterialHandle material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadGround(material.ListIndex, part, destination);
+
+    /// <summary>The ground runs managed draws in the prepared frame, in their order.</summary>
+    internal IReadOnlyList<(ulong Mesh, ulong Material, TileGroundProgram Program, int Instances)> GroundDrawsForTests()
+    {
+        var draws = new List<(ulong, ulong, TileGroundProgram, int)>();
+        foreach (var run in _runs)
+        {
+            if (!_slots.IsValid(run.Mesh.Index, run.Mesh.Generation) || _meshes[run.Mesh.Index] is not { TileGroundMaterial: >= 0 } mesh
+                || _tileGroundMaterials[mesh.TileGroundMaterial] is null) continue;
+            int visible = Enumerable.Range((int)run.Start, (int)run.Count).Count(instance => _instanceVisible[instance]);
+            if (visible > 0)
+                draws.Add((NativeSceneAssets.MeshKey(run.Mesh), (ulong)mesh.TileGroundMaterial + 1, TileGroundProgramForTests(run.Mesh), visible));
+        }
+        return draws;
+    }
 }

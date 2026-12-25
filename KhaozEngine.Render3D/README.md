@@ -189,7 +189,12 @@ write motion it also keeps the submitted bones of every keyed skin until the nex
 normals joined across the parts. The parts draw, cast, dissolve and take silhouettes and target outlines as in the
 managed renderer. When native refuses a part, the parts before it are unloaded and the call throws, so it can be tried again.
 
-Textures with other mip policies, splat and tile ground, and progressive
+`LoadTileGroundMaterial` mirrors the layers, the surface maps and the packed params. The GPU makes the smaller levels, as it
+does for the managed arrays. A mesh loaded with the material draws with the program its slots need, plain, relief or
+hex-tiled. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
+unloaded keeps casting and draws nothing on either renderer.
+
+Textures with other mip policies, splat ground, and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
@@ -248,11 +253,9 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets, also
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
-temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: coverage, foliage, splat ground, tile ground
-and terrain,
-particles, billboards, beams, trails, overlay meshes,
-display fills, depth-tested lines, and the asset gaps above.
+temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
+a frame contains still can be: coverage, foliage, splat ground, terrain, particles, billboards,
+beams, trails, overlay meshes, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

@@ -47,7 +47,9 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_mesh_desc.index_count),
                  nameof(khaoz_assets_mesh_desc.indices),
                  nameof(khaoz_assets_mesh_desc.index_bytes),
-                 nameof(khaoz_assets_mesh_desc.index_format)]);
+                 nameof(khaoz_assets_mesh_desc.index_format),
+                 nameof(khaoz_assets_mesh_desc.program),
+                 nameof(khaoz_assets_mesh_desc.reserved)]);
             CheckNativeLayout<khaoz_assets_skinned_mesh_desc>(native, ref member,
                 [nameof(khaoz_assets_skinned_mesh_desc.size),
                  nameof(khaoz_assets_skinned_mesh_desc.version),
@@ -91,6 +93,20 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_assets_interior_field_desc.size), nameof(khaoz_assets_interior_field_desc.version),
                  nameof(khaoz_assets_interior_field_desc.caller_key), nameof(khaoz_assets_interior_field_desc.pixels),
                  nameof(khaoz_assets_interior_field_desc.pixel_bytes), nameof(khaoz_assets_interior_field_desc.cells)]);
+            CheckNativeLayout<khaoz_assets_image>(native, ref member,
+                [nameof(khaoz_assets_image.pixels), nameof(khaoz_assets_image.pixel_bytes), nameof(khaoz_assets_image.reserved)]);
+            CheckNativeLayout<khaoz_assets_texture_array_desc>(native, ref member,
+                [nameof(khaoz_assets_texture_array_desc.size), nameof(khaoz_assets_texture_array_desc.version),
+                 nameof(khaoz_assets_texture_array_desc.width), nameof(khaoz_assets_texture_array_desc.height),
+                 nameof(khaoz_assets_texture_array_desc.format), nameof(khaoz_assets_texture_array_desc.layer_count),
+                 nameof(khaoz_assets_texture_array_desc.level_count), nameof(khaoz_assets_texture_array_desc.supplied_levels),
+                 nameof(khaoz_assets_texture_array_desc.images), nameof(khaoz_assets_texture_array_desc.image_count)]);
+            CheckNativeLayout<khaoz_assets_ground_material_desc>(native, ref member,
+                [nameof(khaoz_assets_ground_material_desc.size), nameof(khaoz_assets_ground_material_desc.version),
+                 nameof(khaoz_assets_ground_material_desc.caller_key), nameof(khaoz_assets_ground_material_desc.albedo),
+                 nameof(khaoz_assets_ground_material_desc.surface), nameof(khaoz_assets_ground_material_desc.@params),
+                 nameof(khaoz_assets_ground_material_desc.params_bytes), nameof(khaoz_assets_ground_material_desc.sampler_filter),
+                 nameof(khaoz_assets_ground_material_desc.max_anisotropy), nameof(khaoz_assets_ground_material_desc.mip_lod_bias)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

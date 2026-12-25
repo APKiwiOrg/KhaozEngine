@@ -24,8 +24,8 @@ if ($Image) {
     Set-ItemProperty -Path $local -Name DumpFolder -Type ExpandString -Value $folder
     Set-ItemProperty -Path $local -Name DumpType -Type DWord -Value 2
     Set-ItemProperty -Path $local -Name DumpCount -Type DWord -Value 4
-    # native/tests/doctest_main.cpp leaves a crash to Windows Error Reporting only when it finds this.
-    $env:KHAOZ_TEST_CRASH_DUMPS = '1'
+    # native/tests/doctest_main.cpp leaves a crash to Windows Error Reporting only when it finds its own name here.
+    $env:KHAOZ_TEST_CRASH_DUMPS = $Image
     Get-PSDrive -PSProvider FileSystem | Format-Table Name, Used, Free
     return
 }

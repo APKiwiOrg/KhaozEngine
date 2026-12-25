@@ -13,8 +13,8 @@
 #define NOMINMAX
 #include <windows.h>
 
-#include <crtdbg.h>
 #include <csignal>
+#include <cwchar>
 // doctest ends a crashed process with exit(1), which leaves Windows nothing to dump.
 #define DOCTEST_CONFIG_NO_WINDOWS_SEH
 #endif
@@ -71,17 +71,28 @@ LONG WINAPI leave_crash_to_windows(EXCEPTION_POINTERS*) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// A dialog would wait for a click until the job's time limit. scripts/windows-page-heap.ps1 asks for the dumps.
+// scripts/windows-page-heap.ps1 names the one program that Windows has a dump folder for.
+bool leaves_a_dump() {
+    wchar_t wanted[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
+    GetEnvironmentVariableW(L"KHAOZ_TEST_CRASH_DUMPS", wanted, MAX_PATH);
+    GetModuleFileNameW(nullptr, path, MAX_PATH);
+    const wchar_t* folder_end = std::wcsrchr(path, L'\\');
+    return folder_end && _wcsicmp(folder_end + 1, wanted) == 0;
+}
+
+// A dialog would wait for a click until the job's time limit.
 void route_crashes() {
-    const bool dumps = GetEnvironmentVariableW(L"KHAOZ_TEST_CRASH_DUMPS", nullptr, 0) != 0;
+    const bool dumps = leaves_a_dump();
     const UINT quiet = SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX;
     SetErrorMode(dumps ? quiet : quiet | SEM_NOGPFAULTERRORBOX);
     SetUnhandledExceptionFilter(leave_crash_to_windows);
     std::signal(SIGABRT, [](int) { name_crashed_case(); });
     _set_error_mode(_OUT_TO_STDERR);
     _set_abort_behavior(dumps ? _CALL_REPORTFAULT : 0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
-    _CrtSetReportMode(_CRT_ASSERT, _CRTDBG_MODE_FILE | _CRTDBG_MODE_DEBUG);
-    _CrtSetReportFile(_CRT_ASSERT, _CRTDBG_FILE_STDERR);
+    // A stack overflow leaves the filter no room to print otherwise.
+    ULONG room = 32 * 1024;
+    SetThreadStackGuarantee(&room);
 }
 #endif
 } // namespace

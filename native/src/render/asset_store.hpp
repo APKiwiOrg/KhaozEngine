@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ground_materials.hpp"
 #include "khaoz/khaoz_assets.h"
 #include "mesh_bounds.hpp"
 #include "outline_mesh_lookup.hpp"
@@ -27,6 +28,8 @@ struct mesh_view {
     gfx::texture_handle albedo;
     // The area its bounded water covers, or no resource.
     gfx::resource_binding water_domain;
+    // Takes the place of the material set and its albedo in a ground mesh.
+    ground_surface ground;
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
@@ -55,7 +58,8 @@ struct texture_view {
 class asset_store {
   public:
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu) {}
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu),
+          ground_(gpu, programs) {}
 
     void initialize();
     void abandon() noexcept;
@@ -78,6 +82,13 @@ class asset_store {
         return water_fields_.create(desc);
     }
     [[nodiscard]] water_field_store& water_fields() noexcept { return water_fields_; }
+    resource_token create_texture_array(const khaoz_assets_texture_array_desc& desc) {
+        return ground_.arrays().create(desc);
+    }
+    resource_token create_ground_material(const khaoz_assets_ground_material_desc& desc) {
+        return ground_.create(desc, rigid_.bindings());
+    }
+    [[nodiscard]] ground_material_store& ground() noexcept { return ground_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
@@ -142,6 +153,7 @@ class asset_store {
         buffer_owner outline_normals;
         buffer_owner indices;
         resource_token material;
+        uint32_t program;
         uint64_t caller_key;
         uint32_t index_count;
         gfx::index_format index_format;
@@ -207,6 +219,7 @@ class asset_store {
     std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
     water_field_store water_fields_;
+    ground_material_store ground_;
 };
 
 } // namespace khaoz::render

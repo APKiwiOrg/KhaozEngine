@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+
+namespace KhaozEngine.Render3D.Internal;
+
+internal sealed unsafe partial class NativeRendererHandle
+{
+    /// <summary>Loads level zero of every layer and lets the GPU generate the smaller levels.</summary>
+    internal ulong CreateTextureArray(int width, int height, IReadOnlyList<byte[]> layers)
+    {
+        RequireAssetOwner();
+        var images = new khaoz_assets_image[layers.Count];
+        var pins = new GCHandle[layers.Count];
+        try
+        {
+            for (int i = 0; i < layers.Count; i++)
+            {
+                pins[i] = GCHandle.Alloc(layers[i], GCHandleType.Pinned);
+                images[i] = new() { pixels = (void*)pins[i].AddrOfPinnedObject(), pixel_bytes = (uint)layers[i].Length };
+            }
+            fixed (khaoz_assets_image* first = images)
+            {
+                var desc = new khaoz_assets_texture_array_desc
+                {
+                    size = (uint)sizeof(khaoz_assets_texture_array_desc),
+                    version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                    width = checked((uint)width),
+                    height = checked((uint)height),
+                    format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
+                    layer_count = (uint)layers.Count,
+                    level_count = TileGroundMaterialConfig.MipLevelCount(width, height),
+                    supplied_levels = 1,
+                    images = first,
+                    image_count = (uint)images.Length,
+                };
+                ulong array;
+                khaoz_render_refusal refusal;
+                CheckAssetCall(KhaozNative.khaoz_assets_texture_array_create(Token, &desc, &array, &refusal), refusal);
+                return array;
+            }
+        }
+        finally
+        {
+            foreach (var pin in pins)
+                if (pin.IsAllocated) pin.Free();
+        }
+    }
+
+    internal ulong CreateGroundMaterial(ulong key, ulong albedo, ulong surface, ReadOnlySpan<Vector4> uniforms,
+        in TerrainSamplerConfig sampler)
+    {
+        RequireAssetOwner();
+        fixed (Vector4* block = uniforms)
+        {
+            var desc = new khaoz_assets_ground_material_desc
+            {
+                size = (uint)sizeof(khaoz_assets_ground_material_desc),
+                version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                caller_key = key,
+                albedo = albedo,
+                surface = surface,
+                @params = block,
+                params_bytes = checked((uint)uniforms.Length * (uint)sizeof(Vector4)),
+                sampler_filter = (uint)sampler.Filter,
+                max_anisotropy = sampler.MaximumAnisotropy,
+                mip_lod_bias = sampler.MipLodBias,
+            };
+            ulong material;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_ground_material_create(Token, &desc, &material, &refusal), refusal);
+            return material;
+        }
+    }
+
+    internal void UnpublishGroundMaterial(ulong material)
+    {
+        RequireAssetOwner();
+        khaoz_render_refusal refusal;
+        CheckAssetCall(KhaozNative.khaoz_assets_ground_material_unpublish(Token, material, &refusal), refusal);
+    }
+
+    /// <summary>Reads back the texels of an array, every level of a layer in turn, or the uniform block of a material.</summary>
+    internal void ReadGround(ulong asset, Span<byte> destination)
+    {
+        RequireAssetOwner();
+        fixed (byte* bytes = destination)
+        {
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_ground_read(Token, asset, bytes, (uint)destination.Length,
+                &refusal), refusal);
+        }
+    }
+}

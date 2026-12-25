@@ -1782,8 +1782,8 @@ Readback takes the source description from the caller. Submit writes to the sing
 calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
-The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
-bathymetries and ocean spectra into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, texture arrays, ground materials, grade
+looks, optics fields, bathymetries and ocean spectra into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1816,6 +1816,23 @@ A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domai
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
 and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
 the device refuses leaves the mesh as it was.
+
+A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
+every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the
+others. An array of one layer is still an array to the shaders. `khaoz_assets_ground_read` copies an array back in the order it was
+given, or the params of a ground material.
+
+A ground material names one array, or an albedo and a surface array, and holds the finished params block of its programs,
+a sampler description and a caller key. The params are 2,080 bytes for `ground.tile` and 4,144 for the relief programs,
+whose block starts with the tile one. Native checks that size against the arrays and never reads the block, because the
+caller packs it. The surface array holds only the layers that have a surface, so it can have fewer. A rigid mesh loaded for
+ground names the material and one of the three programs in place of its maps. It does not keep the material alive: once the
+material is unpublished or released the mesh draws nothing and still casts its shadow, as in the managed renderer, and a
+mesh may name no material at all from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
+
+Each ground material owns set 1 of its programs. That set names the cascade map, its sampler and both point shadow maps,
+which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
+only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated

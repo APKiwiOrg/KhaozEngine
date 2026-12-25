@@ -144,10 +144,6 @@ internal struct NativeFrameFeatures
                 Add(NativeRendererFeature.Splat);
                 Add(NativeRendererFeature.Terrain);
                 break;
-            case NativeResourceGap.TileGround:
-                Add(NativeRendererFeature.TileGround);
-                Add(NativeRendererFeature.Terrain);
-                break;
             case NativeResourceGap.ProgressiveUpload:
                 Add(NativeRendererFeature.ProgressiveUpload);
                 break;

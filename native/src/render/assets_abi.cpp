@@ -219,6 +219,40 @@ khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token rende
                        [&](asset_store& assets) { assets.water_fields().read(field, pixels, pixel_bytes); });
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_texture_array_create(khaoz_renderer_token renderer,
+                                                          const khaoz_assets_texture_array_desc* desc,
+                                                          khaoz_render_resource_token* array,
+                                                          khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_TEXTURE_ARRAY, desc, array, refusal, &asset_store::create_texture_array);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_ground_material_create(khaoz_renderer_token renderer,
+                                                            const khaoz_assets_ground_material_desc* desc,
+                                                            khaoz_render_resource_token* material,
+                                                            khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_GROUND_MATERIAL, desc, material, refusal,
+                  &asset_store::create_ground_material);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_ground_material_unpublish(khaoz_renderer_token renderer,
+                                                               khaoz_render_resource_token material,
+                                                               khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_GROUND_MATERIAL}, refusal,
+                       [&](asset_store& assets) { assets.ground().unpublish(material); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer, khaoz_render_resource_token asset,
+                                                 void* bytes, uint32_t byte_count, khaoz_render_refusal* refusal) {
+    const auto kind = khaoz::render::asset_kind(asset) == KHAOZ_ASSETS_TEXTURE_ARRAY ? KHAOZ_ASSETS_TEXTURE_ARRAY
+                                                                                     : KHAOZ_ASSETS_GROUND_MATERIAL;
+    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal,
+                       [&](asset_store& assets) { assets.ground().read(asset, bytes, byte_count); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
     return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,

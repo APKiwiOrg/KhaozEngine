@@ -3,7 +3,6 @@
 #include "asset_checks.hpp"
 #include "directional_cascade_math.hpp"
 #include "gfx/readback.hpp"
-#include "gfx/recorder.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -69,6 +68,7 @@ void asset_store::abandon() noexcept {
     for (auto& [_, entry] : grade_looks_)
         entry.atlas.abandon();
     water_fields_.abandon();
+    ground_.abandon();
     skinned_sets_.abandon();
     material_sampler_.abandon();
 }
@@ -85,6 +85,7 @@ void asset_store::clear_completed() noexcept {
     grade_keys_.clear();
     grade_looks_.clear();
     water_fields_.clear();
+    ground_.clear();
     const auto sampler = std::move(material_sampler_);
 }
 
@@ -95,9 +96,8 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
                   desc.format);
     require_field(desc.mip_policy <= KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIP_POLICY, KHAOZ_ASSETS_MIPS_NONE,
                   desc.mip_policy);
-    const uint64_t texels = uint64_t{desc.width} * desc.height;
-    const auto required = texels > UINT64_MAX / 4u ? UINT64_MAX : texels * 4u;
-    require_stream(desc.pixels, desc.pixel_bytes, required, KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);
+    require_stream(desc.pixels, desc.pixel_bytes, packed_rgba8(desc.width, desc.height), KHAOZ_ASSETS_PIXELS,
+                   KHAOZ_ASSETS_PIXEL_BYTES);
 
     const auto levels =
         desc.mip_policy == KHAOZ_ASSETS_MIPS_NONE ? 1u : std::bit_width(std::max(desc.width, desc.height));
@@ -108,16 +108,8 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
     const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE);
     auto image = gpu_.create_texture(description);
     gpu_.upload_texture(image.borrow(), {desc.width, desc.height}, byte_span(desc.pixels, desc.pixel_bytes));
-    if (levels > 1) {
-        const auto commands = gpu_.create_commands();
-        const gfx::recorder record{gpu_.borrow(), commands.borrow()};
-        record.begin();
-        record.generate_mipmaps(image.borrow());
-        record.end();
-        gpu_.submit(commands.borrow());
-        if (!gpu_.drain())
-            throw asset_failure{KHAOZ_ERROR_FAULTED, KHAOZ_ASSETS_REASON_GPU_FAILURE, "The mip upload did not drain"};
-    }
+    if (levels > 1)
+        generate_levels(gpu_, image.borrow());
     textures_.emplace(token, texture_entry{std::move(image), description});
     return token;
 }
@@ -228,7 +220,11 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                    KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
     require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format});
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
-    auto& material = require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL)->second;
+    const bool ground = desc.program != KHAOZ_ASSETS_PROGRAM_MODEL;
+    if (ground)
+        ground_.require_program(desc.material, desc.program);
+    else
+        require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL);
     const auto token = next_asset_token(KHAOZ_ASSETS_MESH);
     const auto [key_entry, inserted] = mesh_keys_.try_emplace(desc.caller_key, token);
     if (!inserted)
@@ -241,13 +237,15 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
         meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
                                           upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
                                           upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
-                                          desc.material, desc.caller_key, desc.index_count,
+                                          desc.material, desc.program, desc.caller_key, desc.index_count,
                                           static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc)});
     } catch (...) {
         mesh_keys_.erase(key_entry);
         throw;
     }
-    ++material.references;
+    // Ground may outlive its material, so its meshes do not hold it.
+    if (!ground)
+        ++materials_.at(desc.material).references;
     return token;
 }
 
@@ -340,7 +338,8 @@ void asset_store::release_mesh(resource_token token) {
     entry.outline_normals.reset();
     entry.vertices.reset();
     forget_key(entry, token);
-    --materials_.at(entry.material).references;
+    if (entry.program == KHAOZ_ASSETS_PROGRAM_MODEL)
+        --materials_.at(entry.material).references;
     meshes_.erase(found);
 }
 
@@ -384,6 +383,10 @@ void asset_store::release(resource_token token) {
     case KHAOZ_ASSETS_WATER_BATHYMETRY:
     case KHAOZ_ASSETS_WATER_SPECTRUM:
         return water_fields_.release(token);
+    case KHAOZ_ASSETS_TEXTURE_ARRAY:
+        return ground_.arrays().release(token);
+    case KHAOZ_ASSETS_GROUND_MATERIAL:
+        return ground_.release(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,
@@ -397,18 +400,27 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
     if (found == meshes_.end())
         return std::nullopt;
     const auto& mesh = found->second;
+    mesh_view view{token,
+                   mesh.vertices.borrow(),
+                   mesh.outline_normals.borrow(),
+                   mesh.indices.borrow(),
+                   mesh.index_count,
+                   mesh.index_format,
+                   {},
+                   {},
+                   mesh.shadow_bounds,
+                   {},
+                   {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes},
+                   {}};
+    if (mesh.program != KHAOZ_ASSETS_PROGRAM_MODEL) {
+        view.ground = ground_.surface(mesh.material, mesh.program);
+        return view;
+    }
     const auto& material = materials_.at(mesh.material);
-    return mesh_view{token,
-                     mesh.vertices.borrow(),
-                     mesh.outline_normals.borrow(),
-                     mesh.indices.borrow(),
-                     mesh.index_count,
-                     mesh.index_format,
-                     material.sets.rigid.handle.borrow(),
-                     {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
-                     mesh.shadow_bounds,
-                     albedo_of(material),
-                     {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes}};
+    view.material_set = material.sets.rigid.handle.borrow();
+    view.material = {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides};
+    view.albedo = albedo_of(material);
+    return view;
 }
 
 gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {

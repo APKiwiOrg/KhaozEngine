@@ -24,7 +24,7 @@ inline resource_token next_asset_token(khaoz_assets_kind kind) {
 
 inline uint32_t asset_kind(resource_token token) noexcept {
     const auto tag = token >> asset_token_shift;
-    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_WATER_SPECTRUM)
+    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_GROUND_MATERIAL)
         return 0;
     return static_cast<uint32_t>(tag - asset_token_tag);
 }
@@ -84,6 +84,11 @@ inline void require_indices(const index_stream& stream) {
     const auto width = stream.format == KHAOZ_GPU_INDEX_UINT16 ? sizeof(uint16_t) : sizeof(uint32_t);
     require_stream(stream.data, stream.bytes, uint64_t{stream.count} * width, KHAOZ_ASSETS_INDICES,
                    KHAOZ_ASSETS_INDEX_BYTES);
+}
+
+inline uint64_t packed_rgba8(uint32_t width, uint32_t height) noexcept {
+    const auto texels = uint64_t{width} * height;
+    return texels > UINT64_MAX / 4u ? UINT64_MAX : texels * 4u;
 }
 
 inline std::span<const std::byte> byte_span(const void* data, uint32_t bytes) {

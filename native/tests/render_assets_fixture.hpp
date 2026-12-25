@@ -172,7 +172,9 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             3,
             wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
             static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
-            format};
+            format,
+            KHAOZ_ASSETS_PROGRAM_MODEL,
+            0};
 }
 
 constexpr auto rest_vertices = [] {

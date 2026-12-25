@@ -4,6 +4,7 @@ using System.Numerics;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 
 namespace KhaozEngine.Render3D;
@@ -30,4 +31,8 @@ public sealed partial class Scene3D
     });
     internal int TileGroundMaterialSlotsForTests => _tileGroundMaterials.Count;
     internal object? TileGroundMaterialIdentityForTests(int index) => _tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
+    internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface) =>
+        surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
+    internal void ReadNativeGround(TileGroundMaterialHandle material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadGround(material.ListIndex, part, destination);
 }

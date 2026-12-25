@@ -114,7 +114,8 @@ internal sealed unsafe partial class NativeRendererHandle
     }
 
     internal ulong CreateMesh(ulong key, ulong material, ReadOnlySpan<ModelVertex> vertices, ReadOnlySpan<Vector3> outline,
-        GpuIndexFormat indexFormat, ReadOnlySpan<byte> indices)
+        GpuIndexFormat indexFormat, ReadOnlySpan<byte> indices,
+        khaoz_assets_program program = khaoz_assets_program.KHAOZ_ASSETS_PROGRAM_MODEL)
     {
         RequireAssetOwner();
         fixed (ModelVertex* vertexBytes = vertices)
@@ -138,6 +139,7 @@ internal sealed unsafe partial class NativeRendererHandle
                 index_count = (uint)(indices.Length / (indexFormat == GpuIndexFormat.UInt16 ? sizeof(ushort) : sizeof(uint))),
                 index_bytes = (uint)indices.Length,
                 index_format = (uint)indexFormat,
+                program = (uint)program,
             };
             ulong mesh;
             khaoz_render_refusal refusal;

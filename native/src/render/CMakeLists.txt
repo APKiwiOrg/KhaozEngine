@@ -30,6 +30,7 @@ add_library(khaoz_render_objects OBJECT
     gfx/recorder.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
+    ground_materials.cpp
     lighting_clusters.cpp
     material_sets.cpp
     mesh_water_domain.cpp
@@ -55,6 +56,7 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_images.cpp
     temporal_resolve_passes.cpp
     temporal_state.cpp
+    texture_arrays.cpp
     water_bounded_draws.cpp
     water_bounded_images.cpp
     water_caustic_images.cpp
@@ -134,6 +136,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
@@ -200,7 +203,9 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.Assets 14 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
-        set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.GroundMaterials 5 ${portable} --test-suite=RenderGroundMaterials)
+        set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
+            PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests

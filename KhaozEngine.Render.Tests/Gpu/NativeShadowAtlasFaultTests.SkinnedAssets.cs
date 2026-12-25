@@ -30,6 +30,8 @@ public sealed partial class NativeShadowAtlasFaultTests
     [InlineData("displaced view", 4)]
     // Each of the four parts takes three buffers per renderer, and the glow of one takes another two.
     [InlineData("prop", 26)]
+    // Three per renderer for the mesh and one for the params.
+    [InlineData("ground", 8)]
     public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -66,7 +68,7 @@ public sealed partial class NativeShadowAtlasFaultTests
             Drain();
             Assert.Equal(idle, LiveObjects());
             uint images = after.Images - before.Images, sets = after.DescriptorSets - before.DescriptorSets;
-            Assert.Equal((load == "prop", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
+            Assert.Equal((load is "prop" or "ground", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
             foreach (var (fault, creations) in new[] { (DelayImageFailure, images),
                          (DelayBufferFailure, after.Buffers - before.Buffers), (DelayDescriptorFailure, sets) })
             {
@@ -76,7 +78,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                     for (int i = 0; i < creation; i++) control(fault);
                     last = Record.Exception(() => Load()) as NativeRendererException;
                     Drain();
-                    Assert.Equal((live, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount));
+                    Assert.Equal((live, 0, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount, scene.LiveTileGroundMaterialCount));
                     Assert.Equal(idle, LiveObjects());
                     var retried = Load();
                     Assert.All(Resources(retried), resource => Assert.NotEqual(0ul, resource.Token));
@@ -92,19 +94,46 @@ public sealed partial class NativeShadowAtlasFaultTests
             object Load() => load switch
             {
                 "prop" => scene.LoadProp(PropStage.Parts()),
+                "ground" => LoadGround(),
                 "load" => scene.LoadSkinnedMesh(tube),
                 "view" => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6)),
                 _ => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6), positions),
             };
 
-            void Unload(object loaded)
+            (Scene3D.TileGroundMaterialHandle, MeshHandle) LoadGround()
             {
-                if (loaded is Scene3D.PropHandle prop) scene.UnloadProp(prop);
-                else scene.UnloadSkinnedMesh((SkinnedMeshHandle)loaded);
+                var material = TileGroundSamples.LoadReliefSet(scene);
+                try { return (material, scene.LoadMesh(TileGroundSamples.HexPatch(), material)); }
+                catch
+                {
+                    scene.UnloadTileGroundMaterial(material);
+                    throw;
+                }
             }
 
-            IEnumerable<NativeMeshResource> Resources(object loaded) => loaded is Scene3D.PropHandle prop
-                ? prop.Parts.Select(scene.NativeResource) : [scene.NativeResource((SkinnedMeshHandle)loaded)];
+            void Unload(object loaded)
+            {
+                switch (loaded)
+                {
+                    case Scene3D.PropHandle prop:
+                        scene.UnloadProp(prop);
+                        break;
+                    case (Scene3D.TileGroundMaterialHandle material, MeshHandle mesh):
+                        scene.UnloadMesh(mesh);
+                        scene.UnloadTileGroundMaterial(material);
+                        break;
+                    default:
+                        scene.UnloadSkinnedMesh((SkinnedMeshHandle)loaded);
+                        break;
+                }
+            }
+
+            IEnumerable<NativeMeshResource> Resources(object loaded) => loaded switch
+            {
+                Scene3D.PropHandle prop => prop.Parts.Select(scene.NativeResource),
+                (Scene3D.TileGroundMaterialHandle, MeshHandle mesh) => [scene.NativeResource(mesh)],
+                _ => [scene.NativeResource((SkinnedMeshHandle)loaded)],
+            };
 
             int LiveMeshes() => scene.LiveSkinnedMeshCount + scene.LiveMeshCount;
 

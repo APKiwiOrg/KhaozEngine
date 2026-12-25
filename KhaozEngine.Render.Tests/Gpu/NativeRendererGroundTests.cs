@@ -8,6 +8,8 @@ using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Tests.Render3D;
+using KhaozEngine.Tests.TileWorld;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
@@ -129,6 +131,87 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
             var texels = new byte[across * down * 4];
             noise.NextBytes(texels);
             return texels;
+        }
+    }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("tile world from the south east")]
+    [InlineData("tile world from above")]
+    [InlineData("tile world with checkers")]
+    [InlineData("tile world with a river")]
+    [InlineData("steep wall")]
+    [InlineData("slot lanes")]
+    [InlineData("slot lanes of a relief set")]
+    [InlineData("single layer")]
+    [InlineData("feathered overlay")]
+    [InlineData("normal map")]
+    [InlineData("height blend")]
+    [InlineData("relief set without maps")]
+    [InlineData("feather breakup")]
+    [InlineData("hex tiling by offset")]
+    [InlineData("hex tiling by rotation")]
+    [InlineData("overlay cuts")]
+    [InlineData("many lights")]
+    [InlineData("forest over coarse ground")]
+    [InlineData("water over uneven ground")]
+    public void GroundFixturesHoldOnNative(string fixture)
+    {
+        var (world, relief) = (new GoldenTileWorldTests(), new TileGroundReliefGoldenTests(output));
+        SkinnedFixturePreview.HoldOnNative("ground_" + fixture.Replace(' ', '_'), fixture switch
+        {
+            "tile world from the south east" => world.Golden3D_TileWorld_Greybox,
+            "tile world from above" => world.Golden3D_TileWorld_TopDown,
+            "tile world with checkers" => world.Golden3D_TileWorld_Textured,
+            "tile world with a river" => world.Golden3D_TileWorld_River,
+            "steep wall" => SteepWall,
+            "slot lanes" => () => new TileGroundMaterialGpuTests(output).Four_slot_lanes_each_select_the_layer_their_own_vertex_field_names(relief: false),
+            "slot lanes of a relief set" => () => new TileGroundMaterialGpuTests(output)
+                .Four_slot_lanes_each_select_the_layer_their_own_vertex_field_names(relief: true),
+            "single layer" => new TileGroundMaterialGpuTests(output).A_slot_past_a_single_flat_layer_clamps_to_that_layer,
+            "feathered overlay" => new TileOverlayFeatherGpuTests(output).The_authored_mesh_blends_at_the_edge_but_retains_its_opaque_center,
+            "normal map" => relief.A_normal_map_tilts_the_lit_ground_along_its_projection_axes_Golden,
+            "height blend" => relief.The_higher_surface_wins_where_materials_meet_Golden,
+            "relief set without maps" => relief.A_mapless_material_in_a_relief_set_draws_as_the_plain_set_draws_it_Golden,
+            "feather breakup" => relief.Breakup_wanders_a_feathered_edge_inward_and_keeps_its_ends_Golden,
+            "hex tiling by offset" => () => relief.Hex_tiling_breaks_a_visible_repeat_Golden(TileGroundAntiTiling.Offset),
+            "hex tiling by rotation" => () => relief.Hex_tiling_breaks_a_visible_repeat_Golden(TileGroundAntiTiling.Rotate),
+            "overlay cuts" => relief.An_overlay_cut_at_any_rotation_lights_its_normal_map_as_the_whole_tile_does_Golden,
+            "many lights" => ManyLights,
+            "forest over coarse ground" => Forest,
+            "water over uneven ground" => Shores,
+            _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
+        }, output);
+
+        static void SteepWall()
+        {
+            var tests = new SteepWallGoldenTests(new SteepWallGoldenTests.Shot());
+            tests.Golden3D_TileWorld_SteepWall();
+            tests.The_wall_face_renders_its_steep_companion();
+            tests.The_wall_face_is_not_streaked();
+        }
+
+        void Forest()
+        {
+            using var forest = new TileWorldPropHlodGpuScene();
+            var tests = new TileWorldPropHlodGpuTests(forest, output);
+            tests.Forest_keeps_exact_boundary_coverage_shadows_draw_collapse_and_coarse_ground();
+            tests.Aged_shared_scene_matches_a_fresh_scene_at_lod0();
+        }
+
+        // The comparison with the distant block captures every topology of the fixture first.
+        void Shores()
+        {
+            new TileWorldWaterOpticsSaddleGpuTests().SaddleBankRetainsTheAuthoredSoftShoreline();
+            using var topologies = new TileWorldWaterTopologyScene();
+            new TileWorldWaterOpticsTopologyGpuTests(topologies, output).DistantOriginReducesToTheNearImageAndDepths();
+        }
+
+        static void ManyLights()
+        {
+            using var scene = new ManyPointLightsScene();
+            var tests = new ManyPointLightsGpuTests(scene);
+            tests.Every_other_receiver_keeps_its_only_contributing_light_when_it_is_queued_last(ManyPointLightsScene.Surface.TileGround);
+            tests.Perspective_clusters_preserve_receivers_during_orbit_and_near_plane_motion(ManyPointLightsScene.Surface.TileGround);
         }
     }
 

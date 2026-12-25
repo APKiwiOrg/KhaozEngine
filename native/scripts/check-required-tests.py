@@ -471,6 +471,13 @@ GROUND_CASES = {
     for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
 } | {
     GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
+} | {
+    GROUND_CLASS + f'GroundFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("tile world from the south east", "tile world from above", "tile world with checkers",
+                    "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
+                    "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
+                    "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
+                    "forest over coarse ground", "water over uneven ground")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

@@ -833,6 +833,17 @@ its slots. The rows cover HDR with bloom, LDR, 4x MSAA, two temporal presets and
 presets with ambient occlusion, bloom and decals. Every frame compares the instances, the shadow maps and slots of
 cascades and lamps, the highlight slots and masks, the motion target and the pixels. The silhouette continuity fixture,
 whose tree has a part per triangle, and the emissive fixtures of the managed suite run on each renderer.
+The ground pairs draw tile ground of the plain, the relief and the hex-tiled program among rigid meshes and a prop, queued
+so that no two runs of one kind follow each other. The layers carry normal, roughness and height maps, a feather
+breakup, both kinds of hex tiling and steep companions, and one plain mesh draws from the relief set. A rigid sheet repeats
+the triangles of the ground above it, so the order of the two passes shows. Other ground only casts, dissolves in the shadow maps, stands out of
+view between two visible instances, moves, and loses its material after its draw is queued. Six frames run in HDR with bloom, LDR,
+4x MSAA, two temporal presets, with ambient occlusion, under a physical atmosphere in an orthographic view and 73 km
+from the origin, with decals and blobs in four of the rows. Each compares the ground runs with their material and program,
+the params, the instances, the shadow maps of cascades and lamps, the motion target and the pixels. One row changes the size of
+the cascade atlas and brings the lamps and takes them away. Two compare every level of every layer of both arrays. The tile
+world goldens, the steep wall, the slot, relief, feather and hex fixtures, the prop forest over coarse ground, the authored
+water over a saddle and over ten other shapes of ground, and the tile rows of the many lights fixture run on each renderer.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its

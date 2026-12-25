@@ -544,7 +544,7 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_gpu_abi_layout(uint32_t member) {
         offsetof(khaoz_gpu_device_memory, resource_count),
         offsetof(khaoz_gpu_device_memory, committed_bytes),
         offsetof(khaoz_gpu_device_memory, architecture),
-        offsetof(khaoz_gpu_device_memory, reserved),
+        offsetof(khaoz_gpu_device_memory, live_allocation_count),
         sizeof(khaoz_gpu_pipeline_witness_desc),
         offsetof(khaoz_gpu_pipeline_witness_desc, size),
         offsetof(khaoz_gpu_pipeline_witness_desc, version),

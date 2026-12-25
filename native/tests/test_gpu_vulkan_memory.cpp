@@ -141,6 +141,12 @@ struct memory_device {
 
     memory_device() { owner.open(window_driver::request(), window_driver::lease(), window_driver::loader); }
 
+    khaoz_gpu_device_memory report() {
+        auto result = owner.memory()->read();
+        owner.read_native_memory(0, result);
+        return result;
+    }
+
     std::unique_ptr<texture> create(uint32_t width, uint32_t height, uint32_t usage) const {
         return std::make_unique<texture>(owner, khaoz_gpu_texture_desc{.size = sizeof(khaoz_gpu_texture_desc),
                                                                        .version = KHAOZ_GPU_DESCRIPTOR_VERSION,
@@ -161,7 +167,7 @@ struct memory_device {
 
 TEST_SUITE("GpuVulkanMemory") {
     TEST_CASE("ReplacedTargetsKeepAnIdleDeviceAtTheSameDriverMemory") {
-        const memory_device gpu;
+        memory_device gpu;
         const auto lasting = gpu.neighbour();
         auto replaced = gpu.neighbour();
         VkDeviceSize idle_bytes{};
@@ -176,6 +182,7 @@ TEST_SUITE("GpuVulkanMemory") {
             }
             const auto held_bytes = gpu.driver.committed();
             const auto held_allocations = gpu.driver.allocations.size();
+            CHECK(gpu.report().live_allocation_count == held_allocations);
             targets.clear();
             const auto bytes = gpu.driver.committed();
             const auto allocations = gpu.driver.allocations.size();
@@ -187,6 +194,7 @@ TEST_SUITE("GpuVulkanMemory") {
             }
             CHECK(bytes == idle_bytes);
             CHECK(allocations == idle_allocations);
+            CHECK(gpu.report().live_allocation_count == allocations);
         }
     }
 

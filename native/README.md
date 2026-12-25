@@ -1893,6 +1893,18 @@ beside its streams. It has no kind, key or token of its own and leaves with the 
 and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
 the device refuses leaves the mesh as it was.
 
+A texture, a material that glows and a rigid mesh can also be made over many frames. `khaoz_assets_staged_begin` takes the
+descriptor of the create call with null streams and makes every buffer and image at once, so a device without room refuses
+there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to back, and refuses a range that starts
+anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
+one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
+list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
+`khaoz_assets_staged_publish` gives a mesh or a material its key and references. A stream that is not finished is
+refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
+vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
+ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a
+rigid mesh or the levels of a texture back, whichever way it was made.
+
 A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
 every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the
 others. An array of one layer is still an array to the shaders. `khaoz_assets_ground_read` copies an array back in the order it was

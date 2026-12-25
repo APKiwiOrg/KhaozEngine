@@ -278,4 +278,33 @@ inline std::vector<std::byte> read_texels(const gfx::device& gpu, gfx::texture_h
     return bytes;
 }
 
+#if defined(__APPLE__)
+struct metal_test_device {
+    khaoz_gpu_handle id{};
+
+    metal_test_device() {
+        khaoz_gpu_device_diagnostic_desc request{};
+        request.size = sizeof(request);
+        request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        request.backend = KHAOZ_GPU_BACKEND_METAL;
+        request.legacy.size = sizeof(request.legacy);
+        request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+    }
+
+    ~metal_test_device() {
+        if (id != 0)
+            khaoz_gpu_device_destroy(id, nullptr);
+    }
+
+    void close() {
+        ok(khaoz_gpu_device_destroy(id, nullptr));
+        id = 0;
+    }
+
+    metal_test_device(const metal_test_device&) = delete;
+    metal_test_device& operator=(const metal_test_device&) = delete;
+};
+#endif
+
 } // namespace khaoz::render::test

@@ -123,6 +123,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal bool TryReadFoliage(out khaoz_render_foliage_stats foliage) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE, out foliage);
 
+    internal bool TryReadFoliageShadow(out khaoz_render_foliage_shadow_stats shadow) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW, out shadow);
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

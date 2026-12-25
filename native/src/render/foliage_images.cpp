@@ -31,7 +31,7 @@ void foliage_images::pack(const frame_packet& packet) {
     draws.clear();
     casters.clear();
     queued = !packet.foliage_draws.empty() || !packet.foliage_casters.empty();
-    supported = packet.foliage_casters.empty();
+    supported = true;
     const frustum_planes camera{packet.view.absolute_view_projection};
     const auto collect = [&](std::span<const std::byte> rows, packed_patches& patches, const auto& wanted) {
         const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);

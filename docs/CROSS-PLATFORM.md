@@ -876,7 +876,16 @@ and the view, other render sizes, a batch first seen late, a batch disposed and 
 and a camera that changes the culling while the view is captured. The colour, profile and motion fixtures of the
 managed suite run on each renderer. Of those, the splat and tile ground row reads a normal target that native
 does not hand out, so the motion of ground is compared in its own pairs, and the pixel identity of the opaque material
-cut waits for casting foliage and the visibility target.
+cut waits for the visibility target.
+The foliage shadow pairs draw that stage with a casting thicket and casting sprigs among blades that cast nothing. The rows
+cover two and three cascades, two still lamps beside a moving one, one of them with a clearance and one with a box it
+spares, a render origin 73 km out that moves while the plants stand, an interior cut, a skin and a prop that cast into the
+same maps in both skinning arms, and a temporal preset with everything the other outputs add. Every frame first compares
+the slot bytes and the draws of each cascade, the bytes of the resting plants, the runs of each lamp row, and every texel
+of both maps, then the statistics and the pixels. Plants behind the camera cast in all of them. Eight more rows hold which
+frames draw the maps again: plants that come, sway and go, that thin out, or that are disposed after their submission,
+with a view dropped, refused or added in between, and with the batch or its mesh gone between the preparation and the
+record. The shadow fixtures of the managed suite run on each renderer, except those of prepared foliage.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -946,7 +955,8 @@ frames on both renderers, also when the next frame draws no shadow, silhouette o
 It refuses each buffer, set and pipeline of the first foliage, with and without motion, of more submissions than the slot
 buffer holds and of a slot upload with a buffer of its own. The frame before draws again without a creation, and the retry
 equals the managed renderer with its statistics. It also refuses both buffers of a batch upload, which leaves the batch out
-of one frame.
+of one frame. It refuses the slots, each set and each pipeline of the first plants that cast into the cascades, and the
+buffer of the first that a lamp sees. The maps before stand and are not drawn again, and the retry equals the managed one.
 It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
 recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
 upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the

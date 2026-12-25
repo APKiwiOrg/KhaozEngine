@@ -210,9 +210,9 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData("casting")]
-    [InlineData("prepared")]
-    public void FoliageThatCastsOrComesPreparedStillRefusesTheFrame(string kind)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FoliageThatComesPreparedStillRefusesTheFrame(bool casts)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
@@ -222,18 +222,13 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
         using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
         var plate = scene.LoadMesh(FoliageAndGroundMotionGpuTests.Plate());
         scene.Begin();
-        if (kind == "casting")
-            scene.DrawFoliage(scene.CreateFoliageBatch([new FoliageInstance(plate, Matrix4x4.Identity, .1f, CastsShadows: true)]),
-                Vector3.Zero, new FoliageRenderSettings());
-        else
-        {
-            var anchor = new RenderAnchor(1, 0, 2);
-            var prepared = NativeResourceUploadGpuTests.Publish(scene, device, new(null, null, new SceneFoliageSource(anchor,
-                new[] { Matrix4x4.Identity }, new[] { .1f }, new[] { 0 },
-                new SceneFoliageModelBinding[] { new("plate", new[] { plate }, FoliageMotionProfile.Blade, false) },
-                SceneFoliageTransformSpace.AnchorLocal), default));
-            Assert.Equal(1, scene.DrawPreparedFoliage(prepared, Vector3.Zero, new FoliageRenderSettings(), anchor, [], shadows: false));
-        }
+        var anchor = new RenderAnchor(1, 0, 2);
+        var prepared = NativeResourceUploadGpuTests.Publish(scene, device, new(null, null, new SceneFoliageSource(anchor,
+            new[] { Matrix4x4.Identity }, new[] { .1f }, new[] { 0 },
+            new SceneFoliageModelBinding[] { new("plate", new[] { plate }, FoliageMotionProfile.Blade, casts) },
+            SceneFoliageTransformSpace.AnchorLocal), default));
+        // The casting one crosses in the table of the casters alone.
+        Assert.Equal(1, scene.DrawPreparedFoliage(prepared, Vector3.Zero, new FoliageRenderSettings(), anchor, [], colour: !casts, shadows: casts));
         scene.PrepareFrame(Width, Height);
         Refuse(device, scene, Width, Height, NativeRendererFeature.Foliage);
         CheckValidation(device);
@@ -262,6 +257,7 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
     [InlineData("interactor motion")]
     [InlineData("zoom motion")]
     [InlineData("shiver motion")]
+    [InlineData("crowded lamps")]
     public void FoliageFixturesHoldOnNative(string fixture) =>
         SkinnedFixturePreview.HoldOnNative("foliage_" + fixture.Replace(' ', '_'), fixture switch
         {
@@ -287,8 +283,17 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
             "interactor motion" => new FoliageAndGroundMotionGpuTests().AMovingInteractorReportsTheBendItCauses,
             "zoom motion" => new FoliageAndGroundMotionGpuTests().AZoomReportsTheWindFadeAtEachFramesOwnPixelScale,
             "shiver motion" => new FoliageShiverMotionGpuTests().ShiveringShrubMotionMatchesCurrentAndPreviousOracle,
+            "crowded lamps" => ManyLights,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);
+
+    static void ManyLights()
+    {
+        using var scene = new ManyPointLightsScene();
+        var tests = new ManyPointLightsGpuTests(scene);
+        tests.Every_other_receiver_keeps_its_only_contributing_light_when_it_is_queued_last(ManyPointLightsScene.Surface.Foliage);
+        tests.Perspective_clusters_preserve_receivers_during_orbit_and_near_plane_motion(ManyPointLightsScene.Surface.Foliage);
+    }
 
     static Action Colour(Action<FoliageGpuTests> run) => () =>
     {

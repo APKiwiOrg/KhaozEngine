@@ -26,17 +26,7 @@ internal static class PairedSkinShadows
         int pointSlots = CompareSlots(KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, points ? kept : 0);
         Assert.Equal(points && kept != 0, pointSlots != 0);
 
-        int texels = 0;
-        if (shadow.Active)
-        {
-            float[] expected = managed.DebugReadShadowMap(out _, out _), actual = native.ReadNativeShadowMap();
-            texels = expected.Length;
-            Assert.Equal(texels, actual.Length);
-            var differing = Enumerable.Range(0, texels)
-                .Where(i => BitConverter.SingleToInt32Bits(expected[i]) != BitConverter.SingleToInt32Bits(actual[i])).ToArray();
-            Assert.True(differing.Length == 0, $"{differing.Length} of {texels} cascade atlas texels differ, "
-                + string.Join(", ", differing.Take(4).Select(i => $"{expected[i]} and {actual[i]} at {i}")));
-        }
+        int texels = CompareAtlas(managed, native);
         output.WriteLine($"{cascadeSlots} cascade slots, {pointSlots} point slots and {texels} atlas texels are equal.");
 
         // Managed keeps old bytes in the slots nothing reads and behind the matrix of a solid caster.
@@ -68,5 +58,18 @@ internal static class PairedSkinShadows
                 return bytes[..(bytes[SolidBytes..].ContainsAnyExcept((byte)0) ? DissolvingBytes : SolidBytes)];
             }
         }
+    }
+
+    /// <summary>Holds every texel of the cascade atlas to the managed one, and returns how many a frame with cascades has.</summary>
+    internal static int CompareAtlas(Scene3D managed, Scene3D native)
+    {
+        if (!native.LastShadowPassDiagnostics.Active) return 0;
+        float[] expected = managed.DebugReadShadowMap(out _, out _), actual = native.ReadNativeShadowMap();
+        Assert.Equal(expected.Length, actual.Length);
+        var differing = Enumerable.Range(0, expected.Length)
+            .Where(i => BitConverter.SingleToInt32Bits(expected[i]) != BitConverter.SingleToInt32Bits(actual[i])).ToArray();
+        Assert.True(differing.Length == 0, $"{differing.Length} of {expected.Length} cascade atlas texels differ, "
+            + string.Join(", ", differing.Take(4).Select(i => $"{expected[i]} and {actual[i]} at {i}")));
+        return expected.Length;
     }
 }

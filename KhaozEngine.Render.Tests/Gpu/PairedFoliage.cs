@@ -18,9 +18,8 @@ internal static class PairedFoliage
         CompareSlots(managed, native, trace);
         var calls = MemoryMarshal.Cast<byte, khaoz_render_foliage_call>(Recorded(native, KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS)).ToArray();
         var patches = managed.FoliageDrawsForTests();
-        // A bound set stays noted for the draws of later passes, so only the first ones are plants.
-        var draws = trace.Bindings.Where(draw => draw.Sets.TryGetValue(1, out var slots)
-            && ReferenceEquals(slots.Set, managed.ModelForTests.FoliageSet)).Take(patches.Count).ToArray();
+        // The cascades are drawn before the opaque pass.
+        var draws = PairedFoliageShadows.Plants(managed, trace).Skip(managed.FoliageShadowDrawCalls).Select(plants => plants.Draw).ToArray();
         Assert.Equal(patches.Count, draws.Length);
         Assert.Equal(patches.Zip(draws, (patch, draw) => (patch.Batch, patch.Patch, draw.InstanceStart, draw.InstanceCount,
                 draw.ElementCount, draw.Sets[1].DynamicOffset, patch.Opaque)),
@@ -41,7 +40,7 @@ internal static class PairedFoliage
         Assert.Equal(uploaded[..used], recorded[..used]);
     }
 
-    static byte[] Recorded(Scene3D native, khaoz_render_diagnostic_kind kind)
+    internal static byte[] Recorded(Scene3D native, khaoz_render_diagnostic_kind kind)
     {
         var bytes = new byte[native.CopyNativeRecordedDiagnostics((uint)kind, [])];
         Assert.Equal(bytes.Length, native.CopyNativeRecordedDiagnostics((uint)kind, bytes));

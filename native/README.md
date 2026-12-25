@@ -1671,13 +1671,14 @@ neither has a producer yet. Prepare keeps the draw rows whose sphere meets the c
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
-A frame with a row in view uploads the whole slot buffer once, before any pass that draws plants. The buffer starts at four
-slots and at least doubles when it grows, and a refused record keeps the one it found. When the frame has no history to
-read, each slot repeats its own submission as the one before, so no plant reports motion. The plants draw over the targets
-of the opaque pass, after its rigid meshes and before the blobs and skins, one draw a row. A mesh without maps, cutoff and
-tangents takes `foliage.opaque`, whose set 0 leaves the material out, and any other takes `foliage.lit`. Both have a form
-that writes motion, with the block of the last view at set 2, and forms for the ambient target. `foliage.lit` declares the
-interior field and never cuts by it, so plants stand inside a cut in both renderers.
+A frame with a row in view whose batch and mesh still stand uploads the whole slot buffer once, before any pass that
+draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the one it
+found. When the frame has no history to read, each slot repeats its own submission as the one before, so no plant reports
+motion. The plants draw over the targets of the opaque pass, after its rigid meshes and the ground and before the blobs
+and skins, one draw a row. A mesh without maps, cutoff and tangents takes `foliage.opaque`, whose set 0 leaves the
+material out, and any other takes `foliage.lit`. Both have a form that writes motion, with the block of the last view at
+set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
+inside a cut in both renderers.
 
 Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
 submits it is prepared, and the first record with a row of it in view names its bytes, because the managed renderer
@@ -1885,8 +1886,9 @@ past the plants, an empty patch and a value that is not finite. The key is a num
 Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer is the only copy from there, so whatever native derives from the plants it derives in the create call. A batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
-the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A frame draws
-the batches it was prepared with, never another one that took a key since.
+the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
+finds only assets that stood when its frame was prepared, so a key that moved to another mesh, skin or batch in between
+draws nothing.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

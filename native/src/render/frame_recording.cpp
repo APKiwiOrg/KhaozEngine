@@ -39,6 +39,7 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
                                                     gfx::command_handle list, gfx::framebuffer_handle target) {
     const gfx::recorder commands{renderer.gpu.borrow(), list};
     commands.require_recording();
+    const asset_store::packet_hold hold{renderer.assets, prepared.newest_asset};
     auto candidate = targets_;
     auto& targets = candidate.ensure(renderer.gpu, prepared.target_key());
     recorded_frame_diagnostics pending{keeps_uploads_};

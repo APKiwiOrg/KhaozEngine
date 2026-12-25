@@ -214,7 +214,7 @@ if(BUILD_TESTING)
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
         khaoz_add_doctest(render.Device.Assets 18 ${portable} --test-suite=RenderAssets)
-        khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
+        khaoz_add_doctest(render.Device.SkinnedAssets 5 ${portable} --test-suite=RenderSkinnedAssets)
         khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
             PROPERTIES LABELS gpu-driver)

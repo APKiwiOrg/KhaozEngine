@@ -117,7 +117,7 @@ std::optional<skinned_mesh_view> asset_store::skinned_mesh(resource_token token)
 
 std::optional<skinned_mesh_view> asset_store::skinned_mesh_for_packet(uint64_t caller_key) const {
     const auto found = skin_keys_.find(caller_key);
-    return found == skin_keys_.end() ? std::nullopt : skinned_mesh(found->second);
+    return found == skin_keys_.end() || !in_packet(found->second) ? std::nullopt : skinned_mesh(found->second);
 }
 
 } // namespace khaoz::render

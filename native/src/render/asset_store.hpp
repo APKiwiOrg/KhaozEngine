@@ -1,5 +1,6 @@
 #pragma once
 
+#include "asset_checks.hpp"
 #include "foliage_batches.hpp"
 #include "ground_materials.hpp"
 #include "interior_fields.hpp"
@@ -65,6 +66,19 @@ struct texture_view {
 
 class asset_store {
   public:
+    // While it lives a packet key finds only an asset that stood when its frame was packed. The key can have moved to
+    // another one since, whose counts the frame never saw.
+    class packet_hold {
+      public:
+        packet_hold(asset_store& assets, uint64_t newest) noexcept : assets_(assets) { assets.packet_newest_ = newest; }
+        ~packet_hold() { assets_.packet_newest_ = asset_generation_mask; }
+        packet_hold(const packet_hold&) = delete;
+        packet_hold& operator=(const packet_hold&) = delete;
+
+      private:
+        asset_store& assets_;
+    };
+
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
         : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu),
           ground_(gpu, programs), foliage_(gpu) {}
@@ -115,11 +129,16 @@ class asset_store {
     [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;
+    [[nodiscard]] foliage_batch_view foliage_for_packet(uint64_t caller_key) const noexcept;
     [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
     [[nodiscard]] outline_mesh_lookup outline_meshes(skinned_mesh_lookup skins) const noexcept;
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:
+    [[nodiscard]] bool in_packet(resource_token token) const noexcept {
+        return (token & asset_generation_mask) <= packet_newest_;
+    }
+
     using image_owner = gfx::owned_handle<gfx::object_kind::texture>;
     using buffer_owner = gfx::owned_handle<gfx::object_kind::buffer>;
     using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
@@ -241,6 +260,7 @@ class asset_store {
     interior_field_store interior_fields_;
     ground_material_store ground_;
     foliage_batch_store foliage_;
+    uint64_t packet_newest_{asset_generation_mask};
 };
 
 } // namespace khaoz::render

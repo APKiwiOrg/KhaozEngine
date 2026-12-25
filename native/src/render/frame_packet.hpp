@@ -24,6 +24,7 @@ struct prepared_frame {
     temporal_frame temporal;
     ambient_occlusion_fallback without_ambient_occlusion;
     uint64_t required_features{};
+    uint64_t newest_asset{}; // The generation of the last asset that stood when the frame was packed.
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
     uint32_t first_unported_feature(uint32_t max_color_attachments = KHAOZ_GPU_MAX_COLOR_ATTACHMENTS) const noexcept;

@@ -1,5 +1,5 @@
 using System;
-using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
 using Xunit;
 
@@ -9,6 +9,7 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed class MetalMemoryReportGpuTests
 {
     [MetalCandidateFact]
+    [SupportedOSPlatform("macos")]
     public void MemoryTotalsFollowEachResource()
     {
         using IGpuDevice device = MetalTestProvider.CreateHeadless();
@@ -16,7 +17,6 @@ public sealed class MetalMemoryReportGpuTests
         Assert.Equal(GpuMemoryTotals.Expected(depthTexelBytes: 5), GpuMemoryTotals.Follow(device));
         var snapshot = Assert.IsAssignableFrom<IGpuResourceMemoryDiagnostics>(device).ReadMemorySnapshot();
         Assert.StartsWith("MTLDevice.currentAllocatedSize,", snapshot.CommittedBytes.Source, StringComparison.Ordinal);
-        // Every Apple silicon GPU shares its memory with the CPU. An Intel Mac can have either kind.
-        if (RuntimeInformation.ProcessArchitecture == Architecture.Arm64) Assert.True(snapshot.UnifiedMemory);
+        Assert.Equal(PinnedMetalAdapter.SharesMemoryWithTheCpu(), snapshot.UnifiedMemory);
     }
 }

@@ -65,6 +65,9 @@ sealed record PinnedMetalAdapter(bool TakesTimestamps, ImmutableArray<string> Co
         return limits;
     });
 
+    internal static bool SharesMemoryWithTheCpu()
+        => Ask(static device => ObjCMsgSend.SendBool(device, ObjCRuntime.Sel("hasUnifiedMemory")) != 0);
+
     static T Ask<T>(Func<nint, T> question)
     {
         using var pool = ObjCAutoreleasePool.Enter();

@@ -55,9 +55,15 @@ expect() {
 # README.md + docs/USING-KHAOZENGINE.md  ->  the copy-paste <PackageReference> examples (show the current
 # release). Both carry the same paste-ready snippet and drift the same way, so check every such line in each.
 for doc in README.md docs/USING-KHAOZENGINE.md; do
+  versions=$(awk '/PackageReference Include="KhaozEngine/ {
+    while (match($0, /Version="[^"]+"/)) {
+      print substr($0, RSTART + 9, RLENGTH - 10)
+      $0 = substr($0, RSTART + RLENGTH)
+    }
+  }' "$doc")
   while read -r v; do
-    expect "$doc" "PackageReference example version" "$v"
-  done < <(grep -E 'PackageReference Include="KhaozEngine' "$doc" | grep -oE 'Version="[^"]+"' | sed -E 's/Version="([^"]+)"/\1/')
+    [ -z "$v" ] || expect "$doc" "PackageReference example version" "$v"
+  done <<< "$versions"
 done
 
 # CHANGELOG.md must actually DOCUMENT this version: its newest "## X.Y.Z" heading has to be the current one.
@@ -129,11 +135,12 @@ while IFS= read -r row; do
     fail=1
   fi
 done <<< "$catalog_rows"
+repeated=$(uniq -d <<< "$catalog_rows")
 while IFS= read -r dup; do
   [ -z "$dup" ] && continue
   echo "FAIL  $catalog: ${dup%%|*} has more than one catalog row"
   fail=1
-done < <(uniq -d <<< "$catalog_rows")
+done <<< "$repeated"
 
 # --- Umbrella membership guard ---------------------------------------------
 # Each umbrella csproj is the authority on the packages it carries. Keep every
@@ -142,7 +149,7 @@ check_umbrella_membership() {
   local umbrella="$1"
   local project="KhaozEngine.$umbrella/KhaozEngine.$umbrella.csproj"
   local readme="KhaozEngine.$umbrella/README.md"
-  local pulls_in package needle
+  local pulls_in references package needle
 
   pulls_in=$(awk '
     /^Pulls in:$/ { found=1; next }
@@ -151,7 +158,9 @@ check_umbrella_membership() {
     found && started { exit }
   ' "$readme")
 
+  references=$(sed -n 's#.*ProjectReference Include="\([^"]*\)".*#\1#p' "$project")
   while IFS= read -r reference; do
+    [ -z "$reference" ] && continue
     package=${reference%/*}
     package=${package##*/}
     needle="\`$package\`"
@@ -159,7 +168,7 @@ check_umbrella_membership() {
       echo "FAIL  $readme: Pulls in list is missing $package from $project"
       fail=1
     fi
-  done < <(sed -n 's#.*ProjectReference Include="\([^"]*\)".*#\1#p' "$project")
+  done <<< "$references"
 }
 
 for umbrella in Foundation Game2D Game3D Server; do

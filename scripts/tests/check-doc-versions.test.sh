@@ -14,11 +14,15 @@ OUTFILE="$TMPROOT/out"
 
 pass=0
 fail=0
+ok() { pass=$((pass + 1)); echo "  ok    $1"; }
+bad() { fail=$((fail + 1)); echo "  FAIL  $1"; sed 's/^/        /' "$2"; }
+. "$here/tool-shims.sh"
+
 # check <name> <expected exit> [text the output must hold]
 check() {
   set +e; bash "$tree/scripts/check-doc-versions.sh" > "$OUTFILE" 2>&1; rc=$?; set -e
-  if [ "$rc" = "$2" ] && grep -qF -- "${3:-}" "$OUTFILE"; then pass=$((pass + 1)); echo "  ok    $1"
-  else fail=$((fail + 1)); echo "  FAIL  $1 (expected exit $2 and '${3:-}', got $rc)"; sed 's/^/        /' "$OUTFILE"; fi
+  if [ "$rc" = "$2" ] && grep -qF -- "${3:-}" "$OUTFILE"; then ok "$1"
+  else bad "$1 (expected exit $2 and '${3:-}', got $rc)" "$OUTFILE"; fi
 }
 
 # project <dir> <project text>: a project, its README and its catalog row.
@@ -61,6 +65,7 @@ fresh() {
 }
 
 fresh; check documented_tree_passes 0
+fails_with_every_tool doc-versions bash "$tree/scripts/check-doc-versions.sh"
 fresh; echo '## 1.2.2' > "$tree/CHANGELOG.md"; check stale_changelog_fails 1 'FAIL  CHANGELOG.md'
 fresh; sed 's/1.2.3/1.2.2/' "$tree/README.md" > "$tree/docs/USING-KHAOZENGINE.md"
 check stale_example_fails 1 'FAIL  docs/USING-KHAOZENGINE.md'

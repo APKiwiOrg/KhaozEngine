@@ -80,7 +80,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, props, skinned meshes with GPU or CPU skinning, their key and
+  dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
+  relief, foliage batches that cast no shadow, the interior cut, skinned meshes with GPU or CPU skinning, their key and
   point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
   procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
   bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
@@ -134,6 +135,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `Scene3D.LoadProp` and `LoadPropMeshes` throw when the native renderer refuses a part, and unload the parts before
   it. `NativeRendererFeature.Prop` keeps its number and no frame of a `Scene3D` is refused for it. A silhouette or an
   outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
+- Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
+  `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
+  foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
+  in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
+  error and is tried again. A batch with a casting instance or one published with a scene resource still refuses the
+  frame as `NativeRendererFeature.Foliage`.
+- A native frame asks the camera for its position and direction once, when its view is captured, and draws what the
+  scene held then, also when the camera changes the scene as it gets its render origin back. A camera cut requested
+  that late applies to the next frame.
 - Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
   and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
   `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer
@@ -195,6 +205,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`, and a record without it allocates nothing for them.
   `khaoz_render_renderer_desc`, `khaoz_render_water_settings` and `khaoz_render_water_look` grow, a breaking size
   change for raw callers.
+- The native render ABI adds blocks for the interior cut (62) and foliage uniforms, draws and casters (70 to 72), packed
+  images for foliage slots and draws (88 and 89), diagnostics for ground runs (64), the scene color before a temporal
+  resolve (65) and foliage (68 to 70), and three refusal reasons (98 to 100). The assets ABI adds
+  `khaoz_assets_interior_field_create`, `_read` and `_unpublish`, `khaoz_assets_texture_array_create` and `_read_level`,
+  `khaoz_assets_ground_material_create` and `_unpublish`, `khaoz_assets_ground_read`, and
+  `khaoz_assets_foliage_batch_create` and `_unpublish`. `khaoz_assets_mesh_desc` grows by the program of its mesh and
+  a reserved word that has to be zero, a breaking size change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

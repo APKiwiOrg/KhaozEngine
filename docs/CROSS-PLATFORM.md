@@ -621,8 +621,10 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   Whatever does not fit is listed as not run. The repeat may take 3 minutes past the clock, then the evidence is
   uploaded.
 - **Pipeline cache.** One shadowed skinned model is drawn in two processes with a cache folder of their own. The first
-  has to leave a file with this driver's vendor ID in its header, and the driver has to accept those very bytes in the
-  second. Each of the two processes has to end normally, so one that dies after its last result fails the run. The
+  has to leave a file with this driver's vendor ID in its header. The audit library records the size and a 64 bit FNV-1a
+  hash of the bytes that each `vkCreatePipelineCache` starts with. In the second process at least one such call has to
+  succeed with the size and the hash of the saved file. Without that match, without a hash or without a call the run
+  fails. Each of the two processes has to end normally, so one that dies after its last result fails the run. The
   receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
   its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
   `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.

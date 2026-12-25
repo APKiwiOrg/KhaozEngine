@@ -1,5 +1,6 @@
 """Check who may spend paid T4 minutes on the C++ Vulkan run, and that a rehearsal never passes for one."""
 
+import ctypes
 from dataclasses import replace
 import json
 import os
@@ -25,7 +26,7 @@ from vulkan_hardware_plan import (ADAPTERS, BY_CATEGORY, DRIVER_MISSING, FENCE, 
                                   SUBMIT_LOSS, SYSTEMS, TRACE, TRACED, WATCHED, AdmissionRefusal, Run, admit, elsewhere,
                                   matrix_row, on_a_branch, open_issues, required, runs, step_minutes, windows)
 from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter,
-                                 adapter_problems, begin, count_reloads, ends_of, keep_gpu_on, open_window, recheck,
+                                 adapter_problems, begin, count_reloads, ends_of, fnv1a, keep_gpu_on, open_window, recheck,
                                  run_cache, run_native, run_tests, run_window, share, stage, unrecorded, window_seconds)
 from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, OPEN, SHARED, table, verdict
 
@@ -49,6 +50,11 @@ T4 = {"name": "Tesla T4", "vendor": 0x10DE, "driver_id": 4, "driver_name": "NVID
 LLVMPIPE = {"name": "llvmpipe (LLVM 20.1.2, 256 bits)", "vendor": 0x10005, "driver_id": 13, "driver_name": "llvmpipe",
             "driver_info": "Mesa 25.2.8", "driver_version": 1}
 DIGEST = "b" * 64
+
+
+def seed(data, result=0):
+    """What the audit library records of a cache that starts with these bytes."""
+    return {"kind": "pipeline_cache", "seed": len(data), "hash": fnv1a(data), "result": result}
 
 
 def jobs(workflow):
@@ -696,8 +702,7 @@ class MachineTests(unittest.TestCase):
                 (files / "device.vkpipelinecache").write_bytes(data)
             folder = self.root / "evidence" / part.stage / part.name / "observations"
             folder.mkdir(parents=True)
-            (folder / "vulkan-1.jsonl").write_text("".join(
-                json.dumps({"kind": "pipeline_cache", "seed": size, "result": answer}) + "\n" for size, answer in seeds))
+            (folder / "vulkan-1.jsonl").write_text("".join(json.dumps(row) + "\n" for row in seeds))
             (folder.parent / "results.trx").write_text(self.results("Passed").replace('testName=', 'duration="00:01:02.5" testName='))
             return {"ended": next(ends, "finished") if outcomes else "dropped", "outcomes": outcomes}
 
@@ -710,16 +715,24 @@ class MachineTests(unittest.TestCase):
         def saved(vendor=ADAPTERS[HARDWARE].vendor, size=500, header=32):
             return struct.pack("<4I", header, 1, vendor, 7864).ljust(size, b"x")
 
-        green, cold = {"Passed": 1}, (saved(), [[0, 0]], {"Passed": 1})
-        taken = (saved(size=600), [[500, 0], [600, 0]], green)
+        def takes(data):
+            return saved(size=600), [seed(data), seed(saved(size=600))], green
+
+        green, other = {"Passed": 1}, saved()[:-1] + b"y"
+        cold, taken = (saved(), [seed(b"")], green), takes(saved())
+        foreign, headless, empty = saved(vendor=0x10005), saved(header=31), saved(size=32)
+        nameless = {key: value for key, value in seed(saved()).items() if key != "hash"}
         for name, starts, ended, red in (
                 ("taken", (cold, taken), "passed", []),
-                ("no file", ((None, [], green), (None, [], green)), "failed", ["cold", "warm"]),
-                ("another vendor", ((saved(vendor=0x10005), [], green), taken), "failed", ["cold"]),
-                ("no Vulkan header", ((saved(header=31), [], green), taken), "failed", ["cold"]),
-                ("only a header", ((saved(size=32), [], green), (saved(), [[32, 0]], green)), "failed", ["cold"]),
-                ("not offered", (cold, (saved(), [[0, 0]], green)), "failed", ["warm"]),
-                ("refused", (cold, (saved(), [[500, -3], [0, 0]], green)), "failed", ["warm"]),
+                ("no file", ((None, [], green), (None, [seed(b"")], green)), "failed", ["cold", "warm"]),
+                ("another vendor", ((foreign, [], green), takes(foreign)), "failed", ["cold"]),
+                ("no Vulkan header", ((headless, [], green), takes(headless)), "failed", ["cold"]),
+                ("only a header", ((empty, [], green), (saved(), [seed(empty)], green)), "failed", ["cold"]),
+                ("no seed at all", (cold, (saved(), [], green)), "failed", ["warm"]),
+                ("not offered", (cold, (saved(), [seed(b"")], green)), "failed", ["warm"]),
+                ("other bytes of the same size", (cold, (saved(), [seed(other)], green)), "failed", ["warm"]),
+                ("no hash", (cold, (saved(), [nameless], green)), "failed", ["warm"]),
+                ("refused", (cold, (saved(), [seed(saved(), -3), seed(b"")], green)), "failed", ["warm"]),
                 ("red test", ((saved(), [], {"Failed": 1}), taken), "failed", ["cold"]),
                 ("no time for the second", (cold, (None, [], {})), "limit", [])):
             with self.subTest(name=name):
@@ -730,15 +743,36 @@ class MachineTests(unittest.TestCase):
                          (500, 0x10DE, 62.5))
         # NVIDIA's cache fails in a rehearsal by its vendor, so the weaker rule for software never judges a T4.
         nvidia = saved(size=32)
-        self.assertEqual(self.cache_run(((nvidia, [], green), (nvidia, [[32, 0]], green)), REHEARSAL)["ended"], "failed")
+        self.assertEqual(self.cache_run(((nvidia, [], green), (nvidia, [seed(nvidia)], green)), REHEARSAL)["ended"], "failed")
         header = saved(vendor=ADAPTERS[REHEARSAL].vendor, size=32)
-        for seeds, ended in (([[32, 0]], "passed"), ([[0, 0]], "failed")):
+        for seeds, ended in (([seed(header)], "passed"), ([seed(b"")], "failed")):
             with self.subTest(seeds=seeds):
                 self.assertEqual(self.cache_run(((header, [], green), (header, seeds, green)), REHEARSAL)["ended"], ended)
 
+    def test_the_audit_library_records_the_hash_of_the_bytes_a_cache_starts_with(self):
+        class CreateInfo(ctypes.Structure):
+            _fields_ = [("kind", ctypes.c_uint32), ("next", ctypes.c_void_p), ("flags", ctypes.c_uint32),
+                        ("size", ctypes.c_size_t), ("data", ctypes.c_char_p)]
+
+        data = struct.pack("<4I", 32, 1, 0x10DE, 7864) + bytes(range(256))
+        (self.root / "driver.c").write_text("int vkCreatePipelineCache(void) { return 0; }\n")
+        flags = ["-ldl"] if sys.platform == "linux" else []
+        for command in (["cc", "-shared", "-fPIC", "driver.c", "-o", "driver.so"],
+                        ["c++", "-std=c++20", "-shared", "-fPIC", "-I", ROOT / "native/third_party/vulkan-headers/include",
+                         ROOT / "scripts/vulkan-suite-loader.cpp", *flags, "-o", "audit.so"]):
+            subprocess.run(command, cwd=self.root, check=True)
+        evidence = {"KE_VULKAN_SUITE_SYSTEM_LOADER": str(self.root / "driver.so"), "KE_VULKAN_SUITE_EVIDENCE": str(self.root)}
+        with patch.dict(os.environ, evidence):
+            create = ctypes.CDLL(str(self.root / "audit.so")).vkCreatePipelineCache
+            create.argtypes = [ctypes.c_void_p] * 4
+            for part in (data, b""):
+                create(None, ctypes.byref(CreateInfo(17, None, 0, len(part), part)), None, None)
+        trace, = self.root.glob("vulkan-*.jsonl")
+        self.assertEqual([seed(data), seed(b"")], [json.loads(line) for line in trace.read_text().splitlines()])
+
     def test_a_start_whose_process_dies_after_its_result_is_no_pass(self):
         data = struct.pack("<4I", 32, 1, ADAPTERS[HARDWARE].vendor, 7864).ljust(500, b"x")
-        cold, warm = (data, [[0, 0]], {"Passed": 1}), (data, [[500, 0]], {"Passed": 1})
+        cold, warm = (data, [seed(b"")], {"Passed": 1}), (data, [seed(data)], {"Passed": 1})
         for endings, ended, red in ((("crashed", "finished"), "crashed", ["cold"]), (("finished", "crashed"), "crashed", ["warm"]),
                                     (("finished", "killed"), "killed", ["warm"]), (("hung", "crashed"), "hung", ["cold", "warm"])):
             with self.subTest(endings=endings):
@@ -1204,9 +1238,9 @@ class VerdictTests(unittest.TestCase):
         self.assertIn(f"| {NAMED[1]} | 0 | 0 | 0 |", text)
 
     def test_the_summary_shows_both_starts_of_the_cache_run(self):
-        cold = {"start": "cold", "ended": "finished", "seconds": 9.5, "bytes": 500, "vendor": 0x10DE, "seeds": [[0, 0]],
+        cold = {"start": "cold", "ended": "finished", "seconds": 9.5, "bytes": 500, "vendor": 0x10DE, "seeds": [[0, 0, "00"]],
                 "failures": []}
-        self.evidence(HARDWARE, starts=[cold, {**cold, "start": "warm", "seconds": 4.5, "seeds": [[500, 0], [500, -3]],
+        self.evidence(HARDWARE, starts=[cold, {**cold, "start": "warm", "seconds": 4.5, "seeds": [[500, 0, "11"], [500, -3, "11"]],
                                                "failures": ["the driver did not take it"]}])
         text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
         self.assertIn("| cold | 9.5 s | 500 | 0x10DE | 0 bytes, taken | ok |", text)

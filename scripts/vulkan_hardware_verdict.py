@@ -272,7 +272,7 @@ def cache_table(row):
              "| --- | ---: | ---: | --- | --- | --- |"]
     for start in row["starts"]:
         vendor = "none" if start["vendor"] is None else f"0x{start['vendor']:04X}"
-        seeds = ", ".join(f"{size} bytes, {'taken' if answer == 0 else answer}" for size, answer in start["seeds"])
+        seeds = ", ".join(f"{size} bytes, {'taken' if answer == 0 else answer}" for size, answer, _ in start["seeds"])
         result = "not run" if start["ended"] == "dropped" else cell(". ".join(start["failures"])) or "ok"
         lines.append(f"| {start['start']} | {start['seconds']} s | {start['bytes']} | {vendor} | {seeds or 'nothing'} | {result} |")
     return lines

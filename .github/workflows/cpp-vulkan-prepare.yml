@@ -126,7 +126,7 @@ jobs:
           cmake -S native -B "$WORK/native-tests" -G Ninja -DCMAKE_BUILD_TYPE=Release -DKHAOZ_NATIVE_DOMAINS=gpu \
             -DBUILD_TESTING=ON
           cmake --build "$WORK/native-tests" --target khaoz_native_gpu_tests khaoz_native_tests khaoz_gpu_wait_fixture
-          "$CXX" -std=c++20 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
+          "$CXX" -std=c++20 -O2 -fPIC -shared -fvisibility=hidden -Wall -Wextra -Werror \
             -I native/third_party/vulkan-headers/include scripts/vulkan-suite-loader.cpp \
             -ldl -o "$WORK/vulkan-suite-loader.so"
           printf '%s\n' "AUDIT=$WORK/vulkan-suite-loader.so" "LAYER=$WORK/$layer" "LAYER_LIBRARY=$WORK/$layer_library" \
@@ -148,7 +148,7 @@ jobs:
             -DBUILD_TESTING=ON -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           cmake --build "$env:WORK/native-tests" --target khaoz_native_gpu_tests
           $audit = "$env:WORK/vulkan-suite-loader.dll"
-          cl.exe /nologo /std:c++20 /EHsc /MT /W4 /WX /LD /I native/third_party/vulkan-headers/include `
+          cl.exe /nologo /std:c++20 /O2 /EHsc /MT /W4 /WX /LD /I native/third_party/vulkan-headers/include `
             "/Fo$env:WORK/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
           $layer = Join-Path $env:WORK 'vulkan-profile/sdk/Bin/VkLayer_khronos_validation.json'
           $layerLibrary = [IO.Path]::ChangeExtension($layer, 'dll')

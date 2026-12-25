@@ -368,14 +368,22 @@ def reload_problem(seen):
     return None if held else f"DRIVER_NOT_KEPT {kept}"
 
 
+def fnv1a(data):
+    """The hash that vulkan-suite-loader.cpp records of the bytes a cache starts with."""
+    value = 0xCBF29CE484222325
+    for byte in data:
+        value = (value ^ byte) * 0x100000001B3 & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
 def saved_cache(folder):
     """What one start left in the cache folder, read from the header that Vulkan prescribes."""
     files = list(folder.iterdir())
     data = files[0].read_bytes() if len(files) == 1 else b""
     if len(data) < 16:
-        return {"files": len(files), "bytes": len(data), "header": None, "vendor": None}
+        return {"files": len(files), "bytes": len(data), "header": None, "vendor": None, "hash": None}
     header, version, vendor, _ = struct.unpack_from("<4I", data)
-    return {"files": 1, "bytes": len(data), "header": [header, version], "vendor": vendor}
+    return {"files": 1, "bytes": len(data), "header": [header, version], "vendor": vendor, "hash": fnv1a(data)}
 
 
 def cache_failures(start, before, kind):
@@ -389,8 +397,8 @@ def cache_failures(start, before, kind):
     elif start["bytes"] <= 32 and kind == HARDWARE:
         # lavapipe saves the header and never a pipeline.
         failures.append("the cache holds no pipeline")
-    if before and [before["bytes"], 0] not in start["seeds"]:
-        failures.append(f"the driver did not take the {before['bytes']} saved bytes: {start['seeds']}")
+    if before and (before["hash"] is None or [before["bytes"], 0, before["hash"]] not in start["seeds"]):
+        failures.append(f"the driver did not take the {before['bytes']} saved bytes with hash {before['hash']}: {start['seeds']}")
     return failures
 
 
@@ -417,7 +425,7 @@ def run_cache(session, run, seconds):
         traces = [read_lines(path) for path in (folder / name / "observations").glob("vulkan-*.jsonl")]
         start = {"start": name, "ended": record["ended"], "passed": record["outcomes"] == {"Passed": 1},
                  "peak_mb": record.get("peak_mb", 0), "seconds": test_seconds(folder / name), **saved_cache(files),
-                 "seeds": [[row["seed"], row["result"]] for trace in traces for row in trace
+                 "seeds": [[row["seed"], row["result"], row.get("hash")] for trace in traces for row in trace
                            if row["kind"] == "pipeline_cache"]}
         start["failures"] = ([] if record["ended"] == "dropped" else
                              cache_failures(start, starts[0] if starts else None, session.kind))

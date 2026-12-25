@@ -32,6 +32,18 @@ set_target_properties(rows PROPERTIES VERSION 1.2 SOVERSION 1 LIBRARY_OUTPUT_DIR
 add_executable(rows-tests src/tests.cpp)
 target_link_libraries(rows-tests PRIVATE rows)
 add_executable(alone src/alone.c)
+add_executable(boot src/before.cpp src/boot.cpp)
+add_test(NAME rows.boot COMMAND boot)
+target_link_libraries(rows-tests PRIVATE ${CMAKE_DL_LIBS})
+file(WRITE "${PROJECT_BINARY_DIR}/baseline" "before")
+add_test(NAME rows.override COMMAND rows-tests first)
+set_tests_properties(rows.override PROPERTIES ENVIRONMENT "HOME=${PROJECT_BINARY_DIR}")
+add_test(NAME rows.outside COMMAND rows-tests outside)
+set_tests_properties(rows.outside PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/src")
+add_test(NAME rows.margin COMMAND rows-tests margin)
+set_tests_properties(rows.margin PROPERTIES TIMEOUT 3)
+add_test(NAME rows.once COMMAND rows-tests first)
+set_tests_properties(rows.once PROPERTIES TIMEOUT 2)
 foreach(name first other last limit doubled sizes unnamed area area-agrees edge failing not-reached)
     add_test(NAME rows.${name} COMMAND rows-tests ${name})
 endforeach()
@@ -49,7 +61,7 @@ set_tests_properties(rows.slow PROPERTIES TIMEOUT 2)
 add_test(NAME rows.switch COMMAND rows-tests first --khaoz-expect-cases=1)
 add_test(NAME rows.twice COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:rows-tests>"
     -P "${PROJECT_SOURCE_DIR}/src/twice.cmake")
-foreach(name absolute selector exclusive temporary marker)
+foreach(name absolute selector exclusive temporary marker history files library golden private)
     add_test(NAME rows.${name} COMMAND rows-tests ${name})
 endforeach()
 add_test(NAME rows.inverted COMMAND rows-tests failing)
@@ -70,6 +82,12 @@ if(NOT result STREQUAL "0")
     message(FATAL_ERROR "first failed")
 endif()
 """,
+    "native/src/before.cpp": """int boot();
+static int early;
+__attribute__((constructor(101))) static void initialise() { early = boot(); }
+int main() { (void)boot(); return early != 7; }
+""",
+    "native/src/boot.cpp": "int boot() { return 7; }\n",
     "native/src/alone.c": "int main(void) { return 0; }\n",
     "native/src/unread.hpp": "inline int unread() { return 1; }\n",
     "native/src/rows.hpp": """#pragma once
@@ -107,6 +125,8 @@ int unnamed(int value) { return value; }
 #include <unistd.h>
 #include <sys/file.h>
 #include <poll.h>
+#include <dlfcn.h>
+#include <sys/stat.h>
 static bool passes(const char* name) {
     const auto is = [&](const char* other) { return strcmp(name, other) == 0; };
     const int rows[] = {3, 5};
@@ -114,6 +134,43 @@ static bool passes(const char* name) {
     volatile int side = 3;
     constexpr int known_area = area(3);
     constexpr int known_edge = edge(3);
+    if (is("margin")) {
+        poll(nullptr, 0, 1200);
+        return first(rows) == 3;
+    }
+    if (is("history")) {
+        const int value = first(rows);
+        FILE* log = fopen(getenv("EVENTS"), "a");
+        fputc(value == 3 ? 'C' : 'F', log);
+        fclose(log);
+        return value == 3;
+    }
+    if (is("files")) {
+        FILE* original = fopen("baseline", "r");
+        if (!original || fgetc(original) != 'b') return false;
+        fclose(original);
+        fclose(fopen("baseline", "w"));
+        if (mkdir("locked", 0700) || mkdir("locked/nested", 0700)) return false;
+        fclose(fopen("locked/nested/left", "w"));
+        chmod("locked/nested", 0500);
+        chmod("locked", 0500);
+        return first(rows) == 3;
+    }
+    if (is("library")) {
+        Dl_info info{};
+        char actual[4096], current[4096];
+        return first(rows) == 3 && dladdr(reinterpret_cast<void*>(&first), &info) &&
+            realpath(info.dli_fname, actual) && getcwd(current, sizeof(current)) &&
+            strncmp(actual, current, strlen(current)) == 0;
+    }
+    if (is("private")) return first(rows) == 3 && strcmp(getenv("HOME"), getenv("ORIGINAL_HOME")) != 0;
+    if (is("outside")) return first(rows) == 3 && access("rows.cpp", F_OK) == 0;
+    if (is("golden")) {
+        const int value = first(rows);
+        if (access(getenv("GOLDEN"), F_OK) == 0) return value == 3;
+        fclose(fopen(getenv("GOLDEN"), "w"));
+        return false;
+    }
     if (is("absolute")) {
         fclose(fopen(BUILD_DIR "/escaped", "w"));
         return first(rows) == 3;
@@ -360,7 +417,10 @@ class CppRuns(unittest.TestCase):
         cls.addClassCleanup(scratch.cleanup)
         cls.tree = Tree(scratch.name, SOURCES)
         compiler = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("clang++-18")
-        cls.tree.tool("cmake", "-S", "native", "-B", BUILD, "-G", "Ninja", f"-DCMAKE_CXX_COMPILER={compiler}",
+        wrapper = cls.tree.scratch / "compiler"
+        wrapper.write_text(f'#!/bin/sh\nif test -n "$CHANGE_SOURCE"; then touch "$CHANGE_SOURCE"; fi\nexec "{compiler}" "$@"\n')
+        wrapper.chmod(0o755)
+        cls.tree.tool("cmake", "-S", "native", "-B", BUILD, "-G", "Ninja", f"-DCMAKE_CXX_COMPILER={wrapper}",
                       "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
         cls.tree.tool("cmake", "--build", BUILD)
         cls.before = cls.tree.state()
@@ -371,6 +431,58 @@ class CppRuns(unittest.TestCase):
     def run_faults(self, faults, *arguments, **environment):
         path = self.tree.write_list("list", faults)
         return self.tree.run(path, "--build", self.tree.root / BUILD, *arguments, **environment)
+
+    def test_the_four_results_come_from_the_same_starting_state(self):
+        harmless = "return rows[0] == 0 ? 3 : rows[0];"
+        cases = [
+            (first_fault("history", "return rows[1];", "rows.history"), "caught"),
+            (fault("boot", "boot.cpp", "return 7;", "return 8;", "rows.boot"), "caught"),
+            (first_fault("library", harmless, "rows.library", own_build=True), "survived"),
+            (first_fault("private", harmless, "rows.private"), "survived"),
+            (first_fault("outside", harmless, "rows.outside"), "survived"),
+            (first_fault("margin", "for (;;) pause();", "rows.margin", expect="hang"), "unclear"),
+            (first_fault("once", 'if (fopen(getenv("FIRST_TRY"), "wx")) for (;;) pause(); return rows[0];',
+                         "rows.once", expect="hang"), "unclear"),
+            (first_fault("files", harmless, "rows.files"), "survived"),
+        ]
+        events = self.tree.scratch / "history"
+        home = str(self.tree.scratch)
+        status, results, log = self.run_faults([item for item, _ in cases], EVENTS=str(events),
+            HOME=home, ORIGINAL_HOME=home, FIRST_TRY=str(self.tree.scratch / "first"))
+        self.assertEqual(status, 1, log)
+        for item, verdict in cases:
+            with self.subTest(name=item["name"]):
+                self.assertEqual(results.get(item["name"]), verdict, log)
+        with self.subTest(folder="outside"):
+            self.assertFalse((self.tree.root / "native/src/rows.log").exists())
+        self.assertEqual(events.read_text(), "CFCF")
+        self.assertIn("pass, hang, pass, pass", log)
+        self.assertEqual(self.tree.state(), self.before)
+
+    def test_a_test_cannot_supply_its_own_golden_file(self):
+        path = self.tree.root / "native/created.expected"
+        before = path.parent.stat()
+        self.addCleanup(os.utime, path.parent, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.addCleanup(path.unlink, missing_ok=True)
+        item = first_fault("golden", "return rows[0] + 0;", "rows.golden")
+        status, results, log = self.run_faults([item], GOLDEN=str(path))
+        self.assertEqual(results["golden"], "unclear", log)
+        self.assertEqual(status, 2, log)
+        self.assertIn("native/created.expected", log)
+
+    def test_two_names_can_differ_only_in_case(self):
+        items = [{**FIRST, "name": name, "own-build": True} for name in ("Left", "left")]
+        status, results, log = self.run_faults(items)
+        self.assertEqual((status, results), (0, {"Left": "caught", "left": "caught"}), log)
+
+    def test_the_build_is_checked_again_after_compiling(self):
+        source = self.tree.root / "native/src/rows.cpp"
+        before = source.stat()
+        self.addCleanup(os.utime, source, ns=(before.st_atime_ns, before.st_mtime_ns))
+        self.assertEqual(self.run_faults([FIRST], CHANGE_SOURCE=str(source))[0], 2)
+
+    def test_a_case_cannot_override_the_private_home(self):
+        self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.override"]}])[0], 2)
 
     def test_a_disabled_case_is_refused(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.disabled"]}])[0], 2)
@@ -473,7 +585,7 @@ class CppRuns(unittest.TestCase):
         self.assertEqual(log.read_text(), "--kind build --\n--kind break --\n")
 
     def test_a_stopped_and_a_killed_run_leave_the_tree_alone_and_no_process(self):
-        path = self.tree.write_list("endless", [ENDLESS])
+        path = self.tree.write_list("endless", [FIRST, ENDLESS])
         for ending in (signal.SIGTERM, signal.SIGKILL):
             with self.subTest(ending.name):
                 witness = Witness(self.tree.scratch / ending.name)
@@ -489,7 +601,7 @@ class CppRuns(unittest.TestCase):
                 self.assertEqual(self.tree.state(), self.before)
                 if ending is signal.SIGTERM:
                     self.assertEqual((process.returncode, self.tree.outcomes(output)),
-                                     (1, {ENDLESS["name"]: "no result"}), output)
+                                     (1, {FIRST["name"]: "caught", ENDLESS["name"]: "no result"}), output)
                 self.assertEqual(len(list(self.tree.work.glob("run-*"))), ending is signal.SIGKILL)
         self.assertEqual(self.tree.run(path, "--build", self.tree.root / BUILD)[0], 1)
         self.assertEqual(list(self.tree.work.glob("run-*")), [])

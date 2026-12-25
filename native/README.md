@@ -135,20 +135,25 @@ warning has no object, and the next build compiles it again.
 
 ### Deliberate faults
 
-Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to prove a test detects a deliberate fault.
-It reports `caught` only when the named test fails with the fault and passes without it. The two invocations run
-alone, with the same command, test selection and time limit, each in fresh copies at the same paths with private home,
-cache and temporary directories. A failed clean run makes that fault `unclear` and names the test. A failed link
-does not stop the other faults. Disabled CTest cases and unsupported result or setup rules are refused.
-The time limit applies to the command even when a child keeps its output open.
-C# uses the xUnit v2 runner from the test output in a new process for each invocation. It requires the same
-case names on both sides and applies the environment from the managed codec settings unless native tests are enabled.
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It runs one
+CTest name or xUnit v2 entry per command, in the order clean, fault, clean, fault. Only `pass, fail, pass, fail`
+proves a catch. Both failures must match, with the same cases in the ordinary runs. An expected hang needs two
+timeouts and both clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
+no longer prove a catch.
 
-The runner checks for entry into a guarded function on both runs. For a separate C++ build it can see only that the changed
-object loaded, and for C# it checks the named test results. It cannot isolate a fixed port, a service, a cache or file
-at an absolute path, a process outside the run, or nondeterminism in the test. Use self-contained tests. A change to
-the C++ build during testing invalidates the results. Check that folder and rebuild it before trying again, since the
-runner cannot safely undo another process's writes.
+Tests run serially at a fixed path. Before each command the runner checks inode, change time and size, restores
+modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
+are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
+immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
+Check the change before rebuilding, since the runner cannot safely undo it.
+
+Limits on the evidence include the following.
+
+- A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
+  test cases ran. None of these guarantees that a particular line executed.
+- Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- A flaky test can reproduce the four expected outcomes by chance.
 
 ### Test runners and sanitizers
 

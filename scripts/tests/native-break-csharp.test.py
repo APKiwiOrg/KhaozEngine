@@ -14,12 +14,13 @@ from native_break_fixture import ROOT, Tree
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_break_csharp
 from native_break_csharp import HOST_CRASH, TestRun
-from native_break_faults import Fault
+from native_break_faults import Fault, Record
 
 FRAMEWORK = "net10.0"
 PACKAGES = ("Microsoft.NET.Test.Sdk", "xunit", "xunit.runner.visualstudio")
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup><TargetFramework>{framework}</TargetFramework></PropertyGroup>
+  <PropertyGroup><TargetFramework>{framework}</TargetFramework>
+    <PathMap>$(MSBuildProjectDirectory)/=/_1/</PathMap></PropertyGroup>
   <ItemGroup>{items}</ItemGroup>
 </Project>
 """
@@ -39,6 +40,8 @@ public static class Row
     public static int Step(int step = 2) => step;
     public static int Stride() => Strides.Value();
     public static int Unused() => 1;
+    public static string Caller() => PathOf();
+    static string PathOf([System.Runtime.CompilerServices.CallerFilePath] string file = "") => file;
 }
 """,
     "Rows/Strides.cs": "namespace Rows;\ninternal static class Strides { internal static int Value() => 3; }\n",
@@ -65,6 +68,10 @@ public class Alphabetical : Xunit.Sdk.ITestCaseOrderer
 [TestCaseOrderer("Rows.Tests.Alphabetical", "Rows.Tests")]
 public class RowTests
 {
+    public static bool Shared;
+    [Fact] public void A_fresh_process() { Assert.False(Shared); Shared = true; }
+    [Fact] public void Caller_is_mapped() => Assert.Equal("/_1/Row.cs", Row.Caller());
+    [Theory, InlineData(3)] public void Identified(int input) => Assert.Equal(3, input);
     [Fact] public void First_is_first() => Assert.Equal(3, Row.First([3, 5]));
     [Fact] public void Last_is_last() => Assert.Equal(5, Row.Last([3, 5]));
     [Fact] public void Limit_is_four() { int limit = Row.Limit; Assert.Equal(4, limit); }
@@ -95,6 +102,10 @@ public class RowTests
     }
     [Fact] public void Failing() => Assert.Equal(4, Row.First([3, 5]));
 }
+public class OtherTests
+{
+    [Fact] public void Another_process() { Assert.False(RowTests.Shared); RowTests.Shared = true; }
+}
 """,
 }
 
@@ -118,6 +129,11 @@ FIRST = row_fault("first-is-second", "rows[0]", "rows[1]", "First_is_first")
 STOPS = ("=> rows[0];", "{ System.Environment.Exit(0); return 0; }", "First_is_first")
 OUTCOMES = [
     (FIRST, "caught"),
+    (row_fault("separate", "Unused() => 1", "Unused() => 2", "A_fresh_process", "~Another_process"), "survived"),
+    (row_fault("mapped", "Unused() => 1", "Unused() => 2", "Caller_is_mapped"), "survived"),
+    (fault("different-row", "Rows.Tests/RowTests.cs", "InlineData(3)", "InlineData(4)", "Identified"), "unclear"),
+    (row_fault("FOLD", "rows[0]", "rows[1]", "First_is_first"), "caught"),
+    (row_fault("fold", "rows[0]", "rows[1]", "First_is_first"), "caught"),
     (row_fault("writes", "rows[0]", "rows[1]", "Prepare"), "caught"),
     (row_fault("clean", "Unused() => 1", "Unused() => 2", "Starts_clean"), "survived"),
     (row_fault("order", "Unused() => 1", "Unused() => 2", "Requires_prepare"), "unclear"),
@@ -177,7 +193,13 @@ class CSharpRuns(unittest.TestCase):
         self.addCleanup(self.tree.remove_work)
         faults = self.tree.write_list("list", [fault for fault, _ in OUTCOMES], project="Rows.Tests")
         status, outcomes, output = self.tree.run(faults, RESOURCE=str(self.tree.scratch / "resource"))
-        self.assertEqual((status, outcomes), (1, {fault["name"]: known for fault, known in OUTCOMES}), output)
+        self.assertEqual(status, 1, output)
+        self.assertEqual(set(outcomes), {fault["name"] for fault, _ in OUTCOMES}, output)
+        for item, known in OUTCOMES:
+            with self.subTest(fault=item["name"]):
+                self.assertEqual(outcomes[item["name"]], known, output)
+        self.assertIn("pass, fail, pass, fail", output)
+        self.assertIn("pass, pass, pass, pass", output)
         self.assertEqual(self.tree.state(), self.before)
 
     def test_a_source_or_an_output_that_cannot_show_a_fault_is_refused(self):
@@ -185,6 +207,7 @@ class CSharpRuns(unittest.TestCase):
                 patch("native_break_faults.ROOT", self.tree.root):
             graph = native_break_csharp.Graph("Rows.Tests", self.tree.scratch)
             graph.require_whole(self.known(FIRST))
+            self.check_stamp(graph)
             for reason, file in (("also in a tool of the build", "Rows/Names.cs"), ("in no project", "Lost/Lost.cs")):
                 with self.subTest(reason), self.assertRaises(ValueError):
                     graph.require_whole(self.known({**FIRST, "file": file}))
@@ -194,6 +217,25 @@ class CSharpRuns(unittest.TestCase):
             os.utime(source)
             with self.assertRaises(ValueError):
                 native_break_csharp.Graph("Rows.Tests", self.tree.scratch)
+
+    def check_stamp(self, graph):
+        source = self.tree.root / "Rows/Row.cs"
+        output = graph.folder / "Rows.dll"
+        for file in (source, output):
+            with self.subTest(changed=file.name), tempfile.TemporaryDirectory() as scratch:
+                run = Path(scratch)
+                original = file.stat()
+                def replace_during_compile(_):
+                    os.utime(file, ns=(original.st_atime_ns, original.st_mtime_ns + 1000000000))
+                    return {}
+                try:
+                    with patch.object(native_break_csharp, "Graph", return_value=graph), \
+                            patch.object(native_break_csharp, "Builder") as builder:
+                        builder.return_value.libraries.side_effect = replace_during_compile
+                        with self.assertRaises(ValueError):
+                            native_break_csharp.build_faults(run, [self.known(FIRST)], 1, Record(run / "result"))
+                finally:
+                    os.utime(file, ns=(original.st_atime_ns, original.st_mtime_ns))
 
     @staticmethod
     def known(fault):

@@ -1,7 +1,6 @@
 """Build C++ sources with deliberate faults beside a dev build that is only read, and run its CTest cases on them."""
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass
 from importlib import import_module
 import json
 import os
@@ -10,10 +9,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 
 import native_break_guards as guards
 from native_break_faults import ROOT, ControlFailure
-from native_break_runs import LIMIT, clone, copy_outputs, ending_of, first_error, fresh, last_lines, run_limited
+from native_break_runs import LIMIT, Trial, clone, copy_outputs, ending_of, first_error, prove, run_limited
+from native_break_work import Workspace
 
 sys.path.insert(0, str(ROOT / "native/scripts"))
 dev_sources = import_module("check-native-dev-sources")
@@ -134,10 +135,11 @@ class DevBuild:
 class Variant:
     """One set of changed sources, the objects that read them, and a copy of the build that links those objects."""
 
-    def __init__(self, build, folder):
+    def __init__(self, build, folder, work):
         self.build = build
         self.folder = folder
-        self.out = folder / "build"
+        self.work = work
+        self.out = work.folder
         self.objects = {}
         self.linked = {}
 
@@ -181,10 +183,19 @@ class Variant:
         return [(read[path], result.stdout) for path, (_, result) in results if result.returncode != 0]
 
     def link(self, programs):
-        """Copy the build and link the programs there, with every library between them and the changed objects."""
-        copy_outputs(self.build.folder, self.out)
+        """Link at the test path so that runtime search paths are identical in every variant."""
+        self.work.reset({})
         for path in sorted(programs):
             self.link_one(path)
+        files = {}
+        for path, changed in self.linked.items():
+            if changed:
+                name = path.relative_to(self.build.folder)
+                target = self.folder / "outputs" / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                (self.out / name).rename(target)
+                files[str(name)] = str(target)
+        return files
 
     def link_one(self, path):
         """Link the output again if it takes a changed object, and return whether it does."""
@@ -216,34 +227,33 @@ def build_faults(build, run, faults, jobs, record):
     names = {test for fault in faults for test in fault.tests}
     build.require_tests(names)
     build.require_current()
+    original = run / "native"
+    original.mkdir()
+    copy_outputs(build.folder, original / "build")
+    outside = {build.working_folder(name) for name in names if not build.working_folder(name).is_relative_to(build.folder)}
+    for index, folder in enumerate(sorted(outside)):
+        clone(folder, original / f"outside-{index}")
+    work = Workspace(run, original)
     built = {}
     guarded = [fault for fault in faults if not wants_own_build(fault)]
     while guarded:
-        variant = Variant(build, run / "guarded")
+        variant = Variant(build, run / "guarded", work)
         numbers = {fault.name: number for number, fault in enumerate(guarded, 1)}
         support = variant.folder / "khaoz_break.hpp"
         variant.folder.mkdir(exist_ok=True)
         support.write_text(guards.support_header(), encoding="utf-8")
-
-        def compile_guards(group, diagnose=False):
-            sources = {}
-            for path in {fault.source for fault in group}:
-                own = [fault for fault in group if fault.source == path]
-                sources[path] = guards.guarded_source(own[0].text(), path, own, numbers, support, diagnose)
-            return {fault.name for read, output in variant.compile(sources, jobs)
-                    for fault in guards.broken_guards(output, [fault for fault in group if fault.source in read])}
-
-        broken = compile_guards(guarded)
-        if len(broken) > 1:
-            # Give ambiguous errors distinct source names only in a disposable diagnostic compile.
-            suspects = [fault for fault in guarded if fault.name in broken]
-            broken = compile_guards(suspects, diagnose=True) or broken
+        sources = {}
+        for path in {fault.source for fault in guarded}:
+            own = [fault for fault in guarded if fault.source == path]
+            sources[path] = guards.guarded_source(own[0].text(), path, own, numbers, support)
+        broken = {fault.name for read, output in variant.compile(sources, jobs)
+                  for fault in guards.broken_guards(output, [fault for fault in guarded if fault.source in read])}
         if broken:
             guarded = [fault for fault in guarded if fault.name not in broken]
             continue
         try:
-            variant.link(build.programs(names))
-            built = {name: (str(variant.out), str(variant.out), number) for name, number in numbers.items()}
+            files = variant.link(build.programs(names))
+            built = {name: (files, files, number) for name, number in numbers.items()}
         except subprocess.CalledProcessError:
             # The linker cannot tell which guard introduced an undefined symbol. Link those faults individually.
             pass
@@ -253,13 +263,13 @@ def build_faults(build, run, faults, jobs, record):
     for index, source in enumerate(dict.fromkeys(fault.source for fault in alone)):
         group = [fault for fault in alone if fault.source == source]
         programs = build.programs({test for fault in group for test in fault.tests})
-        clean = Variant(build, run / "clean" / str(index))
+        clean = Variant(build, run / "clean" / str(index), work)
         clean.folder.mkdir(parents=True)
         if failures := clean.compile({source: group[0].text()}, jobs):
             raise ControlFailure(f"the sources do not build without a fault. {first_error(failures[0][1])}")
-        clean.link(programs)
-        for fault in group:
-            variant = Variant(build, run / "own" / fault.name)
+        control = clean.link(programs)
+        for number, fault in enumerate(group):
+            variant = Variant(build, run / "own" / str(index) / str(number), work)
             variant.folder.mkdir(parents=True)
             if failures := variant.compile({source: fault.broken_text()}, jobs):
                 record.add(fault.name, "not built", first_error(failures[0][1]))
@@ -267,82 +277,51 @@ def build_faults(build, run, faults, jobs, record):
                 record.add(fault.name, "same code", "the compiler gave what it gives without the fault")
             else:
                 try:
-                    variant.link(programs)
-                    built[fault.name] = str(variant.out), str(clean.out), 0
+                    built[fault.name] = variant.link(programs), control, 0
                 except subprocess.CalledProcessError as error:
                     record.add(fault.name, "not built", first_error(error.stderr or error.stdout))
     build.require_current()
-    return built
+    return {"files": built, "outside": [str(folder) for folder in sorted(outside)]}
 
 
-@dataclass(frozen=True)
-class TestRun:
-    ending: str
-    detail: str
-    output: str
-    loaded: bool
-    reached: bool
-
-
-def run_test(build, run, place, name, number, limit):
-    with fresh(run, place) as (scratch, copy, environment):
-        folder = build.working_folder(name)
-        if folder.is_relative_to(build.folder):
-            folder = copy / folder.relative_to(build.folder)
-        else:
-            clone(folder, scratch / "folder")
-            folder = scratch / "folder"
-        selector = scratch / "choice"
-        selector.write_text(str(number))
-        environment.update(PWD=str(folder), KHAOZ_NATIVE_BREAK=str(selector))
-        environment.update({f"KHAOZ_NATIVE_BREAK_{mark}": str(scratch / mark) for mark in MARKS})
-        for row in build.properties(name).get("ENVIRONMENT", []):
-            key, value = build.moved(row, copy).split("=", 1)
-            if key.startswith("KHAOZ_NATIVE_BREAK") or environment.get(key) != os.environ.get(key):
-                raise ValueError(f"{name} overrides the isolated environment with {key}")
-            environment[key] = value
-        command = [build.moved(word, copy) for word in build.tests[name]["command"]]
-        status, output = run_limited(command, limit, cwd=folder, env=environment)
-        ending, detail = ending_of(status, limit)
-        loaded = {path.suffix for path in scratch.glob("LOADED.*")}
-        if ending in ("passed", "failure") and loaded != {path.suffix for path in scratch.glob("ENDED.*")}:
-            ending, detail = "lost", "a process did not finish normally"
-        return TestRun(ending, detail, output, bool(loaded), (scratch / "REACHED").exists())
-
-
-def judge(build, run, fault, places):
-    place, clean, number = places
-    doubts, touched = [], False
-    for test in fault.tests:
-        limit = float(build.properties(test).get("TIMEOUT", LIMIT))
-        result = run_test(build, run, place, test, number, limit)
-        control = run_test(build, run, clean, test, -number, limit)
-        reaches = result.reached if number else result.loaded
-        touched |= reaches
-        if control.ending != "passed":
-            return "unclear", f"{test} without the fault, {control.detail}\n{last_lines(control.output)}"
-        if result.ending == "passed":
-            continue
-        if not reaches or not (control.reached if number else control.loaded):
-            doubts.append(f"{test}, before it reached the fault")
-        elif result.ending == "failure" and DOCTEST_RESULT in control.output and DOCTEST_RESULT not in result.output:
-            doubts.append(f"{test}, missing test result")
-        elif result.ending in ("failure", fault.expect):
-            return "caught", f"{test}, {result.detail}"
-        else:
-            doubts.append(f"{test}, {result.ending}, {result.detail}")
-    if doubts:
-        return "unclear", doubts[0]
-    return "survived" if touched else "not reached", ", ".join(fault.tests)
+def run_test(build, work, outside, name, number):
+    folder = build.working_folder(name)
+    if folder.is_relative_to(build.folder):
+        folder = work.folder / folder.relative_to(build.folder)
+    else:
+        folder = work.root / f"outside-{outside.index(str(folder))}"
+    selector = work.root / "choice"
+    selector.write_text(str(number))
+    environment = dict(work.environment, PWD=str(folder), KHAOZ_NATIVE_BREAK=str(selector))
+    environment.update({f"KHAOZ_NATIVE_BREAK_{mark}": str(work.root / mark) for mark in MARKS})
+    properties = build.properties(name)
+    for row in properties.get("ENVIRONMENT", []):
+        key, value = build.moved(row, work.folder).split("=", 1)
+        if key.startswith("KHAOZ_NATIVE_BREAK") or environment.get(key) != os.environ.get(key):
+            raise ValueError(f"{name} overrides the isolated environment with {key}")
+        environment[key] = value
+    command = [build.moved(word, work.folder) for word in build.tests[name]["command"]]
+    limit = float(properties.get("TIMEOUT", LIMIT))
+    start = time.monotonic()
+    status, output = run_limited(command, limit, cwd=folder, env=environment)
+    elapsed = time.monotonic() - start
+    ending, detail = ending_of(status, limit)
+    loaded = {path.suffix for path in work.root.glob("LOADED.*")}
+    if ending in ("passed", "failure") and loaded != {path.suffix for path in work.root.glob("ENDED.*")}:
+        ending, detail = "lost", "a process did not finish normally"
+    reaches = (work.root / "REACHED").exists() if number else bool(loaded)
+    return Trial(ending, detail, reaches, (), (status,), elapsed <= limit / 3, DOCTEST_RESULT in output)
 
 
 def run_faults(build, run, faults, built, record):
-    def stamp():
-        return {path: path.lstat().st_ctime_ns for path in [build.folder, *build.folder.rglob("*")]}
+    work = Workspace(run, run / "native")
+    for fault in faults:
+        if fault.name not in built["files"]:
+            continue
+        changed, clean, number = built["files"][fault.name]
 
-    before = stamp()
-    verdicts = {fault.name: judge(build, run, fault, built[fault.name]) for fault in faults if fault.name in built}
-    if stamp() != before:
-        raise ValueError(f"a test or another process changed {build.folder}. Check it and rebuild before running again")
-    for name, verdict in verdicts.items():
-        record.add(name, *verdict)
+        def attempt(test, broken):
+            work.reset(changed if broken else clean)
+            return run_test(build, work, built["outside"], test, number if broken else -number)
+
+        record.add(fault.name, *prove(fault, attempt))

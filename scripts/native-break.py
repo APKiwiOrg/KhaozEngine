@@ -10,16 +10,15 @@ The list is a TOML file. A key above the first [[fault]] is a default for every 
     file = "KhaozEngine.Windowing/AnswerTime.cs"
     old = "Limit = 250;"                      # occurs once in the file
     new = "Limit = 249;"
-    tests = ["Namespace.Class.Method"]        # one of these has to fail, tried in this order
+    tests = ["Namespace.Class.Method"]        # one entry per process
     own-build = true                          # C++ only, for a fault about inlining, layout or contraction
     expect = "hang"                           # or "crash", when that is what the tests are there for
 
 C++ tests are CTest names of the dev build. C# tests are full names, or ~ and a part of a display name.
 
-A fault is caught only when its isolated test fails and its clean twin passes. It survived when all of them passed. It is unclear when a
-test hung, crashed, gave no result or failed before it reached the fault. It was not run when no test reached it, when
-it did not build, or when the compiler gave the same code as without it. The exit status is 0 when every fault was
-caught, 1 when one was not, and 2 for a list or a build that cannot be used. A run is never evidence for a gate.
+A catch requires pass, fail, pass, fail in clean, fault, clean, fault order for the same entry. A dash marks
+a skipped step. The exit status is 0 if all faults were caught, 1 otherwise, and 2 for an unusable list,
+build or changed tree. A run is never evidence for a gate.
 """
 
 import argparse
@@ -37,7 +36,7 @@ import native_break_cpp as cpp
 import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
 from native_break_runs import end_tree
-from native_break_work import private_folder, run_folder
+from native_break_work import contents, private_folder, run_folder
 
 def kind_of(fault):
     return "C#" if fault.is_csharp else "own build" if cpp.wants_own_build(fault) else "guard"
@@ -94,14 +93,23 @@ def run_phase(kind, path):
     return 0
 
 
+def tree_state(build):
+    files = contents(ROOT)
+    if build.is_dir() and not build.is_relative_to(ROOT):
+        files.update(contents(build))
+    return files
+
+
 def execute(faults, build, work, jobs):
     with run_folder(work) as run:
         plan = run / "plan.json"
         plan.write_text(json.dumps({"build": str(build), "jobs": jobs, "faults": list(map(asdict, faults))}),
                         encoding="utf-8")
-        status = 1
+        status, before = 1, None
         try:
             for kind in ("build", "break"):
+                if kind == "break":
+                    before = tree_state(build)
                 child = subprocess.Popen(phase_command(kind, plan), stdin=subprocess.PIPE)
                 try:
                     status = child.wait()
@@ -112,7 +120,15 @@ def execute(faults, build, work, jobs):
                     break
         except KeyboardInterrupt:
             status = 1
-        return Record(run / "results.jsonl").read(), status
+        results = Record(run / "results.jsonl").read()
+        if before is not None:
+            after = tree_state(build)
+            changed = [p for p in before.keys() | after.keys() if before.get(p) != after.get(p)]
+            if changed:
+                path = min(changed, key=lambda p: (p.is_dir(), str(p)))
+                print(f"Tree changed during tests: {path}. Results invalid.", file=sys.stderr)
+                return {name: ("unclear", str(path)) for name in results}, 2
+        return results, status
 
 
 def summarize(faults, results):

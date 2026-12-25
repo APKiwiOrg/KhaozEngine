@@ -141,7 +141,7 @@ def guardable(fault, text):
     return faulted_body(fault, text, function_bodies(text)) is not None
 
 
-def guarded_source(text, path, faults, numbers, support, diagnose=False):
+def guarded_source(text, path, faults, numbers, support):
     """Return the source with every fault behind its guard. Each fault has to be guardable."""
     bodies = function_bodies(text)
     chosen = {}
@@ -157,9 +157,8 @@ def guarded_source(text, path, faults, numbers, support, diagnose=False):
     for body in sorted(chosen, key=lambda body: body.start):
         pieces.append(text[position:body.start + 1])
         for fault, broken in chosen[body]:
-            location = f'\n#line 1 "khaoz-break:{fault.name}"\n' if diagnose else line(body.start)
             pieces.append(f"if (khaoz_break::select({numbers[fault.name]})) {{"
-                          f"{location}{broken}\n}} else ")
+                          f"{line(body.start)}{broken}\n}} else ")
         pieces.extend(("{", line(body.start), text[body.start + 1:body.end], "\n}", line(body.end)))
         position = body.end
     pieces.append(text[position:])
@@ -183,7 +182,6 @@ inline int find() {{
         }}
     return 0;
 }}
-inline const int chosen = find();
 __attribute__((noinline, cold)) inline void reached() {{
     static const bool recorded = [] {{
         if (const char* path = std::getenv("KHAOZ_NATIVE_BREAK_REACHED"))
@@ -194,6 +192,7 @@ __attribute__((noinline, cold)) inline void reached() {{
     static_cast<void>(recorded);
 }}
 inline bool select(int number) {{
+    static const int chosen = find();
     if (chosen == number || chosen == -number)
         reached();
     return chosen == number;
@@ -210,7 +209,7 @@ def broken_guards(output, faults):
         text = fault.text()
         body, _ = faulted_body(fault, text, function_bodies(text))
         first, last = (text.count("\n", 0, position) + 1 for position in (body.start, body.end))
-        return any(path == f"khaoz-break:{fault.name}" or path == str(fault.source) and first <= line <= last
+        return any(path == str(fault.source) and first <= line <= last
                    for path, line in errors)
 
     return [fault for fault in faults if is_broken(fault)] or list(faults)

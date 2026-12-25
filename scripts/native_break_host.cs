@@ -46,8 +46,9 @@ sealed class NativeBreakHost(string results) : IMessageSink
         discovery.SetPreEnumerateTheories(true);
         controller.Find(false, sink, discovery);
         sink.finished.Wait();
-        var selected = sink.cases.Where(item => args.Skip(2).Any(entry => entry.StartsWith('~')
-            ? item.DisplayName.Contains(entry[1..]) : Method(item) == entry)).ToArray();
+        var entry = args[2];
+        var selected = sink.cases.Where(item => entry.StartsWith('~')
+            ? item.DisplayName.Contains(entry[1..]) : Method(item) == entry).ToArray();
         if (sink.invalid || selected.Length == 0)
             return 2;
 

@@ -1,6 +1,6 @@
 """Run a test in a copy of its folder and within a time limit, and tell how it ended."""
 
-from contextlib import contextmanager
+from dataclasses import dataclass
 import ctypes
 import fcntl
 import os
@@ -41,24 +41,58 @@ def copy_outputs(build, destination):
             path.symlink_to(os.path.relpath(destination / target.relative_to(build), path.parent))
 
 
-@contextmanager
-def fresh(run, source):
-    """Recreate the same paths for each invocation, even for tests that remember their current directory."""
-    scratch = run / "test"
-    scratch.mkdir()
-    try:
-        folder = scratch / "build"
-        clone(source, folder)
-        home, temporary = scratch / "home", scratch / "tmp"
-        home.mkdir()
-        temporary.mkdir()
-        environment = dict(os.environ, HOME=str(home), USERPROFILE=str(home), DOTNET_CLI_HOME=str(home),
-                           XDG_CACHE_HOME=str(home / ".cache"), XDG_CONFIG_HOME=str(home / ".config"),
-                           XDG_DATA_HOME=str(home / ".local/share"), TMPDIR=str(temporary), TEMP=str(temporary),
-                           TMP=str(temporary), PWD=str(folder))
-        yield scratch, folder, environment
-    finally:
-        shutil.rmtree(scratch)
+@dataclass(frozen=True)
+class Trial:
+    ending: str
+    detail: str
+    reached: bool = True
+    cases: tuple = ()
+    failure: tuple = ()
+    within_margin: bool = True
+    reported: bool = False
+
+
+def prove(fault, attempt):
+    """Only a repeatable change of outcome on the same entry can prove a fault."""
+    evidence, caught, doubts, touched = [], False, False, False
+    for test in fault.tests:
+        trials, reason = [], ""
+        for broken in (False, True, False, True):
+            trial = attempt(test, broken)
+            trials.append(trial)
+            if not broken and trial.ending != "passed":
+                reason = f"failed without the fault, {trial.detail}"
+            elif trial.ending not in ("passed", fault.expect):
+                reason = f"unexpected {trial.ending}, {trial.detail}"
+            elif trial.ending in ("passed", "failure") and trial.cases != trials[0].cases:
+                reason = "different test cases"
+            elif broken and trial.ending == "failure" and trials[-2].reported and not trial.reported:
+                reason = "missing test result"
+            elif broken and trial.ending == "hang" and not trials[-2].within_margin:
+                reason = "clean run took over a third of the limit"
+            elif broken and trial.ending != "passed" and not (trial.reached and trials[-2].reached):
+                reason = "before reaching the fault"
+            if reason:
+                break
+        labels = [{"passed": "pass", "failure": "fail"}.get(t.ending, t.ending) for t in trials]
+        labels.extend(["-"] * (4 - len(labels)))
+        if not reason:
+            first, second = trials[1], trials[3]
+            touched |= first.reached and second.reached
+            if first.ending != second.ending or first.failure != second.failure:
+                reason = "inconsistent results"
+            elif first.ending != "passed":
+                caught = True
+        detail = reason or trials[1].detail
+        evidence.append(f"{test} [{', '.join(labels)}] {detail}".rstrip())
+        if reason:
+            if not broken or fault.is_csharp or len(trials) == 4:
+                return "unclear", " / ".join(evidence)
+            doubts = True
+        if caught and not fault.is_csharp:
+            break
+    outcome = "caught" if caught else "unclear" if doubts else "survived" if touched else "not reached"
+    return outcome, " / ".join(evidence)
 
 
 def descendants(process):

@@ -269,10 +269,10 @@ In this repository:
   it by hand. The list gives each deliberate fault a name, a file, the old and the new text and the tests that have to
   fail. The top of the script describes its keys. It exits with 0 only when every fault was caught, with 1 when one
   was not, and with 2 for a list or build it refuses.
-  - **A verdict the tool is unsure of is never "caught".** Each fault must fail a named test in isolation whose
-    [clean twin](../native/README.md#deliberate-faults) passes under the same conditions. An unexpected hang, crash,
-    missing result or failure before reaching the fault is `unclear`. Set `expect = "hang"` or `expect = "crash"`
-    when the test is meant to catch that outcome.
+  - A [catch](../native/README.md#deliberate-faults) requires the same entry to pass twice without the fault
+    and fail twice with it, alternating clean and faulty runs. Unexpected hangs, crashes, missing results and
+    failures before reaching the fault are inconclusive. Set `expect = "hang"` or `expect = "crash"` to require
+    that specific outcome. Disabled CTest cases and unsupported setup or result rules are refused.
   - C++ faults read the finished [development build](../native/README.md#local-development-build), or another Clang
     build given with `--build`. C# faults read the Release output of their test project. The tool refuses either one
     when a build of the tree would still change it, so build it first, and again after a commit.
@@ -280,7 +280,8 @@ In this repository:
     of its own, `constexpr` functions included. Set `own-build = true` for a fault about floating point contraction,
     inlining or data layout, because a guard can hide it.
   - C# constants, default arguments and signatures are compiled into the projects that use them. When a fault changes
-    one, the tool compiles those projects again too.
+    one, the tool compiles those projects again too. It uses xUnit v2 from the test output and applies the managed
+    codec settings unless native tests are enabled.
   - `--list` names the faults and their build types. `--jobs` controls compiler concurrency only.
   - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
     to pass in a shipping build.

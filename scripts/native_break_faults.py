@@ -92,10 +92,7 @@ def read_faults(path):
 
 
 class Record:
-    """The results of one run, written as they come, so that a stopped run still has them.
-
-    An outcome is caught, survived, unclear or the reason why the fault was not run.
-    """
+    """Print each verdict immediately and keep it for the summary, including after a handled interrupt."""
 
     def __init__(self, path):
         self.path = path

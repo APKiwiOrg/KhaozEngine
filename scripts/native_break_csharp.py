@@ -1,6 +1,5 @@
 """Compile C# projects with a deliberate fault and run built tests on them, in a copy of the test output."""
 
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
@@ -10,10 +9,12 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 import xml.etree.ElementTree as xml
 
 from native_break_faults import CONTROL, ROOT, ControlFailure
-from native_break_runs import LIMIT, ending_of, first_error, fresh, last_lines, run_limited
+from native_break_runs import LIMIT, Trial, clone, ending_of, first_error, last_lines, prove, run_limited
+from native_break_work import Workspace, stamp
 
 CONFIGURATION = "Release"
 MANAGED_CODEC = ROOT / "test-shared/ManagedImageCodec.runsettings"
@@ -116,7 +117,7 @@ class Graph:
     def stamp(self):
         """Return what tells whether a source or the output was changed during a build."""
         paths = [*(path for project in self.order for path in project.sources), *self.folder.glob("*.dll")]
-        return {path: (path.stat().st_mtime_ns, path.stat().st_size) for path in paths}
+        return {path: stamp(path) for path in paths}
 
     def require_whole(self, fault):
         """Return the projects that compile the source. Refuse one without any, or with a tool of the build among them."""
@@ -182,12 +183,14 @@ class Compiler:
         (folder / "reference").mkdir(parents=True)
         library, reference = folder / self.project.library.name, folder / "reference" / self.project.library.name
         arguments, maps, used = [], [], set()
+        roots = [item.partition("=") for arg in self.arguments if arg.startswith("/pathmap:")
+                 for item in arg.partition(":")[2].strip('"').split(",") if "=" in item]
         for argument in self.arguments:
             option, _, value = argument.partition(":") if argument.startswith("/") else ("", "", argument)
             alias, equals, path = value.strip('"').rpartition("=") if option == "/reference" else ("", "", value)
             path = Path(os.path.normpath(self.project.path.parent / path.strip('"')))
             if option == "/pathmap":
-                maps.append(value.strip('"').rstrip(","))
+                continue
             elif option == "/reference" and path in moved:
                 arguments.append(f'/reference:{alias}{equals}"{moved[path]}"')
                 used.add(path)
@@ -195,12 +198,15 @@ class Compiler:
                 copy = folder / path.name
                 copy.write_text(changed[path], encoding="utf-8")
                 arguments.append(f'"{copy}"')
-                maps.append(f"{folder}/={path.parent}/")
+                parent = f"{path.parent}/"
+                mapped = next((dest + parent[len(src):] for src, _, dest in roots if parent.startswith(src)), parent)
+                maps.append(f"{folder}/={mapped}")
                 used.add(path)
             else:
                 arguments.append(argument)
         if missed := (changed.keys() | moved.keys() & self.project.references) - used:
             raise ValueError(f"the compiler call of {self.project.name} does not name {', '.join(map(str, missed))}")
+        maps.extend(src + "=" + dest for src, _, dest in roots)
         if maps:
             arguments.append(f'/pathmap:"{",".join(maps)}"')
         response = folder / "compile.rsp"
@@ -244,18 +250,19 @@ class Builder:
         return {project.library.name: str(self.known[project, CONTROL][0]) for project in self.graph.order
                 if (project, CONTROL) in self.known}
 
-    def libraries(self, fault):
+    def libraries(self, numbered):
         """Compile the source's own projects, and each project whose references are no longer the ones of its build.
 
         Constants, default arguments and signatures are compiled into the projects that use them.
         """
+        number, fault = numbered
         moved, libraries = {}, {}
         for project in self.graph.order:
             changed = {fault.source: fault.broken_text()} if fault.source in project.sources else {}
             if not changed and not project.references & moved.keys():
                 continue
             clean_library, clean_reference = self.clean(project)
-            library, reference = self.compiler(project).compile(fault.name, changed, moved)
+            library, reference = self.compiler(project).compile(str(number), changed, moved)
             if library.read_bytes() != clean_library.read_bytes():
                 libraries[project.library.name] = str(library)
             if reference.read_bytes() != clean_reference.read_bytes():
@@ -266,9 +273,9 @@ class Builder:
 def build_faults(run, listed, jobs, record):
     """Compile the faults. Return the folder of each test project's output and the libraries to put there."""
     built = {"folders": {}, "controls": {}, "faults": {}, "hosts": {}}
-    for name in sorted({fault.project for fault in listed}):
+    for index, name in enumerate(sorted({fault.project for fault in listed})):
         faults = [fault for fault in listed if fault.project == name]
-        folder = run / "csharp" / Path(name).name
+        folder = run / "csharp" / str(index)
         folder.mkdir(parents=True)
         graph = Graph(name, folder)
         changed = dict.fromkeys(project for fault in faults for project in graph.require_whole(fault))
@@ -285,7 +292,7 @@ def build_faults(run, listed, jobs, record):
             # MSBuild takes the longest, so it describes these projects side by side.
             list(pool.map(builder.clean, changed))
             built["hosts"][name] = builder.compiler(next(iter(changed))).host(graph.folder, folder)
-            for fault, (libraries, reason) in zip(faults, pool.map(libraries_or_reason, faults)):
+            for fault, (libraries, reason) in zip(faults, pool.map(libraries_or_reason, enumerate(faults))):
                 if libraries:
                     built["faults"][fault.name] = libraries
                 elif reason:
@@ -305,7 +312,7 @@ def matches(entry, full_name, display_name):
 
 @dataclass(frozen=True)
 class TestRun:
-    """A run of some tests up to the first failure: each one's full name, display name and outcome, and how it ended."""
+    """The xUnit cases from one entry and how their process ended."""
 
     rows: list
     status: int
@@ -333,58 +340,49 @@ class TestRun:
         return "passed", ""
 
 
-def run_tests(folder, name, entries, scratch, environment, host):
+def run_test(work, name, entry):
+    environment = work.environment.copy()
     if os.environ.get("KE_NATIVE_TESTS") != "1":
         for item in xml.parse(MANAGED_CODEC).iterfind("./RunConfiguration/EnvironmentVariables/*"):
             environment[item.tag] = item.text
-    results = scratch / "rows.json"
-    program = folder / "native_break_host.dll"
-    shutil.copyfile(host, program)
+    results = work.root / "rows.json"
+    folder = work.folder
+    start = time.monotonic()
     status, output = run_limited(
-        ["dotnet", "exec", "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"), str(program),
-         str(folder / f"{name}.dll"), str(results), *entries], LIMIT, cwd=folder, env=environment)
+        ["dotnet", "exec", "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"),
+         str(folder / "native_break_host.dll"), str(folder / f"{name}.dll"), str(results), entry],
+        LIMIT, cwd=folder, env=environment)
+    elapsed = time.monotonic() - start
     rows = json.loads(results.read_text()) if results.exists() else []
-    interrupted = not results.exists() and Path(f"{results}.started").exists() and (
-        status in (0, 1) or ending_of(status, LIMIT)[0] == "crash")
-    return TestRun(rows, status, LIMIT, output, interrupted)
+    started = Path(f"{results}.started").exists()
+    interrupted = not results.exists() and started and (status in (0, 1) or ending_of(status, LIMIT)[0] == "crash")
+    ending, detail = TestRun(rows, status, LIMIT, output, interrupted).ending({entry: 1})
+    cases = tuple(sorted((full, display) for full, display, _ in rows))
+    failed = tuple(sorted(display for _, display, result in rows if result == "Failed"))
+    if ending == "lost":
+        detail = f"{detail}. {last_lines(output, 3)}"
+    return Trial(ending, detail, started, cases, failed, elapsed <= LIMIT / 3)
 
 
 def run_faults(run, faults, built, record):
-    for fault in faults:
-        if fault.name not in built["faults"]:
-            continue
-        try:
-            answer = judge(run, fault, built)
-        except (OSError, xml.ParseError, json.JSONDecodeError) as error:
-            answer = "unclear", f"{', '.join(fault.tests)}, no usable test result: {error}"
-        record.add(fault.name, *answer)
+    for project, output in built["folders"].items():
+        host = Path(built["hosts"][project])
+        original = host.parent / "original"
+        original.mkdir()
+        clone(output, original / "build")
+        shutil.copyfile(host, original / "build" / host.name)
+        work = Workspace(run, original)
+        clean = built["controls"][project]
+        for fault in faults:
+            if fault.project != project or fault.name not in built["faults"]:
+                continue
+            changed = {**clean, **built["faults"][fault.name]}
 
+            def attempt(entry, broken):
+                work.reset(changed if broken else clean)
+                return run_test(work, Path(project).name, entry)
 
-def judge(run, fault, built):
-    project = fault.project
-    clean = built["controls"][project]
-
-    def attempt(libraries):
-        with fresh(run, built["folders"][project]) as (scratch, folder, environment):
-            for file, path in libraries.items():
-                target = folder / file
-                target.unlink()
-                shutil.copyfile(path, target)
-            return run_tests(folder, Path(project).name, fault.tests, scratch, environment, built["hosts"][project])
-
-    result = attempt({**clean, **built["faults"][fault.name]})
-    control = attempt(clean)
-    ending, detail = control.ending(dict.fromkeys(fault.tests, 1))
-    names = ", ".join(fault.tests)
-    if ending != "passed":
-        return "unclear", f"{names} without the fault, {ending}, {detail}. {last_lines(control.output, 3)}"
-    ending, detail = result.ending({test: control.passed(test) for test in fault.tests})
-    expected = Counter((full, display) for full, display, _ in control.rows)
-    actual = Counter((full, display) for full, display, _ in result.rows)
-    if actual - expected or (ending in ("failure", "passed") and actual != expected):
-        return "unclear", f"{names}, different test cases"
-    if ending == "passed":
-        return "survived", names
-    if ending in ("failure", fault.expect):
-        return "caught", detail
-    return "unclear", f"{names}, {ending}, {detail}. {last_lines(result.output, 3)}"
+            try:
+                record.add(fault.name, *prove(fault, attempt))
+            except (OSError, xml.ParseError, json.JSONDecodeError) as error:
+                record.add(fault.name, "unclear", f"{', '.join(fault.tests)}, no usable test result: {error}")

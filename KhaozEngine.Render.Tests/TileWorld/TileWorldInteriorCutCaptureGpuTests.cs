@@ -57,6 +57,9 @@ public sealed class TileWorldInteriorCutCaptureGpuTests
     static byte[] Capture(TileWorldViewOptions? options, bool drawTrees = true)
     {
         TileWorldDocument doc = InteriorCaptureWorld.Create();
+        // The cut has to open the view onto the ground.
+        for (int z = 0; z < 32; z++)
+            for (int x = 0; x < 32; x++) doc.SetUnderlay(x, z, 0, 1);
         if (!drawTrees)
         {
             var objects = new System.Collections.Generic.List<TileObject>(doc.AllObjects());

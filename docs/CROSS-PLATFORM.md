@@ -2802,8 +2802,10 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   exits its entry at every discard.
   MoltenVK translates SPIR-V itself, and the lit rigid model still leaves that stale memory in its colour targets
   where a discarded fragment is a pixel's only one, with either renderer. Two managed frames of a dissolving box
-  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. The
-  raw atlases of dissolving point shadow casters match there without one.
+  over a bare background differ there, so a paired colour row on MoltenVK needs a surface behind its holes. It has
+  to be drawn before them. Tile ground is drawn after the rigid model and does not fill them, so the tile world row of the
+  interior cut fails there with either renderer and needs another Vulkan driver. The raw atlases of dissolving point
+  shadow casters match there without a surface.
 - **Texture sampling order follows the shader.** Metal uses the argument indices stored in the bundle.
   The higher-binding-first conditional pixel-readback case in
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional

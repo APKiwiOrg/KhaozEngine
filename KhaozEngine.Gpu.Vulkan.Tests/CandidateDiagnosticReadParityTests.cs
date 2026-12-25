@@ -20,7 +20,7 @@ public sealed partial class CandidateTests
     [InlineData("cancel-in-check")]
     [InlineData("throwing-check")]
     [InlineData("compiler-flags")]
-    public void BudgetedDiagnosticAdmissionRefusesBeforeTheDriver(string scenario)
+    public void RefusedBudgetedReadReportsItsErrorAndNoCounts(string scenario)
     {
         bool invalidAttempts = scenario.StartsWith("attempts-", StringComparison.Ordinal);
         var capture = new GpuPipelineDiagnosticRequest(scenario == "compiler-flags", false);

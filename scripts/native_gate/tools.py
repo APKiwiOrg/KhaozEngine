@@ -34,6 +34,11 @@ def result_environment(environment=os.environ):
     return {name: value for name, value in sorted(environment.items()) if RESULT_VARIABLES.fullmatch(name)}
 
 
+def cache_folder():
+    """What worktrees share: probe answers and step times. Neither holds a verdict."""
+    return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "khaozengine/native-gate"
+
+
 class Tools:
     """Finds each tool once and describes it by path and version."""
 

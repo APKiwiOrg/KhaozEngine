@@ -51,8 +51,12 @@ class ManagedOutputs:
 
     @staticmethod
     def contents(folder):
-        return {os.path.relpath(os.path.join(base, name), folder): stamp(os.path.join(base, name))
-                for base, _, names in os.walk(folder) for name in names}
+        """The files of a build. Some tests keep scratch files beside them, in folders with a leading dot."""
+        found = {}
+        for base, folders, names in os.walk(folder):
+            folders[:] = [name for name in folders if not name.startswith(".")]
+            found.update((os.path.relpath(os.path.join(base, name), folder), stamp(os.path.join(base, name))) for name in names)
+        return found
 
     def state(self, project):
         """Say whether an output is current, needs another native library or must be built."""

@@ -5,36 +5,20 @@ import posixpath
 import re
 
 from . import fault_steps, lint_steps, managed_steps, native_steps
-from .managed_steps import ORDINARY, REGISTERED
-from .receipts import read_json, write_json
-from .rosters import class_of
+from .suites import Suites, affected_projects, measured
 from .tree import GateError, is_compiled, matches
 
-RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
-VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
 STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps, fault_steps) for name in dir(module)
          if isinstance(getattr(module, name), type)}
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 5, "SignedEnums": 3, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
+GUESSES = {"Tidy": 5, "SignedEnums": 3, "Parse": 3, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
-SHARD_ABOVE = 150
-WITHOUT_PCH = "sources without the precompiled header"
+# The most a job runner should give one part of tests.
+TEST_LIMIT = 180
 SOURCE_WORKERS = 4
 SOURCE_LINE = re.compile(r"\s*(?:(?:[\w./-]+\.(?:c|cpp|h|hpp|m|mm)\s*)*\)?\s*|khaoz_add_doctest\(.*)")
-
-GPU = {"KE_NATIVE_TESTS": "1", "KE_NATIVE_RENDER_TESTS": "1", "KE_GPU_TESTS": "1"}
-METAL = {**GPU, "KE_GRAPHICS_BACKEND": "metal-native", "KE_METAL_TEST_PROVIDER": "candidate", "MTL_DEBUG_LAYER": "1"}
-VULKAN_SYNC = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_TEST_PROVIDER": "candidate",
-               "KE_VULKAN_VALIDATION": "sync"}
-CANDIDATE_LIBRARIES = {
-    "KE_GPU_PARTIAL_NATIVE_LIBRARY": "khaoz_gpu_partial_fixture", "KE_GPU_WINDOW_FIXTURE_LIBRARY": "khaoz_gpu_window_fixture",
-    "KE_METAL_WINDOW_FIXTURE_LIBRARY": "khaoz_gpu_window_fixture", "KE_GPU_STALE_NATIVE_LIBRARY": "khaoz_native_stale_abi_fixture",
-}
-GOLDENS = ("FullyQualifiedName~KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_"
-           "|FullyQualifiedName~GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene"
-           "|FullyQualifiedName~MaterialAnisotropyGoldenTests.Golden3D_MaterialAnisotropy")
 
 
 @dataclass
@@ -80,25 +64,21 @@ def needs_native_build(gate):
     return bool(gate.options.faults) or bool(affected_projects(gate))
 
 
-def affected_projects(gate):
-    reach = None if gate.build.configured else (lambda path: (set(), set()))
-    return gate.projects.affected(gate.changed, reach or gate.reach, gate.before)
-
-
 class Planner:
     """Plans everything after the native build, whose dependency log it reads."""
 
     def __init__(self, gate, timings=None):
         self.gate = gate
-        self.timings = timings if timings is not None else read_json(gate.state / "timings.json") or {}
+        self.timings = timings if timings is not None else measured(gate, "timings.json")
         self.plan = Plan()
+        self.suites = Suites(gate, self.timings, self.plan.leave_out)
         # Lint alone never widens, since it reads nothing but the sources its dependency log names.
         self.unplaced = sorted(path for path in gate.changed if gate.projects.unplaced(path))
 
     def make(self):
         steps = {}
         for group, choose in (("native-tests", self._native_tests), ("checks", self._checks), ("lint", self._lint),
-                              ("managed", self._managed), ("gpu", self._gpu), ("scripts", self._scripts),
+                              ("managed", self.suites.managed), ("gpu", self.suites.gpu), ("scripts", self._scripts),
                               ("guards", self._guards)):
             chosen = choose()
             if chosen and group in self.gate.options.skip:
@@ -108,15 +88,13 @@ class Planner:
         faults = self._pending(self._faults())
         folder = _relative(self.gate, self.gate.build.folder)
         self._add("native-tests", "test", steps["native-tests"], writes=[folder])
-        # The one check that compiles may take as long as all the others.
-        slow = [step for step in steps["checks"] if step.name == WITHOUT_PCH]
-        self._add("checks", "lint", [step for step in steps["checks"] if step not in slow])
-        self._add("sources", "lint", slow)
+        self._add("checks", "lint", steps["checks"])
         self._add_packed("lint", "lint", steps["lint"], workers=SOURCE_WORKERS)
         self._add_managed(steps["managed"], steps["gpu"], faults)
         self._add_scripts(steps["scripts"])
         self._add_packed("guards", "lint", steps["guards"])
         check_writes(self.plan.parts)
+        self.plan.suites = self.suites.sharded
         return self.plan
 
     def _pending(self, steps):
@@ -163,8 +141,6 @@ class Planner:
         gate = self.gate
         steps = [native_steps.NativeCheck(gate, name) for name in (
             "build flags", "floating point scope", "native interface", "library interface", "generated bindings")]
-        if gate.fast_build:
-            steps.append(native_steps.NativeCheck(gate, WITHOUT_PCH))
         steps += [native_steps.RepositoryCheck(gate, name) for name in ("doc versions", "whitespace")]
         steps = [step for step in steps if self._reached(step)]
         files = [path for path in gate.tree.files if matches(path, native_steps.FORMATTED)]
@@ -199,115 +175,23 @@ class Planner:
             chosen |= readers.keys()
         for header in sorted(headers):
             reading = sorted(source for source, unit in readers.items() if header in build.files_read(unit))
-            if reading and not chosen.intersection(reading):
+            if not reading and header in gate.tree.files:
+                self.plan.leave_out(f"{header}: no source this host compiles reads it")
+            elif reading and not chosen.intersection(reading):
                 chosen.add(min(reading, key=lambda source: len(build.files_read(readers[source]))))
-        if later := readers.keys() - chosen:
+        steps = [kind(gate, f"{label} {source}", source=source) for source in sorted(chosen)
+                 for kind, label in ((lint_steps.Tidy, "tidy"), (lint_steps.SignedEnums, "signed enums"))]
+        if later := sorted(readers.keys() - chosen):
             self.plan.leave_out(f"lint of {len(later)} more sources that read a changed header: --final takes them")
-        return [kind(gate, f"{label} {source}", source=source) for source in sorted(chosen)
-                for kind, label in ((lint_steps.Tidy, "tidy"), (lint_steps.SignedEnums, "signed enums"))]
+            if gate.fast_build:
+                steps += [lint_steps.Parse(gate, f"parse {source}", source=source) for source in later]
+        return steps
 
     def _changes_options(self, path):
         """A listing that only gained or lost sources or test cases leaves the options of the other sources alone."""
         now = (self.gate.root / path).read_text(encoding="utf-8") if path in self.gate.tree.files else ""
         changed = set(now.splitlines()) ^ set((self.gate.before(path) or "").splitlines())
         return not all(SOURCE_LINE.fullmatch(line) for line in changed)
-
-    def _projects(self):
-        """The affected test projects whose native domains this build holds."""
-        gate = self.gate
-        selected = []
-        for project in sorted(affected_projects(gate)):
-            missing = gate.projects.native_domains(project) - {"core"} - set(gate.build.domains)
-            if missing:
-                self.plan.leave_out(f"{project}: it can call {', '.join(sorted(missing))}, left out by --domains", by_request=True)
-            else:
-                selected.append(project)
-        return selected
-
-    def _tests(self, name, project, choice, environment, suite=None, **details):
-        details = {key: value for key, value in {**details, "suite": suite}.items() if value}
-        return managed_steps.ManagedTests(self.gate, name, project=project, filter=choice, environment=environment, **details)
-
-    def _managed(self):
-        gate = self.gate
-        steps = []
-        for project in self._projects():
-            short = posixpath.basename(project).removesuffix(".csproj").removeprefix("KhaozEngine.")
-            if project in gate.projects.registered:
-                steps.append(self._tests(f"{short} native", project, REGISTERED, {"KE_NATIVE_TESTS": "1"},
-                                         gate.projects.suites.get(project, "managed")))
-            if project not in gate.projects.registered or gate.projects.in_solution(project):
-                steps += self._split(f"{short} ordinary", project, ORDINARY, {"KE_NATIVE_TESTS": None}, None, 1)
-        return steps
-
-    def _gpu(self):
-        gate = self.gate
-        built = {"gpu", "render"} <= set(gate.build.domains)
-        render, candidate = (built and any(gate.projects.compiles(project, path, gate.reach) for path in gate.changed)
-                             for project in (RENDER, VULKAN))
-        steps = []
-        if render and gate.rid.startswith("osx-"):
-            steps += self._split("Metal renderer", RENDER, gate.projects.gpu_filter("metal-native"), METAL,
-                                 "metal-native-renderer", 2)
-            steps.append(self._tests("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}))
-            # The window classes open real windows on this desktop.
-            steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
-                                     {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
-        if (render or candidate) and not gate.vulkan:
-            self.plan.leave_out("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
-            return steps
-        if render:
-            steps += self._split("Vulkan renderer", RENDER, gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
-                                 "vulkan-native-renderer", 4, vulkan=True)
-            steps.append(self._tests("Vulkan managed goldens", RENDER, GOLDENS, {**VULKAN_SYNC, "KE_RENDERER": "managed"},
-                                     vulkan=True))
-            faults = sorted({class_of(name) for name in gate.rosters.required("managed-gpu-render-faults")})
-            steps += self._split("Vulkan renderer faults", RENDER, "|".join(f"FullyQualifiedName~{name}." for name in faults),
-                                 {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}, "managed-gpu-render-faults", 2,
-                                 vulkan=True, loader="khaoz_gpu_wait_fixture")
-        if candidate:
-            shared = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
-            environment = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_VALIDATION": "sync"}
-            steps.append(self._tests("Vulkan candidate", VULKAN, "Category=Native&VulkanFixture!=Required", environment,
-                                     "managed-gpu", **shared))
-            steps.append(self._tests("Vulkan candidate waits", VULKAN, "Category=Native&VulkanFixture=Required",
-                                     {**environment, "KE_VULKAN_VALIDATION": "1"}, "managed-gpu-wait",
-                                     loader="khaoz_gpu_wait_fixture", **shared))
-        return steps
-
-    def _split(self, name, project, choice, environment, suite, parts, **details):
-        """Run a long suite in parts by class. The last part takes every class no other part names."""
-        whole = self._tests(name, project, choice, environment, suite, **details)
-        saved = self.gate.state / "splits" / f"{_file_name(name)}.json"
-        measured = read_json(self.gate.state / "classes" / saved.name) or {}
-        shards = read_json(saved)
-        longest = max([self.timings.get(name, 0), *(self.timings.get(f"{name} {number}", 0)
-                                                    for number in range(1, len(shards or ()) + 1))])
-        if shards is None and suite is None and (longest < SHARD_ABOVE or not measured or whole.receipt()):
-            return [whole]
-        if shards is None or longest >= SHARD_ABOVE and measured and not self._shards(
-                name, project, choice, environment, suite, shards, details, passed=True):
-            weights = dict(measured)
-            for case in self.gate.rosters.required(suite) if suite and not measured else ():
-                weights[class_of(case)] = weights.get(class_of(case), 0) + 1
-            total = self.timings.get(name) or sum(self.timings.get(f"{name} {number}", 0)
-                                                  for number in range(1, len(shards or ()) + 1))
-            shards = spread(weights, max(parts, len(shards or ()), int(total // FILL["test"]) + 1))
-            write_json(saved, shards)
-        steps = self._shards(name, project, choice, environment, suite, shards, details)
-        if suite:
-            self.plan.suites[name] = {"suite": suite, "steps": [step.name for step in steps]}
-        return steps
-
-    def _shards(self, name, project, choice, environment, suite, shards, details, passed=False):
-        named = [other for shard in shards[:-1] for other in shard]
-        steps = []
-        for number, classes in enumerate(shards, 1):
-            chosen = {"without": named} if number == len(shards) else {"classes": classes}
-            step = self._tests(f"{name} {number}", project, choice, environment, suite, **details, **chosen)
-            if not passed or step.receipt():
-                steps.append(step)
-        return steps
 
     def _faults(self):
         gate = self.gate
@@ -339,9 +223,13 @@ class Planner:
     def _scripts(self):
         gate = self.gate
         steps = []
-        for path in gate.references.tests if self.unplaced else sorted(gate.references.affected(gate.changed)):
+        for path in gate.references.tests if self.unplaced else sorted(
+                gate.references.affected(gate.changed, gate.projects.ignored)):
+            seconds = self.timings.get(path, 0)
             if reason := gate.references.elsewhere.get(path):
                 self.plan.leave_out(f"{path}: {reason}")
+            elif seconds > TEST_LIMIT and not gate.options.final:
+                self.plan.leave_out(f"{path}: it took {seconds:.0f} s, so --final runs it")
             else:
                 steps.append(native_steps.ScriptTest(gate, path))
         return steps
@@ -361,16 +249,6 @@ class Planner:
         if not self.gate.options.final:
             return []
         return [native_steps.RepositoryCheck(self.gate, name) for name in TREE_GUARDS]
-
-
-def spread(weights, count):
-    """Give each class to the lightest shard, heaviest class first."""
-    shards = [[0, []] for _ in range(max(1, count))]
-    for name, weight in sorted(weights.items(), key=lambda entry: (-entry[1], entry[0])):
-        lightest = min(shards, key=lambda shard: shard[0])
-        lightest[0] += weight
-        lightest[1].append(name)
-    return [sorted(shard[1]) for shard in shards]
 
 
 def check_writes(parts):
@@ -398,10 +276,6 @@ def check_writes(parts):
 
 def _build_folders(projects):
     return sorted({f"{posixpath.dirname(project)}/{folder}" for project in projects for folder in ("bin", "obj")})
-
-
-def _file_name(name):
-    return re.sub(r"[^A-Za-z0-9.]+", "-", name)
 
 
 def _relative(gate, folder):

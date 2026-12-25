@@ -260,6 +260,10 @@ class Projects:
         return owner in self.closure(project) or matches(path, SHARED) and path not in BASELINES \
             or self._linked(project, path)
 
+    def ignored(self, path):
+        """Tell whether the repository's own rules say that no test reads a file."""
+        return matches(path, self.scope["ignore"]) and not matches(path, [*self.scope["full"], *self.scope["tooling"]], anywhere=True)
+
     def unplaced(self, path):
         """Tell whether no project, folder or scope rule says who reads a file."""
         rules = [pattern for name in ("full", "ignore", "tooling") for pattern in self.scope[name]]

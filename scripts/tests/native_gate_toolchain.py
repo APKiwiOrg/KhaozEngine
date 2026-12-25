@@ -113,7 +113,12 @@ def ctest():
 
 def compiler():
     source = Path(ARGUMENTS[-1] if "-fsyntax-only" not in ARGUMENTS else ARGUMENTS[ARGUMENTS.index("-fsyntax-only") - 1])
-    signed = Path(value("-I")) / "khaoz"
+    if value("-I").endswith("/signed"):
+        signed = Path(value("-I")) / "khaoz"
+    else:
+        native = next(folder for folder in source.parents if folder.name == "native")
+        return fail(f"{source}: error: unknown type") if "PLAIN_FAULT" in "".join(
+            file.read_text() for file in included(source, native)) else None
     if "NARROWS_WHEN_SIGNED" in source.read_text() and "KHAOZ_FORCE_SIGNED" in "".join(
             path.read_text() for path in signed.glob("*.h")):
         fail(f"{source}: error: narrowing")
@@ -169,6 +174,8 @@ def dotnet_test(library):
         (library.parent / "left-behind").write_text("x")
     if "CHANGES_THE_TREE" in built["code"]:
         (Path.cwd() / "README.md").write_text("changed while the gate ran\n")
+    (library.parent / ".scratch").mkdir(exist_ok=True)
+    (library.parent / f".scratch/{os.getpid()}").touch()
     tests = [test for test in built["tests"] if selected(test, value("/TestCaseFilter:"))]
     if not tests:
         return print("No test matches the given testcase filter")

@@ -55,6 +55,32 @@ class SourceStep(Step):
                 .files("files", files))
 
 
+    @property
+    def parse(self):
+        """The compiler call of the source, without its object."""
+        compiler, *options = self.unit.arguments
+        kept = []
+        words = iter(options)
+        for word in words:
+            if word == "-o":
+                next(words)
+            elif word != "-c":
+                kept.append(word)
+        return compiler, [*kept, "-fsyntax-only"]
+
+
+class Parse(SourceStep):
+    """Parse a source as a shipping build does. The precompiled headers of the dev preset hide a missing include."""
+
+    def inputs(self):
+        return self.source_inputs(*self.gate.tools.compiler())
+
+    def perform(self, log):
+        compiler, options = self.parse
+        self.call(log, compiler, *options, folder=self.unit.directory)
+        return {}
+
+
 class Tidy(SourceStep):
     def inputs(self):
         gate = self.gate
@@ -75,25 +101,17 @@ class SignedEnums(SourceStep):
         return self.source_inputs(*self.gate.tools.compiler())
 
     def perform(self, log):
-        unit = self.unit
-        compiler, *options = unit.arguments
-        kept = []
-        words = iter(options)
-        for word in words:
-            if word == "-o":
-                next(words)
-            elif word != "-c":
-                kept.append(word)
-        code = self.call(log, compiler, f"-I{signed_headers(self.gate.root, self.gate.run)}", *kept, "-fsyntax-only",
+        compiler, options = self.parse
+        code = self.call(log, compiler, f"-I{signed_headers(self.gate.root, self.gate.run)}", *options,
                          "-Wno-switch", *REPORTED, *(f"-Wno-error={name}" for name in TOLERATED),
-                         folder=unit.directory, check=False)
+                         folder=self.unit.directory, check=False)
         text = log.read_text(encoding="utf-8", errors="replace")
         if code != 0:
             errors = [line for line in text.splitlines() if "error:" in line]
             raise StepFailed(errors[0] if errors else f"the compiler exited with {code}")
         root = f"{self.gate.root}/"
-        return {"sites": sorted({f"{place.removeprefix(root)}: {message}" for place, message in SITE.findall(text)
-                                 if place.startswith(root) and "/third_party/" not in place})}
+        sites = {f"{place.removeprefix(root)}: {message}" for place, message in SITE.findall(text)}
+        return {"sites": sorted(site for site in sites if site.partition(":")[0] in self.gate.changed)}
 
 
 @functools.lru_cache(maxsize=None)

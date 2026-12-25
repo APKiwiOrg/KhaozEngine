@@ -28,14 +28,13 @@ METAL = {"Metal renderer 1", "Metal renderer 2", "Metal managed goldens", "Metal
 RENDERERS = METAL | {*(f"Vulkan renderer {number}" for number in range(1, 5)), "Vulkan managed goldens",
                      "Vulkan renderer faults 1", "Vulkan renderer faults 2"}
 CANDIDATES = {"Vulkan candidate", "Vulkan candidate waits"}
-NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings",
-                 "sources without the precompiled header"}
+NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
 ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
 WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
                 "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
 ONLY_MANAGED = ("--skip", ",".join(group for group in GROUPS if group not in ("managed", "guards")))
 READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
-                       "native interface", "sources without the precompiled header"}
+                       "native interface"}
 
 
 class GateRuns(unittest.TestCase):
@@ -86,9 +85,10 @@ class GateRuns(unittest.TestCase):
         self.assertEqual(self.listed().keys(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build"})
 
     def test_a_changed_header_is_linted_once_and_by_every_reader_in_a_final_run(self):
-        self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
-        sources = {name for name in self.listed("--base", "HEAD") if name.startswith(("tidy", "signed"))}
-        self.assertEqual(sources, lint("tests/test_render.cpp"))
+        self.fixture.replace("native/src/render/render.hpp", "width = 4;", "width = 5;  // PLAIN_FAULT")
+        run = self.fixture.gate("--base", "HEAD", "--skip", ",".join(group for group in GROUPS if group != "lint"))
+        self.assertEqual((run.code, set(run.steps) - {"native build"}, run.states("failed")), (
+            1, {*lint("tests/test_render.cpp"), "parse native/src/render/render.cpp"}, {"parse native/src/render/render.cpp"}), run.output)
         sources = {name for name in self.listed("--base", "HEAD", "--final") if name.startswith(("tidy", "signed"))}
         self.assertEqual(sources, lint("src/render/render.cpp", "tests/test_render.cpp"))
 
@@ -115,7 +115,7 @@ class GateRuns(unittest.TestCase):
     def test_a_fault_in_each_kind_of_step_is_named(self):
         fixture = self.fixture
         for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi --source", "check-native-abi --binary",
-                     "check-native-dev-sources", "bindings"):
+                     "bindings"):
             fixture.append("native/CMakeLists.txt", f"# FAULT {name}\n")
         fixture.append("native/tests/test_render.cpp", "int TEST_FAULT = 1;\n")
         fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT NARROWS_WHEN_SIGNED\n")
@@ -201,8 +201,12 @@ class GateRuns(unittest.TestCase):
     def test_a_change_with_a_place_selects_its_readers_only(self):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
         self.fixture.append("scripts/example.sh", "# changed\n")
-        self.assertEqual(self.listed("--base", "HEAD").keys(),
-                         {"managed build", "Plain.Tests ordinary", "scripts/tests/example.test.sh", "whitespace", "doc versions"})
+        chosen = {"managed build", "Plain.Tests ordinary", "scripts/tests/example.test.sh", "whitespace", "doc versions"}
+        self.assertEqual(self.listed("--base", "HEAD").keys(), chosen)
+        timings = self.fixture.root / "native/out/gate/timings.json"
+        self.addCleanup(write_json, timings, read_json(timings))
+        write_json(timings, {**read_json(timings), "scripts/tests/example.test.sh": 200})
+        self.assertEqual(self.listed("--base", "HEAD").keys(), chosen - {"scripts/tests/example.test.sh"})
 
 
 class Receipt(unittest.TestCase):

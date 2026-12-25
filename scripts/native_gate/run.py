@@ -11,6 +11,7 @@ from .parts import exclusive, read_results, run_part
 from .planner import Planner, make_step, native_part, needs_native_build
 from .receipts import read_json, write_json
 from .steps import StepFailed
+from .tools import cache_folder
 from .tree import GateError, Tree
 
 MOST_SLICES = 20
@@ -211,19 +212,17 @@ def _remember(gate, summary):
     """Keep step times and class times, which shape the parts of the next run and never a verdict."""
     if not gate.receipts.enabled:
         return
-    path = gate.state / "timings.json"
-    timings = read_json(path) or {}
-    classes = {}
+    timings, classes = {}, {}
     for row in summary.rows:
         if row["state"] == "passed":
             timings[row["step"]] = row["seconds"]
             for name, seconds in (row.get("data") or {}).get("classes", {}).items():
                 suite = row["step"].rstrip("0123456789").strip()
                 classes.setdefault(suite, {})[name] = seconds
-    write_json(path, timings)
-    for suite, seconds in classes.items():
-        file = gate.state / "classes" / f"{suite.replace(' ', '-')}.json"
-        write_json(file, {**(read_json(file) or {}), **seconds})
+    measured = {"timings.json": timings, **{f"classes/{suite.replace(' ', '-')}.json": found for suite, found in classes.items()}}
+    for folder in (gate.state, cache_folder()):
+        for name, found in measured.items():
+            write_json(folder / name, {**(read_json(folder / name) or {}), **found})
 
 
 def _drop_old_runs(gate, kept=10):

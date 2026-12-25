@@ -118,9 +118,11 @@ class ManagedTests(Step):
         code = self.call(log, "dotnet", "vstest", gate.outputs.library(project), f"/TestCaseFilter:{self.filter}", *settings,
                          f"/ResultsDirectory:{evidence}", f"/Logger:trx;LogFileName={results.name}",
                          "/Logger:console;verbosity=minimal", environment=environment, check=False)
-        if gate.outputs.contents(folder) != before:
+        after = gate.outputs.contents(folder)
+        if after != before:
             gate.outputs.forget(project)
-            raise StepFailed(f"a test wrote into {folder.relative_to(gate.root)}, which other parts read")
+            written = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
+            raise StepFailed(f"a test wrote {', '.join(written[:3])} into {folder.relative_to(gate.root)}, which other parts read")
         if not results.exists():
             raise StepFailed(f"vstest exited with {code} and found no test" if code == 0 else f"vstest exited with {code}")
         return self._verdict(code, *read_results(results))

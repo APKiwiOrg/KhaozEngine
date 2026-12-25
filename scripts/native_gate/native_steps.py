@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-from pathlib import Path
 import re
 import subprocess
 import time
@@ -10,6 +9,7 @@ import time
 from .native_build import native_only
 from .receipts import read_json, write_json
 from .steps import Step, python
+from .tools import cache_folder
 from .tree import GateError, digest, is_compiled, matches
 
 BUILD_SCRIPTS = "native/scripts/"
@@ -102,8 +102,7 @@ class NativeCompile(Step):
         listings = gate.tree.select(lambda path: matches(path, PROBING))
         key = digest([wanted["compiler"], gate.domains, gate.rid, gate.tools.describe("cmake", "--version"), listings,
                       {name: value for name, value in os.environ.items() if name in ("CC", "CXX", "SDKROOT")}])
-        cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-        return cache / "khaozengine/native-gate" / f"probes-{key[:32]}.cmake"
+        return cache_folder() / f"probes-{key[:32]}.cmake"
 
 
 class NativeTests(Step):
@@ -167,21 +166,17 @@ class NativeCheck(Step):
             "library interface": [python(scripts + "check-native-abi.py", "--binary", gate.rid,
                                          folder / gate.build.library, domains)],
             "generated bindings": [["dotnet", "tool", "restore"], ["sh", scripts + "generate-bindings.sh", "--check"]],
-            "sources without the precompiled header": [
-                python(scripts + "check-native-dev-sources.py", "--build", folder, "--base", gate.fork, "--jobs", "4")],
         }[self.name]
 
     def inputs(self):
         gate = self.gate
         inputs = self.base_inputs(gate.tools.python(), *gate.tools.compiler())
         inputs.value("preset", [gate.preset, gate.build.domains])
-        if self.name in ("build flags", "floating point scope", "sources without the precompiled header"):
+        if self.name in ("build flags", "floating point scope"):
             database = (gate.build.folder / "compile_commands.json").read_bytes()
             inputs.value("compile commands", hashlib.sha256(database).hexdigest())
         if self.name == "library interface":
             inputs.value("library", gate.build.identities[gate.build.library])
-        if self.name == "sources without the precompiled header":
-            inputs.value("base", gate.fork)
         return inputs.files("native files", gate.tree.select(self.reads))
 
     def reads(self, path):

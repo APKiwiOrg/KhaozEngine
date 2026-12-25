@@ -29,7 +29,7 @@ public sealed class RendererPerfGpuClockSelectorTests
         Assert.Equal(rehearsal ? null : (int?)1095, clock["lockedGraphicsClockMHz"]?.GetValue<int>());
         fixture.Manifest["execution"]!.AsObject().Remove("lockedGraphicsClockMHz");
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Theory]
@@ -60,6 +60,6 @@ public sealed class RendererPerfGpuClockSelectorTests
             File.WriteAllText(fixture.ManifestPath, text);
             fixture.Environment["RENDERER_PERF_MANIFEST_SHA256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(fixture.ManifestPath)));
         }
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 }

@@ -49,21 +49,21 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
             fixture.Manifest = original.DeepClone().AsObject();
             fixture.Manifest["execution"]!["runner"] = runner;
             fixture.SaveManifest();
-            Assert.NotEqual(0, fixture.Run("Select").Code);
-            Assert.NotEqual(0, fixture.Run("Authorize").Code);
+            fixture.Refuse("Select");
+            fixture.Refuse("Authorize");
         }
         fixture.Manifest = original.DeepClone().AsObject();
         fixture.Manifest["execution"]!["adapterPolicy"] = leg == "linux-vulkan" ? "microsoft-warp-software" : "mesa-lavapipe-software";
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
         fixture.Manifest = original.DeepClone().AsObject();
         fixture.Manifest["limits"]!["unitSeconds"] = preset == "rehearsal" ? 19800 : 5400;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
         fixture.Manifest = original.DeepClone().AsObject();
         fixture.Manifest["limits"]!["jobMinutes"] = preset == "rehearsal" ? 350 : 120;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Theory]
@@ -73,10 +73,10 @@ public sealed class RendererPerfRehearsalLegWorkflowTests
         using var fixture = Fixture(preset, leg);
         fixture.WriteEvidence(source: RendererPerfRehearsalLegExecutionTests.Report(preset, leg));
         fixture.Accept("VerifyRehearsal", "correctness evidence accepted");
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
         fixture.Report["identity"]!["softwareAdapter"] = false;
         fixture.SaveReport();
-        Assert.NotEqual(0, fixture.Run("VerifyRehearsal").Code);
+        fixture.Refuse("VerifyRehearsal");
     }
 
     [Fact]

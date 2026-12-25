@@ -134,7 +134,7 @@ public sealed class RendererPerfWorkflowManifestAdmissionTests
         File.WriteAllText(workspace.Fixture.ManifestPath, text);
         workspace.Fixture.Environment["RENDERER_PERF_MANIFEST_SHA256"] = Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(workspace.Fixture.ManifestPath)));
         var result = workspace.Select();
-        Assert.True(result.Code != 0, result.Output);
+        RendererPerfWorkflowContractTests.WorkflowFixture.AssertRefused(result);
         Assert.DoesNotContain("matrix=", result.Output, StringComparison.Ordinal);
         Assert.False(File.Exists(workspace.Output) && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal));
     }

@@ -18,7 +18,7 @@ public sealed class RendererPerfColdLimitWorkflowTests
             _ => null
         };
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Theory]
@@ -34,12 +34,12 @@ public sealed class RendererPerfColdLimitWorkflowTests
         fixture.Accept("Select", "jobMinutes=");
         fixture.Manifest["limits"]!["coldFrameMilliseconds"] = 60000;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
         fixture.Manifest["limits"]!["coldFrameMilliseconds"] = 120001;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
         fixture.Manifest["limits"]!.AsObject().Remove("coldFrameMilliseconds");
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 }

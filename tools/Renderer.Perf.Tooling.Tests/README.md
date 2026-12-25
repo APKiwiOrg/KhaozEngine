@@ -52,10 +52,13 @@ A class runs beside the others unless it changes state that belongs to the whole
 the classes that swap the backend provider or the shader request observer, open a GPU device, or change the environment
 and the current folder. One observer sees the shader requests of every thread, so a class that counts them needs the
 collection even if it opens no device. The workflow classes stay outside. They only start `git`, `pwsh`, `bash` and the
-verifier, in a folder, an environment and a PowerShell cache of their own. `RendererPerfWorkflowRepository` makes the
-commits of that folder once, and each fixture writes them out without starting `git`. `RendererPerfCompilerPublicationFixture`
-adopts its inert device directly, so its callers need no provider registration. The artifact verifier unlocks each file
-before it closes it, because a process that another class starts at that moment still holds a copy of the descriptor.
+verifier, in a folder, an environment and a PowerShell cache of their own. PowerShell cannot move that cache on Windows,
+so there the child processes of all fixtures run one at a time. A refusal counts only when the output names a line of the
+script, because a `pwsh` that crashes also fails. `RendererPerfWorkflowRepository` makes the commits of that folder once,
+without the user's Git settings, and each fixture writes them out without starting `git`.
+`RendererPerfCompilerPublicationFixture` adopts its inert device directly, so its callers need no provider registration.
+The artifact verifier unlocks each file before it closes it, because a process that another class starts at that moment
+still holds a copy of the descriptor.
 
 ## Free validation and paid admission
 

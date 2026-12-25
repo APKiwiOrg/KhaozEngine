@@ -2,9 +2,12 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -43,6 +46,28 @@ public sealed class RendererPerfWorkflowContractTests
     }
 
     [Fact]
+    public async Task Pwsh_children_take_turns_where_they_share_the_cache()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var fixture = new WorkflowFixture();
+        using var other = new WorkflowFixture();
+        const string span = "[Diagnostics.Process]::GetCurrentProcess().StartTime.Ticks; [DateTime]::Now.Ticks";
+        var results = await Task.WhenAll(new[] { fixture, other }.Select(f => Task.Run(() => f.Execute("pwsh", ["-NoProfile", "-Command", span]))));
+        var runs = results.Select(r => r.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToArray()).OrderBy(r => r[0]).ToArray();
+        Assert.True(runs[0][1] <= runs[1][0], $"{runs[0][1]} is after {runs[1][0]}");
+    }
+
+    [Fact]
+    public void Pwsh_that_never_ran_the_script_is_not_a_refusal()
+    {
+        using var fixture = new WorkflowFixture();
+        var result = fixture.Execute("pwsh", ["-NoProfile", "-File", Path.Combine(fixture.Directory, "renderer-perf-workflow.ps1"), "-Mode", "Select"]);
+        Assert.NotEqual(0, result.Code);
+        Assert.Contains("renderer-perf-workflow.ps1", result.Output, StringComparison.Ordinal);
+        Assert.Throws<Xunit.Sdk.TrueException>(() => WorkflowFixture.AssertRefused(result));
+    }
+
+    [Fact]
     public void Refuses_combined_modes_all_legs_and_freeform_filter()
     {
         using var fixture = new WorkflowFixture();
@@ -63,7 +88,7 @@ public sealed class RendererPerfWorkflowContractTests
         fixture.Accept("Select", "jobMinutes=35");
         fixture.Manifest["limits"]!["jobMinutes"] = 60;
         fixture.SaveManifest();
-        Assert.NotEqual(0, fixture.Run("Select").Code);
+        fixture.Refuse("Select");
     }
 
     [Fact]
@@ -78,7 +103,7 @@ public sealed class RendererPerfWorkflowContractTests
         fixture.Git("add", "--", "extra.txt");
         fixture.Git("commit", "--amend", "--no-edit", "--", "extra.txt");
         fixture.Environment["TESTED_REF"] = fixture.Git("rev-parse", "HEAD").Trim();
-        Assert.NotEqual(0, fixture.Run("Authorize").Code);
+        fixture.Refuse("Authorize");
     }
 
     [Fact]
@@ -90,29 +115,29 @@ public sealed class RendererPerfWorkflowContractTests
         foreach (string counters in new[] { "2/2/2/0/0", "1/0/0/0/1", "1/1/0/1/0" })
         {
             fixture.WriteEvidence(counters);
-            Assert.NotEqual(0, fixture.Run("Verify").Code);
+            fixture.Refuse("Verify");
         }
         fixture.WriteEvidence();
         File.Delete(Path.Combine(fixture.Reports, "measurement.trx"));
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
         fixture.WriteEvidence();
         File.Delete(Path.Combine(fixture.Reports, "pilot-linux.json"));
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
         foreach (string field in new[] { "manifestSha256", "workloadSha", "authorizationSha", "workflowSha", "runId" })
         {
             fixture.WriteEvidence();
             fixture.Report["identity"]![field] = "mismatch";
             fixture.SaveReport();
-            Assert.NotEqual(0, fixture.Run("Verify").Code);
+            fixture.Refuse("Verify");
         }
         fixture.WriteEvidence();
         fixture.Report["publication"]!["finalUnitPublished"] = false;
         fixture.SaveReport();
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
         fixture.WriteEvidence();
         fixture.Report["identity"]!["softwareAdapter"] = true;
         fixture.SaveReport();
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
     }
 
     internal sealed class WorkflowFixture : IDisposable
@@ -189,11 +214,17 @@ public sealed class RendererPerfWorkflowContractTests
             Assert.True(result.Code == 0, result.Output);
             Assert.Contains(output, result.Output, StringComparison.Ordinal);
         }
+        internal void Refuse(string mode) => AssertRefused(Run(mode));
+        internal static void AssertRefused((int Code, string Output) result, string script = "renderer-perf-workflow.ps1")
+        {
+            // A pwsh that crashes or cannot find the script also exits with a failure, but names no line of the script.
+            Assert.True(result.Code == 1 && Regex.IsMatch(result.Output, $@"Exception: [^\n]*{Regex.Escape(script)}:\d"), result.Output);
+        }
         internal void Refuse(string mode, string key, string value)
         {
             Environment.TryGetValue(key, out string? previous);
             Environment[key] = value;
-            try { Assert.NotEqual(0, Run(mode).Code); }
+            try { Refuse(mode); }
             finally { if (previous is null) Environment.Remove(key); else Environment[key] = previous; }
         }
         internal (int Code, string Output) Run(string mode) => Execute("pwsh", ["-NoProfile", "-File", Script(), "-Mode", mode]);
@@ -208,16 +239,10 @@ public sealed class RendererPerfWorkflowContractTests
             var start = new ProcessStartInfo(executable) { WorkingDirectory = Directory, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string arg in args) start.ArgumentList.Add(arg);
             foreach (var pair in Environment) start.Environment[pair.Key] = pair.Value;
-            // Every child needs it, because the workflow's own steps start pwsh through bash.
-            _powerShellCache.Apply(start);
             // The fixture cannot inherit a caller's native GPU enablement.
             start.Environment.Remove("KE_GPU_TESTS");
-            using var process = Process.Start(start)!;
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            // These finite headless commands complete independently of the machine's current load.
-            process.WaitForExit();
-            return (process.ExitCode, stdout.GetAwaiter().GetResult() + stderr.GetAwaiter().GetResult());
+            // Every child needs it, because the workflow's own steps start pwsh through bash.
+            return _powerShellCache.Run(start);
         }
         static string Script([CallerFilePath] string source = "") => RendererPerfRepositoryPaths.File("scripts/renderer-perf-workflow.ps1");
         public void Dispose()

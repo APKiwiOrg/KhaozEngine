@@ -39,10 +39,10 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
         Assert.Equal(leg == "windows-d3d11" ? "warp" : "", row["d3dAdapter"]!.GetValue<string>());
         fixture.WriteEvidence(source: RendererPerfRehearsalControlsTests.Report(leg));
         fixture.Accept("VerifyRehearsal", "correctness evidence accepted");
-        Assert.NotEqual(0, fixture.Run("Verify").Code);
+        fixture.Refuse("Verify");
         fixture.Report["identity"]!["softwareAdapter"] = false;
         fixture.SaveReport();
-        Assert.NotEqual(0, fixture.Run("VerifyRehearsal").Code);
+        fixture.Refuse("VerifyRehearsal");
     }
 
     [Theory]
@@ -69,7 +69,7 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
             if (section == "preset") fixture.Manifest[section] = value;
             else fixture.Manifest[section]![key] = value;
             fixture.SaveManifest();
-            Assert.NotEqual(0, fixture.Run("Select").Code);
+            fixture.Refuse("Select");
         }
     }
 

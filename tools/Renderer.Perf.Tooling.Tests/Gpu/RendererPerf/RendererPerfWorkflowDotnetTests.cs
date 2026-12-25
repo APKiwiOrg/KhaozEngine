@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
@@ -93,7 +93,7 @@ public sealed class RendererPerfWorkflowDotnetTests
     [InlineData("10.0.402", "Microsoft.AspNetCore.App 10.0.13 [/isolated/shared/Microsoft.AspNetCore.App]", 0, 0, false)]
     [InlineData("10.0.402", "Microsoft.NETCore.App 10.0.13 [/isolated/shared/Microsoft.NETCore.App]", 1, 0, false)]
     [InlineData("10.0.402", "Microsoft.NETCore.App 10.0.13 [/isolated/shared/Microsoft.NETCore.App]", 0, 1, false)]
-    public async Task Renderer_setup_refuses_selected_sdk_or_runtime_drift(string sdk, string runtimes, int sdkExit, int runtimeExit, bool accepted)
+    public void Renderer_setup_refuses_selected_sdk_or_runtime_drift(string sdk, string runtimes, int sdkExit, int runtimeExit, bool accepted)
     {
         string check = Run(Step("Check exact renderer SDK and runtime"));
         string stub = """
@@ -116,12 +116,10 @@ public sealed class RendererPerfWorkflowDotnetTests
         start.Environment.Remove("KE_GPU_TESTS");
         start.Environment.Remove("KE_RENDERER_PERF_UNIT");
         using var powerShellCache = new RendererPerfPowerShellCache();
-        powerShellCache.Apply(start);
-        using var process = Process.Start(start)!;
-        var stdout = process.StandardOutput.ReadToEndAsync();
-        var stderr = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        Assert.True((process.ExitCode == 0) == accepted, await stdout + await stderr);
+        var result = powerShellCache.Run(start);
+        if (accepted) Assert.True(result.Code == 0, result.Output);
+        else Assert.True(result.Code == 1 && Regex.IsMatch(result.Output,
+            "Expected renderer SDK 10|Renderer runtime listing failed|Expected exactly Microsoft"), result.Output);
     }
 
     static string Step(string name) => RendererJob().Split("      - ")

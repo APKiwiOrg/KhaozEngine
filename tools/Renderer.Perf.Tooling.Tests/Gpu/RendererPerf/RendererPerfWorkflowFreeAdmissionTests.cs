@@ -134,7 +134,7 @@ public sealed class RendererPerfWorkflowFreeAdmissionTests
         Assert.True(admit.Code == 1, admit.Output);
         Assert.Contains("Authorization must add only the manifest to its immutable workload parent.", admit.Output, StringComparison.Ordinal);
         var select = workspace.Select();
-        Assert.True(select.Code != 0, select.Output);
+        RendererPerfWorkflowContractTests.WorkflowFixture.AssertRefused(select);
         Assert.False(File.Exists(workspace.Output) && File.ReadAllText(workspace.Output).Contains("matrix=", StringComparison.Ordinal));
     }
 

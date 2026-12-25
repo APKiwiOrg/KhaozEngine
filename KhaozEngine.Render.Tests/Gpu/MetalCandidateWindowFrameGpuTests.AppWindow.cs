@@ -17,12 +17,10 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class MetalCandidateWindowFrameGpuTests
 {
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task PublicCandidateOpensABorrowedCocoaWindow()
         => Run("public-cocoa", Environment.GetEnvironmentVariable("KE_METAL_WINDOW_PRODUCT_LIBRARY"));
 
     [MetalWindowFixtureFact]
-    [Trait("Category", "MetalWindowQualification")]
     public Task AppWindowResizeForwardsTheFramebufferExtent() => Run("appwindow-resize");
 
     [SupportedOSPlatform("macos")]

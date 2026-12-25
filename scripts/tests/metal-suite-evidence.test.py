@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import runpy
 import struct
 import subprocess
 import sys
@@ -14,7 +15,7 @@ import xml.etree.ElementTree as ET
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 from gpu_suite_stage import abi_version, check_loaded
-from metal_suite_receipt import attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
+from metal_suite_receipt import ROSTER, attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
 from packed_gpu_gate_workflows import EXECUTE, Call, Context, Dispatch, Document
 from vulkan_suite_results import TRX
 
@@ -149,6 +150,12 @@ class StageTests(unittest.TestCase):
                                   ("KE_METAL_WINDOW_FIXTURE_LIBRARY", "libkhaoz_gpu_window_fixture.dylib")):
             self.assertIn(f"${{{{ runner.temp }}}}/metal-window-fixture/{library}", upload)
             self.assertIn(f"{variable}: ${{{{ runner.temp }}}}/metal-window-fixture/{library}", run)
+
+        required = runpy.run_path(str(repo / "native/scripts/check-required-tests.py"))["REQUIRED"]
+        for roster, suite in (("window_qualification", "managed-metal-window-qualification"),
+                              ("window_capture", "managed-metal-window-capture")):
+            self.assertIn(f"run_contracts {roster} {suite} ", run)
+            self.assertEqual(required[suite], set(ROSTER[roster]))
 
     def test_verified_candidate_builds_when_the_independent_host_stage_is_missing(self):
         repo = Path(__file__).resolve().parents[2]

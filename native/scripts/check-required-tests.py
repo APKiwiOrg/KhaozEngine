@@ -643,13 +643,53 @@ P3_DISSOLVE_CASES = {
     "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
 }
 
+WINDOW_CLASS = "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests."
+WINDOW_CAPTURE_CLASS = "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests."
+
 REQUIRED = {
     "managed-metal-window-qualification": {
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
-        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
+    } | {
+        WINDOW_CLASS + case for case in (
+            "PublicCandidateOpensABorrowedCocoaWindow",
+            "AppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowResizeForwardsTheFramebufferExtent",
+            "SdlAppWindowKeepsItsWindowUntilNativeCloseFinishes",
+            "AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
+            "AppWindowRetainsTheHostUntilNativeCloseFinishes",
+            "CandidateConfiguresBothDrawablePoolDepthsAndVsyncModes",
+            "CloseDrainCanRetryAWindowedDevice",
+            "CountersMatchTheControlOverTheSameFrames",
+            "DeviceLossIsQuietAndSaysWhyOnce",
+            "FirstWriteAcquiresAndPresentKeepsTheBorrowedFramebuffer",
+            "HeadlessCloseDrainCanRetry",
+            "PresentReceiptsFollowTheLastWriterAndRejectAnEarlierFrame",
+            "ResizeAndVsyncCoalesceAfterThePreviousPresentIsScheduled",
+            "SplitAndUnsplitDrawableBytesAgreeWithTheSharedRingProtected",
+            "VsyncReenableAppliesAtTheOwnerBoundary",
+            "WindowedDeviceLossIsQuietAndLetsTheWindowClose",
+            "WorkerDisposeCannotWithdrawTheOwnersWindow",
+        )
+    } | {
+        WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateCopiesThePresentedFrame",
+            "CandidateObservesRecycledDrawableUsageAcrossCaptureRequests",
+            "CandidateRejectsThePreviousRecordingWhenTheNextDrawableIsCopyable",
+            "CandidateRetainsAnUnpresentedCaptureThroughClose",
+            "CandidateTraceAllowsOffscreenRecordingWithoutAnArm",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceRejectsAMalformedArmBeforePresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
+    },
+    "managed-metal-window-capture": {
+        WINDOW_CAPTURE_CLASS + case for case in (
+            "CandidateTraceAdmitsAWorkerBufferAfterCaptureStarts",
+            "CandidateTraceConsumesAnArmSetDuringPresent",
+            "CandidateTraceDefersAnArmWhileAnEncodedBufferIsUnsubmitted",
+            "CandidateTraceIncludesTheSplitRecordingBegunDuringPresent",
+            "CandidateTraceStartsAndStopsAfterPresent",
+        )
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,

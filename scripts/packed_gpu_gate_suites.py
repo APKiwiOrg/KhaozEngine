@@ -53,6 +53,13 @@ def vulkan(directory, provider, tier, scope, source, library, *, ordinary=False,
                 required=required, theories=theories)
 
 
+def window_contracts(directory):
+    for receipt, suite in (("contracts", "qualification"), ("capture", "capture")):
+        trx = ET.parse(directory / f"metal-window-contracts/metal-window-{receipt}.trx")
+        REQUIRED["check_results"](trx.getroot(), "managed-metal-window-" + suite)
+    return sorted({*METAL["window_qualification"], *METAL["window_capture"]})
+
+
 def metal(directory, row, scope, stage):
     report = read_json(directory / "metal-suite.json")
     actual = metal_suite_receipt.receipt(row.provider, directory / "metal-observations", directory,
@@ -64,11 +71,7 @@ def metal(directory, row, scope, stage):
                   skipped=actual["skipped"], known=actual["known_control_failures"],
                   gap="Metal reports the device class and Apple family without a standalone driver build.")
     if scope == "render-2":
-        trx = ET.parse(directory / "metal-window-contracts/metal-window-contracts.trx")
-        REQUIRED["check_results"](trx.getroot(), "managed-metal-window-qualification")
-        methods = [item.attrib["testName"] for item in trx.findall(".//{*}UnitTestResult")]
-        require(all(methods.count(name) == 1 for name in METAL["window_qualification"]), "COCOA_CONTRACTS")
-        result["candidate_window_contracts"] = METAL["window_qualification"]
+        result["candidate_window_contracts"] = window_contracts(directory)
     return result
 
 

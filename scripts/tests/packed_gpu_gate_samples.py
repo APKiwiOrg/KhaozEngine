@@ -190,14 +190,23 @@ def metal_suite(folder, scope, provider, stage):
     discovery.write_text("".join(records))
     write(folder / "metal-suite.json", metal.receipt(provider, obs, folder, discovery, "push", scope, stage))
     if scope == "render-2":
-        native_trx(folder / "metal-window-contracts/metal-window-contracts.trx", "managed-metal-window-qualification")
+        window_contracts(folder / "metal-window-contracts")
+
+
+def window_contracts(folder):
+    native_trx(folder / "metal-window-contracts.trx", "managed-metal-window-qualification")
+    native_trx(folder / "metal-window-capture.trx", "managed-metal-window-capture")
+
+
+def plain(folder):
+    folder.mkdir(parents=True)
+    root = ET.Element(TRX + "TestRun")
+    trx_case(root, RENDER, "Example.Plain", "", 1, "")
+    ET.ElementTree(root).write(folder / "plain.trx")
 
 
 def warp(folder, scope):
-    folder.mkdir(parents=True)
-    root = ET.Element(TRX + "TestRun")
-    trx_case(root, RENDER, "Example.Warp", "", 1, "")
-    ET.ElementTree(root).write(folder / "warp.trx")
+    plain(folder)
     if scope in ("render-3", "render-4"):
         logs = folder.parent / ("golden-deltas-direct3d11-native-" + scope)
         logs.mkdir()

@@ -1006,8 +1006,16 @@ Silk `AppWindow` starts at its open-time backing pixels, forwards
 the Silk framebuffer resize, advances the presentation sequence and reads back the resized
 fallback texture through the fixture. The SDL resize row does the same on a leased platform window.
 The SDL close row holds GPU work, checks that the unfinished close keeps the window and its lease,
-then closes, checks that the window is gone and opens another in the same process. The standalone
-roster requires each of these results on each leg.
+then closes, checks that the window is gone and opens another in the same process.
+
+`Test: Metal Cocoa window contracts` runs every candidate window and capture test in two processes and
+requires each result on each leg. The first process has the API debug layer and reads
+`window_qualification` in `scripts/metal-suite-roster.json`. The second reads `window_capture`, the GPU
+traces of a present. It has `MTL_CAPTURE_ENABLED=1` and no debug layer, because the capture displaces that
+layer. Two trace tests are on both lists, since without a capture they check that an arm starts nothing. The
+other three say so in a visible skip. A test with the `MetalWindowQualification` category that is on neither
+list runs nowhere, because the shard that has this step leaves the category to it. Both TRX files are under
+`metal-window-contracts/` in the `metal-suite` artifact of a paired run and in `shard-trx` of a stock run.
 
 ### Metal Cocoa window-system probe
 

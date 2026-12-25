@@ -1263,17 +1263,22 @@ jobs:
           MTL_DEBUG_LAYER: '1'
         shell: bash
         run: |
-          directory="$RUNNER_TEMP/metal-window-contracts"
-          filter=$(jq -er '[.window_qualification[] | "FullyQualifiedName=" + .] | join("|")' scripts/metal-suite-roster.json)
-          test -n "$filter"
           test -f "$KE_METAL_WINDOW_PRODUCT_LIBRARY"
           test -f "$KE_METAL_WINDOW_FIXTURE_LIBRARY"
-          dotnet test KhaozEngine.Render.Tests -c Release --no-build --filter "$filter" \
-            --logger 'trx;LogFileName=metal-window-contracts.trx' --results-directory "$directory"
-          python3 -B native/scripts/check-required-tests.py "$directory/metal-window-contracts.trx" \
-            --suite managed-metal-window-qualification
-          mkdir -p TestResults/metal-window-contracts
-          cp "$directory/metal-window-contracts.trx" TestResults/metal-window-contracts/
+          run_contracts() {
+            local roster=$1 suite=$2 receipt=$3 filter
+            shift 3
+            filter=$(jq -er --arg roster "$roster" '[.[$roster][] | "FullyQualifiedName=" + .] | join("|")' \
+              scripts/metal-suite-roster.json)
+            test -n "$filter"
+            env "$@" dotnet test KhaozEngine.Render.Tests -c Release --no-build --filter "$filter" \
+              --logger "trx;LogFileName=$receipt" --results-directory TestResults/metal-window-contracts
+            python3 -B native/scripts/check-required-tests.py "TestResults/metal-window-contracts/$receipt" --suite "$suite"
+          }
+          run_contracts window_qualification managed-metal-window-qualification metal-window-contracts.trx
+          # The capture displaces the debug layer, so the tests that need a real trace have their own process.
+          run_contracts window_capture managed-metal-window-capture metal-window-capture.trx \
+            -u MTL_DEBUG_LAYER MTL_CAPTURE_ENABLED=1
 
       # Linux: install Mesa lavapipe (software Vulkan) + the loader. The lavapipe ICD manifest's path/name
       # drifts across Ubuntu runner images, so DISCOVER it rather than hardcoding (the old hardcoded
@@ -2162,7 +2167,9 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
-          path: TestResults/*.trx
+          path: |
+            TestResults/*.trx
+            TestResults/metal-window-contracts/*.trx
           retention-days: 7
           if-no-files-found: ignore
 

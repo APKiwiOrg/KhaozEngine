@@ -10,8 +10,10 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import sys
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from importlib import import_module
 from pathlib import Path
@@ -86,11 +88,20 @@ def object_path(entry, directory):
     return (directory / entry["output"]).resolve()
 
 
-def stale_objects(build, units):
-    """Return what Ninja would still do for the objects, which is empty after a finished build."""
-    outputs = [object_path(entry, directory).relative_to(build) for entry, directory, _, _ in units]
-    plan = subprocess.run([ninja_program(build), "-n", *outputs], cwd=build, check=True, capture_output=True, text=True)
-    return "" if plan.stdout.strip().endswith("ninja: no work to do.") else plan.stdout
+def unfinished_work(build, outputs):
+    """Return what CMake or Ninja would still do for the outputs, which is empty after a finished build."""
+    manifest = build / "build.ninja"
+    query = ninja_tool(build, "query", manifest.name).decode("utf-8").partition("  outputs:")[0]
+    inputs = [build / name for name in re.findall(r"^    (?:\|\|? )?(.+)$", query, re.M)]
+    configured = manifest.stat().st_mtime
+    if changed := [str(path) for path in inputs if path.is_file() and path.stat().st_mtime > configured]:
+        return "CMake has to run again after a change to " + ", ".join(changed)
+    with tempfile.TemporaryDirectory() as folder:
+        # Under its own name the manifest is an output of CMake, and a glob that CMake verifies ends the dry run there.
+        shutil.copy(manifest, folder)
+        plan = subprocess.run([ninja_program(build), "-n", "-f", f"{folder}/{manifest.name}", *map(str, outputs)],
+                              cwd=build, check=True, capture_output=True, text=True).stdout
+    return "" if plan.strip().endswith("ninja: no work to do.") else plan
 
 
 def included_headers(build, headers):
@@ -125,8 +136,9 @@ def check_changed(build, units, base, jobs):
     sources, headers = changed_files(fork)
     unchecked = sources | headers
     parsed, failed = [], []
-    if unchecked and (plan := stale_objects(build, units)):
-        print(f"{plan}{build} is not up to date with the tree. Finish a dev build first", file=sys.stderr)
+    outputs = [object_path(entry, directory).relative_to(build) for entry, directory, _, _ in units]
+    if unchecked and (plan := unfinished_work(build, outputs)):
+        print(f"{plan}\n{build} is not up to date with the tree. Finish a dev build first", file=sys.stderr)
     elif unchecked:
         records = included_headers(build, headers)
         for entry, directory, source, used_pch in units:

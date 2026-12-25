@@ -24,7 +24,8 @@ add_subdirectory(src)
 include(cmake/PrecompiledHeaders.cmake)
 khaoz_precompile_headers("${CMAKE_CURRENT_SOURCE_DIR}")
 """
-TARGETS = """add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp)
+TARGETS = """file(GLOB found CONFIGURE_DEPENDS "found-*.cpp")
+add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp ${{found}})
 add_library(small OBJECT unit0.cpp)
 set_source_files_properties({units} flagged.cpp defined.cpp PROPERTIES COMPILE_OPTIONS -frounding-math)
 set_source_files_properties(flagged.cpp PROPERTIES COMPILE_FLAGS -DWIDE_ROWS)
@@ -174,6 +175,14 @@ class DevSourceCheck(unittest.TestCase):
         self.write({"plain.cpp": "broken\n"})
         self.assertNotEqual(subprocess.run(["cmake", "--build", self.build], env=self.environment,
                                            stdout=subprocess.DEVNULL).returncode, 0)
+        self.assertEqual(self.check(), (1, set(), {"src/plain.cpp"}))
+
+    def test_the_check_refuses_a_build_that_cmake_has_not_configured_again(self):
+        self.addCleanup(self.dev_build)
+        self.write({"plain.cpp": BASE["plain.cpp"] + "\n"})
+        self.dev_build()
+        self.assertEqual(self.check(), (0, set(), set()))
+        self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text() + "\n"})
         self.assertEqual(self.check(), (1, set(), {"src/plain.cpp"}))
 
     def test_the_lint_database_lists_each_file_once_without_precompiled_headers(self):

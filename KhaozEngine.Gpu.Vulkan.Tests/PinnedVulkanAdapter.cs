@@ -11,8 +11,10 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 /// <summary>What an adapter reports to an instance of the test's own, as the capabilities it has to give.</summary>
 internal sealed unsafe record PinnedVulkanAdapter(GpuCapabilities Capabilities, uint DriverVersion, bool ReportsExecutables)
 {
-    const ImageUsageFlags SampledColor = ImageUsageFlags.SampledBit | ImageUsageFlags.ColorAttachmentBit;
-    const ImageUsageFlags SampledDepth = ImageUsageFlags.SampledBit | ImageUsageFlags.DepthStencilAttachmentBit;
+    // The library creates every texture for copies too.
+    const ImageUsageFlags Sampled = ImageUsageFlags.SampledBit | ImageUsageFlags.TransferSrcBit | ImageUsageFlags.TransferDstBit;
+    const ImageUsageFlags SampledColor = Sampled | ImageUsageFlags.ColorAttachmentBit;
+    const ImageUsageFlags SampledDepth = Sampled | ImageUsageFlags.DepthStencilAttachmentBit;
 
     // Every color format of the engine. The largest render target has to be possible in each one an adapter can draw to.
     static readonly Format[] Colors =

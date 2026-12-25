@@ -411,10 +411,15 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
   normal save. The same holds when you replace a layer.
 - One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
   one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
-- `foreach` reads each value as its turn comes.
+  Several threads may read a document that nobody writes, trims or saves meanwhile.
+- `foreach` reads each value as its turn comes. Each walk allocates a small enumerator, so a loop that runs every frame
+  uses the index.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
   first layer throws the load refusal of `KhaozEngine.Native`, an `InvalidOperationException`, whether it comes from a
-  constructor, a setter or a file. The document and its `Dirty` flags are then as they were.
+  constructor, a setter or a file.
+- **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
+  and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
+  the same call can be tried again.
 
 The movement snapshot of `KhaozEngine.TileWorld.Physics` and the build snapshots of `KhaozEngine.TileWorld.Render3D`
 share the memory of a layer instead of copying it, and so does the [native copy](#what-a-publication-sends) of a document.

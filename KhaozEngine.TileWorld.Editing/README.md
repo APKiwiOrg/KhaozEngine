@@ -79,9 +79,10 @@ the whole accumulated set on every step of a long drag.
 
 The undo/redo stack with gesture coalescing. `Execute(doc, command)` applies the command and pushes it,
 clearing redo, unless the command on top absorbs it through `TryMerge`, in which case no second step is pushed.
-`Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. `CanUndo`,
-`CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced gesture
-counts as one step in `UndoDepth`.
+`Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. A step whose
+command throws stays where it is, so the same call can be tried again, for example after a layer found no
+memory. `CanUndo`, `CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a
+coalesced gesture counts as one step in `UndoDepth`.
 
 A merge barrier is raised after any undo or redo, so the next edit starts a fresh step instead of coalescing
 into a reactivated one. `SealGesture()` raises the same barrier at an explicit boundary (a drag release, focus

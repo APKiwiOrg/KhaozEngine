@@ -55,26 +55,27 @@ public sealed class TileEditHistory
         _redo.Clear();
     }
 
-    /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo.</summary>
+    /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo. A revert that
+    /// throws leaves the step where it is.</summary>
     public bool Undo(TileWorldDocument doc)
     {
         if (_undo.Count == 0) return false;
         ITileCommand c = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
         c.Revert(doc);
+        _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(c);
         _mergeBarrier = true;
         return true;
     }
 
     /// <summary>Reapplies the top redo command and moves it back to the undo stack. Returns false when nothing
-    /// to redo.</summary>
+    /// to redo. An apply that throws leaves the step where it is.</summary>
     public bool Redo(TileWorldDocument doc)
     {
         if (_redo.Count == 0) return false;
         ITileCommand c = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
         c.Apply(doc);
+        _redo.RemoveAt(_redo.Count - 1);
         _undo.Add(c);
         _mergeBarrier = true;
         return true;

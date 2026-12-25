@@ -11,6 +11,8 @@ namespace KhaozEngine.TileWorld;
 internal sealed unsafe class TileLayerBuffer : CriticalFinalizerObject
 {
     private static int _refusedReleases;
+    [ThreadStatic]
+    private static bool _failNextCreation;
     private readonly int _elementSize;
     private readonly long _charge;
 
@@ -23,9 +25,11 @@ internal sealed unsafe class TileLayerBuffer : CriticalFinalizerObject
     /// <summary>Copies the values, or starts with zeros when there are none.</summary>
     internal TileLayerBuffer(int elementSize, int length, void* values)
     {
-        ulong token;
-        void* data;
-        int status = khaoz_tiles_layer_create((uint)elementSize, (uint)length, values, &token, &data);
+        ulong token = 0;
+        void* data = null;
+        int status = _failNextCreation ? (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY
+            : khaoz_tiles_layer_create((uint)elementSize, (uint)length, values, &token, &data);
+        _failNextCreation = false;
         if (status == (int)khaoz_status_code.KHAOZ_ERROR_OUT_OF_MEMORY) throw new OutOfMemoryException();
         TileNativeRefusal.ThrowIfFailed(status, default);
         _elementSize = elementSize;
@@ -68,6 +72,9 @@ internal sealed unsafe class TileLayerBuffer : CriticalFinalizerObject
         GC.KeepAlive(this);
         return copy;
     }
+
+    /// <summary>The next creation on this thread ends as if native code had no memory left.</summary>
+    internal static void FailNextCreationForTests() => _failNextCreation = true;
 
     /// <summary>How many finalizers could not end their share. Anything but zero is a fault of this class.</summary>
     internal static int RefusedReleasesForTests => Volatile.Read(ref _refusedReleases);

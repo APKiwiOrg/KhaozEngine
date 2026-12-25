@@ -16,11 +16,11 @@ public sealed partial class TileWorldDocument
         return RequireRegion(x, z);
     }
 
-    // The layer comes as an argument, so a first layer that cannot be made leaves the region unmarked.
+    // The mark comes last, so a write that fails leaves none.
     static void Write<T>(TileRegion region, TileLayer<T> layer, int x, int z, T value) where T : unmanaged, IEquatable<T>
     {
-        region.Dirty = true;
         layer[LocalIndex(x, z)] = value;
+        region.Dirty = true;
     }
 
     static int LocalIndex(int x, int z) =>

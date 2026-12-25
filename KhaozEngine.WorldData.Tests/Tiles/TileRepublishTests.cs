@@ -389,7 +389,9 @@ public sealed class TileRepublishTests
 
     [NativeTheory]
     [InlineData("refused before the commit")]
+    [InlineData("a world that cannot be copied")]
     [InlineData("committed and not adopted")]
+    [InlineData("committed and refused by the journal")]
     [InlineData("adopted by a retry")]
     [InlineData("disposed while it was pending")]
     public void AFailureLeavesNoHolderAndTakesNoMarkOff(string ending)
@@ -406,19 +408,34 @@ public sealed class TileRepublishTests
         subject.Read().Dispose();
         var heights = subject.Ground(A).Heights!;
         heights[0] = 500;
-        bool refused = ending == "refused before the commit";
-        if (refused)
+        // A world that cannot be copied is refused before anything of it is shared.
+        bool committed = false, shared = true;
+        switch (ending)
         {
-            subject.Document.UnloadedRegionHashes.Add(A, "conflict");
-            subject.FailToRead<TileAdmissionException>();
-            subject.Document.UnloadedRegionHashes.Remove(A);
+            case "refused before the commit":
+                subject.Document.UnloadedRegionHashes.Add(A, "conflict");
+                subject.FailToRead<TileAdmissionException>();
+                subject.Document.UnloadedRegionHashes.Remove(A);
+                break;
+            case "a world that cannot be copied":
+                var plane = subject.Ground(B);
+                subject.Region(B).Planes[0] = null!;
+                using (var none = subject.Read()) Assert.Equal(TileLiveIssue.NullPlane, none.Reason);
+                subject.Region(B).Planes[0] = plane;
+                shared = false;
+                break;
+            case "committed and refused by the journal":
+                subject.Document.TileTracking!.FailNextAdoptionForTests();
+                subject.FailToRead<ArgumentOutOfRangeException>();
+                committed = true;
+                break;
+            default:
+                subject.Mirror.FailNextCaptureForTests();
+                subject.FailToRead<InvalidOperationException>();
+                committed = true;
+                break;
         }
-        else
-        {
-            subject.Mirror.FailNextCaptureForTests();
-            subject.FailToRead<InvalidOperationException>();
-        }
-        Assert.Equal(refused, subject.Mirror.PendingForTests.generation == 0);
+        Assert.Equal(committed, subject.Mirror.PendingForTests.generation != 0);
         if (ending == "adopted by a retry")
         {
             using var adopted = subject.Read();
@@ -426,12 +443,12 @@ public sealed class TileRepublishTests
             Assert.Equal(500, adopted.CopyRegion(A).Planes[0].Heights![0]);
             return;
         }
-        Assert.True(MovesWhenWritten(heights));
+        Assert.Equal(shared, MovesWhenWritten(heights));
         if (ending == "disposed while it was pending") return;
 
         // Native code can already read what is committed, whether the document has adopted it or not.
         using var current = TilePatchTests.Lease(subject.Mirror.WriterForTests, out var lease);
-        Assert.Equal(refused ? 0 : 500, TilePatchTests.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
+        Assert.Equal(committed ? 500 : 0, TilePatchTests.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
     }
 
     [NativeFact]

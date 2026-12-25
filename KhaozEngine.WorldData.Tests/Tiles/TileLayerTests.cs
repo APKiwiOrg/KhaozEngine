@@ -74,16 +74,24 @@ public sealed class TileLayerTests
     {
         RegionCoord kept = new(0, 0), edited = new(1, 0);
         var start = Settle();
-        using (var owner = TilePatchTests.Create(out var token))
-        {
-            Publish(token, kept, edited);
-            using var held = TilePatchTests.Lease(token, out var lease);
-            // The region that was sent with its bytes has one layer, the shared one has two.
-            var usage = Settle();
-            Assert.Equal((start.Buffers + 3, start.Bytes + (2 + 2 + 1) * Count, start.Holders + 3), usage);
-            CheckPublished(lease.lease, edited);
-        }
+        // Only the number of a native lease is left, and nothing managed knows it.
+        ulong lease = PublishAndLease(kept, edited);
+        // The region that was sent with its bytes has one layer, the shared one has two.
+        var usage = Settle();
+        Assert.Equal((start.Buffers + 3, start.Bytes + (2 + 2 + 1) * Count, start.Holders + 3), usage);
+        CheckPublished(lease, edited);
+        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_release_lease(lease));
         Assert.Equal(start, Settle());
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static unsafe ulong PublishAndLease(RegionCoord kept, RegionCoord edited)
+    {
+        using var owner = TilePatchTests.Create(out var token);
+        Publish(token, kept, edited);
+        khaoz_worldstore_lease_info lease;
+        Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(token, &lease));
+        return lease.lease;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

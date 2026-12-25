@@ -323,14 +323,14 @@ internal static class SourceInventory
             "b6ed0c4756bff520c3aa15711e637993542f28c356d6aee8c2b40cabcefa95fc"),
         new("KhaozEngine.TileWorld/TileWorldDocument.Heights.cs", "7099515661504b63ce733126d2d0bd639b9b3851",
             "6f2c0ffeb4965c0f2cb477eb786150f76e52f38cc24ab9052acde1bb5b8797c9"),
-        new("KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs", "39a4308d0dc690df609a0874219e0404dc90f0ce",
-            "d76f55c87a5e7c1ea48a071468ae9cf678da64c0dd270d41794b147bd7f481ca"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs", "4b1628f9cb2f11f40794eafd3fbfa1349c6ad0e6",
+            "5721d8fa928e28963cb3ab6b49ca942de2742edcd2238bdd004c99c124603052"),
         new("KhaozEngine.TileWorld/TileLayers.cs", "47b664e7c68204d0793928e122420da7705e9caa",
             "c5a7fb412b35bf96b94c791bc7beef2a0ba36985efdc53dff97365e5f15a948c"),
         new("KhaozEngine.TileWorld/TileLayer.cs", "8b3b9eb3661f237d62000ef7ba5007b05f0aa962",
             "68d2d82976d63d2f489b6c6e535fe42b599614553a4577e84c8cae1bc6849f96"),
-        new("KhaozEngine.TileWorld/TileLayerBuffer.cs", "89b6d2c0d49cf4ecf098f82b0cab6e855c292ce1",
-            "946b4c5164b81ba657742e97288938c0ba61f4c9bfa54bc86c8454bfb6ebb8ab"),
+        new("KhaozEngine.TileWorld/TileLayerBuffer.cs", "c0d823fe8ef1f48c8629ed650ea1b8340d6a0546",
+            "0809281cbd1db36f9f1137a411b675b5af9cf88f4ceadfb2d1569e8c91a803c9"),
     ];
 
     /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>

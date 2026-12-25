@@ -21,11 +21,13 @@ internal sealed class TileWorkloadRows
         Write("case", "side", "part", "calls", "total_us", "ns_per_call", "bytes", "first_us");
     }
 
-    /// <summary>Writes the second of two equal measurements, and the time of the first one, which also compiles the code.</summary>
+    /// <summary>Writes the fastest of seven equal measurements, and the time of the one before them, which also compiles the code.</summary>
     internal void Add(string name, string side, string part, int calls, Func<Cost> measure)
     {
         double first = measure().Time.TotalMicroseconds;
         var (time, bytes) = measure();
+        for (int i = 1; i < 7; i++)
+            if (measure() is var next && next.Time < time) (time, bytes) = next;
         Write(name, side, part, Text(calls), Text(time.TotalMicroseconds), Text(time.TotalNanoseconds / calls), Text(bytes), Text(first));
 
         static string Text(IFormattable value) => value.ToString(value is double ? "F1" : null, CultureInfo.InvariantCulture);

@@ -276,6 +276,25 @@ public class CompositeAndSnapshotTests
     }
 
     [Fact]
+    public void A_step_that_stopped_is_told_from_a_later_step_of_the_same_command()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld();
+        var history = new TileEditHistory();
+        var twice = new StubbornCommand(Paint(7)) { AfterWriting = true, FailNextRevert = true };
+        history.Execute(doc, twice);
+        Assert.Throws<TileWorldException>(() => history.Undo(doc));
+        history.Execute(doc, twice);
+        Assert.True(history.Undo(doc));
+
+        history.Execute(doc, Paint(5));
+        Assert.True(history.Undo(doc));
+        Assert.True(history.Undo(doc));
+        Assert.Equal((0, 1), (history.UndoDepth, history.RedoDepth));
+        Assert.True(history.Redo(doc));
+        Assert.Equal(7, doc.GetUnderlay(2, 2, 0));
+    }
+
+    [Fact]
     public void An_edit_after_an_undo_that_threw_does_not_join_its_step()
     {
         TileWorldDocument doc = TileWorldTestData.FlatWorld();

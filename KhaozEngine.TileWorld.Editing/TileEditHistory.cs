@@ -12,8 +12,8 @@ public sealed class TileEditHistory
 {
     readonly List<ITileCommand> _undo = new();
     readonly List<ITileCommand> _redo = new();
-    // Steps on the undo stack whose revert threw.
-    readonly HashSet<ITileCommand> _stopped = new(ReferenceEqualityComparer.Instance);
+    // Depths whose step has a revert that threw. One command object can stand on the stack twice, so it cannot be the key.
+    readonly HashSet<int> _stopped = new();
     bool _mergeBarrier;
 
     /// <summary>True when there is a command to undo.</summary>
@@ -72,11 +72,11 @@ public sealed class TileEditHistory
         {
             // They were recorded over the whole step, and a part of it can be gone.
             _redo.Clear();
-            _stopped.Add(c);
+            _stopped.Add(_undo.Count);
             throw;
         }
         // And these over the part that was left, while a redo of this step brings back the whole.
-        if (_stopped.Remove(c)) _redo.Clear();
+        if (_stopped.Remove(_undo.Count)) _redo.Clear();
         _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(c);
         return true;

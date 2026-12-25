@@ -204,4 +204,5 @@ enum class gpu_fixture_command : uint8_t {
     // Appended, because the managed fault tests name the commands by number.
     delay_buffer_failure,
     delay_sampler_failure,
+    delay_submission_failure,
 };

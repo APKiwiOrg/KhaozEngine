@@ -82,16 +82,6 @@ public sealed partial class Scene3D
         if (identity is not null && _residentByIdentity.TryGetValue(identity, out ResidentTexture? resident))
         {
             CompleteFill(resident);
-            if (_nativeRenderer is { } native && native.Assets.TextureToken(resident.Handle.ListIndex) == 0)
-            {
-                // An admitted upload can outlive its source. A later decode at the same path can have different pixels.
-                var original = _textures[resident.Handle.ListIndex]!;
-                int residentWidth = checked((int)original.Width);
-                int residentHeight = checked((int)original.Height);
-                byte[] pixels = GpuReadback.ToRgbaMip(_gd, original, 0, 0, residentWidth, residentHeight);
-                native.Assets.LoadTexture(resident.Handle.ListIndex, pixels, residentWidth, residentHeight,
-                    TextureMipPolicy.Full);
-            }
             resident.References++;
             return resident.Handle;
         }
@@ -124,23 +114,15 @@ public sealed partial class Scene3D
             return (resident.Handle, resident.Fill, false);
         }
 
-        // The description LoadTexture builds for the full chain, so a shared texture is the same whichever path made it.
         uint mips = TextureMipPolicy.Full.LevelsFor(image.Width, image.Height);
-        IGpuTexture texture = _gd.Factory.CreateTexture(new GpuTextureDescription((uint)image.Width, (uint)image.Height,
-            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled | (mips > 1 ? GpuTextureUsage.GenerateMipmaps : 0), mips));
+        var handle = new TextureHandle(_textures.Count);
+        _textures.EnsureCapacity(_textures.Count + 1);
+        (IGpuTexture? texture, SceneUploadTarget level0) = _uploads.CreateTexture(handle.ListIndex, image.Width, image.Height, mips);
         MaterialTextureFill fill;
-        try
-        {
-            fill = new MaterialTextureFill(texture, image);
-            _textures.Add(texture);
-        }
-        catch
-        {
-            texture.Dispose();
-            throw;
-        }
-        var handle = new TextureHandle(_textures.Count - 1);
-        var entry = new ResidentTexture(handle, identity, ChainBytes(texture.Width, texture.Height, texture.MipLevels))
+        try { fill = new MaterialTextureFill(handle, level0, mips, image); }
+        catch { _uploads.DropTexture(handle.ListIndex, texture); throw; }
+        _textures.Add(texture);
+        var entry = new ResidentTexture(handle, identity, ChainBytes((uint)image.Width, (uint)image.Height, mips))
         {
             References = 1,
             Fill = fill,
@@ -153,7 +135,8 @@ public sealed partial class Scene3D
         return (handle, fill, true);
     }
 
-    /// <summary>The GPU texture behind a resident handle, borrowed for binding.</summary>
+    /// <summary>The managed texture behind a resident handle, borrowed for binding. It is null for one that only the
+    /// native renderer holds.</summary>
     internal IGpuTexture? MaterialTextureOf(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
 
     // A convenience load is about to draw with a texture an admitted upload is still writing. It cannot wait for the
@@ -166,9 +149,8 @@ public sealed partial class Scene3D
         if (entry.Fill is not { } fill) return;
         if (!fill.Complete)
         {
-            fill.WriteAll(_gd);
-            if (!fill.ChainSubmitted)
-                TextureUploads.GenerateChain(_gd, fill.Texture, "Scene3D.LoadSurfaceMaps", fill.MarkSubmitted);
+            fill.WriteAll();
+            if (!fill.ChainSubmitted) _uploads.GenerateChain(fill, "Scene3D.LoadSurfaceMaps");
         }
         entry.Fill = null;
     }
@@ -236,11 +218,11 @@ public sealed partial class Scene3D
     }
 
     /// <summary>A retired texture that settles its creating upload's lease once it is destroyed.</summary>
-    sealed class LeasedTexture(IGpuTexture texture, SceneUploadLease lease) : System.IDisposable
+    sealed class LeasedTexture(IGpuTexture? texture, SceneUploadLease lease) : System.IDisposable
     {
         public void Dispose()
         {
-            try { texture.Dispose(); }
+            try { texture?.Dispose(); }
             finally { lease.Settle(); }
         }
     }

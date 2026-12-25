@@ -67,7 +67,7 @@ namespace KhaozEngine.Render3D
         {
             IGpuResourceSet? material = null;
             IGpuResourceSet? outlineMaterial = null;
-            if (texture.IsValid)
+            if (texture.IsValid && !IsNativeOnly(texture))
             {
                 material = _model.CreateMaterialSet(_textures[texture.ListIndex]!);
                 try

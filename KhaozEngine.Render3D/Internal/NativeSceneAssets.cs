@@ -17,7 +17,7 @@ internal enum NativeResourceGap
     ProgressiveUpload,
 }
 
-internal readonly record struct NativeMeshResource(ulong Token, NativeResourceGap Gap);
+internal readonly record struct NativeMeshResource(ulong Token, NativeResourceGap Gap, bool ExtendedMaterial = false);
 
 internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
 {
@@ -29,14 +29,22 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         internal ulong Token { get; } = token;
         internal int References { get; set; }
         internal bool Unloaded { get; set; }
+        internal SceneUploadLease? Lease { get; set; }
     }
 
     readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap,
-        bool WaterDomain = false);
+        bool ExtendedMaterial = false, bool WaterDomain = false);
 
     // Ground is the slot of a ground material, or null for a mesh with maps.
     internal readonly record struct MeshUpload(GroundUploadStreams Streams, ushort[]? Indices16, GpuIndexFormat Format,
-        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap, GroundSlot? Ground = null, TileGroundProgram Program = default);
+        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap, GroundSlot? Ground = null, TileGroundProgram Program = default,
+        NativeStagedMesh? Staged = null)
+    {
+        internal bool BindsMaterial => Maps.Albedo.IsValid || UsesExtendedMaterial(Maps);
+    }
+
+    internal static bool UsesExtendedMaterial(in Scene3D.SurfaceMaps maps) => maps.Normal.IsValid || maps.Roughness.IsValid ||
+        maps.Emissive.IsValid || maps.EmissiveFactor != Vector3.Zero;
 
     internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
     {
@@ -59,14 +67,18 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     {
         if (upload.Gap != NativeResourceGap.None) return new(0, 0, [], upload.Gap);
         if (upload.Ground is { } ground) return BuildGroundMesh(handle, in upload, ground);
-        if (!TryResolveMaps(upload.Maps, out var textures)) return new(0, 0, [], NativeResourceGap.Texture);
+        bool extended = UsesExtendedMaterial(upload.Maps);
+        if (!TryResolveMaps(upload.Maps, out var textures)) return new(0, 0, [], NativeResourceGap.Texture, extended);
+        if (upload.Staged is { } staged)
+            return PublishStaged(staged, MeshKey(handle), textures, upload.Maps.EmissiveFactor, alphaCutoff, retired) with
+            { ExtendedMaterial = extended };
         ulong material = CreateMaterial(textures, upload.Maps.EmissiveFactor, alphaCutoff);
         try
         {
             ulong mesh = renderer.CreateMesh(MeshKey(handle), material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
                 upload.Format, IndexBytes(in upload));
             KeepTextures(textures);
-            return new(mesh, material, textures, NativeResourceGap.None);
+            return new(mesh, material, textures, NativeResourceGap.None, extended);
         }
         catch
         {
@@ -108,7 +120,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     {
         foreach (var texture in textures)
             if (texture is not null && --texture.References == 0 && texture.Unloaded)
-                retire.Retire(new AssetRetirement(renderer, texture.Token));
+                retire.Retire(new TextureRetirement(renderer, texture));
     }
 
     static bool HasUnloadedTexture(TextureAsset?[] textures)
@@ -122,8 +134,8 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     {
         if (!_meshes.TryGetValue(handle, out var resource)) return new(0, NativeResourceGap.StaleMesh);
         return HasUnloadedTexture(resource.Textures)
-            ? new(0, NativeResourceGap.Texture)
-            : new(resource.Mesh, resource.Gap);
+            ? new(0, NativeResourceGap.Texture, resource.ExtendedMaterial)
+            : new(resource.Mesh, resource.Gap, resource.ExtendedMaterial);
     }
 
     internal void UnpublishMesh(MeshHandle handle)
@@ -139,12 +151,16 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         DropTextures(asset.Textures, retire);
     }
 
-    internal void RetireTexture(int slot, GpuRetireQueue retire)
+    /// <summary>Unloads the texture of a slot and settles the lease once it is destroyed. False when this renderer
+    /// holds no such texture, which leaves the lease to the caller.</summary>
+    internal bool RetireTexture(int slot, GpuRetireQueue retire, SceneUploadLease? lease = null)
     {
-        if (!_textures.Remove(slot, out var texture)) return;
+        if (!_textures.Remove(slot, out var texture)) return false;
         texture.Unloaded = true;
+        texture.Lease = lease;
         if (texture.References == 0)
-            retire.Retire(new AssetRetirement(renderer, texture.Token));
+            retire.Retire(new TextureRetirement(renderer, texture));
+        return true;
     }
 
     internal void ApplyAnisotropy(int effective, GpuRetireQueue retire)
@@ -229,6 +245,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
 
     internal void Clear()
     {
+        TakeUnsettledLeases();
         _meshes.Clear();
         _grounds.Clear();
         _skins.Clear();

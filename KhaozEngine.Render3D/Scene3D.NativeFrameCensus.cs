@@ -84,11 +84,12 @@ public sealed partial class Scene3D
                 _meshes[instance.Mesh.Index] is not { } mesh) continue;
 
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddResourceGap(NativeResource(instance.Mesh).Gap);
+            var resource = NativeResource(instance.Mesh);
+            features.AddResourceGap(resource.Gap);
             features.AddWhen(mesh.SplatMaterial >= 0, Splat);
             features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
             features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
         }
     }
 
@@ -103,9 +104,10 @@ public sealed partial class Scene3D
 
             // Every live skin declares this, and native refuses only what it cannot draw from its own packet rows.
             features.Add(Skinning);
-            features.AddResourceGap(NativeResource(instance.Mesh).Gap);
+            var resource = NativeResource(instance.Mesh);
+            features.AddResourceGap(resource.Gap);
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
         }
     }
 

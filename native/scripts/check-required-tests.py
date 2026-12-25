@@ -296,8 +296,8 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
-    for feature, drawn_as in (("Texture", "model"), ("ProgressiveUpload", "model"), ("ProgressiveUpload", "bounded water"),
-                              ("ProgressiveUpload", "silhouette"), ("ProgressiveUpload", "outline"), ("Texture", "skinned outline"))
+    for feature, drawn_as in (("Texture", "model"), ("Texture", "bounded water"), ("Texture", "silhouette"),
+                              ("Texture", "outline"), ("Texture", "skinned outline"), ("ProgressiveUpload", "ground"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -1621,6 +1621,16 @@ REQUIRED = {
         *(
             f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
             for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers})'
+            for name, images, buffers in (("model", 4, 4), ("pool", 0, 4))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 116))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."

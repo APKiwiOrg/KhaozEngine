@@ -71,11 +71,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(Feature.Texture, "model")]
-    [InlineData(Feature.ProgressiveUpload, "model")]
-    [InlineData(Feature.ProgressiveUpload, "bounded water")]
-    [InlineData(Feature.ProgressiveUpload, "silhouette")]
-    [InlineData(Feature.ProgressiveUpload, "outline")]
+    [InlineData(Feature.Texture, "bounded water")]
+    [InlineData(Feature.Texture, "silhouette")]
+    [InlineData(Feature.Texture, "outline")]
     [InlineData(Feature.Texture, "skinned outline")]
+    [InlineData(Feature.ProgressiveUpload, "ground")]
     public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature, string drawnAs)
     {
         MeshHandle mesh = default;
@@ -90,19 +90,20 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             {
                 case Feature.Texture:
                     var atlas = scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
-                    mesh = scene.LoadMesh(box, atlas);
+                    mesh = scene.LoadMesh(drawnAs == "bounded water" ? MeshPrimitives.Plane(2, 2) : box, atlas);
+                    if (drawnAs == "bounded water")
+                        scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
                     skin = scene.LoadSkinnedMesh(tube, atlas);
                     break;
                 case Feature.ProgressiveUpload:
-                    mesh = drawnAs != "bounded water" ? LoadProgressively(scene, box)
-                        : LoadProgressively(scene, MeshPrimitives.Plane(2, 2), WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
+                    mesh = LoadStagedGround(scene, white);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(feature));
             }
         }, (scene, _) =>
         {
-            if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
+            if (drawnAs is "model" or "ground") scene.Draw(mesh, Matrix4x4.Identity);
             else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
@@ -110,10 +111,11 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         }, shadows: null, feature);
     }
 
-    /// <summary>A mesh that came through a progressive upload, which native holds nothing of.</summary>
-    internal static MeshHandle LoadProgressively(Scene3D scene, GltfMesh mesh, ReadOnlyMemory<byte> waterDomain = default)
+    /// <summary>Ground that came through an admitted upload, which native holds nothing of.</summary>
+    internal static MeshHandle LoadStagedGround(Scene3D scene, byte[] texel)
     {
-        var data = new SceneUploadData(mesh, null, null, waterDomain);
+        var data = new SceneUploadData(MeshPrimitives.Tile(), null, null, default,
+            new SceneGroundMaterialData(1, 1, [new TileGroundLayerImage { AlbedoRgba = texel }]));
         using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
         upload.Advance(long.MaxValue);
         scene.CompleteResourceUploads();

@@ -972,6 +972,10 @@ refused packet is recorded once more as it is. After a growth no set keeps a rep
 The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
 through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
 of rows.
+It counts the images and buffers of an admitted mesh and finds as many on the native renderer as on the managed one, so
+no managed copy exists beside them. It refuses each image, buffer, set and submission of an admitted upload once, those of
+its byte ranges and mip chains included. The live objects match those before the upload, the reservation comes back once
+and a retry publishes.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

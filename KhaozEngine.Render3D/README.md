@@ -44,8 +44,7 @@ never drawn and a refused draw leave it alone.
 `WaterSurfaceMesh` surfaces draw natively after every `WaterPlane` and are never culled, as on the managed renderer. A
 queued surface whose mesh was unloaded raises the managed renderer's `InvalidOperationException` when the frame is
 prepared, while a managed scene raises it at the draw. A mesh unloaded between the native preparation and the draw
-leaves its surface out of that frame. A surface on a progressively uploaded mesh refuses the frame with
-`ProgressiveUpload`, as any other draw of that mesh does.
+leaves its surface out of that frame. A surface on an admitted mesh draws as one from `LoadWaterMesh` does.
 The native FFT ocean is evolved for `EffectTimeSeconds` of the frame that draws it, in that frame's command list. It never
 waits for the GPU, so `LastWaterStats` reports no stall. The managed renderer evolves the waves of a frame one frame
 ahead and assumes that the last step repeats, but at most 0.1 s. At even steps up to that length they draw the same sea,
@@ -152,16 +151,16 @@ or white emissive. A material can glow with just an emissive factor. A positive 
 also masks directional shadows when the mesh has an albedo map. A finite cutoff above one
 discards even fully opaque texels.
 
-`LoadSurfaceMaps` and the decoded material overload share one native texture per resident
-image identity within a scene. If an admitted upload created the resident texture, the first
-convenience borrower reads level zero back once to build the native mirror. This preserves
-the original dimensions and pixels if the file changed while the texture was resident.
+`LoadSurfaceMaps`, the decoded material overload and admitted uploads share one native texture per
+resident image identity within a scene, whichever came first. It keeps its dimensions and pixels
+if the file changes while the texture is resident.
 A mesh loaded from decoded maps owns its references. A mesh
 loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
 The last reference retires the native texture through the host-aware queue.
 A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
-A texture unloaded ahead of its dependent meshes stays resident until those meshes retire.
+A texture unloaded ahead of its dependent meshes stays resident until those meshes retire, and with it
+the reservation of the admitted upload that made it. The managed renderer destroys such a texture at once.
 
 `LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
 views share its vertices and material as they do in the managed renderer. A load that native refuses
@@ -2838,6 +2837,12 @@ so a demand never depends on what else is resident. A texture an upload created 
 the texture is destroyed (`SceneUploadLease`), and counts in its retained inventory. A glow
 (`GltfMaterialMaps.EmissiveFactor`) owns a parameter block written with the buffers, and the material set binds the
 emissive map and that block, so an admitted prop glows as the convenience upload of the same parts does.
+`SceneUploadGpu` decides once, when the scene is made, what an admitted upload is made of. With the native renderer the
+buffers of a mesh, its glow, its water domain and the maps it creates exist in the native renderer alone. They take the
+same bytes in the same updates, and publication gives them their packet key, bounds and material as a load does. The
+upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground and
+foliage payloads still go to the managed renderer. A native frame that draws such ground is refused with
+`ProgressiveUpload`, and one that draws such foliage with `Foliage`.
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.

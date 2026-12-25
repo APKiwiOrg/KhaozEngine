@@ -38,6 +38,11 @@ public sealed partial class Scene3D
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
             tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
             nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
+        return KeepPublished(published);
+    }
+
+    MeshHandle KeepPublished(MeshHandle published)
+    {
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
@@ -59,7 +64,7 @@ public sealed partial class Scene3D
         int index = _slots.Alloc(out int generation, meshOrder);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
-            source.OpaqueFoliage && material is null && alphaCutoff == 0f, tileGroundProgram);
+            source.OpaqueFoliage && material is null && !nativeUpload.BindsMaterial && alphaCutoff == 0f, tileGroundProgram);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);

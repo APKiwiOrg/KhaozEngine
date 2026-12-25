@@ -314,6 +314,34 @@ class ListRules(unittest.TestCase):
             with self.subTest(status):
                 self.assertEqual(native_break_runs.ending_of(status, 60)[0], expected)
 
+    def test_an_orphan_cannot_hold_the_output_open(self):
+        with tempfile.TemporaryDirectory() as root:
+            ready, expired = Path(root) / "ready", Path(root) / "expired"
+            held = Witness(Path(root) / "held")
+            child = """import os, signal, sys
+def expired(*args):
+    open(sys.argv[2], "w").close()
+    sys.exit(1)
+signal.signal(signal.SIGALRM, expired)
+signal.alarm(8)
+held = open(sys.argv[3], "wb")
+os.write(int(sys.argv[1]), b"x")
+signal.pause()
+"""
+            parent = """import os, subprocess, sys
+r, w = os.pipe()
+subprocess.Popen([sys.executable, "-c", sys.argv[1], str(w), sys.argv[2], sys.argv[4]], pass_fds=[w], start_new_session=True)
+os.close(w)
+assert os.read(r, 1)
+open(sys.argv[3], "w").close()
+"""
+            status, output = native_break_runs.run_limited(
+                [sys.executable, "-c", parent, child, str(expired), str(ready), str(held.path)], 3)
+            self.assertTrue(ready.exists(), output)
+            self.assertEqual(status, 0, output)
+            self.assertTrue(held.closed.wait(60))
+            self.assertFalse(expired.exists())
+
     def test_a_test_past_its_limit_ends_with_all_it_started(self):
         self.assertIsNone(native_break_runs.run_limited(["sleep", "120"], 1)[0])
         with tempfile.TemporaryDirectory(prefix="ke-break-limit-") as folder:

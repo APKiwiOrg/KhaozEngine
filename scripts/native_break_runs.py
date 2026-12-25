@@ -2,12 +2,14 @@
 
 from contextlib import contextmanager
 import ctypes
+import fcntl
 import os
 from pathlib import Path
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 
 LIMIT = 60
 CRASHES = {signal.SIGILL, signal.SIGTRAP, signal.SIGABRT, signal.SIGFPE, signal.SIGBUS, signal.SIGSEGV,
@@ -72,24 +74,59 @@ def descendants(process):
 
 
 def end_tree(process):
-    for started in descendants(process):
+    for started in reversed(descendants(process)):
         try:
             os.kill(started, signal.SIGKILL)
         except ProcessLookupError:
             continue
 
 
-def run_limited(command, limit, **options):
-    """Run a test and return its exit status and output. The status is None when the limit ended all it had started."""
-    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                               text=True, errors="replace", **options)
+def close_writers(output):
+    """A detached child can inherit the open file and its lock even after the process group ends."""
     try:
-        output, _ = process.communicate(timeout=limit)
-        return process.returncode, output
-    except subprocess.TimeoutExpired:
-        end_tree(process.pid)
-        output, _ = process.communicate()
-        return None, output
+        fcntl.flock(output, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return
+    except BlockingIOError:
+        pass
+    if sys.platform == "linux":
+        writers = (int(path.parts[2]) for path in Path("/proc").glob("[0-9]*/fd/[12]")
+                   if os.path.realpath(path) == output.name)
+    else:
+        # PROC_UID_ONLY limits the search to this user and the private output identifies the test.
+        lookup = ctypes.CDLL("libproc.dylib").proc_listpidspath
+        pids = (ctypes.c_int * 4096)()
+        count = lookup(4, os.getuid(), os.fsencode(output.name), 0, pids, ctypes.sizeof(pids))
+        if count < 0:
+            raise OSError("cannot identify the processes holding the test output")
+        writers = pids[:count // ctypes.sizeof(ctypes.c_int)]
+    for pid in set(writers) - {os.getpid()}:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
+def run_limited(command, limit, **options):
+    """Wait for the command itself, even if a descendant still holds its output open."""
+    with tempfile.NamedTemporaryFile() as output:
+        with open(output.name, "wb") as writer:
+            fcntl.flock(writer, fcntl.LOCK_EX)
+            process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.STDOUT,
+                                       process_group=0, **options)
+        try:
+            status = process.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            status = None
+            end_tree(process.pid)
+            process.wait()
+        finally:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+            close_writers(output)
+        return status, output.read().decode(errors="replace")
 
 
 def ending_of(status, limit):

@@ -36,6 +36,7 @@ import threading
 import native_break_cpp as cpp
 import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
+from native_break_runs import end_tree
 from native_break_work import private_folder, run_folder
 
 def kind_of(fault):
@@ -55,7 +56,7 @@ def end_with_parent():
 
     def wait():
         os.read(0, 1)
-        os.killpg(0, signal.SIGKILL)
+        end_tree(os.getpid())
 
     threading.Thread(target=wait, daemon=True).start()
 

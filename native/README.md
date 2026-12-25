@@ -140,6 +140,7 @@ It reports `caught` only when the named test fails with the fault and passes wit
 alone, with the same command, test selection and time limit, each in fresh copies at the same paths with private home,
 cache and temporary directories. A failed clean run makes that fault `unclear` and names the test. A failed link
 does not stop the other faults. Disabled CTest cases and unsupported result or setup rules are refused.
+The time limit applies to the command even when a child keeps its output open.
 C# uses the xUnit v2 runner from the test output in a new process for each invocation. It requires the same
 case names on both sides and applies the environment from the managed codec settings unless native tests are enabled.
 

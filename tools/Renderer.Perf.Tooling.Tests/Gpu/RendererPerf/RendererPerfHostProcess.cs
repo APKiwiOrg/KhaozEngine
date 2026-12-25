@@ -8,10 +8,12 @@ internal static class RendererPerfHostProcess
     const int HangTimeoutSeconds = 120;
 
     internal static string Run(string command, params string[] arguments)
+        => Run(new ProcessStartInfo(command, arguments));
+
+    internal static string Run(ProcessStartInfo start)
     {
-        var start = new ProcessStartInfo(command) { RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start " + command);
+        start.RedirectStandardOutput = start.RedirectStandardError = true;
+        using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start " + start.FileName);
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
         if (!process.WaitForExit(HangTimeoutSeconds * 1000))
@@ -20,7 +22,7 @@ internal static class RendererPerfHostProcess
             throw new TimeoutException($"Cold host inspection exceeded its {HangTimeoutSeconds}-second hang limit.");
         }
         string stdout = output.GetAwaiter().GetResult(), stderr = error.GetAwaiter().GetResult();
-        if (process.ExitCode != 0) throw new InvalidOperationException(command + " failed. " + stderr);
+        if (process.ExitCode != 0) throw new InvalidOperationException(start.FileName + " failed. " + stderr);
         return stdout.TrimEnd();
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 
@@ -16,12 +17,21 @@ internal sealed class RendererPerfWorkflowRepository
 
     internal static RendererPerfWorkflowRepository Get(bool hostileAdmission) => (hostileAdmission ? Hostile : Ordinary).Value;
 
-    RendererPerfWorkflowRepository(bool hostileAdmission)
+    internal RendererPerfWorkflowRepository(bool hostileAdmission)
     {
         string root = Directory.CreateTempSubdirectory("khaozengine-renderer-perf-repository-").FullName;
         try
         {
-            string Git(params string[] arguments) => RendererPerfHostProcess.Run("git", ["-C", root, .. arguments]);
+            string Git(params string[] arguments)
+            {
+                var start = new ProcessStartInfo("git", ["-C", root, .. arguments]);
+                // The user's settings and an outer hook's variables would otherwise reach the files kept below.
+                foreach (string variable in start.Environment.Keys.Where(k => k.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToArray())
+                    start.Environment.Remove(variable);
+                start.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
+                start.Environment["GIT_CONFIG_GLOBAL"] = start.Environment["XDG_CONFIG_HOME"] = Path.Combine(root, "no-config");
+                return RendererPerfHostProcess.Run(start);
+            }
             void Add(string path, string text)
             {
                 string file = Path.Combine(root, path);
@@ -35,6 +45,8 @@ internal sealed class RendererPerfWorkflowRepository
             Git("config", "user.email", "contract@example.invalid");
             Git("config", "commit.gpgsign", "false");
             Git("config", "core.hooksPath", "no-hooks");
+            // Kept in the copies too, where git runs with the user's settings and would start a monitor for each one.
+            Git("config", "core.fsmonitor", "false");
             Add("workload.txt", "synthetic workload, never executed");
             if (hostileAdmission)
             {

@@ -43,7 +43,8 @@
 # Modes (the local hook and CI share one implementation so they cannot drift on what counts):
 #   (default)   staged mode - checks the STAGED content of staged .cs files. What .githooks/pre-commit
 #               runs at commit time.
-#   --tree      whole-tree mode - checks every tracked .cs file as it stands. What CI runs, and what
+#   --tree      whole-tree mode - checks every tracked .cs file: its content in the index, or its working
+#               copy when that differs. An untracked file is not checked. What CI runs, and what
 #               .githooks/pre-push also runs before a push leaves the machine, so a commit that bypassed
 #               the local hook (--no-verify, another IDE, the GitHub web UI) still gets caught before
 #               it ever reaches CI.
@@ -158,31 +159,60 @@ keep_sources() {
   done
 }
 
-# "<lines> <path>" for every tracked source on disk. A process per file takes minutes on a large tree, so
-# wc counts them in batches, and only a file the batches did not answer for is counted on its own.
+# "<lines> <path>" for every tracked source the rules can reach, one over the cap or in the baseline. The index
+# holds every file in a few packs, so only what differs on disk is opened, and a symbolic link, whose blob is only
+# the name of its target.
 count_tree() {
-  files=$(git ls-files -z '*.cs' 2>/dev/null | keep_sources | while IFS= read -r f; do
-    if [ -f "$f" ]; then printf '%s\n' "$f"; fi
-  done)
-  [ -n "$files" ] || return 0
-  # A failed xargs leaves files out, and macOS wc rewrites non-ASCII names outside a UTF-8 locale.
-  counted=$({
-    printf '%s\n\n' "$files"
-    printf '%s\n' "$files" | tr '\n' '\0' | xargs -0 wc -l --
-  } | awk '
-    !counting { if ($0 == "") counting = 1; else path[++n] = $0; next }
-    { lines = $1; sub(/^[[:space:]]*[0-9]+ /, ""); count[$0] = lines }
-    END { for (i = 1; i <= n; i++) print count[path[i]] " " path[i] }
-  ')
-  printf '%s\n' "$counted" | while IFS= read -r row; do
-    case "$row" in
-      " "*)
-        f=${row# }
-        lines=$(wc -l < "$f" | tr -d ' ')
-        if [ -n "$lines" ]; then printf '%s %s\n' "$lines" "$f"; fi ;;
-      *) printf '%s\n' "$row" ;;
-    esac
-  done
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
+  git ls-files -s -z -- '*.cs' > "$work/index" || return 2
+  git diff --name-only --no-renames --ignore-submodules=all --relative -z -- '*.cs' > "$work/changed" || return 2
+  status=0
+  errors=$(LC_ALL=C git grep --cached --no-recurse-submodules --no-color -c -z -e '' -- '*.cs' 2>&1 > "$work/counts") || status=$?
+  # git grep exits 1 on no match, and only prints an error for a blob it could not read.
+  case "$errors" in *error:*) status=2 ;; esac
+  [ -z "$errors" ] || printf '%s\n' "$errors" >&2
+  if [ "$status" -gt 1 ]; then return 2; fi
+  tr '\0' '\n' < "$work/index" > "$work/index.lines"
+  tr '\0' '\n' < "$work/changed" > "$work/changed.lines"
+  tr '\0' '\t' < "$work/counts" > "$work/counts.lines"
+  if [ -f "$BASELINE" ]; then cat "$BASELINE"; fi > "$work/baseline"
+  # git grep and awk count an unterminated last line, which wc and so the baseline do not. Their counts only
+  # pick the files that wc then counts.
+  awk -v cap="$CAP" '
+    side == "baseline" { if (sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")) listed[$0] = 1; next }
+    side == "changed" { disk[$0] = 1; next }
+    side == "counts" { lines = $NF; sub(/\t[0-9]+$/, ""); count[$0] = lines; next }
+    {
+      path = $0
+      sub(/^[^\t]*\t/, "", path)
+      if (path in seen) next
+      seen[path] = 1
+      if (path in disk || $1 == "120000") {
+        source = "disk"
+        lines = 0
+        while ((getline text < path) > 0) lines++
+        close(path)
+      } else if ($1 == "160000") next
+      else {
+        source = $2
+        lines = count[path]
+      }
+      if (path in listed || lines + 0 > cap + 0) print source " " path
+    }
+  ' side=baseline "$work/baseline" side=changed "$work/changed.lines" side=counts "$work/counts.lines" \
+    side=index "$work/index.lines" > "$work/reached" || return 2
+  while IFS= read -r row; do
+    source=${row%% *}
+    f=${row#* }
+    if is_excluded "$f"; then continue; fi
+    if [ "$source" != disk ]; then
+      git cat-file blob "$source" > "$work/blob" || return 2
+      lines=$(wc -l < "$work/blob")
+    elif [ -f "$f" ]; then lines=$(wc -l < "$f")
+    else continue; fi
+    printf '%s %s\n' "${lines##* }" "$f"
+  done < "$work/reached"
 }
 
 # "<lines> <path>" for every staged source, from the index rather than the working tree: the check must
@@ -198,7 +228,8 @@ count_staged() {
 # definition of "what gets frozen", shared by --init and --preview so a preview cannot disagree with
 # what --init then writes.
 over_cap() {
-  count_tree | awk -v cap="$CAP" '$1 + 0 > cap + 0' | sort -rn
+  rows=$(count_tree) || return 2
+  printf '%s\n' "$rows" | awk -v cap="$CAP" '$1 + 0 > cap + 0' | sort -rn
 }
 
 write_baseline_header() {

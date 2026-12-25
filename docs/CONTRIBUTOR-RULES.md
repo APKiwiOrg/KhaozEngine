@@ -469,8 +469,12 @@ manual path and publishes. See [CI selection and release design](design/CI-SELEC
 
 The whole-tree convention checks are `scripts/check-dashes.sh`, `scripts/check-prose.sh`,
 `scripts/check-file-size.sh`, `scripts/check-agent-instructions.sh`, `scripts/check-scratch.sh`,
-`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The pre-commit hook
-runs the staged checks and scans the index with gitleaks so a credential can be caught before it
+`scripts/check-home-paths.sh` and `scripts/check-fp-control-tests.sh`, each run with `--tree`. The dash, prose, file
+size, scratch and home-path checks judge a tracked file by its content in the index, or by its working copy when
+`git diff` lists it, because opening every file takes minutes on a machine that scans each open. They skip an
+untracked file until it is added. A file marked `assume-unchanged` or `skip-worktree` is judged by the index alone.
+Run their tests with `sh scripts/tests/tree-guards.test.sh`. The
+pre-commit hook runs the staged checks and scans the index with gitleaks so a credential can be caught before it
 enters Git history. Install gitleaks on macOS with `brew install gitleaks`. The hook refuses commits
 on macOS without it. On other platforms it warns and leaves the scan to Product CI.
 See [Repository secret scanning](SECURITY-BASELINE.md#repository-secret-scanning) for handling findings.

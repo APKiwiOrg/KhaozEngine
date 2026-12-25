@@ -16,7 +16,8 @@
 #   (default)   staged mode - what .githooks/pre-commit runs. R1 on staged additions and changes (so a
 #               `git rm --cached` passes), R2 on ADDED lines only, R3 on new paths, R4 on the full index.
 #   --tree      whole-tree mode - what CI runs. R1 on every tracked path, R2 on every tracked text file,
-#               R4 on every tracked path, including files absent from the working tree.
+#               R4 on every tracked path, including files absent from the working tree. R2 reads a file from
+#               the index, or its working copy when that differs. An untracked file is not checked.
 #
 # During a merge, R2 ignores lines already in the same file in any parent, and R3 ignores paths
 # already in any parent. Merge parents include HEAD and every entry in MERGE_HEAD.
@@ -146,6 +147,34 @@ merge_new_lines='
   } else existing[key] = 1
 }'
 
+# A program for sh -c, because xargs cannot call a function. It takes git grep arguments. git grep exits 1 on no
+# match, and only prints an error for a blob it could not read.
+search='
+  exec 3>&1
+  errors=$(LC_ALL=C git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -F --no-color \
+    -e superpowers/ "$@" 2>&1 >&3)
+  status=$?
+  case "$errors" in *error:*) status=2 ;; esac
+  [ -z "$errors" ] || printf "%s\n" "$errors" >&2
+  [ "$status" -le 1 ]'
+
+# tree_refs . <exclude pathspec>...: path:line:text for every tracked line that search finds. The index holds every
+# file in a few packs, so only a file that differs on disk is opened.
+tree_refs() {
+  differ=$(g diff --name-only --no-renames --ignore-submodules=all) || return 2
+  indexed=$(sh -c "$search" sh --cached -- "$@") || return 2
+  if [ -z "$differ" ]; then printf '%s\n' "$indexed"; return 0; fi
+  shift
+  on_disk=$(g diff --name-only --no-renames --ignore-submodules=all -z | tr '\0' '\n' | sed 's/^/:(literal)/' \
+    | tr '\n' '\0' | xargs -0 sh -c "$search" sh -- "$@") || return 2
+  {
+    printf '%s\n\n%s\n' "$differ" "$indexed" | LC_ALL=C awk '
+      !listed { if ($0 == "") listed = 1; else differ[$0] = 1; next }
+      match($0, /:[0-9]+:/) && !(substr($0, 1, RSTART - 1) in differ)'
+    printf '%s\n' "$on_disk"
+  } | LC_ALL=C sort -s -t: -k1,1
+}
+
 # report_each <reason>: one violation per path read from stdin.
 report_each() {
   while IFS= read -r f; do
@@ -160,10 +189,8 @@ if [ "$mode" = --tree ]; then
 $hits
 EOF
 
-  # R2. git grep exits 1 on no match, so only a higher status is an error.
-  rc=0
-  refs=$(g -c grep.column=false --no-pager grep -I -n -F --no-color -e superpowers/ -- "$@") || rc=$?
-  if [ "$rc" -gt 1 ]; then echo "check-scratch: git grep failed" >&2; exit 2; fi
+  # R2.
+  refs=$(tree_refs "$@") || { echo "check-scratch: git grep failed" >&2; exit 2; }
   out=$(printf '%s\n' "$refs" | awk "$classify")
   if [ -n "$out" ]; then printf '%s\n' "$out" >&2; fail=1; fi
 

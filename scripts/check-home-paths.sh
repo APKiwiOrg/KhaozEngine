@@ -1,6 +1,7 @@
 #!/bin/sh
 # Keep personal absolute home paths out of tracked text.
-# Default: inspect added staged lines, like check-dashes.sh. --tree: inspect all tracked text for CI.
+# Default: inspect added staged lines, like check-dashes.sh. --tree: inspect all tracked text for CI, each file
+# from the index or from its working copy when that differs. An untracked file is not inspected.
 # Allow the hosted runner accounts (runner on Linux and macOS, runneradmin on Windows), Shared and
 # angle-bracket placeholders. Published renderer evidence records runner paths verbatim.
 # .home-paths-ignore holds exceptional pathspecs, one per line, with blank lines and # comments ignored.
@@ -77,10 +78,37 @@ hdr { next }
 /^\+/ { print file ":" ln ":" substr($0, 2); ln++; next }
 /^ / { ln++ }'
 
+# A program for sh -c, because xargs cannot call a function. It takes git grep arguments. git grep exits 1 on no
+# match, and only prints an error for a blob it could not read. Every form of home_pattern holds one of these strings,
+# and git finds a string far faster than the pattern.
+search='
+  exec 3>&1
+  errors=$(LC_ALL=C git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -i -F --no-color \
+    -e /users/ -e /home/ -e "users\\" -e -users- "$@" 2>&1 >&3)
+  status=$?
+  case "$errors" in *error:*) status=2 ;; esac
+  [ -z "$errors" ] || printf "%s\n" "$errors" >&2
+  [ "$status" -le 1 ]'
+
+# tree_refs . <exclude pathspec>...: path:line:text for every tracked line that search finds. The index holds every
+# file in a few packs, so only a file that differs on disk is opened.
+tree_refs() {
+  differ=$(g diff --name-only --no-renames --ignore-submodules=all) || return 2
+  indexed=$(sh -c "$search" sh --cached -- "$@") || return 2
+  if [ -z "$differ" ]; then printf '%s\n' "$indexed"; return 0; fi
+  shift
+  on_disk=$(g diff --name-only --no-renames --ignore-submodules=all -z | tr '\0' '\n' | sed 's/^/:(literal)/' \
+    | tr '\n' '\0' | xargs -0 sh -c "$search" sh -- "$@") || return 2
+  {
+    printf '%s\n\n%s\n' "$differ" "$indexed" | LC_ALL=C awk '
+      !listed { if ($0 == "") listed = 1; else differ[$0] = 1; next }
+      match($0, /:[0-9]+:/) && !(substr($0, 1, RSTART - 1) in differ)'
+    printf '%s\n' "$on_disk"
+  } | LC_ALL=C sort -s -t: -k1,1
+}
+
 if [ "$mode" = --tree ]; then
-  rc=0
-  refs=$(g -c grep.column=false --no-pager grep -I -n -E --no-color -e "$home_pattern" -- "$@") || rc=$?
-  if [ "$rc" -gt 1 ]; then echo 'check-home-paths: git grep failed' >&2; exit 2; fi
+  refs=$(tree_refs "$@") || { echo 'check-home-paths: git grep failed' >&2; exit 2; }
 else
   diff=$(g diff --cached --no-color --no-ext-diff --no-textconv --unified=0 --inter-hunk-context=0 \
     --src-prefix=a/ --dst-prefix=b/ --diff-filter=d -- "$@") || {

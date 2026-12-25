@@ -299,6 +299,110 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 
+    TEST_CASE("WaterFieldKeysResolvePerKindWhilePublishedAndKeepTheirTexels") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            auto& store = resolve(scene.renderer).assets.water_fields();
+            const std::array<float, 6> depths{2.5F, -1.0F, 0.0F, 4.0F, 1e-30F, 8.0F};
+            const std::array<uint16_t, 16> shore{0x3c00, 0, 0, 0, 0xc000, 0, 0, 0, 0x5640, 0, 0, 0, 0x0001, 0, 0, 0};
+            const khaoz_assets_water_optics_desc optics{sizeof(khaoz_assets_water_optics_desc),
+                                                        KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                        42,
+                                                        depths.data(),
+                                                        sizeof(depths),
+                                                        3,
+                                                        2,
+                                                        KHAOZ_ASSETS_WATER_OPTICS_BILINEAR};
+            const khaoz_assets_water_bathymetry_desc bathymetry{sizeof(khaoz_assets_water_bathymetry_desc),
+                                                                KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                                42,
+                                                                shore.data(),
+                                                                sizeof(shore),
+                                                                2};
+            khaoz_render_resource_token first{}, second{}, floor{};
+            khaoz_render_refusal refusal{};
+            using bounds = std::array<uint64_t, 2>;
+            const auto refuses = [&](auto create, auto change, khaoz_assets_kind kind, khaoz_assets_field field) {
+                auto desc = change;
+                refusal = {};
+                CHECK(create(scene.renderer, &desc, &first, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(first == 0);
+                CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
+                CHECK(refusal.block_kind == kind);
+                CHECK(refusal.block_index == field);
+                return bounds{refusal.expected, refusal.actual};
+            };
+            const auto bad_optics = [&](auto edit, khaoz_assets_field field) {
+                auto desc = optics;
+                edit(desc);
+                return refuses(khaoz_assets_water_optics_create, desc, KHAOZ_ASSETS_WATER_OPTICS, field);
+            };
+            const auto bad_bathymetry = [&](auto edit, khaoz_assets_field field) {
+                auto desc = bathymetry;
+                edit(desc);
+                return refuses(khaoz_assets_water_bathymetry_create, desc, KHAOZ_ASSETS_WATER_BATHYMETRY, field);
+            };
+            constexpr uint64_t past = KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE + 1;
+            CHECK(bad_optics([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            CHECK(bad_optics([](auto& desc) { desc.width = 1; }, KHAOZ_ASSETS_WIDTH) == bounds{2, 1});
+            CHECK(bad_optics([](auto& desc) { desc.height = past; }, KHAOZ_ASSETS_HEIGHT) == bounds{past - 1, past});
+            CHECK(bad_optics([](auto& desc) { desc.mode = 3; }, KHAOZ_ASSETS_MODE) == bounds{2, 3});
+            CHECK(bad_optics([](auto& desc) { desc.mode = 0; }, KHAOZ_ASSETS_MODE) == bounds{2, 0});
+            CHECK(bad_optics([](auto& desc) { desc.pixels = nullptr; }, KHAOZ_ASSETS_PIXELS) == bounds{1, 0});
+            CHECK(bad_optics([](auto& desc) { desc.pixel_bytes -= 4; }, KHAOZ_ASSETS_PIXEL_BYTES) == bounds{24, 20});
+            CHECK(bad_bathymetry([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            CHECK(bad_bathymetry([](auto& desc) { desc.resolution = past; }, KHAOZ_ASSETS_WIDTH) ==
+                  bounds{past - 1, past});
+            CHECK(bad_bathymetry([](auto& desc) { desc.pixel_bytes *= 2; }, KHAOZ_ASSETS_PIXEL_BYTES) ==
+                  bounds{32, 64});
+
+            // One key names a field of each kind.
+            ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &first, nullptr));
+            ok(khaoz_assets_water_bathymetry_create(scene.renderer, &bathymetry, &floor, nullptr));
+            using identity = std::tuple<khaoz_render_resource_token, uint32_t, uint32_t, uint32_t>;
+            const auto live = [&](khaoz_assets_kind kind) {
+                const auto field = store.find(kind, 42);
+                return field ? identity{field->token, field->facts.width, field->facts.height, field->facts.mode}
+                             : identity{};
+            };
+            constexpr uint32_t bilinear = KHAOZ_ASSETS_WATER_OPTICS_BILINEAR;
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{first, 3U, 2U, bilinear});
+            CHECK(live(KHAOZ_ASSETS_WATER_BATHYMETRY) == identity{floor, 2U, 2U, 0U});
+            CHECK(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(second == 0);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == 42);
+
+            ok(khaoz_assets_water_field_unpublish(scene.renderer, first, nullptr));
+            CHECK_FALSE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
+            CHECK(store.find(KHAOZ_ASSETS_WATER_BATHYMETRY, 42));
+            auto read_depths = depths;
+            read_depths.fill(0);
+            ok(khaoz_assets_water_field_read(scene.renderer, first, read_depths.data(), sizeof(read_depths), nullptr));
+            CHECK(read_depths == depths);
+            auto read_shore = shore;
+            read_shore.fill(0);
+            ok(khaoz_assets_water_field_read(scene.renderer, floor, read_shore.data(), sizeof(read_shore), nullptr));
+            CHECK(read_shore == shore);
+            CHECK(khaoz_assets_water_field_read(scene.renderer, floor, read_shore.data(), sizeof(read_shore) - 8,
+                                                &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.block_kind == KHAOZ_ASSETS_WATER_BATHYMETRY);
+            CHECK(refusal.expected == sizeof(read_shore));
+
+            ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, nullptr));
+            ok(khaoz_assets_release(scene.renderer, first, nullptr));
+            expect_stale_release(scene, KHAOZ_ASSETS_WATER_OPTICS, first);
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{second, 3U, 2U, bilinear});
+            ok(khaoz_assets_release(scene.renderer, second, nullptr));
+            CHECK_FALSE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
+            CHECK(khaoz_assets_water_field_unpublish(scene.renderer, first, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("RigidBindingsUseReflectionAndKeepDependenciesLive") {
         khaoz::gpu::test::headless device;
         {

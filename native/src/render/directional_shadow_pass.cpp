@@ -102,8 +102,14 @@ void directional_shadow_pass::prepare(pass_context& context) {
     casters_.collect(frame.images.rigid, context.renderer.assets, settings.fused_transforms != 0);
     diagnostics_.cascade_count = fits.count;
     diagnostics_.caster_candidates = candidates_;
+    diagnostics_.skinned_caster_count = frame.images.skins.caster_count;
+    // A pose is not compared, so a skin draws the atlas again while it casts, and once more to lift its shadow off.
+    if (diagnostics_.skinned_caster_count != 0)
+        diagnostics_.flags = KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER;
+    else if (holds_skins_)
+        diagnostics_.flags = KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED;
     if (atlas_rendered_) {
-        diagnostics_.flags = KHAOZ_RENDER_SHADOW_HAD_PREVIOUS;
+        diagnostics_.flags |= KHAOZ_RENDER_SHADOW_HAD_PREVIOUS;
         if (matrix_changed(fits, previous_))
             diagnostics_.flags |= KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED;
         if (casters_.changed())
@@ -126,6 +132,7 @@ void directional_shadow_pass::prepare_depth(pass_context& context, const cascade
     if (uniforms_.borrow().id() == 0)
         uniforms_ = gpu.create_buffer(sizeof(cascade_depth_image), gfx::buffer_usage::uniform);
     prepare_routes(context, fits.count);
+    skins_.prepare(context, pending_depth_image_, fits.count);
     diagnostics_.flags |= KHAOZ_RENDER_SHADOW_RENDERED;
 }
 
@@ -142,12 +149,20 @@ void directional_shadow_pass::prepare_routes(pass_context& context, uint32_t cas
             if (cuts_out(route) && !context.directional_cutouts.contains(span.key))
                 context.directional_cutouts.emplace(span.key, routes_.create_albedo_set(context, route, mesh->albedo));
         }
+    const auto& skins = context.frame.images.skins;
+    for (const auto& skin : skins.skins)
+        if (skins.deforms_on_cpu && skin.casts())
+            routes_.ensure(context, skin_route(skin), uniforms_.borrow());
+}
+
+void directional_shadow_pass::scissor_to(const gfx::recorder& commands, uint32_t cascade) const {
+    const auto resolution = atlas_->resolution;
+    commands.set_scissor(0, {cascade * resolution, 0, resolution, resolution});
 }
 
 void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t cascade) {
     const auto& commands = context.commands;
-    const auto resolution = atlas_->resolution;
-    commands.set_scissor(0, {cascade * resolution, 0, resolution, resolution});
+    scissor_to(commands, cascade);
     const auto spans = casters_.for_cascade(cascade);
     diagnostics_.rigid_span_counts[cascade] = static_cast<int32_t>(spans.size());
     auto bound = cascade_route::opaque;
@@ -173,6 +188,7 @@ void directional_shadow_pass::draw_cascade(pass_context& context, uint32_t casca
         context.result.drawn_rigid_instance_count += span.count;
         context.result.rigid_triangle_count += uint64_t{mesh->index_count / 3U} * span.count;
     }
+    diagnostics_.skinned_draw_calls += skins_.draw_deformed(context, routes_, bound, cascade);
 }
 
 void directional_shadow_pass::record(pass_context& context) {
@@ -180,12 +196,19 @@ void directional_shadow_pass::record(pass_context& context) {
         return;
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) != 0) {
         const auto& commands = context.commands;
+        // The host can submit a refused list, so the atlas is unknown until this record publishes.
+        atlas_rendered_ = false;
         upload(commands, uniforms_.borrow(), pending_depth_image_);
+        skins_.upload_slots(context);
         commands.set_framebuffer(atlas_->framebuffer.borrow(), {.discard_depth = true, .discard_stencil = true});
         commands.clear_color(0, {1, 1, 1, 1});
         commands.clear_depth(1);
         for (uint32_t cascade = 0; cascade < pending_.count; ++cascade)
             draw_cascade(context, cascade);
+        for (uint32_t cascade = 0; cascade < pending_.count; ++cascade) {
+            scissor_to(commands, cascade);
+            diagnostics_.skinned_draw_calls += skins_.draw_posed(context, cascade);
+        }
         commands.set_full_scissor();
         ++context.result.recorded_pass_count;
         context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
@@ -200,14 +223,23 @@ void directional_shadow_pass::publish() noexcept {
     if ((diagnostics_.flags & KHAOZ_RENDER_SHADOW_RENDERED) == 0)
         return;
     atlas_rendered_ = true;
+    holds_skins_ = diagnostics_.skinned_caster_count != 0;
+    skins_.publish();
     previous_ = pending_;
     casters_.commit();
     candidates_ = diagnostics_.caster_candidates;
     depth_image_ = pending_depth_image_;
 }
 
+recorded_lut directional_shadow_pass::rendered_atlas() const noexcept {
+    if (!atlas_rendered_)
+        return {};
+    return {atlas_->color.borrow(), {atlas_->resolution * atlas_->count, atlas_->resolution, r32_float, render_target}};
+}
+
 void directional_shadow_pass::abandon() noexcept {
     routes_.abandon();
+    skins_.abandon();
     uniforms_.abandon();
     sampler_.abandon();
     if (atlas_)

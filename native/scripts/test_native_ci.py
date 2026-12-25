@@ -621,7 +621,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 404), ("vulkan-native-renderer", 405)):
+        for suite, expected_count in (("metal-native-renderer", 554), ("vulkan-native-renderer", 555)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -661,7 +661,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
                 f"ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges({arguments})"
                 for arguments in ("fault: 112, creation: 3, managedCreation: 2", "fault: 112, creation: 4, managedCreation: 3",
-                                  "fault: 111, creation: 1, managedCreation: 1")
+                                  *(f"fault: {fault}, creation: {creation}, managedCreation: {creation}"
+                                    for fault, creations in ((112, (5, 6, 7)), (111, (1, 2, 3)), (114, (1, 2)))
+                                    for creation in creations))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -702,8 +704,39 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                     ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
             ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ASubmittedRefusalCostsTheImageItDrewOver(change: "{change}")'
+                for change in ("box under the sun", "skin under the sun", "box beside a lamp", "atmosphere")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ARefusedColumnResourceLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault})'
+                for change, faults in (("first water", (110, 114, 111, 112)), ("opted in", (110, 111)),
+                                       ("replaced targets", (110, 111, 112)))
+                for fault in faults
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.TheColumnCopyLivesAsLongAsManagedKeepsIt(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ARefusedFieldUploadLeavesTheRecordedFrameAndTheRetryLoads(upload: "{upload}", kept: {kept})'
+                for upload, kept in (("lattice", 0), ("facets", 0), ("first bathymetry", 1), ("replaced bathymetry", 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ARefusedFieldBindingLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault}, resources: {resources})'
+                for change, fault, resources in (("first fields", 111, 2), ("first fields", 112, 2), ("other fields", 111, 2),
+                                                 ("other bathymetry", 111, 3))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FieldsLiveAsLongAsManagedKeepsThem(extent: 48)",
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFieldSetLeavesWithTheFirstFrameThatDoesNotReadTheField(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedVolumeUploadKeepsTheRecordedLightAndTheRetryDraws(later: {later})" for later in ("False", "True")
+            ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
-            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(extent: 48)",
+            'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
+            'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "RefusedQueueWithdrawalKeepsTheRecordedBindings(withdrawalFault: 109)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFirstCaptureReleasesItsSnapshot(extent: 32)",
@@ -725,7 +758,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: {fault}, creation: {creation}, refused: "first view")'
-                for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 4))
+                for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 8))
                 for creation in range(1, creations + 1)
             ),
             *(
@@ -737,6 +770,30 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
                 for creation in (4, 5, 6)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedCasterLeavesTheMapsForTheRetry"
+                f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+                for frame, cpu, buffers, sets, pipelines in (
+                    ("cascades", "False", 1, 2, 3), ("cascades", "True", 0, 3, 2), ("grown cascades", "False", 1, 1, 0),
+                    ("grown unseen cascades", "False", 3, 2, 0),
+                    ("lamp", "False", 0, 1, 0), ("grown lamp", "False", 1, 1, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedTransientAtlasIsHeldUntilTheSkinsAskForOtherRows(cpuSkinning: {cpu})"
+                for cpu in ("False", "True")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinMotionLeavesTheLastPosesForTheRetry"
+                f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+                for frame, cpu, buffers, sets, pipelines in (
+                    ("first", "False", 1, 3, 2), ("first", "True", 1, 1, 2), ("grown", "False", 1, 1, 0), ("grown", "True", 2, 0, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"AFourAttachmentDeviceWritesSkinMotionLikeManaged(cpuSkinning: {cpu})"
+                for cpu in ("False", "True")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
@@ -1635,6 +1692,22 @@ class NativeHandoffTests(unittest.TestCase):
                 self.assertIn("path: ${{ runner.temp }}/lavapipe-debs", before)
                 self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
                 self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
+
+    def test_sync_validation_on_ubuntu_24_loads_the_pinned_layer(self):
+        product = WORKFLOW.read_text(encoding="utf-8").split("\n  native-gpu-linux-x64:\n", 1)[1]
+        product = re.split(r"\n  [a-z0-9-]+:\n", product, maxsplit=1)[0]
+        for name, job in (("product", product), ("sync", WORKFLOW.with_name("gpu-vulkan-sync.yml").read_text(encoding="utf-8"))):
+            self.assertIn("ci_sync_validation_layer.py install", job)
+            steps = [step for step in job.split("\n      - ") if "KE_VULKAN_VALIDATION: sync" in step]
+            self.assertTrue(steps)
+            for step in steps:
+                with self.subTest(name, step=step.splitlines()[0]):
+                    self.assertIn("VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}", step)
+                    self.assertIn("ci_sync_validation_layer.py check", step)
+        pin = runpy.run_path(str(SCRIPTS / "ci_sync_validation_layer.py"))
+        prepare = WORKFLOW.with_name("cpp-vulkan-prepare.yml").read_text(encoding="utf-8")
+        self.assertIn(f"VULKAN_SDK_URL: {pin['ARCHIVE']}", prepare)
+        self.assertIn(f"VULKAN_SDK_SHA256: {pin['ARCHIVE_SHA256']}", prepare)
 
     @staticmethod
     def lavapipe(root, *, warm=False, bad_hash=False, loader_matches=False):

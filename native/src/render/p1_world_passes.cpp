@@ -27,8 +27,8 @@ constexpr std::array starfield_writes{recording_target{color}};
 constexpr std::array ms_starfield_reads{ms_scene_color, recording_target{depth}};
 constexpr std::array ms_starfield_writes{ms_scene_color};
 constexpr std::array scene_color{color};
-constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}, gfx::vertex_stream{4, 1}};
-constexpr std::array<gfx::vertex_attribute, 16> rigid_attributes{{
+constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}};
+constexpr std::array<gfx::vertex_attribute, 15> rigid_attributes{{
     {0, 0, float3},
     {0, 12, float3},
     {0, 24, float4},
@@ -44,7 +44,6 @@ constexpr std::array<gfx::vertex_attribute, 16> rigid_attributes{{
     {1, 112, float1},
     {1, 116, float2},
     {1, 124, float1},
-    {2, 0, float1},
 }};
 
 gfx::color clear_value(frame_target target, const khaoz_render_post_settings& post) noexcept {
@@ -103,6 +102,9 @@ void p1_frame_upload::prepare(pass_context& context) {
     pending_->slots.ensure(gpu, grow(old_slots, slots));
     pending_->capacity = std::max(64U, grow(old_count, count));
     pending_->transforms = gpu.create_buffer(pending_->capacity * 64U, gfx::buffer_usage::structured_read);
+    if (live_)
+        context.targets.passes().release_sets_naming(
+            std::array{live_->frame.buffer().id(), live_->transforms.borrow().id()});
     replace_ = true;
 }
 
@@ -191,12 +193,19 @@ gfx::framebuffer_handle opaque_framebuffer(pass_context& context) {
                                        context.targets.attachment(depth));
 }
 
-const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program) {
+const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program, const motion_input& motion) {
     const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
     const auto& output = layout.key().output;
-    gfx::pipeline_desc desc{.streams = std::span{rigid_streams}.first(output.motion ? 3U : 2U),
-                            .attributes = std::span{rigid_attributes}.first(output.motion ? 16U : 15U)};
+    std::array<gfx::vertex_stream, rigid_streams.size() + 1> streams{};
+    std::ranges::copy(rigid_streams, streams.begin());
+    streams.back() = motion.stream;
+    std::array<gfx::vertex_attribute, rigid_attributes.size() + 1> attributes{};
+    std::ranges::copy(rigid_attributes, attributes.begin());
+    attributes.back() = {static_cast<uint32_t>(rigid_streams.size()), 0, motion.format};
+    const std::size_t unread = output.motion ? 0 : 1;
+    gfx::pipeline_desc desc{.streams = std::span{streams}.first(streams.size() - unread),
+                            .attributes = std::span{attributes}.first(attributes.size() - unread)};
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;

@@ -20,10 +20,6 @@ public sealed class NativeRendererWaterRefusalTests
 
     [NativeRendererCandidateTheory]
     [InlineData("ocean")]
-    [InlineData("optics")]
-    [InlineData("bathymetry")]
-    [InlineData("volume")]
-    [InlineData("column")]
     [InlineData("caustics")]
     [InlineData("bounded")]
     public void EachPartThatIsNotDrawnRefusesItsFirstRecord(string part)
@@ -101,6 +97,84 @@ public sealed class NativeRendererWaterRefusalTests
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
+    public void AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords(RendererKind renderer)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
+            GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
+        using var target = device.Factory.CreateFramebuffer(null, texture);
+        using var scene = new Scene3D(device, target.Outputs, renderer: renderer);
+        using var other = new Scene3D(device, target.Outputs, renderer: renderer);
+        var bed = new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]);
+        scene.Post.Water.SwellAmplitude = 0f;
+        scene.UnloadWaterOpticsField(default);
+        var foreign = other.LoadWaterOpticsField(bed);
+        Refused(() => scene.UnloadWaterOpticsField(foreign));
+        Refused(() => Draw(foreign));
+
+        foreach (string gone in (string[])["before the draw", "before the preparation", "before the record"])
+        {
+            var field = scene.LoadWaterOpticsField(bed);
+            scene.Begin();
+            if (gone != "before the draw") Draw(field);
+            if (gone == "before the record") scene.PrepareFrame(Width, Height);
+            scene.UnloadWaterOpticsField(field);
+            Refused(() => scene.UnloadWaterOpticsField(field));
+            Refused(gone switch
+            {
+                "before the draw" => () => Draw(field),
+                "before the preparation" => () => scene.PrepareFrame(Width, Height),
+                _ => () => Record(device, scene, target),
+            });
+            // A producer without that check gets the frame without the plane.
+            uint? without = renderer == RendererKind.Native && gone == "before the record"
+                ? LibraryDraws(device, scene, target) : null;
+            var live = scene.LoadWaterOpticsField(bed);
+            scene.Begin();
+            Draw(live);
+            if (without is { } draws)
+            {
+                scene.PrepareFrame(Width, Height);
+                Assert.Equal(draws + 1, LibraryDraws(device, scene, target));
+            }
+            Record(device, scene, target);
+            scene.UnloadWaterOpticsField(live);
+        }
+        Assert.Equal((0, 0L, 6), (scene.WaterOpticsStats.LiveFields, scene.WaterOpticsStats.LiveTextureBytes, scene.WaterOpticsStats.UploadCount));
+        CheckValidation(device);
+
+        var last = scene.LoadWaterOpticsField(bed);
+        scene.Dispose();
+        scene.UnloadWaterOpticsField(last);
+        Assert.Throws<ObjectDisposedException>(() => scene.LoadWaterOpticsField(bed));
+
+        void Draw(WaterOpticsHandle field) => scene.DrawWater(new WaterPlane(0f, 0f, 0f, 4f,
+            optics: new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f))));
+
+        static void Refused(Action use) => Assert.Throws<ArgumentException>(use);
+    }
+
+    /// <summary>Records the prepared view without the checks of the scene and returns how many draws it holds.</summary>
+    static unsafe uint LibraryDraws(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
+    {
+        khaoz_render_record_results results;
+        using var commands = device.Factory.CreateCommandList();
+        using (GpuRecording.Open(device, commands, nameof(NativeRendererWaterRefusalTests)))
+        {
+            khaoz_render_refusal refusal;
+            Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_render_record(scene.NativeRendererTokenForTests,
+                ((INativeGpuToken)commands).NativeToken, ((INativeGpuToken)target).NativeToken, &results, &refusal));
+            (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+        }
+        device.Submit(commands);
+        device.WaitForIdle();
+        return results.recorded_draw_count;
+    }
+
     static void Record(IGpuDevice device, Scene3D scene, IGpuFramebuffer target)
     {
         scene.PrepareFrame(Width, Height);
@@ -117,15 +191,7 @@ public sealed class NativeRendererWaterRefusalTests
         switch (part)
         {
             case "ocean": water.WaveSource = WaterWaveSource.FftOcean; break;
-            case "bathymetry": water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f); break;
-            case "volume": water.UnderwaterSunlight = true; break;
-            case "column": water.WaterColumnLight = true; break;
             case "caustics": water.UnderwaterCaustics = true; break;
-            case "optics":
-                water.SwellAmplitude = 0f;
-                var field = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 2f, 2f, 2f]));
-                var optics = new WaterOpticsBinding(field, new Vector3(-4f, 0f, -4f), new Vector2(8f));
-                return target => target.DrawWater(new WaterPlane(0f, 0f, 0f, 4f, optics: optics));
             case "bounded":
                 byte[] domain = WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]);
                 var mesh = scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), domain);
@@ -137,11 +203,7 @@ public sealed class NativeRendererWaterRefusalTests
     static khaoz_render_water_parts CarriedParts(string part) => part switch
     {
         "ocean" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OCEAN,
-        "optics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_OPTICS,
-        "bathymetry" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_BATHYMETRY,
-        "volume" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_VOLUMES,
-        "column" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_VOLUMES,
-        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS | KHAOZ_RENDER_WATER_VOLUMES,
+        "caustics" => KHAOZ_RENDER_WATER_PLANES | KHAOZ_RENDER_WATER_CAUSTICS,
         "bounded" => KHAOZ_RENDER_WATER_BOUNDED,
         _ => throw new ArgumentOutOfRangeException(nameof(part), part, null),
     };

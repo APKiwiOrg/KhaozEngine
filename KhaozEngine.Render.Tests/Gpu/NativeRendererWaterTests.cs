@@ -149,10 +149,8 @@ public sealed class NativeRendererWaterTests(ITestOutputHelper output)
             {
                 draw(frame);
                 scene.UseGpuSkinning = frame % 2 == 0;
-                // A frame that writes motion still refuses a skin.
-                if (!temporal)
-                    scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(-2.6f, -1.55f, 1.6f)) { CastsShadows = false },
-                        MotionTestScene.Bent(tube, .06f * frame));
+                scene.DrawSkinned(new SkinnedInstanceDraw(wader, Matrix4x4.CreateTranslation(-2.6f, -1.55f, 1.6f)) { CastsShadows = false },
+                    MotionTestScene.Bent(tube, .06f * frame));
                 scene.AddLight(new Vector3(1.2f, 1.1f, 3f), new Color(1f, .6f, .3f), 4f, 1.4f);
                 for (int i = 0; i < 4; i++)
                 {

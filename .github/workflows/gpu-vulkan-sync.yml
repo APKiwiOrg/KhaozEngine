@@ -97,19 +97,12 @@ jobs:
           echo "lavapipe ICD: $icd"
           { echo "VK_ICD_FILENAMES=$icd"; echo "VK_DRIVER_FILES=$icd"; } >> "$GITHUB_ENV"
 
-      # The layer check matters more here than anywhere: this whole job IS the layer. Without it the run would
-      # be a second, slower copy of the golden subset, passing and proving nothing.
-      - name: Install the Khronos validation layer
-        if: matrix.vulkanEvidence == false
-        run: |
-          set -x
-          sudo apt-get install -y vulkan-validationlayers
-          layer=$(grep -rl VK_LAYER_KHRONOS_validation /usr/share/vulkan /etc/vulkan 2>/dev/null | head -1)
-          if [ -z "$layer" ]; then
-            echo "::error::VK_LAYER_KHRONOS_validation is not on this runner after installing vulkan-validationlayers, so this job would run the golden subset a second time and validate nothing"
-            exit 1
-          fi
-          echo "Khronos validation layer manifest: $layer"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sync-validation-layer
+          key: sync-validation-layer-${{ hashFiles('native/scripts/ci_sync_validation_layer.py') }}
+      - name: Install the pinned layer for sync validation
+        run: python3 -B native/scripts/ci_sync_validation_layer.py install
 
       # THE SUBSET IS THE GOLDEN FAMILY PLUS THE COMPUTE SUITE, and the naming contract is what selects it
       # (design section 15). `FullyQualifiedName~Golden` is the same substring the matrix job's push path uses,
@@ -135,6 +128,7 @@ jobs:
           KE_VULKAN_DEVICE: llvmpipe
           KE_VULKAN_REQUIRED: '1'
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
         # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
         # its exit code must not depend on an implicit shell option.
@@ -145,8 +139,12 @@ jobs:
         # formatted validation lines are written into a stream the runner discards and the gate step below
         # scans a log that structurally cannot contain them. It also prints one `Passed <TestName>` line per
         # test, which is what puts each message next to the test that provoked it.
+        #
+        # The layer proof matters more here than anywhere: this whole job IS the layer. Without it the run would be
+        # a second, slower copy of the golden subset, passing and proving nothing.
         run: |
           set -o pipefail
+          python3 -B native/scripts/ci_sync_validation_layer.py check || exit $?
           mkdir -p TestResults
           logger=()
           if [ "$VULKAN_SUITE" = 1 ]; then

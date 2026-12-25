@@ -27,6 +27,7 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
     private const byte FailNextDescriptorAllocation = 106;
     private const byte FailThirdImageCreation = 107;
     private const byte FailSecondBufferCreation = 108;
+    private const byte FailNextTwoImageCreations = 120;
 
     [NativeRendererFaultTheory]
     [InlineData(512, 2)]
@@ -53,7 +54,8 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
         {
             var control = Marshal.GetDelegateForFunctionPointer<Control>(
                 NativeLibrary.GetExport(fixture, "gpu_fixture_control"));
-            RefuseReplacement(FailNextImageCreation, control);
+            // A target from 1 MiB asks for own memory first and for a shared block after a refusal.
+            RefuseReplacement(FailNextTwoImageCreations, control);
             RefuseReplacement(FailNextDescriptorAllocation, control);
 
             scene.RequestShadowMapLayout(resolution, cascades);

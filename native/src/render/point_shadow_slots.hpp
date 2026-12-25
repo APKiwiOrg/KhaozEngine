@@ -20,7 +20,7 @@ struct point_shadow_slot {
     bool dirty{};
     bool rendered{};
     bool known{};
-    bool contains_moving{};
+    bool contains_transient{}; // Casters a transient row would have held.
     bool previously_moving{};
 };
 

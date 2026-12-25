@@ -18,7 +18,7 @@ bool transient_less(const point_shadow_request& a, const point_shadow_request& b
 void point_shadow_schedule::prepare(const point_shadow_history& current, const khaoz_render_frame_view& view,
                                     const khaoz_render_point_shadow_settings& settings,
                                     std::span<const point_shadow_source> sources, point_shadow_casters& casters,
-                                    uint32_t transient_rows) {
+                                    uint32_t transient_rows, std::span<const uint32_t> skinned_lights) {
     history_ = current;
     ++history_.frame;
     history_.static_requests = 0;
@@ -34,6 +34,7 @@ void point_shadow_schedule::prepare(const point_shadow_history& current, const k
     history_.layout_pending = true;
     for (const auto& source : sources) {
         requests_.push_back(make_point_shadow_request(source, view));
+        requests_.back().touches_skinned = std::ranges::find(skinned_lights, source.index) != skinned_lights.end();
         history_.static_requests += static_cast<uint32_t>(requests_.back().is_static());
     }
     if (history_.slots.size() == 0)
@@ -74,7 +75,7 @@ void point_shadow_schedule::finish(bool draw_rows) noexcept {
         slot.rendered_frame = history_.frame;
         if (request.is_static()) {
             slot.static_content = request.signature;
-            slot.contains_moving = fallback;
+            slot.contains_transient = fallback;
         }
     }
     for (const auto& request : requests_)
@@ -137,7 +138,7 @@ void point_shadow_schedule::choose_base(const khaoz_render_point_shadow_settings
 void point_shadow_schedule::choose_transient(uint32_t capacity) {
     for (std::size_t i = 0; i < requests_.size(); ++i) {
         const auto& request = requests_[i];
-        if (request.row >= 0 && request.is_static() && request.touches_moving &&
+        if (request.row >= 0 && request.is_static() && (request.touches_moving || request.touches_skinned) &&
             (history_.slots.at(request.row).rendered || selected_[i] != 0))
             transient_.push_back(i);
     }
@@ -171,11 +172,13 @@ void point_shadow_schedule::prepare_rows() {
         const auto work = work_[i];
         const bool fallback = work == point_base_work::fallback;
         const bool pure = request.is_static() && !fallback;
-        rows_.push_back(
-            {i, static_cast<uint32_t>(request.row), pure ? point_caster_layer::still : point_caster_layer::all});
+        rows_.push_back({i, static_cast<uint32_t>(request.row),
+                         pure ? point_caster_layer::still : point_caster_layer::all, false,
+                         !pure && request.touches_skinned});
     }
     for (const auto i : transient_)
-        rows_.push_back({i, static_cast<uint32_t>(requests_[i].transient_row), point_caster_layer::moving, true});
+        rows_.push_back({i, static_cast<uint32_t>(requests_[i].transient_row), point_caster_layer::moving, true,
+                         requests_[i].touches_skinned});
 }
 
 } // namespace khaoz::render

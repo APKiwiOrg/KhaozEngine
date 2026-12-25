@@ -14,6 +14,7 @@ from vulkan_hardware_memory import RESERVE_MB, Tree
 from vulkan_hardware_plan import ADAPTERS, CANDIDATE, Run
 
 FRAMEWORK = "net10.0"
+KEEP_DRIVER = "VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING"
 WATCH_SECONDS = 0.25
 SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 <RunSettings>
@@ -26,7 +27,7 @@ SETTINGS = """<?xml version="1.0" encoding="utf-8"?>
 </RunSettings>
 """
 # What the test process could inherit from the workflow and would change a result.
-OWNED = ("KE_", "KHAOZ_", "Khaoz", "DOTNET_", "VK_LAYER_PATH", "VK_INSTANCE_LAYERS")
+OWNED = ("KE_", "KHAOZ_", "Khaoz", "DOTNET_", "VK_LAYER_PATH", "VK_INSTANCE_LAYERS", "VK_LOADER_")
 
 
 class Bundle:
@@ -82,6 +83,10 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     env["PATH"] = os.pathsep.join([str(bundle.dotnet.parent), env.get("PATH", "")])
     if not bundle.windows:
         env["LD_LIBRARY_PATH"] = str(bundle.loader.parent)
+        if run.kind in ("tests", "recheck"):
+            # The loader unloads a driver with its last instance. NVIDIA's needs static TLS for each new load, and glibc
+            # has none left after about 27 of them.
+            env[KEEP_DRIVER] = "1"
     if run.validation and validation:
         env["KE_VULKAN_VALIDATION"] = run.validation
     if run.assembly == CANDIDATE:

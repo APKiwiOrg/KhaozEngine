@@ -158,7 +158,11 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_WATER_SETTINGS = 28,
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
-    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31
+    KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
 };
 
 enum khaoz_render_rigid_flags {
@@ -240,7 +244,9 @@ enum khaoz_render_shadow_pass_flags {
     KHAOZ_RENDER_SHADOW_HAD_PREVIOUS = 1u << 1u,
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = 1u << 2u,
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = 1u << 3u,
-    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u
+    KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = 1u << 4u, /* Of the rigid casters. */
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = 1u << 5u,
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = 1u << 6u /* The atlas still holds skins and this view casts none. */
 };
 
 typedef struct khaoz_render_shadow_diagnostics {
@@ -252,6 +258,8 @@ typedef struct khaoz_render_shadow_diagnostics {
     int32_t cascade_caster_counts[KHAOZ_RENDER_MAX_CASCADES];
     float held_light_direction[3];
     uint32_t has_held_light;
+    uint32_t skinned_caster_count; /* Kept skins that cast, whichever map sees them. */
+    uint32_t skinned_draw_calls;   /* One for each of them in each cascade. */
 } khaoz_render_shadow_diagnostics;
 
 enum khaoz_render_point_light_flags { KHAOZ_RENDER_POINT_LIGHT_ANCHORED = 1u << 0u };
@@ -341,8 +349,13 @@ typedef struct khaoz_render_point_shadow_diagnostics {
     uint32_t transient_rigid_draws;
     uint32_t rigid_fallback_rows;
     uint32_t rigid_transition_rows;
-    uint32_t face_draws;
+    uint32_t face_draws; /* Rigid and skinned. */
     uint32_t slots_in_use;
+    /* Skinned face draws into dynamic rows, into transient rows, and into static rows that got no transient one. */
+    uint32_t dynamic_skinned_draws;
+    uint32_t transient_skinned_draws;
+    uint32_t fallback_skinned_draws;
+    uint32_t reserved;
 } khaoz_render_point_shadow_diagnostics;
 
 enum khaoz_render_point_cluster_projection {
@@ -814,9 +827,17 @@ typedef struct khaoz_render_water_look {
     float surf_trail_width;
     float surf_amplitude_collapse;
     uint32_t wave_source;
+    /* All zero without column light. RGB extinction and scattering are per metre. */
+    float column_extinction[4]; /* The last lane is one with column light. */
+    float column_scattering[4]; /* The last lane is zero. */
+    float column_albedo[4];     /* The last lane is zero. The renderer writes the noise phase there. */
+    /* Nonzero dims the key light on lit receivers in the body, by absorption or by the extinction of column light. */
+    uint32_t underwater_sunlight;
+    float underwater_penumbra_per_metre;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
+#define KHAOZ_RENDER_WATER_NO_OPTICS 0xffffffffu
 #define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u
 #define KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES 1280u
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
@@ -831,6 +852,10 @@ typedef struct khaoz_render_water_plane {
     uint32_t look;
     uint32_t focus_axes;
     uint32_t clipmap_levels;
+    uint32_t optics; /* Its row of optics bindings, or NO_OPTICS for the scene depth. */
+    float floor_y;   /* Absolute. */
+    uint32_t has_floor;
+    uint32_t reserved;
 } khaoz_render_water_plane;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
@@ -838,6 +863,22 @@ typedef struct khaoz_render_water_focus_axes {
     float x[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
     float z[KHAOZ_RENDER_WATER_GRID_RESOLUTION];
 } khaoz_render_water_focus_axes;
+
+/* The water depth every plane of the view lies over. The rectangle is absolute. */
+typedef struct khaoz_render_water_bathymetry {
+    uint64_t field_key; /* The caller key of a water bathymetry. */
+    float center[2];
+    float half_extents[2]; /* Positive. */
+} khaoz_render_water_bathymetry;
+
+/* Where a plane reads its optics field. The origin is absolute, with the rectangle's minimum corner in X and Z and */
+/* the field's reference surface in Y. */
+typedef struct khaoz_render_water_optics {
+    uint64_t field_key; /* The caller key of a water optics field. */
+    float origin[3];
+    float size[2]; /* Positive. */
+    uint32_t reserved;
+} khaoz_render_water_optics;
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
@@ -919,7 +960,7 @@ typedef struct khaoz_render_temporal_diagnostics {
     float jitter_x;
     float jitter_y;
     uint32_t keyed_rigid;
-    uint32_t collisions;
+    uint32_t collisions; /* Of rigid and skinned keys, which never collide with each other. */
     uint32_t history_valid;
     uint32_t last_reset;
     int32_t internal_width;
@@ -936,8 +977,10 @@ typedef struct khaoz_render_temporal_diagnostics {
     uint32_t write_index;
     uint32_t generation;
     uint32_t allocated;
-    uint32_t motion_upload_bytes;
+    uint32_t motion_upload_bytes; /* The motion block and the rigid rows. Skins count in the record results. */
     uint32_t lit_visibility;
+    uint32_t keyed_skinned;
+    uint32_t reserved;
 } khaoz_render_temporal_diagnostics;
 
 enum khaoz_render_temporal_entry {
@@ -1031,7 +1074,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
     KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
-    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41
+    KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
+    /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1060,8 +1105,44 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
     /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
+    /* One khaoz_render_water_column. A view without a plane that lights the column has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
+    /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
+    /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
+    /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    /* What the record uploaded as the last pose of the kept skins, relative to this render origin. An 8448-byte */
+    /* slot per skin with its world and then its bones, when the vertex shader deforms and the view writes motion. */
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
+    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. */
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
+    /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
+    /* One khaoz_render_water_volumes, all zero without a body that dims its receivers. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32
 };
+
+/* How a record made the scene color before water readable. */
+enum khaoz_render_water_column_path {
+    KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE = 1,
+    KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY = 2
+};
+
+typedef struct khaoz_render_water_column {
+    uint32_t planes; /* Queued planes whose look lights the column, seen or not. */
+    uint32_t path;
+} khaoz_render_water_column;
+
+/* Bodies that dim the key light. References leave out clusters above 32 bodies, which scan every record. */
+typedef struct khaoz_render_water_volumes {
+    uint32_t record_count;
+    uint32_t dropped_record_count; /* Bodies past the first 4096. */
+    uint32_t reference_count;
+    uint32_t overflowed_cluster_count;
+} khaoz_render_water_volumes;
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
@@ -1112,8 +1193,8 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, and */
-    /* the outline and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, one */
+    /* for a queue of water planes, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
@@ -1122,10 +1203,13 @@ typedef struct khaoz_render_record_results {
     uint32_t rigid_instance_upload_bytes; /* Includes every packed instance slot. */
     uint64_t rigid_triangle_count;
     uint64_t skinned_triangle_count;
-    uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws. */
-    /* Bones of every kept skin and a 128-byte header of each drawn one. Zero when the CPU deforms. */
+    uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws of the view and of each cascade. */
+    /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes for each caster in each cascade, */
+    /* or 160 for a dissolving one. Point shadow slots are not counted. A view that keeps a skin and writes motion */
+    /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms. */
     uint32_t skinned_upload_bytes;
-    /* Deformed vertices and an instance of every kept skin. Zero when the vertex shader deforms. */
+    /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
+    /* that writes motion. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;
 } khaoz_render_record_results;
 
@@ -1247,13 +1331,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* temporal settings (18), prior rigid submissions missing a successful record (19), motion debug (7), */
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
-/* looks (29), planes (30) and focus axes (31). */
-/* Each water plane names a row of looks and, for the focused grid, of focus axes. Prepare refuses a missing */
+/* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
+/* bones they index (33), a bathymetry (34) and optics bindings (35). */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
 /* largest grid with BLOCK_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
+/* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */
+/* whose draws no record delivered. Their rows are held to the bone limit and range of kind 25, but to no mesh. */
 /* BACKGROUND_SKY requires ENVIRONMENT_SKY. BACKGROUND_ATMOSPHERE requires both ENVIRONMENT_SKY and */
 /* ENVIRONMENT_ATMOSPHERE. Missing matching producer settings are refused at record with FEATURE_UNPORTED */
 /* for Sky (2) or Atmosphere (3). The environment disc count is bounded by MAX_SKY_DISCS (8). When */
@@ -1271,7 +1359,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
-/* selects complete-list lighting. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
+/* selects complete-list lighting. A look that dims lit receivers needs kind 13 too, with or without lights, and */
+/* dims none without its inverse. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
 /* A nonzero light shadow mode with that flag set implies PointShadows (17). */
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
@@ -1328,9 +1417,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES and WATER_CLIPMAP as the only */
-/* parts, procedural waves in every look a plane names, and either focus axes or clipmap levels for each plane */
-/* whose swell displaces it. */
+/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
+/* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
+/* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
+/* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

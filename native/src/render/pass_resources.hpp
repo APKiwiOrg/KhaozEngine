@@ -23,7 +23,6 @@ class pass_resources {
     void release_sets(std::string_view name);
     void release_sets() noexcept { sets_.clear(); }
     void release_sets_without(std::string_view name, uint64_t resource);
-    void release_sets_except(std::string_view name, std::span<const gfx::resource_binding> bindings);
     void release_sets_naming(std::span<const uint64_t> resources);
     [[nodiscard]] gfx::framebuffer_handle framebuffer(std::span<const gfx::texture_handle> colors,
                                                       gfx::texture_handle depth = {});

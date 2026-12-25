@@ -736,7 +736,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. Of the water features below,
-the native renderer draws `WaterPlane` surfaces with procedural waves on either grid and refuses the rest. See the
+the native renderer draws `WaterPlane` surfaces with procedural waves on either grid, with or without a bound
+optics field and `Post.Water.Bathymetry`, with `WaterColumnLight` and `UnderwaterSunlight`, and refuses the rest. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -6864,10 +6865,9 @@ per-frame vertex deform), and only the per-draw palette + matrices upload each f
 `ModelRenderer` uses for instanced meshes. The two are **pixel-parity** (the shader mirrors
 `SkinningMath.SkinVertex` exactly), respect the same frustum culling and shadow pass, and the flag is flippable
 per frame. The CPU path stays supported, but the GPU one is the faster choice from a handful of characters up,
-because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths. It
-refuses skins in frames with temporal anti-aliasing or the MotionVectors view, and in frames where a skin casts
-while the scene has shadow maps or shadowed point lights. The
-[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) lists the cases.
+because the CPU skin loop costs O(vertices x characters) per frame. The native renderer draws both paths with
+their key and point shadows and their motion. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
 **How big the win is, measured.** `FrameUploadAttributionGpuTests` runs both paths over the same streamed-world
 scene (3,894 rigid instances, 24 characters at 13.6k vertices and 48 bones, four cascades at 2048) on one

@@ -36,6 +36,7 @@ struct point_shadow_request {
     int transient_row{-1};
     uint64_t signature{};
     bool touches_moving{};
+    bool touches_skinned{};
 
     [[nodiscard]] bool is_static() const noexcept {
         return source->light.shadow_mode == KHAOZ_RENDER_POINT_SHADOW_STATIC;

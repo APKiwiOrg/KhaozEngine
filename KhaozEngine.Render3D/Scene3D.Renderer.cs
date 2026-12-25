@@ -63,6 +63,7 @@ public sealed partial class Scene3D
             PreviousRigid = _unpreparedRigid,
             InactiveMotion = TemporalActive || _rigidMotionRows.HasActive ? _rigidMotionRows.Inactive : default,
             Skins = CapturePacketSkins(),
+            MissedSkins = _missedSkins,
         };
 
     void CaptureManagedFrameDigest(int width, int height)
@@ -71,11 +72,11 @@ public sealed partial class Scene3D
 
         var inputs = FramePacketInputs(width, height, CaptureDetailRequest());
         var (settings, features) = CaptureNativeFrameSettings(width, height);
+        var water = CaptureNativeWater(in settings);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(), CaptureScreenEffects(), CaptureGroundDecals(),
-            CaptureNativeWater(in settings));
-        _packetDrawCount = _instances.Items.Count;
+            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water);
+        NotePacketDraws();
         LastManagedPacketDigest = packet.ComputeDigest();
     }
 
@@ -87,7 +88,7 @@ public sealed partial class Scene3D
             RecordManagedFrame(commands, width, height, target);
             _profiling?.ThrowIfFailed();
             _transitions.NoteFrameRecorded(_res);
-            _deliveredDrawCount = _packetDrawCount;
+            NotePacketDelivered();
             return;
         }
 
@@ -141,20 +142,22 @@ public sealed partial class Scene3D
         var inputs = FramePacketInputs(width, height, in detail);
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
-        var clusters = CaptureNativePointClusterView();
         var effects = CaptureScreenEffects();
         var decals = CaptureGroundDecals();
         ValidateWaterColumnInputs();
+        ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
+        var clusters = CaptureNativePointClusterView(water.DimsReceivers);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
         var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        PrepareNativeWaterFields(native, in water);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             clusters, effects, decals, water);
         _preparedNativeEnvironment = settings.Environment;
-        _packetDrawCount = _instances.Items.Count;
+        NotePacketDraws();
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
         _preparedDetail = detail;
@@ -175,6 +178,7 @@ public sealed partial class Scene3D
             if (later) CaptureNativeView(native, width, height, in saved, first: false);
             else
             {
+                RequireLiveWaterOptics();
                 Camera.AspectRatio = (float)width / height;
                 if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
             }
@@ -191,7 +195,7 @@ public sealed partial class Scene3D
             return false;
         }
         _viewRecordedThisFrame = true;
-        _deliveredDrawCount = _packetDrawCount;
+        NotePacketDelivered();
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);
         PublishNativeFrameStats(native, failure.RecordResults);
@@ -219,6 +223,6 @@ public sealed partial class Scene3D
         PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();
         PublishNativeWaterStats(native);
-        WaterVolumeClusters = default;
+        PublishNativeWaterVolumes(native);
     }
 }

@@ -584,11 +584,33 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   without the audit library that reports the adapter, most of them because they bring a Vulkan loader of their own. The
   receipt counts them. For them stand the library digests checked at the start and, on Linux, that only NVIDIA's driver
   manifest is loaded.
+- **Driver stays loaded.** The Vulkan loader unloads a driver with its last instance and loads it again for the next.
+  On Linux each load of NVIDIA's driver takes static TLS that glibc does not get back, so after 26 to 28 devices in one
+  process `vkCreateInstance` answers `VK_ERROR_INCOMPATIBLE_DRIVER`. The test processes on Linux therefore run with the
+  loader's switch `VK_LOADER_DISABLE_DYNAMIC_LIBRARY_UNLOADING=1`, which needs a loader of 1.3.259 or later. The archive's
+  one has it. The windows and the native cases open few devices each and run without the switch, as a game does. Windows
+  has no such fixed reserve, because it supports
+  [static TLS in DLLs loaded at run time](https://learn.microsoft.com/windows/win32/debug/pe-format#the-tls-section)
+  since Vista. So nothing is set there.
+- **Proof of it.** The adapter stage opens 40 instances in one process with the switch and again without it, and counts
+  how often the driver library comes and goes. The driver has to load once and stay, or the run ends there. The counts
+  are in the receipt, the loader's log is in `adapter/reload-*.log`. lavapipe never leaves a process, so a rehearsal
+  shows the difference on Mesa's virtio driver, which it opens beside. Each run also records the most instances that one
+  process opened. A driver that answers `VK_ERROR_INCOMPATIBLE_DRIVER` in a process where it had opened before is
+  `DRIVER_LOST` and stops the job like a substitution, because every later test would fail the same way.
+- **GPU stays on.** Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits
+  [1 to 3 seconds](https://docs.nvidia.com/deploy/driver-persistence/overview.html) for it. So the paid Linux machine
+  turns persistence mode on first. If that fails, the run goes on and gets through fewer tests.
 - **Stages.** Rings, uploads, copies, fences and threads come first, then compute and timestamps, the render passes,
   goldens, a window, temporal, and last a repeat of the red render tests on the managed backend.
   `scripts/vulkan_hardware_plan.py` holds the selections and time limits. The clock starts with the first step of the
   job, so a slow download or driver install shortens the tests and not the end. Whatever does not fit is listed as not
   run. Temporal is the one that gives way. The repeat may take 3 minutes past the clock, then the evidence is uploaded.
+  The render passes, goldens and temporal need hours on a T4, so one pass gets through a part of them and reads
+  `incomplete`.
+- **Memory figures.** `TemporalEntryFlipMemoryGpuTests` runs in a process of its own on each backend, at the start of the
+  render passes. Its lines with the bytes held, released and settled are in `passes/memory/run.log` and
+  `passes/memory-managed/run.log`.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
   test, a stage without a record or a process that was killed makes it `incomplete`. The summary names each skipped test
   with its reason. A test host that dies after its last result reads `crashed`, because a driver fault at teardown shows
@@ -696,9 +718,9 @@ The water cases compare the three water plane goldens and one scene of two looks
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
 only an unseen plane, more planes than before and then only flat water. Four temporal pairs move the camera over
-eight frames across the presets and both history details, and two combined pairs put the water over lit, shadowed
-and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
-prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Seven
+eight frames across the presets and both history details, and two combined pairs put a skin and the water over lit,
+shadowed and decalled ground. Every frame compares the plane slots, quads and grids with the managed uploads. Two rows
+prepare water that is never drawn, in a dropped frame and in a second view, which is refused at capture. Three
 more refuse each water part the native renderer does not draw before any pass is recorded, two refuse water
 queued after the frame is prepared, and two refuse an invalid look at the preparation on each renderer.
 The paired scene keeps its swell low, its footprint fade off and the physical sun's reflection on flat water,
@@ -715,6 +737,35 @@ of planes, draw no water, switch to the focused grid and back, and turn one plan
 the clipmap vertices and indices with the managed uploads and the number of grids built with the managed count.
 Two rows prepare or refuse another view before every frame and check that it builds nothing, and two run the
 swell facet and whitecap checks of the managed renderer on native pixels.
+The column light cases draw clear and murky water beside a plane without column light, over a shallow shelf with
+decals and a deep bed. One caster crosses the waterline, one throws its shadow on open water and one lies below the
+surface. They run in HDR with bloom and ambient occlusion, LDR, 4x MSAA in both, supersampling, an orthographic
+view, 300 km from the origin, atmosphere fog, a temporal frame with default settings and a combined frame with MSAA,
+fog, a light and a skin that stands in the water. The frames also hide the lit plane, drop the opt-in, draw no
+water, turn the shadow map off, put the sun below the horizon, switch to the focused grid and replace the shadow
+atlas. Each compares the plane slots with their noise phase, `WaterColumnLightDiagnostics` and the pixels. Two more
+rows opt in and out, change the internal size and the sample count, and drop or refuse another view before each
+frame. Their bodies reach below the bed, so the bed is dimmed as well.
+The water volume cases put a ramp, a wall, a skin, blocks below, across and above the surface and a dry space under
+a shelf into bodies with underwater sunlight, with column light, with a bound field, side by side and one above
+another. The frames add 40 point lights, turn the shadow map off, set its strength to zero, and widen the shadow
+edge to its limit. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal frame, an orthographic view, 300 km from the
+origin and in the combined frame above. Two more rows go through frames with bodies, with lights, with both and
+with neither, with a camera whose lights cannot be assigned and one without a grid, and drop or refuse another view
+before each. The skin changes its skinning arm on every frame. Three rows draw the fixtures of the managed underwater sunlight and column tests. They hold the dimmed
+light on the bed, a bed 5 cm deep, an eye 1 mm above the water and, with an infinite shore fade, a frame that equals the
+copied bed. One row bounds the noise of the resolved column over 16 frames. Each frame compares `WaterVolumeClusters` and
+the uploaded cluster image before its pixels. Five rows compare that image alone, word for word with the managed
+builder, for the record sets of its unit tests and for 400 random cameras.
+The field cases lay a sea and a pond over the same ground, each with a bilinear field, a triangle field or none, beside
+a plane that never has one. Their frames bind two fields at once and one field to two planes, on the clipmap and the
+focused grid, with and without column light and a bathymetry. They run in HDR with bloom, LDR, HDR 4x MSAA, a temporal
+frame, an orthographic view, 300 km from the origin and in the combined frame above. Two more rows load a field into the
+slot of the one the last frame reads, edit a bathymetry, replace it with one of the same and of another size and switch
+it off and on, and drop or refuse another view before each frame. All compare `WaterOpticsStats`, the plane slots and
+the texels of every field. Procedural waves read no bathymetry, so its slot values and texels are its only proof here.
+Three rows run the triangle field fixture of the managed renderer on native pixels, and two refuse a field that is
+unloaded before the draw, the preparation or the record on each renderer.
 The ambient occlusion cases compare a contact scene in perspective and orthographic views, a scene with
 directional shadows, atmosphere fog and directional irradiance, blobs with ground decals, a projection
 without an inverse, and odd internal sizes through resizes. Each frame compares the uniform bytes,
@@ -749,13 +800,30 @@ received cascades, a far render origin, a second view in one frame and most of t
 Each row runs with GPU and with CPU skinning.
 The second frame of the LDR row draws only the dissolving pair, so one skinned program records without the other.
 Two more rows change the arm on every frame and between two views of one frame. The CPU rows also compare the
-deformed vertices and the instances with the managed uploads, byte for byte. Nine more pairs put a frame between
-two drawn ones that is dropped or refused, for a caster in a cascade or under a point light, temporal
-anti-aliasing or a bone index that cannot pose. The fixture pairs run the managed skinning tests on each renderer
-and compare every capture, and the skinned map golden also holds on native with CPU skinning.
-The skinned frame rows check what native prepares for skins it does not draw yet. Every skin in them casts into a
-shadow map or writes motion. They compare the packet digest, the drawn and culled counts and the header slots with
-managed, expect the `Skinning` refusal with nothing recorded, and compare the next frame's pixels.
+deformed vertices and the instances with the managed uploads, byte for byte. Five more pairs put a frame between
+two drawn ones that is dropped or refused. Its skins cast into a shadow map and under lamps, and a refused one queues
+a billboard or has a bone index that cannot pose. The fixture pairs run the managed skinning tests on each
+renderer and compare every capture, and the skinned map golden also holds on native with CPU skinning.
+The skinned frame rows compare one frame of casting skins with managed: the packet digest, the drawn and culled
+counts, the header slots, the shadow work and the pixels, then the pixels of the frame after it. One of them turns
+motion on between its two keyed skins.
+The skin motion pairs draw one cast for seven frames in both skinning arms: an unkeyed skin, a pose that moves on a still
+world and the reverse, a dissolving skin and a complement, one key on two skins, one shared with a moving box, one that
+changes to a mesh with other bones, a skin that leaves the view, one that is missing for a frame and one that only casts
+for two. The rows cover LDR, HDR with ambient occlusion, the MotionVectors view, cascades with shadowed lamps, a render
+origin that steps, a wider second view, all presets with both history details and most of these together. The rows with
+a second view change the skinning arm on every frame, and the combined one between the two views as well. Every frame
+compares the packet, the last palettes or positions, the motion target bit for bit and the pixels. More pairs put between
+two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
+queued after a record, and a mesh that is unloaded before its frame is prepared.
+The skinned shadow pairs draw every kind of casting skin: solid, dissolving, complementary, inverted, masked,
+shadow-only, off camera and beside one that casts nothing. The rows cover the cascades, a static light shared with a
+moving box, a dynamic light, more lights than transient rows, a skin in the shadow of a box and then of another skin,
+a far render origin, a second view in one frame, ambient occlusion, 4x MSAA and most of these together over six
+frames. Every frame compares the caster slots, both point atlases, the cascade atlas texel for texel, the counters
+and the pixels, with GPU and with CPU skinning. Two more pairs walk one skin in and out of the cascades, with views
+between that are dropped or refused, and check which frames draw the atlas. The fixtures of the managed suite that need
+a casting skin run on each renderer, the skinned point shadow golden among them.
 The Vulkan grade fault rows fail an atlas build on a dropped first view and refuse a record after the
 grade set failed, then check that the next look is graded with no reported failure. Two more rows
 make the log clock throw while each failure is reported. They check that the view still draws, that
@@ -766,18 +834,33 @@ still ends the capture source, and that refused field replacements preserve the 
 quality. It checks that a refused decal buffer or binding drops the larger instance buffer and leaves
 the recorded one in use. A refused water image, buffer, set or pipeline fails its view, is released and
 draws on the retry, and refused growth of the water buffers leaves the earlier planes drawable and every
-clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written.
+clipmap grid built. A refused record whose command list still runs costs the clipmap grids it had written, and
+also the cascade atlas, the static point row and the atmosphere tables it drew over. The next frame draws them again.
 A replaced shadow atlas leaves with the next successful record once no water is drawn, and a refused record keeps it.
+It refuses each image, buffer, set and pipeline of the first water that lights the column, of an opt-in and of
+replaced targets, and checks that the frame before it draws again without a creation. One row walks through opt-ins,
+sizes and sample counts on both renderers and finds the column copy alive in the same frames.
+It refuses the image and the buffer of each field upload, and the sets and triangle pipelines of the first fields, of
+other fields and of another bathymetry. The frame before draws again without a creation, and the retry succeeds. One row
+loads, unloads, edits, replaces and switches fields on both renderers and finds the same images alive, apart from the
+old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
+first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
 It refuses each pipeline and set of the dissolving shadow casters once. A refused cascade route refuses the
 record and leaves the atlas for the retry. A refused point caster leaves the lights unshadowed until the request
-changes. Both renderers report the same work.
+changes, and so does each pipeline, buffer and set that the skins of point lights need. Both renderers report the same
+work.
 It refuses each buffer and descriptor set of a skinned load, a view and a displaced view once, checks that the
 live objects match those before the load, and loads again. It also refuses each buffer, set and pipeline of the first
 skinned frame, of the first one under ambient occlusion and of one that outgrows the skin buffers, in both skinning
 arms, and the light list of a frame where that grows alone. It refuses neither the sets of that frame nor the upload
 buffer of a large deformed stream. After each refusal the frame before it draws again without an allocation, and the
-retry matches managed. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+retry matches managed. The first frame that writes the motion of skins and the first one that outgrows the buffers of
+their last poses go through the same steps. There the frame after a refusal reads the skins of the refused one, and a
+refused packet is recorded once more as it is. After a growth no set keeps a replaced buffer alive, also when the other skinning arm draws.
+The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
+through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
+of rows.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both
@@ -789,8 +872,8 @@ a resize refused at its first image or at its post binding, on a retry at the ne
 return to the old one.
 The MotionVectors pairs check each frame of keyed rigid movement, camera travel, cuts, origin
 rebasing, resize, a repeated render and temporal off and on. The skipped-view cases compare
-unprepared, dropped and refused submissions, including motion changes between draw and prepare,
-a keyed draw made after a dropped view and a refused keyed skinned draw. A further pair makes the
+unprepared, dropped and refused submissions, including motion changes between draw and prepare
+and a keyed draw made after a dropped view. A further pair makes the
 first preparation throw and checks that its retry applies one camera cut. The dropped-grade cases
 drop a second view with HDR off or another look and check that the next view keeps the recorded key
 and atlas.
@@ -2291,6 +2374,11 @@ Linux leg as a whole, so a golden-subset push does not add an apt package it has
 manifest is then CHECKED: a missing layer only WARNs and creates the device anyway, which would leave a
 validation gate passing while validating nothing.
 
+**Sync validation on Ubuntu 24.04 loads a pinned layer 1.4.363.1, not the distribution's 1.3.275.** Sync
+validation in 1.3.275 ignores timeline waits, so it reports memory that is reused after a correct wait as a
+write-after-read hazard. `native/scripts/ci_sync_validation_layer.py` holds the pin, and each sync step proves
+that the loader takes this layer.
+
 **Every validation-enabled CI instance requires a messenger (#1539).** Instance creation now refuses a
 missing debug-utils messenger when `CI=true` (case-insensitive) or `CI=1`, before announcing validation as
 active. This covers both validation tiers and every shard without depending on log parsing. Validation off
@@ -2550,7 +2638,8 @@ PASSED:
   a missing read-after-write hazard across encoders has no detector anywhere in this net.
   On EVERY run of that leg this artifact also carries the engine's OWN Metal lines, which no earlier run of it
   could contain ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)): the armed tier and the device's
-  Objective-C class from `MetalGpuDevice`, and every failed command buffer from `MetalDeviceLossLatch`. A run
+  Objective-C class from `CppMetalDevice` or `MetalGpuDevice`, and every failed command buffer from
+  `MetalDeviceLossLatch`. The recorder admits log sources that start with `Metal` or `CppMetal`. A run
   with the sink configured ANNOUNCES ITSELF, one line under the category `MetalValidationLogHost`, and that
   announcement is what makes the artifact readable on its own. The line present with nothing after it is a
   clean run. NO Metal lines at all is a lost producer rather than a clean run, which is the state #617's

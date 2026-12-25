@@ -683,6 +683,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
                 for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 116))
             ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
+                for unloaded in ("skin", "texture", "upload", "burst")
+            ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."

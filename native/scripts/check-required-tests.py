@@ -1648,6 +1648,11 @@ REQUIRED = {
             for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 116))
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
+            for unloaded in ("skin", "texture", "upload", "burst")
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")

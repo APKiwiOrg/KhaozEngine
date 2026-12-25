@@ -85,6 +85,18 @@ public sealed unsafe class NativeResidencyFaultTests
             for (int frame = 0; frame < 3; frame++) { Scene.Begin(); faulty.Device.WaitForIdle(); }
         }
 
+        /// <summary>Submits a frame that the fixture lets finish only once something waits for the device.</summary>
+        internal void Submit(IGpuCommandList commands, IGpuFence finished, Action draw)
+        {
+            var (width, height) = ((int)_texture.Width, (int)_texture.Height);
+            Scene.Begin();
+            draw();
+            Scene.PrepareFrame(width, height);
+            using (GpuRecording.Open(faulty.Device, commands, nameof(NativeResidencyFaultTests)))
+                Scene.RenderInternal(commands, width, height, _target!);
+            faulty.Device.Submit(commands, finished);
+        }
+
         public void Dispose()
         {
             _scene?.Dispose();
@@ -162,6 +174,65 @@ public sealed unsafe class NativeResidencyFaultTests
                 uploads.Scene.ReleaseResource(retried);
                 uploads.Settle();
                 Assert.Equal(idle, faulty.Live());
+            }
+        }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    // The fixture lets the frame finish at the first wait for the device, so its fence tells whether there was one.
+    [NativeRendererFaultTheory]
+    [InlineData("skin")]
+    [InlineData("texture")]
+    [InlineData("upload")]
+    [InlineData("burst")]
+    public void AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(string unloaded)
+    {
+        using var faulty = new FaultyDevice();
+        using (var uploads = new Uploads(faulty, RendererKind.Native))
+        using (var commands = faulty.Device.Factory.CreateCommandList())
+        {
+            var scene = uploads.Scene;
+            var tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y);
+            // The first round makes what every frame needs.
+            for (int round = 0; round < 2; round++)
+            {
+                uploads.Settle();
+                var idle = faulty.Live();
+                var loads = Enumerable.Range(0, unloaded == "burst" ? 9 : 1).Select(i => Load(unloaded == "burst" ? i % 3 : Kind(unloaded))).ToArray();
+                uploads.Settle();
+                using var finished = faulty.Device.Factory.CreateFence();
+                uploads.Submit(commands, finished, () => { foreach (var (draw, _) in loads) draw(); });
+                var drawn = faulty.Live();
+                foreach (var (_, unload) in loads) unload();
+                for (int frame = 0; frame < 3; frame++) scene.Begin();
+                Assert.False(finished.Signaled);
+                if (round > 0)
+                {
+                    Assert.NotEqual(idle, drawn);
+                    Assert.Equal(drawn, faulty.Live());
+                }
+                uploads.Settle();
+                Assert.True(finished.Signaled);
+                if (round > 0) Assert.Equal(idle, faulty.Live());
+            }
+
+            static int Kind(string name) => name switch { "skin" => 0, "texture" => 1, _ => 2 };
+
+            (Action Draw, Action Unload) Load(int kind)
+            {
+                switch (kind)
+                {
+                    case 0:
+                        var skin = scene.LoadSkinnedMesh(tube);
+                        return (() => scene.DrawSkinned(skin, tube.RestPose, Matrix4x4.Identity, Color.White), () => scene.UnloadSkinnedMesh(skin));
+                    case 1:
+                        var texture = scene.LoadTexture(UploadStage.Maps.Albedo!.Value.Rgba, 16, 16);
+                        var mesh = scene.LoadMesh(MeshPrimitives.Box(), texture);
+                        return (() => scene.Draw(mesh, Matrix4x4.Identity), () => { scene.UnloadMesh(mesh); scene.UnloadTexture(texture); });
+                    default:
+                        var resource = uploads.Load(UploadStage.ModelData);
+                        return (() => scene.Draw(scene.ResourceMesh(resource), Matrix4x4.Identity), () => scene.ReleaseResource(resource));
+                }
             }
         }
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);

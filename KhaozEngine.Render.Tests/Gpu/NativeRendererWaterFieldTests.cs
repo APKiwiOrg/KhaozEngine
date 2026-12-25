@@ -171,7 +171,7 @@ public sealed class NativeRendererWaterFieldTests(ITestOutputHelper output)
         Assert.Equal(uploaded, texels);
     }
 
-    static void CompareShore(IGpuDevice device, Scene3D managed, Scene3D native)
+    internal static void CompareShore(IGpuDevice device, Scene3D managed, Scene3D native)
     {
         byte[] uploaded = OutlineShaderParityReadback.Read(device, managed.ManagedBathymetry, 4 * sizeof(ushort));
         var texels = new byte[uploaded.Length];

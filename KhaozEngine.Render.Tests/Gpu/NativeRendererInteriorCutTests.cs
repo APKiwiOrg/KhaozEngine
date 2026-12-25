@@ -71,6 +71,7 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
     [InlineData("refused")]
     [InlineData("later view")]
     [InlineData("handed back")]
+    [InlineData("direction read")]
     public void AViewDrawsTheCutItAsksForPastAnotherOne(string between)
     {
         using var gpu = OpenCandidate();
@@ -82,11 +83,11 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
             (house, null, false), (house, far, false), (moved, null, false), (wide, far, false), (null, house, false),
             (wide, null, false), (wide, null, true), (house, far, true), (moved, moved, true), (wide, house, true),
         ];
-        // The camera sets the other cut, and another look, when native returns its origin after capturing the view.
-        bool later = between == "later view", handedBack = between == "handed back";
+        // The camera sets the other cut after both renderers latched the view, or with another look when native returns its origin.
+        bool later = between == "later view", handedBack = between == "handed back", byCamera = handedBack || between == "direction read";
         ColorGradeLut look = NativeGradeFaultTests.SolidLook(new(.9f, .3f, .1f)),
             otherLook = NativeGradeFaultTests.SolidLook(new(.1f, .3f, .9f));
-        var returns = new Dictionary<Scene3D, int>();
+        var changes = new Dictionary<Scene3D, int>();
         var repeats = new Dictionary<Scene3D, RepeatView>();
         int observed = 0, repeated = 0;
         PairedRendererParity.Run(device, "interior_cut_path_" + between.Replace(' ', '_'), Width, Height, scene =>
@@ -102,18 +103,19 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
             {
                 var step = steps[index];
                 if (step.Rebased) scene.RenderOrigin = new Vector3(8f, 0f, -8f);
-                if (handedBack)
+                if (byCamera)
                 {
                     scene.Post.ColorGrade.Look = look;
+                    void Change()
+                    {
+                        changes[scene] = index + 1;
+                        scene.InteriorCut = step.Between;
+                        if (handedBack) scene.Post.ColorGrade.Look = otherLook;
+                    }
                     // Only a camera that arrives after Begin gets an origin back that it did not have.
                     scene.CameraOverride = new HandedBackCamera(camera)
                     {
-                        HandedBack = () =>
-                        {
-                            returns[scene] = returns.GetValueOrDefault(scene) + 1;
-                            scene.InteriorCut = step.Between;
-                            scene.Post.ColorGrade.Look = otherLook;
-                        },
+                        HandedBack = handedBack ? Change : null, DirectionRead = handedBack ? null : Change,
                     };
                 }
                 else if (index > 0)
@@ -132,11 +134,12 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
                 if (!later || index == 0) stage.Draw(0);
             };
         }, output, compareGolden: false, frames: steps.Length, compareEveryFrame: true,
-            repeatRender: index => index > 0 && !handedBack, shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
+            repeatRender: index => index > 0 && !byCamera, shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
             {
                 if (CompareRepeats(device, $"interior_cut_first_view_{observed}", repeats, managed, native, Width, Height, output))
                     repeated++;
-                if (handedBack) Assert.True(returns[native] > observed);
+                if (byCamera) Assert.Equal(observed + 1, changes[native]);
+                if (between == "direction read") Assert.Equal(observed + 1, changes[managed]);
                 PairedInteriorCut.Compare(device, managed, native, trace, steps[observed++].Field);
             });
         Assert.Equal(later ? steps.Length - 1 : 0, repeated);

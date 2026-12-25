@@ -315,6 +315,58 @@ public sealed class NativeRendererOceanTests(ITestOutputHelper output)
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData("another shore")]
+    [InlineData("no shore")]
+    [InlineData("another sea")]
+    public void AViewDrawsTheWaterItAsksForPastWhatItsCameraSets(string change)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        string name = "ocean_camera_" + change.Replace(' ', '_');
+        var maps = new PairedOceanMaps(device, output, name);
+        WaterBathymetry[] shores = [NativeRendererWaterFieldTests.Shore(24, default, 0f), NativeRendererWaterFieldTests.Shore(24, default, 1.6f)];
+        var returned = new Dictionary<Scene3D, int>();
+        int recorded = 0;
+        PairedRendererParity.Run(device, name, Width, Height, scene =>
+        {
+            var draw = Arrange(scene, "hdr_bloom");
+            var camera = scene.CameraOverride!;
+            return frame =>
+            {
+                Ask(scene, frame);
+                draw(frame, new(CameraFocused));
+                // Only a camera that arrives after Begin gets an origin back that it did not have.
+                scene.CameraOverride = new HandedBackCamera(camera)
+                {
+                    HandedBack = () =>
+                    {
+                        returned[scene] = frame + 1;
+                        if (change == "another sea") scene.Post.Water.SeaState.WindSpeed = Wind(frame + 1);
+                        else scene.Post.Water.Bathymetry = change == "no shore" ? null : shores[(frame + 1) % 2];
+                    },
+                };
+            };
+        }, output, compareGolden: false, frames: 4, compareEveryFrame: true, compareBeforePixels: (managed, native, trace) =>
+        {
+            Assert.Equal(recorded + 1, returned[native]);
+            // The maps are compared with the settings of the scene, so they have to be the ones the view asked for.
+            Ask(native, recorded++);
+            NativeRendererWaterTests.CompareWaterUploads(managed, native, trace);
+            NativeRendererWaterFieldTests.CompareShore(device, managed, native);
+            maps.Compare(managed, native);
+        });
+        CheckValidation(device);
+
+        void Ask(Scene3D scene, int frame)
+        {
+            var water = scene.Post.Water;
+            (water.Bathymetry, water.SeaState.WindSpeed) = (shores[frame % 2], Wind(frame));
+        }
+
+        static float Wind(int frame) => frame % 2 == 0 ? 5f : 9f;
+    }
+
     /// <summary>The ground of the column rows below a sea of small waves, small enough for its tiles to repeat in view.</summary>
     static Action<int, Waters> Arrange(Scene3D scene, string route)
     {

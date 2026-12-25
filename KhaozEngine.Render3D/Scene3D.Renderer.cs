@@ -150,12 +150,13 @@ public sealed partial class Scene3D
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
+        // Staged before the camera is asked again, because it is caller code and can change what the packet names.
+        PrepareNativeWaterFields(native, in water);
+        native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
         var clusters = CaptureNativePointClusterView(water.DimsReceivers);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
-        native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
-        PrepareNativeWaterFields(native, in water);
-        native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             clusters, effects, decals, water);

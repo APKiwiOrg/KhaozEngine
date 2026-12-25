@@ -470,7 +470,7 @@ INTERIOR_CASES = {
     for row in ("bloom", "ldr", "msaa", "resolved", "origin", "orthographic")
 } | {
     INTERIOR_CLASS + f'AViewDrawsTheCutItAsksForPastAnotherOne(between: "{between}")'
-    for between in ("dropped", "refused", "later view", "handed back")
+    for between in ("dropped", "refused", "later view", "handed back", "direction read")
 } | {
     INTERIOR_CLASS + f'InteriorFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("colour", "colour and motion", "no opt in", "opted in miss", "reused scene", "rebased boundary",
@@ -756,6 +756,9 @@ P5_WATER_CASES = {
 } | {
     OCEAN_CLASS + f'TheSeaFollowsItsSettingsPastAViewThatNeverDraws(unrecorded: "{view}")'
     for view in ("dropped", "refused", "later view")
+} | {
+    OCEAN_CLASS + f'AViewDrawsTheWaterItAsksForPastWhatItsCameraSets(change: "{change}")'
+    for change in ("another shore", "no shore", "another sea")
 } | {
     OCEAN_FIXTURE_CLASS + f'OceanFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in (

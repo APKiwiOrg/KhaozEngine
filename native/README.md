@@ -68,6 +68,7 @@ cd native
 cmake --preset macos-arm64-dev -DKHAOZ_NATIVE_DOMAINS="gpu;image;render;worlddata"
 cmake --build --preset macos-arm64-dev
 ctest --preset macos-arm64-dev --no-tests=error -LE gpu-driver
+python3 -B scripts/check-native-dev-sources.py
 ```
 
 The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LOADER` to name a Vulkan loader.
@@ -91,6 +92,23 @@ The header is parsed with the options its users share, and a source with other o
 a function for strict floating point when it parses it. With a header parsed without `-frounding-math`, `std::isnan`
 compiles to other instructions in the world data sources and fewer library calls are inlined. Contraction options are
 read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+[`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
+the lint database below.
+
+[`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
+does. Run it after a dev build that succeeded. It parses the C++ files changed since the merge base with `origin/main`
+without the precompiled header. A changed header is parsed alone. Its includers are parsed when that fails, and when
+the header lost an include, because they may have relied on it. Ninja's dependency log names the includers, so the
+check refuses a build folder whose build did not finish.
+
+The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
+headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS
+SDK. `--database-only` skips the parse:
+
+```sh
+python3 -B scripts/check-native-dev-sources.py --database-only
+clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy src/gpu/vulkan/device.cpp
+```
 
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.

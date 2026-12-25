@@ -30,6 +30,8 @@ OUTSIDE = "outside every library"
 # What vstest leaves in the folder of a run. The evidence is public, so any other new file is removed.
 VSTEST_FILES = "results.trx", "Sequence_*.xml"
 WORD_BYTES = 8
+# Linux maps nothing this low, so such an address is a null pointer with a small offset.
+NULL_PAGE = 4096
 THREADS, REGISTERS, SIGNAL, STACK = ("crashing thread", "every thread"), "registers", "signal", "stack memory"
 GDB = ("set pagination off", "set width 0", "set print frame-arguments none", "set backtrace past-main on",
        f"echo == {THREADS[0]}\\n", "bt 64", f"echo == {REGISTERS}\\n", "info registers",
@@ -127,7 +129,8 @@ def publishable(stack, events):
                 kept.append(f"{found[1]} {code}")
         elif section == SIGNAL:
             kept += re.findall(r"\b(?:si_signo|si_code) = -?\d+", line)
-            kept += [f"si_addr = {where(word) or OUTSIDE}" for word in re.findall(r"\bsi_addr = (0x[0-9a-f]+)", line)[:1]]
+            for word in re.findall(r"\bsi_addr = (0x[0-9a-f]+)[,}]", line)[:1]:
+                kept.append(f"si_addr = {'null' if int(word, 16) < NULL_PAGE else where(word) or OUTSIDE}")
         elif section == STACK:
             for word in re.findall(r"\t(0x[0-9a-f]+)", line):
                 kept += [f"sp+{words * WORD_BYTES:#x} {code}"] if (code := where(word)) else []
@@ -204,7 +207,7 @@ def watch(command, env, folder, seconds, stack_seconds, own, **options):
         with dumps_in(scratch) as problem:
             ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, **options)
         elapsed = round(time.monotonic() - started, 1)
-        crashes, deadline = [], time.monotonic() + stack_seconds
+        crashes, unread, deadline = [], 0, time.monotonic() + stack_seconds
         for dump in sorted(scratch.glob("core.*")):
             process = dump.name.split(".")[2]
             loaded = scratch / f"libraries.{process}"
@@ -216,12 +219,14 @@ def watch(command, env, folder, seconds, stack_seconds, own, **options):
                 crash, stack = read_dump(dump, events, deadline)
                 write(f"stack-{process}.txt", stack)
                 crashes.append(crash)
+            else:
+                unread += 1
             dump.unlink()
         if (scratch / "vstest.log").is_file():
             lines = (scratch / "vstest.log").read_text(encoding="utf-8", errors="replace").splitlines()
             write("host-errors.log", [line.partition(HOST_ERROR)[2] for line in lines if HOST_ERROR in line])
     return {"driver_kept": env.get(KEEP_DRIVER) == "1", "how": ending.how, "code": ending.code, "seconds": elapsed,
-            "crashes": crashes, **({"error": problem} if problem else {})}, ending
+            "crashes": crashes, "unread": unread, **({"error": problem} if problem else {})}, ending
 
 
 def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=None, show=lambda line: False):

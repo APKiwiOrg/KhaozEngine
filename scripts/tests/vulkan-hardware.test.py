@@ -1276,7 +1276,9 @@ class VerdictTests(unittest.TestCase):
                 ("no dump", "crashed", {"driver_kept": False, "crashes": [], "error": "no core dump: sudo"},
                  "crashed | no | no core dump: sudo |"),
                 ("no dump and no reason", "crashed", {"driver_kept": False, "crashes": []}, "crashed | no | no core dump |"),
-                ("no crash", "finished", {"driver_kept": True, "crashes": []}, "finished | yes | none |")):
+                ("no crash", "finished", {"driver_kept": True, "crashes": [], "unread": 0}, "finished | yes | none |"),
+                ("another process crashed", "finished", {"driver_kept": True, "crashes": [], "unread": 2},
+                 "finished | yes | 2 dumps of unknown processes deleted unread |")):
             with self.subTest(name=name):
                 self.setUp()
                 self.evidence(HARDWARE, ended=ended, stacks=stacks)

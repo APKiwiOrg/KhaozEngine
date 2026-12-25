@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vulkan_crash_stack
-from vulkan_crash_stack import WITH_DUMPS, capture, crashing_frames, dumps_in, library_events, place, publishable
+from vulkan_crash_stack import OUTSIDE, WITH_DUMPS, capture, crashing_frames, dumps_in, library_events, place, publishable
 from vulkan_hardware_host import Ending
 
 LOADED = """\
@@ -137,6 +137,7 @@ class EvidenceTests(unittest.TestCase):
         files, printed, record = self.run_crash(DEBUGGER)
         self.assert_public(files, printed)
         crash, = record["crashes"]
+        self.assertEqual(1, record["unread"])
         self.assertEqual((77, "unloaded code: libGLX_nvidia.so.0+0x123"), (crash["process"], crash["place"]))
         self.assertNotIn("error", crash)
         self.assertEqual(3, len(crash["frames"]))
@@ -147,6 +148,12 @@ class EvidenceTests(unittest.TestCase):
     def test_a_word_in_a_library_that_is_still_loaded_keeps_its_place(self):
         lines = publishable(DEBUGGER, library_events(LOADED.splitlines()))
         self.assertIn("sp+0x8 libGLX_nvidia.so.0+0x133", lines)
+
+    def test_a_null_pointer_is_told_from_a_wild_one(self):
+        for address, seen in (("0x0", "null"), ("0xfff", "null"), ("0x1000", OUTSIDE), (f"{IN_DRIVER:#x}", "libGLX_nvidia.so.0+0x123")):
+            with self.subTest(address=address):
+                text = f"== signal\n$1 = {{si_signo = 11, _sifields = {{_sigfault = {{si_addr = {address}}}}}}}\n"
+                self.assertIn(f"si_addr = {seen}", publishable(text, library_events(LOADED.splitlines())))
 
     def test_a_debugger_that_fails_leaves_a_reason_and_no_dump(self):
         half = DEBUGGER[:len(DEBUGGER) // 2]

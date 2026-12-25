@@ -646,10 +646,11 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   for that, each later stack 15. If no stack could be read, the record says why.
 - **No memory in the evidence.** This repository is public, and so is the evidence. A core dump therefore stays on the
   machine and is deleted, also when the debugger fails or runs out of time. A dump of a process that the case did not
-  start is deleted unread. A filter lets only known lines of the debugger through, and turns each address in them into a
-  library and an offset. Such a place answers whether code of an unloaded driver was called. A register or stack word
-  that points into no library is left out. After each of these cases the collector also removes every new file from the
-  evidence folder that is neither its own nor vstest's, and `crash.json` names it.
+  start is deleted unread. `crash.json` and the verdict have the number of such dumps, which turns no run red. A filter
+  lets only known lines of the debugger through, and turns each address in them into a library and an offset. Such a
+  place answers whether code of an unloaded driver was called. A register or stack word that points into no library is
+  left out, and the address of a fault reads `null` below 4096. After each of these cases the collector also removes
+  every new file from the evidence folder that is neither its own nor vstest's, and `crash.json` names it.
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped

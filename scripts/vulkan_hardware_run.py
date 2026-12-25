@@ -264,7 +264,7 @@ def run_tests(session, run, seconds=None, extra=()):
         if run.dumps:
             taken = capture(command, env, folder, limit, session.stack_seconds, show=RESULT_LINE.match)
             ending, elapsed = taken["ending"], taken["seconds"]
-            record["stacks"] = {key: taken[key] for key in ("driver_kept", "crashes", "error") if key in taken}
+            record["stacks"] = {key: taken[key] for key in ("driver_kept", "crashes", "unread", "error") if key in taken}
             if taken["crashes"]:
                 session.stack_seconds = LATER_STACK_SECONDS
         else:

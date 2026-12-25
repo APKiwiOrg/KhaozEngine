@@ -286,8 +286,9 @@ def stack_table(rows):
         crashes = [f"{crash['signal']} in {crash['place']}, stack-{crash['process']}.txt"
                    f"{', ' + crash['error'] if 'error' in crash else ''}" for crash in seen["crashes"]]
         missing = [seen["error"]] if "error" in seen else ["no core dump"] if row["ended"] == "crashed" else []
+        others = [f"{seen['unread']} dumps of unknown processes deleted unread"] if seen.get("unread") else []
         lines.append(f"| {row['run']} | {row['ended']} | {'yes' if seen['driver_kept'] else 'no'} | "
-                     f"{cell('. '.join(crashes or missing)) or 'none'} |")
+                     f"{cell('. '.join([*(crashes or missing), *others])) or 'none'} |")
     return lines
 
 

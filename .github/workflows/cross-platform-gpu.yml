@@ -1563,19 +1563,12 @@ jobs:
           # run #614 has actually read came off the cron or a dispatch, which were detailed already, so this
           # makes the push tail match the tail that instrument was designed against instead of diverging from it.
           #
-          #
-          # AND A TRX LOGGER WHERE THE POOL WATCHDOG IS ARMED, so a starvation episode's timestamps can be laid
-          # against the start and end of every test that was running beside it. The console logger is unchanged.
-          #
-          # AND ON EVERY SHARD (#1438), beside whatever console logger the leg has. The shard report reads its
-          # per-assembly totals from these files, one per test assembly, because the console cannot carry them on
-          # every leg: Metal runs its assemblies in parallel at detailed verbosity, and that output interleaves
-          # the assemblies' blocks with nothing to say which totals belong to which. The same files carry every
-          # test's duration, which is what the slice tables in scripts/gpu-test-shards.py are balanced from.
+          # A TRX logger on every row but the native renderer ones, which write their own. The shard report, the slice
+          # tables of scripts/gpu-test-shards.py and the landing's check of tests without a run all read these files.
           #
           # A renderTestFilter dispatch logs detailed on every leg, because filtered diagnostics need passing
           # tests' measurements on Windows too, where the pool watcher is off.
-          KE_TEST_LOGGER_ARGS: ${{ format('{0} {1}', (env.VULKAN_VALIDATION_ARMED != '' || matrix.backend == 'metal-native' || (github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != '')) && '--logger console;verbosity=detailed' || '', (env.POOL_WATCH_ARMED != '' || matrix.shard != '' || matrix.vulkanEvidence || matrix.metalEvidence || (matrix.backend == 'metal-native' && inputs.pr-stage-source != '')) && '--logger trx' || '') }}
+          KE_TEST_LOGGER_ARGS: ${{ format('{0} {1}', (env.VULKAN_VALIDATION_ARMED != '' || matrix.backend == 'metal-native' || (github.event_name == 'workflow_dispatch' && inputs.renderTestFilter != '')) && '--logger console;verbosity=detailed' || '', !matrix.nativeRenderer && '--logger trx' || '') }}
           # The watchdog itself (see POOL_WATCH_ARMED in the job env). Empty everywhere else, which leaves it off.
           # Absolute, because each test host runs from its own output directory.
           KE_POOL_WATCH: ${{ env.POOL_WATCH_ARMED }}

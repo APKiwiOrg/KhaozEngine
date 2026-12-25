@@ -2690,7 +2690,7 @@ PASSED:
   default, including on this tier. An explicit diagnostic run can also set `KE_POOL_WATCH_DUMP=1` to request
   one heap dump on the first still-queued probe or episode that reaches ten seconds. Dumping suspends the
   process and can take minutes, so logging must not opt a test host into that operation. The armed line records
-  whether dumping is enabled. An armed line with nothing after it is a clean run. The same tier adds a trx logger,
+  whether dumping is enabled. An armed line with nothing after it is a clean run. Every leg writes TRX files,
   so an episode's timestamps can be laid against every test that was running beside it. An unsharded run's
   artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read

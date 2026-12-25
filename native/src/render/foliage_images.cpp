@@ -8,21 +8,6 @@
 
 namespace khaoz::render {
 
-void packed_patches::clear() noexcept {
-    rows.clear();
-    batches.clear();
-}
-
-void packed_patches::add(const khaoz_render_foliage_draw& row, khaoz_render_resource_token batch) {
-    rows.push_back(row);
-    batches.push_back(batch);
-}
-
-foliage_batch_view packed_patches::batch(std::size_t row, foliage_batch_lookup published) const noexcept {
-    const auto found = published(rows[row].batch_key);
-    return found.token == batches[row] ? found : foliage_batch_view{};
-}
-
 void foliage_images::pack(const frame_packet& packet) {
     slots.resize(packet_row_count<khaoz_render_foliage_uniforms>(packet.foliage_uniforms));
     for (std::size_t index = 0; index < slots.size(); ++index)
@@ -33,14 +18,13 @@ void foliage_images::pack(const frame_packet& packet) {
     queued = !packet.foliage_draws.empty() || !packet.foliage_casters.empty();
     supported = true;
     const frustum_planes camera{packet.view.absolute_view_projection};
-    const auto collect = [&](std::span<const std::byte> rows, packed_patches& patches, const auto& wanted) {
+    const auto collect = [&](std::span<const std::byte> rows, auto& patches, const auto& wanted) {
         const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);
         for (std::size_t index = 0; index < count; ++index) {
             const auto row = packet_row<khaoz_render_foliage_draw>(rows, index);
             supported &= (row.flags & KHAOZ_RENDER_FOLIAGE_ANCHORED) == 0;
-            const auto batch = packet.foliage_batches(row.batch_key).token;
-            if (batch != 0 && wanted(row))
-                patches.add(row, batch);
+            if (packet.foliage_batches(row.batch_key).token != 0 && wanted(row))
+                patches.push_back(row);
         }
     };
     collect(packet.foliage_draws, draws, [&](const khaoz_render_foliage_draw& row) {
@@ -56,7 +40,7 @@ bool foliage_images::image(uint32_t kind, std::span<const std::byte>& bytes) con
         bytes = std::as_bytes(std::span{slots});
         return true;
     case KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS:
-        bytes = std::as_bytes(std::span{draws.rows});
+        bytes = std::as_bytes(std::span{draws});
         return true;
     default:
         return false;

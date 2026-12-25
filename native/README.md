@@ -1664,20 +1664,22 @@ holds the 288 bytes of one submission: its fades, wind and interactors, the pixe
 Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
 (kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
 with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, a count of zero or past its patch with
-`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose batch is gone, which can happen after the submission.
+`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose
+batch is gone, which can happen after the submission.
 
 Foliage (36) is refused while the packet holds a row with the anchored flag of a prepared batch, because that has no
 producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
-A frame with a row in view or a caster row uploads the whole slot buffer once, before any pass that draws plants. The buffer starts at four
-slots and at least doubles when it grows, and a refused record keeps the one it found. When the frame has no history to
-read, each slot repeats its own submission as the one before, so no plant reports motion. The plants draw over the targets
-of the opaque pass, after its rigid meshes and before the blobs and skins, one draw a row. A mesh without maps, cutoff and
-tangents takes `foliage.opaque`, whose set 0 leaves the material out, and any other takes `foliage.lit`. Both have a form
-that writes motion, with the block of the last view at set 2, and forms for the ambient target. `foliage.lit` declares the
-interior field and never cuts by it, so plants stand inside a cut in both renderers.
+A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
+pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
+one it found. When the frame has no history to read, each slot repeats its own submission as the one before, so no plant
+reports motion. The plants draw over the targets of the opaque pass, after its rigid meshes and the ground and before the
+blobs and skins, one draw a row. A mesh without maps, cutoff and tangents takes `foliage.opaque`, whose set 0 leaves the
+material out, and any other takes `foliage.lit`. Both have a form that writes motion, with the block of the last view at
+set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
+inside a cut in both renderers.
 
 Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
 submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
@@ -1748,8 +1750,9 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
 them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
-(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks for its paired tests only, so a
-frame of a game copies none of them. The other values have a fixed size, and a record allocates nothing for them.
+(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks
+for its paired tests only, so a frame of a game copies none of them. The other values have a fixed size, and a record
+allocates nothing for them.
 Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
 the required and supplied byte counts. The scene raster sample count is one little-endian
@@ -1908,12 +1911,14 @@ one too, because the managed renderer frees it there.
 A foliage batch holds the packed 96-byte plants of one batch and the table of its patches. A patch names a mesh key, a
 range of plants, their bounds, the range of their roots, the heights their motion depends on, and whether they cast. One
 call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
-past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend. The key is a number the scene gives its batches in turn.
+past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
+The key is a number the scene gives its batches in turn.
 Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer is the only copy from there, so whatever native derives from the plants it derives in the create call. A batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
-the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A frame draws
-the batches it was prepared with, never another one that took a key since.
+the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
+finds only assets that stood when its frame was prepared, so a key that moved to another mesh, skin or batch in between
+draws nothing.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

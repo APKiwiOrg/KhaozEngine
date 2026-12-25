@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -108,14 +109,32 @@ public sealed partial class NativeScreenEffectsFaultTests
         var crowd = scene.CreateFoliageBatch([.. Enumerable.Range(0, plants).Select(plant =>
             new FoliageInstance(plot.Blade, Matrix4x4.CreateTranslation(plant % 60 * .02f, 0f, plant / 60 * .03f), .5f))],
             patchSize: 100f);
+        SettleOn(rig, () =>
+        {
+            plot.Draw(2);
+            Pond();
+        });
         SettleOn(rig, () => plot.Draw(2));
         var before = (rig.Pixels(), scene.LastFoliageStats.SubmittedPatches);
         uint live = rig.LiveBuffers();
 
-        scene.Begin();
-        DrawAll();
-        for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
-        rig.RecordView();
+        int told = 0;
+        // The host hears of it on this thread and changes the scene, which the view has captured by then.
+        using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Sinks = { GpuValidationConsoleLogging.Recent, new ErrorSink(() =>
+               {
+                   told++;
+                   scene.Post.Water.Bathymetry = null;
+                   scene.Draw(plot.Blade, Matrix4x4.CreateTranslation(0f, .5f, .2f));
+               }) } }))
+        using (Log.Use(logs))
+        {
+            scene.Begin();
+            DrawAll();
+            Pond();
+            for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
+            rig.RecordView();
+        }
+        Assert.Equal(1, told);
         Assert.Equal(before.Item1, rig.Pixels());
         Assert.Equal((before.SubmittedPatches, 0L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
         SettleOn(rig, () => plot.Draw(2));
@@ -132,11 +151,29 @@ public sealed partial class NativeScreenEffectsFaultTests
         Assert.Equal(live, rig.LiveBuffers());
         rig.Close();
 
+        // Water over a bed, out of view.
+        void Pond()
+        {
+            scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
+            scene.DrawWater(new WaterPlane(400f, -1f, 400f, 1f));
+        }
+
         void DrawAll()
         {
             Assert.Equal(plants, scene.DrawFoliage(crowd, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f }));
             plot.Draw(2);
         }
+    }
+
+    sealed class ErrorSink(Action heard) : ILogSink
+    {
+        public void Emit(in LogEntry entry)
+        {
+            if (entry.Level == LogLevel.Error) heard();
+        }
+
+        public void Flush() { }
+        public void Dispose() { }
     }
 
     /// <summary>A few plants of each foliage program around a block, on a clock that every submitted frame moves.</summary>

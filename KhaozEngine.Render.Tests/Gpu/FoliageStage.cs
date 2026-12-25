@@ -19,9 +19,9 @@ internal sealed class FoliageStage
 
     readonly Scene3D _scene;
     readonly Vector3 _at;
-    readonly bool _decals, _casts;
+    readonly bool _decals, _casts, _grounded;
     readonly FlyCamera3D? _camera;
-    readonly MeshHandle _floor, _box, _blade, _shrub, _glow;
+    readonly MeshHandle _floor, _box, _blade, _shrub, _glow, _tiles, _terrain;
     FoliageBatch _meadow, _thicket;
 
     /// <summary>With casting, the cutouts of the meadow and all of the thicket cast. The blades never do.</summary>
@@ -31,6 +31,7 @@ internal sealed class FoliageStage
         _casts = casts;
         _at = Centre(row);
         _decals = row == "combined";
+        _grounded = Grounded(row);
         var post = scene.Post;
         if (row is "resolved" or "combined")
             NativeRendererResolveTests.Resolving(scene, row == "resolved" ? TemporalUpscale.Native : TemporalUpscale.Performance);
@@ -65,9 +66,15 @@ internal sealed class FoliageStage
         _glow = scene.LoadMesh(Sprig(), new Scene3D.SurfaceMaps(default, default, default, 0f, default, new Vector3(1.6f, .7f, .2f)));
         _meadow = Sow();
         _thicket = Plant();
+        if (!_grounded) return;
+        _tiles = scene.LoadMesh(TileGroundSamples.Patch(new(0, 1, 2, 3), overlay: 2, rise: 0f), TileGroundSamples.LoadPlainSet(scene, Color.White, .3f));
+        _terrain = scene.LoadMesh(SplatSamples.Chunk(.25f), SplatSamples.LoadSet(scene));
     }
 
     internal static Vector3 Centre(string row) => row == "origin" ? FarOrigin : Vector3.Zero;
+
+    /// <summary>Whether the plants of a row stand on tile ground and splat terrain.</summary>
+    internal static bool Grounded(string row) => row is "bloom" or "combined";
 
     /// <summary>The cutout mesh, which only the meadow holds.</summary>
     internal MeshHandle Card { get; }
@@ -88,6 +95,11 @@ internal sealed class FoliageStage
         _scene.AddLight(_at + new Vector3(1.3f, 1.3f, -1.6f), new Color(1f, .8f, .5f), 6f, 1.6f, LightShadow.Static(1));
         _scene.AddLight(_at + new Vector3(-1.9f + .1f * frame, 1.4f, -.4f), new Color(.5f, .7f, 1f), 6f, 1.2f, LightShadow.Dynamic);
         _scene.Draw(_floor, Matrix4x4.CreateTranslation(_at + new Vector3(0f, -.1f, 0f)), new Color(.5f, .45f, .35f));
+        if (_grounded)
+        {
+            _scene.Draw(_terrain, Matrix4x4.CreateTranslation(_at + new Vector3(1.5f, .02f, -2.4f)));
+            _scene.Draw(_tiles, Matrix4x4.CreateTranslation(_at + new Vector3(-1.6f, .02f, -3.2f)));
+        }
         Box(new(.8f, 1.8f, .8f), new(-.6f, .9f, -2.1f), new Color(.8f, .6f, .4f), MotionKey.From(1));
         Box(new(2.6f, .3f, 1.6f), new(1.4f, 1.5f, 1.2f), new Color(.7f, .3f, .25f), MotionKey.From(2));
         for (int i = 0; _decals && i < 4; i++) _scene.DrawGroundDecal(NativeRendererDecalTests.Decal(i, frame));

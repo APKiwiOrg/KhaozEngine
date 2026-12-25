@@ -141,7 +141,7 @@ public sealed partial class Scene3D
         AddHighlightFeatures(ref features);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
-        features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);
+        features.AddWhen(_packetTransition is { active: not 0 }, NativeRendererFeature.Transition);
     }
 
     bool HasLiveOverlayMeshes()

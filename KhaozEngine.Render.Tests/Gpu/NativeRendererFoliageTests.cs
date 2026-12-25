@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.MapDoc;
@@ -60,6 +62,8 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
                 var stats = native.LastFoliageStats;
                 Assert.Equal(frame == 0 ? MeadowBytes + ThicketBytes : 0, stats.InstanceUploadBytes);
                 Assert.InRange(calls.Length, 1, stats.TestedPatches - 1);
+                Assert.Equal(FoliageStage.Grounded(row) ? 2 : 0, native.CopyNativeRecordedDiagnostics(
+                    (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS, []) / Unsafe.SizeOf<khaoz_render_ground_draw>());
                 Assert.Contains(calls, call => call.opaque != 0);
                 Assert.Contains(calls, call => call.opaque == 0);
                 Assert.True(native.LastShadowPassDiagnostics.Rendered);

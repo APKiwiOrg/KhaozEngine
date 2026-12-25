@@ -39,14 +39,12 @@ const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t progra
 }
 
 // Visits the patches whose batch and mesh are still live until one answers true.
-bool any_patch(const pass_context& context, const packed_patches& patches, const auto& visit) {
+bool any_patch(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches, const auto& visit) {
     auto& assets = context.renderer.assets;
-    const auto published = assets.foliage().lookup();
-    for (std::size_t index = 0; index < patches.rows.size(); ++index) {
-        const auto batch = patches.batch(index, published);
+    for (const auto& row : patches) {
+        const auto batch = assets.foliage_for_packet(row.batch_key);
         if (batch.token == 0)
             continue;
-        const auto& row = patches.rows[index];
         const auto& patch = batch.patches[row.patch];
         const auto mesh = assets.plant_mesh(patch.mesh_key);
         if (mesh && visit(row, batch, patch, *mesh))
@@ -55,7 +53,7 @@ bool any_patch(const pass_context& context, const packed_patches& patches, const
     return false;
 }
 
-void each_patch(const pass_context& context, const packed_patches& patches, const auto& visit) {
+void each_patch(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches, const auto& visit) {
     any_patch(context, patches, [&](const auto&... patch) {
         visit(patch...);
         return false;
@@ -63,7 +61,7 @@ void each_patch(const pass_context& context, const packed_patches& patches, cons
 }
 
 // Assets can leave after the frame was packed, and a frame that lost its last plant rolls no state.
-bool holds_live(const pass_context& context, const packed_patches& patches) {
+bool holds_live(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches) {
     return any_patch(context, patches, [](const auto&...) { return true; });
 }
 

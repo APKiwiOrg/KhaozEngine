@@ -627,6 +627,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                               frame.temporal.resolve() ? &temporal_resolve : nullptr);
     frame.images.environment.pack(frame.view, environment, frame.post);
     frame.images.pack_uniforms(frame.view, frame.post, backend);
+    frame.images.pack_interior_cut(interior_cut, interior_fields);
     frame.images.temporal_resolve.pack(frame.temporal, frame.view, frame.post, temporal_resolve);
     if (frame.temporal.resolve()) {
         frame.images.model[30] = temporal_resolve.mip_bias;

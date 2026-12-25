@@ -1494,7 +1494,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* surfaces (61) and an interior cut (62). */
 /* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. Nor is */
 /* a bounded surface whose mesh is gone or holds no domain. Ocean water whose spectrum key has no live spectrum */
-/* refuses the record with KHAOZ_ASSETS_REASON_STALE. An interior cut whose field key has no live field cuts nothing. */
+/* refuses the record with KHAOZ_ASSETS_REASON_STALE. An interior cut whose field key has no live field, or */
+/* whose window is not finite, cuts nothing. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */

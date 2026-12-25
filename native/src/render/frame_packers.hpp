@@ -3,6 +3,7 @@
 #include "ambient_occlusion_images.hpp"
 #include "environment_images.hpp"
 #include "ground_decal_images.hpp"
+#include "interior_cut_image.hpp"
 #include "khaoz/khaoz_render.h"
 #include "lighting_clusters.hpp"
 #include "outline_images.hpp"
@@ -91,6 +92,7 @@ struct packed_frame_images {
     transition_image transition;
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
+    interior_cut_image interior;
     water_images water;
     water_caustic_images caustics;
     silhouette_images silhouettes;
@@ -106,6 +108,9 @@ struct packed_frame_images {
 
     void pack_uniforms(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
                        khaoz_gpu_backend backend) noexcept;
+    void pack_interior_cut(const khaoz_render_interior_cut& cut, interior_field_lookup fields) noexcept;
+    // For a frame whose field was released after it was packed.
+    void drop_interior_cut() noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
     [[nodiscard]] const std::optional<unposable_skin>& unposable() const noexcept {
         return skins.unposable ? skins.unposable : outlines.poses.unposable;

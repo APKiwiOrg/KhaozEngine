@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
+#include "interior_cut_pass.hpp"
 #include "outline_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
@@ -27,6 +28,7 @@ namespace {
 
 pass_list production_passes(recording_calls& calls) {
     pass_list passes;
+    passes.push_back(std::make_unique<interior_cut_pass>());
     auto snapshot = std::make_unique<transition_snapshot>();
     const auto& frozen = *snapshot;
     passes.push_back(std::move(snapshot));

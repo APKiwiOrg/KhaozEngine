@@ -1630,6 +1630,11 @@ its window, the cells per metre, the render-relative height of code zero and the
 from the field, so no packet describes a window without one. Which instances the cut applies to is a flag of their rows,
 which Render3D sets only where the bounds of a mesh can reach an interior.
 
+The first pass of a frame owns row 14 of set 0. It publishes the field of the frame there, or the texel that cuts nothing,
+before any pass builds a set that reads the row, and a refused record puts the recorded row back. The window takes bytes
+1344 to 1375 of the frame block. A key without a live field leaves it zero, and so do a window that is not finite and a
+field that is released between the preparation and the record. No shader therefore reads a window without its field.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.

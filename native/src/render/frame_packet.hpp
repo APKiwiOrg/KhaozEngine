@@ -98,6 +98,7 @@ class prepared_frame_storage {
     // A record can lower the validity and the detail its packet asked for. A repeat, later views and the next
     // frame follow the record.
     void note_recorded(const khaoz_render_temporal_diagnostics& recorded, bool ambient_occlusion_refused) noexcept;
+    void drop_interior_cut() noexcept { live_.images.drop_interior_cut(); }
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:

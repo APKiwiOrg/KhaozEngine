@@ -21,6 +21,7 @@ constexpr std::array<ground_program, ground_pass::program_count> programs{{
     {"ground.tile", "ground.tile-motion"},
     {"ground.relief", "ground.relief-motion"},
     {"ground.relief-hex", "ground.relief-hex-motion"},
+    {"ground.splat", "ground.splat-motion"},
 }};
 
 constexpr std::size_t place(const ground_surface& surface) noexcept {
@@ -65,12 +66,14 @@ pass_access ground_pass::access(const pass_context& context) const {
 
 void ground_pass::prepare(pass_context& context) {
     runs_.clear();
+    tile_runs_.clear();
     pipelines_ = {};
     each_ground_run(context, [&](uint32_t run, const ground_surface& surface) {
-        runs_.push_back(run);
+        (surface.program == KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT ? runs_ : tile_runs_).push_back(run);
         if (auto& pipeline = pipelines_.at(place(surface)); pipeline == nullptr)
             pipeline = &ground_pipeline(context, place(surface));
     });
+    runs_.insert(runs_.end(), tile_runs_.begin(), tile_runs_.end());
     if (!runs_.empty())
         framebuffer_ = opaque_framebuffer(context);
 }

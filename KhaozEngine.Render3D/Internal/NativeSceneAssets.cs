@@ -14,7 +14,6 @@ internal enum NativeResourceGap
     ManagedRenderer,
     StaleMesh,
     Texture,
-    Splat,
     ProgressiveUpload,
 }
 
@@ -35,9 +34,9 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap,
         bool WaterDomain = false);
 
-    // Ground is the slot of a tile ground material, or negative for a mesh with maps.
+    // Ground is the slot of a ground material, or null for a mesh with maps.
     internal readonly record struct MeshUpload(GroundUploadStreams Streams, ushort[]? Indices16, GpuIndexFormat Format,
-        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap, int Ground = -1, TileGroundProgram Program = default);
+        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap, GroundSlot? Ground = null, TileGroundProgram Program = default);
 
     internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
     {
@@ -59,7 +58,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     MeshAsset BuildMesh(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
     {
         if (upload.Gap != NativeResourceGap.None) return new(0, 0, [], upload.Gap);
-        if (upload.Ground >= 0) return BuildGroundMesh(handle, in upload);
+        if (upload.Ground is { } ground) return BuildGroundMesh(handle, in upload, ground);
         if (!TryResolveMaps(upload.Maps, out var textures)) return new(0, 0, [], NativeResourceGap.Texture);
         ulong material = CreateMaterial(textures, upload.Maps.EmissiveFactor, alphaCutoff);
         try

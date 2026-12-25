@@ -33,7 +33,10 @@ void point_shadow_pass::prepare(pass_context& context) {
     base_cleared_ = base != nullptr && base->cleared;
     transient_cleared_ = transient != nullptr && transient->cleared;
     if (base && !points.requests.empty())
-        casters_.collect(frame.images.rigid, context.renderer.assets, points.fused, interiors_.version());
+        casters_.collect(frame.images.rigid, context.renderer.assets,
+                         {.fused_transforms = points.fused,
+                          .terrain_casts = frame.shadow.terrain_casts_shadows != 0,
+                          .interior_version = interiors_.version()});
     schedule_.prepare(history_, frame.view, frame.point_shadow, points.requests, casters_,
                       transient ? transient->shape.rows : 0U, frame.images.skins.lights);
     schedule_.finish(atlases_.ensure_faces(static_cast<uint32_t>(schedule_.rows().size())));

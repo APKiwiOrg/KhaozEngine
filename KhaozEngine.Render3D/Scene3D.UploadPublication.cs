@@ -133,7 +133,7 @@ public sealed partial class Scene3D
         int slot = _tileGroundMaterials.Count;
         _tileGroundMaterials.EnsureCapacity(slot + 1);
         // Last, so that a refusal leaves only what this load retires itself.
-        if (native is { } source) _nativeRenderer?.Assets.LoadGround(slot, in source, _retired);
+        if (native is { } source) _nativeRenderer?.Assets.LoadGround(new(slot, Splat: false), in source, _retired);
         _tileGroundMaterials.Add(entry);
         return new(slot);
     }

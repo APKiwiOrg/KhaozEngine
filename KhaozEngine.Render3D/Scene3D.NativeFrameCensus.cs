@@ -84,13 +84,9 @@ public sealed partial class Scene3D
                 _meshes[instance.Mesh.Index] is not { } mesh) continue;
 
             features.AddWhen(instance.Dissolving, Dissolve);
-            var gap = NativeResource(instance.Mesh).Gap;
-            features.AddResourceGap(gap);
-            if (gap == NativeResourceGap.ManagedRenderer)
-            {
-                features.AddWhen(mesh.SplatMaterial >= 0, Splat);
-                features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
-            }
+            features.AddResourceGap(NativeResource(instance.Mesh).Gap);
+            features.AddWhen(mesh.SplatMaterial >= 0, Splat);
+            features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
             features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
             features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
         }

@@ -5,6 +5,7 @@
 #include "texture_arrays.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <tuple>
@@ -22,15 +23,23 @@ struct ground_surface {
     [[nodiscard]] bool is_ground() const noexcept { return program != KHAOZ_ASSETS_PROGRAM_MODEL; }
 };
 
+// The ground that a mesh names. Without a material it only casts.
+struct ground_use {
+    resource_token material;
+    uint32_t program;
+};
+
+// The shapes of set 1 among the ground programs.
+enum class ground_set : uint8_t { tile, relief, splat };
+inline constexpr std::size_t ground_set_count = 3;
+
 // The texture arrays and materials of ground meshes. A material owns its sets, which end with the shared shadow rows.
 class ground_material_store {
   public:
     using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
 
-    struct material_sets {
-        set_owner tile;
-        set_owner relief; // Empty without a surface array.
-    };
+    // One for each shape of set 1. A shape that the family of the material does not draw with stays empty.
+    using material_sets = std::array<set_owner, ground_set_count>;
 
     static constexpr std::array<uint32_t, 4> shadow_slots{7, 8, 9, 10};
     using shadow_rows = std::array<gfx::resource_binding, shadow_slots.size()>;
@@ -55,15 +64,15 @@ class ground_material_store {
     [[nodiscard]] rebinding rebind(const rigid_binding_table& bindings);
     void replace(rebinding& next);
 
-    // A zero material is ground that only casts.
-    void require_program(resource_token material, uint32_t program) const;
-    [[nodiscard]] ground_surface surface(resource_token material, uint32_t program) const noexcept;
+    void require_program(const ground_use& use) const;
+    [[nodiscard]] ground_surface surface(const ground_use& use) const noexcept;
 
   private:
     struct entry {
         uint64_t caller_key{};
+        uint32_t family{};
         bool published{true};
-        std::array<resource_token, 2> arrays{}; // Albedo, then the surface or zero.
+        std::array<resource_token, 2> arrays{}; // Albedo, then the surface or the normals of a family that has them.
         gfx::owned_handle<gfx::object_kind::buffer> params;
         uint32_t params_bytes{};
         gfx::sampler_handle sampler;
@@ -76,16 +85,16 @@ class ground_material_store {
     // Filter, greatest anisotropy and level bias.
     using sampling = std::tuple<uint32_t, uint32_t, int32_t>;
 
-    [[nodiscard]] gfx::layout_handle layout(bool relief);
+    [[nodiscard]] gfx::layout_handle layout(ground_set shape);
     [[nodiscard]] gfx::sampler_handle sampler(const khaoz_assets_ground_material_desc& desc);
     [[nodiscard]] material_sets create_sets(const entry& material, const shadow_rows& rows);
-    [[nodiscard]] set_owner create_set(const entry& material, const shadow_rows& rows, bool relief);
+    [[nodiscard]] set_owner create_set(const entry& material, const shadow_rows& rows, ground_set shape);
     void forget_name(const entry& material, resource_token token);
 
     gfx::device gpu_;
     const program_table& programs_;
     texture_array_store arrays_;
-    std::array<layout_owner, 2> layouts_;
+    std::array<layout_owner, ground_set_count> layouts_;
     // One for every sampling a material asked for. Nearly all of them share the default.
     std::map<sampling, sampler_owner> samplers_;
     std::map<resource_token, entry> materials_;

@@ -18,7 +18,8 @@ waves or the FFT ocean, on either grid, at the same point of the frame, after th
 resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy, dims the
 lit receivers under water and throws the caustics of procedural bodies on them. Bounded water draws after the planes.
 Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
-Tile ground draws natively after the rigid meshes, in all three programs. The splat pipeline below is managed only.
+Ground draws natively after the rigid meshes, as in the managed renderer: first splat terrain, then tile ground in all
+three programs. Splat terrain casts into the cascades and the lamps only while the scene lets it, in both renderers.
 Mesh silhouettes draw at the same point of the frame, after the opaque copy and before the depth and normal resolve.
 Target outlines of rigid and skinned parts draw over the displayed image and under the lines, as in the managed renderer.
 A prop is a rigid mesh per material part in both renderers, and a silhouette uses the normals joined across its parts.

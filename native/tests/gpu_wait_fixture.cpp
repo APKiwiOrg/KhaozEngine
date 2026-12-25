@@ -201,6 +201,7 @@ creation_kind image_creations{};
 creation_kind buffer_creations{};
 creation_kind descriptor_creations{};
 creation_kind pipeline_creations{};
+creation_kind sampler_creations{};
 khaoz::gpu::test::mipmap_observer mipmaps;
 khaoz::gpu::test::portability_profile portability;
 khaoz::gpu::test::pipeline_executable_profile executables;
@@ -810,6 +811,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         buffer_creations.until_failure = 0;
         descriptor_creations.until_failure = 0;
         pipeline_creations.until_failure = 0;
+        sampler_creations.until_failure = 0;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -1236,6 +1238,8 @@ void require_fixture_device(VkDevice device, const char* name) {
 
 VKAPI_ATTR VkResult VKAPI_CALL create_sampler(VkDevice device, const VkSamplerCreateInfo* desc,
                                               const VkAllocationCallbacks* allocator, VkSampler* result) {
+    if (refuse_creation(sampler_creations))
+        return VK_ERROR_OUT_OF_DEVICE_MEMORY;
     const auto forwarded = portability.observe_sampler(*desc);
     const auto status = find<PFN_vkCreateSampler>(device, "vkCreateSampler")(device, &forwarded, allocator, result);
     if (status == VK_SUCCESS) {
@@ -1764,6 +1768,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::delay_buffer_failure:
         ++buffer_creations.until_failure;
+        break;
+    case gpu_fixture_command::delay_sampler_failure:
+        ++sampler_creations.until_failure;
         break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);

@@ -249,7 +249,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
@@ -484,18 +483,29 @@ GROUND_CASES = {
     GROUND_CLASS + f'GroundMatchesManagedOnEveryOutput(row: "{row}")'
     for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "origin", "ortho", "combined")
 } | {
-    GROUND_CLASS + f"EveryLevelOfEveryGroundLayerEqualsManaged(width: {width}, height: {height}, "
+    GROUND_CLASS + f'EveryLevelOfEveryGroundLayerEqualsManaged(family: "{family}", width: {width}, height: {height}, '
     f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
-    for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
+    for family, width, height, surface_width, surface_height in (
+        ("relief", 20, 12, 8, 16), ("relief", 32, 32, 1, 1), ("splat", 20, 12, 20, 12))
+} | {
+    GROUND_CLASS + "ASplatLevelIsReadFromTheNativeArrayAndRefusedLikeManaged(width: 20, height: 12)"
 } | {
     GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
+} | {
+    GROUND_CLASS + f'TerrainCastsOnlyWhileTheSceneLetsIt(setting: "{setting}", lights: "{lights}")'
+    for setting, lights in (("never", "both"), ("always", "both"), ("changing", "key light"), ("changing", "lamp"))
 } | {
     GROUND_CLASS + f'GroundFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("tile world from the south east", "tile world from above", "tile world with checkers",
                     "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
                     "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
                     "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
-                    "forest over coarse ground", "water over uneven ground")
+                    "forest over coarse ground", "water over uneven ground", "Golden3D_SplatShadow", "terrain from above",
+                    "terrain at a distance", "terrain in its colours", "terrain at a grazing angle",
+                    "terrain with its own sampler", "terrain layers before post", "terrain that casts")
+} | {
+    GROUND_CLASS + f'TerrainFixturesWithoutAPictureHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("albedo levels", "chunk sink", "blobs of props", "unload after the scene")
 }
 FOLIAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageTests."
 FOLIAGE_CASES = {
@@ -1610,7 +1620,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8))
+            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."

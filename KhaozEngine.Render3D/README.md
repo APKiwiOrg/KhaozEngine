@@ -201,7 +201,10 @@ does for the managed arrays. A mesh loaded with the material draws with the prog
 hex-tiled. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
 unloaded keeps casting and draws nothing on either renderer.
 
-Textures with other mip policies, splat ground, and progressive
+`LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
+caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
+
+Textures with other mip policies and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
@@ -261,8 +264,8 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: coverage, casting or published foliage, splat ground, terrain, particles,
-billboards, beams, trails, overlay meshes, display fills, depth-tested lines, and the asset gaps above.
+a frame contains still can be: coverage, casting or published foliage, particles, billboards, beams, trails,
+overlay meshes, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

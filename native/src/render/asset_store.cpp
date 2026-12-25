@@ -237,9 +237,10 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                    KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
     require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format});
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    require_field(desc.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, desc.reserved);
     const bool ground = desc.program != KHAOZ_ASSETS_PROGRAM_MODEL;
     if (ground)
-        ground_.require_program(desc.material, desc.program);
+        ground_.require_program({.material = desc.material, .program = desc.program});
     else
         require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL);
     const auto token = next_asset_token(KHAOZ_ASSETS_MESH);
@@ -252,13 +253,12 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
 
     try {
         const bool opaque_foliage = !ground && materials_.at(desc.material).plain() && !has_tangents(desc);
-        meshes_.emplace(token,
-                        mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
-                                   upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
-                                   upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes), desc.material,
-                                   desc.program, desc.caller_key, desc.index_count,
-                                   static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc),
-                                   opaque_foliage});
+        meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
+                                          upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
+                                          upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
+                                          desc.material, desc.program, desc.caller_key, desc.index_count,
+                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc),
+                                          opaque_foliage});
     } catch (...) {
         mesh_keys_.erase(key_entry);
         throw;
@@ -437,7 +437,7 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                    {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes},
                    {}};
     if (mesh.program != KHAOZ_ASSETS_PROGRAM_MODEL) {
-        view.ground = ground_.surface(mesh.material, mesh.program);
+        view.ground = ground_.surface({.material = mesh.material, .program = mesh.program});
         return view;
     }
     const auto& material = materials_.at(mesh.material);

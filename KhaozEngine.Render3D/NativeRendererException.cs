@@ -128,6 +128,9 @@ public enum NativeRendererAssetField : uint
     PatchRange,
     PatchValue,
     PatchFlags = 43,
+    Reserved = 44,
+    Family = 45,
+    Surface,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

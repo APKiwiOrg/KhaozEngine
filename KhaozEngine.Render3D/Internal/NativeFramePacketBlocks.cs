@@ -61,7 +61,9 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_shadow_settings>(KHAOZ_RENDER_BLOCK_SHADOW_SETTINGS,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.Shadow),
             revision: static (NativeFramePacketBlocks state, in Inputs input) => state._shadowRevision.For(in input.Settings.Shadow),
-            present: static (in Inputs input) => input.Settings.Shadow.requested_mode != (uint)ShadowMode.Off),
+            // Without a key shadow the lamps still ask it whether terrain casts.
+            present: static (in Inputs input) =>
+                input.Settings.Shadow.requested_mode != (uint)ShadowMode.Off || input.Settings.Shadow.terrain_casts_shadows != 0),
         Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_LINES,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Lines).CopyTo(bytes),
             count: static (in Inputs input) => input.Lines.Length),

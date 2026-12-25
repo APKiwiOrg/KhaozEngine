@@ -66,6 +66,7 @@ resource_token texture_array_store::create(const khaoz_assets_texture_array_desc
     each_image([](const khaoz_assets_image& image, const gfx::texture_region& region) {
         require_stream(image.pixels, image.pixel_bytes, packed_rgba8(region.width, region.height), KHAOZ_ASSETS_PIXELS,
                        KHAOZ_ASSETS_PIXEL_BYTES);
+        require_field(image.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, image.reserved);
     });
 
     const bool generates = desc.supplied_levels < desc.level_count;
@@ -99,6 +100,31 @@ void texture_array_store::read(resource_token token, void* pixels, uint32_t pixe
     require_stream(pixels, pixel_bytes, packed_bytes(array.description), KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);
     const auto image = gfx::read_rgba(gpu_, array.image.borrow(), array.description);
     std::memcpy(pixels, image.data(), image.size());
+}
+
+void texture_array_store::read_level(resource_token token, array_level source, void* pixels,
+                                     uint32_t pixel_bytes) const {
+    const auto& array = require_entry(arrays_, token, KHAOZ_ASSETS_TEXTURE_ARRAY)->second;
+    const auto& held = array.description;
+    require_field(source.level < held.mip_levels, KHAOZ_ASSETS_LEVEL_COUNT, held.mip_levels, source.level);
+    require_field(source.layer < held.array_layers, KHAOZ_ASSETS_LAYER_COUNT, held.array_layers, source.layer);
+    const gfx::texture_desc image{.width = std::max(held.width >> source.level, 1U),
+                                  .height = std::max(held.height >> source.level, 1U),
+                                  .format = held.format,
+                                  .usage = gfx::texture_usage::staging};
+    require_stream(pixels, pixel_bytes, packed_rgba8(image.width, image.height), KHAOZ_ASSETS_PIXELS,
+                   KHAOZ_ASSETS_PIXEL_BYTES);
+    const auto staging = gpu_.create_texture(image);
+    const auto commands = gpu_.create_commands();
+    const gfx::recorder record{gpu_.borrow(), commands.borrow()};
+    const gfx::texture_copy region{
+        .width = image.width, .height = image.height, .source_mip = source.level, .source_layer = source.layer};
+    record.begin();
+    record.copy_texture(array.image.borrow(), staging.borrow(), &region);
+    record.end();
+    gpu_.submit(commands.borrow());
+    const auto texels = gfx::read_staged_rgba8(gpu_, staging.borrow(), image);
+    std::memcpy(pixels, texels.data(), texels.size());
 }
 
 void texture_array_store::release(resource_token token) {

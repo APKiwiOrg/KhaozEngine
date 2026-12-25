@@ -40,10 +40,14 @@ public sealed partial class Scene3D
         if (_captureShadowDomain is { } capture)
             WriteCaptureDomain(ref domain, capture);
 
+        uint terrainCasts = TerrainCastsShadows ? 1u : 0u;
         if (shadows.Mode == ShadowMode.Off)
-            return new(Post, aa, mipDownsample, shadowCapture: in domain, gradeLookKey: lookKey,
-                pointShadow: in pointShadow, environment: in environment, temporal: TemporalQualityFlags(),
-                ambientOcclusion: in occlusion, interiorCut: in interiorCut);
+        {
+            // Lamps draw their shadows without a key shadow and ask the same rule.
+            var lampsAlone = new khaoz_render_shadow_settings { terrain_casts_shadows = terrainCasts };
+            return new(Post, aa, mipDownsample, in lampsAlone, in domain, lookKey, in pointShadow, in environment,
+                TemporalQualityFlags(), in occlusion, in interiorCut);
+        }
         var layout = _nativeRenderer is null
             ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
             : NativeShadowLayout;
@@ -55,7 +59,7 @@ public sealed partial class Scene3D
             cascade_count = (uint)layout.CascadeCount,
             cascade_culling = ShadowCascadeCulling ? 1u : 0u,
             cull_merge_gap = ShadowCullMergeGap,
-            terrain_casts_shadows = TerrainCastsShadows ? 1u : 0u,
+            terrain_casts_shadows = terrainCasts,
             near_distance = shadows.ShadowNearDistance,
             max_distance = shadows.ShadowMaxDistance,
             strength = shadows.ShadowStrength,

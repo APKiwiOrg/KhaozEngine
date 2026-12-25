@@ -7,7 +7,7 @@ using KhaozEngine.Tests.Render3D;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Models under silhouettes and target outlines of every kind that rigid parts can ask for.</summary>
+/// <summary>Models and ground under silhouettes and target outlines of every kind that rigid parts can ask for.</summary>
 internal sealed class HighlightStage
 {
     internal const int FewHulls = 4, ManyHulls = 7;
@@ -21,7 +21,7 @@ internal sealed class HighlightStage
     readonly Vector3 _origin;
     readonly RenderAnchor _anchor;
     readonly bool _combined;
-    readonly MeshHandle _floor, _box, _cone, _sheet, _uploaded;
+    readonly MeshHandle _floor, _box, _cone, _sheet, _uploaded, _terrain, _tiles;
     readonly SkinnedGltfMesh _tube = SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 12, 8, 4, Axis.Y);
     readonly SkinnedMeshHandle _skin;
 
@@ -62,6 +62,8 @@ internal sealed class HighlightStage
         _floor = scene.LoadMesh(MeshPrimitives.Tile(30f, .1f));
         _box = scene.LoadMesh(MeshPrimitives.Box());
         _cone = scene.LoadMesh(MeshPrimitives.Cone(.6f, 1.2f, 7));
+        _terrain = scene.LoadMesh(SplatSamples.Chunk(.8f), SplatSamples.LoadSet(scene));
+        _tiles = scene.LoadMesh(TileGroundSamples.ReliefPatch(), TileGroundSamples.LoadReliefSet(scene));
         const int texels = AlphaCutoutShadowGpuTests.TexN;
         _sheet = scene.LoadMesh(MeshPrimitives.Plane(1.3f, 1.3f), new Scene3D.SurfaceMaps(
             scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels), alphaCutoff: .5f));
@@ -180,9 +182,10 @@ internal sealed class HighlightStage
         } : model;
     }
 
-    internal MeshHandle Mesh(int index) => index % 3 == 2 ? _cone : _box;
+    /// <summary>Splat terrain and tile ground stand among the solids, in the first groups and the hulls of every view.</summary>
+    internal MeshHandle Mesh(int index) => index switch { 1 => _terrain, 2 => _tiles, 5 => _cone, _ => _box };
 
-    internal Matrix4x4 Placement(int index, int frame) => Matrix4x4.CreateScale(.7f + index % 3 * .15f)
+    internal Matrix4x4 Placement(int index, int frame) => Matrix4x4.CreateScale((index is 1 or 2 ? .4f : .7f) + index % 3 * .15f)
         * Matrix4x4.CreateRotationY(.4f * index + .06f * frame)
         * World((index / 2 - 1.2f) * 1.3f + index % 2 * .55f, .5f + .04f * frame, .5f - index % 2 * .6f);
 

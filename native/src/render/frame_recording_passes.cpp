@@ -141,13 +141,14 @@ std::optional<recorded_lut> frame_recording::recorded_image(uint32_t kind) const
         return calls_.caustics->drawn_atlas(kind);
     if (kind == KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP && calls_.ocean != nullptr)
         return calls_.ocean->recorded_map();
-    if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
+    const bool color = kind == KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR;
+    if (!color && kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
         return diagnostics_.recorded ? diagnostics_.image(kind) : std::nullopt;
     const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
-    if (targets == nullptr || !targets->layout().key().output.motion)
+    if (targets == nullptr || (!color && !targets->layout().key().output.motion))
         return recorded_lut{};
-    return recorded_lut{targets->texture(frame_target::motion),
-                        targets->layout().describe_resolved(frame_target::motion)};
+    const auto target = color ? frame_target::color : frame_target::motion;
+    return recorded_lut{targets->texture(target), targets->layout().describe_resolved(target)};
 }
 
 uint32_t frame_recording::caustic_layers() const noexcept {

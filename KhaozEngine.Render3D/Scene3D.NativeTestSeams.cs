@@ -39,21 +39,25 @@ public sealed partial class Scene3D
     internal object? TileGroundMaterialIdentityForTests(int index) => _tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
     internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface) =>
         surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
-    internal void ReadNativeGround(TileGroundMaterialHandle material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
-        _nativeRenderer!.Assets.ReadGround(material.ListIndex, part, destination);
+    internal IGpuTexture SplatArrayForTests(SplatMaterialHandle material, bool normals) =>
+        normals ? _splatMaterials[material.ListIndex]!.NormalArray : _splatMaterials[material.ListIndex]!.AlbedoArray;
+    internal void ReadNativeGround(GroundSlot material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadGround(material, part, destination);
 
-    /// <summary>The ground runs managed draws in the prepared frame, in their order.</summary>
-    internal IReadOnlyList<(ulong Mesh, ulong Material, TileGroundProgram Program, int Instances)> GroundDrawsForTests()
+    /// <summary>The ground runs managed draws in the prepared frame, in their order. Splat ground has no program of a tile.</summary>
+    internal IReadOnlyList<(ulong Mesh, ulong Material, TileGroundProgram? Program, int Instances)> GroundDrawsForTests()
     {
-        var draws = new List<(ulong, ulong, TileGroundProgram, int)>();
-        foreach (var run in _runs)
-        {
-            if (!_slots.IsValid(run.Mesh.Index, run.Mesh.Generation) || _meshes[run.Mesh.Index] is not { TileGroundMaterial: >= 0 } mesh
-                || _tileGroundMaterials[mesh.TileGroundMaterial] is null) continue;
-            int visible = Enumerable.Range((int)run.Start, (int)run.Count).Count(instance => _instanceVisible[instance]);
-            if (visible > 0)
-                draws.Add((NativeSceneAssets.MeshKey(run.Mesh), (ulong)mesh.TileGroundMaterial + 1, TileGroundProgramForTests(run.Mesh), visible));
-        }
+        var draws = new List<(ulong, ulong, TileGroundProgram?, int)>();
+        foreach (bool splat in new[] { true, false })
+            foreach (var run in _runs)
+            {
+                if (!_slots.IsValid(run.Mesh.Index, run.Mesh.Generation) || _meshes[run.Mesh.Index] is not { } mesh) continue;
+                var slot = new GroundSlot(splat ? mesh.SplatMaterial : mesh.TileGroundMaterial, splat);
+                if (slot.Index < 0 || (splat ? _splatMaterials[slot.Index] is null : _tileGroundMaterials[slot.Index] is null)) continue;
+                int visible = Enumerable.Range((int)run.Start, (int)run.Count).Count(instance => _instanceVisible[instance]);
+                if (visible > 0)
+                    draws.Add((NativeSceneAssets.MeshKey(run.Mesh), slot.Key, splat ? null : TileGroundProgramForTests(run.Mesh), visible));
+            }
         return draws;
     }
 }

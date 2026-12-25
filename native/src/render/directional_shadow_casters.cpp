@@ -51,14 +51,15 @@ void split_spans(std::span<const directional_caster_span> spans, std::span<const
 } // namespace
 
 void directional_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets,
-                                         bool fused_transforms) {
+                                         const khaoz_render_shadow_settings& settings) {
+    const bool fused_transforms = settings.fused_transforms != 0;
     current_.clear();
     full_spans_.clear();
     for (const auto& run : rigid.runs) {
         if (run.count == 0)
             continue;
         const auto mesh = assets.mesh_for_packet(run.mesh_key);
-        if (!mesh)
+        if (!mesh || !mesh->casts_shadows(settings.terrain_casts_shadows != 0))
             continue;
         directional_caster_span span{run.mesh_key, run.start, 0, shadow_cast_kind::none};
         for (uint32_t i = run.start; i < run.start + run.count; ++i) {

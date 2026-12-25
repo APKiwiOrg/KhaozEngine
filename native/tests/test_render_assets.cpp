@@ -758,6 +758,10 @@ TEST_SUITE("RenderAssets") {
                 desc.caller_key = 0;
                 field = KHAOZ_ASSETS_CALLER_KEY;
             }
+            SUBCASE("reserved") {
+                desc.reserved = 1;
+                field = KHAOZ_ASSETS_RESERVED;
+            }
             REQUIRE(field != 0);
             check(desc, KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD, field);
         }

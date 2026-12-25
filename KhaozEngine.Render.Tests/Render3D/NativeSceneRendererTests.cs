@@ -161,6 +161,8 @@ public sealed partial class NativeSceneRendererTests
         scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
         var prop = scene.LoadProp(PropStage.Parts());
         var ground = scene.LoadMesh(TileGroundSamples.HexPatch(), TileGroundSamples.LoadReliefSet(scene));
+        var terrain = scene.LoadMesh(SplatSamples.Chunk(.5f), SplatSamples.LoadSet(scene));
+        scene.TerrainCastsShadows = true;
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
@@ -184,6 +186,7 @@ public sealed partial class NativeSceneRendererTests
             scene.Draw(in draw);
             scene.Draw(prop, Matrix4x4.Identity);
             scene.Draw(ground, Matrix4x4.Identity);
+            scene.Draw(terrain, Matrix4x4.Identity);
             scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
@@ -212,6 +215,7 @@ public sealed partial class NativeSceneRendererTests
             scene.Draw(in keyed);
             scene.Draw(prop, Matrix4x4.Identity);
             scene.Draw(ground, Matrix4x4.Identity);
+            scene.Draw(terrain, Matrix4x4.Identity);
             scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
@@ -238,7 +242,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.True(scene.QueuedInstancesForTests[0].CutInsideInteriors);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
-        Assert.Equal(2 + PropStage.PartCount, scene.DrawnInstances);
+        Assert.Equal(3 + PropStage.PartCount, scene.DrawnInstances);
         Assert.Equal((2, 0L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
         Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);

@@ -34,9 +34,10 @@ namespace KhaozEngine.Render3D
                     (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
                 _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
                 ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat, out ushort[]? narrowed);
-                var nativeGap = splatMaterial >= 0 ? NativeResourceGap.Splat : NativeResourceGap.None;
-                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps, nativeGap,
-                    tileGroundMaterial, tileGroundProgram);
+                GroundSlot? ground = splatMaterial >= 0 ? new(splatMaterial, Splat: true)
+                    : tileGroundMaterial >= 0 ? new(tileGroundMaterial, Splat: false) : null;
+                var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps,
+                    NativeResourceGap.None, ground, tileGroundProgram);
 
                 return PublishMesh(mesh, vb, outlineNormalVb, ib, material, outlineMaterial,
                     splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, tileGroundProgram: tileGroundProgram,

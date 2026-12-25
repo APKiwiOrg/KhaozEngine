@@ -278,6 +278,17 @@ khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer, 
                        [&](asset_store& assets) { assets.ground().read(asset, bytes, byte_count); });
 }
 
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_texture_array_read_level(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token array, uint32_t level,
+                                                              uint32_t layer, void* pixels, uint32_t pixel_bytes,
+                                                              khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_TEXTURE_ARRAY}, refusal, [&](asset_store& assets) {
+        assets.ground().arrays().read_level(array, {.level = level, .layer = layer}, pixels, pixel_bytes);
+    });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_create(khaoz_renderer_token renderer,
                                                           const khaoz_assets_foliage_batch_desc* desc,
                                                           khaoz_render_resource_token* batch,

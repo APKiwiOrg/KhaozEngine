@@ -117,6 +117,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_assets_abi_layout(uint32_t member) {
         offsetof(khaoz_assets_ground_material_desc, size),
         offsetof(khaoz_assets_ground_material_desc, version),
         offsetof(khaoz_assets_ground_material_desc, caller_key),
+        offsetof(khaoz_assets_ground_material_desc, family),
+        offsetof(khaoz_assets_ground_material_desc, reserved),
         offsetof(khaoz_assets_ground_material_desc, albedo),
         offsetof(khaoz_assets_ground_material_desc, surface),
         offsetof(khaoz_assets_ground_material_desc, params),

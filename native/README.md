@@ -1039,13 +1039,15 @@ implies feature 17. Supply the managed 90 degree perspective scale in kind 15 fo
 matrices across runtimes. A frame whose water dims lit receivers or throws caustics on them supplies the
 cluster view too, with or without lights.
 
-A run of a ground mesh draws after all rigid runs, in submission order, with `ground.tile`, `ground.relief` or
-`ground.relief-hex` in the variant of the output. It shares the instance stream and the visible spans with the rigid runs.
-Set 0 is one set of nine shared `model.rigid` rows: the frame, the point lights and clusters, atmosphere and underwater
-light. A frame that writes motion takes the motion form of each program, whose set 2 is the camera's motion alone, so
-ground that moves by itself writes the motion of the world. Ground ignores dissolve in the main pass and follows it in
-the shadow maps. Tile ground needs feature 38 and nothing else. Diagnostic kind 64 lists the mesh, the
-material, the program and the drawn instances of each ground run of the last record, for a renderer that keeps its uploads.
+A run of a ground mesh draws after all rigid runs in the variant of the output: first the runs of `ground.splat`, then
+those of `ground.tile`, `ground.relief` and `ground.relief-hex`, each group in submission order. It shares the instance
+stream and the visible spans with the rigid runs. Set 0 is one set of nine shared `model.rigid` rows: the frame, the
+point lights and clusters, atmosphere and underwater light. A frame that writes motion takes the motion form of each
+program, whose set 2 is the camera's motion alone, so ground that moves by itself writes the motion of the world. Ground
+ignores dissolve in the main pass and follows it in the shadow maps. Tile ground needs feature 38 and splat ground
+features 37 and 39. Diagnostic kind 64 lists the mesh, the material, the program and the drawn instances of each ground
+run of the last record, for a renderer that keeps its uploads. Kind 65 reads back the scene color of the last record at
+its internal size, after a multisample resolve and before a temporal one.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
@@ -1811,6 +1813,11 @@ apply replacements through `khaoz_render_configure_shadow_layout` before prepari
 Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
 are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+
+A mesh of `ground.splat` is terrain, with or without its material. It casts into the cascades and the point faces only when
+block 4 sets `terrain_casts_shadows`, which counts for the point faces also when the block asks for no key shadow. A change
+of it redraws the cascade atlas and every kept face that terrain touches. Every other mesh casts whatever it says, tile
+ground included.
 A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
 complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
 threshold, complement and flag, and a caster span ends where the kind changes. A solid mesh draws with
@@ -1889,15 +1896,19 @@ the device refuses leaves the mesh as it was.
 A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
 every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the
 others. An array of one layer is still an array to the shaders. `khaoz_assets_ground_read` copies an array back in the order it was
-given, or the params of a ground material.
+given, or the params of a ground material. `khaoz_assets_texture_array_read_level` copies one level of one layer.
 
-A ground material names one array, or an albedo and a surface array, and holds the finished params block of its programs,
-a sampler description and a caller key. The params are 2,080 bytes for `ground.tile` and 4,144 for the relief programs,
-whose block starts with the tile one. Native checks that size against the arrays and never reads the block, because the
-caller packs it. The surface array holds only the layers that have a surface, so it can have fewer. A rigid mesh loaded for
-ground names the material and one of the three programs in place of its maps. It does not keep the material alive: once the
-material is unpublished or released the mesh draws nothing and still casts its shadow, as in the managed renderer, and a
-mesh may name no material at all from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
+A ground material belongs to a family, which decides its arrays, the size of its params block and its binding sets, so
+nothing is read out of the other fields. `KHAOZ_ASSETS_FAMILY_TILE` takes an albedo array and 2,080 bytes for
+`ground.tile`. `KHAOZ_ASSETS_FAMILY_RELIEF` takes an albedo and a surface array and 4,144 bytes for the relief programs,
+whose block starts with the tile one, so it serves `ground.tile` too. `KHAOZ_ASSETS_FAMILY_SPLAT` takes an albedo and a
+normal array of exactly five layers and 112 bytes for `ground.splat`. The material also holds a sampler description and
+a caller key. Native checks the size of the block and never reads it, because the caller packs it. The surface array
+holds only the layers that have a surface, so it can have fewer. A reserved word of these descriptors is zero and
+anything else is refused with `KHAOZ_ASSETS_RESERVED`. A rigid mesh loaded for ground names the material and one of the
+programs of its family in place of its maps. It does not keep the material alive: once the material is unpublished or
+released the mesh draws nothing and still casts its shadow, as in the managed renderer, and a mesh may name no material
+at all from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
 
 Each ground material owns set 1 of its programs. That set names the cascade map, its sampler and both point shadow maps,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and

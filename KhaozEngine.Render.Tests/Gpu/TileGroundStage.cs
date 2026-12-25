@@ -1,12 +1,15 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>Ground of every program among rigid meshes and a prop, queued so that no two runs of one kind follow each other.</summary>
+/// <summary>Tile and splat ground of every program among rigid meshes and a prop, queued so that runs of one kind are apart.</summary>
 internal sealed class TileGroundStage
 {
     internal const int Frames = 6;
@@ -20,6 +23,8 @@ internal sealed class TileGroundStage
     readonly MeshHandle _floor, _box, _sheet, _plain, _flat, _relief, _hex, _wall;
     readonly Scene3D.PropHandle _prop;
     readonly Scene3D.TileGroundMaterialHandle _plainSet, _reliefSet;
+    readonly MeshHandle _hill, _flats, _bed, _orphanHill;
+    readonly Scene3D.SplatMaterialHandle _splatSet, _flatSplatSet, _orphanSplatSet;
     Scene3D.TileGroundMaterialHandle _visitorSet;
     MeshHandle _visitor;
 
@@ -44,6 +49,7 @@ internal sealed class TileGroundStage
         post.Atmosphere.Enabled = row == "ortho";
         post.LightDirection = new Vector3(-.5f, -.8f, -.35f);
         scene.RenderOrigin = _origin = row == "origin" ? FarOrigin : Vector3.Zero;
+        scene.TerrainCastsShadows = _marked;
 
         _floor = scene.LoadMesh(MeshPrimitives.Tile(60f, .1f));
         _box = scene.LoadMesh(MeshPrimitives.Box(.5f));
@@ -57,15 +63,26 @@ internal sealed class TileGroundStage
         _hex = scene.LoadMesh(TileGroundSamples.HexPatch(), _reliefSet);
         _wall = scene.LoadMesh(TileGroundSamples.Patch(new(6, 6, 2, 2), overlay: 0, rise: 2f), _reliefSet);
         _visitor = scene.LoadMesh(TileGroundSamples.Patch(new(1, 0, 3, 2), overlay: 0, rise: .3f), _visitorSet);
+        _splatSet = SplatSamples.LoadSet(scene);
+        _flatSplatSet = SplatSamples.LoadSet(scene, new TerrainSamplerConfig(GpuSamplerFilter.MinPointMagPointMipPoint, 1, 0), SplatProjection.PlanarXz);
+        _orphanSplatSet = SplatSamples.LoadSet(scene);
+        _hill = scene.LoadMesh(SplatSamples.Chunk(1.1f), _splatSet);
+        _flats = scene.LoadMesh(SplatSamples.Chunk(.3f), _flatSplatSet);
+        _bed = scene.LoadMesh(SplatSamples.Chunk(0f), _splatSet);
+        _orphanHill = scene.LoadMesh(SplatSamples.Chunk(.4f), _orphanSplatSet);
         _prop = scene.LoadProp(PropStage.Parts());
     }
 
     /// <summary>Each set that stays loaded, beside the uniforms C# made for it.</summary>
-    internal IEnumerable<(Scene3D.TileGroundMaterialHandle Material, Vector4[] Uniforms)> Uniforms =>
+    internal IEnumerable<(GroundSlot Material, Vector4[] Uniforms)> Uniforms =>
     [
-        (_plainSet, TileGroundMaterialConfig.BuildParams(TileGroundSamples.PlainLayers(Warm), .3f)),
-        (_reliefSet, TileGroundMaterialConfig.BuildReliefParams(TileGroundSamples.ReliefLayers(), .2f)),
+        (new(_plainSet.ListIndex, Splat: false), TileGroundMaterialConfig.BuildParams(TileGroundSamples.PlainLayers(Warm), .3f)),
+        (new(_reliefSet.ListIndex, Splat: false), TileGroundMaterialConfig.BuildReliefParams(TileGroundSamples.ReliefLayers(), .2f)),
+        (new(_splatSet.ListIndex, Splat: true), Lanes(SplatSamples.Uniforms())),
+        (new(_flatSplatSet.ListIndex, Splat: true), Lanes(SplatSamples.Uniforms(SplatProjection.PlanarXz))),
     ];
+
+    static Vector4[] Lanes(SplatParamsData uniforms) => MemoryMarshal.Cast<SplatParamsData, Vector4>(new ReadOnlySpan<SplatParamsData>(in uniforms)).ToArray();
 
     internal void Draw(int frame) => Draw(frame, lit: true);
 
@@ -75,12 +92,12 @@ internal sealed class TileGroundStage
         if (_perspective)
             _scene.CameraOverride = new FlyCamera3D
             {
-                Position = target + new Vector3(.4f, 4.6f, 5.8f), Yaw = MathF.PI + .07f, Pitch = -.66f, FieldOfView = .95f, FarPlane = 200f,
+                Position = target + new Vector3(.4f, 5.4f, 7.9f), Yaw = MathF.PI + .07f, Pitch = -.64f, FieldOfView = .95f, FarPlane = 200f,
             };
         else
         {
             _scene.Camera.Azimuth = .45f;
-            _scene.Camera.Frame(target, new Vector3(6.4f, 1.6f, 5f));
+            _scene.Camera.Frame(target + 1.1f * Vector3.UnitZ, new Vector3(6.4f, 1.6f, 7.2f));
         }
         _scene.EffectTimeSeconds = frame / 30f;
         if (lit)
@@ -89,9 +106,16 @@ internal sealed class TileGroundStage
             _scene.AddLight(World(-1.6f + frame * .06f, 2.2f, .9f).Translation, new Color(.5f, .7f, 1f), 6f, 1f, LightShadow.Dynamic);
         }
 
+        // Three meshes of the same triangles in the wrong order. The tiles are drawn last and cover the others, and
+        // where they are missing the splat bed covers the sheet.
         _scene.Draw(_plain, World(-2.6f, .1f, 1.4f));
-        // The same triangles as the ground before it, which is drawn later and covers it.
-        _scene.Draw(_sheet, World(-2.6f, .1f, 1.4f), new Color(1f, 0f, 1f));
+        foreach (var at in new[] { new Vector3(-2.6f, .1f, 1.4f), new Vector3(.2f, .1f, 3.8f) })
+        {
+            _scene.Draw(_bed, World(at.X, at.Y, at.Z));
+            _scene.Draw(_sheet, World(at.X, at.Y, at.Z), new Color(1f, 0f, 1f));
+        }
+        _scene.Draw(_hill, World(-2.6f, .02f, 3.8f));
+        _scene.Draw(new RigidInstanceDraw(_flats, Matrix4x4.CreateRotationY(-.1f * frame) * World(2.9f, .02f, 3.8f)) { Motion = MotionKey.From(2) });
         _scene.Draw(_relief, World(0f, .02f, -1.4f));
         _scene.Draw(_floor, World(0f, -.05f, 0f), new Color(.45f, .5f, .42f));
         _scene.Draw(new RigidInstanceDraw(_hex, Matrix4x4.CreateRotationY(.1f * frame) * World(.1f, .03f, 1.5f))
@@ -123,7 +147,10 @@ internal sealed class TileGroundStage
             _visitor = _scene.LoadMesh(TileGroundSamples.Patch(new(3, 0, 1, 2), overlay: 1, rise: .3f), _visitorSet);
         }
         _scene.Draw(_visitor, Matrix4x4.CreateScale(.45f) * World(-1.3f, 1.3f, 0f));
-        if (frame == Unloaded) _scene.UnloadTileGroundMaterial(_visitorSet);
+        _scene.Draw(_orphanHill, Matrix4x4.CreateScale(.45f) * World(2.4f, 1.5f, .2f));
+        if (frame != Unloaded) return;
+        _scene.UnloadTileGroundMaterial(_visitorSet);
+        _scene.UnloadSplatMaterial(_orphanSplatSet);
     }
 
     Scene3D.TileGroundMaterialHandle LoadVisitorSet() => TileGroundSamples.LoadPlainSet(_scene, new Color(.4f, .6f, 1f), 0f);

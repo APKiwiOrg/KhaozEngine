@@ -65,6 +65,9 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_PATCH_RANGE = 41,
     KHAOZ_ASSETS_PATCH_VALUE = 42,
     KHAOZ_ASSETS_PATCH_FLAGS = 43,
+    KHAOZ_ASSETS_RESERVED = 44,
+    KHAOZ_ASSETS_FAMILY = 45,
+    KHAOZ_ASSETS_SURFACE = 46,
 }
 
 internal enum khaoz_assets_reason
@@ -442,6 +445,14 @@ internal enum khaoz_assets_program
     KHAOZ_ASSETS_PROGRAM_GROUND_TILE = 1,
     KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF = 2,
     KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3,
+    KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT = 4,
+}
+
+internal enum khaoz_assets_ground_family
+{
+    KHAOZ_ASSETS_FAMILY_TILE = 1,
+    KHAOZ_ASSETS_FAMILY_RELIEF = 2,
+    KHAOZ_ASSETS_FAMILY_SPLAT = 3,
 }
 
 internal unsafe partial struct khaoz_assets_ground_material_desc
@@ -454,6 +465,12 @@ internal unsafe partial struct khaoz_assets_ground_material_desc
 
     [NativeTypeName("uint64_t")]
     public ulong caller_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint family;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [NativeTypeName("khaoz_render_resource_token")]
     public ulong albedo;
@@ -684,6 +701,10 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_texture_array_read_level([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong array, [NativeTypeName("uint32_t")] uint level, [NativeTypeName("uint32_t")] uint layer, void* pixels, [NativeTypeName("uint32_t")] uint pixel_bytes, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_foliage_batch_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_foliage_batch_desc *")] khaoz_assets_foliage_batch_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* batch, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -735,6 +756,12 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES 4144u")]
     public const uint KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES = 4144U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GROUND_SPLAT_LAYERS 5u")]
+    public const uint KHAOZ_ASSETS_GROUND_SPLAT_LAYERS = 5U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES 112u")]
+    public const uint KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES = 112U;
 
     [NativeTypeName("#define KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES 96u")]
     public const uint KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES = 96U;

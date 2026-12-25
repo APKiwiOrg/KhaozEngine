@@ -216,7 +216,7 @@ typedef struct khaoz_render_shadow_settings {
     uint32_t cascade_count;
     uint32_t cascade_culling;
     int32_t cull_merge_gap;
-    uint32_t terrain_casts_shadows;
+    uint32_t terrain_casts_shadows; /* Lets splat ground cast, also for point lights without a shadow mode. */
     uint32_t fused_transforms;
     float near_distance;
     float max_distance;
@@ -1320,6 +1320,9 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
     /* A khaoz_render_ground_draw per ground run in draw order. Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64,
+    /* The scene color at the internal size, after a multisample resolve and before a temporal one, with any smaller */
+    /* levels. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR = 65,
     /* One khaoz_render_foliage_stats. A view that sees no foliage has none. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
     /* The uploaded 512-byte slots, those past the last submission included. Needs KEEPS_UPLOADS. */

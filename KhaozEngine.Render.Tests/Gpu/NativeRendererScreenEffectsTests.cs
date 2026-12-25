@@ -19,15 +19,15 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
     sealed class AskedTransition(IScreenTransition inner, Action asked) : IScreenTransition
     {
         public TransitionPhase Phase => inner.Phase;
-        public bool IsActive
+        public bool IsActive => inner.IsActive;
+        public float Cover
         {
             get
             {
                 asked();
-                return inner.IsActive;
+                return inner.Cover;
             }
         }
-        public float Cover => inner.Cover;
         public ScreenTransitionStyle Style => inner.Style;
         public Color Color => inner.Color;
         public void Begin() => inner.Begin();

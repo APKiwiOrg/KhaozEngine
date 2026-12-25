@@ -128,13 +128,23 @@ public sealed partial class NativeScreenEffectsFaultTests
                }) } }))
         using (Log.Use(logs))
         {
+            // The bed is refused after the batch, so the capture gives up and still tells of the batch.
+            scene.Begin();
+            DrawAll();
+            Pond();
+            for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
+            rig.Control(DelayImageFailure);
+            Assert.Equal(NativeRendererRefusal.AssetGpuFailure,
+                Assert.Throws<NativeRendererException>(() => scene.PrepareFrame(48, 48)).Reason);
+            Assert.Equal(1, told);
+
             scene.Begin();
             DrawAll();
             Pond();
             for (int i = 0; i < creation; i++) rig.Control(DelayBufferFailure);
             rig.RecordView();
         }
-        Assert.Equal(1, told);
+        Assert.Equal(2, told);
         Assert.Equal(before.Item1, rig.Pixels());
         Assert.Equal((before.SubmittedPatches, 0L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
         SettleOn(rig, () => plot.Draw(2));

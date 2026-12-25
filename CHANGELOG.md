@@ -141,9 +141,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
   error and is tried again. A batch with a casting instance or one published with a scene resource still refuses the
   frame as `NativeRendererFeature.Foliage`.
-- A native frame asks the camera and the screen transition once, before its view is captured, and draws what the scene
-  held then, also when the camera changes the scene as it gets its render origin back, or a synchronous log sink when it
-  hears of a failed upload. A camera cut requested that late applies to the next frame.
+- A native frame asks the camera for its position and direction and the screen transition for its state once, before its
+  view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
+  origin back, or a synchronous log sink when it hears of a failed upload. A camera cut requested that late applies to
+  the next frame.
 - Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
   and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
   `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer

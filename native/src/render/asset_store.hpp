@@ -66,8 +66,8 @@ struct texture_view {
 
 class asset_store {
   public:
-    // While it lives a packet key finds only an asset that stood when its frame was packed. The key can have moved to
-    // another one since, whose counts the frame never saw.
+    // While it lives a packet key finds only a mesh, skin or foliage batch that stood when its frame was packed. The
+    // key can have moved to another one since, whose counts the frame never saw.
     class packet_hold {
       public:
         packet_hold(asset_store& assets, uint64_t newest) noexcept : assets_(assets) { assets.packet_newest_ = newest; }

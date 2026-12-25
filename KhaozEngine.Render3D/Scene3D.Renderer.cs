@@ -137,6 +137,7 @@ public sealed partial class Scene3D
             _cameraCutRequested |= _pendingNativeCut;
             _pendingNativeCut = false;
             saved.Restore(this);
+            native.Assets.ReportFailures();
             throw;
         }
         _framePrepared = true;
@@ -206,6 +207,7 @@ public sealed partial class Scene3D
         catch
         {
             saved.Restore(this);
+            native.Assets.ReportFailures();
             throw;
         }
         if (failure.Status != 0)

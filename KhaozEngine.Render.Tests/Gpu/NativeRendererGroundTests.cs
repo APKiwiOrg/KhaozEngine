@@ -1,9 +1,15 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
+using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
+using Xunit.Abstractions;
 using static KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -11,8 +17,45 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeRendererGroundTests
+public sealed class NativeRendererGroundTests(ITestOutputHelper output)
 {
+    [NativeRendererCandidateTheory]
+    [InlineData("bloom")]
+    [InlineData("ldr")]
+    [InlineData("msaa")]
+    [InlineData("resolved")]
+    [InlineData("occluded")]
+    [InlineData("origin")]
+    [InlineData("ortho")]
+    [InlineData("combined")]
+    public void GroundMatchesManagedOnEveryOutput(string row)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        int observed = 0;
+        TileGroundStage? stage = null;
+        PairedRendererParity.Run(device, "ground_" + row, 224, 144, scene => (stage = new TileGroundStage(scene, row)).Draw, output,
+            compareGolden: false, frames: TileGroundStage.Frames, compareEveryFrame: true,
+            shadows: Shadows(512), compareBeforePixels: (managed, native, trace) =>
+            {
+                int frame = observed++;
+                var programs = CompareDraws(managed, native).Select(draw => draw.program).Distinct();
+                Assert.Equal(3, programs.Count());
+                if (frame == 0) CompareUniforms(native, stage!);
+                NativeRendererMaterialTests.CompareInstances(managed, native, trace);
+                if (native.TemporalActive)
+                    PairedSkinMotion.RequireSameBits(managed.ReadMotionTargetForTests(), native.ReadNativeMotionTarget());
+
+                Assert.True(native.LastShadowPassDiagnostics.Rendered);
+                Assert.Equal(row is "resolved" or "combined", native.TemporalActive);
+                Assert.Equal(row == "msaa" ? 4 : 1, native.RenderTargetSampleCount);
+                Assert.Equal(row is "occluded" or "combined" ? AmbientOcclusionStatus.Active : AmbientOcclusionStatus.Disabled,
+                    native.EffectiveAmbientOcclusion);
+            });
+        Assert.Equal(TileGroundStage.Frames, observed);
+        CheckValidation(device);
+    }
+
     [NativeRendererCandidateTheory]
     [InlineData(20, 12, 8, 16)]
     [InlineData(32, 32, 1, 1)]
@@ -53,6 +96,35 @@ public sealed class NativeRendererGroundTests
             var texels = new byte[across * down * 4];
             noise.NextBytes(texels);
             return texels;
+        }
+    }
+
+    static ShadowSettings Shadows(int resolution) => new()
+    {
+        Mode = ShadowMode.ShadowMap, ShadowMapResolution = resolution, ShadowCascadeCount = 2,
+        PointShadows = new PointShadowSettings { FaceResolution = 64 },
+    };
+
+    /// <summary>The ground runs native recorded, after holding them to the ones managed draws.</summary>
+    static khaoz_render_ground_draw[] CompareDraws(Scene3D managed, Scene3D native)
+    {
+        const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS;
+        var actual = new khaoz_render_ground_draw[native.CopyNativeRecordedDiagnostics(kind, []) / Marshal.SizeOf<khaoz_render_ground_draw>()];
+        native.CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(actual.AsSpan()));
+        Assert.NotEmpty(actual);
+        Assert.Equal(managed.GroundDrawsForTests().Select(draw => (draw.Mesh, draw.Material, (uint)draw.Program + 1, (uint)draw.Instances)),
+            actual.Select(draw => (draw.mesh_key, draw.material_key, draw.program, draw.instance_count)));
+        return actual;
+    }
+
+    static void CompareUniforms(Scene3D native, TileGroundStage stage)
+    {
+        foreach (var (material, uniforms) in stage.Uniforms)
+        {
+            var expected = MemoryMarshal.AsBytes(uniforms.AsSpan()).ToArray();
+            var actual = new byte[expected.Length];
+            native.ReadNativeGround(material, NativeSceneAssets.GroundPart.Uniforms, actual);
+            Assert.Equal(expected, actual);
         }
     }
 }

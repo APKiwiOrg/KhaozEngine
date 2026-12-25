@@ -1253,8 +1253,18 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     /* The rg16 float coverage and the r32 depth of what the scene leaves visible of the last group it can hide. */
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
-    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
+    /* A khaoz_render_ground_draw per ground run in draw order. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64
 };
+
+/* A run of ground as the record bound it. */
+typedef struct khaoz_render_ground_draw {
+    uint64_t mesh_key;
+    uint64_t material_key; /* The caller key of the ground material. */
+    uint32_t program;      /* khaoz_assets_program. */
+    uint32_t instance_count;
+} khaoz_render_ground_draw;
 
 /* How a record made the scene color before water readable. */
 enum khaoz_render_water_column_path {

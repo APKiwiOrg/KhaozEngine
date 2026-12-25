@@ -198,6 +198,8 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
         .producer = "The skinned programs, or the rigid ones over a CPU deform",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TILE_GROUND,
+                       .producer = "ground.tile, ground.relief and ground.relief-hex"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =

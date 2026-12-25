@@ -463,6 +463,9 @@ PROP_CASES = {
 }
 GROUND_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererGroundTests."
 GROUND_CASES = {
+    GROUND_CLASS + f'GroundMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "origin", "ortho", "combined")
+} | {
     GROUND_CLASS + f"EveryLevelOfEveryGroundLayerEqualsManaged(width: {width}, height: {height}, "
     f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
     for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
@@ -1436,6 +1439,11 @@ REQUIRED = {
             f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
             for frame, buffers, images, sets, pipelines in (
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
+            for motion, sets in (("False", 1), ("True", 2))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"

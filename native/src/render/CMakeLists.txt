@@ -31,6 +31,7 @@ add_library(khaoz_render_objects OBJECT
     ground_decal_images.cpp
     ground_decal_pass.cpp
     ground_materials.cpp
+    ground_pass.cpp
     lighting_clusters.cpp
     material_sets.cpp
     mesh_water_domain.cpp
@@ -97,6 +98,7 @@ add_library(khaoz_render_objects OBJECT
     rigid_binding_table.cpp
     rigid_packer.cpp
     rigid_resources.cpp
+    rigid_run_draws.cpp
     silhouette_images.cpp
     silhouette_pass.cpp
     skin_deform.cpp

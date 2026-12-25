@@ -1,6 +1,7 @@
 #include "ambient_occlusion_pass.hpp"
 
 #include "ground_decal_pass.hpp"
+#include "ground_pass.hpp"
 #include "refused_creation.hpp"
 #include "renderer_state.hpp"
 #include "skinned_geometry_pass.hpp"
@@ -83,8 +84,10 @@ void ambient_occlusion_pass::create(pass_context& context) {
     composite_ = {&composite, targets.framebuffer(std::array{targets.attachment(color)}, targets.attachment(depth)),
                   targets.resource_set("ao.composite", composite.layout(0), inputs)};
 
-    // The opaque, skinned and blob passes meet these again in the caches, so none can refuse a frame that has them.
+    // The opaque, ground, skinned and blob passes meet these again in the caches, so none can refuse a frame that has
+    // them.
     static_cast<void>(prepare_opaque_target(context));
+    reserve_ground_pipelines(context);
     reserve_skinned_pipelines(context);
     decals_.reserve_ambient_blobs(context);
 }

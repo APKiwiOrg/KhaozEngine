@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
+#include "ground_pass.hpp"
 #include "outline_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
@@ -64,6 +65,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::move(caustics));
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
+    passes.push_back(std::make_unique<ground_pass>(buffers));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
     passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed, skin_motion));

@@ -159,6 +159,7 @@ public sealed partial class NativeSceneRendererTests
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
         var prop = scene.LoadProp(PropStage.Parts());
+        var ground = scene.LoadMesh(TileGroundSamples.HexPatch(), TileGroundSamples.LoadReliefSet(scene));
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
@@ -178,6 +179,7 @@ public sealed partial class NativeSceneRendererTests
             scene.Begin();
             scene.Draw(in draw);
             scene.Draw(prop, Matrix4x4.Identity);
+            scene.Draw(ground, Matrix4x4.Identity);
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
@@ -204,6 +206,7 @@ public sealed partial class NativeSceneRendererTests
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Draw(in keyed);
             scene.Draw(prop, Matrix4x4.Identity);
+            scene.Draw(ground, Matrix4x4.Identity);
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
@@ -228,7 +231,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
-        Assert.Equal(1 + PropStage.PartCount, scene.DrawnInstances);
+        Assert.Equal(2 + PropStage.PartCount, scene.DrawnInstances);
         Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
         Assert.Equal((1, 1), (scene.WaterCausticDiagnostics.DrawnPlanes, scene.WaterCausticDiagnostics.FftPlanes));
@@ -290,7 +293,7 @@ public sealed partial class NativeSceneRendererTests
          KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS, KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS,
          KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES,
          KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS, KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES,
-         KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES],
+         KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES, KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS],
         (khaoz_render_diagnostic_kind kind) => Assert.Equal(0, scene.CopyNativeRecordedDiagnostics((uint)kind, [])));
 
     static IGpuTexture MakeTarget(IGpuDevice device) =>

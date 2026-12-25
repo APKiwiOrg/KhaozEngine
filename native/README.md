@@ -1039,6 +1039,14 @@ implies feature 17. Supply the managed 90 degree perspective scale in kind 15 fo
 matrices across runtimes. A frame whose water dims lit receivers or throws caustics on them supplies the
 cluster view too, with or without lights.
 
+A run of a ground mesh draws after all rigid runs, in submission order, with `ground.tile`, `ground.relief` or
+`ground.relief-hex` in the variant of the output. It shares the instance stream and the visible spans with the rigid runs.
+Set 0 is one set of nine shared `model.rigid` rows: the frame, the point lights and clusters, atmosphere and underwater
+light. A frame that writes motion takes the motion form of each program, whose set 2 is the camera's motion alone, so
+ground that moves by itself writes the motion of the world. Ground ignores dissolve in the main pass and follows it in
+the shadow maps. Tile ground needs feature 38 and nothing else. Diagnostic kind 64 lists the mesh, the
+material, the program and the drawn instances of each ground run of the last record, for a renderer that keeps its uploads.
+
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
 The mesh brings its material and alpha cutoff, as a rigid mesh does. The bone palette (kind 26) holds the

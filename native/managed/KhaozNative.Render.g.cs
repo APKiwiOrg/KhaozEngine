@@ -2753,6 +2753,22 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
+    KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64,
+}
+
+internal partial struct khaoz_render_ground_draw
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("uint64_t")]
+    public ulong material_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint program;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
 }
 
 internal enum khaoz_render_water_column_path

@@ -188,7 +188,8 @@ normals joined across the parts. The parts draw, cast, dissolve and take silhoue
 managed renderer. When native refuses a part, the parts before it are unloaded and the call throws, so it can be tried again.
 
 `LoadTileGroundMaterial` mirrors the layers, the surface maps and the packed params. The GPU makes the smaller levels, as it
-does for the managed arrays. A frame that draws a mesh with the material is still refused. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
+does for the managed arrays. A mesh loaded with the material draws with the program its slots need, plain, relief or
+hex-tiled. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
 unloaded keeps casting and draws nothing on either renderer.
 
 Textures with other mip policies, splat ground, and progressive
@@ -251,8 +252,7 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
-frame contains still can be: coverage, foliage, splat ground, tile ground
-and terrain,
+frame contains still can be: coverage, foliage, splat ground, terrain,
 an interior cut, particles, billboards, beams, trails, overlay meshes,
 display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a

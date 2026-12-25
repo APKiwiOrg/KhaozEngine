@@ -101,6 +101,8 @@ TEST_SUITE("RenderPackers") {
             packet.required.bits = feature(id);
             CHECK(packet.refusal() == id);
         }
+        packet.required.bits = feature(KHAOZ_RENDER_FEATURE_TILE_GROUND);
+        CHECK(packet.refusal() == 0);
         --packet.header.block_count;
         packet.required.bits = feature(KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DEBUG_VIEW);

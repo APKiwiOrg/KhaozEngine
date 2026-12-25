@@ -39,8 +39,6 @@ public sealed class TileEditHistory
     /// <summary>The command that <see cref="Redo"/> would reapply next, or null when empty.</summary>
     internal ITileCommand? PeekRedo() => _redo.Count > 0 ? _redo[^1] : null;
 
-    internal bool Holds(ITileCommand command) => _undo.Contains(command) || _redo.Contains(command);
-
     /// <summary>Marks the end of the current gesture: the NEXT <see cref="Execute"/> never merges into the
     /// current top command (the same barrier mechanism Undo/Redo already use). Call on gesture end (drag
     /// release, focus loss). Idempotent.</summary>

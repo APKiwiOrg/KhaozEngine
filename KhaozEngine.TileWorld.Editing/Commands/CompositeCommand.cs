@@ -15,7 +15,7 @@ namespace KhaozEngine.TileWorld.Editing;
 public sealed class CompositeCommand : ITileCommand
 {
     readonly IReadOnlyList<ITileCommand> _commands;
-    // How many children, from the back, are taken back since the last apply. Not every command can be reverted twice.
+    // How many children, from the back, are taken back. Not every command can be reverted twice.
     int _reverted;
 
     /// <summary>Creates the composite from the children, in the order they should apply.</summary>
@@ -67,11 +67,41 @@ public sealed class CompositeCommand : ITileCommand
         }
     }
 
-    /// <summary>Reverts the children in reverse order. After a child that threw, the next call goes on at that child.</summary>
+    /// <summary>Reverts the children in reverse order. When one throws, those already reverted are applied again, so the
+    /// whole step stands and later steps still fit. If that fails too, an <see cref="AggregateException"/> carries both
+    /// failures and the next revert goes on with what still stands.</summary>
     public void Revert(TileWorldDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        for (; _reverted < _commands.Count; _reverted++) _commands[_commands.Count - 1 - _reverted].Revert(doc);
+        for (; _reverted < _commands.Count; _reverted++)
+        {
+            try
+            {
+                _commands[_commands.Count - 1 - _reverted].Revert(doc);
+            }
+            catch (Exception failure)
+            {
+                PutBack(doc, failure);
+                throw;
+            }
+        }
+    }
+
+    void PutBack(TileWorldDocument doc, Exception failure)
+    {
+        for (; _reverted > 0; _reverted--)
+        {
+            try
+            {
+                _commands[_commands.Count - _reverted].Apply(doc);
+            }
+            catch (Exception again)
+            {
+                throw new AggregateException(
+                    $"'{Label}' failed part way through its revert and could not be put back. The first inner exception is the failure that stopped the revert.",
+                    failure, again);
+            }
+        }
     }
 
     /// <summary>Never merges. A composite is already a whole authored operation, so coalescing two of them

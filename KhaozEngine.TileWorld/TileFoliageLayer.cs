@@ -1,6 +1,6 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Collections.Immutable;
 using System.Linq;
 
 namespace KhaozEngine.TileWorld;
@@ -15,9 +15,8 @@ public sealed class TileFoliageLayer
     public const int MaxDensitySamples = 16_777_216;
 
     readonly byte[] _density;
-    // Array.AsReadOnly would hand out its array through ICollection.SyncRoot.
-    readonly IReadOnlyList<TileFoliageArchetype> _archetypes;
-    readonly IReadOnlyList<ushort> _allowedUnderlays;
+    readonly Rules<TileFoliageArchetype> _archetypes;
+    readonly Rules<ushort> _allowedUnderlays;
 
     public string Id { get; }
     public int Plane { get; }
@@ -54,8 +53,8 @@ public sealed class TileFoliageLayer
         ScaleMin = row.ScaleMin;
         ScaleMax = row.ScaleMax;
         RootOffset = row.RootOffset;
-        _archetypes = row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToImmutableArray();
-        _allowedUnderlays = row.AllowedUnderlays!.ToImmutableArray();
+        _archetypes = new(row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToArray());
+        _allowedUnderlays = new(row.AllowedUnderlays!.ToArray());
         ExcludeIndoors = row.ExcludeIndoors;
         ExcludeSolidObjects = row.ExcludeSolidObjects;
         DoorClearance = row.DoorClearance;
@@ -167,8 +166,8 @@ public sealed class TileFoliageLayer
         ScaleMin = scaleMin;
         ScaleMax = scaleMax;
         RootOffset = rootOffset;
-        _archetypes = ImmutableArray.Create(modelRows);
-        _allowedUnderlays = ImmutableArray.Create(materialRows);
+        _archetypes = new(modelRows);
+        _allowedUnderlays = new(materialRows);
         ExcludeIndoors = excludeIndoors;
         ExcludeSolidObjects = excludeSolidObjects;
         DoorClearance = doorClearance;
@@ -196,4 +195,16 @@ public sealed class TileFoliageLayer
 
     internal static string InvalidMessage(string detail) => $"Invalid foliage layer: {detail}.";
     internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+    // The read-only collections of the framework all have a way back to their array. A published header rests on these rows.
+    sealed class Rules<T>(T[] rows) : IReadOnlyList<T>
+    {
+        public int Count => rows.Length;
+        public T this[int index] => rows[index];
+        public IEnumerator<T> GetEnumerator()
+        {
+            foreach (T row in rows) yield return row;
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

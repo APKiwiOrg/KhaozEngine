@@ -81,8 +81,9 @@ The undo/redo stack with gesture coalescing. `Execute(doc, command)` applies the
 clearing redo, unless the command on top absorbs it through `TryMerge`, in which case no second step is pushed.
 `Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. A step whose
 command throws stays where it is, so the same call can be tried again, for example after a layer found no
-memory or after an unloaded region is back. The undo of a `CompositeCommand` then goes on at the command that
-threw. A step that can never succeed stays too, and the older ones cannot be undone past it.
+memory or after an unloaded region is back. A `CompositeCommand` first applies again what it had already taken
+back, so its step stands as a whole. A step that can never succeed stays too, and the older ones cannot be undone
+past it.
 
 `CanUndo`, `CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced
 gesture counts as one step in `UndoDepth`.
@@ -113,9 +114,9 @@ The open world plus its editing state, and the one mutation path a frontend uses
   it. `MarkSaved()` seals the current gesture first, so a later same-gesture edit can never merge into the
   saved command and hide itself. If a fresh edit discards the history branch that held the saved point, that
   state is unreachable and `IsDirty` stays true until the next save.
-- An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, so `IsDirty` is
-  true after it, and the collision map and `PendingRebuilds` take the rects of the step. No event is raised. A save
-  made in that state stops counting with the next undo or redo.
+- An `Undo()` or `Redo()` that throws can have written a part of its step. It counts as a change, and the collision
+  map and `PendingRebuilds` take the rects of the step. No event is raised. From then on a history position no longer
+  names one state of the world, so `IsDirty` turns true with every later change and only a save clears it.
 - `SealGesture()` forwards to the history.
 - `CommandApplied`, `CommandUndone` and `CommandRedone` fire after the collision map is up to date, carrying
   the command. `CommandApplied` fires on EVERY execute, including one that coalesced into the current undo

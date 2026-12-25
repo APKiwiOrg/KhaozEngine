@@ -153,10 +153,13 @@ public class CompositeAndSnapshotTests
         Assert.Equal(0, ed.History.UndoDepth);
     }
 
+    // Throws once where it is told to: before the wrapped command writes, or after it.
     sealed class StubbornCommand(ITileCommand inner) : ITileCommand
     {
+        public bool FailNextApply { get; set; }
         public bool FailNextRevert { get; set; }
-        public bool FailAfterNextApply { get; set; }
+        public bool AfterWriting { get; init; }
+        public Exception? Thrown { get; private set; }
 
         public string Label => inner.Label;
         public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
@@ -164,26 +167,32 @@ public class CompositeAndSnapshotTests
 
         public void Apply(TileWorldDocument doc)
         {
-            inner.Apply(doc);
-            bool fail = FailAfterNextApply;
-            FailAfterNextApply = false;
-            if (fail) throw new TileWorldException("apply failed");
+            bool fail = FailNextApply;
+            FailNextApply = false;
+            Run(() => inner.Apply(doc), fail);
         }
 
         public void Revert(TileWorldDocument doc)
         {
             bool fail = FailNextRevert;
             FailNextRevert = false;
-            if (fail) throw new TileWorldException("revert failed");
-            inner.Revert(doc);
+            Run(() => inner.Revert(doc), fail);
+        }
+
+        void Run(Action write, bool fail)
+        {
+            if (!fail || AfterWriting) write();
+            if (fail) throw Thrown = new TileWorldException("told to fail");
         }
     }
+
+    static ITileCommand Paint(ushort material, int x = 2) => new SetTilesCommand(new(x, 2, 2, 2), 0, material, null, null, null, null);
 
     [Theory]
     [InlineData("remove")]
     [InlineData("place and rotate")]
     [InlineData("delete, create and paint")]
-    public void An_undo_after_one_that_threw_reverts_only_the_children_still_applied(string rest)
+    public void An_undo_that_throws_leaves_the_whole_step_and_the_ones_after_it_still_fit(string rest)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
@@ -191,109 +200,80 @@ public class CompositeAndSnapshotTests
         string before = TileWorldHash.OfWorld(doc);
         var first = new StubbornCommand(Paint(7));
         long next = doc.NextObjectId;
-        var composite = new CompositeCommand("Many", rest switch
+        ITileCommand[] others = rest switch
         {
-            "remove" => [first, new RemoveObjectCommand(Cat, tree)],
-            "place and rotate" => [first, new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
-            _ => [first, new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
-        });
-        ed.Execute(composite);
+            "remove" => [new RemoveObjectCommand(Cat, tree)],
+            "place and rotate" => [new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
+            _ => [new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
+        };
+        var second = new StubbornCommand(others[0]);
+        ed.Execute(new CompositeCommand("Many", [first, second, .. others[1..]]));
         string after = TileWorldHash.OfWorld(doc);
-
-        foreach (bool applyAgain in new[] { false, true })
-        {
-            first.FailNextRevert = true;
-            Assert.Throws<TileWorldException>(() => ed.Undo());
-            Assert.Equal(2, ed.History.UndoDepth);
-            // Applied again as a whole, so the next revert has every child to take back.
-            if (applyAgain) composite.Apply(doc);
-            Assert.True(ed.Undo());
-            Assert.Equal(before, TileWorldHash.OfWorld(doc));
-            Assert.True(ed.Redo());
-            Assert.Equal(after, TileWorldHash.OfWorld(doc));
-        }
-        Assert.True(ed.Undo());
+        ed.Execute(Paint(9, x: 6));
+        string last = TileWorldHash.OfWorld(doc);
         Assert.True(ed.Undo());
 
-        static ITileCommand Paint(ushort material, int x = 2) => new SetTilesCommand(new(x, 2, 2, 2), 0, material, null, null, null, null);
-    }
+        first.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => ed.Undo());
+        Assert.Equal((2, after), (ed.History.UndoDepth, TileWorldHash.OfWorld(doc)));
+        Assert.True(ed.Redo());
+        Assert.Equal(last, TileWorldHash.OfWorld(doc));
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.Equal(before, TileWorldHash.OfWorld(doc));
 
-    static ITileCommand Block() => new SetTilesCommand(new(3, 3, 1, 1), 0, null, null, null, null, TileSettings.Blocked);
-
-    static void AssertBlocked(TileEditingDocument ed, bool blocked)
-    {
-        Assert.Equal(blocked, ed.Document.GetSettings(3, 3, 0) == TileSettings.Blocked);
-        Assert.Equal(blocked, (ed.Collision.Get(3, 3, 0) & TileCollisionFlags.Blocked) != 0);
-        Assert.Contains(new TileDirtyRect(new(3, 3, 1, 1), 0), ed.PendingRebuilds);
+        // When the children cannot be put back either, the next undo takes back what still stands.
+        Assert.True(ed.Redo());
+        Assert.Equal(after, TileWorldHash.OfWorld(doc));
+        first.FailNextRevert = second.FailNextApply = true;
+        AggregateException both = Assert.Throws<AggregateException>(() => ed.Undo());
+        Assert.Equal([first.Thrown!, second.Thrown!], both.InnerExceptions);
+        Assert.True(ed.Undo());
+        Assert.Equal(before, TileWorldHash.OfWorld(doc));
+        Assert.True(ed.Redo());
+        Assert.Equal(after, TileWorldHash.OfWorld(doc));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void An_undo_that_stops_half_way_is_a_change_and_no_save_of_it_names_a_later_state(bool saveBetween)
+    public void After_an_undo_or_redo_that_throws_only_a_save_makes_the_document_clean(bool redo)
     {
-        TileEditingDocument ed = Editing(out _);
-        ed.MarkSaved();
-        var first = new StubbornCommand(new SetTilesCommand(new(5, 5, 1, 1), 0, 7, null, null, null, null));
-        ed.Execute(new CompositeCommand("Two", [first, Block()]));
-        AssertBlocked(ed, true);
-
-        for (int round = 0; round < 2; round++)
-        {
-            // The first round leaves a save from before the step, the second one a save of the whole step.
-            ed.AcknowledgeRebuilds();
-            first.FailNextRevert = true;
-            Assert.Throws<TileWorldException>(() => ed.Undo());
-            Assert.True(ed.IsDirty);
-            AssertBlocked(ed, false);
-            if (saveBetween)
-            {
-                ed.MarkSaved();
-                Assert.False(ed.IsDirty);
-            }
-
-            Assert.True(ed.Undo());
-            Assert.Equal(saveBetween || round == 1, ed.IsDirty);
-            Assert.True(ed.Redo());
-            Assert.True(ed.IsDirty);
-            AssertBlocked(ed, true);
-            ed.MarkSaved();
-        }
-        Assert.True(ed.Undo());
-        Assert.True(ed.Redo());
-        Assert.False(ed.IsDirty);
-    }
-
-    [Fact]
-    public void A_redo_that_stops_half_way_is_a_change_until_the_next_save_of_a_whole_state()
-    {
-        TileEditingDocument ed = Editing(out _);
-        var step = new StubbornCommand(Block());
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        var step = new StubbornCommand(new SetTilesCommand(new(3, 3, 1, 1), 0, null, null, null, null, TileSettings.Blocked)) { AfterWriting = true };
         ed.Execute(step);
-        Assert.True(ed.Undo());
+        if (redo) Assert.True(ed.Undo());
         ed.MarkSaved();
         ed.AcknowledgeRebuilds();
-        step.FailAfterNextApply = true;
-        Assert.Throws<TileWorldException>(() => ed.Redo());
-        Assert.True(ed.IsDirty);
-        AssertBlocked(ed, true);
-        ed.MarkSaved();
-        Assert.False(ed.IsDirty);
 
-        // Back at the depth of that save, but without what it held.
-        Assert.True(ed.Redo());
-        Assert.True(ed.Undo());
-        AssertBlocked(ed, false);
+        step.FailNextApply = step.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => redo ? ed.Redo() : ed.Undo());
+        // The step wrote before it threw, so the document has changed and the collision has to follow.
+        Assert.Equal(redo, doc.GetSettings(3, 3, 0) == TileSettings.Blocked);
+        Assert.Equal(redo, (ed.Collision.Get(3, 3, 0) & TileCollisionFlags.Blocked) != 0);
+        Assert.Contains(new TileDirtyRect(new(3, 3, 1, 1), 0), ed.PendingRebuilds);
         Assert.True(ed.IsDirty);
+        step.FailNextApply = step.FailNextRevert = false;
 
-        // A new edit drops the step, so a save counts again.
-        step.FailAfterNextApply = true;
-        Assert.Throws<TileWorldException>(() => ed.Redo());
-        ed.Execute(new SetTilesCommand(new(8, 8, 1, 1), 0, 6, null, null, null, null));
-        ed.MarkSaved();
-        Assert.True(ed.Undo());
-        Assert.True(ed.Redo());
-        Assert.False(ed.IsDirty);
+        // Each move away from a save and back to its depth, by undo, by redo and by a new edit.
+        foreach (Func<bool>[] moves in (Func<bool>[][])[redo ? [ed.Redo, ed.Undo] : [ed.Undo, ed.Redo], [Edit, ed.Undo]])
+        {
+            ed.MarkSaved();
+            Assert.False(ed.IsDirty);
+            int saved = ed.History.UndoDepth;
+            foreach (Func<bool> move in moves)
+            {
+                Assert.True(move());
+                Assert.True(ed.IsDirty);
+            }
+            Assert.Equal(saved, ed.History.UndoDepth);
+        }
+
+        bool Edit()
+        {
+            ed.Execute(Paint(6, x: 8));
+            return true;
+        }
     }
 
     [Fact]

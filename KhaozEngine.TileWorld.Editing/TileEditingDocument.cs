@@ -15,10 +15,8 @@ public sealed class TileEditingDocument
     const int Unreachable = -1;
 
     int _savedMarker;
-    // The step whose undo or redo threw. Until it goes through, the document can lie between two depths, and a save made
-    // meanwhile belongs to none of them.
-    ITileCommand? _halfDone;
-    bool _savedHalfDone;
+    // An undo or redo that threw can leave a part of its step anywhere in the document. No depth names one state after that.
+    bool _depthsLost;
     readonly List<TileDirtyRect> _pending = new();
 
     /// <summary>Opens a document for editing against the catalogs its content is authored with, baking the
@@ -48,7 +46,7 @@ public sealed class TileEditingDocument
     /// <summary>True after any un-undone command since the last <see cref="MarkSaved"/>. Tracked by history
     /// position, so undoing back to the saved point clears it. If a fresh edit discards the history branch that
     /// held the saved point, the saved state becomes unreachable and this stays true until the next save. An undo or
-    /// redo that throws counts as a change.</summary>
+    /// redo that throws counts as a change, and after one every later change stays dirty until the next save.</summary>
     public bool IsDirty => History.UndoDepth != _savedMarker;
 
     /// <summary>The tile rects, per plane, that changed since the last <see cref="AcknowledgeRebuilds"/>, in the
@@ -83,7 +81,6 @@ public sealed class TileEditingDocument
         // If this edit discarded a redo branch that held the saved point, the saved state is gone for good.
         if (_savedMarker != Unreachable && _savedMarker > depthBefore)
             _savedMarker = Unreachable;
-        if (_halfDone is not null && !History.Holds(_halfDone)) _halfDone = null;
         RefreshCollision(command);
         CommandApplied?.Invoke(command);
     }
@@ -100,13 +97,13 @@ public sealed class TileEditingDocument
         }
         catch when (command is not null)
         {
-            // Every depth below this step is still what it was.
-            StoppedHalfWay(command, History.UndoDepth);
+            StoppedHalfWay(command);
             throw;
         }
         if (command is not null)
         {
-            WentThrough(command);
+            // Every way back to a depth that was left goes through an undo, so this one place is enough.
+            if (_depthsLost) _savedMarker = Unreachable;
             RefreshCollision(command);
             CommandUndone?.Invoke(command);
         }
@@ -125,13 +122,11 @@ public sealed class TileEditingDocument
         }
         catch when (command is not null)
         {
-            // What it wrote stays under all steps below.
-            StoppedHalfWay(command, 0);
+            StoppedHalfWay(command);
             throw;
         }
         if (command is not null)
         {
-            WentThrough(command);
             RefreshCollision(command);
             CommandRedone?.Invoke(command);
         }
@@ -149,17 +144,15 @@ public sealed class TileEditingDocument
     {
         History.SealGesture();
         _savedMarker = History.UndoDepth;
-        _savedHalfDone = _halfDone is not null;
     }
 
     /// <summary>Clears the accumulated <see cref="PendingRebuilds"/> once the renderer has consumed them.</summary>
     public void AcknowledgeRebuilds() => _pending.Clear();
 
-    void StoppedHalfWay(ITileCommand command, int firstLostDepth)
+    void StoppedHalfWay(ITileCommand command)
     {
-        _halfDone = command;
-        if (_savedHalfDone || _savedMarker >= firstLostDepth) _savedMarker = Unreachable;
-        _savedHalfDone = false;
+        _depthsLost = true;
+        _savedMarker = Unreachable;
         try
         {
             RefreshCollision(command);
@@ -168,13 +161,6 @@ public sealed class TileEditingDocument
         {
             // The caller gets the failure of the step, which explains this one too.
         }
-    }
-
-    void WentThrough(ITileCommand command)
-    {
-        if (_savedHalfDone) _savedMarker = Unreachable;
-        _savedHalfDone = false;
-        if (_halfDone == command) _halfDone = null;
     }
 
     // Rebakes one rect per plane the command reports and records the same rects for the renderer. Called AFTER

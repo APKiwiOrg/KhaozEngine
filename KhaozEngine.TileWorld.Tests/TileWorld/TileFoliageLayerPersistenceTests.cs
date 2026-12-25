@@ -52,9 +52,9 @@ public class TileFoliageLayerPersistenceTests
         TileFoliageLayer layer = loaded ? new(TileWorldFile.FoliageToDto(Layer())) : Layer();
         foreach (IEnumerable rules in (IEnumerable[])[layer.Archetypes, layer.AllowedUnderlays])
         {
-            Assert.False(rules is Array);
-            Assert.True(((IList)rules).IsReadOnly);
-            Assert.Throws<NotSupportedException>(() => ((ICollection)rules).SyncRoot);
+            // Every collection type of the framework, read-only ones included, has a way back to its array.
+            Assert.False(rules is ICollection);
+            Assert.StartsWith(nameof(KhaozEngine), rules.GetType().Namespace, StringComparison.Ordinal);
         }
     }
 

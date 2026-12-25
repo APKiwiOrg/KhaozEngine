@@ -18,7 +18,8 @@ def job(parts, plan):
     """The job file: one entry for each part, with its kind and the parts it waits for."""
     entries = {}
     for part in parts:
-        entry = {"kind": part.kind, "run": part_command(plan, part.name)}
+        # A later run reads the receipts of a part, and those know the headers and projects a step read.
+        entry = {"kind": part.kind, "run": part_command(plan, part.name), "cache": False}
         if part.needs:
             entry["needs"] = part.needs
         entries[part.name] = entry

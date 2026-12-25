@@ -3,7 +3,6 @@
 import os
 from pathlib import Path
 import re
-import signal
 import subprocess
 import sys
 import time
@@ -75,18 +74,12 @@ class Step:
         with open(log, "ab") as output:
             output.write(f"$ {' '.join(command)}\n".encode())
             output.flush()
-            process = subprocess.Popen(command, cwd=folder or self.gate.root, stdin=subprocess.DEVNULL, stdout=output,
-                                       stderr=subprocess.STDOUT, env=variables)
-            try:
-                code = process.wait(timeout=budget)
-            except subprocess.TimeoutExpired:
-                process.send_signal(signal.SIGINT)
-                process.wait()
-                raise Unfinished(f"{Path(command[0]).name} goes on in the next part") from None
-            except BaseException:
-                process.terminate()
-                process.wait()
-                raise
+            with self.gate.children.run(command, cwd=folder or self.gate.root, stdin=subprocess.DEVNULL, stdout=output,
+                                        stderr=subprocess.STDOUT, env=variables) as process:
+                try:
+                    code = process.wait(timeout=budget)
+                except subprocess.TimeoutExpired:
+                    raise Unfinished(f"{Path(command[0]).name} goes on in the next part") from None
             output.write(f"exit {code} after {time.monotonic() - started:.1f}s\n".encode())
         if check and code != 0:
             raise StepFailed(f"{self._title(command)} exited with {code}")

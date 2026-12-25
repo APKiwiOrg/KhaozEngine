@@ -6,10 +6,12 @@ import fcntl
 import os
 import re
 import shutil
+import signal
 import tempfile
 import threading
 import time
 
+from .children import Children
 from .gate import Gate
 from .receipts import read_json, write_json
 from .steps import StepFailed, Unfinished
@@ -29,7 +31,7 @@ def exclusive(folder, names):
                 fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 raise GateError(f"Another run of the gate writes {name} in this worktree. Wait for it to end") from None
-        yield
+        yield held
     finally:
         for file in held:
             file.close()
@@ -84,7 +86,9 @@ def run_part(gate, name, part, make_step):
             result["seconds"] = round(time.monotonic() - started, 1)
             record()
 
-    with exclusive(gate.state / "locks", part["writes"]), _own_temporary_folder():
+    # The threads of a part would go on with their next steps after an interrupt.
+    signal.signal(signal.SIGINT, lambda *_: os._exit(130))
+    with exclusive(gate.state / "locks", part["writes"]) as locks, _own_temporary_folder(), Children(locks) as gate.children:
         if part["workers"] > 1:
             with ThreadPoolExecutor(part["workers"]) as pool:
                 list(pool.map(run, enumerate(steps, 1)))

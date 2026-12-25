@@ -1,10 +1,12 @@
 """Run the native gate on a small repository with stand-in tools, and check what it runs, skips and refuses."""
 
+import contextlib
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -250,6 +252,34 @@ class Writers(unittest.TestCase):
             check_writes([first, Part("second", "test", [], writes=["a/bin/deep"])])
         check_writes([first, Part("middle", "test", [], needs=["first"]),
                       Part("second", "test", [], needs=["middle"], writes=["a/bin"])])
+
+    def test_a_killed_part_keeps_its_folder_until_its_commands_are_gone(self):
+        with tempfile.TemporaryDirectory(prefix="native-gate-") as name:
+            folder = Path(name)
+            # The command's own child outlives it, as a build does its driver.
+            child = ("import pathlib, signal, time\n"
+                     f"done = pathlib.Path({name!r}, 'done')\n"
+                     "def end(*_):\n    time.sleep(0.5)\n    done.touch()\n    raise SystemExit\n"
+                     f"signal.signal(signal.SIGINT, end)\npathlib.Path({name!r}, 'ready').touch()\ntime.sleep(60)")
+            driver = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)"
+            part = subprocess.Popen([sys.executable, "-B", "-c", (
+                "import sys\nfrom pathlib import Path\nfrom native_gate.children import Children\n"
+                "from native_gate.parts import exclusive\n"
+                f"with exclusive(Path({name!r}), ['a/bin']) as locks, Children(locks) as children:\n"
+                f"    with children.run([sys.executable, '-c', {driver!r}]) as process:\n        process.wait()")],
+                cwd=ROOT / "scripts", stderr=subprocess.DEVNULL)
+            deadline = time.monotonic() + 60
+            while not (folder / "ready").exists() and time.monotonic() < deadline:
+                time.sleep(0.02)
+            part.kill()
+            part.wait()
+            with self.assertRaises(GateError), exclusive(folder, ["a/bin"]):
+                pass
+            while time.monotonic() < deadline:
+                with contextlib.suppress(GateError), exclusive(folder, ["a/bin"]):
+                    break
+                time.sleep(0.02)
+            self.assertTrue((folder / "done").exists())
 
     def test_two_runs_never_write_one_folder(self):
         with tempfile.TemporaryDirectory(prefix="native-gate-") as folder:

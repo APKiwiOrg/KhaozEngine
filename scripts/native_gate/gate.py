@@ -52,6 +52,7 @@ class Gate:
         self.preset = self._preset()
         self.build = NativeBuild(self.tree, self.areas, self.preset, self.state)
         self.outputs = ManagedOutputs(self)
+        self.children = None
 
     def _preset(self):
         recipe = json.loads((self.root / "native/ci/build-recipe.json").read_text(encoding="utf-8"))

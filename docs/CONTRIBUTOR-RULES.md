@@ -361,12 +361,13 @@ with the commit the branch left `--base` at, `origin/main` unless you name anoth
   receipts. A failed step leaves none. `--final` accepts no receipt older than the branch base, and a CI environment
   or `--no-receipts` uses none.
 - There is one build folder per preset and worktree. Each part of a run declares the folders it writes. A plan in
-  which two parts could write one folder together is refused, a lock on each folder keeps a second run out, and a test
-  that writes into a build output fails.
+  which two parts could write one folder together is refused, and a lock on each folder keeps a second run out until
+  every process of the first has ended. A test that writes into a build output fails.
 - `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
   `step or suite: test => text of the failure`. Another text still fails, and the report counts what was tolerated.
 - `--faults LIST.toml` also proves a list of deliberate faults with `scripts/native-break.py`, where the tree has it.
-- With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another.
+- With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another. The job
+  turns that tool's own result cache off, because the receipts know more of what a step read.
 
 The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,
 windowed tests and the renderer cost measurements.

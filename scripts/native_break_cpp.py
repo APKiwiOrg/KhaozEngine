@@ -280,27 +280,33 @@ def build_faults(build, run, faults, jobs, record):
                 except subprocess.CalledProcessError as error:
                     record.add(fault.name, "not built", first_error(error.stderr or error.stdout))
     build.require_current()
-    return {"files": built, "outside": [str(folder) for folder in sorted(outside)]}
+    cases = {name: invocation(build, work, sorted(outside), name) for name in names}
+    return {"files": built, "tests": cases}
 
 
-def run_test(build, work, outside, name, number):
+def invocation(build, work, outside, name):
     folder = build.working_folder(name)
     if folder.is_relative_to(build.folder):
         folder = work.folder / folder.relative_to(build.folder)
     else:
-        folder = work.root / f"outside-{outside.index(str(folder))}"
-    selector = work.root / "choice"
-    selector.write_text(str(number))
-    environment = dict(work.environment, PWD=str(folder), KHAOZ_NATIVE_BREAK=str(selector))
-    environment.update({f"KHAOZ_NATIVE_BREAK_{mark}": str(work.root / mark) for mark in MARKS})
+        folder = work.root / f"outside-{outside.index(folder)}"
+    overrides = {}
     properties = build.properties(name)
     for row in properties.get("ENVIRONMENT", []):
         key, value = build.moved(row, work.folder).split("=", 1)
-        if key.startswith("KHAOZ_NATIVE_BREAK") or environment.get(key) != os.environ.get(key):
+        if key.startswith("KHAOZ_NATIVE_BREAK") or key == "PWD" or work.environment.get(key) != os.environ.get(key):
             raise ValueError(f"{name} overrides the isolated environment with {key}")
-        environment[key] = value
+        overrides[key] = value
     command = [build.moved(word, work.folder) for word in build.tests[name]["command"]]
-    limit = float(properties.get("TIMEOUT", LIMIT))
+    return command, str(folder), overrides, float(properties.get("TIMEOUT", LIMIT))
+
+
+def run_test(work, case, number):
+    command, folder, overrides, limit = case
+    selector = work.root / "choice"
+    selector.write_text(str(number))
+    environment = dict(work.environment, PWD=folder, KHAOZ_NATIVE_BREAK=str(selector), **overrides)
+    environment.update({f"KHAOZ_NATIVE_BREAK_{mark}": str(work.root / mark) for mark in MARKS})
     start = time.monotonic()
     status, output = run_limited(command, limit, cwd=folder, env=environment)
     elapsed = time.monotonic() - start
@@ -312,7 +318,7 @@ def run_test(build, work, outside, name, number):
     return Trial(ending, detail, reaches, (), (status,), elapsed <= limit / 3, DOCTEST_RESULT in output)
 
 
-def run_faults(build, run, faults, built, record):
+def run_faults(run, faults, built, record):
     work = Workspace(run, run / "native")
     for fault in faults:
         if fault.name not in built["files"]:
@@ -321,6 +327,6 @@ def run_faults(build, run, faults, built, record):
 
         def attempt(test, broken):
             work.reset(changed if broken else clean)
-            return run_test(build, work, built["outside"], test, number if broken else -number)
+            return run_test(work, built["tests"][test], number if broken else -number)
 
         record.add(fault.name, *prove(fault, attempt))

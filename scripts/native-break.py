@@ -69,17 +69,16 @@ def run_phase(kind, path):
     native, managed = ([fault for fault in faults if fault.is_csharp is wanted] for wanted in (False, True))
     record = Record(run / "results.jsonl")
     try:
-        build = cpp.DevBuild(Path(plan["build"])) if native else None
         if kind == "build":
             built = {"C++": {}, "C#": {}}
             if native:
-                built["C++"] = cpp.build_faults(build, run, native, jobs, record)
+                built["C++"] = cpp.build_faults(cpp.DevBuild(Path(plan["build"])), run, native, jobs, record)
             built["C#"] = csharp.build_faults(run, managed, jobs, record)
             state.write_text(json.dumps(built), encoding="utf-8")
         else:
             built = json.loads(state.read_text(encoding="utf-8"))
             if native:
-                cpp.run_faults(build, run, native, built["C++"], record)
+                cpp.run_faults(run, native, built["C++"], record)
             csharp.run_faults(run, managed, built["C#"], record)
     except ControlFailure as failure:
         record.add(CONTROL, "failed", str(failure))

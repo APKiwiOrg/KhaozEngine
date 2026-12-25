@@ -140,6 +140,10 @@ def close_writers(output):
             pass
 
 
+def expired(*_):
+    raise TimeoutError
+
+
 def run_limited(command, limit, **options):
     """Wait for the command itself, even if a descendant still holds its output open."""
     with tempfile.NamedTemporaryFile() as output:
@@ -147,13 +151,20 @@ def run_limited(command, limit, **options):
             fcntl.flock(writer, fcntl.LOCK_EX)
             process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=writer, stderr=subprocess.STDOUT,
                                        process_group=0, **options)
+        # A timed Popen.wait polls with up to 50 ms of delay per short invocation.
+        previous = signal.signal(signal.SIGALRM, expired)
         try:
-            status = process.wait(timeout=limit)
-        except subprocess.TimeoutExpired:
+            signal.setitimer(signal.ITIMER_REAL, limit)
+            try:
+                status = process.wait()
+            finally:
+                signal.setitimer(signal.ITIMER_REAL, 0)
+        except TimeoutError:
             status = None
             end_tree(process.pid)
             process.wait()
         finally:
+            signal.signal(signal.SIGALRM, previous)
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:

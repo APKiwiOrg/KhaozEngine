@@ -518,7 +518,7 @@ class CppRuns(unittest.TestCase):
                 faults = native_break_faults.read_faults(path)
                 record = native_break_faults.Record(run / "results")
                 built = native_break_cpp.build_faults(self.build, run, faults, 4, record)
-                native_break_cpp.run_faults(self.build, run, faults, built, record)
+                native_break_cpp.run_faults(run, faults, built, record)
                 self.assertEqual({key: value for key, (value, _) in record.read().items()},
                                  {item["name"]: "not built", FIRST["name"]: "caught", SURVIVOR["name"]: "survived"})
 

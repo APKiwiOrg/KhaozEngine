@@ -5,7 +5,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("GpuBackendProvidersSerial")]
 public sealed class RendererPerfRehearsalControlsWorkflowTests
 {
     static RendererPerfWorkflowContractTests.WorkflowFixture Fixture(string leg)

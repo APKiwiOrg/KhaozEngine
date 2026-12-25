@@ -48,6 +48,15 @@ module initializers. The offline verifier therefore loads no providers, while th
 entrypoint registers its chosen backend only after admission. NativeDeviceLifecycle,
 GpuBackendProvidersSerial and AllocSensitive have assembly-local nonparallel definitions.
 
+A class runs beside the others unless it changes state that belongs to the whole process. `NativeDeviceLifecycle` holds
+the classes that swap the backend provider or the shader request observer, open a GPU device, or change the environment
+and the current folder. One observer sees the shader requests of every thread, so a class that counts them needs the
+collection even if it opens no device. The workflow classes stay outside. They only start `git`, `pwsh`, `bash` and the
+verifier, in a folder, an environment and a PowerShell cache of their own. `RendererPerfWorkflowRepository` makes the
+commits of that folder once, and each fixture writes them out without starting `git`. `RendererPerfCompilerPublicationFixture`
+adopts its inert device directly, so its callers need no provider registration. The artifact verifier unlocks each file
+before it closes it, because a process that another class starts at that moment still holds a copy of the descriptor.
+
 ## Free validation and paid admission
 
 `tooling-validation.yml` watches this project, both executable consumers, renderer scripts, exact

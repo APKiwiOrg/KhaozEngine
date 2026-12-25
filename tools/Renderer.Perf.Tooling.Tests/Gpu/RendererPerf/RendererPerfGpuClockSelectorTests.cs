@@ -7,7 +7,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfGpuClockSelectorTests
 {
     [Theory]

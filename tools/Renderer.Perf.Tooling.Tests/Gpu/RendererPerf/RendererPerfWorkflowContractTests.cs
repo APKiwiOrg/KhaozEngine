@@ -9,7 +9,6 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
-[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfWorkflowContractTests
 {
     [Fact]
@@ -121,7 +120,7 @@ public sealed class RendererPerfWorkflowContractTests
         readonly RendererPerfPowerShellCache _powerShellCache = new();
         internal readonly string Directory;
         internal string Reports => Path.Combine(Directory, "reports");
-        internal string ManifestPath => Path.Combine(Directory, "tools/Renderer.Perf.Tests/authorized/pilot-linux.json");
+        internal string ManifestPath => Path.Combine(Directory, RendererPerfWorkflowRepository.ManifestPath);
         internal JsonObject Manifest = RendererPerfProtocolTests.ManifestJson();
         internal JsonObject Report = null!;
         internal readonly Dictionary<string, string> Environment = new(StringComparer.Ordinal);
@@ -130,31 +129,10 @@ public sealed class RendererPerfWorkflowContractTests
         internal WorkflowFixture(string? directory = null, bool hostileAdmission = false)
         {
             Directory = directory ?? Path.Combine(Path.GetTempPath(), "khaozengine-renderer-perf-task-13", Guid.NewGuid().ToString("N"));
-            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(ManifestPath)!);
+            var repository = RendererPerfWorkflowRepository.Get(hostileAdmission);
+            repository.WriteTo(Directory);
             System.IO.Directory.CreateDirectory(Reports);
-            Git("init", "--quiet");
-            Git("config", "user.name", "Contract test");
-            Git("config", "user.email", "contract@example.invalid");
-            Git("config", "commit.gpgsign", "false");
-            Git("config", "core.hooksPath", Path.Combine(Directory, "no-hooks"));
-            File.WriteAllText(Path.Combine(Directory, "workload.txt"), "synthetic workload, never executed");
-            if (hostileAdmission)
-            {
-                System.IO.Directory.CreateDirectory(Path.Combine(Directory, "scripts"));
-                System.IO.Directory.CreateDirectory(Path.Combine(Directory, ".github/workflows"));
-                File.WriteAllText(Path.Combine(Directory, "scripts/renderer-perf-workflow.ps1"), """
-                    param([string]$Mode)
-                    if ($Mode -eq 'Select') {
-                        'matrix={"include":[{"leg":"linux-vulkan","runner":"self-hosted","backend":"vulkan-native","jobMinutes":999},{"leg":"linux-vulkan","runner":"self-hosted","backend":"vulkan-native","jobMinutes":999}]}'
-                    }
-                    exit 0
-                    """);
-                File.WriteAllText(Path.Combine(Directory, ".github/workflows/gpu-hosted-bench.yml"), "attacker-controlled selector");
-                Git("add", "--", "scripts/renderer-perf-workflow.ps1", ".github/workflows/gpu-hosted-bench.yml");
-            }
-            Git("add", "--", "workload.txt");
-            Git("commit", "--quiet", "-m", "test(renderer-perf): synthetic workload");
-            Workload = Git("rev-parse", "HEAD").Trim();
+            Workload = repository.Workload;
             Manifest["workloadSha"] = Workload;
             Environment["RENDERER_PERF_UNIT"] = "pilot-linux";
             Environment["RENDERER_PERF_WORKLOAD_SHA"] = Workload;
@@ -168,9 +146,7 @@ public sealed class RendererPerfWorkflowContractTests
             Environment["GITHUB_RUN_ID"] = "123";
             Environment["GITHUB_WORKFLOW_SHA"] = new string('c', 40);
             SaveManifest();
-            Git("add", "--", "tools/Renderer.Perf.Tests/authorized/pilot-linux.json");
-            Git("commit", "--quiet", "-m", "test(renderer-perf): synthetic authorization", "--", "tools/Renderer.Perf.Tests/authorized/pilot-linux.json");
-            Environment["TESTED_REF"] = Git("rev-parse", "HEAD").Trim();
+            Environment["TESTED_REF"] = repository.Authorization;
         }
 
         internal void SaveManifest()

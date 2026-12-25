@@ -13,7 +13,7 @@ STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, ma
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 5, "SignedEnums": 3, "Parse": 3, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
+GUESSES = {"Tidy": 13, "SignedEnums": 8, "Parse": 10, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
 # The most a job runner should give one part of tests.
 TEST_LIMIT = 180

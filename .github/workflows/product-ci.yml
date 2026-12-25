@@ -58,6 +58,7 @@ jobs:
       reason: ${{ steps.plan.outputs.reason }}
       reuse: ${{ steps.plan.outputs.reuse }}
       group-reuse: ${{ steps.plan.outputs.group-reuse }}
+      group-reuse-run: ${{ steps.plan.outputs.group-reuse-run }}
       group-reuse-required: ${{ steps.plan.outputs.group-reuse-required }}
       group-reuse-tooling: ${{ steps.plan.outputs.group-reuse-tooling }}
       build: ${{ steps.plan.outputs.build }}
@@ -206,6 +207,7 @@ jobs:
               echo "reason=$SCOPE_REASON. $counts."
             fi
             echo "group-reuse=$(jq -r '.group_reuse != null' <<< "$plan")"
+            echo "group-reuse-run=$(jq -r '.group_reuse.url // "" | capture("/runs/(?<run>[0-9]+)/").run' <<< "$plan")"
             echo "group-reuse-required=$(jq -r '.group_reuse.required // [] | join(" ")' <<< "$plan")"
             echo "group-reuse-tooling=$(jq -r '.group_reuse.tooling // false' <<< "$plan")"
             echo "build=$(jq -r '.build_roots | length > 0' <<< "$plan")"
@@ -363,6 +365,7 @@ jobs:
           sh scripts/tests/tag-collision-guard.test.sh
           sh scripts/tests/version-push-guard.test.sh
           python3 -B scripts/tests/resolve-native-host.test.py
+          python3 -B scripts/tests/tests-without-a-run.test.py
           python3 -B scripts/tests/ci-product-build.test.py --matcher obj/ci-workflows/.github/actions/ci-scope/scope.py
       - name: Install spirv-val
         if: needs.scope.outputs.build == 'true'
@@ -471,6 +474,9 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/product-ci-results"
           docker logs product-ci-sql > "$RUNNER_TEMP/product-ci-results/sql-server.log" 2>&1 || true
+      - name: List the test names
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.scope.outputs.pr-full == 'true' }}
+        run: python3 -B scripts/tests-without-a-run.py list obj/ci-product/selection.json "$RUNNER_TEMP/product-ci-results/test-names.txt"
       - name: 'Keep test results: product-ci-linux-x64'
         if: ${{ !cancelled() && needs.scope.outputs.build == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -1617,7 +1623,8 @@ jobs:
     needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
-    timeout-minutes: 5
+    # Usually a minute. Each download of a landing's results has two minutes and one repeat.
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -1658,6 +1665,22 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           REQUIRED: ${{ needs.scope.outputs.group-reuse == 'true' && format('scope {0}', needs.scope.outputs.group-reuse-required) || '' }}
         run: echo "jobs=$(jq -r --arg required "$REQUIRED" '($required | split(" ")) as $r | keys - $r | join(" ")' <<< "$NEEDS")" >> "$GITHUB_OUTPUT"
+      # Before the finish, which records a full pass for other runs to reuse. A pull request never has the full Metal suite.
+      - name: 'Test: every test of the landing runs in a job or is on the list'
+        if: github.event_name == 'merge_group' && needs.scope.outputs.reuse == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+          FULL: ${{ needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.group-reuse == 'false' }}
+          REUSED: ${{ needs.scope.outputs.group-reuse-run }}
+        run: |
+          if jq -e 'any(.result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then
+            echo 'A job failed, so its results are incomplete.'
+            exit 0
+          fi
+          reused=()
+          if [[ -n "$REUSED" ]]; then reused=(--reused "$REUSED"); fi
+          python3 -B scripts/tests-without-a-run.py landing "$RUNNER_TEMP/landing" --run "$GITHUB_RUN_ID" --full "$FULL" "${reused[@]}"
       - uses: APKiwiOrg/ci-workflows/.github/actions/ci-finish@7bc449e39fa54008b237ba5f2018ba494e4f4045
         with:
           needs: ${{ github.event.action != 'unlabeled' && toJSON(needs) || steps.carried-verdict.outputs.needs }}

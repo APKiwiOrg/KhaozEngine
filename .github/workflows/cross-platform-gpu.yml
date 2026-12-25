@@ -2178,6 +2178,7 @@ jobs:
       # THE BALANCE'S EVIDENCE: the TRX files the report was read from, which carry every test's duration on
       # this backend's rasterizer. The slice tables in scripts/gpu-test-shards.py are re-balanced from these,
       # so a slice that drifts long can be moved without a diagnostic re-run. Kept a week. A few MB per backend.
+      # A landing also reads the files, to find a test that no job ran (scripts/tests-without-a-run.py).
       - name: 'Keep test results: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}'
         if: always() && !matrix.nativeRenderer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

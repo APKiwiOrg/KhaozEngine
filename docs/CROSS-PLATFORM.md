@@ -1821,7 +1821,8 @@ out on macOS to save macOS time, so the gate takes it from this run. The collect
 Check that it is green yourself.
 
 The list has the full suite of every backend. A landing can run a test on one backend and skip it on
-another, and this set is where the other backend runs it.
+another, and this set is where the other backend runs it. The
+[check of a landing](design/CI-SELECTIVE-TESTS.md#a-landing-names-every-test-that-no-job-runs) counts such a test as run.
 
 The required rows name their jobs, steps, archives and some runners exactly, in
 [`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline

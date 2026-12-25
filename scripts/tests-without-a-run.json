@@ -1,0 +1,156 @@
+{
+  "groups": [
+    {
+      "filter": "Category=Diagnostic",
+      "reason": "They measure and print. Their numbers never decide a run.",
+      "runs": "By hand, with this filter."
+    },
+    {
+      "filter": "Category=LiveSocket",
+      "reason": "They open real sockets on the runner, which makes a landing depend on its load.",
+      "runs": "By hand, with this filter."
+    },
+    {
+      "filter": "NativeRendererGpu=Required",
+      "reason": "They compare the C++ renderer with the managed one, which takes a job of its own per backend.",
+      "runs": "Gate 3, legs=all with renderer=both."
+    }
+  ],
+  "tests": [
+    {
+      "test": "KhaozEngine.Tests.BugReports.Relay.Azure.AzureLiveTests",
+      "reason": "Needs a real Azure storage account.",
+      "runs": "By hand, with KE_BUGREPORTS_STORAGE. See KhaozEngine.BugReports.Relay.Azure/README.md."
+    },
+    {
+      "test": "KhaozEngine.Tests.Catalog.AzureBlob.AzureBlobPackStoreLiveTests",
+      "reason": "Needs a real Azure container.",
+      "runs": "By hand, with KE_PACKSTORE_BLOB. See KhaozEngine.Catalog.AzureBlob/README.md."
+    },
+    {
+      "test": "KhaozEngine.Tests.OpenAlDeviceReopenTests",
+      "reason": "Needs a real audio output, which a hosted runner does not have.",
+      "runs": "By hand, with KE_AUDIO_DEVICE_TESTS=1."
+    },
+    {
+      "test": "KhaozEngine.Tests.Locomotion.WallContactOwnColumnTests.The_perturbation_control_for_every_sensitivity_claim_in_this_chain",
+      "reason": "A measurement that needs an edit of the engine.",
+      "runs": "By hand, with the procedure above the test."
+    },
+    {
+      "test": "KhaozEngine.Tests.Showcase.ShowcaseBackendSelectionTests.DefaultSelectionRefusesAMissingLibrary",
+      "reason": "Needs a build without the native library, and every job stages one.",
+      "runs": "By hand, in a checkout without a staged library."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly",
+      "reason": "Prints shader code for a person to read.",
+      "runs": "Dispatch of cross-platform-gpu.yml with this test as renderTestFilter."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly",
+      "reason": "Prints shader code for a person to read.",
+      "runs": "Dispatch of cross-platform-gpu.yml with dumpDxbc=true."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.D3D11TimestampTests.FeatureLevel10OrAboveGuaranteesNativeTimestampBatch",
+      "reason": "Only Direct3D 11 has it, and a landing has no Direct3D 11 job.",
+      "runs": "Weekly full suite, and Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver",
+      "reason": "Only Direct3D 11 has it, and a landing has no Direct3D 11 job.",
+      "runs": "Weekly full suite, and Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.DepthClipModeGpuTests.DepthClipDisabled_KeepsTheHalfInFrontOfTheNearPlane",
+      "reason": "The virtual GPU of the hosted Mac draws it wrong under the debug layer, and a landing runs only the goldens on Vulkan.",
+      "runs": "Scheduled Vulkan suite, and Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.DepthClipModeGpuTests.DepthClipDisabled_KeepsTheHalfInFrontOfTheNearPlane_OnAColourOnlyPass",
+      "reason": "The virtual GPU of the hosted Mac draws it wrong under the debug layer, and a landing runs only the goldens on Vulkan.",
+      "runs": "Scheduled Vulkan suite, and Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.DistortionGpuTests.Distortion_warps_the_starfield",
+      "reason": "The virtual GPU of the hosted Mac does not draw the effect, and a landing runs only the goldens on Vulkan.",
+      "runs": "Scheduled Vulkan suite, and Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.VulkanBootstrapFixtureTests.LoaderReferencesAreReleasedAcrossBootstrapExits",
+      "reason": "Needs the audited loader of a Vulkan run with evidence.",
+      "runs": "Gate 3 with legs=all."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.VulkanCandidate.VulkanSuiteSelectionTests",
+      "reason": "It checks the setup of a Vulkan run with evidence, and a landing has no such run.",
+      "runs": "Gate 3 with legs=all, in the step that prepares the evidence."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.PublishedTestKitIgnoresTheCandidateSelector",
+      "reason": "It checks the setup of a Vulkan run with evidence, and a landing has no such run.",
+      "runs": "Gate 3 with legs=all, in the step that prepares the evidence."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.MetalWindowCaptureGpuTests.ControlCopiesThePresentedFrame",
+      "reason": "Tests the Objective-C backend. The window step runs only the C++ one, with the same check in CandidateCopiesThePresentedFrame.",
+      "runs": "By hand on a Mac, with the window fixture."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac."
+    },
+    {
+      "test": "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac."
+    },
+    {
+      "test": "KhaozEngine.Tests.MapDocOracle",
+      "reason": "It reads private oracle data, so public CI must never select it.",
+      "runs": "By hand. See KhaozEngine.MapDoc.OracleHarness.Tests/README.md."
+    },
+    {
+      "test": "KhaozEngine.Tests.Physics.PhysicsRebasePerfTests",
+      "reason": "It measures time, so it has a workflow of its own.",
+      "runs": "Workflow physics-rebase-perf.yml."
+    },
+    {
+      "test": "Renderer.Perf.Tests.RendererPerfTests",
+      "reason": "It measures on a paid NVIDIA runner and needs an authorized unit.",
+      "runs": "Workflow gpu-hosted-bench.yml."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampTailResolvesAndRejectsCompletionLoss",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampLossDuringClockSamplingSkipsTheCounterRead",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampTailUsesThePoolsPreparedStageDescriptor",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampInvalidSampleRemainsTerminal",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    },
+    {
+      "test": "gpu.Metal.MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion",
+      "reason": "The GPU of the hosted Mac has no timestamp counters.",
+      "runs": "By hand on a physical Mac, with CTest."
+    }
+  ]
+}

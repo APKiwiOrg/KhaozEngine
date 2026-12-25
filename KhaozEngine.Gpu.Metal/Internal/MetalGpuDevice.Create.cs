@@ -94,7 +94,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
         {
             using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
 
-            if (settings is null) ReportValidation();
+            if (settings is null) MetalValidationReport.ReportRequest(log, MetalValidationReader.Current());
 
             MetalSelectedDevice selected = MetalDeviceEnumeration.AcquireSelected(settings?.Device);
             MetalBackendCreationChecks.RequireEligibleDeviceForTests(!selected.Device.IsNull, selected.NoDeviceDetail);
@@ -287,50 +287,13 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 MetalCapabilityRead.HighestSupportedSampleCount(
                     count => device.SupportsTextureSampleCount((nuint)count)), timestamps.SupportsTimestampCounters);
 
-        // M-G3's report, taken before any device exists so it describes the PROCESS rather than the moment.
-        [SupportedOSPlatform("macos")]
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        static void ReportValidation()
-        {
-            MetalValidationArming arming = MetalValidationReader.Current();
-
-            if (arming.UnrecognizedValue is not null)
-                log.Warn(MetalValidation.UnrecognizedWarning(arming.UnrecognizedValue));
-
-            if (arming.DebugLayerSetInProcessOnly)
-                log.Warn(MetalValidation.SetInProcessWarning(MetalValidation.DebugLayerVar));
-
-            if (arming.ShaderValidationSetInProcessOnly)
-                log.Warn(MetalValidation.SetInProcessWarning(MetalValidation.ShaderValidationVar));
-
-            if (arming.RequestedRequirementsMissing)
-            {
-                log.Warn(MetalValidation.NotArmedWarning(
-                    arming.Requested, arming.DebugLayerArmed, arming.ShaderValidationArmed));
-            }
-        }
-
         [SupportedOSPlatform("macos")]
         [MethodImpl(MethodImplOptions.NoInlining)]
         static void ReportDeviceClass(MTLDevice device)
         {
             MetalValidationArming arming = MetalValidationReader.Current();
-            if (arming.Armed == MetalValidationMode.Off) return;
-
-            string className = device.ClassName();
-            log.Info(MetalValidation.ActiveDescription(
-                arming.DebugLayerArmed, arming.ShaderValidationArmed, className));
-
-            // ONLY WHEN THE CLASS DISAGREES WITH WHAT WAS ARMED. It used to be "the class does not contain
-            // Debug", which fired on every device creation of a MTL_SHADER_VALIDATION-only run (99 of them on
-            // run 31874140088) and told the reader to disbelieve a run that was validating
-            // (https://github.com/APKiwiOrg/KhaozEngine/issues/628).
-            if (MetalValidation.DisagreesWithArming(
-                    arming.DebugLayerArmed, arming.ShaderValidationArmed, className))
-            {
-                log.Warn(MetalValidation.ArmedButWrongDeviceClassWarning(
-                    arming.DebugLayerArmed, arming.ShaderValidationArmed, className));
-            }
+            if (arming.Armed != MetalValidationMode.Off)
+                MetalValidationReport.ReportDeviceClass(log, arming, device.ClassName());
         }
 
     }

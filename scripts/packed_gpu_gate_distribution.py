@@ -10,7 +10,7 @@ from packed_gpu_gate_host import REPO
 from packed_gpu_gate_physical import window_pair
 from packed_gpu_gate_routes import MINIMUM, PACKED
 from packed_gpu_gate_suites import one
-from packed_gpu_receipt import check_success, missing_witness, wrong_provider
+from packed_gpu_receipt import STOCK_GAPS, check_success, missing_witness, wrong_provider, wrong_stock_defaults
 from packed_gpu_showcase_receipt import check_bundle, check_presentation
 from packed_gpu_sizes import collect as collect_sizes
 import packed_gpu_window
@@ -122,6 +122,38 @@ def adapter(started, os):
                 presentation=vulkan.get("presentation") if vulkan else None)
 
 
+def headless_receipts(row, root, cell, args):
+    """Check the pinned and the stock receipt of one headless cell and replay its negatives. A named gap carries no stock evidence."""
+    rid, mode = row.platform, row.name.split("/")[-1]
+    negatives, stocked = cell["negative"], (root / "stock.json").is_file()
+    if (rid, mode) in STOCK_GAPS:
+        require(not stocked and "stockExit" not in cell and not [name for name in negatives if name.startswith("stock")],
+                "STOCK_GAP", row=row.key)
+    else:
+        require(stocked and type(cell.get("stockExit")) is int, "STOCK_RECEIPT", row=row.key)
+    pinned = read_json(root / "headless.json")
+
+    def verify(record):
+        check_success(record, cell["exit"], rid, mode, *args, True)
+
+    def verify_stock(record):
+        check_success(record, cell["stockExit"], rid, mode, *args, True, stock=True)
+
+    verify(pinned)
+    reports, stock_negatives = (pinned,), {}
+    if stocked:
+        stock = read_json(root / "stock.json")
+        verify_stock(stock)
+        reports, stock_negatives = (pinned, stock), wrong_stock_defaults(stock, verify_stock, rid)
+    replaced = negatives["substitutedImage"]
+    require(negatives["missingWitness"] == missing_witness(pinned, verify)
+            and negatives["wrongProvider"] == wrong_provider(read_json(root / "wrong-provider.json"), 2, rid)
+            and stock_negatives.items() <= negatives.items()
+            and replaced["reason"] == "NATIVE_HASH" and replaced["identifiers"]["expected"] == args[-1]
+            and replaced["identifiers"]["actual"] != args[-1], "PACKED_REFUSAL")
+    return reports
+
+
 def cell(row, directory, manifest, identity):
     rid = row.platform
     window = row.name.startswith("window/")
@@ -142,31 +174,29 @@ def cell(row, directory, manifest, identity):
                              *args, root / "window.log", packed_gpu_window.STOCK_HOST)
         if rid == "win-x64":
             loader(directory, name)
+        reports = (report,)
     else:
-        def verify(record):
-            check_success(record, cell["exit"], rid, name, *args, True)
-        verify(report)
-        negatives = cell["negative"]
-        replaced = negatives["substitutedImage"]
-        require(negatives["missingWitness"] == missing_witness(report, verify)
-                and negatives["wrongProvider"] == wrong_provider(read_json(root / "wrong-provider.json"), 2, rid)
-                and replaced["reason"] == "NATIVE_HASH" and replaced["identifiers"]["expected"] == args[-1]
-                and replaced["identifiers"]["actual"] != args[-1], "PACKED_REFUSAL")
+        reports = headless_receipts(row, root, cell, args)
     result = adapter(started, report["packed"]["os"])
     if rid != "osx-arm64":
         validation = started["validation"]
         if not window:
-            require(validation.get("requestedMode") == validation.get("observedMode") == "On", "VALIDATION_MODE")
+            require(all(record["started"]["validation"].get(key) == "On" for record in reports
+                        for key in ("requestedMode", "observedMode")), "VALIDATION_MODE")
         result.update(requested_mode=validation["requestedMode"], observed_mode=validation["observedMode"])
     if rid == "win-x64" and not window:
         profile = read_json(one(directory, "TestResults/profile.json"))
-        images = report["packed"]["windowsVulkan"]
         require(set(profile) == {"driver", "loader", "validation"}
-                and all(images[role]["sha256"] == value for role, value in profile.items())
+                and all(record["packed"]["windowsVulkan"][role]["sha256"] == value for record in reports
+                        for role, value in profile.items())
                 and one(directory, "TestResults/loader-witness.log").stat().st_size > 0, "LOADER_WITNESS")
         result["profile"] = profile
     if not window:
-        result["refusals"] = {key: item["reason"] for key, item in negatives.items()}
+        result["refusals"] = {key: item["reason"] for key, item in cell["negative"].items()}
+        if (rid, name) in STOCK_GAPS:
+            result["gap"] = STOCK_GAPS[rid, name]
+        else:
+            result["stock"] = {key: reports[1]["started"][key]["type"].rsplit(".", 1)[1] for key in ("provider", "device")}
     return result
 
 
@@ -182,7 +212,7 @@ def showcase(archives, identity):
             and handoff["manifestSha256"] == identity["manifest_sha256"]
             and handoff["packageSha256"] == identity["package"]["sha256"]
             and handoff["files"][handoff["native"]] == identity["libraries"]["win-x64"]["sha256"], "PLAYER_PACKAGE")
-    report = check_bundle(path, player, digest, host=packed_gpu_window.STOCK_HOST, hosted=True, images=hosted["images"],
+    report = check_bundle(path, player, digest, requested=None, hosted=True, images=hosted["images"],
                           launch=hosted["launch"])
     check_presentation(report, True)
     require(sha256(path) == hosted.get("receiptSha256"), "SHOWCASE_RECEIPT_HASH")

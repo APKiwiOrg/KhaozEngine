@@ -14,8 +14,10 @@ internal static class NativeLibraryGate
         DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory;
     private static readonly Lazy<(NativeProbeResult Result, nint Handle, string? AssetPath)> Library = new(Load);
 
-    internal static bool IsCurrentRuntimeSupported =>
-        NativeRuntimeRid.CurrentAssetRid is string rid && LibraryFileForRid(rid) is not null;
+    internal static bool IsCurrentRuntimeSupported => ShipsFor(NativeRuntimeRid.CurrentAssetRid);
+
+    /// <summary>Whether a native library ships for this asset RID.</summary>
+    internal static bool ShipsFor(string? assetRid) => assetRid is not null && LibraryFileForRid(assetRid) is not null;
 
     internal static NativeProbeResult Probe() => Library.Value.Result;
 

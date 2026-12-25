@@ -8,6 +8,11 @@
 #include <dispatch/dispatch.h>
 #include <limits>
 #include <mutex>
+#include <optional>
+
+namespace MTL {
+class CommandBuffer;
+}
 
 namespace khaoz::metal {
 
@@ -84,17 +89,21 @@ class device_activity {
 class completion_route {
   public:
     void bind(khaoz_gpu_handle owner) noexcept;
-    void publish(int32_t code) noexcept;
+    void publish(int32_t code, const char* detail = nullptr) noexcept;
+    void publish_failure(const MTL::CommandBuffer& finished) noexcept;
     void stop() noexcept { enabled_.store(false); }
     bool enabled() const noexcept { return enabled_.load(); }
     int32_t fault() const noexcept { return code_.load(); }
     bool lost() const noexcept { return fault() != 0; }
+    std::optional<khaoz_gpu_refusal> loss() const noexcept;
+    void describe(khaoz_gpu_device_loss& output) const noexcept;
     void require_live() const;
     test_checkpoint& before_signal_for_tests() noexcept { return before_signal_; }
 
   private:
-    std::mutex publication_;
+    mutable std::mutex publication_;
     khaoz_gpu_handle owner_{};
+    char detail_[sizeof(khaoz_gpu_device_loss::detail)]{};
     std::atomic_int32_t code_{};
     std::atomic_bool enabled_{true};
     test_checkpoint before_signal_;
@@ -104,6 +113,7 @@ class wait_budget {
   public:
     explicit wait_budget(uint64_t timeout_ns) noexcept;
     bool bounded() const noexcept { return timeout_ns_ != infinite_wait; }
+    bool polls() const noexcept { return timeout_ns_ == 0; }
     bool wait(const completion_signal& signal, const completion_route& route) const noexcept;
 
   private:

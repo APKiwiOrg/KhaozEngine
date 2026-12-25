@@ -3,18 +3,7 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Platform
 {
-    /// <summary>
-    /// The running application's icon. Today this is the macOS Dock / Cmd-Tab icon: GLFW cannot set the Cocoa Dock
-    /// icon (so <c>AppWindow.SetIcon</c> is a no-op on macOS), and an app launched via <c>dotnet run</c> has no
-    /// <c>.app</c> bundle <c>.icns</c> to supply one, so such a run shows the generic document icon. This sets it
-    /// at runtime through <c>NSApplication.setApplicationIconImage:</c>, which works for an unbundled process (the
-    /// GLFW window already created the shared <c>NSApplication</c>). Windows/Linux have no equivalent runtime Dock
-    /// icon; their taskbar icon is the GLFW window icon (<c>AppWindow.SetIcon</c>) and the Windows Explorer icon is
-    /// the per-app <c>&lt;ApplicationIcon&gt;</c>, so this class is a no-op there.
-    /// <para>Interop mirrors <see cref="MacPasteboardBackend"/>'s libobjc pattern (autorelease pool + <c>objc_msgSend</c>);
-    /// it is self-contained so it never destabilises the clipboard path. Every call is wrapped so a Cocoa failure
-    /// degrades to <c>false</c> rather than throwing into the game loop.</para>
-    /// </summary>
+    /// <summary>Sets the running app's Dock and Cmd-Tab icon on macOS, and does nothing elsewhere.</summary>
     public static class ApplicationIcon
     {
         const string Objc = "/usr/lib/libobjc.A.dylib";
@@ -53,7 +42,7 @@ namespace KhaozEngine.Platform
                 IntPtr image = Send_ptr(allocated, sel_registerName("initWithData:"), data);
                 if (image == IntPtr.Zero) return false;
 
-                // NSApplication* app = [NSApplication sharedApplication];  (created by GLFW already)
+                // NSApplication* app = [NSApplication sharedApplication];
                 IntPtr appClass = objc_getClass("NSApplication");
                 if (appClass == IntPtr.Zero) return false;
                 IntPtr app = Send(appClass, sel_registerName("sharedApplication"));

@@ -1,10 +1,13 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
@@ -15,7 +18,16 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
-    enum WindowFrameFixture : uint { Rendering = 4, HeldAcquire = 5, DetachAllocationFailure = 6, MixedSoftwareAdapters = 7 }
+    enum WindowFrameFixture : uint
+    {
+        Rendering = 4,
+        HeldAcquire = 5,
+        DetachAllocationFailure = 6,
+        MixedSoftwareAdapters = 7,
+        WithoutPresentFences = 8,
+        SurfaceLostAtPresent = 9,
+        DeviceLostAtPresent = 10,
+    }
 
     [NativeFact]
     [Trait("VulkanFixture", "Window")]
@@ -41,6 +53,11 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Window")]
     public Task ManagedWindowCopyReportsTheRefusingRuleAndIdentifiers()
         => RunWindowFrameFixture("window-copy-refusals-fixture");
+
+    [NativeFact]
+    [Trait("VulkanFixture", "Window")]
+    public Task ManagedWindowWithoutPresentFencesWarnsOnceAndReportsItsRoute()
+        => RunWindowFrameFixture("window-present-idle-fixture");
 
     static async Task RunWindowFrameFixture(string scenario)
     {
@@ -78,8 +95,7 @@ public sealed partial class CandidateTests
         try
         {
             var provider = new CppVulkanProvider(createWindow: (request, device, refusal) => open(request, device, refusal));
-            var request = new GpuWindowHostRequest(WindowRequest());
-            using var device = Assert.IsAssignableFrom<CppGpuDevice>(provider.OpenWindowFixture(in request).Device);
+            using var device = Assert.IsAssignableFrom<CppGpuDevice>(provider.CreateForWindow(WindowRequest()).Device);
             if (verify is not null)
             {
                 verify(device);
@@ -136,6 +152,33 @@ public sealed partial class CandidateTests
         finally
         {
             end();
+        }
+    }
+
+    static int VerifyPresentCompletionRoute()
+    {
+        var recent = new RecentLogSink(capacity: 64);
+        var options = new LoggerOptions { Synchronous = true, MinimumLevel = LogLevel.Warn };
+        options.Sinks.Add(recent);
+        Log.Configure(options);
+
+        const uint queueIdle = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE;
+        const uint fence = (uint)khaoz_gpu_window_device_feature.KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE;
+        VerifyWindowFrameFixture(WindowFrameFixture.Rendering, device => AssertRoute(device, fence, warnings: 0));
+        return VerifyWindowFrameFixture(WindowFrameFixture.WithoutPresentFences,
+            device => AssertRoute(device, queueIdle, warnings: 1));
+
+        void AssertRoute(IGpuDevice device, uint route, int warnings)
+        {
+            var window = Assert.IsType<CppGpuWindowDevice>(device);
+            var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(window.SwapchainFramebuffer);
+            using var writer = RecordClear(window, framebuffer);
+            window.Submit(writer);
+            window.Present();
+            var observed = window.ReadPresentationObservation();
+            Assert.Equal(1ul, observed.legacy.presents);
+            Assert.Equal(route, observed.device_features & (queueIdle | fence));
+            Assert.Equal(warnings, recent.Snapshot().Count(line => line.Contains(VulkanPresentFenceSupport.UnavailableWarning)));
         }
     }
 
@@ -246,6 +289,8 @@ public sealed partial class CandidateTests
         try
         {
             ulong handle = device.Handle;
+            var memory = device.ReadMemorySnapshot();
+            Assert.NotNull(memory.LiveResourceCount.Value);
             var failure = Assert.Throws<GpuDiagnosticFailureException>(context.Dispose);
             var closeFailure = Assert.Single(failure.Failures);
             Assert.Equal("gpu.context.dispose.native", closeFailure.Stage);
@@ -258,6 +303,7 @@ public sealed partial class CandidateTests
             Assert.Equal(heldAcquire ? "Timeout" : null, close.ResultToken);
             Assert.Equal(handle, device.Handle);
             Assert.Equal(0u, released());
+            Assert.Equal(memory, device.ReadMemorySnapshot());
         }
         finally
         {
@@ -271,10 +317,15 @@ public sealed partial class CandidateTests
     static IGpuCommandList RecordClear(IGpuDevice device, IGpuFramebuffer framebuffer)
     {
         var commands = device.Factory.CreateCommandList();
+        RecordClear(commands, framebuffer);
+        return commands;
+    }
+
+    static void RecordClear(IGpuCommandList commands, IGpuFramebuffer framebuffer)
+    {
         commands.Begin();
         commands.SetFramebuffer(framebuffer);
         commands.ClearColorTarget(0, new Color(0.5f, 0.25f, 1f, 1f));
         commands.End();
-        return commands;
     }
 }

@@ -20,7 +20,7 @@ internal static partial class Program
         try
         {
             Require(session && display, "runner-session");
-            KhaozEngineMetal.Register();
+            GpuBackendProviders.Register(GpuBackendKind.MetalNative, KhaozEngineMetal.CreateControl());
             ExerciseWindow(1);
             ExerciseWindow(2);
             Console.WriteLine("profile=observed");

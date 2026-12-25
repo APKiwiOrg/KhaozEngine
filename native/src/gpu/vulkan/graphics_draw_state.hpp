@@ -22,6 +22,9 @@ struct graphics_draw_state {
     std::shared_ptr<const graphics_pipeline> pipeline;
     std::array<graphics_set_binding, set_slots> sets;
     std::vector<uint32_t> offsets;
+    uint32_t frame{};
+    // The last draw left every binding checked, laid out and unwritten, which holds while its rendering stays open.
+    bool settled{};
 };
 
 } // namespace khaoz::vulkan

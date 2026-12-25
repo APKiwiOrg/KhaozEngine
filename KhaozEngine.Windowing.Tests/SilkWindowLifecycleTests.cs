@@ -336,6 +336,7 @@ public sealed class SilkWindowLifecycleTests
                 case "get_IsClosing": return _closing;
                 case "get_Native": return null;
                 case "get_Size": return new Vector2D<int>(480, 360);
+                case "get_Position": return default(Vector2D<int>);
                 case "get_FramebufferSize": return Visible ? new Vector2D<int>(960, 720) : default(Vector2D<int>);
                 case "get_WindowState": return State;
                 case "get_WindowBorder": return Border;
@@ -385,6 +386,8 @@ public sealed class SilkWindowLifecycleTests
                 case "Initialize": return null;
                 case "add_Render": _render += (Action<double>)args[0]!; return null;
                 case "remove_Render": _render -= (Action<double>)args[0]!; return null;
+                case "add_Move" or "add_Resize": return null;
+                case "remove_Move" or "remove_Resize": return null;
                 case "add_FramebufferResize": _framebufferResize += (Action<Vector2D<int>>)args[0]!; return null;
                 default: throw new InvalidOperationException(member);
             }

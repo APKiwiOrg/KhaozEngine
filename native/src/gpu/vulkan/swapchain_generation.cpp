@@ -90,7 +90,8 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
     if (instance_api.vkGetPhysicalDeviceSurfaceCapabilitiesKHR == nullptr || api.vkCreateSwapchainKHR == nullptr ||
         api.vkDestroySwapchainKHR == nullptr || api.vkGetSwapchainImagesKHR == nullptr ||
         api.vkAcquireNextImageKHR == nullptr || api.vkQueuePresentKHR == nullptr || api.vkCreateFence == nullptr ||
-        api.vkDestroyFence == nullptr || api.vkResetFences == nullptr || api.vkWaitForFences == nullptr)
+        api.vkDestroyFence == nullptr || api.vkResetFences == nullptr || api.vkWaitForFences == nullptr ||
+        api.vkQueueWaitIdle == nullptr)
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE,
                     "The Vulkan device lacks swapchain commands");
 
@@ -188,9 +189,10 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
         create_handle(image.view, [&](auto* out) { return api.vkCreateImageView(owner_.handle, &view, nullptr, out); },
                       {"vkCreateImageView", "Could not create a swapchain image view"});
         image.rendered = binary_semaphore(owner_);
-        create_handle(image.presented,
-                      [&](auto* out) { return api.vkCreateFence(owner_.handle, &fence_desc, nullptr, out); },
-                      {"vkCreateFence", "Could not create a matching present fence"});
+        if (owner_.has_present_fences())
+            create_handle(image.presented,
+                          [&](auto* out) { return api.vkCreateFence(owner_.handle, &fence_desc, nullptr, out); },
+                          {"vkCreateFence", "Could not create a matching present fence"});
         image.initializer = std::make_shared<recording>(owner_);
         image.initializer->initialize_presentation_image(image.image);
     }
@@ -200,6 +202,16 @@ void swapchain_generation::open(const VolkInstanceTable& instance_api, VkSurface
 }
 
 VkResult swapchain_generation::complete_presents(uint64_t timeout) {
+    if (!owner_.has_present_fences()) {
+        if (std::ranges::none_of(images, &swapchain_image::present_pending))
+            return VK_SUCCESS;
+        const auto result = owner_.wait_for_present_queue();
+        if (result == VK_SUCCESS) {
+            for (auto& image : images)
+                image.present_pending = false;
+        }
+        return result;
+    }
     for (auto& image : images) {
         if (!image.present_pending)
             continue;

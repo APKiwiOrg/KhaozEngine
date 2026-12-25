@@ -12,8 +12,8 @@ import sys
 import time
 import xml.etree.ElementTree as ET
 
-from vulkan_hardware_host import environment, launch, test_command
-from vulkan_hardware_plan import ADAPTERS, COMPLETE, HARDWARE, STAGES, WATCHED, WINDOWS
+from vulkan_hardware_host import KEEP_DRIVER, environment, launch, test_command
+from vulkan_hardware_plan import ADAPTERS, COMPLETE, FENCE, HARDWARE, IDLE, ROUTES, STAGES, WATCHED, windows
 from vulkan_suite_results import discoveries, reconcile, result_rows
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "native/probes/window-system"))
@@ -23,13 +23,17 @@ PROVIDERS = {"control": ("VulkanBackendProvider", "VulkanGpuDevice"), "candidate
 WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
 ADAPTER_KEYS = ("name", "vendor", "device", "device_type", "driver_id", "driver_name", "driver_info", "driver_version",
                 "api_version")
+VK_ERROR_INCOMPATIBLE_DRIVER = -9
 RESULT_LINE = re.compile(r"\s+(Passed|Failed|Skipped) \S")
 # A session that reached its limit still needs time to write its results.
 GRACE_SECONDS = 40
 # How far the repeat of red tests may go past the clock that ends the other stages.
 RECHECK_SECONDS = 180
-# What the stages before the window leave it, and what it needs for three programs and two loader queries.
-WINDOW_RESERVE, WINDOW_SECONDS, QUERY_SECONDS = 180, 45, 10
+RELOAD_SECONDS = 60
+# Software gets through a fraction of a long run, and each of its processes still has to finish a test.
+SOFTWARE_SECONDS = 90
+# What the stages before the window leave it. A window or a loader query that hangs may not take more than its share.
+WINDOW_RESERVE, WINDOW_SLACK, WINDOW_SECONDS, QUERY_SECONDS = 180, 20, 45, 5
 
 
 def digest(path):
@@ -66,7 +70,7 @@ class Session:
         return self.state["deadline"] - time.time()
 
 
-def begin(bundle, kind, minutes, since=None):
+def begin(bundle, kind, minutes, since=None, fences=False):
     session = Session(bundle)
     if session.state is not None:
         raise ValueError("This machine already began a run")
@@ -77,8 +81,11 @@ def begin(bundle, kind, minutes, since=None):
     if bundle.windows:
         register_layer(bundle.layer)
     began = since or time.time()
+    routes = ROUTES[kind, bundle.facts["system"]]
     session.state = {"kind": kind, "began": began, "deadline": began + minutes * 60, "stopped": None, "adapter": None,
-                     "validation": False, "github_run": os.environ.get("GITHUB_RUN_ID"),
+                     "gpu_kept_on": keep_gpu_on() if kind == HARDWARE and not bundle.windows else None,
+                     "validation": False, "routes": dict.fromkeys(routes, FENCE) if fences else routes,
+                     "github_run": os.environ.get("GITHUB_RUN_ID"),
                      "runner": os.environ.get("RUNNER_NAME")}
     session.save()
     write(bundle.evidence / "bundle.json", bundle.facts)
@@ -86,6 +93,19 @@ def begin(bundle, kind, minutes, since=None):
     print(f"{kind} run of commit {bundle.facts['source']['commit']} on {bundle.facts['system']}, library {expected} "
           f"from Product CI run {producer['run']}, {session.seconds_left() / 60:.1f} of {minutes} minutes left")
     return 0
+
+
+def keep_gpu_on():
+    """Without a client NVIDIA's Linux driver shuts the GPU down, and the next device waits 1 to 3 seconds for it."""
+    # https://docs.nvidia.com/deploy/driver-persistence/overview.html
+    try:
+        ended = subprocess.run(["sudo", "-n", "nvidia-smi", "-pm", "1"], capture_output=True, text=True, timeout=30,
+                               check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"::warning::The GPU restarts for every device, which costs seconds each: {error}")
+        return False
+    print(f"nvidia-smi -pm 1: {(ended.stdout + ended.stderr).strip()}")
+    return ended.returncode == 0
 
 
 def register_layer(manifest):
@@ -111,12 +131,27 @@ def adapter_problems(device, kind):
     return problems
 
 
+def lost_driver(trace):
+    """Whether one process found no driver any more after the same driver had opened for it."""
+    opened = False
+    for row in trace:
+        opened |= row["kind"] == "instance"
+        if opened and row["kind"] == "instance_refused" and row["result"] == VK_ERROR_INCOMPATIBLE_DRIVER:
+            return True
+    return False
+
+
 def seen_devices(observations, kind):
-    """The adapters that the audit library saw opened, and what is wrong with them."""
-    devices = [row for path in observations.glob("vulkan-*.jsonl") for row in read_lines(path) if row["kind"] == "device"]
+    """The instances and adapters that the audit library saw opened, and what is wrong with them."""
+    traces = [read_lines(path) for path in observations.glob("vulkan-*.jsonl")]
+    devices = [row for trace in traces for row in trace if row["kind"] == "device"]
     adapters = {json.dumps({key: device.get(key) for key in ADAPTER_KEYS}, sort_keys=True) for device in devices}
-    return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices)},
-            {problem for device in devices for problem in adapter_problems(device, kind)})
+    problems = {problem for device in devices for problem in adapter_problems(device, kind)}
+    if any(map(lost_driver, traces)):
+        problems.add("DRIVER_LOST")
+    return ({"adapters": [json.loads(row) for row in sorted(adapters)], "devices_opened": len(devices),
+             "most_instances": max((sum(row["kind"] == "instance" for row in trace) for trace in traces), default=0)},
+            problems)
 
 
 def inspect(folder, run, kind, library):
@@ -206,10 +241,9 @@ def run_tests(session, run, seconds=None):
         elapsed = time.monotonic() - started
         record.update(outcomes(bundle, run, folder))
         ended = ending.how
-        if ended == "finished" and set(record["unfinished"]) - set(without):
+        if ended == "finished" and (set(record["unfinished"]) - set(without)
+                                    or broke_off(ending, record["failed"], folder / "run.log")):
             ended = "limit" if elapsed >= seconds else "crashed"
-        elif ended == "finished" and broke_off(ending, record["failed"], folder / "run.log"):
-            ended = "crashed"
         record.update(ended=ended, exit=ending.code, seconds=round(elapsed, 1), peak_mb=ending.peak_mb,
                       free_mb=ending.free_mb, running=[] if ended == "finished" else interrupted(folder))
     # The fixture tests replace the loader with their own, so nothing reports the adapter they open.
@@ -239,9 +273,42 @@ def adapter(session, run):
     session.save()
     if record.get("problems") or record["outcomes"].get("Passed") != 1:
         session.stop(f"no {session.kind} adapter: {', '.join(record.get('problems') or ['DEVICE_REPORT_FAILED'])}")
+    elif not session.bundle.windows and (problem := reload_problem(count_reloads(session, run))):
+        session.stop(f"{run.stage}/{run.name}: {problem}")
     elif session.kind != HARDWARE:
         print("::notice::This is a rehearsal, the adapter is llvmpipe. It says nothing about an NVIDIA driver", flush=True)
     return record
+
+
+def count_reloads(session, run):
+    """Open more instances in one process than NVIDIA's driver bears to be loaded, as the tests do and as a game does."""
+    bundle, seen = session.bundle, {}
+    kept = environment(bundle, run, session.kind)
+    driver = kept["VK_DRIVER_FILES"]
+    kept.update(VK_LOADER_DEBUG="error,warn,info,driver")
+    if session.kind != HARDWARE:
+        # lavapipe never leaves a process, because glibc keeps a library with unique C++ symbols. Mesa's virtio driver
+        # finds no device here and leaves with every instance.
+        others = sorted(map(str, Path(driver).parent.glob("virtio_icd*.json")))
+        kept["VK_DRIVER_FILES"] = os.pathsep.join([driver, *others])
+    for name, env in (("kept", kept), ("unloading", {key: value for key, value in kept.items() if key != KEEP_DRIVER})):
+        command = [sys.executable, "-B", Path(__file__).with_name("vulkan_driver_reload.py"), bundle.loader, driver]
+        with (bundle.evidence / run.stage / f"reload-{name}.log").open("w", encoding="utf-8") as log:
+            try:
+                seen[name] = json.loads(subprocess.run([str(part) for part in command], env=env, stdout=subprocess.PIPE,
+                                                       stderr=log, text=True, timeout=RELOAD_SECONDS, check=True).stdout)
+            except (subprocess.SubprocessError, ValueError) as error:
+                seen[name] = {"error": str(error)[-300:]}
+        print(f"Driver library, {name}: {seen[name]}", flush=True)
+    session.state["driver_reloads"] = seen
+    session.save()
+    return seen
+
+
+def reload_problem(seen):
+    kept = seen["kept"]
+    held = kept.get("opened") and (kept["loads"], kept["unloads"], kept["refused"]) == (1, 0, None)
+    return None if held else f"DRIVER_NOT_KEPT {kept}"
 
 
 def run_native(session, run):
@@ -290,7 +357,14 @@ def run_native(session, run):
     return record
 
 
-def window_failures(receipt, code, provider, kind, host, session):
+def present_route(receipt):
+    """What the opened device itself says about how it learns that a present is over."""
+    features = receipt.get("deviceFeatures") or {}
+    fence, idle = features.get("presentFence"), features.get("presentQueueIdle")
+    return None if bool(fence) == bool(idle) else FENCE if fence else IDLE
+
+
+def window_failures(receipt, code, provider, kind, host, session, expected):
     failures = [] if code == 0 else [f"exit:{code}"]
     if receipt.get("error"):
         return [*failures, f"error:{receipt['error'].get('operation')}"]
@@ -306,17 +380,27 @@ def window_failures(receipt, code, provider, kind, host, session):
     loaded = receipt.get("loadedNative") or {}
     if provider == "cpp" and loaded.get("sha256") != session.bundle.facts["qualification"]["sha256"]:
         failures.append("library")
+    if provider == "cpp" and (route := present_route(receipt)) != expected:
+        failures.append(f"route:{route or 'unknown'}")
     return failures
 
 
-def open_window(session, run, provider, host, folder):
+def window_seconds(count):
+    return min(WINDOW_SECONDS, (WINDOW_RESERVE - WINDOW_SLACK - 2 * QUERY_SECONDS) // count)
+
+
+def open_window(session, run, name, folder, seconds):
     bundle = session.bundle
     kind = "Win32" if bundle.windows else "X11"
-    name = f"{provider}-{host}"
+    provider, host, loader = name.split("-")
+    expected = session.state["routes"][loader]
     receipt_path = folder / f"{name}.json"
     env = environment(bundle, run, session.kind, validation=session.state["validation"])
     env.update(KE_WINDOW_PROVIDER=WINDOW_HOSTS[host], KE_VULKAN_PIPELINE_CACHE="off", KE_VULKAN_SPIRV_CACHE="off",
-               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.loader))
+               KHAOZ_NATIVE_VULKAN_LOADER=str(bundle.loaders[loader]))
+    if loader == "machine":
+        # The managed backend and the window library find a loader by its name.
+        env.pop("LD_LIBRARY_PATH", None)
     for key in ("KE_VULKAN_DEVICE", "KE_VULKAN_TEST_PROVIDER", "KE_VULKAN_SUITE_LOADER"):
         env.pop(key)
     command = [bundle.dotnet, bundle.tools / "window/VulkanWindowSmoke.dll", provider, kind, receipt_path]
@@ -324,22 +408,25 @@ def open_window(session, run, provider, host, folder):
         env["XDG_SESSION_TYPE"] = "x11"
         command = ["xvfb-run", "-a", *command]
     try:
-        ending = launch(command, env, folder / f"{name}.log", WINDOW_SECONDS)
+        ending = launch(command, env, folder / f"{name}.log", seconds)
     except OSError as error:
-        return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0}
+        return {"window": name, "failures": [f"launch:{error}"], "opened": False, "peak_mb": 0, "route": None,
+                "expected": expected, "fence": None}
     try:
         receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         receipt = {"error": {"operation": "no receipt"}}
     failures = window_failures(receipt, ending.code if ending.how == "finished" else ending.how, provider, kind, host,
-                               session)
+                               session, expected)
     if not session.state["validation"]:
         failures = [failure for failure in failures if failure.rpartition(":")[2] != "validation"]
-    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb}
+    return {"window": name, "failures": failures, "opened": bool(receipt.get("frames")), "peak_mb": ending.peak_mb,
+            "route": present_route(receipt), "expected": expected,
+            "fence": (receipt.get("deviceFeatures") or {}).get("presentFence")}
 
 
 def surface_maintenance(session, run, loader):
-    """Whether a loader and the driver offer the present fences without which the C++ backend refuses a window."""
+    """Whether a loader and the driver offer present fences. It explains a route and never stands for one."""
     query = [sys.executable, "-B", Path(__file__).with_name("vulkan_loader_extensions.py"), loader]
     try:
         listed = subprocess.run([str(part) for part in query], env=environment(session.bundle, run, session.kind),
@@ -354,29 +441,28 @@ def run_window(session, run):
     folder = session.bundle.evidence / run.stage / run.name
     folder.mkdir(parents=True)
     started, results = time.monotonic(), []
-    names = "managed-silk", *WINDOWS
-    if session.seconds_left() >= len(names) * WINDOW_SECONDS + 2 * QUERY_SECONDS:
-        results = [open_window(session, run, *name.split("-"), folder) for name in names]
+    ours = windows(session.bundle.facts["system"])
+    names = f"managed-silk-{ours[0].rpartition('-')[2]}", *ours
+    seconds = window_seconds(len(names))
+    if session.seconds_left() >= len(names) * seconds + 2 * QUERY_SECONDS:
+        results = [open_window(session, run, name, folder, seconds) for name in names]
     cpp = [row for row in results if row["window"].startswith("cpp-")]
     failed = [row for row in cpp if row["failures"]]
-    offered = {name: surface_maintenance(session, run, loader) for name, loader in
-               (("used", session.bundle.loader), ("system", session.bundle.system_loader))}
-    refused = offered["used"] is False and all("error:open" in row["failures"] for row in cpp)
-    presentable = any(row["opened"] for row in results) and not refused
-    verdict = ("dropped" if not results else "passed" if not failed else "failed" if presentable else
-               "unsupported" if refused else "unavailable")
+    offered = {name: surface_maintenance(session, run, loader) for name, loader in session.bundle.loaders.items()}
+    presentable = any(row["opened"] for row in results)
+    verdict = "dropped" if not results else "passed" if not failed else "failed" if presentable else "unavailable"
     for row in results:
-        print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}", flush=True)
+        print(f"  {row['window']}: {' '.join(row['failures']) or 'ok'}, {row['route'] or 'no route reported'}", flush=True)
     print(f"  surface maintenance: {offered}", flush=True)
     if not presentable:
         print(f"::error::NOT TESTED, window {verdict}: this is no pass. See the logs of this stage", flush=True)
-    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": len(WINDOWS),
+    record = {"stage": run.stage, "run": run.name, "provider": "candidate", "ended": verdict, "selected": len(ours),
               "seconds": round(time.monotonic() - started, 1),
               "peak_mb": max((row["peak_mb"] for row in results), default=0),
               "validation": run.validation if session.state["validation"] else "", "windows": results,
               "surface_maintenance": offered,
               "outcomes": {"Passed": len(cpp) - len(failed), "Failed": len(failed)} if presentable else {},
-              "not_run": [] if presentable else list(WINDOWS),
+              "not_run": [] if presentable else list(ours),
               "failed": [{"test": row["window"], "method": row["window"], "assembly": "window",
                           "reason": " ".join(row["failures"])} for row in failed] if presentable else []}
     write(folder / "run.json", record)
@@ -405,9 +491,9 @@ def recheck(session, run):
 def share(session, run, until):
     """The seconds for one run. The parts of a split run draw on the same minutes, in order."""
     if session.kind != HARDWARE and run.group:
-        # Software gets through a fraction in any case, so each part shows its route in a third of the time.
+        # Each part shows its route in a third of the time.
         parts = sum((other.stage, other.group) == (run.stage, run.group) for other in session.bundle.runs)
-        seconds = run.minutes * 20 / parts
+        seconds = max(run.minutes * 20 / parts, SOFTWARE_SECONDS)
     else:
         seconds = until.setdefault(run.group or run.name, time.monotonic() + run.minutes * 60) - time.monotonic()
     reserve = WINDOW_RESERVE if STAGES.index(run.stage) < STAGES.index("window") else 0
@@ -436,6 +522,7 @@ def stage(bundle, name):
             records.append(record)
             print(f"{run.stage}/{run.name}: {record['ended']}, {record.get('outcomes')}, "
                   f"{len(record.get('not_run', []))} not run, peak {record.get('peak_mb', 0)} MB, "
+                  f"up to {record.get('most_instances', 0)} instances in one process, "
                   f"{record.get('unproven', 0)} without a report of their adapter, the others on "
                   f"{', '.join(seen['name'] for seen in record.get('adapters', [])) or 'none'}", flush=True)
         if session.state["stopped"]:

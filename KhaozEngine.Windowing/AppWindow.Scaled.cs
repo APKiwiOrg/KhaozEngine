@@ -21,11 +21,12 @@ public sealed partial class AppWindow
         PresentMode presentMode = PresentMode.Vsync, int frameCapHz = 0,
         GpuBackendKind? backendPreference = null)
     {
-        if (UseNativeProvider)
+        var host = WindowHostChoice.RequireForWindow();
+        if (host == WindowHost.Sdl)
         {
             return new AppWindow(title, designWidth, designHeight, presentMode,
                 frameCapHz > 0 ? FrameCap.Hz(frameCapHz) : FrameCap.Uncapped,
-                backendPreference, focusOnLaunch, (screenFraction, maxScale), null);
+                backendPreference, focusOnLaunch, (screenFraction, maxScale), null, host);
         }
 
         GlfwWindowing.RegisterPlatform();

@@ -22,23 +22,25 @@ internal sealed unsafe class VulkanGlobalEntryPoints
     internal static nint Resolve(Vk vk, string name) => vk.GetInstanceProcAddr(default(Instance), name);
 
     internal static bool TryLoad(Vk vk, [NotNullWhen(true)] out VulkanGlobalEntryPoints? globals,
-        [NotNullWhen(false)] out string? missing)
+        out VulkanMissingRequirement missing)
     {
         nint create = Resolve(vk, CreateInstanceName);
         nint extensions = Resolve(vk, EnumerateExtensionsName);
-        missing = create == 0 ? MissingEntryPoint(CreateInstanceName)
-            : extensions == 0 ? MissingEntryPoint(EnumerateExtensionsName) : null;
-        if (missing is not null)
+        string? absent = create == 0 ? CreateInstanceName : extensions == 0 ? EnumerateExtensionsName : null;
+        if (absent is not null)
         {
+            missing = MissingEntryPoint(absent);
             globals = null;
             return false;
         }
 
+        missing = default;
         globals = new(create, extensions);
         return true;
     }
 
-    internal static string MissingEntryPoint(string name) => $"the Vulkan loader does not expose {name}";
+    internal static VulkanMissingRequirement MissingEntryPoint(string name)
+        => new(VulkanBackendCreationRefusal.MachineUnsupported, $"the Vulkan loader does not expose {name}");
 
     internal Result CreateInstance(in InstanceCreateInfo info, out Instance instance)
     {

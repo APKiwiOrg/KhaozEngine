@@ -182,7 +182,8 @@ void require_bindings(const compute_program& program, const pipeline_set_layouts
 } // namespace
 
 compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
-                                   std::shared_ptr<const pipeline_layout> sets, const shader_stage& shader)
+                                   std::shared_ptr<const pipeline_layout> sets, VkPipelineCache cache,
+                                   const shader_stage& shader)
     : layout(std::move(sets)), api_(api), device_(device) {
     const VkComputePipelineCreateInfo request{
         .sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
@@ -199,7 +200,7 @@ compute_pipeline::compute_pipeline(const VolkDeviceTable& api, VkDevice device,
         .basePipelineHandle = VK_NULL_HANDLE,
         .basePipelineIndex = -1,
     };
-    check(api_.vkCreateComputePipelines(device_, VK_NULL_HANDLE, 1, &request, nullptr, &handle),
+    check(api_.vkCreateComputePipelines(device_, cache, 1, &request, nullptr, &handle),
           {"vkCreateComputePipelines", "Could not create a compute pipeline"});
 }
 
@@ -208,7 +209,7 @@ compute_pipeline::~compute_pipeline() { api_.vkDestroyPipeline(device_, handle, 
 void device::require_compute_recording(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     gpu::validation_delivery::require_outside(owner);
     std::lock_guard lock(mutex);
-    require_live();
+    require_operational();
     require_recording(owner, commands);
 }
 
@@ -220,7 +221,7 @@ khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     khaoz_gpu_handle result{};
     translate_device_loss(*this, [&] {
         auto value = create_child_unlocked(*this, lock, [&] { return make_program(*this, request); });
@@ -234,7 +235,7 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const auto program = registry().get<compute_program>(owner, request.program, KHAOZ_GPU_KIND_COMPUTE_PROGRAM);
     const auto& limits = physical.properties.limits;
     auto binding_limits = limits;
@@ -250,7 +251,9 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
     translate_device_loss(*this, [&] {
         auto value = create_child_unlocked(*this, lock, [&] {
             auto layout = pipeline_layouts.get_or_create(std::move(layouts));
-            return std::make_shared<compute_pipeline>(api, handle, std::move(layout), program->shader);
+            // A capturing device compiles without a cache, so its evidence always comes from a real compile.
+            const auto cache = pipeline_capture_flags() == 0 ? cached_pipelines.get_or_create() : VK_NULL_HANDLE;
+            return std::make_shared<compute_pipeline>(api, handle, std::move(layout), cache, program->shader);
         });
         result = publish_child(*this, lock, std::move(value), [&](const auto& child) {
             return registry().add(owner, KHAOZ_GPU_KIND_COMPUTE_PIPELINE, child);
@@ -265,9 +268,9 @@ void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle comma
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_recording(owner, commands);
+    auto work = require_live_recording({owner, commands});
     auto target = registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE);
     while_unlocked(lock, [&] {
         const auto active = std::move(work);
@@ -280,12 +283,13 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
                                       const gpu::resource_set_binding& binding) {
     gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
     const auto list = commands_for(owner, commands);
     const auto set =
         binding.set == 0 ? nullptr : registry().get<resource_set>(owner, binding.set, KHAOZ_GPU_KIND_RESOURCE_SET);
     require_set_bind(set.get(), binding);
+    gpu::require_not_lost(owner);
     if (list->active != nullptr && !list->sealed)
         list->active->set_compute_resource_set(binding.slot, set, binding.dynamic_offset);
 }
@@ -294,9 +298,9 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     gpu::validation_delivery::require_outside(owner);
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    require_recording(owner, commands)->require_compute_pipeline(commands);
+    require_live_recording({owner, commands})->require_compute_pipeline(commands);
     const auto& limits = physical.properties.limits.maxComputeWorkGroupCount;
     return {limits[0], limits[1], limits[2]};
 }
@@ -306,9 +310,9 @@ void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands,
     gpu::validation_delivery::require_outside(owner);
     const deliver_validation_on_exit delivery{*this};
     std::unique_lock lock(mutex);
-    require_live();
+    require_operational();
     const command_list_lock serial(*this, lock, {owner, commands});
-    auto work = require_recording(owner, commands);
+    auto work = require_live_recording({owner, commands});
     work->require_compute_pipeline(commands);
     const auto frame = uniforms.current();
     while_unlocked(lock, [&] {

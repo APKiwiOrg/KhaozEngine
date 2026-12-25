@@ -1,7 +1,7 @@
 using KhaozEngine.Gpu.Internal;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Probes.VulkanWindow;
 using KhaozEngine.Tests.Native;
 using Silk.NET.Vulkan;
 using Xunit;
@@ -23,7 +23,7 @@ public sealed class CandidateFrameBoundaryParityTests
         control.Device.WaitForIdle();
 
         using var fixture = new VulkanWaitFixture();
-        using var candidate = Assert.IsType<CppGpuDevice>(KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device);
+        using var candidate = Assert.IsType<CppGpuDevice>(new CppVulkanProvider().CreateHeadless().Device);
         using var candidateList = candidate.Factory.CreateCommandList();
         candidateList.Begin();
         candidateList.End();
@@ -38,6 +38,11 @@ public sealed class CandidateFrameBoundaryParityTests
         candidate.Present();
 
         Assert.True(control.Device.Diagnostics.IsDeviceLost);
-        Assert.Equal(control.Device.Diagnostics.IsDeviceLost, candidate.Diagnostics.IsDeviceLost);
+        Assert.Equal(control.Device.Diagnostics.DeviceLossReason, candidate.Diagnostics.DeviceLossReason);
+
+        candidate.Dispose();
+        var close = SmokeClose.Read(validationClosed: true, candidate);
+        Assert.False(close.Closed);
+        Assert.Equal(SmokeClose.Read(validationClosed: true, control.Device), close);
     }
 }

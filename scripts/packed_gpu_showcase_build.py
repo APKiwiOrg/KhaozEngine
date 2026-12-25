@@ -65,6 +65,8 @@ def prepare(work, feed, sdk, version):
     head = ET.parse(app)
     properties = head.find("PropertyGroup")
     properties.remove(properties.find("KhaozStageNativeAssets"))
+    # A window program has no console until the engine starts, so a start that is refused before would say nothing.
+    properties.find("OutputType").text = "Exe"
     ET.SubElement(properties, "DefineConstants").text = "$(DefineConstants);PACKED_SHOWCASE"
     ET.SubElement(properties, "EmitCompilerGeneratedFiles").text = "true"
     dependencies = set(DIRECT_PACKAGES)

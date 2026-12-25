@@ -115,12 +115,10 @@ bool resource_registry::drain() {
         if (!device_.drain())
             return false;
     } catch (const gfx::error& failure) {
-        if (failure.refusal.reason == KHAOZ_GPU_REASON_STALE) {
-            abandon();
-            return true;
-        }
-        if (failure.refusal.reason != KHAOZ_GPU_REASON_DEVICE_LOST)
+        if (failure.refusal.reason != KHAOZ_GPU_REASON_STALE)
             throw;
+        abandon();
+        return true;
     }
 
     for (uint32_t index = 0; index < slots_.size(); ++index)

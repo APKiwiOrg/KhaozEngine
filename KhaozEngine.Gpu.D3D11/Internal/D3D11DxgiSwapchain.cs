@@ -19,9 +19,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// <c>MakeWindowAssociation(IgnoreAltEnter)</c> that stops DXGI toggling fullscreen behind the windowing
     /// layer's back. Do not modernise any of it here. The flip model, <c>ALLOW_TEARING</c>, the
     /// RTV-unbound-at-present obligation that comes with it, a waitable frame-latency object and the #380 pacing
-    /// work are ONE sequenced follow-up with their own manual validation, because the swapchain is the one area of
-    /// this backend that no automated test anywhere can see: the goldens are headless, the shape tests are
-    /// device-free, and the WARP leg never presents.
+    /// work are ONE sequenced follow-up with their own manual validation, because the one automated test that
+    /// presents here reads sizes and present results, never what the screen shows.
     /// </para>
     /// <para>
     /// THE COLOUR FORMAT IS NON-sRGB, which is the incumbent's <c>ColorSrgb: false</c> reaching this decision from

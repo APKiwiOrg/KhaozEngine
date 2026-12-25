@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using Xunit;
 
@@ -19,8 +22,23 @@ internal static partial class MetalLibraryCompileObservation
     internal static IReadOnlyList<Options> Capture(nint device, Action compile)
         => Capture(ObjectGetClass(device), device, compile);
 
-    internal static IReadOnlyList<Options> CaptureForAdapterClass(nint adapter, Action compile)
-        => Capture(ObjectGetClass(adapter), IntPtr.Zero, compile);
+    /// <summary>Observes the compiles of either Metal device. The C++ one hides its MTLDevice, so its class is watched.</summary>
+    internal static IReadOnlyList<Options> Capture(IGpuDevice device, Action compile)
+    {
+        if (device is MetalGpuDevice metal) return Capture(metal.Handle.Handle, compile);
+
+        Assert.IsType<CppMetalDevice>(device);
+        var representative = new MTLDevice(MTLDevice.CreateSystemDefault());
+        Assert.False(representative.IsNull);
+        try
+        {
+            return Capture(ObjectGetClass(representative.Handle), IntPtr.Zero, compile);
+        }
+        finally
+        {
+            representative.Release();
+        }
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     static IReadOnlyList<Options> Capture(nint adapterClass, nint device, Action compile)

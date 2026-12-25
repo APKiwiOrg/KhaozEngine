@@ -183,13 +183,11 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_v2(khaoz_gpu_handle id, khaoz_
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters,
                                                        khaoz_gpu_refusal* refusal) {
-    if (legacy_for(id) != legacy_backend::vulkan) {
-        return unsupported_metal_operation(id, refusal, [&] {
-            if (counters != nullptr && counters->size == sizeof(*counters))
-                *counters = {};
-        });
-    }
-    return khaoz::vulkan::legacy::device_read_counters(id, counters, refusal);
+    return call(refusal, [&] {
+        validation_delivery::require_outside(id);
+        static_cast<void>(descriptor(counters));
+        *counters = registry().read_counters(id);
+    });
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed,
@@ -209,7 +207,9 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_destroy(khaoz_gpu_handle id, khaoz_gpu_
         return call(refusal, [&] {
             validation_delivery::require_outside(id);
             if (backend == legacy_backend::metal_native) {
-                khaoz::metal::destroy_gpu_device(id);
+                const auto loss = khaoz::metal::destroy_gpu_device(id);
+                if (loss && refusal != nullptr)
+                    *refusal = *loss;
             } else {
                 const auto device = registry().get<backend_device>(0, id, KHAOZ_GPU_KIND_DEVICE);
                 registry().detach_device(id);
@@ -242,6 +242,18 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_describe_diagnostics(khaoz_gpu_handle o
                                                               khaoz_gpu_device_diagnostic_info* result,
                                                               khaoz_gpu_refusal* refusal) {
     return route<khaoz::vulkan::legacy::device_describe_diagnostics>(owner, refusal, result);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_seed_pipeline_cache(khaoz_gpu_handle owner, const uint8_t* bytes,
+                                                             uint64_t byte_count, khaoz_gpu_refusal* refusal) {
+    return route<khaoz::vulkan::legacy::device_seed_pipeline_cache>(owner, refusal, bytes, byte_count);
+}
+
+khaoz_status KHAOZ_CALL khaoz_gpu_device_read_pipeline_cache(khaoz_gpu_handle owner, uint8_t* bytes,
+                                                             uint64_t byte_capacity,
+                                                             khaoz_gpu_pipeline_cache_info* result,
+                                                             khaoz_gpu_refusal* refusal) {
+    return route<khaoz::vulkan::legacy::device_read_pipeline_cache>(owner, refusal, bytes, byte_capacity, result);
 }
 
 khaoz_status KHAOZ_CALL khaoz_gpu_commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id,

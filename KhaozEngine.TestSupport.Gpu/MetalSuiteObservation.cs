@@ -26,11 +26,9 @@ internal static class MetalSuiteObservation
     static MetalValidationRecording? _recording;
     static Action? _complete;
 
-    internal static bool UsesSelectedProvider(string? assembly)
-        => assembly is "KhaozEngine.Render.Tests" or "KhaozEngine.TileEdit.Tests";
-
     internal static bool Observes(string assembly)
-        => UsesSelectedProvider(assembly) || assembly == "KhaozEngine.MapEditor.Tests" && !MetalTestProvider.IsCandidate;
+        => assembly is "KhaozEngine.Render.Tests" or "KhaozEngine.TileEdit.Tests"
+            || assembly == "KhaozEngine.MapEditor.Tests" && !MetalTestProvider.RunsCpp;
 
     internal static void ObserveExecution(string assembly)
     {

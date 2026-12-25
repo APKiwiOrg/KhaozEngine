@@ -1,4 +1,3 @@
-using System.Diagnostics.CodeAnalysis;
 using Silk.NET.Core.Loader;
 using Silk.NET.Vulkan;
 
@@ -10,7 +9,7 @@ internal static unsafe class VulkanInstanceVersion
 
     internal static uint Require(Vk vk)
     {
-        if (!TryQuery(vk, out Result result, out uint version, out string? missing))
+        if (!TryQuery(vk, out Result result, out uint version, out VulkanMissingRequirement missing))
             throw VulkanBackendProvider.ThisMachineCannot(missing);
 
         VulkanResultCodes.Require(result, EntryPoint);
@@ -21,7 +20,7 @@ internal static unsafe class VulkanInstanceVersion
     }
 
     internal static bool TryQuery(Vk vk, out Result result, out uint version,
-        [NotNullWhen(false)] out string? missing)
+        out VulkanMissingRequirement missing)
     {
         result = default;
         version = 0;
@@ -45,17 +44,20 @@ internal static unsafe class VulkanInstanceVersion
         fixed (uint* output = &version)
             result = query(output);
 
-        missing = null;
+        missing = default;
         return true;
     }
 
-    internal static string QueryFailed(int result)
-        => $"the Vulkan loader could not report its instance version ({EntryPoint} returned {(Result)result})";
+    internal static VulkanMissingRequirement QueryFailed(int result)
+        => new(VulkanBackendCreationRefusal.MachineUnsupported,
+            $"the Vulkan loader could not report its instance version ({EntryPoint} returned {(Result)result})");
 
-    internal static string MissingExport()
-        => $"the Vulkan loader exposes no {EntryPoint}. A Vulkan 1.0 loader is below the 1.3 floor";
+    internal static VulkanMissingRequirement MissingExport()
+        => new(VulkanBackendCreationRefusal.DriverTooOld,
+            $"the Vulkan loader exposes no {EntryPoint}. A Vulkan 1.0 loader is below the 1.3 floor");
 
-    internal static string BelowFloor(uint version)
-        => $"the Vulkan loader reports instance version {VulkanDeviceRequirements.FormatApiVersion(version)}, "
-            + "below the 1.3 floor this backend is built on";
+    internal static VulkanMissingRequirement BelowFloor(uint version)
+        => new(VulkanBackendCreationRefusal.DriverTooOld,
+            $"the Vulkan loader reports instance version {VulkanDeviceRequirements.FormatApiVersion(version)}, "
+            + "below the 1.3 floor this backend is built on");
 }

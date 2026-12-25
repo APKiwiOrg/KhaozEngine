@@ -5,6 +5,10 @@ namespace KhaozEngine.Gpu.Vulkan.Internal;
 internal readonly record struct VulkanMemoryPayload(ulong BufferBytes = 0, ulong TextureBytes = 0,
     ulong StagingCapacityBytes = 0);
 
+/// <summary>The totals one Vulkan device reports, whichever backend counted them.</summary>
+internal readonly record struct VulkanMemoryTotals(ulong Buffers, ulong Textures, ulong Staging, ulong Peak,
+    ulong Committed, ulong Resources);
+
 /// <summary>Separate resource-payload and native-allocation domains, under the allocator's lock.</summary>
 internal sealed class VulkanMemoryDiagnostics
 {
@@ -52,23 +56,28 @@ internal sealed class VulkanMemoryDiagnostics
     }
 
     internal GpuResourceMemorySnapshot Snapshot(bool invalid = false)
+        => Report(new(_buffers, _textures, _staging, _peak, _committed, (ulong)_payloads.Count), invalid,
+            _unknown != 0, _unknownPeak);
+
+    internal static GpuResourceMemorySnapshot Report(VulkanMemoryTotals totals, bool invalid, bool unknown = false,
+        bool unknownPeak = false)
     {
         GpuDiagnosticMetric Logical(ulong value, string source, string unit = "bytes") =>
             invalid ? Missing("Device disposed or lost.", unit, GpuDiagnosticStatus.Invalid)
-                : _unknown != 0 ? Missing("Some live allocation requests have no logical payload metadata.", unit)
+                : unknown ? Missing("Some live allocation requests have no logical payload metadata.", unit)
                 : Available(value, unit, source, GpuDiagnosticProvenance.LogicalPayload);
-        return new(Logical(_buffers, "Vulkan requested buffer payload, retained through native resource retirement"),
-            Logical(_textures, "Vulkan texel payload including mips, layers and samples, retained through native retirement"),
-            Logical(_staging, "Vulkan staging and ring capacity, overlaps buffer and staging-texture payload, do not add"),
+        return new(Logical(totals.Buffers, "Vulkan requested buffer payload, retained through native resource retirement"),
+            Logical(totals.Textures, "Vulkan texel payload including mips, layers and samples, retained through native retirement"),
+            Logical(totals.Staging, "Vulkan staging and ring capacity, overlaps buffer and staging-texture payload, do not add"),
             Missing("History is not identified by the resource API."),
             Missing("Scratch is not identified by the resource API."),
-            _unknownPeak ? Missing("Peak includes allocation requests without logical payload metadata.")
-                : Logical(_peak, "Vulkan peak buffer plus texture payload, excludes backing heaps"),
+            unknownPeak ? Missing("Peak includes allocation requests without logical payload metadata.")
+                : Logical(totals.Peak, "Vulkan peak buffer plus texture payload, excludes backing heaps"),
             invalid ? Missing("Device disposed or lost.", "count", GpuDiagnosticStatus.Invalid)
-                : Available((ulong)_payloads.Count, "count", "Vulkan live resource suballocations, including staging blocks",
+                : Available(totals.Resources, "count", "Vulkan live resource suballocations, including staging blocks",
                     GpuDiagnosticProvenance.LogicalPayload),
             invalid ? Missing("Device disposed or lost.", status: GpuDiagnosticStatus.Invalid)
-                : Available(_committed, "bytes", "vkAllocateMemory allocationSize, includes retained and retiring chunks, excludes driver-owned memory",
+                : Available(totals.Committed, "bytes", "vkAllocateMemory allocationSize, includes retained and retiring chunks, excludes driver-owned memory",
                     GpuDiagnosticProvenance.BackendAllocation),
             Missing("No native residency query is enabled. Committed allocation is not residency."),
             Missing("VK_EXT_memory_budget is not enabled. Heap size is not a memory budget."), null);

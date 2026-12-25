@@ -159,9 +159,13 @@ vulkan_surface::vulkan_surface(const window_lease& lease, PFN_vkGetInstanceProcA
     if (window.vulkan.destroy == nullptr)
         // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast) Vulkan returns this named command as PFN_vkVoidFunction.
         default_destroy_ = std::bit_cast<PFN_vkDestroySurfaceKHR>(loader_(instance_, "vkDestroySurfaceKHR"));
-    if (window.vulkan.create == nullptr || (window.vulkan.destroy == nullptr && default_destroy_ == nullptr))
+    if (window.vulkan.create == nullptr)
         refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
-                      "The host cannot create and destroy a Vulkan surface", {.kind = abi_u32(window.kind)});
+                      "The host cannot create a Vulkan surface", {.kind = abi_u32(window.kind)});
+    if (window.vulkan.destroy == nullptr && default_destroy_ == nullptr)
+        refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                      "The Vulkan driver lacks a window surface command", {.kind = abi_u32(window.kind)},
+                      "vkDestroySurfaceKHR");
     VkSurfaceKHR pending{};
     try {
         const auto [result, command] = window.vulkan.create(window, loader_, instance_, allocator_, &pending);

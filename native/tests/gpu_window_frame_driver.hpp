@@ -66,6 +66,16 @@ struct frame_driver {
         bool completed{};
     };
     std::unordered_map<VkFence, present_receipt> present_fences;
+    struct unfenced_present {
+        VkSwapchainKHR chain{};
+        uint32_t image{};
+        VkSemaphore waiting{};
+        bool reacquired{};
+    };
+    std::vector<unfenced_present> unfenced_presents;
+    std::vector<VkQueue> idle_waits;
+    VkResult next_queue_idle{VK_SUCCESS};
+    void (*on_queue_idle)(){};
     std::unordered_set<VkSwapchainKHR> live_chains;
     std::unordered_set<VkSwapchainKHR> retired_chains;
     std::vector<VkSwapchainKHR> old_chains;
@@ -73,6 +83,7 @@ struct frame_driver {
     VkFence held_present{};
     VkFence held_host_completion{};
     VkFence fail_next_fence_poll{};
+    VkResult fence_poll_failure{VK_ERROR_OUT_OF_HOST_MEMORY};
     VkSemaphore held_acquire{};
     uintptr_t chain_token{99};
     uintptr_t fence_token{1000};
@@ -127,6 +138,27 @@ struct frame_driver {
     }
     static VkSemaphore timeline() { return window_token<VkSemaphore>(5); }
 
+    bool present_reads(VkSwapchainKHR chain) const {
+        return std::ranges::any_of(
+                   present_fences,
+                   [&](const auto& item) { return item.second.chain == chain && !item.second.completed; }) ||
+               std::ranges::find(unfenced_presents, chain, &unfenced_present::chain) != unfenced_presents.end();
+    }
+
+    bool present_reads(VkSemaphore signal) const {
+        return std::ranges::any_of(
+                   present_fences,
+                   [&](const auto& item) { return item.second.waiting == signal && !item.second.completed; }) ||
+               std::ranges::find(unfenced_presents, signal, &unfenced_present::waiting) != unfenced_presents.end();
+    }
+
+    bool present_signal_busy(VkSemaphore signal) const {
+        return admission.maintenance ? present_reads(signal)
+                                     : std::ranges::any_of(unfenced_presents, [&](const auto& item) {
+                                           return item.waiting == signal && !item.reacquired;
+                                       });
+    }
+
     static VKAPI_ATTR VkResult VKAPI_CALL capabilities(VkPhysicalDevice, VkSurfaceKHR, VkSurfaceCapabilitiesKHR* out) {
         *out = active->caps;
         return VK_SUCCESS;
@@ -152,10 +184,7 @@ struct frame_driver {
     }
 
     static VKAPI_ATTR void VKAPI_CALL destroy_swapchain(VkDevice, VkSwapchainKHR chain, const VkAllocationCallbacks*) {
-        active->unsafe_release |=
-            !active->lost && std::ranges::any_of(active->present_fences, [&](const auto& receipt) {
-                return receipt.second.chain == chain && !receipt.second.completed;
-            });
+        active->unsafe_release |= !active->lost && active->present_reads(chain);
         active->live_chains.erase(chain);
         ++active->destroyed_chains;
     }
@@ -193,10 +222,7 @@ struct frame_driver {
                                                         const VkAllocationCallbacks* alloc) {
         if (handle == timeline())
             window_driver::destroy_timeline(dev, handle, alloc);
-        active->unsafe_release |= !active->lost && (handle == active->held_acquire ||
-                                                    std::ranges::any_of(active->present_fences, [&](const auto& item) {
-                                                        return item.second.waiting == handle && !item.second.completed;
-                                                    }));
+        active->unsafe_release |= !active->lost && (handle == active->held_acquire || active->present_reads(handle));
     }
 
     static VKAPI_ATTR VkResult VKAPI_CALL create_pool(VkDevice, const VkCommandPoolCreateInfo*,
@@ -321,6 +347,8 @@ struct frame_driver {
             return VK_ERROR_INITIALIZATION_FAILED;
         *index = static_cast<uint32_t>(self.acquired.size() % image_count);
         self.acquired.push_back(*index);
+        for (auto& receipt : self.unfenced_presents)
+            receipt.reacquired |= receipt.chain == chain && receipt.image == *index;
         self.acquire_signal = signal;
         if (self.acquired_chain != chain) {
             self.final_writer = 0;
@@ -381,10 +409,7 @@ struct frame_driver {
                     return VK_ERROR_INITIALIZATION_FAILED;
                 const auto signaled = info_data->pSignalSemaphoreInfos[0].semaphore;
                 if (signaled == timeline() || waited != timeline() || wait_value == 0 ||
-                    wait_value != self.final_writer ||
-                    std::ranges::any_of(
-                        self.present_fences,
-                        [&](const auto& item) { return item.second.waiting == signaled && !item.second.completed; }) ||
+                    wait_value != self.final_writer || self.present_signal_busy(signaled) ||
                     self.present_signal != VK_NULL_HANDLE)
                     return VK_ERROR_INITIALIZATION_FAILED;
                 self.present_wait = wait_value;
@@ -443,8 +468,9 @@ struct frame_driver {
         if (desc->swapchainCount != 1 || desc->waitSemaphoreCount != 1 ||
             *desc->pWaitSemaphores != self.present_signal || self.present_signal == VK_NULL_HANDLE ||
             *desc->pSwapchains != self.acquired_chain || *desc->pImageIndices != self.acquired.back() ||
-            fence == nullptr || fence->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR ||
-            fence->swapchainCount != 1)
+            (fence != nullptr) != self.admission.maintenance ||
+            (fence != nullptr &&
+             (fence->sType != VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_KHR || fence->swapchainCount != 1)))
             return VK_ERROR_INITIALIZATION_FAILED;
         const auto result = std::exchange(self.next_present_result, VK_SUCCESS);
         if (result == VK_ERROR_OUT_OF_HOST_MEMORY || result == VK_ERROR_OUT_OF_DEVICE_MEMORY)
@@ -453,7 +479,9 @@ struct frame_driver {
         self.presented_queue = queue;
         if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR)
             self.presented.push_back(*desc->pImageIndices);
-        if (result != VK_ERROR_DEVICE_LOST) {
+        if (result != VK_ERROR_DEVICE_LOST && fence == nullptr) {
+            self.unfenced_presents.push_back({self.acquired_chain, *desc->pImageIndices, self.present_signal});
+        } else if (result != VK_ERROR_DEVICE_LOST) {
             const auto current = fence->pFences[0];
             const bool hold = std::exchange(self.hold_next_present, false);
             self.present_fences.at(current) = {self.acquired_chain, self.present_signal, !hold};
@@ -462,6 +490,18 @@ struct frame_driver {
         }
         self.final_writer = 0;
         self.present_signal = VK_NULL_HANDLE;
+        return result;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL queue_idle(VkQueue queue) {
+        auto& self = *active;
+        self.idle_waits.push_back(queue);
+        if (const auto callback = std::exchange(self.on_queue_idle, nullptr); callback != nullptr)
+            callback();
+        const auto result = std::exchange(self.next_queue_idle, VK_SUCCESS);
+        self.lost |= result == VK_ERROR_DEVICE_LOST;
+        if (result == VK_SUCCESS && queue == self.presented_queue)
+            self.unfenced_presents.clear();
         return result;
     }
 
@@ -495,7 +535,7 @@ struct frame_driver {
         for (const auto fence : std::span{fences, count}) {
             if (timeout == 0 && fence == active->fail_next_fence_poll) {
                 active->fail_next_fence_poll = VK_NULL_HANDLE;
-                return VK_ERROR_OUT_OF_HOST_MEMORY;
+                return active->fence_poll_failure;
             }
             if (!active->present_fences.at(fence).completed)
                 return VK_TIMEOUT;
@@ -519,6 +559,37 @@ struct frame_driver {
         return active->held_present != VK_NULL_HANDLE ? VK_TIMEOUT : window_driver::wait_idle(device);
     }
 
+    static std::vector<uint8_t> pipeline_cache_data() {
+        VkPhysicalDeviceProperties adapter{};
+        window_driver::properties(window_driver::second(), &adapter);
+        VkPipelineCacheHeaderVersionOne header{
+            sizeof(header), VK_PIPELINE_CACHE_HEADER_VERSION_ONE, adapter.vendorID, adapter.deviceID, {}};
+        std::ranges::copy(adapter.pipelineCacheUUID, header.pipelineCacheUUID);
+        std::vector<uint8_t> data(sizeof(header));
+        std::memcpy(data.data(), &header, sizeof(header));
+        constexpr std::string_view pipelines{"window frame driver"};
+        data.insert(data.end(), pipelines.begin(), pipelines.end());
+        return data;
+    }
+
+    static VKAPI_ATTR VkResult VKAPI_CALL create_pipeline_cache(VkDevice, const VkPipelineCacheCreateInfo*,
+                                                                const VkAllocationCallbacks*, VkPipelineCache* out) {
+        *out = window_token<VkPipelineCache>(960);
+        return VK_SUCCESS;
+    }
+
+    static VKAPI_ATTR void VKAPI_CALL destroy_pipeline_cache(VkDevice, VkPipelineCache, const VkAllocationCallbacks*) {}
+
+    static VKAPI_ATTR VkResult VKAPI_CALL read_pipeline_cache(VkDevice, VkPipelineCache, size_t* size, void* out) {
+        const auto data = pipeline_cache_data();
+        if (out != nullptr && *size < data.size())
+            return VK_INCOMPLETE;
+        *size = data.size();
+        if (out != nullptr)
+            std::ranges::copy(data, static_cast<uint8_t*>(out));
+        return VK_SUCCESS;
+    }
+
     static VKAPI_ATTR VkResult VKAPI_CALL create_query_pool(VkDevice, const VkQueryPoolCreateInfo*,
                                                             const VkAllocationCallbacks*, VkQueryPool* pool) {
         *pool = window_token<VkQueryPool>(800);
@@ -534,6 +605,10 @@ struct frame_driver {
     static PFN_vkVoidFunction device_proc(std::string_view name) {
         static const std::pair<std::string_view, PFN_vkVoidFunction> commands[]{
             {"vkDeviceWaitIdle", window_driver::command(device_idle)},
+            {"vkQueueWaitIdle", window_driver::command(queue_idle)},
+            {"vkCreatePipelineCache", window_driver::command(create_pipeline_cache)},
+            {"vkDestroyPipelineCache", window_driver::command(destroy_pipeline_cache)},
+            {"vkGetPipelineCacheData", window_driver::command(read_pipeline_cache)},
             {"vkCreateQueryPool", window_driver::command(create_query_pool)},
             {"vkDestroyQueryPool", window_driver::command(destroy_query_pool)},
             {"vkCmdResetQueryPool", window_driver::command(reset_queries)},

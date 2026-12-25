@@ -71,7 +71,7 @@ def on_machine(args):
 
     bundle = Bundle(ROOT.parent)
     if args.command == "begin":
-        return begin(bundle, args.kind, args.minutes, args.since)
+        return begin(bundle, args.kind, args.minutes, args.since, args.fences)
     return stage(bundle, args.command)
 
 
@@ -90,6 +90,7 @@ def main():
     start.add_argument("kind", choices=(HARDWARE, REHEARSAL))
     start.add_argument("--minutes", type=int, required=True, help="Minute after which no test goes on")
     start.add_argument("--since", type=float, help="When the job began, in seconds since 1970. Now by default")
+    start.add_argument("--fences", action="store_true", help="Each loader and the driver here offer present fences")
     for name in STAGES:
         commands.add_parser(name)
     result = commands.add_parser("verdict", help="Judge the uploaded evidence")

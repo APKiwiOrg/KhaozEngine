@@ -1,5 +1,6 @@
 #include "khaoz/khaoz_platform.h"
 #include "platform/platform_state.hpp"
+#include "platform/platform_video_driver.hpp"
 #include "platform_replay.hpp"
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
 #include "platform_lease.hpp"
@@ -15,9 +16,11 @@
 #include <limits>
 #include <memory>
 #include <ostream>
+#include <span>
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -28,13 +31,22 @@
 // The dummy driver supports relative mode but does not assign keyboard focus.
 extern "C" void ke_test_inject_clipboard_read_fault();
 extern "C" bool SDL_SetKeyboardFocus(SDL_Window* window);
+extern "C" void SDL_SetMouseFocus(SDL_Window* window);
 extern "C" bool SDL_GetRelativeMouseMode();
+extern "C" void ke_test_accept_borders();
+extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #if defined(KHAOZ_PLATFORM_WINDOW_LEASE)
 extern "C" void ke_test_set_pixel_density(SDL_Window* window, float density);
-extern "C" bool SDL_SendWindowEvent(SDL_Window* window, SDL_EventType type, int first, int second);
 #endif
 extern "C" void SDL_SendMouseMotion(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, bool relative, float x,
                                     float y);
+extern "C" void SDL_SendMouseButton(Uint64 timestamp, SDL_Window* window, SDL_MouseID mouse_id, Uint8 button,
+                                    bool down);
+extern "C" int SDL_AddTouch(SDL_TouchID touch, SDL_TouchDeviceType type, const char* name);
+extern "C" void SDL_SendTouch(Uint64 timestamp, SDL_TouchID touch, SDL_FingerID finger, SDL_Window* window,
+                              SDL_EventType type, float x, float y, float pressure);
+extern "C" void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID touch, SDL_FingerID finger, SDL_Window* window,
+                                    float x, float y, float pressure);
 
 namespace {
 using khaoz::platform::test::Batch;
@@ -46,6 +58,8 @@ static_assert(sizeof(khaoz_platform_event) == 60);
 static_assert(sizeof(khaoz_platform_gamepad) == 32);
 static_assert(sizeof(khaoz_platform_metrics) == 48);
 static_assert(sizeof(khaoz_platform_poll_result) == 72);
+
+constexpr SDL_TouchID touch_screen = 7;
 
 void focus(SDL_WindowID window, bool focused) {
     SDL_Event event{};
@@ -140,6 +154,48 @@ struct VirtualPad {
             SDL_DetachVirtualJoystick(id);
             id = 0;
         }
+    }
+};
+
+struct PointerSample {
+    uint32_t kind;
+    float x, y, dx, dy;
+    bool operator==(const PointerSample&) const = default;
+};
+
+struct TouchedWindow {
+    Window window;
+    SDL_Window* native{};
+    Batch<> batch;
+
+    void open(const char* title) {
+        select_driver("dummy");
+        window.create(title);
+        native = SDL_GetWindowFromID(window.route(title));
+        REQUIRE(SDL_AddTouch(touch_screen, SDL_TOUCH_DEVICE_DIRECT, "screen") >= 0);
+        REQUIRE(SDL_SetKeyboardFocus(native));
+        read();
+    }
+
+    void touch(SDL_EventType type, float x, float y, SDL_FingerID finger = 1, SDL_TouchID device = touch_screen) const {
+        if (type == SDL_EVENT_FINGER_MOTION)
+            SDL_SendTouchMotion(0, device, finger, native, x, y, 1.0f);
+        else
+            SDL_SendTouch(0, device, finger, native, type, x, y, 1.0f);
+    }
+
+    std::vector<PointerSample> read() {
+        pump();
+        REQUIRE(batch.poll(window) == KHAOZ_OK);
+        std::vector<PointerSample> samples;
+        for (const auto& event : std::span(batch.events).first(batch.result.event_count)) {
+            if (event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_MOVE || event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_DOWN ||
+                event.kind == KHAOZ_PLATFORM_EVENT_MOUSE_UP) {
+                CHECK(event.code == 0);
+                samples.push_back({event.kind, event.x, event.y, event.dx, event.dy});
+            }
+        }
+        return samples;
     }
 };
 
@@ -312,6 +368,31 @@ TEST_CASE("WindowAbiLifecycle") {
     CHECK(SDL_WasInit(0) == 0);
 }
 
+TEST_CASE("WindowAbiMaximizedFlag") {
+    select_driver();
+    Window window;
+    window.create("maximized");
+    SDL_Window* native = SDL_GetWindowFromID(window.route("maximized"));
+    const auto shows = [&](uint32_t flag) {
+        khaoz_platform_metrics metrics{};
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_metrics(window.handle, &metrics, &result) == KHAOZ_OK);
+        return (metrics.flags & flag) != 0;
+    };
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MINIMIZED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+    CHECK(shows(KHAOZ_PLATFORM_WINDOW_MINIMIZED));
+
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0));
+    REQUIRE(SDL_SendWindowEvent(native, SDL_EVENT_WINDOW_RESTORED, 0, 0));
+    CHECK_FALSE(shows(KHAOZ_PLATFORM_WINDOW_MAXIMIZED));
+}
+
 TEST_CASE("WindowAbiOrderedRetainedBatch") {
     select_driver();
     Window first;
@@ -478,6 +559,214 @@ TEST_CASE("WindowAbiFocusRepeatCapture") {
     CHECK(physical_motion.dy == 5);
     CHECK(full.events.back().kind == KHAOZ_PLATFORM_EVENT_CAPTURE);
     CHECK(full.events.back().code == 0);
+}
+
+TEST_CASE("WindowAbiTouchIsTheLeftButton") {
+    TouchedWindow target;
+    target.open("touch");
+    const auto tap = [](float x) {
+        return std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, x, 24, 0, 0},
+                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, x, 24, 0, 0},
+                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, x, 24, 0, 0}};
+    };
+    const auto tapped = [](TouchedWindow& touched, float x, SDL_FingerID finger = 1) {
+        touched.touch(SDL_EVENT_FINGER_DOWN, x / 64, 0.5f, finger);
+        touched.touch(SDL_EVENT_FINGER_UP, x / 64, 0.5f, finger);
+        return touched.read();
+    };
+
+    SUBCASE("only the first finger counts") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.75f, 0.75f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.25f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.5f, 0.25f, 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 2.0f, -1.0f);
+        target.touch(SDL_EVENT_FINGER_UP, 2.0f, -1.0f);
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 32, 24, 16, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 63, 0, 31, -24},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 63, 0, 0, 0}});
+    }
+    SUBCASE("a held key counts from the moment of the touch") {
+        SDL_SetModState(SDL_KMOD_LSHIFT);
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetModState(SDL_KMOD_NONE);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        REQUIRE(target.read() == tap(16));
+        CHECK(target.batch.events[1].modifiers == KHAOZ_PLATFORM_MOD_SHIFT);
+        CHECK(target.batch.events[2].modifiers == 0);
+    }
+    SUBCASE("a trackpad and a pen already are the pointer") {
+        for (const SDL_TouchID device : {SDL_MOUSE_TOUCHID, SDL_PEN_TOUCHID}) {
+            REQUIRE(SDL_AddTouch(device, SDL_TOUCH_DEVICE_INDIRECT_ABSOLUTE, "pointer") >= 0);
+            target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f, 1, device);
+            target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f, 1, device);
+            target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f, 1, device);
+            CHECK(target.read().empty());
+        }
+    }
+    SUBCASE("a captured pointer has no place") {
+        CHECK(tapped(target, 16) == tap(16));
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_set_capture(target.window.handle, 1, &result) == KHAOZ_OK);
+        for (const float place : {0.25f, 0.75f}) {
+            target.touch(SDL_EVENT_FINGER_DOWN, place, place);
+            target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, place);
+            target.touch(SDL_EVENT_FINGER_UP, 0.5f, place);
+        }
+        // The way from one touch to the next must not turn the camera.
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                          {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 16, 24, 0, 0}});
+    }
+    SUBCASE("capture ends during the touch") {
+        const auto capture = [&](uint32_t enabled) {
+            khaoz_platform_result result{};
+            REQUIRE(khaoz_platform_window_set_capture(target.window.handle, enabled, &result) == KHAOZ_OK);
+        };
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        capture(1);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
+        capture(0);
+        REQUIRE(target.read().size() == 2);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.625f, 0.5f);
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 40, 24, 8, 0}});
+    }
+    SUBCASE("the mouse leaves during the touch") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetMouseFocus(nullptr);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        const auto samples = target.read();
+        REQUIRE(samples.size() >= 3);
+        CHECK(samples.back() == tap(16).back());
+    }
+    SUBCASE("a mouse and a pen still move during the touch") {
+        for (const SDL_MouseID device : {SDL_MouseID{0}, SDL_PEN_MOUSEID}) {
+            target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+            SDL_SendMouseMotion(0, target.native, device, false, 60, 40);
+            target.touch(SDL_EVENT_FINGER_MOTION, 0.5f, 0.5f);
+            target.touch(SDL_EVENT_FINGER_UP, 0.5f, 0.5f);
+            CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 16, 24, 0, 0},
+                                                              {KHAOZ_PLATFORM_EVENT_MOUSE_DOWN, 16, 24, 0, 0},
+                                                              {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 60, 40, 44, 16},
+                                                              {KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 32, 24, 16, 0},
+                                                              {KHAOZ_PLATFORM_EVENT_MOUSE_UP, 32, 24, 0, 0}});
+        }
+    }
+    SUBCASE("the mouse goes on from the place of the finger") {
+        SDL_SendMouseMotion(0, target.native, 0, false, 5, 5);
+        target.read();
+        CHECK(tapped(target, 48) == tap(48));
+        SDL_SendMouseMotion(0, target.native, 0, false, 49, 24);
+        CHECK(target.read() == std::vector<PointerSample>{{KHAOZ_PLATFORM_EVENT_MOUSE_MOVE, 49, 24, 1, 0}});
+        CHECK(tapped(target, 16) == tap(16));
+        SDL_SendMouseButton(0, target.native, 0, SDL_BUTTON_LEFT, true);
+        SDL_SendMouseButton(0, target.native, 0, SDL_BUTTON_LEFT, false);
+        CHECK(target.read() == std::vector<PointerSample>{tap(16)[1], tap(16)[2]});
+    }
+    SUBCASE("the system cancels the touch") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_CANCELED, 0.25f, 0.5f);
+        CHECK(target.read() == tap(16));
+        CHECK(tapped(target, 32) == tap(32));
+    }
+    SUBCASE("the window loses the focus") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        CHECK(target.read().size() == 2);
+        SDL_SetKeyboardFocus(nullptr);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f);
+        CHECK(target.read().empty());
+        // A touch that activates the window does not press, as the first click of a mouse does not.
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        SDL_SetKeyboardFocus(target.native);
+        target.touch(SDL_EVENT_FINGER_UP, 0.25f, 0.5f);
+        CHECK(target.read() == std::vector<PointerSample>{tap(16).front(), tap(16).back()});
+        CHECK(tapped(target, 32) == tap(32));
+    }
+    SUBCASE("the input queue overruns") {
+        target.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+        for (int i = 0; i < 1100; ++i)
+            target.touch(SDL_EVENT_FINGER_MOTION, i % 2 == 0 ? 0.5f : 0.25f, 0.5f);
+        pump();
+        REQUIRE(target.batch.poll(target.window) == KHAOZ_ERROR_FAULTED);
+        target.touch(SDL_EVENT_FINGER_MOTION, 0.75f, 0.5f);
+        target.touch(SDL_EVENT_FINGER_UP, 0.75f, 0.5f);
+        CHECK(target.read().empty());
+        CHECK(tapped(target, 16) == tap(16));
+    }
+    SUBCASE("the window closes under the finger") {
+        const auto close = [](TouchedWindow& touched) {
+            touched.touch(SDL_EVENT_FINGER_DOWN, 0.25f, 0.5f);
+            pump();
+            khaoz_platform_result result{};
+            REQUIRE(khaoz_platform_window_destroy(std::exchange(touched.window.handle, nullptr), &result) == KHAOZ_OK);
+        };
+        TouchedWindow second;
+        second.open("touch, second");
+        close(target);
+        CHECK(tapped(second, 32, 2) == tap(32));
+        close(second);
+        REQUIRE(SDL_WasInit(SDL_INIT_VIDEO) == 0);
+        TouchedWindow restarted;
+        restarted.open("touch, restarted");
+        CHECK(tapped(restarted, 32, 3) == tap(32));
+    }
+}
+
+TEST_CASE("WindowAbiDisplaySleepsOutsideFullscreen") {
+    select_driver();
+    const auto open = [](Window& window, const char* title) {
+        window.create(title);
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_show(window.handle, 0, &result) == KHAOZ_OK);
+        pump();
+        return SDL_GetWindowFromID(window.route(title));
+    };
+    const auto send = [](SDL_Window* native, SDL_EventType type) {
+        REQUIRE(SDL_SendWindowEvent(native, type, 0, 0));
+        pump();
+    };
+    Window window;
+    auto* native = open(window, "display sleep");
+    CHECK(SDL_ScreenSaverEnabled());
+
+    SUBCASE("fullscreen") {
+        send(native, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_MINIMIZED);
+        CHECK(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_RESTORED);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
+    SUBCASE("borderless") {
+        ke_test_accept_borders();
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_set_bordered(window.handle, 0, &result) == KHAOZ_OK);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_MINIMIZED);
+        CHECK(SDL_ScreenSaverEnabled());
+        send(native, SDL_EVENT_WINDOW_RESTORED);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        REQUIRE(khaoz_platform_window_set_bordered(window.handle, 1, &result) == KHAOZ_OK);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
+    SUBCASE("two windows") {
+        Window other;
+        auto* second = open(other, "display sleep, second");
+        send(native, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        send(second, SDL_EVENT_WINDOW_ENTER_FULLSCREEN);
+        send(native, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN);
+        CHECK_FALSE(SDL_ScreenSaverEnabled());
+        khaoz_platform_result result{};
+        REQUIRE(khaoz_platform_window_destroy(std::exchange(other.handle, nullptr), &result) == KHAOZ_OK);
+        CHECK(SDL_ScreenSaverEnabled());
+    }
 }
 
 TEST_CASE("WindowAbiOverflowResynchronizes") {
@@ -728,6 +1017,30 @@ TEST_CASE("FullscreenSettlementEvidence") {
         CHECK_FALSE(fullscreen_unsettled_after_sync(false, true, driver));
         CHECK(fullscreen_unsettled_after_sync(true, true, driver) == (driver == "x11"));
     }
+}
+
+TEST_CASE("VideoDriverOrder") {
+    using khaoz::platform::FrameOffer;
+    using khaoz::platform::video_driver_order;
+    const char* order = video_driver_order(nullptr, FrameOffer::missing);
+    REQUIRE(order != nullptr);
+    CHECK(std::string_view(order) == "x11,wayland");
+    CHECK(video_driver_order(nullptr, FrameOffer::offered) == nullptr);
+    CHECK(video_driver_order(nullptr, FrameOffer::unknown) == nullptr);
+    for (const char* chosen : {"wayland", "x11", "no such driver", ""}) {
+        CAPTURE(chosen);
+        CHECK(video_driver_order(chosen, FrameOffer::missing) == nullptr);
+    }
+}
+
+TEST_CASE("WindowAbiDesktopDriverChoice") {
+    const char* driver = SDL_getenv("KE_NATIVE_DESKTOP_TEST_DRIVER");
+    REQUIRE(driver != nullptr);
+    Window window;
+    window.create("desktop driver choice");
+    const auto text = [](const char* value) { return std::string_view(value == nullptr ? "" : value); };
+    CHECK(text(SDL_GetCurrentVideoDriver()) == text(driver));
+    CHECK(text(SDL_GetHint(SDL_HINT_VIDEO_DRIVER)) == text(SDL_getenv("KE_NATIVE_DESKTOP_TEST_ORDER")));
 }
 
 TEST_CASE("WindowAbiDesktopDriver") {

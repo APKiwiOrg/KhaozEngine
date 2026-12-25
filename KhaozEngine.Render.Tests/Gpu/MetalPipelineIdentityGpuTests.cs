@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Text;
 using KhaozEngine.Gpu;
@@ -8,23 +9,10 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 public sealed class MetalPipelineIdentityGpuTests
 {
+    public static TheoryData<GpuPipelineProperty> PipelineProperties { get; } = new(Enum.GetValues<GpuPipelineProperty>());
+
     [MetalCandidateTheory]
-    [InlineData(GpuPipelineProperty.Layout)]
-    [InlineData(GpuPipelineProperty.Topology)]
-    [InlineData(GpuPipelineProperty.Cull)]
-    [InlineData(GpuPipelineProperty.Fill)]
-    [InlineData(GpuPipelineProperty.FrontFace)]
-    [InlineData(GpuPipelineProperty.DepthClip)]
-    [InlineData(GpuPipelineProperty.DepthTest)]
-    [InlineData(GpuPipelineProperty.DepthWrite)]
-    [InlineData(GpuPipelineProperty.DepthComparison)]
-    [InlineData(GpuPipelineProperty.Blend)]
-    [InlineData(GpuPipelineProperty.BlendConstant)]
-    [InlineData(GpuPipelineProperty.VertexFormat)]
-    [InlineData(GpuPipelineProperty.VertexStep)]
-    [InlineData(GpuPipelineProperty.ColorFormat)]
-    [InlineData(GpuPipelineProperty.DepthFormat)]
-    [InlineData(GpuPipelineProperty.SampleCount)]
+    [MemberData(nameof(PipelineProperties))]
     public void GraphicsPipelineIdentityFollowsItsDescription(GpuPipelineProperty changed)
     {
         using var device = MetalTestProvider.CreateHeadless();
@@ -36,7 +24,7 @@ public sealed class MetalPipelineIdentityGpuTests
     {
         const string source = "khaozengine.bundle-msl/1", emitted = "msl.utf8/1";
         using var device = MetalTestProvider.CreateHeadless();
-        var program = GpuPipelineIdentities.Program;
+        var program = GpuPipelineIdentities.Program();
         byte[] vertex = Encoding.UTF8.GetBytes(program.Vertex.Msl), fragment = Encoding.UTF8.GetBytes(program.Fragment.Msl);
         var identity = GpuPipelineIdentities.Read(device);
 

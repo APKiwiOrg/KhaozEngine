@@ -1,3 +1,5 @@
+using System;
+using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -6,27 +8,17 @@ namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
 public sealed partial class CandidateTests
 {
+    // The library refuses a step rate above one.
+    public static TheoryData<GpuPipelineProperty> PipelineProperties { get; }
+        = new(Enum.GetValues<GpuPipelineProperty>().Except([GpuPipelineProperty.VertexStepRate]));
+
     [NativeTheory]
-    [InlineData(GpuPipelineProperty.Layout)]
-    [InlineData(GpuPipelineProperty.Topology)]
-    [InlineData(GpuPipelineProperty.Cull)]
-    [InlineData(GpuPipelineProperty.Fill)]
-    [InlineData(GpuPipelineProperty.FrontFace)]
-    [InlineData(GpuPipelineProperty.DepthClip)]
-    [InlineData(GpuPipelineProperty.DepthTest)]
-    [InlineData(GpuPipelineProperty.DepthWrite)]
-    [InlineData(GpuPipelineProperty.DepthComparison)]
-    [InlineData(GpuPipelineProperty.Blend)]
-    [InlineData(GpuPipelineProperty.BlendConstant)]
-    [InlineData(GpuPipelineProperty.VertexFormat)]
-    [InlineData(GpuPipelineProperty.VertexStep)]
-    [InlineData(GpuPipelineProperty.ColorFormat)]
-    [InlineData(GpuPipelineProperty.DepthFormat)]
-    [InlineData(GpuPipelineProperty.SampleCount)]
+    [MemberData(nameof(PipelineProperties))]
     public void GraphicsPipelineIdentityFollowsItsDescription(GpuPipelineProperty changed)
     {
         using var device = Open();
-        GpuPipelineIdentities.AssertFollows(device, changed);
+        // The library applies the scissor to every pipeline, so the flag makes no other pipeline.
+        GpuPipelineIdentities.AssertFollows(device, changed, ignored: GpuPipelineProperty.Scissor);
         AssertValidated(device);
     }
 
@@ -35,7 +27,7 @@ public sealed partial class CandidateTests
     {
         const string source = "khaozengine.bundle-spirv/1", artifact = "spirv.bytes/1";
         using var device = Open();
-        var program = GpuPipelineIdentities.Program;
+        var program = GpuPipelineIdentities.Program();
         var vertex = program.Vertex.Spirv.Span;
         var fragment = program.Fragment.Spirv.Span;
         var identity = GpuPipelineIdentities.Read(device);

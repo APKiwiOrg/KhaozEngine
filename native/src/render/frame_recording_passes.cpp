@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
+#include "interior_cut_pass.hpp"
 #include "outline_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
@@ -27,6 +28,9 @@ namespace {
 
 pass_list production_passes(recording_calls& calls) {
     pass_list passes;
+    auto cut = std::make_unique<interior_cut_pass>();
+    const auto& interiors = *cut;
+    passes.push_back(std::move(cut));
     auto snapshot = std::make_unique<transition_snapshot>();
     const auto& frozen = *snapshot;
     passes.push_back(std::move(snapshot));
@@ -53,10 +57,10 @@ pass_list production_passes(recording_calls& calls) {
     auto decal_upload = std::make_unique<ground_decal_upload>();
     auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
-    auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins);
+    auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins, interiors);
     const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
-    auto point = std::make_unique<point_shadow_pass>(buffers, skins);
+    auto point = std::make_unique<point_shadow_pass>(buffers, skins, interiors);
     auto* point_shadows = calls.point_shadows = point.get();
     passes.push_back(std::move(point));
     auto caustics = std::make_unique<water_caustic_pass>();

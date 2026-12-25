@@ -1,5 +1,6 @@
 #pragma once
 
+#include "interior_fields.hpp"
 #include "khaoz/khaoz_assets.h"
 #include "mesh_bounds.hpp"
 #include "outline_mesh_lookup.hpp"
@@ -55,7 +56,8 @@ struct texture_view {
 class asset_store {
   public:
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu) {}
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu) {
+    }
 
     void initialize();
     void abandon() noexcept;
@@ -78,6 +80,10 @@ class asset_store {
         return water_fields_.create(desc);
     }
     [[nodiscard]] water_field_store& water_fields() noexcept { return water_fields_; }
+    resource_token create_interior_field(const khaoz_assets_interior_field_desc& desc) {
+        return interior_fields_.create(desc);
+    }
+    [[nodiscard]] interior_field_store& interior_fields() noexcept { return interior_fields_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
@@ -207,6 +213,7 @@ class asset_store {
     std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
     water_field_store water_fields_;
+    interior_field_store interior_fields_;
 };
 
 } // namespace khaoz::render

@@ -89,6 +89,13 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_assets_abi_layout(uint32_t member) {
         offsetof(khaoz_assets_water_spectrum_desc, slope_variance),
         offsetof(khaoz_assets_water_spectrum_desc, mean_wave_number),
         offsetof(khaoz_assets_water_spectrum_desc, significant_height),
+        sizeof(khaoz_assets_interior_field_desc),
+        offsetof(khaoz_assets_interior_field_desc, size),
+        offsetof(khaoz_assets_interior_field_desc, version),
+        offsetof(khaoz_assets_interior_field_desc, caller_key),
+        offsetof(khaoz_assets_interior_field_desc, pixels),
+        offsetof(khaoz_assets_interior_field_desc, pixel_bytes),
+        offsetof(khaoz_assets_interior_field_desc, cells),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : UINT32_MAX;
 }

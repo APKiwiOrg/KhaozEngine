@@ -193,6 +193,9 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Water.Surfaces).CopyTo(bytes),
             count: static (in Inputs input) => input.Water.Surfaces.Length,
             present: static (in Inputs input) => !input.Water.Surfaces.IsEmpty),
+        Block.Of<khaoz_render_interior_cut>(KHAOZ_RENDER_BLOCK_INTERIOR_CUT,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.InteriorCut),
+            present: static (in Inputs input) => input.Settings.InteriorCut.field_key != 0),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

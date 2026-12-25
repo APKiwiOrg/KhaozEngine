@@ -39,9 +39,9 @@ internal sealed class NativeHighlights
         _internalToDisplayLog2 = internalToDisplayLog2;
     }
 
-    internal void AddSilhouette(ulong meshKey, in Matrix4x4 world, Color color, float width)
+    internal void AddSilhouette(ulong meshKey, in Matrix4x4 world, Color color, float width, bool cutInsideInteriors)
     {
-        var row = new khaoz_render_silhouette { mesh_key = meshKey, width = width };
+        var row = new khaoz_render_silhouette { mesh_key = meshKey, width = width, flags = CutFlag(cutInsideInteriors) };
         Write(row.transform, in world);
         color.ToVector4().CopyTo(row.color);
         _silhouettes.Add(row);
@@ -62,7 +62,8 @@ internal sealed class NativeHighlights
         _groups.Add(row);
     }
 
-    internal void AddRigidPart(ulong meshKey, in Matrix4x4 world, RenderAnchor? anchor, float dissolve, bool complement)
+    internal void AddRigidPart(ulong meshKey, in Matrix4x4 world, RenderAnchor? anchor, float dissolve, bool complement,
+        bool cutInsideInteriors)
     {
         RenderAnchor at = anchor.GetValueOrDefault();
         AddPart(new khaoz_render_outline_part
@@ -72,7 +73,7 @@ internal sealed class NativeHighlights
             anchor_y = at.Y,
             anchor_z = at.Z,
             kind = (uint)KHAOZ_RENDER_OUTLINE_RIGID,
-            flags = anchor.HasValue ? (uint)KHAOZ_RENDER_RIGID_ANCHORED : 0,
+            flags = (anchor.HasValue ? (uint)KHAOZ_RENDER_RIGID_ANCHORED : 0) | CutFlag(cutInsideInteriors),
         }, in world, dissolve, complement);
     }
 
@@ -96,6 +97,9 @@ internal sealed class NativeHighlights
         _parts.Add(row);
         CollectionsMarshal.AsSpan(_groups)[^1].part_count++;
     }
+
+    static uint CutFlag(bool cutInsideInteriors) =>
+        cutInsideInteriors ? (uint)KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS : 0;
 
     static void Write(Span<float> target, in Matrix4x4 value) => MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
 }

@@ -17,6 +17,7 @@ extern "C" {
 #define KHAOZ_ASSETS_WATER_SPECTRUM_MAX_CASCADES 3u
 #define KHAOZ_ASSETS_WATER_DOMAIN_VERSION 1u
 #define KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES 16777216u
+#define KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE 4096u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -27,7 +28,8 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_SKINNED_MESH = 6,
     KHAOZ_ASSETS_WATER_OPTICS = 7,
     KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
-    KHAOZ_ASSETS_WATER_SPECTRUM = 9
+    KHAOZ_ASSETS_WATER_SPECTRUM = 9,
+    KHAOZ_ASSETS_INTERIOR_FIELD = 10
 };
 
 enum khaoz_assets_field {
@@ -148,6 +150,17 @@ typedef struct khaoz_assets_water_spectrum_desc {
     float mean_wave_number[3]; /* Weighted by energy, in radians per metre. */
     float significant_height;  /* Metres, over every cascade. */
 } khaoz_assets_water_spectrum_desc;
+
+/* The spans that an interior cut takes out of opted-in rigid geometry, one per cell of a square window. */
+typedef struct khaoz_assets_interior_field_desc {
+    uint32_t size;        /* sizeof(khaoz_assets_interior_field_desc), in bytes. */
+    uint32_t version;     /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;  /* Nonzero facade identity used by frame packets. */
+    const void* pixels;   /* Packed rows along +Z of one RGBA8 texel per cell along +X: the floor code in R and G and */
+                          /* the top code in B and A, high byte first. A top at or below its floor cuts nothing. */
+    uint32_t pixel_bytes; /* Exactly cells times cells times four. */
+    uint32_t cells;       /* Cells per side, from 1 to KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE. */
+} khaoz_assets_interior_field_desc;
 
 typedef struct khaoz_assets_material_desc {
     uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
@@ -288,6 +301,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_rende
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token renderer,
                                                                 khaoz_render_resource_token field, void* pixels,
                                                                 uint32_t pixel_bytes, khaoz_render_refusal* refusal);
+
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_interior_field_create(khaoz_renderer_token renderer,
+                                                                     const khaoz_assets_interior_field_desc* desc,
+                                                                     khaoz_render_resource_token* field,
+                                                                     khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup immediately and retain the texels until release. Record a view without the field before */
+/* its release: until the next successful record a new material or shadow layout is refused. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_interior_field_unpublish(khaoz_renderer_token renderer,
+                                                                        khaoz_render_resource_token field,
+                                                                        khaoz_render_refusal* refusal);
+
+/* Synchronous readback of a live field into exactly the bytes it was created from. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_interior_field_read(khaoz_renderer_token renderer,
+                                                                   khaoz_render_resource_token field, void* pixels,
+                                                                   uint32_t pixel_bytes, khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release views before their source, meshes before their materials and materials before their textures. */

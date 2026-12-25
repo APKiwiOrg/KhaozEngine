@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
@@ -33,6 +34,9 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     internal Render3DPreview Preview => _preview;
 
     internal Scene3D Scene => _preview.Scene;
+
+    /// <summary>Whether a native row traces the fixture that runs on this thread.</summary>
+    internal static bool Traces => s_trace is not null;
 
     internal static List<Shot> Trace(RendererKind renderer, Action fixture)
     {
@@ -99,6 +103,17 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     /// <summary>The motion target of the renderer that drew the last frame.</summary>
     internal static MotionTargetReadback ReadMotion(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeMotionTarget() : scene.ReadMotionTargetForTests();
+
+    /// <summary>The render-relative cascade matrices of the renderer that drew the last frame.</summary>
+    internal static Matrix4x4[] ReadCascadeFit(Scene3D scene)
+    {
+        if (scene.LastFrameRenderer == RendererKind.Managed) return scene.CascadeFitRelativeForTests.ToArray();
+        const uint kind = (uint)KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL;
+        const int countLane = 64;
+        var tail = new float[scene.CopyNativeRecordedDiagnostics(kind, []) / sizeof(float)];
+        scene.CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(tail.AsSpan()));
+        return MemoryMarshal.Cast<float, Matrix4x4>(tail)[..(int)tail[countLane]].ToArray();
+    }
 
     /// <summary>The atlas rows a light was given by the renderer that drew the last frame, or -1.</summary>
     internal static (int Base, int Transient) ReadPointShadowRows(Scene3D scene, int light)

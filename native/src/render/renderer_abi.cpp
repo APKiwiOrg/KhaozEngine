@@ -418,6 +418,7 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
             if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
+            frame.interior_fields = entry.state->assets.interior_fields().lookup();
             frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
             frame.outline_meshes = entry.state->assets.outline_meshes(skins);
 
@@ -552,6 +553,10 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
+            // The host can release the field after the preparation, and no shader may read a window without it.
+            const auto& interiors = entry.state->assets.interior_fields();
+            if (const auto field = frame.images.interior.field; field != 0 && interiors.texels(field).id() == 0)
+                entry.frames.drop_interior_cut();
             details.feature = frame.first_unported_feature(device.max_color_attachments);
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;

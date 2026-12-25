@@ -1,5 +1,6 @@
 #pragma once
 
+#include "interior_cut_image.hpp"
 #include "outline_poses.hpp"
 
 namespace khaoz::render {
@@ -42,7 +43,9 @@ struct outline_images {
     bool queued{};
     bool supported{};
 
-    void pack(const frame_packet& packet, std::span<const float, 16> projection, bool mipped);
+    void pack(const frame_packet& packet, const interior_cut_image& interior, std::span<const float, 16> projection,
+              bool mipped);
+    void drop_interior_cut() noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 
   private:

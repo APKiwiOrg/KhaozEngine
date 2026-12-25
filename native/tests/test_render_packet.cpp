@@ -497,7 +497,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_SURFACES + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_INTERIOR_CUT + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,

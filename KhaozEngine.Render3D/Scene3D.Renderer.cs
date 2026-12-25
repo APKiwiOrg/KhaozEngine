@@ -155,6 +155,7 @@ public sealed partial class Scene3D
         var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         PrepareNativeWaterFields(native, in water);
+        native.Assets.PrepareInteriorField(InteriorCut, _retired);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             clusters, effects, decals, water);

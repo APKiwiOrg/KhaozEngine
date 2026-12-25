@@ -76,6 +76,7 @@ public enum NativeRendererAssetKind : uint
     WaterOptics,
     WaterBathymetry,
     WaterSpectrum = 9,
+    InteriorField = 10,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>

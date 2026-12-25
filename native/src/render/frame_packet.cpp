@@ -223,10 +223,17 @@ PIN_FIELD(water_optics, size, 20);
 PIN_SIZE(water_caustic_view, 72);
 PIN_FIELD(water_caustic_view, has_inverse, 64);
 
+PIN_SIZE(interior_cut, 32);
+PIN_FIELD(interior_cut, window_min, 8);
+PIN_FIELD(interior_cut, inverse_cell_size, 16);
+PIN_FIELD(interior_cut, base_height, 20);
+PIN_FIELD(interior_cut, inverse_height_step, 24);
+
 PIN_SIZE(silhouette, 96);
 PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
 PIN_FIELD(silhouette, width, 88);
+PIN_FIELD(silhouette, flags, 92);
 
 PIN_SIZE(outline_group, 40);
 PIN_FIELD(outline_group, width, 16);
@@ -237,6 +244,7 @@ PIN_FIELD(outline_part, anchor_x, 8);
 PIN_FIELD(outline_part, transform, 32);
 PIN_FIELD(outline_part, dissolve, 96);
 PIN_FIELD(outline_part, kind, 104);
+PIN_FIELD(outline_part, flags, 108);
 PIN_FIELD(outline_part, first_bone, 112);
 PIN_FIELD(outline_part, bone_count, 116);
 
@@ -638,6 +646,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                               frame.temporal.resolve() ? &temporal_resolve : nullptr);
     frame.images.environment.pack(frame.view, environment, frame.post);
     frame.images.pack_uniforms(frame.view, frame.post, backend);
+    frame.images.pack_interior_cut(interior_cut, interior_fields);
     frame.images.temporal_resolve.pack(frame.temporal, frame.view, frame.post, temporal_resolve);
     if (frame.temporal.resolve()) {
         frame.images.model[30] = temporal_resolve.mip_bias;
@@ -653,10 +662,11 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .atmosphere = frame.images.environment.has_atmosphere,
                                     .column_noise = static_cast<float>(noise_phase)});
     frame.images.caustics.pack(*this);
-    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin);
+    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin,
+                                  frame.images.interior);
     const auto coverage_levels =
         frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
-    frame.images.outlines.pack(*this, frame.images.display_view_projection, coverage_levels > 1);
+    frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

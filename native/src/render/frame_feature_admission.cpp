@@ -204,6 +204,9 @@ constexpr std::array frame_feature_rules{
                            [](const prepared_frame& frame) noexcept {
                                return !frame.images.rigid.materials.empty() || frame.images.skins.live_count != 0;
                            }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_INTERIOR_CUT,
+                       .producer =
+                           "The dissolving programs of both shadow maps, model.rigid and the highlight programs"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISSOLVE,
                        .producer =
                            "model.rigid, model.skinned-dissolve and the dissolving programs of both shadow maps"},

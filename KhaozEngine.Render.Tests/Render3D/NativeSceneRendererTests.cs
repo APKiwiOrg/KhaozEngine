@@ -157,7 +157,8 @@ public sealed partial class NativeSceneRendererTests
         };
         using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
-        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity) { CutInsideInteriors = true };
+        scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
         var prop = scene.LoadProp(PropStage.Parts());
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
@@ -181,7 +182,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
-            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f);
+            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
@@ -207,7 +208,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
             scene.DrawWater(in water);
-            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f);
+            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
@@ -227,6 +228,7 @@ public sealed partial class NativeSceneRendererTests
 
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+        Assert.True(scene.QueuedInstancesForTests[0].CutInsideInteriors);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.Equal(1 + PropStage.PartCount, scene.DrawnInstances);
         Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));

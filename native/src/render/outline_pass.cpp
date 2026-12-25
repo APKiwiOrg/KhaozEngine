@@ -1,5 +1,6 @@
 #include "outline_pass.hpp"
 
+#include "interior_cut_pass.hpp"
 #include "renderer_state.hpp"
 #include "rest_vertex_layout.hpp"
 
@@ -97,6 +98,10 @@ void outline_pass::prepare(pass_context& context) {
     prepare_composites(context);
 }
 
+void outline_pass::bind_shared_rows(pass_context& context) {
+    interior_set_ = interior_cut_set(context, "outline.interior", full_.rigid->layout(2));
+}
+
 void outline_pass::prepare_parts(pass_context& context) {
     const auto& images = context.frame.images.outlines;
     const auto& rigid = context.renderer.rigid;
@@ -108,9 +113,6 @@ void outline_pass::prepare_parts(pass_context& context) {
     const binding linear{rigid.linear_sampler().id()};
     opaque_set_ = targets.resource_set("outline.material", program.layout(1),
                                        std::array{binding{rigid.placeholder(3).id()}, linear});
-    interior_set_ =
-        targets.resource_set("outline.interior", program.layout(2),
-                             std::array{binding{rigid.placeholder(14).id()}, binding{rigid.point_sampler().id()}});
     cutouts_.clear();
     for (const auto& part : images.parts) {
         const auto mesh = find_mesh(context.renderer.assets, part);

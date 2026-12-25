@@ -1343,7 +1343,8 @@ and the frame block turns fog on when atmosphere is active.
 
 Silhouette rows (kind 37) are 96 bytes in queue order: a mesh key, an absolute transform, the color and the width
 in metres. Silhouettes (27) needs at least one row. Each row owns a 256-byte slot (image kind 43) with the jittered
-raster view-projection and the transform relative to the render origin. A row whose mesh is gone keeps its slot and
+raster view-projection and the transform relative to the render origin. A row with the interior flag also carries the
+window of the cut there, which applies to the pushed out position. A row whose mesh is gone keeps its slot and
 draws nothing. Record uploads the slots once, into a buffer that at least doubles when it grows.
 
 The hulls draw in queue order after the opaque copy of a resolving frame, so the resolve sees them as transparent
@@ -1358,10 +1359,10 @@ A target outline takes two blocks, and a third for the poses of skinned parts. G
 color, the width in display pixels, what hides the border, the range of its parts and the base 2 logarithm of how far
 the internal image exceeds the displayed one, which the producer takes so that it matches .NET bit for bit. Part rows
 (kind 39) are 120 bytes: a mesh key, a transform with the exact integer anchor of a rigid row, the dissolve pair, the
-kind of mesh and the bones of a skinned part. Prepare refuses a range that ends outside the part rows with
-`OUTLINE_PART_RANGE` and names the group. Groups can share parts and take a slot and a pose of their own for each. The
-first group whose slots, poses or deformed vertices no longer fit their buffer is refused with `BLOCK_COUNT`, and so is
-the first skin, in view or casting, whose pose slot or deformed vertices do not fit.
+kind of mesh, the interior flag of a rigid part and the bones of a skinned one. Prepare refuses a range that ends
+outside the part rows with `OUTLINE_PART_RANGE` and names the group. Groups can share parts and take a slot and a pose
+of their own for each. The first group whose slots, poses or deformed vertices no longer fit their buffer is refused
+with `BLOCK_COUNT`, and so is the first skin, in view or casting, whose pose slot or deformed vertices do not fit.
 
 The outline bones (kind 60) are 64-byte matrices, composed like those of the bone palette. They are a stream of their
 own, because an outline keeps the pose its caller gave it, which can differ from the pose of the body, and needs no
@@ -1373,7 +1374,8 @@ settings (kind 27) choose the arm of a frame for its skins and its outlines toge
 TargetOutlines (28) needs at least one part, and refuses an occlusion value or a kind of part that the header does not
 name. A part whose mesh is gone or that has dissolved completely draws nothing, and a group left without a part costs
 nothing. The parts that draw take consecutive 256-byte slots (image kind 44) in submission order, with the unjittered
-view-projection, because the border goes over the resolved image. Each group that draws has a 48-byte composite
+view-projection, because the border goes over the resolved image, and with the window of the interior cut on a part that
+has the flag. Each group that draws has a 48-byte composite
 uniform (kind 45). Record uploads the slots and the poses once, before the first mask.
 
 With GPU skinning each skinned part that draws takes the next 8192-byte palette (image kind 46), whatever slot its
@@ -1628,6 +1630,22 @@ Recorded diagnostic 33 holds the counts and those four words, for any view with 
 packed RGBA16F rows once a record has drawn them, also after a view that drew none, but not after a refused view that
 drew over them.
 
+An interior cut row (kind 62) names an interior field by its key and carries where it lies: the render-relative corner of
+its window, the cells per metre, the render-relative height of code zero and the codes per metre. The cells per side come
+from the field, so no packet describes a window without one. Which instances the cut applies to is a flag of their rows,
+which Render3D sets only where the bounds of a mesh can reach an interior.
+
+The first pass of a frame owns row 14 of set 0. It publishes the field of the frame there, or the texel that cuts nothing,
+before any pass builds a set that reads the row, and a refused record puts the recorded row back. The window takes bytes
+1344 to 1375 of the frame block. A key without a live field leaves it zero, and so do a window that is not finite and a
+field that is released between the preparation and the record. No shader therefore reads a window without its field.
+The cascades, the point faces, the silhouettes and the outlines read the field through a set of their own and the window
+from their own uniform slots. They build that set after every pass has published its rows, and one that names a replaced
+field leaves with the first record of the next one, also when its pass sits that record out.
+Neither shadow map can see from its casters that another field cuts them. The owner of the row counts the fields that took
+it, the cascades draw again when that count moved and report changed caster data, and the point pass mixes it into the
+signature of each light.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
@@ -1639,7 +1657,7 @@ draws with `shadow.point-dissolve` or `shadow.point-dissolve-inverted` into eith
 holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and the
 cast kind. A static row therefore keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
-also needs the face pipelines of every cast kind, rigid and skinned, their interior placeholder set, the uniform
+also needs the face pipelines of every cast kind, rigid and skinned, the uniform
 buffer, the dynamic set and the first skin slot before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
 The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
@@ -1765,8 +1783,7 @@ that cuts out its shadow draws with `shadow.cascade-cutout`, or `shadow.cascade-
 is inverted, and culls nothing. The cutout programs evaluate the dissolve too. The dissolving programs read the
 render origin and the noise scale from their cascade's uniform slot, so a wide cascade gets coarser noise. The
 first span of a kind creates its pipeline while the frame is prepared, so a refusal there refuses the record and
-leaves the atlas for the next frame. The native renderer refuses an interior cut, so the interior set of these
-programs holds the same placeholder the rigid set binds.
+leaves the atlas for the next frame.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
@@ -1784,7 +1801,7 @@ calling it between recordings. The helper copies to staging textures and returns
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
-bathymetries and ocean spectra into the renderer.
+bathymetries, ocean spectra and interior fields into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1812,6 +1829,11 @@ An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 6
 with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
 it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
 changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
+
+An interior field holds the RGBA8 texels of a square of 1 to 4096 cells a side, one packed floor and top a cell. Render3D
+packs them, and nothing in the call says who did. Its key is the version of the managed field, which counts every field of
+the process. It is uploaded, replaced and retired as a bathymetry is, and a recorded view without a field retires the last
+one too, because the managed renderer frees it there.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

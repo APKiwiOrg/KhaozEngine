@@ -173,7 +173,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
-    KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61
+    KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
+    KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62
 };
 
 enum khaoz_render_rigid_flags {
@@ -935,13 +936,25 @@ typedef struct khaoz_render_water_caustic_view {
     uint32_t reserved;
 } khaoz_render_water_caustic_view;
 
+/* Where the interior field of the view lies. Every length is relative to the render origin, and the cells per side */
+/* come from the field, so a view whose field is gone cuts nothing. A key stands for one place in the world. A field */
+/* that moves needs a new key, or the shadows that are kept hold the cut of the place before. */
+typedef struct khaoz_render_interior_cut {
+    uint64_t field_key;        /* The caller key of an interior field. */
+    float window_min[2];       /* X and Z of the corner of the first cell. */
+    float inverse_cell_size;   /* Cells per metre. */
+    float base_height;         /* The height of code zero. */
+    float inverse_height_step; /* Codes per metre. */
+    uint32_t reserved;
+} khaoz_render_interior_cut;
+
 /* An inverted hull. The transform is absolute, and the width pushes the vertices out along the outline normals. */
 typedef struct khaoz_render_silhouette {
     uint64_t mesh_key;
     float transform[16];
     float color[4];
-    float width; /* World units. */
-    uint32_t reserved;
+    float width;    /* World units. */
+    uint32_t flags; /* KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS or zero. */
 } khaoz_render_silhouette;
 
 /* What hides the border of a target outline. */
@@ -971,7 +984,7 @@ typedef struct khaoz_render_outline_part {
     float dissolve;
     float dissolve_complement;
     uint32_t kind;
-    uint32_t flags; /* KHAOZ_RENDER_RIGID_ANCHORED or zero. */
+    uint32_t flags; /* Of KHAOZ_RENDER_RIGID_ANCHORED and, for a rigid part, KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS. */
     /* The pose of a skinned part in the outline bones, whatever pose its body draws with. Zero for a rigid part. */
     uint32_t first_bone;
     uint32_t bone_count;
@@ -1478,11 +1491,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
-/* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36) and bounded water */
-/* surfaces (61). */
+/* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36), bounded water */
+/* surfaces (61) and an interior cut (62). */
 /* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. Nor is */
 /* a bounded surface whose mesh is gone or holds no domain. Ocean water whose spectrum key has no live spectrum */
-/* refuses the record with KHAOZ_ASSETS_REASON_STALE. */
+/* refuses the record with KHAOZ_ASSETS_REASON_STALE. An interior cut whose field key has no live field, or */
+/* whose window is not finite, cuts nothing. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */

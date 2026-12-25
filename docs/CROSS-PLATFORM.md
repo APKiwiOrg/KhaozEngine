@@ -833,6 +833,17 @@ its slots. The rows cover HDR with bloom, LDR, 4x MSAA, two temporal presets and
 presets with ambient occlusion, bloom and decals. Every frame compares the instances, the shadow maps and slots of
 cascades and lamps, the highlight slots and masks, the motion target and the pixels. The silhouette continuity fixture,
 whose tree has a part per triangle, and the emissive fixtures of the managed suite run on each renderer.
+The interior cut pairs draw a house in the sun and beside a static and a dynamic lamp. Its walls, its roof and some props
+opt in and lie across the edge of the cut, across the edge of the window or outside both, among them a block that only
+casts, a masked sheet, a dissolving block and an anchored one. A wall and a table inside the cut do not opt in. Three
+silhouettes and three outline groups lie over models of both kinds. The rows cover HDR with bloom, LDR, 4x MSAA, a
+temporal preset, a render origin 73 km out and an orthographic view, and over six frames the cut moves, ends and comes
+back. Every frame first compares the texels of the field and its window in the frame block, the cascades, the point
+faces, the silhouettes and the outlines, then the instances, shadow decisions, masks and motion, and then the pixels.
+Three more rows hold the scene still and change only the field and the render origin, with a view of another cut dropped,
+refused or drawn before each frame. The colour, shadow and highlight fixtures of the cut run on each renderer. On
+MoltenVK a black block stands behind the view of the colour and highlight ones, for the reason given under the MSL
+discards below.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -893,6 +904,10 @@ loads, unloads, edits, replaces and switches fields on both renderers and finds 
 old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
 first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses the image and the buffer of a first and of another interior field, and each set of a first cut, of another
+one and of a cut that ends. The cut before draws again without a creation, except that after a refused end the material
+sets are made again, and the retry equals the managed renderer. One row finds the image of each field alive in the same
+frames on both renderers, also when the next frame draws no shadow, silhouette or outline.
 It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
 recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
 upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the

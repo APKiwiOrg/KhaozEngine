@@ -59,7 +59,9 @@ uint64_t caster_word(const rigid_shadow_source& source) noexcept {
 
 } // namespace
 
-void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused) {
+void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused,
+                                   uint64_t interior_version) {
+    interior_version_ = interior_version;
     casters_.clear();
     index_.reset();
     for (const auto& run : rigid.runs) {
@@ -80,7 +82,7 @@ void point_shadow_casters::collect(const packed_rigid_instances& rigid, const as
 void point_shadow_casters::classify(point_shadow_request& request) {
     auto signature = signature_seed;
     const auto& shape = request.absolute;
-    mix(signature, 0);
+    mix(signature, interior_version_);
     for (float value : shape.center)
         mix(signature, quantized(value));
     mix(signature, quantized(shape.radius));

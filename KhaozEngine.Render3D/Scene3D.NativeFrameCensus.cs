@@ -39,7 +39,7 @@ public sealed partial class Scene3D
             Supersampling);
         features.AddWhen(mipDownsample, MipDownsample);
         features.AddWhen(PacketDebugView() != SceneDebugView.None, NativeRendererFeature.DebugView);
-        features.AddWhen(_requestLitVisibility, LitVisibility);
+        features.AddWhen(_requestLitVisibility || DeclareLitVisibilityForTests, LitVisibility);
     }
 
     void AddLightingFeatures(ref NativeFrameFeatures features)

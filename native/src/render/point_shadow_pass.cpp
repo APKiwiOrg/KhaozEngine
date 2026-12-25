@@ -1,5 +1,6 @@
 #include "point_shadow_pass.hpp"
 
+#include "interior_cut_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
 
@@ -32,7 +33,7 @@ void point_shadow_pass::prepare(pass_context& context) {
     base_cleared_ = base != nullptr && base->cleared;
     transient_cleared_ = transient != nullptr && transient->cleared;
     if (base && !points.requests.empty())
-        casters_.collect(frame.images.rigid, context.renderer.assets, points.fused);
+        casters_.collect(frame.images.rigid, context.renderer.assets, points.fused, interiors_.version());
     schedule_.prepare(history_, frame.view, frame.point_shadow, points.requests, casters_,
                       transient ? transient->shape.rows : 0U, frame.images.skins.lights);
     schedule_.finish(atlases_.ensure_faces(static_cast<uint32_t>(schedule_.rows().size())));
@@ -58,6 +59,7 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
             const point_face_cell cell{face, row.row, atlas->shape.rows, atlas->shape.resolution};
             image[offset + face] = pack_point_shadow_face(
                 request.relative, cell, origin, frame.point_shadow.projection_scale, frame.images.point_lights.fused);
+            frame.images.interior.write(std::span{image[offset + face]}.subspan<point_face_interior_offset, 8>());
         }
         const auto first = spans_.size();
         casters_.append_spans(request.absolute, row.layer, spans_);
@@ -65,6 +67,11 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
                               row.skins ? skins_.add_row(context, request.source->index) : point_shadow_skins::row{}});
     }
     skins_.prepare(context);
+}
+
+void point_shadow_pass::bind_shared_rows(pass_context& context) {
+    if (!schedule_.rows().empty())
+        atlases_.bind_interior(context);
 }
 
 void point_shadow_pass::prepare_receivers(const prepared_frame& frame) {

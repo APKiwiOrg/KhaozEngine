@@ -7,6 +7,8 @@ namespace khaoz::render {
 
 namespace {
 
+constexpr std::size_t interior_cut_offset = 1344 / sizeof(float);
+
 std::array<float, 16> project_for_backend(const float (&view_projection)[16], khaoz_gpu_backend backend) noexcept {
     std::array<float, 16> result{};
     switch (backend) {
@@ -108,6 +110,18 @@ void packed_frame_images::pack_uniforms(const khaoz_render_frame_view& view, con
                  height > 0.0F ? texel_y : 0.0F,
                  0.0F,
                  0.0F};
+}
+
+void packed_frame_images::pack_interior_cut(const khaoz_render_interior_cut& cut,
+                                            interior_field_lookup fields) noexcept {
+    interior.pack(cut, fields);
+    interior.write(std::span{model}.subspan<interior_cut_offset, 8>());
+}
+
+void packed_frame_images::drop_interior_cut() noexcept {
+    pack_interior_cut({}, {});
+    silhouettes.drop_interior_cut();
+    outlines.drop_interior_cut();
 }
 
 bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {

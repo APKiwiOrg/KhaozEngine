@@ -90,6 +90,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         {
             _hasRecordedFrame = true;
             Assets.CommitGradeLook(retire);
+            Assets.CommitInteriorField(retire);
             if (_carriesBathymetry) Assets.CommitBathymetry(retire);
             if (_carriesOcean) Assets.CommitOceanSpectrum(retire);
             Assets.ObserveGradeFailure(retire);

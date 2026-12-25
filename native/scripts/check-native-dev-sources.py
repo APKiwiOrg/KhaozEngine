@@ -36,8 +36,8 @@ LINT_DATABASE = "lint/compile_commands.json"
 NEVER_READ = ("*.md", "*.cs", "*.csproj", "scripts/test_*.py")
 # When one of these is gone and no file names it any longer, nothing can read it.
 READ_BY_NAME = {".c", ".cpp", ".m", ".mm", ".h", ".hpp", ".inc", ".inl"}
-# 92 units took 134 s at load 75, so this many stay within the two minutes of a lint job there.
-MOST_UNITS = 60
+# At load 70 a run took 127 s with 51 units and 156 s with 92, so this many stay within two minutes there.
+MOST_UNITS = 40
 TOO_MANY = 3
 DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime \d+ \((?:VALID|STALE)\)")
 

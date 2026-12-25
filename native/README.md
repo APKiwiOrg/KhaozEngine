@@ -114,8 +114,9 @@ or compiled without the precompiled header:
 | 1 | A `FAILED` line names a source that does not parse, or an `UNCHECKED` line names a path and why it was not shown |
 | 3 | Nothing failed, but a `TOO MANY` line names a path whose units were left out |
 
-The check parses 60 units at most, which stays within two minutes at load 75, where 92 units took 134 s. It leaves out
-the paths with the most readers first, such as a build file or `khaoz_core.h`, which more than 400 units read.
+The check parses 40 units at most, to stay within two minutes on a busy Mac. At load 70 a run took 127 s with 51 units
+and 156 s with 92. It leaves out the paths with the most readers first, such as a build file or `khaoz_core.h`, which
+more than 400 units read.
 `--most-units` changes that number. The ordinary build decides about every `UNCHECKED` and `TOO MANY` path. Markdown,
 C# and the tests of the scripts are left out, because no native build reads them.
 

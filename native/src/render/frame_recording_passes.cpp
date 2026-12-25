@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_pass.hpp"
 #include "directional_shadow_pass.hpp"
+#include "foliage_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "ground_pass.hpp"
 #include "interior_cut_pass.hpp"
@@ -58,6 +59,9 @@ pass_list production_passes(recording_calls& calls) {
     auto decal_upload = std::make_unique<ground_decal_upload>();
     auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
+    auto foliage_slots = std::make_unique<foliage_upload>();
+    const auto& foliage = *foliage_slots;
+    passes.push_back(std::move(foliage_slots));
     auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins, interiors);
     const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
@@ -70,6 +74,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<ground_pass>(buffers));
+    passes.push_back(std::make_unique<foliage_pass>(buffers, foliage));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
     passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed, skin_motion));

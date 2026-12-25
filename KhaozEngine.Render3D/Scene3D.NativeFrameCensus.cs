@@ -73,7 +73,7 @@ public sealed partial class Scene3D
     {
         AddSkinnedFeatures(ref features);
         features.AddWhen(HasLiveCoverage(), Coverage);
-        features.AddWhen(HasLiveFoliage(_foliageDraws) || HasLiveFoliage(_foliageShadowDraws), Foliage);
+        AddFoliageFeatures(ref features);
         features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 
         var items = _instances.Items;
@@ -146,13 +146,6 @@ public sealed partial class Scene3D
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);
-    }
-
-    bool HasLiveFoliage(List<FoliageDraw> draws)
-    {
-        foreach (var draw in draws)
-            if (FoliageDrawValid(draw)) return true;
-        return false;
     }
 
     bool HasLiveOverlayMeshes()

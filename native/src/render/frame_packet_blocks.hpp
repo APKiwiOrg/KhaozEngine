@@ -197,6 +197,18 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_INTERIOR_CUT,
                        .stride = sizeof(khaoz_render_interior_cut),
                        .payload = packet_member<&frame_packet::interior_cut>()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS,
+                       .stride = sizeof(khaoz_render_foliage_uniforms),
+                       .payload = packet_member<&frame_packet::foliage_uniforms>(),
+                       .max_count = static_cast<uint32_t>(most_items(sizeof(foliage_slot)))},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS,
+                       .stride = sizeof(khaoz_render_foliage_draw),
+                       .payload = packet_member<&frame_packet::foliage_draws>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
+    frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS,
+                       .stride = sizeof(khaoz_render_foliage_draw),
+                       .payload = packet_member<&frame_packet::foliage_casters>(),
+                       .max_count = std::numeric_limits<uint32_t>::max()},
 };
 
 } // namespace khaoz::render

@@ -31,7 +31,7 @@ internal static class PairedRendererParity
         using var comparisonScene = new Scene3D(device, comparisonTarget.Outputs, shadows, renderer: comparisonRenderer, keepNativeUploads: true);
         using var commands = factory.CreateCommandList();
         using var managedRecording = compareCascadeUploads || compareUploads is not null || compareBeforePixels is not null
-            ? new RecordingGpuCommandList(factory.CreateCommandList()) { CapturePayloads = true }
+            ? new RecordingGpuCommandList(factory.CreateCommandList()) { CapturePayloads = true, CaptureBindings = true }
             : null;
         managedScene.EnableManagedFrameDigestCapture();
         if (comparisonRenderer == RendererKind.Managed)

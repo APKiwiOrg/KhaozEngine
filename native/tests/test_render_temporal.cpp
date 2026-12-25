@@ -96,7 +96,7 @@ TEST_SUITE("RenderPackers") {
         packet.settings.aa_mode = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.settings.aa_mode = 0;
-        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_FOLIAGE, KHAOZ_RENDER_FEATURE_TERRAIN,
+        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_SPLAT, KHAOZ_RENDER_FEATURE_TERRAIN,
                               KHAOZ_RENDER_FEATURE_PARTICLES}) {
             packet.required.bits = feature(id);
             CHECK(packet.refusal() == id);

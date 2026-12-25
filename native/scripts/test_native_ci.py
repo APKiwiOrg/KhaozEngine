@@ -624,7 +624,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 822), ("vulkan-native-renderer", 823)):
+        for suite, expected_count in (("metal-native-renderer", 866), ("vulkan-native-renderer", 867)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -852,6 +852,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
+                f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
+                for motion, held, wanted, buffers, sets, pipelines in (
+                    ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
+                    ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ABatchTheDeviceHasNoRoomForStaysOutUntilTheNextFrame(creation: {creation})" for creation in (1, 2)
+            ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
                 f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'

@@ -120,6 +120,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal bool TryReadWaterCaustics(out khaoz_render_water_caustics caustics) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, out caustics);
 
+    internal bool TryReadFoliage(out khaoz_render_foliage_stats foliage) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE, out foliage);
+
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);
 

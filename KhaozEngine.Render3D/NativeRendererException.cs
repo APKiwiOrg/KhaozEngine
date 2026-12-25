@@ -79,6 +79,7 @@ public enum NativeRendererAssetKind : uint
     InteriorField = 10,
     TextureArray = 11,
     GroundMaterial,
+    FoliageBatch = 13,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
@@ -117,6 +118,16 @@ public enum NativeRendererAssetField : uint
     ParamsBytes,
     SamplerFilter,
     Program = 33,
+    Instances = 34,
+    InstanceCount,
+    InstanceBytes,
+    Patches,
+    PatchCount,
+    PatchBytes,
+    PatchMesh,
+    PatchRange,
+    PatchValue,
+    PatchFlags = 43,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

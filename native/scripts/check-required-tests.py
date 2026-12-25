@@ -497,6 +497,24 @@ GROUND_CASES = {
                     "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
                     "forest over coarse ground", "water over uneven ground")
 }
+FOLIAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageTests."
+FOLIAGE_CASES = {
+    FOLIAGE_CLASS + f'FoliageMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "combined", "atmosphere", "origin", "orthographic", "cut")
+} | {
+    FOLIAGE_CLASS + f'FoliageKeepsTheStateOfManagedFromFrameToFrame(path: "{path}")'
+    for path in ("submissions", "dropped", "refused", "later view", "late motion", "resized", "first sight", "disposed",
+                 "unloaded", "handed back")
+} | {
+    FOLIAGE_CLASS + f'FoliageThatCastsOrComesPreparedStillRefusesTheFrame(kind: "{kind}")'
+    for kind in ("casting", "prepared")
+} | {
+    FOLIAGE_CLASS + f'FoliageFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("repeated frames", "still against rigid", "wind", "interactor", "separate submissions",
+                    "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
+                    "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
+                    "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -1498,6 +1516,17 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
+            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
+            for motion, held, wanted, buffers, sets, pipelines in (
+                ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
+                ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ABatchTheDeviceHasNoRoomForStaysOutUntilTheNextFrame(creation: {creation})" for creation in (1, 2)
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
             for frame, cpu, sets, pipelines in (
@@ -1692,6 +1721,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
+                                  | FOLIAGE_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]

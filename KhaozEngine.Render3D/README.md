@@ -78,7 +78,10 @@ key and point shadows dissolve with them, inverted or not.
 Skinned draws and their shadows dissolve natively on these outputs too.
 `Scene3D.InteriorCut` cuts rigid draws natively on these outputs, dissolving or not, in colour, motion, both shadow maps,
 silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
-loaded with its window. Foliage retains its feature refusal.
+loaded with its window.
+A `FoliageBatch` that casts no shadow draws natively on these outputs, motion included, and `LastFoliageStats` reports the
+same workload as managed. A batch with a casting instance and foliage from a published resource still refuse the frame. A
+batch that the GPU has no room for is logged and left out of the frame, and the next `PrepareFrame` tries it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -258,8 +261,8 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: coverage, foliage, splat ground, terrain, particles, billboards,
-beams, trails, overlay meshes, display fills, depth-tested lines, and the asset gaps above.
+a frame contains still can be: coverage, casting or published foliage, splat ground, terrain, particles,
+billboards, beams, trails, overlay meshes, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.
@@ -2726,6 +2729,8 @@ refusals can be reached by finite non-unit rotations and scale, so they carry jo
 Create a `FoliageBatch` once from authored `FoliageInstance` mesh handles, transforms and stable thinning
 ranks in `[0, 1)`. `Scene3D.DrawFoliage` submits it each frame with a focus and `FoliageRenderSettings`.
 Transforms upload on first visibility and remain resident. CPU work selects spatial patch prefixes.
+The native renderer uploads them while it prepares the first view that submits the batch, seen or not, and
+`LastFoliageStats` still counts them in the first frame that shows a patch.
 The vertex shader performs exact fading, wind and nearby actor bending with roots anchored at mesh minimum Y.
 
 Wind strength is a fraction of blade height. Direction, speed and spatial frequency are configurable per

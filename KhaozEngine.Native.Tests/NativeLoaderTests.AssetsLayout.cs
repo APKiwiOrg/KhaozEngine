@@ -107,6 +107,20 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_ground_material_desc.surface), nameof(khaoz_assets_ground_material_desc.@params),
                  nameof(khaoz_assets_ground_material_desc.params_bytes), nameof(khaoz_assets_ground_material_desc.sampler_filter),
                  nameof(khaoz_assets_ground_material_desc.max_anisotropy), nameof(khaoz_assets_ground_material_desc.mip_lod_bias)]);
+            CheckNativeLayout<khaoz_assets_foliage_patch>(native, ref member,
+                [nameof(khaoz_assets_foliage_patch.mesh_key), nameof(khaoz_assets_foliage_patch.first_instance),
+                 nameof(khaoz_assets_foliage_patch.instance_count), nameof(khaoz_assets_foliage_patch.bounds_min),
+                 nameof(khaoz_assets_foliage_patch.bounds_max), nameof(khaoz_assets_foliage_patch.root_min),
+                 nameof(khaoz_assets_foliage_patch.root_max), nameof(khaoz_assets_foliage_patch.max_height),
+                 nameof(khaoz_assets_foliage_patch.lean_height), nameof(khaoz_assets_foliage_patch.shiver_height),
+                 nameof(khaoz_assets_foliage_patch.wind_scale_height), nameof(khaoz_assets_foliage_patch.flags),
+                 nameof(khaoz_assets_foliage_patch.reserved)]);
+            CheckNativeLayout<khaoz_assets_foliage_batch_desc>(native, ref member,
+                [nameof(khaoz_assets_foliage_batch_desc.size), nameof(khaoz_assets_foliage_batch_desc.version),
+                 nameof(khaoz_assets_foliage_batch_desc.caller_key), nameof(khaoz_assets_foliage_batch_desc.instances),
+                 nameof(khaoz_assets_foliage_batch_desc.patches), nameof(khaoz_assets_foliage_batch_desc.instance_count),
+                 nameof(khaoz_assets_foliage_batch_desc.instance_bytes), nameof(khaoz_assets_foliage_batch_desc.patch_count),
+                 nameof(khaoz_assets_foliage_batch_desc.patch_bytes)]);
             Assert.Equal(uint.MaxValue, native(member));
         }
         finally

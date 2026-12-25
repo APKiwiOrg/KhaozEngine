@@ -497,7 +497,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_INTERIOR_CUT + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -611,9 +611,12 @@ TEST_SUITE("RenderPacket") {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
             for (const auto& row : frame_packet_blocks) {
-                const bool named = (subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
-                                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
-                                   row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
+                const bool named = ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
+                                     subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
+                                    row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
+                                   ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                                     subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
+                                    row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS);
                 if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
             }
@@ -661,6 +664,10 @@ TEST_SUITE("RenderPacket") {
                     }
                     if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_water_surface, look), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                        row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_foliage_draw, uniform_slot), 0,
                                     sizeof(uint32_t));
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);

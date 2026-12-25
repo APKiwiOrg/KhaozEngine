@@ -64,6 +64,7 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES => _waterCaustics?.InstanceUploadBuffer,
         KHAOZ_RENDER_IMAGE_SILHOUETTES => _silhouettes.SlotUploadBuffer,
         KHAOZ_RENDER_IMAGE_OUTLINE_PARTS => _targetOutlines.PartUploadBuffer,
+        KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS => _model.FoliageUniformBuffer,
         _ => null,
     };
 }

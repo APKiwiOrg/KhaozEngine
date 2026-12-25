@@ -21,6 +21,7 @@ extern "C" {
 #define KHAOZ_ASSETS_GROUND_MAX_LAYERS 64u
 #define KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES 2080u
 #define KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES 4144u
+#define KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES 96u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -34,7 +35,8 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_WATER_SPECTRUM = 9,
     KHAOZ_ASSETS_INTERIOR_FIELD = 10,
     KHAOZ_ASSETS_TEXTURE_ARRAY = 11,
-    KHAOZ_ASSETS_GROUND_MATERIAL = 12
+    KHAOZ_ASSETS_GROUND_MATERIAL = 12,
+    KHAOZ_ASSETS_FOLIAGE_BATCH = 13
 };
 
 enum khaoz_assets_field {
@@ -70,7 +72,17 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_PARAMS = 30,
     KHAOZ_ASSETS_PARAMS_BYTES = 31,
     KHAOZ_ASSETS_SAMPLER_FILTER = 32,
-    KHAOZ_ASSETS_PROGRAM = 33
+    KHAOZ_ASSETS_PROGRAM = 33,
+    KHAOZ_ASSETS_INSTANCES = 34,
+    KHAOZ_ASSETS_INSTANCE_COUNT = 35,
+    KHAOZ_ASSETS_INSTANCE_BYTES = 36,
+    KHAOZ_ASSETS_PATCHES = 37,
+    KHAOZ_ASSETS_PATCH_COUNT = 38,
+    KHAOZ_ASSETS_PATCH_BYTES = 39,
+    KHAOZ_ASSETS_PATCH_MESH = 40,
+    KHAOZ_ASSETS_PATCH_RANGE = 41,
+    KHAOZ_ASSETS_PATCH_VALUE = 42,
+    KHAOZ_ASSETS_PATCH_FLAGS = 43
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -195,6 +207,43 @@ typedef struct khaoz_assets_interior_field_desc {
     uint32_t pixel_bytes; /* Exactly cells times cells times four. */
     uint32_t cells;       /* Cells per side, from 1 to KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE. */
 } khaoz_assets_interior_field_desc;
+
+enum khaoz_assets_foliage_patch_flags {
+    KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS = 1u << 0u,
+    KHAOZ_ASSETS_FOLIAGE_CUSTOM_MOTION = 1u << 1u /* An instance moves by another profile than the default blade. */
+};
+
+/* One run of instances of one mesh in one cell of ground, ordered by thinning rank so a prefix is a density. */
+typedef struct khaoz_assets_foliage_patch {
+    uint64_t mesh_key;       /* The nonzero caller key of a mesh. A mesh that is not live draws nothing. */
+    uint32_t first_instance; /* Where the run starts in the batch's instances. */
+    uint32_t instance_count; /* Nonzero. The run ends within the batch. */
+    float bounds_min[3];     /* The corners around every instance at rest, in the space of the instances. */
+    float bounds_max[3];
+    float root_min[2]; /* X and Z around every root. */
+    float root_max[2];
+    float max_height;  /* The tallest instance, in metres. */
+    float lean_height; /* The largest maximum lean, shiver and wind scale, each times its instance's height. */
+    float shiver_height;
+    float wind_scale_height;
+    uint32_t flags; /* khaoz_assets_foliage_patch_flags. */
+    uint32_t reserved;
+} khaoz_assets_foliage_patch;
+
+/* Placed foliage with everything its draws and shadows read. Neither the instances nor the patches are reordered. */
+typedef struct khaoz_assets_foliage_batch_desc {
+    uint32_t size;                             /* sizeof(khaoz_assets_foliage_batch_desc), in bytes. */
+    uint32_t version;                          /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;                       /* Nonzero facade identity used by frame packets. */
+    const void* instances;                     /* Packed little-endian float32: the row-major transform[16], the */
+                                               /* thinning rank, the mesh's lowest Y, its inverse height, its alpha */
+                                               /* cutoff and motion[4] (bend, maximum lean, wind scale, shiver). */
+    const khaoz_assets_foliage_patch* patches; /* Packed patches. */
+    uint32_t instance_count;                   /* Nonzero. */
+    uint32_t instance_bytes;                   /* instance_count times KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES. */
+    uint32_t patch_count;                      /* Nonzero. */
+    uint32_t patch_bytes;                      /* patch_count times sizeof(khaoz_assets_foliage_patch). */
+} khaoz_assets_foliage_batch_desc;
 
 typedef struct khaoz_assets_material_desc {
     uint32_t size;                         /* sizeof(khaoz_assets_material_desc), in bytes. */
@@ -397,6 +446,17 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_material_unpublish(khaoz_r
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer,
                                                            khaoz_render_resource_token asset, void* bytes,
                                                            uint32_t byte_count, khaoz_render_refusal* refusal);
+
+/* Every float of an instance and a patch is finite. A refusal of one names INSTANCES or PATCH_VALUE and its bits. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_create(khaoz_renderer_token renderer,
+                                                                    const khaoz_assets_foliage_batch_desc* desc,
+                                                                    khaoz_render_resource_token* batch,
+                                                                    khaoz_render_refusal* refusal);
+
+/* Remove the packet lookup immediately and retain the instances until release. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_renderer_token renderer,
+                                                                       khaoz_render_resource_token batch,
+                                                                       khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release views before their source, meshes before their materials and materials before their textures. A ground */

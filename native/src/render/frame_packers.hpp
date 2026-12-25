@@ -2,6 +2,7 @@
 
 #include "ambient_occlusion_images.hpp"
 #include "environment_images.hpp"
+#include "foliage_images.hpp"
 #include "ground_decal_images.hpp"
 #include "interior_cut_image.hpp"
 #include "khaoz/khaoz_render.h"
@@ -97,6 +98,7 @@ struct packed_frame_images {
     water_caustic_images caustics;
     silhouette_images silhouettes;
     outline_images outlines;
+    foliage_images foliage;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};

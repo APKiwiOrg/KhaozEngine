@@ -1655,6 +1655,33 @@ Neither shadow map can see from its casters that another field cuts them. The ow
 it, the cascades draw again when that count moved and report changed caster data, and the point pass mixes it into the
 signature of each light.
 
+A foliage draw row (kind 71) is 56 bytes: the key of a batch, one of its patches, how many plants of the patch can show,
+the uniform row of its submission, and the absolute bounds and radius the camera culls it by. Render3D picks the patches and
+the counts, because it keeps the placements the thinning reads. The rows stand in submission order. A uniform row (kind 70)
+holds the 288 bytes of one submission: its fades, wind and interactors, the pixel scale, and the same of the frame before.
+Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
+(kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
+with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, and a count of zero or past its patch with
+`FOLIAGE_COUNT`, and names the row. It skips a row whose batch is gone, which can happen after the submission.
+
+Foliage (36) is refused while the packet holds a caster row or a row with the anchored flag of a prepared batch, because
+neither has a producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
+offsets in 256.
+
+A frame with a row in view uploads the whole slot buffer once, before any pass that draws plants. The buffer starts at four
+slots and at least doubles when it grows, and a refused record keeps the one it found. When the frame has no history to
+read, each slot repeats its own submission as the one before, so no plant reports motion. The plants draw over the targets
+of the opaque pass, after its rigid meshes and before the blobs and skins, one draw a row. A mesh without maps, cutoff and
+tangents takes `foliage.opaque`, whose set 0 leaves the material out, and any other takes `foliage.lit`. Both have a form
+that writes motion, with the block of the last view at set 2, and forms for the ambient target. `foliage.lit` declares the
+interior field and never cuts by it, so plants stand inside a cut in both renderers.
+
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
+submits it is prepared, and the first record with a row of it in view names its bytes, because the managed renderer
+uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and one row
+a draw.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
@@ -1810,7 +1837,7 @@ calling it between recordings. The helper copies to staging textures and returns
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, texture arrays, ground materials, grade
-looks, optics fields, bathymetries, ocean spectra and interior fields into the renderer.
+looks, optics fields, bathymetries, ocean spectra, interior fields and foliage batches into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1843,6 +1870,14 @@ An interior field holds the RGBA8 texels of a square of 1 to 4096 cells a side, 
 packs them, and nothing in the call says who did. Its key is the version of the managed field, which counts every field of
 the process. It is uploaded, replaced and retired as a bathymetry is, and a recorded view without a field retires the last
 one too, because the managed renderer frees it there.
+
+A foliage batch holds the packed 96-byte plants of one batch and the table of its patches. A patch names a mesh key, a
+range of plants, their bounds, the range of their roots, the heights their motion depends on, and whether they cast. One
+call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
+past the plants, an empty patch and a value that is not finite. The key is a number the scene gives its batches in turn.
+Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. A batch
+the device has no room for keeps that copy, stays out of the frame with a logged error and is tried again by the next
+view. Unpublishing drops the key at once and keeps the plants until the host releases the token.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

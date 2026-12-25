@@ -415,12 +415,14 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     return khaoz::render::skinned_mesh_facts{mesh->bone_count, mesh->alpha_cutoff, mesh->bounds,
                                                              mesh->rest};
                 }};
-            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
+            const auto foliage = entry.state->assets.foliage().lookup();
+            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins, foliage))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
             frame.interior_fields = entry.state->assets.interior_fields().lookup();
             frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
             frame.outline_meshes = entry.state->assets.outline_meshes(skins);
+            frame.foliage_batches = foliage;
 
             try {
                 entry.state->resources.collect();

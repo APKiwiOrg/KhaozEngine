@@ -23,6 +23,8 @@ Mesh silhouettes draw at the same point of the frame, after the opaque copy and 
 Target outlines of rigid and skinned parts draw over the displayed image and under the lines, as in the managed renderer.
 A prop is a rigid mesh per material part in both renderers, and a silhouette uses the normals joined across its parts.
 An interior cut reaches the same draws in both: rigid colour and motion, both shadow maps, silhouettes and rigid outlines.
+Foliage batches that cast no shadow draw natively after the rigid meshes, one draw for each visible patch in the managed
+order. Casting batches and prepared foliage are managed only.
 
 ## The flow
 

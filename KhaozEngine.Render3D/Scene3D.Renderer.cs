@@ -68,6 +68,7 @@ public sealed partial class Scene3D
             Skins = CapturePacketSkins(),
             MissedSkins = _missedSkins,
             Highlights = CapturePacketHighlights(width, height),
+            Foliage = CapturePacketFoliage(),
             CpuSkinning = !UseGpuSkinning,
         };
 
@@ -154,6 +155,7 @@ public sealed partial class Scene3D
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
+        PrepareNativeFoliage(native, inputs.Foliage);
         PrepareNativeWaterFields(native, in water);
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
@@ -226,7 +228,7 @@ public sealed partial class Scene3D
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
         (_drawnSkinnedInstances, _culledSkinnedInstances) = native.PreparedSkins;
-        LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
+        PublishNativeFoliage(native);
         PublishNativeShadowDiagnostics();
         PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();

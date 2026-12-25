@@ -282,6 +282,29 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_interior_cut.base_height),
                  nameof(khaoz_render_interior_cut.inverse_height_step),
                  nameof(khaoz_render_interior_cut.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_uniforms>(native, ref member,
+                [nameof(khaoz_render_foliage_uniforms.focus_radius), nameof(khaoz_render_foliage_uniforms.density),
+                 nameof(khaoz_render_foliage_uniforms.fade_wind), nameof(khaoz_render_foliage_uniforms.wind_time),
+                 nameof(khaoz_render_foliage_uniforms.interactors), nameof(khaoz_render_foliage_uniforms.strengths),
+                 nameof(khaoz_render_foliage_uniforms.wind_fade), nameof(khaoz_render_foliage_uniforms.agitation),
+                 nameof(khaoz_render_foliage_uniforms.previous_focus), nameof(khaoz_render_foliage_uniforms.previous_interactors),
+                 nameof(khaoz_render_foliage_uniforms.previous_strengths), nameof(khaoz_render_foliage_uniforms.previous_agitation)]);
+            CheckNativeLayout<khaoz_render_foliage_draw>(native, ref member,
+                [nameof(khaoz_render_foliage_draw.batch_key), nameof(khaoz_render_foliage_draw.patch),
+                 nameof(khaoz_render_foliage_draw.instance_count), nameof(khaoz_render_foliage_draw.uniform_slot),
+                 nameof(khaoz_render_foliage_draw.flags), nameof(khaoz_render_foliage_draw.bounds_min),
+                 nameof(khaoz_render_foliage_draw.bounds_max), nameof(khaoz_render_foliage_draw.cull_radius),
+                 nameof(khaoz_render_foliage_draw.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_stats>(native, ref member,
+                [nameof(khaoz_render_foliage_stats.patch_count), nameof(khaoz_render_foliage_stats.uniform_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.instance_count), nameof(khaoz_render_foliage_stats.instance_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.triangle_count), nameof(khaoz_render_foliage_stats.reads_history),
+                 nameof(khaoz_render_foliage_stats.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_call>(native, ref member,
+                [nameof(khaoz_render_foliage_call.batch_key), nameof(khaoz_render_foliage_call.patch),
+                 nameof(khaoz_render_foliage_call.first_instance), nameof(khaoz_render_foliage_call.instance_count),
+                 nameof(khaoz_render_foliage_call.index_count), nameof(khaoz_render_foliage_call.slot_offset),
+                 nameof(khaoz_render_foliage_call.opaque)]);
             CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
                 [nameof(khaoz_render_silhouette.mesh_key),
                  nameof(khaoz_render_silhouette.transform),

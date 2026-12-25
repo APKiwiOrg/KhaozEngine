@@ -159,6 +159,8 @@ public sealed class RendererPerfProtocolTests
         Assert.True(earlier["memory"]!["native"]![0]!.AsObject().Remove("liveAllocationCount"));
         var absent = RendererPerfReportJson.Parse(JsonSerializer.SerializeToUtf8Bytes(earlier)).Memory.Native[0].LiveAllocationCount;
         Assert.Equal((GpuDiagnosticStatus.Unsupported, null), (absent.Status, absent.Value));
+        RendererPerfSummary counted = RendererPerfAnalysis.Analyze(WithAllocations(report, "count"));
+        Assert.Contains("Native live allocations: 13 count", RendererPerfAnalysis.Markdown(counted), StringComparison.Ordinal);
         Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Parse(bytes.AsSpan(0, bytes.Length - 1)));
         Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Serialize(report with
         {
@@ -201,6 +203,7 @@ public sealed class RendererPerfProtocolTests
     [InlineData("wrong-unit")]
     [InlineData("physical-register-bool")]
     [InlineData("null-map-value")]
+    [InlineData("allocations-in-bytes")]
     public void Invalid_metrics_cannot_be_serialized_as_success(string fault)
     {
         RendererPerfReport report = PartialReport();
@@ -240,6 +243,7 @@ public sealed class RendererPerfProtocolTests
                 }
             };
         report = report with { Pipelines = [report.Pipelines[0] with { Executables = [executable] }] };
+        if (fault == "allocations-in-bytes") report = WithAllocations(report, "bytes");
         Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Serialize(report));
     }
 
@@ -621,6 +625,18 @@ public sealed class RendererPerfProtocolTests
     static RendererPerfAuthorization Authorization(byte[] bytes) => new(
         Convert.ToHexStringLower(SHA256.HashData(bytes)), Sha, OtherSha, Sha, 1,
         ["tools/Renderer.Perf.Tests/authorized/pilot-linux.json"], 1, "linux-vulkan", "gpu-t4-linux", "gpu-hosted-bench.yml");
+
+    static RendererPerfReport WithAllocations(RendererPerfReport report, string unit) => report with
+    {
+        Memory = report.Memory with
+        {
+            Native = [report.Memory.Native[0] with
+            {
+                LiveAllocationCount = new(new(GpuDiagnosticValueType.UInt64, UInt64: 13), unit, "driver allocations",
+                    GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.BackendAllocation)
+            }]
+        }
+    };
 
     static RendererPerfReport PartialReport()
     {

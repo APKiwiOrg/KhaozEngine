@@ -3,14 +3,14 @@ using System.Runtime.InteropServices;
 
 namespace KhaozEngine.Windowing;
 
-/// <summary>The maximized state and the frame a Win32 window shows.</summary>
-internal readonly partial record struct WindowsWindowFrame(bool Maximized, WindowBorderTarget Border)
+/// <summary>The frame a Win32 window shows.</summary>
+internal static partial class WindowsWindowFrame
 {
-    internal static WindowsWindowFrame Read(nint window)
+    internal static WindowBorderTarget Read(nint window)
     {
         if (!GetWindowRect(window, out var outer) || !GetClientRect(window, out var client)) throw new Win32Exception();
         bool framed = outer.Right - outer.Left > client.Right || outer.Bottom - outer.Top > client.Bottom;
-        return new(IsZoomed(window) != 0, framed ? WindowBorderTarget.Resizable : WindowBorderTarget.Hidden);
+        return framed ? WindowBorderTarget.Resizable : WindowBorderTarget.Hidden;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -18,9 +18,6 @@ internal readonly partial record struct WindowsWindowFrame(bool Maximized, Windo
     {
         internal readonly int Left, Top, Right, Bottom;
     }
-
-    [LibraryImport("user32.dll")]
-    private static partial int IsZoomed(nint window);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

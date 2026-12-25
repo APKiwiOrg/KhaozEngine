@@ -161,24 +161,25 @@ namespace KhaozEngine.Tests.Gpu
             TemporalHistoryDetail detail) =>
             OrthographicTable(detail, N);
 
-        /// <summary>Every orthographic follow walk at Quality over its start phases, the trail near the edge against
-        /// the bound of <see cref="TemporalFollowCameraGpuTests.Walks"/>, and beside it the trail past the
-        /// reconstruction's reach against acceptance 3 of its region. By default the walks at half a display pixel
-        /// and 1 display pixel a frame. Each preset's table holds its own cells within their bounds (#1458).</summary>
-        [GpuTheory, TemporalHistoryModeData]
-        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality(
-            TemporalHistoryDetail detail) =>
-            OrthographicTable(detail, Q);
+        /// <summary>The orthographic walks at Quality with Fine history. A CI shard holds whole methods, so each detail has one.</summary>
+        [GpuFact]
+        public void The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality() =>
+            OrthographicTable(TemporalHistoryDetail.Fine, Q);
 
-        /// <summary>The same at Performance and UltraPerformance, the trail past the reconstruction's reach against
-        /// acceptance 3 of its region on Performance and against <see cref="TemporalFollowCameraGpuTests.SpillWalks"/>
-        /// on UltraPerformance. By default the walk at 1 display pixel a frame on Performance. Split from the Native
-        /// and Quality presets so the whole sweep is not one test (#1438), allowing the GPU matrix to schedule the
-        /// preset groups on different shards.</summary>
-        [GpuTheory, TemporalHistoryModeData]
-        public void The_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra(
-            TemporalHistoryDetail detail) =>
-            OrthographicTable(detail, P, U);
+        /// <summary>The orthographic walks at Quality with Display history.</summary>
+        [GpuFact]
+        public void The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Quality() =>
+            OrthographicTable(TemporalHistoryDetail.Display, Q);
+
+        /// <summary>The orthographic walks at Performance and UltraPerformance with Fine history.</summary>
+        [GpuFact]
+        public void The_fine_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
+            OrthographicTable(TemporalHistoryDetail.Fine, P, U);
+
+        /// <summary>The orthographic walks at Performance and UltraPerformance with Display history.</summary>
+        [GpuFact]
+        public void The_display_orthographic_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
+            OrthographicTable(TemporalHistoryDetail.Display, P, U);
 
         void OrthographicTable(TemporalHistoryDetail detail, params TemporalUpscale[] presets)
         {
@@ -222,14 +223,15 @@ namespace KhaozEngine.Tests.Gpu
             TemporalHistoryDetail detail) =>
             PerspectiveTable(detail, new[] { N, Q }, (B, A, 1f, N), (L, A, 1f, Q));
 
-        /// <summary>The same at Performance and UltraPerformance, the trail past the reconstruction's reach against
-        /// acceptance 3 of its region on Performance and against the past-the-reach fact's bound on UltraPerformance.
-        /// By default the boot pitch walking towards the camera at 2 display pixels a frame on Performance, and
-        /// walking away at 2 on UltraPerformance from four phases.</summary>
-        [GpuTheory, TemporalHistoryModeData]
-        public void The_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra(
-            TemporalHistoryDetail detail) =>
-            PerspectiveTable(detail, new[] { P, U }, (B, T, 2f, P), (B, A, 2f, U));
+        /// <summary>The perspective walks at Performance and UltraPerformance with Fine history.</summary>
+        [GpuFact]
+        public void The_fine_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
+            PerspectiveTable(TemporalHistoryDetail.Fine, new[] { P, U }, (B, T, 2f, P), (B, A, 2f, U));
+
+        /// <summary>The perspective walks at Performance and UltraPerformance with Display history.</summary>
+        [GpuFact]
+        public void The_display_perspective_follow_holds_its_bounds_from_every_start_phase_at_Performance_and_Ultra() =>
+            PerspectiveTable(TemporalHistoryDetail.Display, new[] { P, U }, (B, T, 2f, P), (B, A, 2f, U));
 
         void PerspectiveTable(TemporalHistoryDetail detail, TemporalUpscale[] presets,
             params (float Pitch, FollowHeading Heading, float Speed, TemporalUpscale Preset)[] defaults)

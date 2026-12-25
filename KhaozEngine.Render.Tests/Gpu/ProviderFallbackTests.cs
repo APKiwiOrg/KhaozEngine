@@ -28,9 +28,7 @@ namespace KhaozEngine.Tests.Gpu
     /// </para>
     /// <para>
     /// In <c>GraphicsBackendGlobalState</c> because every row mutates the provider registry, the environment, or
-    /// both. That collection disables parallelization outright, so the one row here that builds a real device is
-    /// serialized against the whole pool exactly as it would be in <c>NativeDeviceLifecycle</c>, and it goes
-    /// here rather than there because the registry is the state it has to hold alone.
+    /// both.
     /// </para>
     /// </summary>
     [Collection("GraphicsBackendGlobalState")]
@@ -40,23 +38,10 @@ namespace KhaozEngine.Tests.Gpu
         // 9002 the default-flip tests use, so no two files can collide over one registry entry.
         const GpuBackendKind SentinelKind = (GpuBackendKind)9003;
 
-        /// <summary>
-        /// A native kind that is never THIS platform's default, with its <c>KE_GRAPHICS_BACKEND</c> token. Every
-        /// row that wants the FALLBACK has to request one, because the windowed path skips the fallback outright
-        /// when the request already IS the platform default (there is exactly one default per platform since
-        /// 18.0.0, so falling back onto it would warn about a change that is not one). A row that hardcoded
-        /// <c>d3d11-native</c> therefore passed on every Mac and went red on the <c>direct3d11-native</c> CI leg,
-        /// where that token IS the default and the provider's own exception came out raw.
-        /// <para>
-        /// The PINNED rows want one too, for the opposite reason: on a platform where the requested kind is the
-        /// default there is nothing to fall back to anyway, so the row would pass without the guard it is there
-        /// to hold.
-        /// </para>
-        /// </summary>
-        static (GpuBackendKind Kind, string Token) NonDefaultNative()
-            => GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()) == GpuBackendKind.Direct3D11Native
-                ? (GpuBackendKind.MetalNative, "metal-native")
-                : (GpuBackendKind.Direct3D11Native, "d3d11-native");
+        /// <summary>A native kind no platform defaults to, so a failed request for it always has somewhere to fall back to.</summary>
+        const GpuBackendKind NonDefaultNative = GpuBackendKind.Direct3D11Native;
+
+        const string NonDefaultToken = "d3d11-native";
 
         /// <summary>
         /// The half that did not move, through the provenance that decides it: <c>KE_GRAPHICS_BACKEND</c> pinned
@@ -100,27 +85,16 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        /// <summary>
-        /// The half that DID move, and the only row here that needs a device, because the fallback ends in a real
-        /// creation on the platform's own default. A DEFAULTED provider-backed backend whose registered
-        /// provider throws lands on that default and reports it, instead of taking the process down: this is a
-        /// machine that cannot run its own default, which is a fact about the hardware and exactly what the
-        /// reported fallback was built to carry.
-        /// <para>
-        /// <see cref="GpuBackendSource.FallbackAfterFailure"/>: the provider was registered and a creation really
-        /// did fail, so this is the ordinary failure the member has always meant. A MISSING registration is a
-        /// hard throw since 18.0.0 and is pinned device-free in <c>NativeDefaultTests</c>.
-        /// </para>
-        /// </summary>
-        [GpuFact]
+        /// <summary>A backend nobody named whose registered provider throws lands on the platform default and reports it.</summary>
+        [Fact]
         public void CreateHeadless_ForADefaultedBackend_FallsBackToThePlatformDefault_WhenTheProviderThrows()
         {
-            // The platform default IS what a fallback lands on since 18.0.0. It used to be a second map,
-            // IncumbentFor, deleted with the Veldrid backend it named.
             GpuBackendKind fallbackTo = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
             var boom = new NotSupportedException("this machine reports no support for it");
             var provider = new FakeBackendProvider(SentinelKind) { CreationThrows = boom };
+            var fallback = new FakeBackendProvider(fallbackTo);
 
+            using (new BackendProviderScope(fallbackTo, fallback))
             using (new BackendProviderScope(SentinelKind, provider))
             {
                 using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless(
@@ -130,6 +104,31 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(GpuBackendSource.FallbackAfterFailure, ctx.Selection.Source);
                 Assert.Equal(SentinelKind, ctx.Selection.RequestedBackend);
                 Assert.Equal(1, provider.HeadlessCreations);
+                Assert.Equal(1, fallback.HeadlessCreations);
+            }
+        }
+
+        /// <summary>A platform default that refuses hands its own refusal to the caller, and a registered Direct3D 11 provider is never asked instead.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ARefusedPlatformDefault_PropagatesItsRefusal_WithoutTryingDirect3D11(bool headless)
+        {
+            GpuBackendKind platform = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+            var refusal = new NotSupportedException("no driver on this machine");
+            var direct3D11 = new FakeBackendProvider(GpuBackendKind.Direct3D11Native);
+
+            using (new EnvScope(GpuBackendSelector.EnvVarName, null))
+            using (new BackendProviderScope(GpuBackendKind.Direct3D11Native, direct3D11))
+            using (new BackendProviderScope(platform,
+                new FakeBackendProvider(platform) { Supported = false, CreationThrows = refusal }))
+            {
+                NotSupportedException thrown = Assert.Throws<NotSupportedException>(() => headless
+                    ? GpuDeviceContext.CreateHeadless()
+                    : GpuDeviceContext.CreateForWindow(Unbuildable(), 640, 480, syncToVerticalBlank: true));
+
+                Assert.Same(refusal, thrown);
+                Assert.Equal(0, direct3D11.SupportProbes + direct3D11.WindowedCreations + direct3D11.HeadlessCreations);
             }
         }
 
@@ -156,12 +155,11 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CreateForWindow_ForAnEnvironmentPinnedBackend_PropagatesTheProvidersFailure()
         {
-            (GpuBackendKind requested, string token) = NonDefaultNative();
             var boom = new NotSupportedException("no usable loader on this machine");
-            var provider = new FakeBackendProvider(requested) { CreationThrows = boom };
+            var provider = new FakeBackendProvider(NonDefaultNative) { CreationThrows = boom };
 
-            using (new EnvScope(GpuBackendSelector.EnvVarName, token))
-            using (new BackendProviderScope(requested, provider))
+            using (new EnvScope(GpuBackendSelector.EnvVarName, NonDefaultToken))
+            using (new BackendProviderScope(NonDefaultNative, provider))
             {
                 NotSupportedException thrown = Assert.Throws<NotSupportedException>(
                     () => GpuDeviceContext.CreateForWindow(Unbuildable(), 640, 480, syncToVerticalBlank: true));
@@ -181,12 +179,11 @@ namespace KhaozEngine.Tests.Gpu
         [Fact]
         public void CreateForWindow_ForAnEnvironmentPinnedBackend_SkipsTheSupportProbe()
         {
-            (GpuBackendKind requested, string token) = NonDefaultNative();
             var boom = new NotSupportedException("the adapter is below this backend's feature floor");
-            var provider = new FakeBackendProvider(requested) { Supported = false, CreationThrows = boom };
+            var provider = new FakeBackendProvider(NonDefaultNative) { Supported = false, CreationThrows = boom };
 
-            using (new EnvScope(GpuBackendSelector.EnvVarName, token))
-            using (new BackendProviderScope(requested, provider))
+            using (new EnvScope(GpuBackendSelector.EnvVarName, NonDefaultToken))
+            using (new BackendProviderScope(NonDefaultNative, provider))
             {
                 NotSupportedException thrown = Assert.Throws<NotSupportedException>(
                     () => GpuDeviceContext.CreateForWindow(Unbuildable(), 640, 480, syncToVerticalBlank: true));
@@ -223,7 +220,7 @@ namespace KhaozEngine.Tests.Gpu
         public void CreateForWindow_ReportsBothFailures_WhenTheFallbackFailsToo(bool headless)
         {
             GpuBackendKind fallbackTo = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-            GpuBackendKind requested = NonDefaultNative().Kind;
+            const GpuBackendKind requested = NonDefaultNative;
             var boom = new InvalidOperationException("device creation returned a hard failure");
             var provider = new FakeBackendProvider(requested) { CreationThrows = boom };
 
@@ -267,7 +264,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(true)]
         public void CreateForWindow_UsesTheFallbackFailureAsTheInner_WhenTheRequestNeverThrew(bool headless)
         {
-            GpuBackendKind requested = NonDefaultNative().Kind;
+            const GpuBackendKind requested = NonDefaultNative;
             var provider = new FakeBackendProvider(requested) { Supported = false };
 
             var fallbackBoom = new InvalidOperationException("fallback creation failed");

@@ -149,7 +149,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         static VulkanInstance CreateBound(Vk vk, VulkanInstanceKey key)
         {
             uint apiVersion = VulkanInstanceVersion.Require(vk);
-            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out string? missing))
+            if (!VulkanGlobalEntryPoints.TryLoad(vk, out var globals, out VulkanMissingRequirement missing))
                 throw VulkanBackendProvider.ThisMachineCannot(missing);
             var enumerateLayers = VulkanGlobalEntryPoints.RequireLayerEnumerator(vk);
 

@@ -140,7 +140,7 @@ namespace KhaozEngine.Tests.Gpu
         /// WHAT IT DOES NOT SAY, and used to. This doc claimed nothing a player can store reaches the throw at
         /// all, on the reasoning that <see cref="GpuBackendSelector.SupportedBackends"/> only ever offered
         /// registered kinds. That is a claim about ONE process. A settings file outlives the build that wrote it:
-        /// a Windows player who picked <see cref="GpuBackendKind.VulkanNative"/> while the game registered all
+        /// a Windows player who picked <see cref="GpuBackendKind.Direct3D11Native"/> while the game registered all
         /// three, and a profile synced off another machine, both hand this build a kind it has no provider for.
         /// The preflight now reports that as a fallback for a stored preference rather than throwing, and
         /// <c>StoredPreferenceSelfHealTests</c> is where that path is pinned.
@@ -305,7 +305,7 @@ namespace KhaozEngine.Tests.Gpu
     /// fallback lands somewhere real without a driver.
     /// <para>
     /// The case is not hypothetical, and it is what 18.0.0 broke and this restores. A Windows player picks
-    /// <c>VulkanNative</c> from a settings screen while the game still registers all three natives, the game later
+    /// <c>Direct3D11Native</c> from a settings screen while the game still registers all three natives, the game later
     /// drops its explicit registrations and takes only what <c>AppWindow</c> registers, and the saved file now
     /// names a kind with no provider. A synced profile from another machine does the same thing on the first
     /// launch. Either way the player cannot reach the setting that caused it, so the engine has to self-heal and

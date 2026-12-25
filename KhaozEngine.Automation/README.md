@@ -131,7 +131,7 @@ out BEFORE the sockets close, so a client parked on `step 9999` reads the reason
 at.
 
 Positions are in WINDOW PIXELS, matching `InputState.MousePosition`, which `AppWindow` has already scaled out of
-Silk's logical points. Anything higher level than a pixel (a tile, a widget, an inventory slot) is a game `call`
+the window's logical points. Anything higher level than a pixel (a tile, a widget, an inventory slot) is a game `call`
 verb, because the projection from world to screen belongs to the game and the engine has no business guessing it.
 
 ## How injected input reaches the frame
@@ -161,7 +161,7 @@ and released, with the button not down. That is the shape `Pointer` already comp
 sending press and release in one batch works and does not need a `step` between them. `holdFrames` is still the
 idiom when the game has to see the button held.
 
-Nothing here touches a Silk or GLFW static. `AppWindow` remains the only class in the engine near those, and
+Nothing here touches a window host's raw input. `AppWindow` remains the only class in the engine that does, and
 `InputState` is immutable, so a composed frame is a union of sets and a new instance.
 
 ## Public API

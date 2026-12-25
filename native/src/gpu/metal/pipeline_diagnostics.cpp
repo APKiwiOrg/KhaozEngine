@@ -135,6 +135,7 @@ gpu::diagnostic_read device::read_pipeline_diagnostics(const gpu::diagnostic_req
     if (!active)
         gpu::refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", request.owner);
     require_call(request.owner);
+    route().require_live();
     const auto autorelease = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
     const auto resource = gpu::registry().inspect(request.owner, request.pipeline, static_cast<khaoz_gpu_kind>(0));
     const auto* counters = compiler_metadata_ ? &timestamps_ : nullptr;

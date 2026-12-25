@@ -2,39 +2,7 @@ using System;
 
 namespace KhaozEngine.Windowing.Rumble
 {
-    /// <summary>
-    /// Game-facing gamepad rumble (vibration) OUTPUT seam. This is the mirror image of the input snapshot rule:
-    /// input flows IN through the immutable <see cref="InputState"/> snapshot, and rumble flows OUT through this
-    /// interface. Only <see cref="AppWindow"/> (via its <see cref="AppWindow.Rumble"/>) touches the Silk.NET/GLFW
-    /// vibration motors; games call this seam, a headless <see cref="NoopRumble"/> backs tests and servers, and no
-    /// other class reaches the Silk gamepad devices.
-    /// </summary>
-    /// <remarks>
-    /// <para>
-    /// Two ways to drive a motor pair (low-frequency = heavy/left motor, high-frequency = light/right motor, each in
-    /// [0,1]):
-    /// </para>
-    /// <list type="bullet">
-    /// <item><description><see cref="SetRumble"/> - a sustained level you own. It holds until you set it again (or to
-    /// zero). Nothing decays it for you.</description></item>
-    /// <item><description><see cref="Pulse"/> - a fire-and-forget envelope: it ramps to the requested intensity and
-    /// decays to zero over <c>duration</c>, auto-stopping. The engine loop ticks it each frame via
-    /// <see cref="Tick"/>.</description></item>
-    /// </list>
-    /// <para>
-    /// The two layers COMPOSE: the effective motor level sent to the device is the per-motor MAX of the sustained
-    /// level and every live pulse (documented stacking policy, so a strong sustained rumble is never cut short by a
-    /// weaker pulse ending, and overlapping pulses take the strongest rather than summing past 1). See
-    /// <see cref="RumbleMixer"/> for the pure logic.
-    /// </para>
-    /// <para>
-    /// Physical-device verification is impossible in CI and on this machine; this seam is compile-verified and
-    /// headless-tested against a recording sink. Whether a pulse is FELT depends on the backend and the pad: the
-    /// current GLFW input backend enumerates zero vibration motors (GLFW has no haptics API), so all output is a
-    /// graceful no-op there. A future SDL-backed window gets rumble for free through this same seam. See the on-device
-    /// caveat in the docs.
-    /// </para>
-    /// </remarks>
+    /// <summary>The gamepad rumble output: a sustained level and decaying pulses, of which the strongest reaches each motor.</summary>
     public interface IRumble
     {
         /// <summary>

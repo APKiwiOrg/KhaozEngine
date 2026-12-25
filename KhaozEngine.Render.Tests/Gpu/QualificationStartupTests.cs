@@ -39,7 +39,14 @@ public sealed class QualificationStartupTests
     public Task PinnedStartupReportsMissingPresentationHandles()
         => PlatformReplayProcess.Run("qualification-handles", fixture: false, backendPin: "metal-native");
 
-    static Task Run(string pin, string scenario, string? image = null)
+    [Theory]
+    [InlineData("vulkan-native", "stock-pinned")]
+    [InlineData("", "stock-blank")]
+    [InlineData(null, "stock-registered")]
+    [InlineData(null, "stock-other-device")]
+    public Task AStockStartShowsOnlyTheEnginesOwnDefault(string? pin, string scenario) => Run(pin, scenario);
+
+    static Task Run(string? pin, string scenario, string? image = null)
     {
         var environment = new Dictionary<string, string?>
         {
@@ -57,6 +64,12 @@ public sealed class QualificationStartupTests
 
     internal static int RunScenario(string scenario)
     {
+        if (scenario.StartsWith("stock-", StringComparison.Ordinal))
+        {
+            VerifyStock(scenario);
+            return 0;
+        }
+
         var selection = GpuBackendSelector.Resolve();
         var backend = selection.Backend;
         GpuBackendProviders.Unregister(backend);
@@ -85,6 +98,38 @@ public sealed class QualificationStartupTests
             if (scenario == "cocoa") VerifyCocoa(startup);
         }
         return 0;
+    }
+
+    static void VerifyStock(string scenario)
+    {
+        foreach (var kind in Enum.GetValues<GpuBackendKind>()) GpuBackendProviders.Unregister(kind);
+        if (scenario is "stock-pinned" or "stock-blank")
+        {
+            var pinned = Assert.Throws<StockStartupException>(StockStartup.RequireUntouched);
+            Assert.Equal((StockStartupRefusal.BackendPinned, scenario == "stock-blank" ? "" : "vulkan-native"), (pinned.Reason, pinned.Pin));
+            return;
+        }
+
+        StockStartup.RequireUntouched();
+        var backend = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+        var provider = new OtherDeviceProvider(backend);
+        GpuBackendProviders.Register(backend, provider);
+        if (scenario == "stock-registered")
+        {
+            var registered = Assert.Throws<StockStartupException>(StockStartup.RequireUntouched);
+            Assert.Equal((StockStartupRefusal.ProviderRegistered, backend, typeof(OtherDeviceProvider).FullName),
+                (registered.Reason, registered.Backend, registered.Provider));
+            return;
+        }
+
+        using var result = StockStartup.OpenHeadless();
+        Assert.Null(result.Host);
+        Assert.True(provider.DeviceClosed);
+        var report = RoundTrip(result.Report);
+        Assert.Equal((null, backend, null), (report.Pin, report.Backend, report.Started));
+        var refusal = Assert.IsType<StockDefaultRefusal>(report.Refusal);
+        Assert.Equal((GpuBackendSource.OsProbe, typeof(OtherDeviceProvider).FullName, typeof(FakeGpuDevice).FullName),
+            (refusal.SelectionSource, refusal.Provider, refusal.Device));
     }
 
     static void VerifyCocoa(CandidateStartup startup)
@@ -152,4 +197,13 @@ public sealed class QualificationStartupTests
     }
 
     sealed class CustomProviderReached : Exception;
+
+    sealed class OtherDeviceProvider(GpuBackendKind backend) : IGpuBackendProvider
+    {
+        public bool IsSupported() => true;
+        internal bool DeviceClosed { get; private set; }
+        public GpuProviderDevice CreateHeadless()
+            => new(new FakeGpuDevice(backend) { OnDispose = () => DeviceClosed = true }, null, null);
+        public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request) => throw new CustomProviderReached();
+    }
 }

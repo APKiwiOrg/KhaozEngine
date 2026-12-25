@@ -105,6 +105,8 @@ SWEEPS = (
     ".TemporalConvergedStability", ".TemporalDetailStore", ".TemporalDetailExactCost", ".TemporalAcceptanceRig",
     "PathShareGpuTests.", "CostPerfGpuTests.")
 TEMPORAL = f"FullyQualifiedName~.Temporal&{FACTS}&{ORDINARY}"
+# Prints the device memory that temporal targets hold while they are replaced and after they are released.
+MEMORY = ".TemporalEntryFlipMemoryGpuTests."
 CONTRACTS = ("Category=Native&VulkanFixture!=Required&VulkanFixture!=Window"
              "&FullyQualifiedName!~CandidateNativeAssetRefusals"
              "&FullyQualifiedName!~PinnedStartupReportsLibraryAndDriverRefusals")
@@ -114,8 +116,16 @@ STAGES = "adapter", "rings", "compute", "passes", "goldens", "window", "temporal
 WATCHED = {"ShadowParity_FlagOnVsOff": "#2270"}
 # How a run ends that got through its whole selection.
 COMPLETE = "finished", "passed"
-# The windows of the C++ backend that the window stage opens.
-WINDOWS = "cpp-silk", "cpp-sdl"
+# How a window learns that a present is over: from a fence, or by waiting until the present queue is idle.
+FENCE, IDLE = "present fence", "queue idle"
+# What each Vulkan loader of the window stage has to lead the C++ backend to. The loader of Ubuntu 22.04 hides the
+# extensions behind the fences from every driver, and the lavapipe of that system has none to hide.
+ROUTES = {
+    (HARDWARE, "linux"): {"archive": FENCE, "machine": IDLE},
+    (HARDWARE, "windows"): {"machine": FENCE},
+    (REHEARSAL, "linux"): {"archive": IDLE, "machine": IDLE},
+    (REHEARSAL, "windows"): {"machine": FENCE},
+}
 # Short, and a fault here moves every later picture. So a clock that runs out never reaches them.
 MOTION_PASSES = "MotionTarget|FarFromOrigin"
 # The passes that store, discard and reload depth run before the other ones.
@@ -128,9 +138,9 @@ def runs(golden_filter):
     return (
         Run("adapter", "report", 3, selection="FullyQualifiedName~GpuCapabilitiesDiagTests.LiveDeviceReportsName",
             validation="strict"),
-        Run("rings", "render", 4, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
+        Run("rings", "render", 3, selection=f"({RINGS}|FullyQualifiedName~.Candidate)&FullyQualifiedName!~.Compute"
             f"&{none_of(*NOT_A_CPP_TEST)}&{ORDINARY}", validation="strict"),
-        Run("rings", "contracts", 2, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
+        Run("rings", "contracts", 3, assembly=CANDIDATE, selection=CONTRACTS, validation="strict"),
         # The fixture that holds submits and waits is built for POSIX only.
         Run("rings", "fixture", 2, assembly=CANDIDATE, selection="Category=Native&VulkanFixture=Required",
             validation="1", loader="fixture", systems=linux),
@@ -140,21 +150,22 @@ def runs(golden_filter):
         Run("rings", "native", 3, kind="native"),
         Run("compute", "render", 4, selection=f"{COMPUTE}&{FACTS}&{ORDINARY}", validation="strict"),
         Run("passes", "watched", 1, selection=f"{any_of(*(f'.{name}' for name in WATCHED))}&{ORDINARY}", validation="sync"),
+        # Alone in a process, so nothing else moves its count of bytes.
+        Run("passes", "memory", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}"),
+        Run("passes", "memory-managed", 2, selection=f"{any_of(MEMORY)}&{ORDINARY}", provider="control"),
         Run("passes", "motion", 2, validation="sync", rest=MOTION_PASSES),
         Run("passes", "depth", 8, validation="sync", parts=2, rest=DEPTH_PASSES),
-        Run("passes", "others", 14, validation="sync", parts=3, rest="."),
+        Run("passes", "others", 9, validation="sync", parts=3, rest="."),
         # The managed backend draws the reference on this very GPU, so a driver difference cancels out.
         Run("goldens", "reference", 5, selection=f"{golden_filter}&{ORDINARY}", provider="control", golden="record", parts=2),
         Run("goldens", "compare", 5, selection=f"{golden_filter}&{ORDINARY}", golden="compare", parts=2),
         Run("window", "smoke", 4, kind="window", validation="sync"),
         # Last of the tests, so it is what gives way when the minutes run out.
-        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(*SWEEPS)}", parts=4),
+        Run("temporal", "core", 15, selection=f"{TEMPORAL}&{none_of(MEMORY, *SWEEPS)}", parts=4),
         Run("recheck", "managed", 5, kind="recheck", provider="control"),
     )
 
 
-# Red on software under Windows as well, so no statement about the NVIDIA driver while it ends the same way.
-KNOWN_RED = {("windows", "gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners"): "finished, exit 1"}
 # GPU facts that no stage runs, by the attribute and name they carry. The first match names them.
 LEFT_OUT = {
     "tests of other backends": "Metal|D3D11",
@@ -174,6 +185,11 @@ def open_issues(checkout):
     # The skin upload inside the cascade pass ends it on the C++ providers, and the discarded depth is gone.
     shadow_pass = re.search(r"\n    void RenderShadowDepthPass\(.*?\n    }\n", source, re.S)
     return ["#2270"] if shadow_pass and "UploadSkinnedShadowSlots(" in shadow_pass[0] else []
+
+
+def windows(system):
+    """The windows of the C++ backend: both hosts, once for each Vulkan loader."""
+    return tuple(f"cpp-{host}-{loader}" for loader in ROUTES[HARDWARE, system] for host in ("silk", "sdl"))
 
 
 def stage_minutes(stage, golden_filter=""):

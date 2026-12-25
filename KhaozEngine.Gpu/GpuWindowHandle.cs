@@ -9,13 +9,7 @@ namespace KhaozEngine.Gpu
     /// </summary>
     public enum GpuWindowKind { Cocoa, Win32, X11, Wayland }
 
-    /// <summary>
-    /// A platform-native window handle handed to the GPU layer so it can build a swapchain WITHOUT the
-    /// GPU package taking a windowing dependency. The window/input platform (KhaozEngine.Windowing, on Silk.NET)
-    /// reads the native handle and passes it here as an opaque <see cref="IntPtr"/> plus a <see cref="Kind"/>.
-    /// <see cref="Display"/> is only used for X11 (the X display) and Wayland (the wl_display); for Cocoa/Win32
-    /// it is <see cref="IntPtr.Zero"/>.
-    /// </summary>
+    /// <summary>A platform window handle for the swapchain, with the X11 or Wayland display, so the GPU layer needs no windowing package.</summary>
     public readonly struct GpuWindowHandle
     {
         /// <summary>The native windowing platform this handle belongs to.</summary>

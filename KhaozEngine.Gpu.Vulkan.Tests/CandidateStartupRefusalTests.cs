@@ -11,6 +11,7 @@ using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using static KhaozEngine.Gpu.Vulkan.VulkanBackendCreationRefusal;
 
 namespace KhaozEngine.Tests.Gpu.VulkanCandidate;
 
@@ -89,6 +90,7 @@ public sealed partial class CandidateTests
     [Trait("VulkanFixture", "Required")]
     [InlineData("no-physical-devices")]
     [InlineData("all-devices-rejected")]
+    [InlineData("all-devices-too-old")]
     [InlineData("old-loader-api")]
     public Task PinnedStartupReportsAdapterAndVersionRefusals(string scenario)
         => NativeTestProcess.Run(typeof(CandidateTests).Assembly,
@@ -104,6 +106,7 @@ public sealed partial class CandidateTests
         {
             "no-physical-devices" => CandidateFixture.Command.NoDevices,
             "all-devices-rejected" => CandidateFixture.Command.RejectAdapters,
+            "all-devices-too-old" => CandidateFixture.Command.LimitAdapterVersion,
             "old-loader-api" => CandidateFixture.Command.LimitInstanceVersion,
             _ => (CandidateFixture.Command?)null,
         };
@@ -123,24 +126,25 @@ public sealed partial class CandidateTests
             case "missing": VerifyLibraryRefusal(refusal, NativeStartupReason.LoadFailed, null); break;
             case "stale": VerifyLibraryRefusal(refusal, NativeStartupReason.AbiMismatch, NativeTestAbi.Stale); break;
             case "missing-pipeline-export": VerifyLibraryRefusal(refusal, NativeStartupReason.MissingExport, ExpectedAbi); break;
-            case "missing-driver-loader": VerifyMachineRefusal(refusal, VulkanSupportProbe.NoLoaderResolved); break;
-            case "no-compatible-driver": VerifyMachineRefusal(refusal, "A compatible Vulkan driver"); break;
-            case "old-loader-api": VerifyMachineRefusal(refusal, VulkanInstanceVersion.BelowFloor((1u << 22) | (2u << 12))); break;
+            case "missing-driver-loader": VerifyMachineRefusal(refusal, DriverMissing, VulkanSupportProbe.NoLoaderResolved); break;
+            case "no-compatible-driver": VerifyMachineRefusal(refusal, DriverMissing, "A compatible Vulkan driver"); break;
+            case "old-loader-api": VerifyMachineRefusal(refusal, DriverTooOld, VulkanInstanceVersion.BelowFloor((1u << 22) | (2u << 12)).Text); break;
             case "no-physical-devices":
                 Assert.Equal(nameof(VulkanBackendCreationStateException), refusal.Family);
-                Assert.Equal(VulkanBackendCreationRefusal.PhysicalDevicesMissing, refusal.Reason);
+                Assert.Equal(DriverMissing, refusal.Reason);
                 Assert.Equal(0u, refusal.PhysicalDeviceCount);
                 break;
-            case "all-devices-rejected": VerifyRejectedDevices(startup, refusal); break;
+            case "all-devices-rejected": VerifyRejectedDevices(startup, refusal, EligibleDeviceMissing); break;
+            case "all-devices-too-old": VerifyRejectedDevices(startup, refusal, DriverTooOld); break;
             default: throw new ArgumentOutOfRangeException(nameof(scenario));
         }
         return 0;
     }
 
-    static void VerifyRejectedDevices(CandidateStartup startup, VulkanStartupRefusal refusal)
+    static void VerifyRejectedDevices(CandidateStartup startup, VulkanStartupRefusal refusal, VulkanBackendCreationRefusal reason)
     {
         Assert.Equal(nameof(VulkanBackendCreationStateException), refusal.Family);
-        Assert.Equal(VulkanBackendCreationRefusal.EligibleDeviceMissing, refusal.Reason);
+        Assert.Equal(reason, refusal.Reason);
         var names = Assert.IsAssignableFrom<IReadOnlyList<string>>(refusal.CandidateNames);
         var rejections = Assert.IsAssignableFrom<IReadOnlyList<string?>>(refusal.CandidateRejections);
         Assert.NotEmpty(names);
@@ -172,10 +176,10 @@ public sealed partial class CandidateTests
         Assert.Equal(new NativeStartupRefusal(reason, RuntimeInformation.RuntimeIdentifier, ExpectedAbi, actualAbi), refusal.Cause);
     }
 
-    static void VerifyMachineRefusal(VulkanStartupRefusal refusal, string requirement)
+    static void VerifyMachineRefusal(VulkanStartupRefusal refusal, VulkanBackendCreationRefusal reason, string requirement)
     {
         Assert.Equal(nameof(VulkanBackendCreationUnsupportedException), refusal.Family);
-        Assert.Equal(VulkanBackendCreationRefusal.MachineUnsupported, refusal.Reason);
+        Assert.Equal(reason, refusal.Reason);
         Assert.Equal(requirement, refusal.MissingRequirement);
         Assert.Equal("GpuBackendSelector.IsBackendSupported", refusal.Probe);
         Assert.Null(refusal.LoaderExceptionType);

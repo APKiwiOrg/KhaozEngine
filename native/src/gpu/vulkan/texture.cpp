@@ -105,9 +105,14 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
             layer_pitch += (uint64_t{size} + 3u) & ~uint64_t{3};
         }
         layer_pitch_ = checked_size(layer_pitch);
-        staging =
-            std::make_shared<buffer>(owner.allocator, buffer_allocation{checked_size(layer_pitch * layers),
-                                                                        abi_u32(KHAOZ_GPU_BUFFER_STAGING), false});
+        auto single_sample = desc;
+        single_sample.sample_count = 1;
+        staging = std::make_shared<buffer>(
+            owner.allocator, owner.memory(),
+            buffer_allocation{.size = checked_size(layer_pitch * layers),
+                              .usage = abi_u32(KHAOZ_GPU_BUFFER_STAGING),
+                              .upload = false,
+                              .texture_payload = texel_payload(single_sample, layers, texel_bytes_)});
         return;
     }
 
@@ -147,7 +152,13 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         refuse_texture_format_usage(desc);
     VmaAllocationCreateInfo request_memory{};
     request_memory.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    check(vmaCreateImage(owner.allocator, &image, &request_memory, &handle, &allocation_, nullptr),
+    const auto payload = texel_payload(desc, layers, texel_bytes_);
+    const bool own_memory = payload >= (attachment || storage ? own_target_memory_bytes : own_memory_bytes);
+    check(create_with_memory(request_memory, own_memory,
+                             [&](const VmaAllocationCreateInfo& memory) {
+                                 return vmaCreateImage(owner.allocator, &image, &memory, &handle, &allocation_,
+                                                       nullptr);
+                             }),
           {"vmaCreateImage", "Could not allocate a texture"});
 
     try {
@@ -185,6 +196,7 @@ texture::texture(const device& owner, const khaoz_gpu_texture_desc& request)
         vmaDestroyImage(owner.allocator, handle, allocation_);
         throw;
     }
+    memory_ = {owner.memory(), {.textures = payload}};
 }
 
 texture::~texture() {

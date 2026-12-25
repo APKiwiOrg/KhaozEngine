@@ -61,24 +61,8 @@ std::shared_ptr<graphics_pipeline> graphics_pipeline_compiler::compile(std::shar
         return std::make_shared<graphics_pipeline>(api_, device_, std::move(layout), VK_NULL_HANDLE, desc,
                                                    std::move(outputs));
     std::lock_guard lock(mutex_);
-    if (!attempted_cache_) {
-        const auto request = info<VkPipelineCacheCreateInfo>(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO);
-        VkPipelineCache cache{};
-        const auto result = api_.vkCreatePipelineCache(device_, &request, nullptr, &cache);
-        if (result == VK_ERROR_DEVICE_LOST)
-            check(result, {"vkCreatePipelineCache", "The GPU device was lost creating the pipeline cache"},
-                  KHAOZ_GPU_REASON_DEVICE_LOST);
-        if (result == VK_SUCCESS)
-            cache_ = cache;
-        attempted_cache_ = true;
-    }
-    return std::make_shared<graphics_pipeline>(api_, device_, std::move(layout), cache_, desc, std::move(outputs));
-}
-
-void graphics_pipeline_compiler::clear() noexcept {
-    std::lock_guard lock(mutex_);
-    if (cache_ != VK_NULL_HANDLE)
-        api_.vkDestroyPipelineCache(device_, std::exchange(cache_, VK_NULL_HANDLE), nullptr);
+    return std::make_shared<graphics_pipeline>(api_, device_, std::move(layout), cache_.get_or_create(), desc,
+                                               std::move(outputs));
 }
 
 } // namespace khaoz::vulkan

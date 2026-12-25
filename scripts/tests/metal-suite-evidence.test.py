@@ -9,12 +9,112 @@ from pathlib import Path
 import tempfile
 import textwrap
 import unittest
+from unittest.mock import patch
 import xml.etree.ElementTree as ET
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path[:0] = [str(Path(__file__).resolve().parents[1]), str(Path(__file__).resolve().parent)]
 from gpu_suite_stage import abi_version, check_loaded
 from metal_suite_receipt import attach_unsupported_proofs, candidate_failures, candidate_filter, receipt
+from packed_gpu_gate_workflows import EXECUTE, Call, Context, Dispatch, Document
 from vulkan_suite_results import TRX
+
+
+REPO = Path(__file__).resolve().parents[2]
+WORKFLOWS = {path.name: path.read_text() for path in (REPO / ".github/workflows").glob("*.yml")}
+
+
+class NativeLibraryTests(unittest.TestCase):
+    """A job that runs a C++ backend has the verified library or fails. A host build has no gpu domain."""
+
+    FETCH = "actions/download-artifact@"
+    SELECT = "./.github/actions/physics-test-stage"
+
+    def call(self, file, trigger="workflow_dispatch", **inputs):
+        planned = {"cross-platform-gpu.yml/legs/pick": EXECUTE}
+        return Call(Dispatch(WORKFLOWS, REPO, planned), file, trigger, inputs)
+
+    def staging(self, call, job, matrix):
+        """Whether the job fetches a stage and what it then allows, per step that selects a library."""
+        context = Context(call, job, matrix)
+        fetched, selected = [], []
+        for step in call.jobs[job]["steps"]:
+            context.step, given = step, step.get("with") or {}
+            uses = step.get("uses", "")
+            if uses.startswith(self.FETCH) and "stage" in str(given.get("name")):
+                fetched.append(context.holds(context.condition(step.get("if", True))))
+            elif uses == self.SELECT and context.holds(context.condition(step.get("if", True))):
+                selected.append((context.value(given.get("source", "hosted")), context.value(given.get("allow-host-build", "false"))))
+        return fetched, [(source, str(allowed).lower()) for source, allowed in selected]
+
+    def test_every_matrix_job_with_a_cpp_backend_requires_the_verified_library(self):
+        for inputs in ({}, dict(planFor="pull_request"), dict(planFor="merge_group"), dict(bake=True),
+                       dict(renderTestFilter="FullyQualifiedName~Golden"),
+                       dict(vulkanImplementation="both", metalImplementation="both")):
+            call = self.call("cross-platform-gpu.yml", **inputs)
+            rows = call.matrices("gpu-golden")
+            for row in rows:
+                with self.subTest(inputs=inputs, leg=row["leg"], provider=row["provider"], shard=row["shard"]):
+                    fetched, selected = self.staging(call, "gpu-golden", row)
+                    if row["leg"] == "direct3d11-native":
+                        self.assertEqual([] if row["shard"] == "projects-1" else [("hosted", "true")], selected)
+                    elif row["metalEvidence"] and row["provider"] == "candidate":
+                        self.assertEqual([], selected)
+                    else:
+                        self.assertEqual(([True], [("hosted", "false")]), (fetched, selected))
+            self.assertTrue({"metal-native", "vulkan-native"} <= {row["leg"] for row in rows})
+
+    def test_a_product_ci_call_takes_the_stage_of_its_own_run(self):
+        call = self.call("cross-platform-gpu.yml", "workflow_call", **{"pr-stage-source": "current"})
+        for row in call.matrices("gpu-golden"):
+            self.assertEqual(([False], [("current", "false")]), self.staging(call, "gpu-golden", row), row["leg"])
+
+    def test_the_sync_and_bench_vulkan_jobs_require_the_verified_library(self):
+        for provider in ("stock", "control", "candidate"):
+            row = dict(provider=provider, providerSuffix="", vulkanEvidence=provider != "stock")
+            call = self.call("gpu-vulkan-sync.yml", "workflow_call", matrix=json.dumps([row]))
+            self.assertEqual(([True], [("hosted", "false")]), self.staging(call, "sync", row), provider)
+        bench = Document("gpu-hosted-bench.yml", WORKFLOWS["gpu-hosted-bench.yml"]).read()["jobs"]["bench"]
+        select = next(step for step in bench["steps"] if step.get("uses") == self.SELECT)
+        for backend, host_build in (("vulkan-native", False), ("direct3d11-native", True)):
+            context = Context(call, "sync", dict(backend=backend))
+            self.assertEqual(host_build, context.value(select["with"]["allow-host-build"]), backend)
+
+    def test_only_a_run_without_the_cpp_backend_tolerates_a_missing_stage(self):
+        call = self.call("cross-platform-gpu.yml")
+        for job, rid, optional in (("vulkan-stage", "linux-x64", False), ("macos-physics-stage", "osx-arm64", True),
+                                   ("windows-physics-stage", "win-x64", True)):
+            step = next(step for step in call.jobs[job]["steps"] if step.get("id") == "stage")
+            for needed in (True, False) if optional else (True,):
+                with self.subTest(job=job, needed=needed), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    (root / "python3").write_text("#!/bin/sh\nexit 22\n")
+                    (root / "python3").chmod(0o755)
+                    (root / "output").touch()
+                    env = {**os.environ, "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
+                           "GITHUB_OUTPUT": str(root / "output"), "GPU_LIBRARY": str(needed).lower()}
+                    result = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], env=env, capture_output=True)
+                    self.assertEqual(22 if needed else 0, result.returncode)
+                    self.assertNotIn("available", (root / "output").read_text())
+            if optional:
+                for legs, needed in (("all", True), ("direct3d11-native", False)):
+                    if legs == "direct3d11-native" and rid != "win-x64":
+                        continue
+                    context = Context(self.call("cross-platform-gpu.yml", legs=legs), job)
+                    context.step = step
+                    self.assertEqual(needed, context.value(step["env"]["GPU_LIBRARY"]), (job, legs))
+
+    def test_a_run_without_a_choice_sets_no_provider_variable(self):
+        for inputs, expected in (({}, {("", "")}), (dict(bake=True), {("", "")}), (dict(planFor="pull_request"), {("", "")}),
+                                 (dict(vulkanImplementation="both", metalImplementation="control"),
+                                  {("control", ""), ("candidate", ""), ("", "control"), ("", "")})):
+            call = self.call("cross-platform-gpu.yml", **inputs)
+            suite = next(step for step in call.jobs["gpu-golden"]["steps"] if step.get("id") == "suite")
+            seen = set()
+            for row in call.matrices("gpu-golden"):
+                context = Context(call, "gpu-golden", row)
+                context.step = suite
+                seen.add(tuple(context.value(suite["env"][f"KE_{api}_TEST_PROVIDER"]) for api in ("VULKAN", "METAL")))
+            self.assertEqual(expected, seen, inputs)
 
 
 class StageTests(unittest.TestCase):
@@ -199,7 +299,7 @@ class ReceiptTests(unittest.TestCase):
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
                outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False):
         provider_name, default_case_type, device_category = {
-            "candidate": ("CppMetalProvider", "CppMetalDevice", "MetalCandidateDevice"),
+            "candidate": ("CppMetalProvider", "CppMetalDevice", "CppMetalDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
         }[provider]
         proof = {"device": case_type or default_case_type, "adapter": "Apple GPU", "deviceClass": case_class,
@@ -267,6 +367,17 @@ class ReceiptTests(unittest.TestCase):
 
     def test_control_only_shader_fixture_is_outside_candidate_receipts(self):
         self.assertIn("CONTROL_ONLY_CASE_ON_CANDIDATE", self.replay("focused", [(self.objective_c, "")])["problems"])
+
+    def test_a_host_that_ignores_the_provider_choice_is_named_as_stock(self):
+        wire = ("KhaozEngine.MapEditor.Tests", "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests."
+                                               "NativeRenderWire_TransportsExactRequest")
+        for provider in ("control", "candidate"):
+            for assembly, stock in (("KhaozEngine.WorldMap.Gui.Tests", True), ("KhaozEngine.MapEditor.Tests", False)):
+                with self.subTest(provider=provider, assembly=assembly), patch.object(ReceiptTests, "assembly", assembly):
+                    result = self.replay("projects-1", [(self.live, "")], provider=provider)
+                    self.assertEqual([assembly] if stock else [], result["stock_hosts"])
+                    self.assertIn(wire, map(tuple, result["missing"]))
+                    self.assertEqual(stock or provider == "candidate", "CONTROL_ONLY_HOST_INSTRUMENTED" in result["problems"])
 
     def test_live_oracle_requires_its_actual_case_device(self):
         self.assertIn("METAL_CASE_DEVICE_UNPROVEN",
@@ -445,10 +556,11 @@ class MatrixTests(unittest.TestCase):
         vulkan = {"os": "ubuntu-latest", "backend": "vulkan-native", "runner": "ubuntu-latest",
                   "fullSuite": "scheduled"}
         for event, mode, providers in (
-                ("push", "both", {"control"}), ("workflow_dispatch", "control", {"control"}),
+                ("push", "both", {"stock"}), ("workflow_dispatch", "stock", {"stock"}),
+                ("workflow_dispatch", "control", {"control"}),
                 ("workflow_dispatch", "candidate", {"candidate"}), ("workflow_dispatch", "both", {"control", "candidate"})):
             with self.subTest(event=event, mode=mode):
-                env = {**os.environ, "METAL_IMPLEMENTATION": mode, "VULKAN_IMPLEMENTATION": "control",
+                env = {**os.environ, "METAL_IMPLEMENTATION": mode, "VULKAN_IMPLEMENTATION": "stock",
                        "BAKE": "false", "RENDER_FILTER": "", "WANT": "metal-native", "EVENT": event}
                 result = subprocess.run([sys.executable, "-B", plan, "expand"], text=True, capture_output=True,
                                         input=json.dumps([metal, vulkan]), env=env, check=True)
@@ -459,11 +571,10 @@ class MatrixTests(unittest.TestCase):
                 self.assertFalse(any(row["metalEvidence"] for row in rows if row["backend"] == "vulkan-native"))
                 self.assertEqual("true" if "candidate" in providers else "false", outputs["metal_candidate"])
                 self.assertEqual("false", outputs["candidate"])
-                self.assertFalse(any(row["provider"] == "candidate" and row["shard"] == "projects-1"
-                                     for row in metal_rows))
-                if event == "workflow_dispatch" and "control" in providers:
-                    self.assertTrue(any(row["provider"] == "control" and row["shard"] == "projects-1"
-                                        for row in metal_rows))
+                self.assertEqual({row["provider"] for row in metal_rows if row["metalEvidence"]}, providers - {"stock"})
+                if event == "workflow_dispatch":
+                    self.assertEqual({row["provider"] for row in metal_rows if row["shard"] == "projects-1"},
+                                     providers - {"candidate"})
 
 
 if __name__ == "__main__":

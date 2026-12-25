@@ -34,6 +34,7 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
         request.select_adapter = [](const khaoz_gpu_adapter* adapters, uint32_t size, void* context) -> int32_t {
             REQUIRE(size == 2);
             CHECK((adapters[0].software_adapter != 0) == *static_cast<const bool*>(context));
+            CHECK(adapters[0].api_version == VK_API_VERSION_1_3);
             return 0;
         };
         const auto token =
@@ -94,6 +95,63 @@ TEST_SUITE("GpuVulkanWindowLifetime") {
         CHECK(refusal.actual_kind == KHAOZ_GPU_WINDOW_XLIB);
         CHECK(refusal.invalid_value ==
               (abi_u32(KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN) | abi_u32(KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE)));
+    }
+
+    TEST_CASE("WindowOpenTellsAMissingDriverFromAMissingWindowExtension") {
+        window_driver driver;
+        driver.surface_extensions = false;
+        khaoz_gpu_reason reason{KHAOZ_GPU_REASON_NO_DEVICES};
+        std::string_view call_name;
+        std::vector expected{step::acquire, step::instance, step::destroy_instance, step::release};
+        SUBCASE("no driver behind the loader") {
+            driver.instance_result = VK_ERROR_INCOMPATIBLE_DRIVER;
+            reason = KHAOZ_GPU_REASON_NO_DRIVER;
+            call_name = "vkCreateInstance";
+            expected = {step::acquire, step::release};
+        }
+        SUBCASE("a driver without window support") { reason = KHAOZ_GPU_REASON_WINDOW_INSTANCE_EXTENSION; }
+        SUBCASE("a driver without a surface query") {
+            driver.surface_extensions = true;
+            driver.surface_formats = false;
+            reason = KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE;
+            call_name = "vkGetPhysicalDeviceSurfaceFormatsKHR";
+        }
+        SUBCASE("a driver without a device, and the loader fails the count") {
+            driver.adapter_count = 0;
+            driver.count_result = VK_ERROR_INITIALIZATION_FAILED;
+        }
+        SUBCASE("a driver without a device, and the loader counts zero") { driver.adapter_count = 0; }
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] {
+                  device refused{3};
+                  refused.open(driver.request(), driver.lease(), window_driver::loader);
+              }) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == reason);
+        CHECK(refusal.driver_result == driver.instance_result);
+        CHECK((refusal.driver_call == nullptr ? std::string_view{} : refusal.driver_call) == call_name);
+        const auto actual = driver.recorded_lifecycle();
+        CHECK(std::vector(actual.begin(), actual.end()) == expected);
+    }
+
+    TEST_CASE("DeviceSelectionTellsNoDeviceFromAFailedDeviceList") {
+        window_driver driver;
+        khaoz_gpu_reason reason{KHAOZ_GPU_REASON_NO_DEVICES};
+        SUBCASE("the loader fails the count") {
+            driver.adapter_count = 0;
+            driver.count_result = VK_ERROR_INITIALIZATION_FAILED;
+        }
+        SUBCASE("the loader counts zero") { driver.adapter_count = 0; }
+        SUBCASE("the list fails after a count") {
+            driver.list_result = VK_ERROR_INITIALIZATION_FAILED;
+            reason = KHAOZ_GPU_REASON_DRIVER;
+        }
+        khaoz_gpu_refusal refusal{};
+        CHECK(call(&refusal, [&] {
+                  device refused{3};
+                  refused.open(driver.request(), driver.lease(), window_driver::loader);
+              }) != KHAOZ_OK);
+        CHECK(refusal.reason == reason);
+        CHECK(refusal.driver_result == driver.list_result);
     }
 
     TEST_CASE("WindowSelectorDeclineIgnoresAnOtherwiseRejectedName") {

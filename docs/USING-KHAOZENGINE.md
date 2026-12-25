@@ -1,8 +1,9 @@
 # Using KhaozEngine - the consumer contract
 
 This is the authoritative guide to what KhaozEngine does and **how it must be used** by the games that depend
-on it. The stack uses Silk.NET windowing and input by default, the engine's own Metal, Direct3D 11 and Vulkan backends
-behind `KhaozEngine.Gpu` for the GPU, native and OpenAL providers for audio, and `System.Numerics` math throughout. Read
+on it. The stack uses SDL3 windowing and input by default, the engine's own Vulkan (Windows and Linux) and Metal
+(macOS) backends behind `KhaozEngine.Gpu` for the GPU with Direct3D 11 as a choice on Windows, native and OpenAL
+providers for audio, and `System.Numerics` math throughout. Read
 the [Hard rules](#hard-rules) first. The rest is reference. Every package is listed in
 [PACKAGES.md](PACKAGES.md).
 
@@ -241,26 +242,55 @@ the window opens, so the richer path is wired in the reference head too.
 Publish each game **self-contained** for its RID (`dotnet publish -c Release -r <rid> --self-contained`): the
 game ships its own pinned .NET runtime plus native assets such as GLFW, the graphics loader,
 OpenAL and `khaoz_native` with its
-adjacent `THIRD-PARTY-NOTICES.txt`) so a runtime or
+adjacent `THIRD-PARTY-NOTICES.txt`, so a runtime or
 native-lib CVE is patched by re-publishing, not by waiting on an engine package bump. See
 [SECURITY-BASELINE.md](SECURITY-BASELINE.md).
 
 When repinning to a release with the shared native runtime, put the matching `KhaozEngine.Native` nupkg in
 the game's vendored feed alongside the engine packages that depend on it. The nupkg carries all four RID
-payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). See the
+payloads (`osx-arm64`, `win-x64`, `linux-x64`, `linux-arm64`). Without it neither the
+[stock window](#window-host) nor the default graphics device opens, and `KE_WINDOW_PROVIDER=silk` alone does not change
+that. See the
 [managed image codec rollback](../KhaozEngine.Render2D/README.md#visual-image-decoding),
-[OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider),
-[SDL window opt-in](../KhaozEngine.Windowing/README.md#native-desktop-provider) and
+[OpenAL rollback](../KhaozEngine.Audio/README.md#native-desktop-provider) and
 [Showcase source staging](../KhaozEngine.Showcase/README.md).
 
 If you also single-file publish (`PublishSingleFile=true`), the native libs **must stay loose** next to the
 exe. KhaozEngine reaches GLFW, the graphics loaders, OpenAL and `khaoz_native` through
 native libraries the runtime locates by probing the apphost
 directory. .NET's default for single-file is `IncludeNativeLibrariesForSelfExtract=true`, which packs them into
-the self-extracting exe where Silk.NET's loader can't find them, so the game dies at boot with *"Couldn't find a
-suitable window platform (GlfwPlatform - not applicable)"*. Foundation therefore defaults
+the self-extracting exe where Silk.NET's loader can't find them, so a game on the Silk window host dies at boot with
+*"Couldn't find a suitable window platform (GlfwPlatform - not applicable)"*. Foundation therefore defaults
 `IncludeNativeLibrariesForSelfExtract=false` (inherited, overridable the same way as `CETCompat`); leave it
 inherited. The default is a no-op unless you set `PublishSingleFile=true`.
+
+### Window host
+
+`AppWindow` opens an SDL3 window on `win-x64`, `linux-x64`, `linux-arm64` and `osx-arm64`. On any other platform it
+chooses GLFW through Silk.NET, but the default graphics backend refuses there. The public API is the same on both, and
+the game reads the same `InputState`. `KE_WINDOW_PROVIDER=silk` in the environment of the game
+[goes back to the Silk window](../KhaozEngine.Windowing/README.md#native-desktop-provider) for one release line, and
+`KE_WINDOW_PROVIDER=native` asks for SDL by name. The first window reads the variable for the whole process, so a
+change needs a restart of the game.
+
+What a game has to do about it:
+
+- Ship the `KhaozEngine.Native` library in the engine's version. The SDL window lives in it, and the engine never
+  opens a Silk window instead when it is missing. It needs macOS 15.0, or glibc 2.28 on Linux. GLFW's own library
+  needs macOS 14.0 and glibc 2.34.
+- Report a `NativeWindowException` from the window or the `GameApp` constructor to the player.
+- Size the window with `AppWindow.Scaled`. `PrimaryScreenSize()` returns `(0, 0)` until a window exists.
+- Check the controllers the game names, scrolling on macOS and on Linux with X11, and any use of Command+W on macOS.
+
+The [differences between the window hosts](../KhaozEngine.Windowing/README.md#differences-between-the-window-hosts)
+lists what a game or its player can notice, with what to do about each.
+
+Any other value of the variable throws `NativeWindowException` with reason
+`WindowPlatformFailureReason.UnknownProvider` before anything opens, with the value in `RequestedProvider`.
+A missing or incompatible native library throws the same exception with reason
+`WindowPlatformFailureReason.BackendUnavailable` before a window exists. Its `BackendFailure` record gives the
+status, the runtime identifier, the expected ABI and the library's ABI. An exception from opening the GPU device
+closes the window and reaches the caller unchanged.
 
 ### Linux: the natives land next to your assemblies (18.0.0)
 
@@ -397,9 +427,11 @@ DisplaySettings s = app.Display.CurrentDisplay with { PresentMode = PresentMode.
 app.Display.ApplyDisplay(s);
 ```
 
-The snapshot is safe to apply in every window mode. In fullscreen it has the size and position of the fullscreen
-window, and `ApplyDisplay` does not take those as the windowed ones. It knows them by the position, so when you change
-or clear that in fullscreen, set the windowed size too.
+The snapshot is safe to apply in every window mode. In fullscreen it has the windowed size and position that the window
+returns to, so a settings screen can show and change them there. `WindowWidth`, `WindowHeight`, `WindowX` and
+`WindowY` give the window that is on screen. X11 and Wayland answer a request after the call, so for a quarter of a
+second after a request or a return to windowed mode the snapshot has the size and position that were asked for. After
+that it has what the window got. On Windows and macOS it has that at once.
 
 `PresentMode` reconfigures the live swapchain's `SyncToVerticalBlank` in place (no recreate). `WindowMode` /
 `Resize` drive the window and the swapchain follows the new framebuffer via the resize hook, so the HiDPI
@@ -435,7 +467,7 @@ foreach (MonitorInfo m in app.Display.Monitors)   // drive a monitor dropdown (i
 app.Display.MoveToMonitor(1);                      // centre on / cover monitor 1
 
 // Persist on exit: CurrentDisplay carries position (X/Y) alongside size + mode + present.
-// In fullscreen those are the screen's bounds, so save the windowed size before that if the game needs it back.
+// In fullscreen those are the windowed ones, so it can be saved in every mode.
 DisplaySettings saved = app.Display.CurrentDisplay;   // serialize saved to settings.json
 
 // Restore on boot: ApplyDisplay clamps a stale position on-screen before moving, so a saved
@@ -444,13 +476,15 @@ app.Display.ApplyDisplay(saved);
 // (or call app.Display.EnsureVisible() after any restore to re-clamp explicitly.)
 ```
 
-A window returns from a fullscreen mode to the position the game set with `MoveTo`, `MoveToMonitor` or a changed
-position in `ApplyDisplay`. If the game set none, it returns to where it was, also after the player has dragged it. The
-[Windowing README](../KhaozEngine.Windowing/README.md) names the cases where it is centred instead.
+A window returns from a fullscreen mode to the size and position it last had in windowed mode, whether the game set them
+or the player dragged or resized the window. If the display of that position is gone, it returns onto one that is
+connected. On X11 a drag that starts and ends within a quarter of a second after the return is undone once. The
+[Windowing README](../KhaozEngine.Windowing/README.md) has the details for maximized and minimized windows, and for
+window managers that answer late.
 
 A hand-built `DisplaySettings` without a position (`X`/`Y` default to `DisplaySettings.PositionUnspecified`) leaves
 the window where it is. All placement math is pure and headless-tested in `WindowPlacement` (`MonitorIndexFor` /
-`CenterOn` / `ClampVisible`) with the `MonitorInfo` record; only `AppWindow` touches the Silk monitor statics.
+`CenterOn` / `ClampVisible`) with the `MonitorInfo` record. Only `AppWindow` asks the window host for its monitors.
 
 **Launch placement: focus and the initial monitor (since 18.14.0).** Two `GameAppOptions` fields decide how the
 window arrives, and both are about CREATION. Neither persists anything, and both default to the behaviour every
@@ -462,9 +496,9 @@ opts.FocusOnLaunch  = false;                       // create it without taking t
 opts.InitialMonitor = InitialMonitor.Rightmost;    // Saved (default) / Primary / Rightmost / Leftmost / At(i)
 ```
 
-`FocusOnLaunch` is a `bool?` so a zero-initialised options struct keeps focus on. False sets the GLFW `FOCUSED`
-and `FOCUS_ON_SHOW` hints to false before the native window is created, which is what a second monitor build, a
-tooling run, or an automated pass wants: the window appears without stealing the keyboard from the editor.
+`FocusOnLaunch` is a `bool?` so a zero-initialised options struct keeps focus on. False shows the window without
+activating it, which is what a second monitor build, a tooling run, or an automated pass wants: the window appears
+without stealing the keyboard from the editor.
 Applied at window creation, so a custom `WindowFactory` forwards it itself (it is the last argument of the
 `AppWindow` constructor). For a display-fitted window, use the required-bool-first `Scaled` overload:
 
@@ -482,30 +516,20 @@ After a custom factory returns, `GameApp` applies its resolved cap, including th
 intent when `FrameCapHz` is non-positive. A standalone `Scaled` call keeps its integer cap policy.
 The `KE_WINDOW_FOCUS` run override applies to either factory.
 
-For desktop qualification, set `KE_WINDOW_PROVIDER=native` before constructing the first window.
-The switch selects the SDL3 window and input provider for the process while the game continues to read
-`InputState`. A missing or incompatible native library throws `NativeWindowException` with reason
-`WindowPlatformFailureReason.BackendUnavailable` before a window exists. Its `BackendFailure` record gives the
-status, the runtime identifier, the expected ABI and the library's ABI. An exception from opening the GPU device
-closes the window and reaches the caller unchanged.
-See the [native desktop provider](../KhaozEngine.Windowing/README.md#native-desktop-provider).
+**A quiet launch on macOS.** The keyboard part holds: neither window host makes a window shown with focus off the
+key window. What the option does not cover is the PROCESS becoming the active application on the first window of a
+run, because both hosts register a regular app and macOS decides whether a newly launched one becomes active. So on a
+Mac expect a possible one-time app activation with a window that still does not take the keyboard, and expect later
+shows to be quiet. On Windows both parts hold. On X11 and Wayland the window manager decides whether a new window gets
+the focus.
 
-**Stock GLFW on macOS.** The keyboard part works: GLFW only calls `[NSApp activateIgnoringOtherApps]` and
-`makeKeyAndOrderFront` from the focus path that both false hints skip, leaving a plain `orderFront`, so the
-window is quiet. What cannot be suppressed through GLFW is the PROCESS becoming the active application on the
-first window of a run, because GLFW's cocoa init finishes launching the app and sets
-`NSApplicationActivationPolicyRegular`, and macOS activates a newly launched regular app. GLFW 3.4 has no hint
-for it, and the only cocoa hints Silk.NET.GLFW 2.23 exposes are the `CocoaChdirResources` and `CocoaMenubar`
-init hints and the `CocoaFrameName` window hint, none of which touch activation. So on a Mac expect a possible
-one-time app activation with a window that still does not take the keyboard, and expect later shows to be quiet.
-On Windows and X11 both parts hold.
-
-`InitialMonitor` is applied by `Run`, after `OnLoad`, through the same `MoveToMonitor` a settings screen uses. That
-ordering is the point: a game restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over
-it, while the default `Saved` takes no engine action at all and leaves the restored placement alone. `Rightmost`
-and `Leftmost` read the greatest and least monitor x origin (`WindowPlacement.RightmostIndex` /
-`LeftmostIndex`, pure and headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request
-naming a monitor that is not connected moves nothing.
+`InitialMonitor` is applied by `Run`, after `OnLoad`, as the `MoveToMonitor` of a settings screen is, except that
+the SDL host leaves room for the title bar and for the taskbar or Dock. That ordering is the point: a game
+restores its saved position in `OnLoad`, so an explicit `InitialMonitor` wins over it, while the default `Saved`
+takes no engine action at all and leaves the restored placement alone. `Rightmost` and `Leftmost` read the
+greatest and least monitor x origin (`WindowPlacement.RightmostIndex` / `LeftmostIndex`, pure and
+headless-tested), `Primary` is index 0, and `At(i)` names a monitor directly. A request naming a monitor that is
+not connected moves nothing.
 
 **The two dev overrides**, read once at window creation beside `KE_MAX_FRAMES`, both outranking the options AND
 the game's saved position:
@@ -517,16 +541,17 @@ KE_WINDOW_FOCUS=0             # also false / no / off. 1 / true / yes / on is th
 
 A value that matches nothing is ignored with one WARN line naming what was typed, so a mistyped lever is not
 mistaken for an unset one. `WindowLaunch` holds all of that parsing (`TryParseMonitor`, `TryParseFocus`,
-`Resolve`, the warning bodies), pure and headless-tested, with `AppWindow` still the only class that touches GLFW.
+`Resolve`, the warning bodies), pure and headless-tested, with `AppWindow` still the only class that touches a window.
 
 **How a game remembers its window, and the one flag it must honour.** The engine does no settings IO: a game
 serialises `Display.CurrentDisplay` (mode, size, position) into its own settings file on exit and hands it back
 through `ApplyDisplay` in `OnLoad`, which clamps a stale position on-screen for it. The reference consumer's `MenuController`
 is the reference shape, with `BuildDisplaySnapshot` mapping its persisted settings to a `DisplaySettings` and
 `PositionUnspecified` standing in for "no saved position yet". Do not rebuild any of that. A snapshot saved in
-fullscreen has the screen's bounds. `ApplyDisplay` does not take them as the windowed ones, so after the next launch
-windowed mode returns to the size and position the window was created with. That needs the same screen, connected and
-unchanged. On the GLFW host a moved taskbar or Dock already changes it. The saved bounds then become the windowed ones.
+fullscreen has the windowed bounds, so after the next launch windowed mode returns to them. One saved before 25.0.0 can
+have the screen's bounds instead. `ApplyDisplay` does not take those as the windowed ones while that screen is
+connected and unchanged, and windowed mode then has the size and position the window was created with. On the GLFW host
+a moved taskbar or Dock already changes the screen.
 
 The one thing to add is the override flag:
 
@@ -566,7 +591,6 @@ carries both names as a copied read-only snapshot.
 `WM_SETICON` images for the title bar and Alt-Tab, and the window class images for the taskbar button.
 The Windows executable icon is configured separately through `<ApplicationIcon>`. A host using
 `AppWindow` directly can pass decoded `WindowIcon` images and call `Show()` afterward.
-See the [windowing package](../KhaozEngine.Windowing/README.md#native-desktop-provider) for SDL provider details.
 
 **Windows taskbar identity (AppUserModelID).** On Windows 10/11 the taskbar groups and pins a running app's button
 by the process's explicit AppUserModelID; a .NET apphost that never sets one gets an unstable process-derived
@@ -577,7 +601,7 @@ fixed by the class-icon sync above; set both. A non-`GameApp` host calls `AppWin
 itself before constructing the window. Null (the default) keeps the current behaviour; a no-op that never throws off
 Windows.
 
-**macOS Dock icon.** GLFW cannot set the Cocoa Dock icon, so `SetIcon` is a no-op on macOS, and an app launched via
+**macOS Dock icon.** `SetIcon` is a no-op on macOS, where a window has no icon of its own, and an app launched via
 `dotnet run` has no `.app` bundle `.icns` - so without help it shows the generic document icon in the Dock and
 Cmd-Tab. `GameApp` fixes this automatically: when `WindowIconPath` is set, on macOS it also feeds that PNG to
 `AppWindow.SetMacDockIcon(pngBytes)`, which sets the Dock icon at runtime via
@@ -897,11 +921,10 @@ capture" below). While captured, `MouseDelta` is in window points rather than fr
 movement reads the same on a 1x and a 2x display. `MousePosition` stays in framebuffer pixels and holds at the
 position where capture started, so a hidden cursor never hovers, selects or blocks anything, while `MouseDelta` keeps
 following the real movement. The frame capture ends reports the live position again. The frame capture starts and
-the frame it ends each report a zero `MouseDelta`. The end zero covers a real jump: GLFW restores the cursor when
-capture ends, and the restored position would otherwise read as one large movement. GLFW does not jump the cursor
-when capture starts, so the start zero is only a safety net for untested platforms, and it drops one frame of real
-movement. `WithoutScroll()` and `AutomationInputInjector.Compose` keep the value. It is unrelated to
-`GuiSurface.PointerCaptured`, the UI click-through gate.
+the frame it ends each report a zero `MouseDelta`. The end zero covers a real jump: the cursor is restored when
+capture ends, and the restored position would otherwise read as one large movement. The start zero is only a safety
+net, and it drops one frame of real movement. `WithoutScroll()` and `AutomationInputInjector.Compose` keep the
+value. It is unrelated to `GuiSurface.PointerCaptured`, the UI click-through gate.
 
 `MouseDeltaPoints` carries window-point movement before and during capture. `FramebufferScale` records framebuffer
 pixels per window point on each axis, with every nonfinite or nonpositive component read as 1. Native snapshots
@@ -925,7 +948,7 @@ or computes injected points motion from framebuffer coordinates and its own logi
 `InputState.Gestures` carries ordered event-time pointer samples. Native macOS input supplies precise scroll
 in window points and magnify with scale identity 1, preserving phases, momentum and Ctrl/Cmd state. Windows
 captures Ctrl+wheel at message time as `ModifierWheelCompatibility`. Plain wheel values remain wheel units.
-Anchors use framebuffer pixels. Silk wheel totals remain independent, so apply the samples once without also
+Anchors use framebuffer pixels. The scalar wheel totals remain independent, so apply the samples once without also
 applying the scalar summaries. `WithoutScroll()` clears both wheel axes and scroll samples while retaining
 magnify. `WithoutPointerGestures()` clears all pointer samples and both scalar wheel axes.
 
@@ -1018,7 +1041,7 @@ earlier in the same multi-key frame or paste.
 
 Stop hardcoding key/button checks. A game declares NAMED actions, binds defaults, reads action state, lets players
 rebind at runtime, and persists bindings through its own settings store. It is snapshot-driven and pure (state in,
-values out), so it is fully headless-testable and never touches Silk.NET.
+values out), so it is fully headless-testable and never touches the window host.
 
 **Localization boundary:** an action id (`"gameplay.jump"`) is an opaque engine IDENTIFIER (the persistence key,
 greppable, stable across releases), never a player-facing display string. Turn an id or a captured `InputSource`
@@ -1091,8 +1114,8 @@ has NO `Windowing -> Persistence` dependency, so YOU hand the serialized string 
 ### Gamepad rumble (`KhaozEngine.Windowing.Rumble`)
 
 Rumble is the engine's one gamepad OUTPUT seam and it mirrors the input rule: input flows IN through the immutable
-`InputState` snapshot, rumble flows OUT through `IRumble`. ONLY `AppWindow` touches the Silk.NET vibration motors;
-games reach rumble the same way they reach input, off `GameApp.Rumble` (or `AppWindow.Rumble` on the raw loop). A
+`InputState` snapshot, rumble flows OUT through `IRumble`. ONLY `AppWindow` touches the window host's motors.
+Games reach rumble the same way they reach input, off `GameApp.Rumble` (or `AppWindow.Rumble` on the raw loop). A
 headless `NoopRumble` backs servers and tests.
 
 Two layers, both per `PlayerIndex` and per motor (low-frequency = heavy/left motor, high-frequency = light/right,
@@ -1121,14 +1144,12 @@ protected override void OnUpdate(float dt)
 ```
 
 The pure envelope + stacking logic is `RumbleMixer` (device-free, headless-tested against a recording `IRumbleOutput`
-sink). `RumbleDriver` is the concrete `IRumble` = mixer + an `IRumbleOutput`; `AppWindow` supplies the Silk sink,
-tests/servers supply `NoopRumbleOutput`.
+sink). `RumbleDriver` is the concrete `IRumble`, a mixer and an `IRumbleOutput`. `AppWindow` builds one over the
+Silk motors on the Silk host and uses `NoopRumble` on SDL. Tests and servers supply `NoopRumbleOutput`.
 
-**On-device caveat (be honest):** the seam is compile-verified and headless-tested, but whether a pulse is FELT is
-not verifiable in CI or on the dev machine. It needs a physical-controller smoke test. **The current GLFW input
-backend enumerates ZERO vibration motors (GLFW has no haptics API), so all rumble is a graceful no-op there today.**
-The wiring is correct: a future SDL-backed window would light up through this exact seam with no game-code change.
-Because a motor-less pad no-ops silently, a game can call rumble unconditionally.
+**No motor runs today.** The SDL host supplies the `NoopRumble`, and GLFW has no haptics API, so its input backend
+lists no vibration motors. A game can call rumble unconditionally, and one that does needs no change once a host
+drives motors. Whether a pulse is FELT then needs a check with a physical controller.
 
 **Localization note:** rumble deals in `PlayerIndex` + numeric intensities only, no player-facing text, so nothing
 here localizes.
@@ -1148,9 +1169,10 @@ The window applies the request once a frame, before it builds the input snapshot
   leaves the cursor free when the player comes back.
 - SDL applies focus and capture transitions in event order. GLFW samples focus once per frame and keeps the
   capture if loss and refocus land inside the same event pump.
-- Raw mouse motion is turned on only where GLFW reports it supported.
-- The cursor mode is set through GLFW's `SetInputMode` directly, never through Silk's `CursorMode` setter, which
-  writes raw motion even where it is unsupported and raises a GLFW error on macOS.
+- The SDL host uses SDL's relative mouse mode. If the system refuses it, the pointer stays free until a new request.
+- The Silk host turns raw mouse motion on only where GLFW reports it supported. It sets the cursor mode through
+  GLFW's `SetInputMode` directly, never through Silk's `CursorMode` setter, which writes raw motion even where it is
+  unsupported and raises a GLFW error on macOS.
 
 Set the request every frame from whatever wants it. A request made in `OnUpdate` applies on the next frame:
 
@@ -11952,7 +11974,7 @@ var sink = new Scene3DChunkSink(
 ```
 
 **Headless server: load baked collision without Render3D.** `PropCollisionLoader.LoadAll` lives in
-`KhaozEngine.Render3D` because `AssetManifest` does, and Render3D pulls `Gpu` + `Windowing` (Silk.NET/GLFW). An
+`KhaozEngine.Render3D` because `AssetManifest` does, and Render3D pulls `Gpu` + `Windowing` (SDL and GLFW). An
 authoritative server must not carry those. The render-free KECL `.coll` reader and manifest-free loaders are in
 the dependency-free `KhaozEngine.Physics` package as `PropCollisionFormat`, so a server referencing only
 `KhaozEngine.Physics` (included in `Server` through `Foundation`) adds its chosen backend explicitly. The server
@@ -16018,31 +16040,14 @@ type, `TileWorldRefusal.ObjectMissing` and `ObjectId`. Required foliage calls us
 Mutation service calls propagate the command and document reasons. MCP error responses retain human-readable
 text. See the [tool refusal table](../KhaozEngine.TileEdit.Tool/README.md#refusals).
 
-**Wiring into Claude Code.** To run TileEdit from source, pass the host library directory as
-`KhaozNativeLibPath`. See the [TileEdit source-run requirements](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
-
-```bash
-claude mcp add ke-tileedit -- dotnet run --project /path/to/KhaozEngine.TileEdit.Tool -c Debug -p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64
-```
-
-Or against the packaged tool, once installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
+**Wiring into Claude Code.** With the packaged tool installed (`dotnet tool install --global KhaozEngine.TileEdit.Tool`):
 
 ```bash
 claude mcp add ke-tileedit -- ke-tileedit
 ```
 
-Equivalent `.mcp.json` entry (repo-local form):
-
-```json
-{
-  "mcpServers": {
-    "ke-tileedit": {
-      "command": "dotnet",
-      "args": ["run", "--project", "/path/to/KhaozEngine.TileEdit.Tool", "-c", "Debug", "-p:KhaozNativeLibPath=/path/to/stage/lib/osx-arm64"]
-    }
-  }
-}
-```
+A source run needs a native library, and renders need its gpu domain. The commands are in the
+[tool's README](../KhaozEngine.TileEdit.Tool/README.md#wiring-into-an-mcp-client).
 
 **Session model.** One world open at a time (`TileEditSession`, all members lock internally): the
 `TileEditingDocument`, the directory it came from, and the catalog paths it resolved. The world is
@@ -21444,8 +21449,9 @@ without sleeping.
 
 ## The engine's own backends are the only backends (default in 17.40.0, sole in 18.0.0)
 
-macOS boots on `MetalNative`, Windows on `Direct3D11Native`, Linux and everything else on `VulkanNative`.
-17.40.0 made those three the default and kept the Veldrid incumbents as a one-release opt-out. 18.0.0 deleted
+Which of them a platform boots on is in the
+[platform table](CROSS-PLATFORM.md#platform--backend-desktop-scope).
+17.40.0 made them the default and kept the Veldrid incumbents as a one-release opt-out. 18.0.0 deleted
 the incumbent backend, so there is nothing to opt out to: the three engine-owned backends are the only
 implementations the engine has, and `GpuBackendKind.Metal`, `.Vulkan`, `.Direct3D11` and `.OpenGL` are RETIRED
 tokens rather than live choices.
@@ -21462,8 +21468,8 @@ Four things a game has to know:
   registers the one it wants itself (`KhaozEngineMetal.Register()` and its two siblings). A default with no
   registered provider now throws `GpuBackendProviderMissingException` naming the package and the call, because
   there is no incumbent left to fall back to.
-- **A settings picker offers three rows, and maps the retired four.** `GpuBackendSelector.SupportedBackends()`
-  returns the live kinds only, and `IsBackendSupported` answers false for every retired member. A picker that
+- **A settings picker offers what the machine and the game support, and maps the retired four.** How to build the
+  list is in [Offer only backends that actually work](#offer-only-backends-that-actually-work). A picker that
   still lists `Metal` / `Vulkan` / `Direct3D11` shows a row that cannot be selected, and a stored preference
   naming one is redirected (see below) rather than honoured.
 - **The boot line says `(default)`.** It said `(OS probe)`, which was fine while a native backend could only be
@@ -21554,11 +21560,11 @@ So the choice is reported with its provenance, and the engine logs it. `GpuDevic
 per created device, plus a WARN when the override was set but is not a recognized backend:
 
 ```
-GPU backend: Vulkan (KE_GRAPHICS_BACKEND override)
-GPU backend: Direct3D11Native (default)
-GPU backend: Vulkan (stored user preference)
-GPU backend: Direct3D11 (fallback, Direct3D11Native failed)
-KE_GRAPHICS_BACKEND='vulcan' is not a recognized backend (metal/metal-native/vulkan/vulkan-native/d3d11/d3d11-native/gl). Using Direct3D11 instead.
+GPU backend: Direct3D11Native (KE_GRAPHICS_BACKEND override)
+GPU backend: VulkanNative (default)
+GPU backend: Direct3D11Native (stored user preference)
+GPU backend: VulkanNative (fallback, Direct3D11Native failed)
+KE_GRAPHICS_BACKEND='vulcan' is not a recognized backend (metal/metal-native/vulkan/vulkan-native/d3d11/d3d11-native/gl). Using VulkanNative instead.
 ```
 
 Read it yourself to put the backend on a game's own debug overlay. `GameApp.Window` is `protected`, so a
@@ -21605,8 +21611,8 @@ launcher exporting the variable empty has not asked for anything. Only a non-bla
 
 ## Letting the player choose the graphics backend (17.23.0)
 
-The backend is not always a detail the engine should decide alone. A Windows machine whose driver emulates D3D11
-command lists (the section above) can run many times faster on Vulkan on the same hardware, and
+The backend is not always a detail the engine should decide alone. On Windows a player whose Vulkan driver
+misbehaves can be better off on Direct3D 11 on the same hardware, and
 `KE_GRAPHICS_BACKEND` is a developer lever, not something a player can be asked to set. So a game can put the
 backend in its own settings screen. The engine supplies selection, a support probe, a fallback, and the restart
 primitive; **the settings UI and the stored setting belong to the game.**
@@ -21630,18 +21636,25 @@ picked. A custom `WindowFactory` must forward the preference itself, exactly lik
 ### Offer only backends that actually work
 
 ```csharp
-foreach (GpuBackendKind kind in GpuBackendSelector.SupportedBackends())
-    dropdown.Add(kind);        // up to six kinds, whichever this machine can really run
+// At startup, before the frame loop.
+KhaozEngineD3D11.Register();   // only for a game that offers Direct3D 11 on Windows
+IReadOnlyList<GpuBackendKind> offered = GpuBackendSelector.SupportedBackends();
+
+// In the settings screen.
+foreach (GpuBackendKind kind in offered)
+    dropdown.Add(kind);
 ```
 
-`SupportedBackends()` is a FUNCTIONAL probe, not a platform guess: it loads each backend's library, creates an
-instance, enumerates physical devices, and for Vulkan checks the required surface extensions. A result is cached
-against the provider that produced it, so a settings screen may call it freely and a backend whose provider is
+`SupportedBackends()` is a FUNCTIONAL probe, not a platform guess. **Ask once at startup, before the frame loop.**
+The C++ Vulkan and Metal backends answer by opening a whole device and closing it, which would show as a stall in
+a running game. A normal start on Windows registers Vulkan and the stored or pinned choice, so the list
+holds Direct3D 11 only if the game registered it or the player already uses it. A result is cached
+against the provider that produced it, so later calls are cheap, and a backend whose provider is
 registered again with a DIFFERENT instance is re-probed, including when that registration lands while the
 outgoing provider's probe is still running. `IsBackendSupported(kind)` asks about one. `OpenGL` is never
 offered, because there is no windowed GL device path.
 
-**Since 18.0.0 the list carries exactly the three native kinds**, in the order `MetalNative`, `VulkanNative`,
+**The list can hold only the three native kinds**, in the order `MetalNative`, `VulkanNative`,
 `Direct3D11Native`. A kind appears only where its provider is registered, and the retired members are never
 offered, because `IsBackendSupported` answers false for every one of them. **Map every kind you can be
 handed.** A picker written against the three retired Veldrid kinds renders the machine's DEFAULT as an unknown
@@ -21655,6 +21668,12 @@ own default (`GpuBackendSelector.ProbeOS`, the single map since `IncumbentFor` w
 18.0.0), WARNs, and boots anyway rather than leaving the player with a client that will not start and a setting
 they cannot reach to fix. When the request already IS that default there is nothing to fall back to, so the
 failure comes out exactly as the provider raised it.
+
+On Windows that default is Vulkan, and nothing falls back to Direct3D 11. A PC without a Vulkan 1.3 driver gets
+`VulkanBackendCreationUnsupportedException` or `VulkanBackendCreationStateException`, with a `Reason` a game can
+turn into a message from the [table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals). The
+exception text names the two ways out: a current driver from the maker of the GPU, or
+`KE_GRAPHICS_BACKEND=d3d11-native`.
 
 **A backend pinned in `KE_GRAPHICS_BACKEND` is exempt, on this path as well as the headless one (#719).** A pin
 means measure THIS backend or fail loudly, so a pinned request that cannot be created propagates its provider's
@@ -21680,6 +21699,10 @@ if (sel.Source == GpuBackendSource.FallbackAfterFailure)
 
 1. **Clear the stored preference** when you see `FallbackAfterFailure`, and tell the player what happened.
 2. **Only ever offer `SupportedBackends()`** in the UI, so the common case is prevented rather than recovered.
+
+A stored `Direct3D11`, the member retired in 18.0.0, takes the same report. The player gets Direct3D 11 for that
+start, the game clears the setting, and the next start runs Vulkan. A game that wants to keep such players on
+Direct3D 11 stores `Direct3D11Native` instead of clearing it.
 
 **`GpuBackendSource.DefaultProviderMissing` (17.40.0, ordinal 5) is RETIRED at 18.0.0 and has NO PRODUCER.**
 Nothing in the engine reports it any more, and no code path can produce it on an 18.0.0 run. It named the case
@@ -21812,15 +21835,13 @@ using KhaozEngine.Gpu.D3D11;
 KhaozEngineD3D11.Register();   // unconditionally, on every OS
 ```
 
-**Device creation is real, and since 17.40.0 the OS probe selects this backend on Windows.** Both creation
+**This backend is a choice on Windows, not the default.** Both creation
 entry points build a device on Windows, and off Windows they refuse with a `PlatformNotSupportedException`
-naming the operating system, which the fallback path turns into a WARN and a boot on `Direct3D11`.
-Referencing the package and calling `Register()` is all it takes on Windows, and naming it
-(`KE_GRAPHICS_BACKEND=direct3d11-native`, or an explicit `GpuBackendKind.Direct3D11Native`) is still how you
-reach it from anywhere else. The `direct3d11-native` CI leg is blocking and verifies the shared `direct3d11`
-goldens on a pinned WARP adapter. Its recorded evidence, and gate M1, which the flip did not close, are
-https://github.com/APKiwiOrg/KhaozEngine/issues/460. `GpuBackendKind.Direct3D11` stays selectable by
-`KE_GRAPHICS_BACKEND=d3d11` for ONE release and is removed in the next.
+naming the operating system, which the fallback path turns into a WARN and a boot on the platform default.
+Reach it with a stored preference of `Direct3D11Native`, with
+`KE_GRAPHICS_BACKEND=d3d11-native`, or with an explicit `GpuBackendKind.Direct3D11Native` in code. The
+`direct3d11-native` CI leg is blocking and verifies its own goldens on a pinned WARP adapter. Its recorded
+evidence is in https://github.com/APKiwiOrg/KhaozEngine/issues/460. The retired `d3d11` token runs this backend with a WARN.
 
 Call `Register()` unconditionally. It is safe on macOS and Linux and names no Direct3D type: the package targets
 `net10.0` rather than `net10.0-windows`, and every body that touches the interop sits behind
@@ -21877,10 +21898,9 @@ bind**, so a storage texture a dispatch wrote and a later draw samples needs no 
 rule already says (both in one list, the texture created `Storage | Sampled`). **Compute rule 2 is satisfied by
 one global memory barrier**, emitted before the first dispatch or draw that binds a storage buffer an earlier
 dispatch in the same recording wrote, with an open rendering scope ended first when that command is a draw. A
-read-only binding of a buffer no dispatch wrote costs nothing. **Since 17.40.0 the Linux default is `GpuBackendKind.VulkanNative`.** Public registration uses the managed
-Vulkan provider. The umbrellas carry the package and `AppWindow` registers it, so a Linux head boots on it
-with no call of its own. The separate opt-in C++ candidate has a Product CI textured-scene gate and
-returns typed refusals for windowed requests. The managed provider supplies windowed Vulkan.
+read-only binding of a buffer no dispatch wrote costs nothing. **The default on Windows and Linux is `GpuBackendKind.VulkanNative`**,
+the C++ backend in `khaoz_native`. The umbrellas carry the package and `AppWindow` registers it, so a head boots on it
+with no call of its own. The managed Vulkan provider stays in the package as the control of the comparison suites.
 See the [native package README](../native/README.md#gpu-domain). `KE_GRAPHICS_BACKEND=vulkan` names the retired incumbent and resolves here
 with a WARN.
 
@@ -21899,13 +21919,11 @@ resolved at runtime, and a machine without one is answered by the probe rather t
 package's registration surface is that one method. Its structured refusal enums and exceptions also expose
 engine-only reasons and diagnostic values.
 
-Whether the machine can run it is the separate question `IsBackendSupported` answers, through this package's own
-functional probe: a Vulkan loader, a throwaway instance at the 1.3 floor, then every physical device checked for
-apiVersion at or above 1.3, `dynamicRendering`, `synchronization2`, `timelineSemaphore`, a host-visible
-`HOST_COHERENT` memory type, `maxDescriptorSetUniformBuffersDynamic` at or above what the engine's pipeline
-layouts spend, and a graphics queue family. The instance is destroyed before the answer comes back. The probe
-never throws, so a machine with no loader, no ICD or a pre-1.3 driver is a plain false: on macOS, which has no
-Vulkan loader, that is the answer you get and it is the correct one.
+Whether the machine can run it is the separate question `IsBackendSupported` answers. The probe never throws, so a
+machine with no loader, no driver or a driver below Vulkan 1.3 is a plain false. It opens a whole device, see
+[Offer only backends that actually work](#offer-only-backends-that-actually-work) for when to ask. An ordinary
+start on the default backend does not ask first. It opens the device directly and refuses with a
+[reason](../KhaozEngine.Gpu.Vulkan/README.md#refusals).
 
 ### Diagnostics and levers on the native Vulkan backend (17.32.0)
 
@@ -21925,13 +21943,16 @@ KE_VULKAN_DEVICE=1            # a zero-based index into the vkEnumeratePhysicalD
 KE_VULKAN_DEVICE=GeForce      # a case-insensitive substring of a device name
 ```
 
-Unset takes the first device that meets the backend's requirements, which is `physicalDevices[0]` on every
-machine where device zero qualifies. There is no unrecognized VALUE, because anything that is not one of the
+Unset takes a device that meets the backend's requirements. On Windows that is the first discrete GPU, then the
+first other GPU, then a CPU device, so a laptop that lists its integrated GPU first still runs on the fast one.
+Elsewhere it is the first one the driver lists, because `DRI_PRIME` and the Mesa device selection layer order the
+list there. There is no unrecognized VALUE, because anything that is not one of the
 four names or an integer is read as a name substring. A device that cannot run the backend is never chosen even
 by an explicit index: honouring that pin would trade a warning now for a crash on frame one, so the warning
-names the device's own rejection reason instead. When the default has to skip past an ineligible device zero the
-INFO line says SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose
-device 1" and "device 0 cannot run the backend" are different machines from a measurement's point of view.
+names the device's own rejection reason instead. When the default prefers a GPU over an earlier eligible device,
+the INFO line names the device it passed over. When it has to skip past an ineligible device zero the line says
+SUBSTITUTED in as many words, which is the distinction a soak session needs: "this run chose device 1" and
+"device 0 cannot run the backend" are different machines from a measurement's point of view.
 
 Pin it if you gate anything on golden images. The Linux Vulkan leg gets lavapipe from a loader-level pin, and
 that pin has needed repairing before when a runner image moved the ICD manifest, so a device-level pin is the
@@ -21958,7 +21979,7 @@ run that proved nothing.
 `strict` is the rung to reach for when you want a validation error to stop the run rather than scroll past. The
 throw happens at a controlled point after the error is latched and logged, never inside the driver callback that
 saw it, because unwinding a managed exception through native driver frames destroys the stack the diagnostic was
-about. RenderDoc attaches externally and needs nothing from the engine.
+about. RenderDoc attaches externally and needs nothing from the engine. PIX does not record Vulkan.
 
 **`sync` is NOT `strict` plus synchronisation validation, and the difference is the one thing to know about the
 ladder.** The rungs are ordered by cost, not by containment: `sync` is `1` plus `VkValidationFeaturesEXT`, and it
@@ -22067,7 +22088,8 @@ two positions produce the same mean by construction, so the A/B capture is taken
 both off, and the discriminating number is near-zero acquire-wait milliseconds on the semaphore side against a
 substantial fraction of the frame interval on the stall side. An unrecognised value warns and leaves the default,
 deliberately: a typo that silently kept the default would produce a capture that reads as evidence about the
-stall path and was taken on the other one. **This variable is removed at rollout gate 4** with the losing path
+stall path and was taken on the other one. The C++ backend has only the semaphore acquire, so `stall`
+warns there and changes nothing. **This variable is removed at rollout gate 4** with the losing path
 deleted, whichever way the measurement goes, so do not build anything on it.
 
 **`KE_VULKAN_REQUIRED=1` is a CI lever, not a device one**, and it is here because it changes what a green test
@@ -22082,8 +22104,16 @@ else.
 configuration including Release, and on `VK_ERROR_DEVICE_LOST` the call's name and the result are latched
 immediately, the device's liveness token flips so every later resource release is a no-op instead of a call
 against freed memory, and the reason reaches you two ways: an ERROR line in the session log naming the site, and
-the `deviceLossReason` field of the telemetry session header. Nothing you write has to catch anything, and there
-is no recovery path: a lost device stays lost, which is what the liveness token makes safe.
+the `deviceLossReason` field of the telemetry session header. A frame that records, uploads, submits and presents
+has nothing to catch. Creating or mapping a resource on the lost device throws. There is no recovery path: a lost
+device stays lost, which is what the liveness token makes safe.
+
+The C++ Vulkan and Metal devices keep the same promise. After a loss, submits, uploads, recording, waits
+and presents do nothing and throw nothing, fences read as signaled, and the device disposes and lets its window
+close. `DeviceLossReason` names the first call that reported the loss, such as
+`VK_ERROR_DEVICE_LOST at vkQueueSubmit2`. A Vulkan map or creation, a fenced read, a timestamp and a Vulkan
+pipeline compiler read still refuse, and the Vulkan refusals name that first call too. A Metal map returns its
+memory as it was.
 
 ### The native Metal package (`KhaozEngine.Gpu.Metal`, 17.35.0)
 
@@ -22154,7 +22184,7 @@ in a pass with no draws. The resolve opens its own render encoder, so the next d
 argument tables, viewport, scissor and vertex streams.
 
 For a preserving resolve, pass `preserveSource: true` when subsequent draws need the multisampled
-contents. The headless C++ Metal candidate uses the same standalone color resolve. Its staging texture
+contents. The headless C++ Metal backend uses the same standalone color resolve. Its staging texture
 maps expose packed mip-zero rows. Call `IGpuFencedReadback.MapForRead` with a completion fence covering
 the staging copy, then call `Unmap` when CPU access ends. Device-level Private image uploads are ordered
 with the next submission or idle drain. For a Metal cube or cube array, copy layer indices address
@@ -22181,13 +22211,12 @@ native error data, and `NativeDiagnosticMissing` distinguishes a nil native erro
 retaining `Stage` and `ResourceKind`. Native descriptor or state creation failures use
 `ShaderValidationStateException`, preserving `InvalidOperationException` catches and carrying `NativeClass`.
 
-The headless C++ Metal candidate reports unsupported texture format and usage pairs and sampler border
+The headless C++ Metal backend reports unsupported texture format and usage pairs and sampler border
 colors through `MetalResourceUnsupportedException`, derived from `NotSupportedException`.
 `Backend` identifies Metal. `MetalResourceUnsupportedRefusal.TextureFormatUsage` carries the
 requested `Format` and `Usage`. `SamplerBorderColor` carries the requested description in `Sampler`.
 
-The Objective-C Metal provider relies on macOS to cache native library compilation. The internal
-C++ candidate loads Slang v3 graphics and compute programs and keeps a device-owned cache of compiled
+The C++ backend loads Slang v3 graphics and compute programs and keeps a device-owned cache of compiled
 stages keyed by source, entry name, stage and effective compile options. See the
 [Metal package README](../KhaozEngine.Gpu.Metal/README.md) for its rendering and readback limits.
 
@@ -22249,15 +22278,9 @@ Veldrid backends accepted the combination and nothing in this engine creates it:
 rebased per frame by the uniform ring, and a structured binding of the same buffer would read whichever frame
 segment it landed on. Create two buffers.
 
-**And the ring's other consequence holds here exactly as it does on the two native siblings (17.39.0): a uniform
-write lands when you make it, not when the list is submitted.** A record-time `IGpuCommandList.UpdateBuffer` to a
-uniform buffer on `MetalNative` is a memcpy into that frame's own segment, so two writes to the SAME range inside
-one frame leave the second value for every draw of that frame, including the draws you recorded between them.
-The deleted `GpuBackendKind.Metal` ordered the write against the draws instead, so this was a real difference
-between the two Metal backends rather than a note about Metal, measured on both in one machine and one process
-by `RecordTimeUniformRewriteGpuTests` while both shipped. Address per-draw or per-pass uniforms by dynamic offset
-(`GpuBufferRange` plus the offset overload of `SetGraphicsResourceSet`), which is what the engine's own renderers
-do, or re-upload a whole CPU mirror whose already-recorded slots keep the bytes they had.
+**A record-time uniform write keeps its place in the list.** A draw reads what the list wrote before it, and a later
+write to the same bytes does not reach back to it. Direct3D 11 behaves differently, so read
+[Two writes to one uniform range](#two-writes-to-one-uniform-range) before you rewrite a range in a recording.
 
 WINDOWED creation is real
 (https://github.com/APKiwiOrg/KhaozEngine/issues/581), and what a windowed request can still be refused for is
@@ -22278,7 +22301,8 @@ ordinary run never enumerates at all. Metal has exactly one classification flag 
 flag, so `discrete` means "not low-power" and `integrated` and `low-power` are the same predicate under two
 names. A request nothing matches WARNS with the full enumeration and falls back rather than failing, and the
 session log says SELECTION or SUBSTITUTED so a measurement taken under a pin is not mistaken for one taken on
-the default.
+the default. The C++ backend opens only the system default device. It accepts a request that lands on
+that device, and warns and uses the default for any other.
 
 `KE_METAL_VALIDATION` takes `0`, `1` or `shaders`, and it REPORTS rather than arms. Metal reads
 `MTL_DEBUG_LAYER` and `MTL_SHADER_VALIDATION` from the environment before the first device exists and offers no
@@ -22403,6 +22427,15 @@ framebuffer bind, or on demand for a present-only call. Repeated binds reuse the
 Construction and `Present` do not pre-acquire the next frame. The recorded duration includes API work and is
 not isolated blocking time. A headless device with no swapchain reports zero for `FramesBegun` and both
 acquire fields.
+
+The C++ Metal device fills the same nine channels. Six readings can differ from the managed device. It
+defers a device-level write only for a segment where unfinished GPU work or an earlier deferred write touches the
+same bytes, and that can be the current segment too. A deferred write that a later one covers stays in
+`OffTimelineOutstanding` until its segment opens again. It takes the drawable at the first GPU write to the
+swapchain, so a frame that only presents raises `FramesBegun` and no acquire. It applies a resize or a vsync change
+without waiting for the GPU, so neither raises `DrainCount`. A minimised window asks for no drawable, so
+`AcquireWaitCount` stands still where the managed device counts one attempt per frame. Each return from minimised
+presents once more and raises `FramesBegun` by one.
 `GpuDeviceDiagnostics.SoftwareAdapter` is `false` with confidence rather than null, because Apple ships no
 software Metal rasterizer, where the deleted Veldrid Metal path correctly reported null because it could not
 answer.
@@ -22430,18 +22463,10 @@ those bodies are `NoInlining`, so registering off macOS loads no Objective-C and
 Registering is a fact about your app's WIRING, and whether this machine can run the backend is the separate
 question `IsBackendSupported` answers.
 
-Whether the machine can run it is that separate question, answered through this package's own functional probe:
-the device `KE_METAL_DEVICE` names (the system default when it names none), then four reads off it. It asks
-about the device the backend would actually USE, so on a dual-GPU Mac with that variable set the probe and the
-created device are the same device rather than two that happen to agree. A device that reports a NAME, which is what
-`GpuCapabilities.DeviceName` parity depends on. `supportsFamily:` at or above the floor, meaning any
-`MTLGPUFamilyApple` generation or `MTLGPUFamilyMac2`, so an Apple silicon Mac clears it on both arms and an
-Intel Mac on a supported macOS clears it on the second. A device buffer-offset alignment that divides the
-uniform ring's 256-byte stride, which is the one number that would otherwise corrupt every ring bind on a
-machine with coarser granularity. And `supportsTextureSampleCount:` for 1, which is where the MSAA limit walk
-starts. The device is released before the answer comes back, and the probe never throws, so a machine that
-cannot answer at all is a plain false. Off macOS the answer is false with the PLATFORM named rather than the
-machine, which is not a fault and is the same shape the Direct3D 11 package gives off Windows.
+The probe opens the system default device and closes it, see
+[Offer only backends that actually work](#offer-only-backends-that-actually-work) for when to ask. It needs the
+engine's native library, which ships for Apple silicon only, so an Intel Mac answers false. It never throws. Off
+macOS the answer is false too, which is not a fault.
 
 ### How many command lists may be open at once (`IGpuCommandList.Begin` / `End`, 17.30.0)
 
@@ -22624,8 +22649,8 @@ depth above 4 can destroy a resource the GPU has not finished reading.
 
 ### Uniform buffers on the native Vulkan backend (17.32.0)
 
-The same three things are true on `GpuBackendKind.VulkanNative`, for the same reason and with one different
-number, and again only the first can make it refuse something the other backends accept.
+`GpuBackendKind.VulkanNative` keeps one copy of a uniform buffer per frame too. Of the three points below only the
+first can make it refuse something the other backends accept.
 
 **A uniform buffer may not also be something else there either.** Creating a buffer as
 `GpuBufferUsage.UniformBuffer | GpuBufferUsage.StructuredBufferReadOnly` (or with either read-write structured
@@ -22638,17 +22663,13 @@ carries that base, so the vertex, index, indirect or storage read would address 
 read addressed the current one, and one frame's data would be read as another's with nothing thrown. Create two
 buffers instead. Nothing in the engine or in any game does this today, which is why the refusal is safe to have.
 
-**A uniform write lands when you make it, not when the list is submitted.** A record-time
-`IGpuCommandList.UpdateBuffer` to a uniform buffer there is a memcpy straight into GPU-visible memory. On that
-backend the write it replaces was not a stall but a render-pass split plus a full pipeline flush plus a global
-memory barrier, so the same rule applies with a different cost behind it: two writes to the SAME range inside
-one recording leave the second value for every draw of that recording, including draws you recorded between them.
+**A record-time uniform write keeps its place in the list**, unlike on Direct3D 11. See
+[Two writes to one uniform range](#two-writes-to-one-uniform-range).
 A recording submitted with writes of its own keeps them, as on Direct3D 11: the next recording's writes go to
-another copy, so a headless loop that never presents still draws each frame with its own uniforms. Address
-per-draw uniforms by dynamic offset, which is what the engine's own renderers do. The three ordering rules in the
-Direct3D 11 section above apply here unchanged, and rule 2 always applies, because a Vulkan draw fixes its copy
-when it is recorded: make a recording's first uniform write before its first draw or dispatch. The read-side
-rule applies unchanged too: once a recording that follows a writing submission has written a uniform, every
+another copy, so a headless loop that never presents still draws each frame with its own uniforms. The three
+ordering rules in the Direct3D 11 section above apply here unchanged, and rule 2 always applies, because a Vulkan
+draw fixes its copy when it is recorded: make a recording's first uniform write before its first draw or
+dispatch. The read-side rule applies unchanged too: once a recording that follows a writing submission has written a uniform, every
 uniform buffer it binds is read from the fresh copy, so write each one it reads inside it or through
 `IGpuDevice.UpdateBuffer`. A setup-buffer flush from a `WaitForIdle` or a `Map` in the middle of a recording is
 not a submission and moves nothing, and an upload only appends to the setup buffer.
@@ -22663,6 +22684,30 @@ The field lever is `KE_VULKAN_FRAMES_IN_FLIGHT=<n>`, default 3, and its range is
 16**. One frame in flight is honest on Direct3D 11, where the number sizes uniform rings alone. Here it also
 sizes each command list's pools, so 1 would make every `Begin` wait for its own previous record to finish on the
 GPU, which is a synchronous round trip per recording rather than one frame of latency.
+
+### Two writes to one uniform range
+
+One recording writes red, draws A, writes blue to the same bytes and draws B:
+
+| Backend | A | B |
+| --- | --- | --- |
+| Vulkan and Metal | red | blue |
+| Direct3D 11, and the managed control providers of the comparison suites | blue | blue |
+
+Vulkan and Metal copy the bytes in list order. Direct3D 11 puts them into the frame's memory at once, so the last
+write counts for every draw of the recording. Before 25.0.0 Vulkan and Metal did that too. A draw between two
+writes of one recording can therefore look different after a repin.
+
+`IGpuDevice.UpdateBuffer` is not part of a list and has no place in its order. What it writes reaches every draw
+of a recording that is not submitted yet, also a draw recorded before the call. On Vulkan and Metal a draw that
+follows the list's own write to those bytes keeps that write. Metal refuses the call when the GPU already works on
+a part of that recording that reads the bytes.
+
+**Give each draw or pass its own range**, and the picture is the same on every backend. Pack one slot per draw,
+upload the slots before the first draw and select one with a dynamic offset (`GpuBufferRange` plus the offset
+overload of `SetGraphicsResourceSet`). The engine's renderers do this. A whole CPU mirror can go up again as long
+as the slots of earlier draws keep their bytes. On Vulkan and Metal a recorded write also ends the open render
+pass, so one upload ahead of the draws costs less than one per draw.
 
 ### Textures, staging and readback on the native Vulkan backend (17.32.0)
 
@@ -22680,7 +22725,7 @@ and usage, including when the cube faces are nonsquare. Both factories check dev
 and format conversion before checking cube geometry, mip limits or cached adapter profiles.
 Unknown usage bits throw `ArgumentOutOfRangeException` with parameter `usage` and the supplied flags.
 Staging requests check the packed byte count before the mip limit. D32S8 uses four bytes per depth texel.
-The candidate also aligns every staging mip to four bytes. If that padding takes the allocation above
+The C++ backend also aligns every staging mip to four bytes. If that padding takes the allocation above
 `uint.MaxValue`, it reports `MappingSizeExceeded` with the padded byte count. The control uses the packed size.
 
 A copy between a staging buffer and an image requires a single-sample image. Both providers report
@@ -22692,13 +22737,11 @@ whole copy's shape mismatch, a disposed list, a closed recording, a mip level or
 lacks and the sample count. A staging side's subresource is named before an image side's. Every refusal
 records nothing and leaves a pending render pass open. An upload checks its subresource, region and
 payload length before the sample count. A resolve reports a shape mismatch before a closed recording.
-Both providers check for an open staging map before testing fence completion. The candidate reads the
+Both providers check for an open staging map before testing fence completion. The C++ backend reads the
 registry without taking the device lock.
-Both providers check device disposal first. After device loss, the candidate can report a staging usage
-refusal first for a released sampled texture or a sampled texture with a foreign or released fence.
-A short upload to a released texture can also outrank the candidate's loss refusal. The managed provider
-checks loss before staging usage and fence ownership on map. It closes open maps after loss and can reject
-a short upload before checking loss during setup. [#2044](https://github.com/APKiwiOrg/KhaozEngine/issues/2044)
+After a device loss both providers refuse every map with `VulkanDeviceMapRefusal.LossLatched`, close open maps,
+reject a short upload and drop a complete one. The order of these refusals is in the
+[package page](../KhaozEngine.Gpu.Vulkan/README.md).
 
 The equal-sample rule applies to a copy between two images. Two staging textures copy as
 one texel stream whatever sample counts they declare. A subresource refusal names the copy side in `Side`.
@@ -22846,9 +22889,9 @@ nature, so a value that is right on one machine is wrong on the next, and "nothi
 sends you to check your spelling when the real answer is usually that the machine changed. There is no
 unrecognized VALUE, because anything that is not `warp`, `hardware` or an integer is read as a name substring.
 
-The reason this exists is CI integrity rather than convenience. The engine's Windows golden leg runs on WARP only
-because `windows-latest` carries no hardware adapter and DXGI falls back, so a runner image that grew a
-paravirtual adapter would silently change the rasterizer the committed goldens are compared on. If you gate
+The reason this exists is CI integrity rather than convenience. The engine's Direct3D 11 golden leg pins WARP.
+Without the pin DXGI would pick the adapter, so a runner image that grew a paravirtual one would silently change
+the rasterizer the committed goldens are compared on. If you gate
 anything on golden images, pin the adapter rather than inheriting whatever the machine has.
 
 **`KE_D3D11_DEBUG=1` also switches on the Direct3D debug layer**, alongside the shader-compile half described
@@ -23086,8 +23129,8 @@ A null result means the backend supplied no threading capability value. `Describ
 `UnknownDescription` for that result, and `ShouldWarn` returns false.
 
 The Direct3D11 driver probe runs only on Windows for a Direct3D11 device. It returns no
-value when the query fails. Other backends can report their own capabilities. The headless
-native Vulkan candidate reports driver command lists and leaves concurrent creation unadvertised.
+value when the query fails. Other backends can report their own capabilities. The
+C++ Vulkan backend reports driver command lists and leaves concurrent creation unadvertised.
 
 ---
 
@@ -23102,7 +23145,7 @@ D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS is ACTIVE for this 
 KE_D3D11_PREVENT_THREADING_OPTIMIZATIONS). The Direct3D11 runtime will not apply its internal threading
 optimizations. This is a diagnostic lever and it can cost performance, so unset the variable to go back to the
 default.
-GPU backend: Direct3D11Native (default)
+GPU backend: Direct3D11Native (stored user preference)
 GPU adapter: NVIDIA GeForce RTX 4070
 D3D11 driver threading: DriverCommandLists=TRUE, DriverConcurrentCreates=TRUE (the driver builds command lists)
 Graphics overlay software: RTSSHooks64.dll (RivaTuner Statistics Server, as used by MSI Afterburner)
@@ -23579,7 +23622,7 @@ logs one line via `KhaozEngine.Diagnostics.Log`, and exits cleanly (`Environment
 constructing a window - so a double-click on the game's icon while it is already running never opens a second
 window, it just brings the first one forward. The winning instance listens for that foreground request on a
 background thread and only sets a flag; the actual `AppWindow.RequestForeground()` call happens on the main
-thread inside `GameApp.Run`'s frame callback, since GLFW is not thread-safe for a cross-thread focus call.
+thread inside `GameApp.Run`'s frame callback, since a window takes calls only on the thread that owns it.
 
 Two compositions this was built to get right, both load-bearing for a desktop game with an auto-updater:
 
@@ -23644,8 +23687,8 @@ The renderer-free foundation, one line each (all pure .NET / `System.Numerics`, 
   strict JSON by design. Consumed by Content/Persistence/Ecs.
 - **`KhaozEngine.App`** also carries `LocalizationManager` (discover cultures + set the thread culture, absorbed from the retired `KhaozEngine.Localization` in 9.0.0) and, from 9.14.0, `IStringCatalog`/`ResourceStringCatalog` for resolving UI strings by key against the current UI culture over a `ResourceManager`. `Get(key)` returns the key itself when absent (never throws), `Format`/`TryGet` build on it (`Format` never throws either: a template its arguments cannot satisfy comes back unformatted, via the static `IStringCatalog.SafeFormat` every implementation routes through), and `LocalizationManager.Catalog` hands out a catalog over the same resources the manager was built with.
 - **`KhaozEngine.Platform`**: `Clipboard` (cross-platform text + image, best-effort, never throws). Text get/set
-  uses the desktop provider `AppWindow` registers at startup, GLFW by default or SDL under the native
-  provider. A windowless tool can use the macOS `NSPasteboard` fallback.
+  uses the provider `AppWindow` registers at startup, which is SDL's or, on the Silk host, GLFW's. A windowless tool
+  can use the macOS `NSPasteboard` fallback.
 - **`KhaozEngine.Primitives`** also carries `ObjectPool<T>` (O(1) rent/return, swap-removal compaction, absorbed from the retired `KhaozEngine.Pooling` in 9.0.0). Rent through `TryRent` and its `PoolRental<T>` handle, not the older `Rent()`/`Return(item)` pair - see "Pooling: rent through the rental handle" below.
 - **`KhaozEngine.Collision`**: deterministic `CircleCollision` + `SpatialHashGrid` (bit-identical for lockstep).
 - **`KhaozEngine.Determinism`**: `DeterministicFpScope` - forces a canonical CPU floating-point environment
@@ -27126,7 +27169,7 @@ window.InputFilter = null;                                       // back to the 
 ```
 
 It is useful outside automation (a replay driver, a demo attract mode, a scripted tutorial hand), with one rule: it
-is a COMPOSITION seam, not an input source. It never reaches the accumulator and never touches a Silk or GLFW static,
+is a COMPOSITION seam, not an input source. It never reaches the accumulator or the window host's raw input,
 so `AppWindow` stays the only class in the engine near those. `InputState` is immutable with a public constructor, so
 a filter returns a new instance rather than mutating one, and it runs on the window thread once per frame, so a
 filter that blocks stalls the loop.
@@ -27555,7 +27598,7 @@ overload that forwards zero or one fence and throws `NotSupportedException` for 
 
 ### GPU timestamps without waiting
 
-The internal native Vulkan candidate supports timestamp pools and final-on-End on queues with
+The C++ Vulkan backend supports timestamp pools and final-on-End on queues with
 usable timestamp counters. Candidate pipelines retain a detached construction identity even with
 compiler capture disabled. Request compiler capture in frozen headless settings and read the
 bounded report outside measured frames. On devices without the required Vulkan extension or
@@ -27566,7 +27609,7 @@ through the typed feature refusal.
 Gate timestamp collection on `GpuCapabilities.SupportsTimestamps`. It defaults to false. Native Vulkan
 reports the selected graphics queue's counter support. Direct3D 11 probes both native query kinds on
 the actual device without timing a workload. Metal probes the timestamp counter set, supported sampling
-boundaries and sample-buffer creation. The headless C++ Metal candidate uses the same probe and calibrates
+boundaries and sample-buffer creation. The headless C++ Metal backend uses the same probe and calibrates
 each batch against paired CPU and GPU clocks. Its bundled pipelines retain their construction identities
 after disposal and report bounded hardware metadata through cold reads. Explicit Metal settings with
 compiler metadata disabled retain compute limits and omit counter metadata. An unsupported
@@ -28388,7 +28431,7 @@ on Render3D, so a Game2D-only game can use `Shot2D` without dragging in the 3D r
 `Shot3D` method is an extension in **`KhaozEngine.Snapshot.Render3D`** (which adds the Render3D dependency). These
 are tooling packages and are **not** in the `Game2D`/`Game3D` umbrellas, so a snapshot tool project adds the ref(s)
 it needs directly: `KhaozEngine.Snapshot` for 2D, plus `KhaozEngine.Snapshot.Render3D` for 3D. A runnable example
-lives in `SnapshotTool` (`dotnet run --project SnapshotTool -- /tmp/ke-snapshot-demo`), the canonical shape every
+lives in `SnapshotTool` ([how to run it](../SnapshotTool/README.md#run)), the canonical shape every
 game's `tools/SnapshotTool` mirrors (same `SnapshotHost.Main(args, Register)` entry point and `SnapshotTool` name).
 
 **Comparing renders from the command line: `SnapshotTool diff` / `score`.** Both subcommands compare PNGs through
@@ -28402,7 +28445,7 @@ original render form, unchanged.
 dotnet run --project SnapshotTool -- diff a.png b.png --tolerance 0.06 --grid 32x18 --out heat.png
 
 # Score a rendered PNG against a committed golden grid txt (dimensions read from its header).
-dotnet run --project SnapshotTool -- score render.png KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal.txt
+dotnet run --project SnapshotTool -- score render.png KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal-native.txt
 ```
 
 `diff` requires equal dimensions and downsamples both to the grid; `score` deserializes the golden, reads its
@@ -31551,7 +31594,7 @@ recording needs its own framebuffer bind. A depth clear against a colour-only ta
 `DepthAttachmentMissing` and `Command = "ClearDepthStencil"` on all three backends. Bind a target with the
 required attachment before retrying.
 
-On the native Vulkan candidate, bind the pipeline and framebuffer in either order. The draw checks the
+On the C++ Vulkan backend, bind the pipeline and framebuffer in either order. The draw checks the
 pair before opening rendering. A different number of colour attachments throws
 `GpuBoundFramebufferException` with `PipelineOutputsIncompatible`, `Command`, `PipelineColourCount`
 and `FramebufferColourCount`. A format mismatch carries `Command`, `ColourAttachmentIndex`,
@@ -31562,18 +31605,18 @@ with `AttachmentSampled`, `Command`, `Slot` and `Binding`.
 The draw also checks the resource sets the pipeline declares. A missing required set throws
 `GpuRecordingStateException` with `ResourceSetNotBound`. A set whose layout differs from the pipeline
 layout at its slot throws `ResourceSetIncompatible`. Both carry `Backend`, `Command` and `Slot`.
-The candidate performs these checks in every validation mode.
+The C++ backend performs these checks in every validation mode.
 
-Bind the vertex buffers for the graphics pipeline's input slots before drawing. The native Vulkan
-candidate throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
+Bind the vertex buffers for the graphics pipeline's input slots before drawing. The C++ Vulkan
+backend throws `GpuRecordingStateException` with `VertexBufferNotBound`, `Backend`, `Command`
 and `Slot` when a required vertex slot is unbound. An indexed draw also needs an index buffer.
-Without it the candidate reports `IndexBufferNotBound`, `Backend` and `Command`.
+Without it the C++ backend reports `IndexBufferNotBound`, `Backend` and `Command`.
 `SetIndexBuffer(buffer, format)` binds from the start of the buffer. Use `DrawIndexed`'s
 `indexStart` to select a subrange of indices. Each index plus the signed base vertex must
 refer to an element inside every bound per-vertex stream, including when the GPU writes the
 indices.
 
-When creating a graphics pipeline, the candidate matches the vertex entry point's user
+When creating a graphics pipeline, the C++ backend matches the vertex entry point's user
 inputs to the layout by location and numeric class. A missing input or a mismatched type throws
 `ShaderValidationException` with `VertexInputMissing` or `VertexInputTypeMismatch`,
 `Label`, `Stage` and `Location`. Unused layout streams need no bind. A draw whose
@@ -31603,15 +31646,17 @@ See the [D3D11 refusal table](../KhaozEngine.Gpu.D3D11/README.md#refusals) for t
 ### Native Metal creation and binding refusals
 
 `MetalBackendCreationRefusal` identifies platform, machine, Cocoa handle, native-layer and presentation
-custody failures.
-The explicitly selected C++ candidate opens borrowed Cocoa windows through
+custody failures. When the C++ backend cannot load a matching native library, headless and windowed creation
+throw `MetalBackendCreationUnsupportedException` with `NativeLibraryUnavailable`, `RuntimeIdentifier`,
+`ExpectedAbi`, and `ActualAbi` when the asset reports an ABI.
+The C++ backend opens borrowed Cocoa windows through
 `GpuDeviceContext.CreateForWindow`. A busy or inconclusive close keeps the device and borrowed
 Cocoa host alive for another AppKit main-thread disposal. `AppWindow` hides the window and retains
 the context while GPU close remains pending. See the
 [Cocoa ownership and resize contract](../KhaozEngine.Gpu.Metal/README.md#cocoa-host-ownership).
 `MetalEncoderRefusal` identifies a missing render descriptor, a missing recording or an encoder still open.
 `MetalBindRecordsRefusal` identifies a missing pipeline table, nil encoder or argument-space mismatch.
-Candidate pipeline reflection reports an active argument missing from its bundle as
+Pipeline reflection of the C++ backend reports an active argument missing from its bundle as
 `ShaderValidationArgumentException` with `MetalBindingIndexInvalid`. The
 [GPU refusal table](../KhaozEngine.Gpu/README.md#refusals) lists the physical argument identifiers.
 `MetalRingLayoutRefusal` carries frame-depth bounds. `GpuDynamicBindingRangeException` identifies
@@ -31625,39 +31670,40 @@ See the [Metal refusal table](../KhaozEngine.Gpu.Metal/README.md#refusals) for e
 
 ### Native Vulkan creation and device refusals
 
-For both Vulkan providers, parameterless `CreateHeadless()` reports `MachineUnsupported` with
-`MissingRequirement` and `Probe` when the loader is missing, the instance-version query fails, or
-the loader cannot meet the Vulkan 1.3 floor. `CreateHeadless(settings)` reports a negative
-`vkEnumerateInstanceVersion` result as `NativeCallFailed` with `Call`, `ResultCode` and
-`ResultToken`. A missing version export or a reported version below 1.3 still gives
-`MachineUnsupported` with frozen settings. A loader missing `vkGetInstanceProcAddr` gives
+Both Vulkan providers report `DriverMissing` for a machine without a loader, driver or device and
+`DriverTooOld` when the loader or every adapter is below Vulkan 1.3. The
+[table in the Vulkan README](../KhaozEngine.Gpu.Vulkan/README.md#refusals) says what the player can do
+about each reason. A window that no adapter can present to gives one of the `Window*` reasons of the
+C++ provider, and `EligibleDeviceMissing` on the managed control provider. Parameterless
+`CreateHeadless()` reports a failed instance-version query as
+`MachineUnsupported`. `CreateHeadless(settings)` reports it as `NativeCallFailed` with `Call`,
+`ResultCode` and `ResultToken`, a missing loader as `LoaderUnavailable` and a loader without a device
+as `PhysicalDevicesMissing`. A loader missing `vkGetInstanceProcAddr` gives
 `MachineUnsupported` on either path. A successful version check can also produce that refusal
 if the loader lacks `vkCreateInstance`, `vkEnumerateInstanceExtensionProperties` or
 `vkEnumerateInstanceLayerProperties`. `MissingRequirement` names the missing command.
 The managed provider reports the same refusal when the instance cannot resolve `vkCreateDevice`.
 
 `VulkanBackendCreationRefusal` separates machine support, surface kind and native-loader failures.
-Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The stock provider
+Both providers supply `LoaderExceptionType` and `Probe` for `LoaderUnavailable`. The managed provider
 also attaches the load exception as `InnerException`. Use the structured identifiers when handling
 the refusal. `VulkanInstanceRefusal` separates a null factory result from incompatible live and
 requested configurations. `VulkanFeatureRefusal.RequiredFeatureMissing`
 carries the feature and device. `VulkanResultRefusal.NativeCallFailed` carries the native function name, Vulkan result code and token.
-The candidate reports `CandidateDeviceFaulted` with `Call` for engine state failures and
-`CandidateDeviceLost` with `Call` and `ResultCode` for device loss. `CompletionWaitInconclusive`
-carries `Call`. A candidate submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
+The C++ backend reports `CandidateDeviceFaulted` with `Call` for engine state failures. `CandidateDeviceLost` carries
+the first call that reported the loss in `Call`, with its `ResultCode` and `ResultToken`. `CompletionWaitInconclusive`
+carries `Call`. A submit with an armed fence reports `CompletionFenceArmed` with `Call` and `FenceHandle`.
 `VulkanBackendCreationUnsupportedException` with `NativeLibraryUnavailable` carries
-`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. The admission-only candidate returns
-`CandidateHeadlessOnly` with `WindowKind` after successful native admission. The
-[desktop qualification host](CROSS-PLATFORM.md#desktop-candidate-startup-qualification)
-enables Vulkan swapchains explicitly. Admission failures carry the structured
-[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md). Unsupported candidate features carry
+`RuntimeIdentifier`, `ExpectedAbi` and `ActualAbi` when the asset reports an ABI. Admission
+failures of a window carry the structured
+[windowed creation reasons](../KhaozEngine.Gpu.Vulkan/README.md#refusals). Unsupported features carry
 `VulkanFeatureRefusal.CandidateFeatureUnavailable` and `FeatureName`.
-On a headless Vulkan candidate, `Present()` opens the next uniform segment and releases retired
+On a headless C++ Vulkan backend, `Present()` opens the next uniform segment and releases retired
 resources. It waits if that segment is still busy and leaves queued setup alone.
 `Counters` exposes the headless device's nine readings. After disposal, `Present()` throws
 `ObjectDisposedException`.
 Headless `ResizeSwapchain()` has no effect.
-Create native Vulkan candidate compute shaders from a compiled `GpuComputeProgram`. Invalid
+Create compute shaders on the C++ Vulkan backend from a compiled `GpuComputeProgram`. Invalid
 SPIR-V byte lengths carry `SpirvLengthInvalid`, `ByteLength` and `WordBytes`.
 `WorkgroupDimensionInvalid` carries `Stage`, the zero-based `WorkgroupAxis` and `RejectedValue`
 for a zero dimension, a size that disagrees with the entry's local size, or a dimension that

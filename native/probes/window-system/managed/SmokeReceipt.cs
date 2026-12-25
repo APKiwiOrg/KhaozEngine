@@ -22,6 +22,7 @@ sealed class SmokeReceipt(string provider) : WindowRecord
     public uint? PresentQueue { get; set; }
     public List<GenerationCost>? GenerationCosts { get; set; }
     public WindowRecord? Successor { get; set; }
+    public List<PresentIdleStep>? PresentIdle { get; set; }
     public SmokeFailure? Error { get; set; }
     public SmokeFailure? CleanupError { get; set; }
     public SmokeFailure? DeviceLoss { get; set; }

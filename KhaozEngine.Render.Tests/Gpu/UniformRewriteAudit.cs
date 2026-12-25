@@ -10,13 +10,12 @@ namespace KhaozEngine.Tests.Gpu
     /// that reads a frame's recorded command timeline and answers whether any renderer rewrote uniform bytes a
     /// draw recorded in between had already bound.
     ///
-    /// <para><b>WHY THAT EXACT SHAPE IS THE HAZARD.</b> A record-time <c>IGpuCommandList.UpdateBuffer</c> to a
-    /// uniform buffer on the three engine-owned native backends is a memcpy into that frame's own ring segment. It
-    /// records no command, so it is NOT ordered against the draws in the same list: the last write in the frame
-    /// decides every byte, and a draw recorded between two writes reads the SECOND one. On the Veldrid backends
-    /// the same call was a recorded copy that executed in command order and the draw read the FIRST.
-    /// <c>RecordTimeUniformRewriteGpuTests</c> measures both readings on one machine. So a renderer with this
-    /// shape renders differently on the two families, silently, with nothing thrown and nothing logged.</para>
+    /// <para><b>WHY THAT EXACT SHAPE IS THE HAZARD.</b> On Direct3D 11 and the managed control providers a
+    /// record-time <c>IGpuCommandList.UpdateBuffer</c> to a uniform buffer is a memcpy into that frame's own ring
+    /// segment, so a draw recorded between two writes reads the SECOND one. The C++ Vulkan and Metal backends
+    /// record the write in list order and the draw reads the FIRST. <c>RecordTimeUniformRewriteGpuTests</c>
+    /// measures it. So a renderer with this shape renders differently on the two families, silently, with nothing
+    /// thrown and nothing logged.</para>
     ///
     /// <para><b>THE RULE, EXACTLY.</b> Two uploads to one buffer are a hazard when all four hold:
     /// <list type="number">

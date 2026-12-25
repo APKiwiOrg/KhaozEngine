@@ -172,6 +172,7 @@ const adapter* choose(const khaoz_gpu_device_desc& request, std::span<const adap
             choice.adapter_class = gpu::abi_u32(adapter_class(adapter.properties.deviceType));
             choice.software_adapter = adapter.llvmpipe;
             choice.window_reason = gpu::abi_u32(window_reason(adapter));
+            choice.api_version = adapter.properties.apiVersion;
             choices.push_back(choice);
         }
         const auto picked =
@@ -202,7 +203,6 @@ void refuse_unselected_surface(const khaoz_gpu_device_desc& request, std::span<c
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SWAPCHAIN_EXTENSION, KHAOZ_GPU_WINDOW_ADAPTER_SWAPCHAIN},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_QUEUE, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_QUEUE},
         failure_flag{KHAOZ_GPU_REASON_WINDOW_SURFACE_PROFILE, KHAOZ_GPU_WINDOW_ADAPTER_SURFACE_PROFILE},
-        failure_flag{KHAOZ_GPU_REASON_WINDOW_PRESENT_COMPLETION, KHAOZ_GPU_WINDOW_ADAPTER_PRESENT_COMPLETION},
     };
     const std::string_view name = request.adapter_name != nullptr ? request.adapter_name : "";
     uint32_t causes{};
@@ -230,15 +230,28 @@ void refuse_unselected_surface(const khaoz_gpu_device_desc& request, std::span<c
 
 } // namespace
 
+VkResult enumerate_adapters(const VolkInstanceTable& api, VkInstance instance, uint32_t* count,
+                            VkPhysicalDevice* devices) {
+    const auto result = api.vkEnumeratePhysicalDevices(instance, count, devices);
+    // The Khronos loader fails the count this way when its drivers report no device.
+    if (devices != nullptr || result != VK_ERROR_INITIALIZATION_FAILED)
+        return result;
+    *count = 0;
+    return VK_SUCCESS;
+}
+
+void refuse_no_devices() {
+    gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "The loader found no GPU adapters");
+}
+
 void device::select_adapter(const khaoz_gpu_device_desc& request) {
     std::vector<VkPhysicalDevice> adapters;
-    check(enumerate(adapters,
-                    [&](auto* count, auto* devices) {
-                        return instance_api_.vkEnumeratePhysicalDevices(instance_, count, devices);
-                    }),
+    check(enumerate(
+              adapters,
+              [&](auto* count, auto* devices) { return enumerate_adapters(instance_api_, instance_, count, devices); }),
           {"vkEnumeratePhysicalDevices", "Could not enumerate GPU adapters"});
     if (adapters.empty())
-        gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_NO_DEVICES, "The loader found no GPU adapters");
+        refuse_no_devices();
 
     std::vector<adapter> candidates;
     candidates.reserve(adapters.size());

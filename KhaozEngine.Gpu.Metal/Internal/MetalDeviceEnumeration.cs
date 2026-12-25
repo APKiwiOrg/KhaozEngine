@@ -124,12 +124,7 @@ namespace KhaozEngine.Gpu.Metal.Internal
                     handles[i] = device;
                     facts[i] = MetalDeviceFactsReader.Read(device);
 
-                    // The SAME requirement method the probe answers through, over the same snapshot, which is
-                    // what makes this one decision asked twice rather than two decisions that can disagree.
-                    string? rejection = MetalDeviceRequirements.MissingRequirement(facts[i]);
-                    candidates[i] = new MetalDeviceCandidate(facts[i].DeviceName, device.IsLowPower(),
-                        device.IsRemovable(), device.IsHeadless(), device.RegistryId(),
-                        MeetsRequirements: rejection is null, RejectionReason: rejection);
+                    candidates[i] = ReadCandidate(device, facts[i]);
                 }
 
                 int chosen = MetalDeviceSelection.Choose(request, candidates, out string? warning);
@@ -156,6 +151,40 @@ namespace KhaozEngine.Gpu.Metal.Internal
                 // are not.
                 if (!all.IsNull) ObjCRuntime.ObjcRelease(all.Handle);
             }
+        }
+
+        /// <summary>Every device this machine enumerates, and the registry ID of the system default.</summary>
+        [SupportedOSPlatform("macos")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        internal static (MetalDeviceCandidate[] Devices, ulong SystemDefault) ReadCandidates()
+        {
+            using ObjCAutoreleasePool pool = ObjCAutoreleasePool.Enter();
+            var systemDefault = new MTLDevice(MTLDevice.CreateSystemDefault());
+            var all = new NSArray(MTLDevice.CopyAllDevices());
+            try
+            {
+                var devices = new MetalDeviceCandidate[all.Count()];
+                for (int i = 0; i < devices.Length; i++)
+                {
+                    var device = new MTLDevice(all.ObjectAt((nuint)i));
+                    devices[i] = ReadCandidate(device, MetalDeviceFactsReader.Read(device));
+                }
+                return (devices, systemDefault.IsNull ? 0 : systemDefault.RegistryId());
+            }
+            finally
+            {
+                if (!all.IsNull) ObjCRuntime.ObjcRelease(all.Handle);
+                systemDefault.Release();
+            }
+        }
+
+        [SupportedOSPlatform("macos")]
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static MetalDeviceCandidate ReadCandidate(MTLDevice device, in MetalDeviceFacts facts)
+        {
+            string? rejection = MetalDeviceRequirements.MissingRequirement(facts);
+            return new MetalDeviceCandidate(facts.DeviceName, device.IsLowPower(), device.IsRemovable(),
+                device.IsHeadless(), device.RegistryId(), MeetsRequirements: rejection is null, RejectionReason: rejection);
         }
 
         static string DescribeRejections(IReadOnlyList<MetalDeviceCandidate> candidates)

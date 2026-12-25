@@ -91,26 +91,40 @@ catalog_rows=$(awk '
   }
   /-->/ { in_comment=0 }
 ' "$catalog" | sort)
+# The packable projects as <dir>|<PackageId>|<1 when it sets PackageReadmeFile>, skipping the non-packable ones
+# (tests, probes, the bundled validator). One awk reads them all, since a few processes for each add up.
+projects=$(printf '%s\n' KhaozEngine.*/KhaozEngine.*.csproj native/KhaozEngine.Native.csproj \
+  tools/Coverage.Verify/Coverage.Verify.csproj | awk '
+  {
+    file = $0
+    packable = 1
+    id = readme = ""
+    while ((getline line < file) > 0) {
+      if (index(line, "<IsPackable>false</IsPackable>")) packable = 0
+      if (index(line, "<PackageReadmeFile>")) readme = 1
+      if (id == "" && match(line, /<PackageId>[^<]+<\/PackageId>/)) id = substr(line, RSTART + 11, RLENGTH - 23)
+    }
+    close(file)
+    dir = file
+    sub(/\/[^\/]*$/, "", dir)
+    if (id == "") { id = dir; sub(/^.*\//, "", id) }
+    if (packable) print dir "|" id "|" readme
+  }')
 packable_rows=""
-for csproj in KhaozEngine.*/KhaozEngine.*.csproj native/KhaozEngine.Native.csproj tools/Coverage.Verify/Coverage.Verify.csproj; do
-  dir=$(dirname "$csproj")
-  # skip non-packable projects (tests, probes, the bundled validator)
-  if grep -q '<IsPackable>false</IsPackable>' "$csproj"; then continue; fi
-  pkgid=$(grep -oE '<PackageId>[^<]+</PackageId>' "$csproj" | sed -E 's#</?PackageId>##g' | head -1)
-  [ -z "$pkgid" ] && pkgid=$(basename "$dir")
+while IFS='|' read -r dir pkgid has_readme; do
   packable_rows="$packable_rows$pkgid|$dir"$'\n'
-  if ! grep -Fxq "$pkgid|$dir" <<< "$catalog_rows"; then
+  if [[ $'\n'"$catalog_rows"$'\n' != *$'\n'"$pkgid|$dir"$'\n'* ]]; then
     echo "FAIL  $catalog: packable package $pkgid has no catalog row [$pkgid](../$dir/README.md)"
     fail=1
   fi
-  if [ ! -f "$dir/README.md" ] || ! grep -q '<PackageReadmeFile>' "$csproj"; then
+  if [ ! -f "$dir/README.md" ] || [ -z "$has_readme" ]; then
     echo "FAIL  $dir: packable package $pkgid is missing README.md / <PackageReadmeFile>"
     fail=1
   fi
-done
+done <<< "$projects"
 while IFS= read -r row; do
   [ -z "$row" ] && continue
-  if ! grep -Fxq "$row" <<< "$packable_rows"; then
+  if [[ $'\n'"$packable_rows" != *$'\n'"$row"$'\n'* ]]; then
     echo "FAIL  $catalog: row [${row%%|*}](../${row#*|}/README.md) does not name a packable package and its own directory"
     fail=1
   fi
@@ -138,9 +152,10 @@ check_umbrella_membership() {
   ' "$readme")
 
   while IFS= read -r reference; do
-    package=$(basename "$(dirname "$reference")")
+    package=${reference%/*}
+    package=${package##*/}
     needle="\`$package\`"
-    if ! grep -Fq "$needle" <<< "$pulls_in"; then
+    if [[ $pulls_in != *"$needle"* ]]; then
       echo "FAIL  $readme: Pulls in list is missing $package from $project"
       fail=1
     fi

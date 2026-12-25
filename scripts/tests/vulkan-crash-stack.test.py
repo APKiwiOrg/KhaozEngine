@@ -88,28 +88,23 @@ $1 = {{si_signo = 11, si_errno = 0, si_code = 1, _sifields = {{_pad = {{18018123
 Thread 1 (Thread {SECRET} (LWP 77)):
 #0  {IN_DRIVER:#018x} in ?? ()
 """
-SCRIPT = """#!/bin/sh
-for last; do :; done
-echo "$last" >> "$GDB_CALLS"
-cat "$last"
-cat "$GDB_TEXT"
-{end}
-"""
-
-
 class EvidenceTests(unittest.TestCase):
     """The evidence is public, so it may hold no value of a process and no dump."""
 
-    def run_crash(self, text, end, seconds=60, leave=lambda folder: None):
+    def run_crash(self, text, code=0, late=False, leave=lambda folder: None):
         """One process of the command crashes and so does a stranger. Return the evidence, what was printed and the record."""
+        read = []
+
+        def debugger(command, **options):
+            dump = Path(command[-1])
+            read.append(dump.name)
+            output = (dump.read_text() + text).encode()
+            if late:
+                raise subprocess.TimeoutExpired(command, 1, output=output)
+            return subprocess.CompletedProcess(command, code, stdout=output)
+
         with tempfile.TemporaryDirectory() as root:
-            root = Path(root)
-            gdb = root / "bin/gdb"
-            gdb.parent.mkdir()
-            gdb.write_text(SCRIPT.format(end=end))
-            gdb.chmod(0o755)
-            (root / "text").write_text(text)
-            folder, scratch = root / "evidence", root / "dumps"
+            folder, scratch = Path(root) / "evidence", Path(root) / "dumps"
 
             @contextmanager
             def dumps(path):
@@ -124,13 +119,11 @@ class EvidenceTests(unittest.TestCase):
                 leave(folder)
                 return Ending("finished", 134, 900, 9000)
 
-            env = {"PATH": f"{gdb.parent}:{os.environ['PATH']}", "GDB_TEXT": str(root / "text"), "GDB_CALLS": str(root / "calls")}
             printed = io.StringIO()
-            with patch.dict(os.environ, env), patch.object(vulkan_crash_stack, "dumps_in", dumps), \
-                    patch.object(vulkan_crash_stack, "launch", launch), redirect_stdout(printed):
-                record = capture(["test"], {}, folder, 60, seconds)
-            calls = (root / "calls").read_text().splitlines()
-            self.assertEqual(["core.11.77.!opt!dotnet"], [Path(call).name for call in calls])
+            with patch.object(vulkan_crash_stack, "dumps_in", dumps), patch.object(vulkan_crash_stack, "launch", launch), \
+                    patch("shutil.which", return_value="gdb"), patch("subprocess.run", debugger), redirect_stdout(printed):
+                record = capture(["test"], {}, folder, 60)
+            self.assertEqual(["core.11.77.!opt!dotnet"], read)
             files = {str(path.relative_to(folder)): path.read_text() for path in folder.rglob("*") if path.is_file()}
         return files, printed.getvalue(), record
 
@@ -141,7 +134,7 @@ class EvidenceTests(unittest.TestCase):
                 self.assertNotIn(value, text, name)
 
     def test_a_stack_names_places_in_libraries_and_no_other_value(self):
-        files, printed, record = self.run_crash(DEBUGGER, "exit 0")
+        files, printed, record = self.run_crash(DEBUGGER)
         self.assert_public(files, printed)
         crash, = record["crashes"]
         self.assertEqual((77, "unloaded code: libGLX_nvidia.so.0+0x123"), (crash["process"], crash["place"]))
@@ -156,12 +149,15 @@ class EvidenceTests(unittest.TestCase):
         self.assertIn("sp+0x8 libGLX_nvidia.so.0+0x133", lines)
 
     def test_a_debugger_that_fails_leaves_a_reason_and_no_dump(self):
-        for name, text, end, seconds in (("fails at once", "", "exit 3", 60),
-                                         ("runs out of time after half of its output", DEBUGGER[:len(DEBUGGER) // 2], "exec sleep 30", 1)):
+        half = DEBUGGER[:len(DEBUGGER) // 2]
+        for name, text, late, frames in (("fails at once", "", False, 0), ("runs out of time after half of its output", half, True, 3)):
             with self.subTest(name=name):
-                files, printed, record = self.run_crash(text, end, seconds)
+                files, printed, record = self.run_crash(text, code=3, late=late)
                 self.assert_public(files, printed)
-                self.assertTrue(record["crashes"][0]["error"])
+                crash, = record["crashes"]
+                self.assertTrue(crash["error"])
+                self.assertEqual(frames, len(crash["frames"]))
+                self.assertEqual(bool(frames), "#0  libGLX_nvidia.so.0+0x123 (unloaded) in ?? ()" in files["stack-77.txt"].splitlines())
 
     def test_a_file_that_nobody_knows_leaves_the_evidence(self):
         def leave(folder):
@@ -169,7 +165,7 @@ class EvidenceTests(unittest.TestCase):
             for name in ("core.77", "attachments/memory.bin", "results.trx", "attachments/Sequence_1.xml"):
                 (folder / name).write_text("left by the test\n")
 
-        files, printed, record = self.run_crash(DEBUGGER, "exit 0", leave=leave)
+        files, printed, record = self.run_crash(DEBUGGER, leave=leave)
         self.assert_public(files, printed, "results.trx", "attachments/Sequence_1.xml")
         self.assertEqual(["attachments/memory.bin", "core.77"], record["removed"])
 

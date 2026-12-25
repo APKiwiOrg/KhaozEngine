@@ -1,4 +1,5 @@
 #include "render/frame_packet.hpp"
+#include "render/outline_rows.hpp"
 
 #include <doctest/doctest.h>
 
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <vector>
 
 namespace {
 
@@ -129,6 +131,57 @@ struct pose_stage {
 } // namespace
 
 TEST_SUITE("RenderOutlinePoses") {
+    TEST_CASE("EverySkinAndEveryPoseFitsTheBufferOfItsArm") {
+        // A 32-bit size names 67,108,863 bones or vertices of 64 bytes, one less than 1024 skins of this mesh deform.
+        constexpr uint32_t mesh_vertices = 65'536;
+        constexpr uint32_t count = 1024;
+        const std::vector<rest_vertex> vertices(mesh_vertices);
+        const rest_pose rest{std::as_bytes(std::span{vertices})};
+        const skinned_mesh_lookup meshes{
+            &rest, [](const void* context, uint64_t) noexcept -> std::optional<skinned_mesh_facts> {
+                return skinned_mesh_facts{body_bones, 0.0F, {}, static_cast<const rest_pose*>(context)};
+            }};
+
+        khaoz_render_skinned_instance row{};
+        row.bone_count = body_bones;
+        const std::vector rows(count, row);
+        const auto check_rows = [&](std::size_t first, bool on_cpu) {
+            return check_skinned_rows(std::as_bytes(std::span{rows}.first(first)), body_bones, meshes, on_cpu);
+        };
+        CHECK_FALSE(check_rows(count, false).has_value());
+        CHECK_FALSE(check_rows(count - 1, true).has_value());
+        const auto skins = check_rows(count, true).value_or(skinned_row_failure{});
+        CHECK(skins.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(skins.row == count - 1);
+        CHECK(skins.expected == mesh_vertices - 1);
+        CHECK(skins.actual == mesh_vertices);
+
+        std::vector parts(512, skin(body, {0, body_bones}));
+        std::vector<khaoz_render_outline_group> groups(count);
+        const auto check_groups = [&](std::size_t first, uint32_t shared, bool on_cpu) {
+            for (auto& group : groups)
+                group.part_count = shared;
+            return check_outline_room({std::as_bytes(std::span{groups}.first(first)), std::as_bytes(std::span{parts})},
+                                      meshes, on_cpu);
+        };
+        CHECK_FALSE(check_groups(count - 1, 1, true).has_value());
+        const auto deformed = check_groups(count, 1, true).value_or(outline_room_failure{});
+        CHECK(deformed.group == count - 1);
+        CHECK(deformed.expected == mesh_vertices - 1);
+        CHECK(deformed.actual == mesh_vertices);
+
+        // A pose for the vertex shader takes 128 bones whatever its mesh has, so 524,287 of them fit.
+        CHECK_FALSE(check_groups(count - 1, 512, false).has_value());
+        const auto posed = check_groups(count, 512, false).value_or(outline_room_failure{});
+        CHECK(posed.group == count - 1);
+        CHECK(posed.expected == KHAOZ_RENDER_MAX_SKIN_BONES - 1);
+        CHECK(posed.actual == KHAOZ_RENDER_MAX_SKIN_BONES);
+        for (auto& part : parts)
+            part = dissolved(part);
+        CHECK_FALSE(check_groups(count, 512, false).has_value());
+        CHECK_FALSE(check_groups(count, 512, true).has_value());
+    }
+
     TEST_CASE("EachDrawnSkinOfTheVertexShaderTakesAPaletteThatEndsInIdentities") {
         constexpr khaoz_render_bone_matrix identity{{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}};
         pose_stage stage;

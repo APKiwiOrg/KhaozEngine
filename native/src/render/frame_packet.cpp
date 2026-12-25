@@ -384,9 +384,10 @@ uint32_t table_index(const block_ranges& ranges, khaoz_render_block_kind kind) n
 
 bool validate_skins(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
                     khaoz_render_refusal& refusal) noexcept {
+    const bool on_cpu = frame.skinning.cpu_skinning != 0;
     const auto valid = [&](khaoz_render_block_kind kind, const skin_rows& skins, skinned_mesh_lookup lookup) {
         const auto failure =
-            check_skinned_rows(skins.rows, skins.bones.size() / sizeof(khaoz_render_bone_matrix), lookup);
+            check_skinned_rows(skins.rows, skins.bones.size() / sizeof(khaoz_render_bone_matrix), lookup, on_cpu);
         if (!failure)
             return true;
         refusal.descriptor_value = failure->row;
@@ -476,28 +477,24 @@ bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, sk
                                  .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
                                  .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
     };
-    // Groups can share parts, and each takes slots of its own for them.
-    uint64_t taken = 0;
     for (std::size_t index = 0; index < groups; ++index) {
         const auto group = packet_row<khaoz_render_outline_group>(frame.outline_groups, index);
         const auto end = uint64_t{group.first_part} + group.part_count;
         if (end > parts)
             return bad_group(index, KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, parts, end);
-        const auto left = items_left(sizeof(outline_slot), taken);
-        if (group.part_count > left)
-            return bad_group(index, KHAOZ_RENDER_REASON_BLOCK_COUNT, left, group.part_count);
-        taken += group.part_count;
     }
-    const auto failure = check_outline_poses(frame.outline_parts,
-                                             packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes);
-    if (!failure)
-        return true;
-    refusal.descriptor_value = failure->part;
-    return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_BONES,
-                             .expected = failure->expected,
-                             .actual = failure->actual,
-                             .index = table_index(ranges, failure->block),
-                             .kind = static_cast<uint32_t>(failure->block)});
+    if (const auto failure = check_outline_poses(
+            frame.outline_parts, packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes)) {
+        refusal.descriptor_value = failure->part;
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_BONES,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, failure->block),
+                                 .kind = static_cast<uint32_t>(failure->block)});
+    }
+    const auto full =
+        check_outline_room({frame.outline_groups, frame.outline_parts}, meshes, frame.skinning.cpu_skinning != 0);
+    return !full || bad_group(full->group, KHAOZ_RENDER_REASON_BLOCK_COUNT, full->expected, full->actual);
 }
 
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {

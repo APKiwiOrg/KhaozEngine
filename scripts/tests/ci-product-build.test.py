@@ -52,8 +52,14 @@ def head_commit():
 
 def planned(arguments, environment=os.environ, repository=None):
     module, checkout = planner()
+    parser = module.argument_parser()
+    parser.prog = 'ci-product-build.py'
+    try:
+        options = parser.parse_args(arguments)
+    except SystemExit as refusal:
+        raise AssertionError(f'The planner does not take these arguments: {arguments}') from refusal
     with patch.dict(os.environ, environment):
-        result = module.plan(module.argument_parser().parse_args(arguments), repository or checkout)
+        result = module.plan(options, repository or checkout)
     return json.loads(json.dumps(result))
 
 
@@ -72,7 +78,7 @@ def plan(full, segments, directory, native_base=None, run=planned):
 # Hands the step's own planner arguments to this process and gives the step the answer.
 ANSWERED_PLANNER = '''python3() {
   if [[ "$1 $2" != '-B scripts/ci-product-build.py' ]]; then command python3 "$@"; return; fi
-  printf '%s\\0' "${@:3}" > "$FIXTURE_PLANNER/arguments"
+  printf '%s\\0' "${@:3}" >> "$FIXTURE_PLANNER/arguments"
   cat "$FIXTURE_PLANNER/plan" 2> /dev/null
 }
 '''
@@ -83,12 +89,16 @@ def run_step(script, environment):
     with tempfile.TemporaryDirectory() as directory:
         command = ['bash', '-e', '-c', ANSWERED_PLANNER + script]
         options = {'cwd': ROOT, 'env': {**environment, 'FIXTURE_PLANNER': directory}, 'capture_output': True, 'text': True}
-        asked = subprocess.run(command, **options)
-        arguments = Path(directory) / 'arguments'
-        assert asked.returncode and arguments.is_file(), f'The step must stop when it gets no plan: {asked.stderr}'
-        answer = planned(arguments.read_text().split('\0')[:-1], environment)
+        stopped = subprocess.run(command, **options)
+        asked = Path(directory) / 'arguments'
+        assert stopped.returncode and asked.is_file(), f'The step must stop when it gets no plan: {stopped.stderr}'
+        arguments = asked.read_text()
+        asked.unlink()
+        answer = planned(arguments.split('\0')[:-1], environment)
         (Path(directory) / 'plan').write_text(json.dumps(answer))
-        return subprocess.run(command, check=True, **options).stdout
+        output = subprocess.run(command, check=True, **options).stdout
+        assert asked.read_text() == arguments, 'The step must ask for one plan, because every call gets the same answer'
+        return output
 
 
 def check_solution_destination_alias(scratch):

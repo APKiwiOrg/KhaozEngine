@@ -228,8 +228,8 @@ void asset_store::require_mesh_streams(const khaoz_assets_mesh_desc& desc, strea
     require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format}, source);
 }
 
-std::map<uint64_t, resource_token>::iterator asset_store::claim_mesh_key(uint64_t key, resource_token token) {
-    const auto [entry, inserted] = mesh_keys_.try_emplace(key, token);
+std::map<uint64_t, asset_store::mesh_name>::iterator asset_store::claim_mesh_key(uint64_t key, resource_token token) {
+    const auto [entry, inserted] = mesh_keys_.try_emplace(key, mesh_name{token, take_asset_generation()});
     if (!inserted)
         throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
                             KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
@@ -366,7 +366,7 @@ void asset_store::release_mesh(resource_token token) {
 
 void asset_store::forget_key(const mesh_entry& mesh, resource_token token) {
     const auto found = mesh_keys_.find(mesh.caller_key);
-    if (found != mesh_keys_.end() && found->second == token)
+    if (found != mesh_keys_.end() && found->second.token == token)
         mesh_keys_.erase(found);
 }
 
@@ -460,7 +460,7 @@ gfx::texture_handle asset_store::albedo_of(const material_entry& material) const
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
     const auto found = mesh_keys_.find(caller_key);
-    return found == mesh_keys_.end() || !in_packet(found->second) ? std::nullopt : mesh(found->second);
+    return found == mesh_keys_.end() || !in_packet(found->second.given) ? std::nullopt : mesh(found->second.token);
 }
 
 foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {

@@ -108,13 +108,6 @@ class staged_scene {
         return begin(staged);
     }
 
-    static khaoz_assets_mesh_desc without_streams(khaoz_assets_mesh_desc desc) {
-        desc.vertices = desc.outline_normals = desc.indices = nullptr;
-        desc.material = 0;
-        desc.caller_key = 0;
-        return desc;
-    }
-
     [[nodiscard]] khaoz_status write(token asset, khaoz_assets_stream stream, uint64_t offset, byte_view bytes,
                                      khaoz_render_refusal* refusal = nullptr) const {
         const khaoz_assets_write_desc range{sizeof(range),
@@ -442,7 +435,7 @@ TEST_SUITE("RenderStagedAssets") {
                 return field_refused(refusal, field);
             };
             const auto mesh_refuses = [&](auto edit, khaoz_assets_field field) {
-                auto desc = staged_scene::without_streams(plain_desc);
+                auto desc = without_streams(plain_desc);
                 auto staged = request(KHAOZ_ASSETS_MESH);
                 staged.mesh = &desc;
                 edit(desc, staged);

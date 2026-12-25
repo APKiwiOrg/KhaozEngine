@@ -1888,7 +1888,7 @@ buffer is the only copy from there, so whatever native derives from the plants i
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only assets that stood when its frame was prepared, so a key that moved to another mesh, skin or batch in between
-draws nothing.
+draws nothing. A staged mesh stands from its publication, however long ago it was begun.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

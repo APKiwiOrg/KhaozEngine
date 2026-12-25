@@ -177,6 +177,35 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             0};
 }
 
+// The descriptor a mesh is staged with: the one of its create call without its streams, its key and its material.
+inline khaoz_assets_mesh_desc without_streams(khaoz_assets_mesh_desc desc) {
+    desc.vertices = desc.outline_normals = desc.indices = nullptr;
+    desc.material = 0;
+    desc.caller_key = 0;
+    return desc;
+}
+
+// A mesh with every byte written that waits for its publication.
+inline khaoz_render_resource_token stage_mesh(khaoz_renderer_token renderer, const khaoz_assets_mesh_desc& desc) {
+    const auto layout = without_streams(desc);
+    khaoz_assets_staged_desc staged{};
+    staged.size = sizeof(staged);
+    staged.version = KHAOZ_ASSETS_DESCRIPTOR_VERSION;
+    staged.kind = KHAOZ_ASSETS_MESH;
+    staged.mesh = &layout;
+    khaoz_render_resource_token mesh{};
+    ok(khaoz_assets_staged_begin(renderer, &staged, &mesh, nullptr));
+    const auto write = [&](khaoz_assets_stream stream, const void* bytes, uint32_t size) {
+        const khaoz_assets_write_desc range{
+            sizeof(range), KHAOZ_ASSETS_DESCRIPTOR_VERSION, static_cast<uint32_t>(stream), size, 0, bytes};
+        ok(khaoz_assets_staged_write(renderer, mesh, &range, nullptr));
+    };
+    write(KHAOZ_ASSETS_STREAM_VERTICES, desc.vertices, desc.vertex_bytes);
+    write(KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, desc.outline_normals, desc.outline_bytes);
+    write(KHAOZ_ASSETS_STREAM_INDICES, desc.indices, desc.index_bytes);
+    return mesh;
+}
+
 constexpr auto rest_vertices = [] {
     std::array<std::byte, size_t{96} * 3> bytes{};
     bytes.front() = std::byte{0x31};

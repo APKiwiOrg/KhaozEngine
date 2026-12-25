@@ -24,14 +24,18 @@ inline std::atomic_uint64_t& next_asset_generation() noexcept {
     return generation;
 }
 
-// The generation of the asset that was made last, whatever its kind.
+// The number given last, to an asset of any kind or to the key of a mesh.
 inline uint64_t newest_asset() noexcept { return next_asset_generation().load(std::memory_order_relaxed) - 1; }
 
-inline resource_token next_asset_token(khaoz_assets_kind kind) {
+inline uint64_t take_asset_generation() {
     const auto value = next_asset_generation().fetch_add(1, std::memory_order_relaxed);
     if (value > asset_generation_mask)
         throw std::bad_alloc{};
-    return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | value;
+    return value;
+}
+
+inline resource_token next_asset_token(khaoz_assets_kind kind) {
+    return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | take_asset_generation();
 }
 
 inline uint32_t asset_kind(resource_token token) noexcept {

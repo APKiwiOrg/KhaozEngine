@@ -429,6 +429,11 @@ if(BUILD_TESTING)
             MetalCompletedFencePollSurvivesRegistryContentionWithoutAnIdleWait MetalFiniteDrainDeclinesAnOccupiedStateGate)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
         endforeach()
+        foreach(case MetalTimestampPollSurvivesAnOccupiedReadbackGate MetalTimestampTailResolvesAndRejectsCompletionLoss
+            MetalTimestampLossDuringClockSamplingSkipsTheCounterRead MetalTimestampTailUsesThePoolsPreparedStageDescriptor
+            MetalTimestampInvalidSampleRemainsTerminal MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion)
+            set_tests_properties("gpu.Metal.${case}" PROPERTIES SKIP_RETURN_CODE 77)
+        endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder

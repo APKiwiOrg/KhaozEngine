@@ -1708,6 +1708,13 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
+def unavailable_timestamps(case):
+    """A timestamp case that exited with its own skip code, because the GPU has no timestamp counters."""
+    skipped = case.find("skipped")
+    return (case.attrib["name"].startswith("gpu.Metal.MetalTimestamp") and skipped is not None
+            and skipped.get("message") == "SKIP_RETURN_CODE=77")
+
+
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
@@ -1716,7 +1723,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if counters is None or len(results) != int(counters.attrib["total"]):
             raise ValueError("TRX total does not match the recorded results")
     else:
-        results = [(case.attrib["name"], case.get("status") == "run"
+        results = [(case.attrib["name"], unavailable_timestamps(case) or case.get("status") == "run"
                     and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
                    for case in root.findall(".//testcase")]
 

@@ -1,3 +1,5 @@
+#include "doctest_skip.hpp"
+
 #include <charconv>
 #include <cstdio>
 #include <cstdlib>
@@ -31,6 +33,8 @@ struct CaseCounter final : doctest::IReporter {
 
 DOCTEST_REGISTER_LISTENER("khaoz-case-counter", 0, CaseCounter);
 
+bool case_skipped = false;
+
 bool matches_case_count(std::string_view expected) {
     if (expected == "nonempty") {
         return CaseCounter::completed > 0;
@@ -42,6 +46,11 @@ bool matches_case_count(std::string_view expected) {
            CaseCounter::completed == exact_count;
 }
 } // namespace
+
+void khaoz::test::skip_case(const char* reason) {
+    std::cout << "Skipped: " << reason << '\n';
+    case_skipped = true;
+}
 
 int main(int argc, char** argv) try {
     constexpr std::string_view prefix = "--khaoz-expect-cases=";
@@ -55,6 +64,8 @@ int main(int argc, char** argv) try {
             return EXIT_FAILURE;
         }
     }
+    if (result == 0 && case_skipped && CaseCounter::completed == 1)
+        return khaoz::test::skipped_case_exit_code;
     return result;
 } catch (const std::exception& error) {
     std::fprintf(stderr, "Doctest runner failed with %s\n", error.what());

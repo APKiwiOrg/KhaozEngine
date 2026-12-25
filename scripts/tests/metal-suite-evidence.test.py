@@ -304,7 +304,8 @@ class ReceiptTests(unittest.TestCase):
     def replay(self, scope, cases, *, provider="candidate", sink=True, case_devices=True, case_tier="Debug", case_type=None,
                case_sink=True, device_free=False, case_class="MTLDebugDevice", diagnostic_recording="full",
                tier="push", recorded_fault=False, provider_diagnostics=True, recording_failed=False,
-               outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False):
+               outcome="Passed", contract=None, sample_mask=1, boundary=None, shared_device=False,
+               timestamps=None, skipped=()):
         provider_name, default_case_type, device_category = {
             "candidate": ("CppMetalProvider", "CppMetalDevice", "CppMetalDevice"),
             "control": ("MetalBackendProvider", "MetalGpuDevice", "MetalGpuDevice"),
@@ -344,10 +345,14 @@ class ReceiptTests(unittest.TestCase):
                 ET.SubElement(unit, TRX + "TestMethod", className=class_name, name=name,
                               codeBase=str(results / f"{self.assembly}.dll"))
                 result = ET.SubElement(trx, TRX + "UnitTestResult", testId=case_id, testName=case,
-                                       executionId=f"execution-{number}", outcome=outcome)
+                                       executionId=f"execution-{number}",
+                                       outcome="NotExecuted" if method in skipped else outcome)
+                if method in skipped:
+                    continue
                 output = ET.SubElement(result, TRX + "Output")
                 open_id = f"open-{0 if shared_device else number}"
-                devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask}] if case_devices and not device_free else []
+                devices = [{**proof, "openEvent": open_id, "openFault": None, "sampleMask": sample_mask,
+                            "timestamps": timestamps}] if case_devices and not device_free else []
                 marker = {"sink": case_sink, "validationEvent": f"case-{number}", "devices": devices}
                 if devices:
                     if provider_diagnostics and (not shared_device or number == 0):
@@ -527,6 +532,19 @@ class ReceiptTests(unittest.TestCase):
         self.assertFalse(any(missing["census"].values()))
         self.assertEqual({(self.assembly, "KhaozEngine.Tests.Gpu." + timestamp[0])},
                          set(map(tuple, missing["missing"])) - set(map(tuple, present["missing"])))
+
+    def test_a_timestamp_skip_needs_devices_without_timestamps(self):
+        timestamp = "MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+        other = "MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
+        refused = {"REQUIRED_METAL_ORACLE_MISSING", "UNPROVEN_CANDIDATE_SKIP"}
+        for skipped, options, expected in ((timestamp, {"timestamps": False}, set()),
+                                           (timestamp, {"timestamps": True}, refused),
+                                           (timestamp, {"timestamps": None}, refused),
+                                           (other, {"timestamps": False}, refused)):
+            with self.subTest(skipped=skipped, options=options):
+                result = self.replay("focused", [(self.live, ""), (skipped, "")], skipped=[skipped], **options)
+                self.assertEqual(expected, set(result["problems"]))
+                self.assertEqual(["KhaozEngine.Tests.Gpu." + skipped], [row["test"] for row in result["skipped"]])
 
     def test_dropping_a_candidate_storage_dependency_row_fails_the_receipt(self):
         method = "BundledComputeGpuTests.DependentStorageDispatchesPreserveEarlierReadsAndWrites"

@@ -63,7 +63,7 @@ RENDER_STEEP_NAMES = (
 WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
 
 
-def results(suite, names, skipped=None):
+def results(suite, names, skipped=None, message=""):
     root = ET.Element("testsuite" if suite == "ctest" else "TestRun")
     if suite != "ctest":
         ET.SubElement(root, "Counters", total=str(len(names)))
@@ -73,7 +73,7 @@ def results(suite, names, skipped=None):
         else:
             case = ET.SubElement(root, "testcase", name=name, status="notrun" if name == skipped else "run")
             if name == skipped:
-                ET.SubElement(case, "skipped")
+                ET.SubElement(case, "skipped", message=message)
     return root
 
 
@@ -445,6 +445,31 @@ class NativeCiTests(unittest.TestCase):
                     CHECK_RESULTS(incomplete, "ctest", "gpu;render", native, rid="osx-arm64")
             self.assertEqual(CHECK_RESULTS(results("ctest", headless), "ctest", "gpu;render", native,
                                            rid="linux-x64"), len(headless))
+
+    def test_only_a_timestamp_case_may_skip_and_only_by_its_own_exit_code(self):
+        native = SCRIPTS.parent
+        registration = (native / "src/gpu/CMakeLists.txt").read_text(encoding="utf-8")
+        declared = set(re.search(r"foreach\(case ([^)]*)\)\s*set_tests_properties\([^)]*SKIP_RETURN_CODE 77\)",
+                                 registration)[1].split())
+        metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
+        timestamps = {name for name in metal if name.startswith("gpu.Metal.MetalTimestamp")}
+        self.assertEqual({"gpu.Metal." + case for case in declared}, timestamps)
+        self.assertIn("skipped_case_exit_code = 77;", (native / "tests/doctest_skip.hpp").read_text(encoding="utf-8"))
+
+        abi, _ = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
+        names = sorted({*CTEST_NAMES, *abi, *metal})
+        timestamp, other = min(timestamps), min(metal - timestamps)
+        for skipped, message, accepted in ((timestamp, "SKIP_RETURN_CODE=77", True),
+                                           (timestamp, "Unable to find executable", False),
+                                           (timestamp, "SKIP_REGULAR_EXPRESSION_MATCHED", False),
+                                           (other, "SKIP_RETURN_CODE=77", False)):
+            with self.subTest(skipped=skipped, message=message):
+                report = results("ctest", names, skipped, message)
+                if accepted:
+                    self.assertEqual(len(names), CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64"))
+                else:
+                    with self.assertRaises(ValueError):
+                        CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent

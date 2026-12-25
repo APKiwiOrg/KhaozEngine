@@ -4067,7 +4067,11 @@ validates the stage before packing. A host-only stage supports development build
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
-CTest JUnit results must include each required case, with no skipped or failed results.
+CTest JUnit results must include each required case, with no skipped or failed results. The six
+`gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
+Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
+CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
+a missing executable have other results and stay red. A physical Mac runs all six.
 On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
 A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
 [The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.

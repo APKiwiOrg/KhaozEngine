@@ -1,3 +1,4 @@
+#include "doctest_skip.hpp"
 #include "gpu/metal/api.hpp"
 #include "gpu_metal_checkpoint_gate.hpp"
 #include "gpu_metal_event_gate.hpp"
@@ -59,6 +60,7 @@ class metal_completion_fixture {
         const auto status = khaoz_gpu_timestamp_pool_create(owner, &desc, &pool, &refusal);
         if (status == KHAOZ_ERROR_UNSUPPORTED) {
             CHECK(refusal.reason == abi_u32(KHAOZ_GPU_REASON_TIMESTAMP_UNAVAILABLE));
+            khaoz::test::skip_case("This GPU has no timestamp counters. The case runs on a physical Mac.");
             return 0;
         }
         ok(status);
@@ -237,8 +239,10 @@ TEST_SUITE("GpuMetal") {
     TEST_CASE("MetalTimestampTailUsesThePoolsPreparedStageDescriptor") {
         metal_completion_fixture device;
         const auto owner = device_for(device.owner);
-        if (!owner->adapter().supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary))
+        if (!owner->adapter().supportsCounterSampling(MTL::CounterSamplingPointAtStageBoundary)) {
+            khaoz::test::skip_case("This GPU has no stage boundary counters. The case runs on a physical Mac.");
             return;
+        }
         const auto pool = device.timestamps();
         if (pool == 0)
             return;

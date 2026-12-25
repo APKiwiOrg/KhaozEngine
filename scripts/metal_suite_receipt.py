@@ -215,6 +215,15 @@ def case_evidence(executed, hosts, recordings, provider, tier, required, problem
     return proofs, device_free, unproven, verified
 
 
+def timestamp_skips(rows, devices):
+    """The skipped timestamp cases of a run whose own devices all report no timestamps."""
+    observed = [device for devices_of_case in devices.values() for device in devices_of_case]
+    if not observed or any(device.get("timestamps") is not False for device in observed):
+        return []
+    return [row for row in rows if row["outcome"] == "NotExecuted"
+            and row["method"] in ROSTER["timestamp_cases"].get(row["assembly"], [])]
+
+
 def attach_unsupported_proofs(failures, devices):
     capability = {rule["reason"]: rule["capability"] for rule in ROSTER["unsupported"]}
     for row in failures:
@@ -244,21 +253,23 @@ def receipt(provider, directory, results, discovery, tier, scope, qualification)
         problems.append("METAL_HOST_PROOF_MISSING")
 
     required, missing = required_oracles(provider, scope, rows, expected)
-    if missing:
-        problems.append("REQUIRED_METAL_ORACLE_MISSING")
     dormant = [row["test"] for row in rows if (row["assembly"], row["method"]) in required
                and row["outcome"] == "Passed" and re.search(r"(?im)^\s*dormant:", row["reason"])]
     if dormant:
         problems.append("REQUIRED_METAL_ORACLE_DORMANT")
 
     devices, device_free, unproven, verified = case_evidence(executed, hosts, recordings, provider, tier, required, problems)
+    unsupported = timestamp_skips(rows, devices) if provider == "candidate" else []
+    missing = [key for key in missing if key not in {(row["assembly"], row["method"]) for row in unsupported}]
+    if missing:
+        problems.append("REQUIRED_METAL_ORACLE_MISSING")
     failures = candidate_failures(rows, provider)
     failures, known, invalid_known = classify_contracts(provider, ROSTER, rows, failures, devices, verified)
     if invalid_known:
         problems.append("METAL_KNOWN_FAILURE_UNPROVEN")
     if provider == "candidate":
         attach_unsupported_proofs(failures, devices)
-        if totals["NotExecuted"]:
+        if totals["NotExecuted"] > len(unsupported):
             problems.append("UNPROVEN_CANDIDATE_SKIP")
     if failures:
         problems.append("METAL_CASE_FAILED")

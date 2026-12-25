@@ -961,6 +961,9 @@ It checks fault entries and requires the recorder's completion status to report 
 The test host configures its armed logging once per process, so a copy of the test assembly loaded into
 another load context cannot replace the logger and close the recorder.
 Device-free assertions are identified separately.
+A skipped case fails a candidate receipt. The two `timestamp_cases` of the roster are the exception, and only
+when every device the run observed reports no timestamps, which is the case on the hosted Mac. Their skip names
+the missing counters, and a physical Mac runs them.
 The receipt identifies the slice that owns a typed refusal. A refusal
 remains a failed case even when the device evidence corroborates the unsupported capability.
 

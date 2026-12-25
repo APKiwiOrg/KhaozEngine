@@ -831,6 +831,12 @@
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.AFragmentOnlySecondUniformBufferAtSetOneIsRead",
     "KhaozEngine.Tests.Gpu.MetalTwoUniformBufferGpuTests.ASecondUniformBufferReadByTheFragmentStageAloneIsRead"
   ],
+  "timestamp_cases": {
+    "KhaozEngine.Render.Tests": [
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampOwnershipReportsControlContextsAndCandidateOwners",
+      "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.TimestampTailRefusalsLeaveTheRecordingAdmitted"
+    ]
+  },
   "device_free_cases": {
     "KhaozEngine.Render.Tests": [
       "KhaozEngine.Tests.Gpu.CoverageGpuArithmeticTests.Inventory_words_and_precise_lowering_are_pinned",

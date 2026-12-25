@@ -226,11 +226,18 @@ public sealed partial class CandidateTests
         Assert.Equal(adapter.ReportsExecutables ? 0x80u : 0u, configuration.PipelineCaptureFlags);
 
         var report = ReadGraphicsReport(device, LoadCompiledProgram());
-        Assert.Equal(report.Executables.Any(row => row.Statistics.Length > 0)
-            ? GpuDiagnosticStatus.Available : GpuDiagnosticStatus.Unsupported, report.Status);
-        if (!adapter.ReportsExecutables)
+        int statistics = report.Executables.Sum(row => row.Statistics.Length);
+        output.WriteLine($"pipeline executables: feature={adapter.ReportsExecutables} status={report.Status} "
+            + $"executables={report.Executables.Length} statistics={statistics}");
+        if (adapter.ReportsExecutables)
         {
-            Assert.Equal(nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported), report.Reason);
+            Assert.Equal(GpuDiagnosticStatus.Available, report.Status);
+            Assert.True(statistics > 0);
+        }
+        else
+        {
+            Assert.Equal((GpuDiagnosticStatus.Unsupported, nameof(GpuDiagnosticAvailabilityReason.DeviceUnsupported)),
+                (report.Status, report.Reason));
             Assert.Empty(report.Executables);
         }
         AssertValidated(device);

@@ -485,6 +485,7 @@ jobs:
           name: product-ci-linux-x64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
 
   water-arm64:
     name: macOS ARM64 water
@@ -541,6 +542,7 @@ jobs:
           name: product-ci-macos-arm64
           path: ${{ runner.temp }}/product-ci-results
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
 
   native-build:
     name: 'Build: native-${{ matrix.rid }}'
@@ -1302,6 +1304,7 @@ jobs:
             ${{ runner.temp }}/gpu-results/textured-*.trx
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
 
   native-gpu-sanitized-linux-x64:
     name: 'Test: native-gpu-sanitized-linux-x64'
@@ -1423,6 +1426,7 @@ jobs:
             ${{ runner.temp }}/gpu-results/paired-evidence/
           if-no-files-found: ignore
           retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
 
   native-gpu-osx-arm64:
     name: 'Test: native-gpu-osx-arm64'
@@ -1623,7 +1627,7 @@ jobs:
     needs: [test-secrets, scope, linux, water-arm64, native-build, native-physics, native-lint, native-pack, native-smoke, native-smoke-unsupported, native-gpu-linux-x64, native-gpu-sanitized-linux-x64, native-gpu-osx-arm64, gpu-pr, terrain-pr, tooling-pr]
     if: always()
     runs-on: ubuntu-26.04
-    # Usually a minute. Each download of a landing's results has two minutes and one repeat.
+    # Usually a minute. A landing's results have twelve minutes to arrive, repeats and rate limits included.
     timeout-minutes: 15
     permissions:
       contents: read
@@ -1671,7 +1675,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NEEDS: ${{ toJSON(needs) }}
-          FULL: ${{ needs.scope.outputs.pr-full == 'true' && needs.scope.outputs.group-reuse == 'false' }}
+          FULL: ${{ needs.scope.outputs.pr-full == 'true' }}
           REUSED: ${{ needs.scope.outputs.group-reuse-run }}
         run: |
           if jq -e 'any(.result == "failure" or .result == "cancelled")' <<< "$NEEDS" > /dev/null; then

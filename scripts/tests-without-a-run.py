@@ -5,6 +5,7 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -12,9 +13,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from time import sleep
+from time import monotonic, sleep, time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
+import zlib
 
 ROSTER = Path(__file__).with_suffix(".json")
 # A job names its archive in this step, so a run itself says which archives it must have.
@@ -23,9 +27,21 @@ FULL = "ci-passed-full-"
 NAMES = "test-names.txt"
 MISSING = "The result files of this landing are missing"
 CTEST = "CTest"
+VERDICT = "CI passed"
 SECONDS = 120
+WAITS = (5, 15, 45)
+# What GitHub asks for when it names no time for a rate limit.
+RATE_LIMIT_SECONDS = 60
+# The job has 15 minutes, and has to say what is missing before they end.
+BUDGET_SECONDS = 720
+CHUNK = 1 << 20
 PAGE = 100
 SHOWN = 10
+
+
+# Every way in which an answer can be missing, broken off or damaged.
+FAULTS = (OSError, HTTPException, ValueError, LookupError, EOFError, RuntimeError, BadZipFile, zlib.error)
+DAMAGED = (ET.ParseError, ValueError, LookupError, AttributeError)
 
 
 class Unavailable(Exception):
@@ -44,64 +60,101 @@ class Evidence:
         return self.ran | self.skipped.keys() | self.listed
 
 
-def request(endpoint, stream=subprocess.PIPE):
-    command = ["gh", "api", f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/{endpoint}"]
-    for last in (False, True):
-        try:
-            return subprocess.run(command, stdout=stream, stderr=subprocess.PIPE, timeout=SECONDS, check=True).stdout
-        except subprocess.TimeoutExpired:
-            problem = f"no answer in {SECONDS} seconds"
-        except subprocess.CalledProcessError as error:
-            problem = error.stderr.decode(errors="replace").strip()
-        if last:
-            raise Unavailable(f"{endpoint}: {problem}")
-        print(f"Repeating {endpoint}: {problem}", file=sys.stderr)
-        if stream is not subprocess.PIPE:
-            stream.seek(0)
-            stream.truncate()
+def rate_limit_wait(error):
+    """The seconds until GitHub takes requests again, or None when the error is no rate limit."""
+    if getattr(error, "code", None) not in (403, 429):
+        return None
+    headers = error.headers
+    used_up = headers.get("x-ratelimit-remaining") == "0"
+    named = [int(headers["retry-after"])] if (headers.get("retry-after") or "").isdecimal() else []
+    if used_up and (headers.get("x-ratelimit-reset") or "").isdecimal():
+        named.append(max(0, int(headers["x-ratelimit-reset"]) - time()) + 1)
+    if named:
+        return max(named)
+    return RATE_LIMIT_SECONDS if used_up or error.code == 429 or b"secondary rate" in error.read(CHUNK) else None
 
 
-def rows(endpoint, key):
-    found = []
-    while True:
-        page = json.loads(request(f"{endpoint}/{key}?per_page={PAGE}&page={len(found) // PAGE + 1}"))
-        found.extend(page[key])
-        if len(found) >= page["total_count"] or not page[key]:
-            return found
+class GitHub:
+    """The answers of GitHub about the runs of this repository, all of them within one budget of time."""
 
+    def __init__(self):
+        self.base = f"{os.environ.get('GITHUB_API_URL', 'https://api.github.com')}/repos/{os.environ['GITHUB_REPOSITORY']}/actions/"
+        self.end = monotonic() + BUDGET_SECONDS
 
-def finished_jobs(run):
-    """The jobs of a run that is only waiting for this check, once GitHub shows their last steps."""
-    for wait in (5, 10, 20, None):
-        jobs = rows(f"runs/{run}", "jobs")
-        open_steps = [job["name"] for job in jobs if job["conclusion"] and any(not step["conclusion"] for step in job["steps"])]
-        if not open_steps or wait is None:
-            return jobs
-        sleep(wait)
+    def attempt(self, endpoint, take):
+        end = min(self.end, monotonic() + SECONDS)
+        request = Request(self.base + endpoint, headers={"Accept": "application/vnd.github+json"})
+        # An archive is a redirect to another host, which must not get the token.
+        request.add_unredirected_header("Authorization", "Bearer " + os.environ["GH_TOKEN"])
+        with tempfile.TemporaryFile() as content:
+            with urlopen(request, timeout=max(1, end - monotonic())) as answer:
+                while chunk := answer.read(CHUNK):
+                    if monotonic() > end:
+                        raise TimeoutError("no whole answer in time")
+                    content.write(chunk)
+            content.seek(0)
+            return take(content)
 
+    def ask(self, endpoint, take):
+        """Give the answer to `take`. A fault of either is repeated three times."""
+        for wait in (*WAITS, None):
+            try:
+                return self.attempt(endpoint, take)
+            except FAULTS as error:
+                problem = f"{endpoint}: {type(error).__name__} {error}"
+                wait = wait and max(wait, rate_limit_wait(error) or 0)
+                if not wait or monotonic() + wait > self.end:
+                    raise Unavailable(problem) from error
+            print(f"Repeating in {wait:.0f} seconds. {problem}", file=sys.stderr)
+            sleep(wait)
 
-def download(artifact, folder):
-    with tempfile.TemporaryFile() as stream:
-        request(f"artifacts/{artifact['id']}/zip", stream)
-        try:
-            with ZipFile(stream) as archive:
+    def rows(self, endpoint, key):
+        def page(content):
+            answer = json.load(content)
+            return answer[key], answer["total_count"]
+
+        found = []
+        while True:
+            more, total = self.ask(f"{endpoint}/{key}?per_page={PAGE}&page={len(found) // PAGE + 1}", page)
+            found.extend(more)
+            if len(found) >= total or not more:
+                return found
+
+    def artifacts(self, run):
+        """The archives of a run. A repeated job can leave an older one with the same name, and the ids follow no order."""
+        rows = sorted(self.rows(f"runs/{run}", "artifacts"), key=lambda item: item["created_at"])
+        return {item["name"]: item for item in rows}
+
+    def finished_jobs(self, run):
+        """The jobs of a run in which only the verdict is still open, once GitHub shows how each one ended."""
+        for wait in (5, 10, 20, None):
+            jobs = self.rows(f"runs/{run}", "jobs")
+            unsettled = [job["name"] for job in jobs if job["name"] != VERDICT and (not job["conclusion"] or any(
+                step["name"].startswith(KEEP) and not step["conclusion"] for step in job["steps"]))]
+            if not unsettled:
+                return jobs
+            if wait is None:
+                raise Unavailable(f"GitHub does not show yet how these jobs of run {run} ended: {', '.join(unsettled)}")
+            sleep(wait)
+
+    def unpack(self, artifact, folder):
+        def extract(content):
+            with ZipFile(content) as archive:
                 archive.extractall(folder)
-        except BadZipFile as error:
-            raise Unavailable(f"{artifact['name']}: {error}") from error
+
+        self.ask(f"artifacts/{artifact['id']}/zip", extract)
 
 
-def fetch(run, folder, full):
+def fetch(github, run, folder, full):
     """Put the result files of a run and the names of the jobs that kept them into the folder."""
-    kept = {step["name"].removeprefix(KEEP): job["name"] for job in finished_jobs(run) for step in job["steps"]
+    kept = {step["name"].removeprefix(KEEP): job["name"] for job in github.finished_jobs(run) for step in job["steps"]
             if step["name"].startswith(KEEP) and step["conclusion"] == "success"}
-    # A rerun can leave an older archive with the same name.
-    artifacts = {item["name"]: item for item in sorted(rows(f"runs/{run}", "artifacts"), key=lambda item: item["id"])}
+    artifacts = github.artifacts(run)
     folder.mkdir(parents=True)
-    full = full or any(name.startswith(FULL) for name in artifacts)
     (folder / "run.json").write_text(json.dumps(dict(run=run, full=full, kept=kept)))
     present = [artifacts[name] for name in kept if name in artifacts and not artifacts[name]["expired"]]
     with ThreadPoolExecutor(8) as pool:
-        list(pool.map(lambda item: download(item, folder / item["name"]), present))
+        list(pool.map(lambda item: github.unpack(item, folder / item["name"]), present))
 
 
 def trx_results(root):
@@ -144,8 +197,8 @@ def read(folders):
             for path in files:
                 try:
                     tests = list(results(path))
-                except ET.ParseError as error:
-                    missing.append(f"{name}/{path.name}, from the job {job}: {error}")
+                except DAMAGED as error:
+                    missing.append(f"{name}/{path.name}, from the job {job}: {type(error).__name__} {error}")
                     continue
                 found += len(tests)
                 for test, passed, reason in tests:
@@ -156,7 +209,11 @@ def read(folders):
             if not found:
                 missing.append(f"{name}, from the job {job}")
             for path in (folder / name).rglob(NAMES):
-                evidence.listed.update(tuple(line.split("\t")) for line in path.read_text().splitlines())
+                try:
+                    evidence.listed.update((project, test) for project, test in (
+                        line.split("\t") for line in path.read_text(encoding="utf-8").splitlines()))
+                except ValueError as error:
+                    missing.append(f"{name}/{path.name}, from the job {job}: {error}")
     if evidence.judged and not evidence.listed:
         missing.append(f"{NAMES}, from the job Linux x64 product")
     return evidence, missing
@@ -255,7 +312,7 @@ def main():
     command = commands.add_parser("landing", help="Fetch the results of a landing and judge them")
     command.add_argument("folder", type=Path)
     command.add_argument("--run", type=int, required=True)
-    command.add_argument("--full", choices=("true", "false"), required=True, help="Whether this run had every suite")
+    command.add_argument("--full", choices=("true", "false"), required=True, help="Whether the plan has every suite")
     command.add_argument("--reused", type=int, help="The pull request run that this landing reused")
     command = commands.add_parser("check", help="Judge results that are here already")
     command.add_argument("folders", type=Path, nargs="+")
@@ -269,17 +326,20 @@ def main():
     if args.command == "check":
         return check(args.folders, roster["tests"])
     shutil.rmtree(args.folder, ignore_errors=True)
-    folders = []
+    judged = args.full == "true"
+    runs = [(args.run, judged and not args.reused)]
+    github = GitHub()
     try:
-        for run, full in ((args.run, args.full == "true"), (args.reused, False)):
-            if run:
-                folders.append(args.folder / str(run))
-                fetch(run, folders[-1], full)
+        if args.reused:
+            # The marker of the reused run comes first, because only a landing with every suite may turn red below.
+            judged = any(name.startswith(FULL) for name in github.artifacts(args.reused))
+            runs.append((args.reused, judged))
+        for run, full in runs:
+            fetch(github, run, args.folder / str(run), full)
     except Unavailable as error:
-        judged = args.full == "true" or args.reused is not None
         report(MISSING, [str(error), "  This says nothing about a test."], judged)
         return int(judged)
-    return check(folders, roster["tests"])
+    return check([args.folder / str(run) for run, _ in runs], roster["tests"])
 
 
 if __name__ == "__main__":

@@ -2182,6 +2182,7 @@ jobs:
             TestResults/metal-window-contracts/*.trx
           retention-days: 7
           if-no-files-found: ignore
+          overwrite: ${{ github.run_attempt > 1 }}
 
   # ONE CHECK PER SHARDED BACKEND (#1438), named `<os> / <backend> / full suite`. A sharded full suite is three to
   # fourteen jobs per leg, and this is the one that answers for all of them: it is red when any shard is red, missing

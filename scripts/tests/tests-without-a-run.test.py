@@ -1,6 +1,7 @@
 """A landing is red for a test that nothing ran, a list that is out of date and a result file that is missing."""
 
 from contextlib import redirect_stderr, redirect_stdout
+from email.message import Message
 import importlib.util
 from io import BytesIO, StringIO
 import json
@@ -9,10 +10,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError, URLError
 import xml.etree.ElementTree as ET
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
@@ -100,6 +103,8 @@ class JudgementTests(unittest.TestCase):
             ("listed test ran", {"linux": trx(**both)}, dict(entries=[closes, RUNS]), [RUNS]),
             ("listed class ran in part", {"linux": trx(**both)}, dict(entries=["Example.Window"]), ["Example.Window", RUNS]),
             ("listed test is gone", {"linux": trx(**both)}, dict(entries=[closes, LATER]), [LATER]),
+            ("result file without its test", {"linux": trx(**both), "mac": trx(**both).replace(b'testId="1"', b'testId="9"')},
+             dict(entries=[closes]), ["mac"]),
         ):
             with self.subTest(label):
                 status, output = self.landing({"queue": (True, archives)}, **options)
@@ -131,41 +136,127 @@ class JudgementTests(unittest.TestCase):
         self.assertEqual(0, self.landing(short)[0])
 
 
+def archive(**files):
+    content = BytesIO()
+    with ZipFile(content, "w", ZIP_DEFLATED) as target:
+        for name, data in files.items():
+            target.writestr(name, data)
+    return content.getvalue()
+
+
+def refused(code, body=b"", **headers):
+    message = Message()
+    for name, value in headers.items():
+        message[name.replace("_", "-")] = str(value)
+    return HTTPError("https://example.test", code, "refused", message, BytesIO(body))
+
+
+def listing(key, *rows):
+    return json.dumps({"total_count": len(rows), key: rows}).encode()
+
+
+def job(name, *steps, conclusion="success"):
+    return dict(name=name, conclusion=conclusion, steps=[dict(name=step, conclusion=ended) for step, ended in steps])
+
+
+LINUX = job("Linux", (RULE.KEEP + "linux", "success"), (RULE.KEEP + "other", "skipped"))
+VERDICT = job(RULE.VERDICT, ("Check", None), conclusion=None)
+ARCHIVE = dict(id=1, name="linux", expired=False, created_at="2026-01-01T10:00:00Z")
+MARKER = dict(id=3, name=RULE.FULL + "7", expired=False, created_at="2026-01-01T11:00:00Z")
+GOOD = archive(**{"tests.trx": trx(**{RUNS: None}), RULE.NAMES: f"{PROJECT}\t{RUNS}\n"})
+# The middle of the compressed data, so that the archive itself still opens.
+DAMAGED = GOOD[:90] + bytes(40) + GOOD[130:]
+
+
 class DownloadTests(unittest.TestCase):
-    JOBS = dict(total_count=1, jobs=[dict(name="Linux", conclusion="success", steps=[
-        dict(name=RULE.KEEP + "linux", conclusion="success"), dict(name=RULE.KEEP + "other", conclusion="skipped")])])
-    ARTIFACTS = dict(total_count=2, artifacts=[dict(id=2, name="linux", expired=False), dict(id=1, name="linux", expired=True)])
+    """GitHub answers each request with the next entry of its list, and stays with the last one."""
 
-    def fetch(self, faults):
-        archive = BytesIO()
-        with ZipFile(archive, "w") as content:
-            content.writestr("tests.trx", trx(**{RUNS: None}))
-        calls = []
+    def ask(self, action, answers):
+        asked, self.waits = [], []
 
-        def run(command, *, stdout, timeout, **options):
-            endpoint = command[-1].split("/actions/")[1]
-            calls.append(endpoint)
-            if endpoint.endswith("/zip"):
-                if fault := faults[len([call for call in calls if call == endpoint]) - 1]:
-                    raise fault
-                stdout.write(archive.getvalue())
-                return subprocess.CompletedProcess(command, 0)
-            return subprocess.CompletedProcess(command, 0, json.dumps(self.JOBS if "/jobs" in endpoint else self.ARTIFACTS).encode())
+        def answer(request, timeout):
+            endpoint = request.full_url.partition("/actions/")[2].partition("?")[0]
+            asked.append(endpoint)
+            given = answers[endpoint]
+            given = given[min(asked.count(endpoint), len(given)) - 1] if isinstance(given, list) else given
+            if isinstance(given, Exception):
+                raise given
+            return BytesIO(given)
 
-        with tempfile.TemporaryDirectory() as scratch, patch.object(RULE.subprocess, "run", run), redirect_stderr(StringIO()), \
-                patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/engine"}):
-            folder = Path(scratch) / "7"
-            RULE.fetch(7, folder, True)
-            self.assertEqual(["artifacts/2/zip"], sorted({call for call in calls if call.endswith("/zip")}))
+        with tempfile.TemporaryDirectory() as scratch, patch.object(RULE, "urlopen", answer), patch.object(RULE, "sleep", self.waits.append), \
+                patch.dict("os.environ", {"GITHUB_REPOSITORY": "owner/engine", "GH_TOKEN": "token", "GITHUB_STEP_SUMMARY": scratch + "/summary"}), \
+                redirect_stderr(StringIO()), redirect_stdout(StringIO()) as self.output:
+            return action(Path(scratch) / "results")
+
+    def fetch(self, answers):
+        def action(folder):
+            RULE.fetch(RULE.GitHub(), 7, folder, True)
             return RULE.read([folder])[0].ran
 
-    def test_a_download_has_one_repeat(self):
-        slow = subprocess.TimeoutExpired("gh", RULE.SECONDS)
-        failed = subprocess.CalledProcessError(1, "gh", stderr=b"HTTP 502")
-        for faults in ([None], [slow, None], [failed, None]):
-            self.assertEqual({(PROJECT, RUNS)}, self.fetch(faults))
+        return self.ask(action, {"runs/7/jobs": listing("jobs", LINUX, VERDICT), "runs/7/artifacts": listing("artifacts", ARCHIVE),
+                                 "artifacts/1/zip": GOOD, **answers})
+
+    def landing(self, answers, full="true", reused=None):
+        def action(folder):
+            command = ["script", "landing", str(folder), "--run", "7", "--full", full, *(["--reused", reused] if reused else [])]
+            roster = folder.with_name("roster.json")
+            roster.write_text(json.dumps(dict(groups=[], tests=[])))
+            with patch.object(sys, "argv", command), patch.object(RULE, "ROSTER", roster):
+                return RULE.main()
+
+        return self.ask(action, {f"runs/{run}/{key}": listing(key, *rows) for run in (7, 8) for key, rows in
+                                 (("jobs", (LINUX, VERDICT)), ("artifacts", (ARCHIVE,)))} | {"artifacts/1/zip": GOOD} | answers)
+
+    def test_a_fault_is_repeated_three_times_with_longer_waits(self):
+        for name, endpoint, fault in (
+                ("server", "artifacts/1/zip", refused(502)), ("network", "runs/7/jobs", URLError("reset")),
+                ("time", "artifacts/1/zip", TimeoutError()), ("broken JSON", "runs/7/artifacts", b'{"total_count": 1, "arti'),
+                ("other JSON", "runs/7/jobs", b"{}"), ("no archive", "artifacts/1/zip", b"PK"), ("damaged archive", "artifacts/1/zip", DAMAGED)):
+            with self.subTest(name):
+                good = {"artifacts/1/zip": GOOD, "runs/7/jobs": listing("jobs", LINUX), "runs/7/artifacts": listing("artifacts", ARCHIVE)}[endpoint]
+                self.assertEqual({(PROJECT, RUNS)}, self.fetch({endpoint: [fault, fault, fault, good]}))
+                self.assertEqual([5, 15, 45], self.waits)
+                with self.assertRaises(RULE.Unavailable):
+                    self.fetch({endpoint: fault})
+                self.assertEqual([5, 15, 45], self.waits)
+
+    def test_a_rate_limit_waits_as_long_as_github_asks(self):
+        for name, fault, least in (("named", refused(429, retry_after=70), 70), ("secondary", refused(403, b"a secondary rate limit"), 60),
+                                   ("used up", refused(403, x_ratelimit_remaining=0, x_ratelimit_reset=int(time.time()) + 90), 85),
+                                   ("no limit", refused(403, b"no access"), 5)):
+            with self.subTest(name):
+                self.fetch({"artifacts/1/zip": [fault, GOOD]})
+                self.assertEqual(1, len(self.waits))
+                self.assertTrue(least <= self.waits[0] <= least + 10, self.waits)
         with self.assertRaises(RULE.Unavailable):
-            self.fetch([failed, slow])
+            self.fetch({"artifacts/1/zip": [refused(429, retry_after=3600), GOOD]})
+        self.assertEqual([], self.waits)
+
+    def test_the_archive_of_the_last_attempt_counts(self):
+        older = dict(ARCHIVE, id=5, created_at="2026-01-01T09:00:00Z")
+        for rows in ((ARCHIVE, older), (older, ARCHIVE)):
+            self.assertEqual({(PROJECT, RUNS)}, self.fetch({"runs/7/artifacts": listing("artifacts", *rows), "artifacts/5/zip": b"older"}))
+
+    def test_a_job_that_github_still_shows_as_open_blames_no_test(self):
+        for name, row in (("job", job("Mac", conclusion=None)), ("step", job("Mac", (RULE.KEEP + "mac", None)))):
+            with self.subTest(name):
+                late = listing("jobs", LINUX, row)
+                self.assertEqual({(PROJECT, RUNS)}, self.fetch({"runs/7/jobs": [late, listing("jobs", LINUX, VERDICT)]}))
+                self.assertEqual([5], self.waits)
+                self.assertEqual(1, self.landing({"runs/7/jobs": late}))
+                self.assertIn("Mac", self.output.getvalue())
+                self.assertIn(RULE.MISSING, self.output.getvalue())
+
+    def test_only_a_landing_with_every_suite_is_red_over_a_missing_answer(self):
+        marked = {"runs/8/artifacts": listing("artifacts", ARCHIVE, MARKER)}
+        self.assertEqual(0, self.landing({}))
+        for name, answers in (("server", {"artifacts/1/zip": refused(502)}), ("broken JSON", {"runs/7/jobs": b"{"}),
+                              ("damaged archive", {"artifacts/1/zip": DAMAGED})):
+            for landing, expected in ((dict(full="true"), 1), (dict(full="false"), 0), (dict(full="false", reused="8"), 0),
+                                      (dict(full="true", reused="8"), 0), (dict(full="true", reused="8", marked=True), 1)):
+                with self.subTest(name, **landing):
+                    more = marked if landing.pop("marked", False) else {}
+                    self.assertEqual(expected, self.landing({**answers, **more}, **landing))
 
 
 class LoggerTests(unittest.TestCase):
@@ -240,6 +331,7 @@ class RepositoryTests(unittest.TestCase):
                     self.assertTrue(kept)
                     for archive, step in kept.items():
                         self.assertEqual(archive, step["with"]["name"])
+                        self.assertEqual("${{ github.run_attempt > 1 }}", step["with"]["overwrite"])
         self.assertGreater(found, 10)
 
     def test_every_entry_says_why_and_where(self):

@@ -319,13 +319,16 @@ instead.
 - **A list that is out of date.** An entry is red when its test ran after all or no longer exists. An entry can name a
   class or a namespace, but then none of its tests may run.
 - **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
-  `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have. The
-  download has two minutes and one repeat. If a file is still missing, the message says that, and blames no test.
+  `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
+  rerun of a job replaces its archive. A request that fails, breaks off or brings damaged data is repeated after 5, 15
+  and 45 seconds, or as late as GitHub asks for with a rate limit. If a file is still missing then, or GitHub still
+  shows a job as open, the message says that, and blames no test.
 
 Only a landing in which every suite ran is judged. A short landing is judged together with the pull request run that it
-reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, and the next full
-one is judged. So a landing can turn red for a test that an earlier one brought in, and the message says so. A pull
-request run is never judged, because the full Metal suite runs only in the queue.
+reuses, if that run has the full-pass marker. Any other landing prints the names and stays green, also when a result
+file is missing or damaged, and the next full one is judged. So a landing can turn red for a test that an earlier one
+brought in, and the message says so. A pull request run is never judged, because the full Metal suite runs only in the
+queue.
 
 The check does not see everything:
 

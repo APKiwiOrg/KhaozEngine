@@ -12,6 +12,8 @@ public sealed class TileEditHistory
 {
     readonly List<ITileCommand> _undo = new();
     readonly List<ITileCommand> _redo = new();
+    // Steps on the undo stack whose revert threw.
+    readonly HashSet<ITileCommand> _stopped = new(ReferenceEqualityComparer.Instance);
     bool _mergeBarrier;
 
     /// <summary>True when there is a command to undo.</summary>
@@ -56,7 +58,7 @@ public sealed class TileEditHistory
     }
 
     /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo. A revert that
-    /// throws leaves the step where it is and drops the redo stack.</summary>
+    /// throws leaves the step where it is and drops the redo stack, and so does the revert that then goes through.</summary>
     public bool Undo(TileWorldDocument doc)
     {
         if (_undo.Count == 0) return false;
@@ -70,8 +72,11 @@ public sealed class TileEditHistory
         {
             // They were recorded over the whole step, and a part of it can be gone.
             _redo.Clear();
+            _stopped.Add(c);
             throw;
         }
+        // And these over the part that was left, while a redo of this step brings back the whole.
+        if (_stopped.Remove(c)) _redo.Clear();
         _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(c);
         return true;

@@ -124,13 +124,14 @@ public sealed class TileFoliageLayer
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageEdgeFadeInvalid, InvalidMessage("edge fade must be finite and non-negative"), null)
             { LayerId = id, EdgeFade = edgeFade };
 
-        TileFoliageArchetype[] modelRows = archetypes.ToArray();
-        if (modelRows.Length == 0)
+        // Copied before the checks, so the rows that pass them are the rows that stay.
+        var modelRows = new Rules<TileFoliageArchetype>(archetypes.ToArray());
+        if (modelRows.Count == 0)
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageArchetypesEmpty, InvalidMessage("at least one archetype is required"), null)
-            { LayerId = id, ArchetypeCount = modelRows.Length };
+            { LayerId = id, ArchetypeCount = modelRows.Count };
         float totalWeight = 0f;
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        for (int index = 0; index < modelRows.Length; index++)
+        for (int index = 0; index < modelRows.Count; index++)
         {
             TileFoliageArchetype row = modelRows[index];
             if (string.IsNullOrWhiteSpace(row.Id))
@@ -148,7 +149,7 @@ public sealed class TileFoliageLayer
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageTotalWeightNonFinite, InvalidMessage("archetype weights exceed the supported total"), null)
             { LayerId = id, TotalWeight = totalWeight };
 
-        ushort[] materialRows = allowedUnderlays?.Distinct().OrderBy(x => x).ToArray() ?? Array.Empty<ushort>();
+        var materialRows = new Rules<ushort>(allowedUnderlays?.Distinct().OrderBy(x => x).ToArray() ?? []);
         if (materialRows.Contains((ushort)0))
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageUnderlayVoid, InvalidMessage("underlay id 0 is void and cannot accept foliage"), null)
             { LayerId = id, MaterialId = 0 };
@@ -166,8 +167,8 @@ public sealed class TileFoliageLayer
         ScaleMin = scaleMin;
         ScaleMax = scaleMax;
         RootOffset = rootOffset;
-        _archetypes = new(modelRows);
-        _allowedUnderlays = new(materialRows);
+        _archetypes = modelRows;
+        _allowedUnderlays = materialRows;
         ExcludeIndoors = excludeIndoors;
         ExcludeSolidObjects = excludeSolidObjects;
         DoorClearance = doorClearance;

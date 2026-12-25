@@ -220,6 +220,8 @@ public class CompositeAndSnapshotTests
         Assert.True(ed.Undo());
         Assert.True(ed.Undo());
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
+        // The edit over the part went with the retry.
+        Assert.Equal(1, ed.History.RedoDepth);
         Assert.True(ed.Redo());
         Assert.Equal(after, TileWorldHash.OfWorld(doc));
 

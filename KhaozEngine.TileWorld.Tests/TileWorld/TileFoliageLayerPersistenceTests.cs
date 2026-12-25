@@ -60,9 +60,21 @@ public class TileFoliageLayerPersistenceTests
     public void A_layer_keeps_its_rules_when_the_collection_it_came_from_holds_on_to_the_copy()
     {
         var kept = new KeepsItsCopies { new TileFoliageArchetype("tree", 1f) };
-        var layer = new TileFoliageLayer("meadow", 0, 0f, 0f, 1f, 1, 1, [1], 1, 1f, 1f, 1f, 0f, kept);
-        foreach (TileFoliageArchetype[] copy in kept.Copies) Array.Clear(copy);
+        var layer = new TileFoliageLayer("meadow", 0, 0f, 0f, 1f, 1, 1, [1], 1, 1f, 1f, 1f, 0f, kept, Underlays());
+        Clear();
         Assert.Equal([new TileFoliageArchetype("tree", 1f)], layer.Archetypes);
+
+        // Runs inside the constructor, behind the checks of the archetypes.
+        IEnumerable<ushort> Underlays()
+        {
+            Clear();
+            yield return 1;
+        }
+
+        void Clear()
+        {
+            foreach (TileFoliageArchetype[] copy in kept.Copies) Array.Clear(copy);
+        }
     }
 
     sealed class KeepsItsCopies : List<TileFoliageArchetype>, ICollection<TileFoliageArchetype>

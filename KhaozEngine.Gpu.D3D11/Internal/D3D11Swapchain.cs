@@ -14,9 +14,8 @@ namespace KhaozEngine.Gpu.D3D11.Internal
     /// <c>Windowed = true</c>, <c>SampleDescription(1, 0)</c> and <c>B8G8R8A8_UNorm</c>, and this presents it at a
     /// sync interval of 1 or 0 with no other throttling. There is no flip model, no <c>ALLOW_TEARING</c>, no
     /// waitable frame-latency object and no pacing, and their absence is a decision rather than an omission: the
-    /// swapchain is the ONE area of this backend with no automated coverage anywhere (the goldens are headless,
-    /// the shape tests are device-free, the WARP leg never presents), so a flip model is validated only by a human
-    /// looking at a window. Keeping the blit model is what makes the soak measure the recording model and the
+    /// one automated test that presents here reads sizes and present results, so a flip model is validated only by
+    /// a human looking at a window. Keeping the blit model is what makes the soak measure the recording model and the
     /// memory model and nothing else, which is what makes a regression attributable. All of it is sequenced as one
     /// follow-up with its own manual validation.
     /// </para>
@@ -130,6 +129,9 @@ namespace KhaozEngine.Gpu.D3D11.Internal
         /// <c>D3D11Util.GetSyncInterval</c>.</summary>
         internal int SyncInterval => _syncToVerticalBlank ? 1 : 0;
 
+        /// <summary>The <c>HRESULT</c> of the last present, or null before the first one.</summary>
+        internal int? LastPresentResult { get; private set; }
+
         /// <summary>True while a resize is queued and not yet applied. For a diagnostic and for the tests that
         /// pin the coalescing, never needed to decide anything: <see cref="Present"/> takes the queue itself.
         /// </summary>
@@ -184,6 +186,7 @@ namespace KhaozEngine.Gpu.D3D11.Internal
                 ObjectDisposedException.ThrowIf(_disposed, this);
 
                 int result = _surface.Present(SyncInterval);
+                LastPresentResult = result;
                 // The standard HRESULT reading: the sign bit is the failure bit, so a non-negative value is any
                 // form of success, S_OK and DXGI_STATUS_OCCLUDED included. An occluded present is a success that
                 // presented nothing, and a resize applied behind an occluded window is exactly as correct as one

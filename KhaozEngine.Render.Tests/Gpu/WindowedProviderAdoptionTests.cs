@@ -44,6 +44,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             internal GpuWindowHostRequest? Prepared { get; private set; }
             internal Exception? CreationThrows { get; init; }
+            internal GpuBackendKind Backend { get; init; } = NativeKind;
 
             public bool IsSupported() => true;
 
@@ -62,7 +63,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
                 Assert.Equal(Prepared, request);
                 if (CreationThrows is not null) throw CreationThrows;
-                return new GpuProviderDevice(new RecordingGpuDevice(NativeKind), default, null);
+                return new GpuProviderDevice(new RecordingGpuDevice(Backend), default, null);
             }
         }
 
@@ -89,18 +90,35 @@ namespace KhaozEngine.Tests.Gpu
         public void CreateForWindow_GivesTheFallbackProviderTheHandlesOfAPlatformWindow()
         {
             GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-            GpuBackendKind requested = fallback == NativeKind ? GpuBackendKind.VulkanNative : NativeKind;
             var candidate = new OwnerThreadProvider { CreationThrows = new NotSupportedException() };
             var managed = new FakeBackendProvider(fallback);
             var host = HostRequest(41);
 
             using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
-            using var first = new BackendProviderScope(requested, candidate);
+            using var first = new BackendProviderScope(NativeKind, candidate);
             using var second = new BackendProviderScope(fallback, managed);
-            using var context = GpuDeviceContext.CreateForWindow(in host, requested);
+            using var context = GpuDeviceContext.CreateForWindow(in host, NativeKind);
 
             Assert.Equal(host, candidate.Prepared);
             Assert.Equal(host.Device, managed.LastRequest);
+            Assert.Equal(fallback, context.Backend);
+        }
+
+        [Fact]
+        public void CreateForWindow_GivesTheFallbackProviderThePlatformWindowAfterOneThatTookItsHandles()
+        {
+            GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
+            var stored = new FakeBackendProvider(NativeKind) { CreationThrows = new NotSupportedException() };
+            var standard = new OwnerThreadProvider { Backend = fallback };
+            var host = HostRequest(41);
+
+            using var environment = new EnvScope(GpuBackendSelector.EnvVarName, null);
+            using var first = new BackendProviderScope(NativeKind, stored);
+            using var second = new BackendProviderScope(fallback, standard);
+            using var context = GpuDeviceContext.CreateForWindow(in host, NativeKind);
+
+            Assert.Equal(host.Device, stored.LastRequest);
+            Assert.Equal(host, standard.Prepared);
             Assert.Equal(fallback, context.Backend);
         }
 
@@ -173,12 +191,7 @@ namespace KhaozEngine.Tests.Gpu
                 GpuBackendSelection selection = GpuBackendSelector.Resolve((GpuBackendKind?)NativeKind);
                 Assert.Equal(NativeKind, selection.Backend);
                 Assert.False(selection.WasPinnedByEnvironment);
-                // The fallback is ARMED only when the requested kind differs from the backend a failure falls
-                // back TO, which since 18.0.0 is the platform default itself. So this row exercises the probe
-                // path on every OS except Windows, where Direct3D11Native IS the default and there is nothing to
-                // fall back to. The assertion is written that way round rather than skipped, because the
-                // interesting half is that the support probe ran at all.
-                if (GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()) == NativeKind) return;
+                Assert.NotEqual(NativeKind, GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()));
 
                 using GpuDeviceContext ctx =
                     GpuDeviceContext.CreateForWindow(default, 640, 480, true, (GpuBackendKind?)NativeKind);

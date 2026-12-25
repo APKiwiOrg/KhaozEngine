@@ -137,7 +137,7 @@ public sealed partial class AppWindow
         return covered;
     }
 
-    void MoveNativeToMonitor(int index)
+    void MoveNativeToMonitor(int index, bool opens = false)
     {
         var monitors = ReadNativeMonitors();
         if (index < 0 || index >= monitors.Count) return;
@@ -148,14 +148,17 @@ public sealed partial class AppWindow
             _waiting.Display = new(monitors[index].Display, Centres: true);
             EndNativeWait(NativeRequest.Display);
         }
-        else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true);
+        else PlaceNativeOnMonitor(monitors[index].Monitor, centres: true, opens ? monitors[index].Display : null);
     }
 
-    void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres)
+    void PlaceNativeOnMonitor(MonitorInfo monitor, bool centres, uint? opensOn = null)
     {
         if (_windowMode == WindowMode.BorderlessFullscreen || (_windowMode == WindowMode.Windowed && NativeWindowCanMove))
             RestoreMaximizedNativeWindow();
-        var (x, y) = WindowPlacement.CenterOn(monitor, _bounds.Size.X, _bounds.Size.Y);
+        var size = _bounds.Size;
+        var (x, y) = opensOn is { } display
+            ? OpeningPlace(ReadNativeDisplay(display), size)
+            : WindowPlacement.CenterOn(monitor, size.X, size.Y);
         if (centres && NativeWindowCanMove) _bounds.Ask(null, new(x, y));
         if (_windowMode == WindowMode.BorderlessFullscreen)
             RealizeNativeMode(WindowMode.BorderlessFullscreen, (monitor.X, monitor.Y, monitor.Width, monitor.Height));

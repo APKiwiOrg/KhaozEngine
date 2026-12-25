@@ -3,9 +3,9 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -22,7 +22,7 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void VulkanSceneMirrorsSupportedAssetsAndKeepsGapLoads()
     {
-        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+        using var device = new CppVulkanProvider().CreateHeadless().Device;
         AssertAssetMirroring(device);
     }
 

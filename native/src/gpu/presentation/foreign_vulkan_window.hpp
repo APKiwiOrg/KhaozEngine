@@ -21,8 +21,9 @@ surface_creation_result create_foreign_surface(const window_host& host, PFN_vkGe
     // NOLINTNEXTLINE(bugprone-bitwise-pointer-cast) Vulkan returns this named command as PFN_vkVoidFunction.
     const auto create = std::bit_cast<Create>(loader(instance, command));
     if (create == nullptr)
-        refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE, command,
-                      {.kind = static_cast<uint32_t>(host.kind)});
+        refuse_window(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE,
+                      "The Vulkan driver lacks a window surface command", {.kind = static_cast<uint32_t>(host.kind)},
+                      command);
     VkSurfaceKHR candidate{};
     const auto result = create(instance, &desc, allocator, &candidate);
     if (result == VK_SUCCESS)

@@ -20,9 +20,11 @@ $sdk = Receive-VerifiedArchive `
 $runtime = Receive-VerifiedArchive `
     'https://sdk.lunarg.com/sdk/download/1.4.363.0/windows/VulkanRT-X64-1.4.363.0-Installer.exe' `
     'vulkan-runtime.exe' '3f03bda2522d1d10d05461ce8a47364f9af6f5dc8642b7c45e43943dba164303'
+# Mesa 26.2.4 to 26.2.6 report a cut pipeline cache header, so no Vulkan device saves its cache there.
+# https://gitlab.freedesktop.org/mesa/mesa/-/commit/2e1898729c9cb2c614e2027f61c2fc4702d200a6
 $mesa = Receive-VerifiedArchive `
-    'https://github.com/jakoch/rasterizers/releases/download/20261006/lavapipe-x64-26.2.4.zip' `
-    'lavapipe.zip' 'dd6d69c0df698bacf6633711912e8eb1cf6e70b2796d46240c7ee3708e27a438'
+    'https://github.com/jakoch/rasterizers/releases/download/20260730/lavapipe-x64-26.1.5.zip' `
+    'lavapipe.zip' '89a6af938bc6aa60989d468d1a7d5e05f443661ad210fb2e3b2f710834a87cdc'
 $swiftshader = Receive-VerifiedArchive `
     'https://github.com/jakoch/rasterizers/releases/download/20261005/swiftshader-win64-5.0.0.1.zip' `
     'swiftshader.zip' '657dd4f5ec5f4f05a10bcb7d6227b74a7cfdf1859b4ab3452f3c1764aee24c34'

@@ -1,12 +1,13 @@
 """Small package consumer and player artifacts with real digests."""
 
+from copy import deepcopy
 from pathlib import Path
 import json
 import runpy
 import shutil
 
 from packed_gpu_assets import sha256
-from packed_gpu_receipt import provider_for
+from packed_gpu_receipt import STOCK_GAPS, provider_for
 import packed_gpu_window
 from packed_gpu_window import PROFILES, WINDOW_HOSTS
 
@@ -23,6 +24,26 @@ def opened(host=None, provider="cpp"):
     """The host and route a window reports, on the stock host unless a test names one."""
     host = host or packed_gpu_window.STOCK_HOST
     return dict(windowHost=host, windowRoute="platform-window" if (host, provider) == ("sdl", "cpp") else "borrowed-handles")
+
+
+def stock(startup):
+    """Turn a pinned startup report into the one a start without a backend variable leaves."""
+    startup["pin"] = None
+    startup["started"]["selectionSource"] = "OsProbe"
+    return startup
+
+
+def stock_refusals(rid):
+    _, backend, api, provider, device = provider_for(rid)
+    library = f"KhaozEngine.Gpu.{api}.Internal."
+    expected = dict(pin=None, backend=backend, selectionSource="OsProbe", provider=f"{library}Cpp.{provider}",
+                    device=f"{library}Cpp.{device}")
+    changes = dict(stockManagedProvider=dict(provider=f"{library}{api}BackendProvider"),
+                   stockEnvironmentPin=dict(selectionSource="EnvironmentOverride"))
+    if rid == "win-x64":
+        changes["stockDirect3D11"] = dict(backend="Direct3D11Native")
+    return {name: dict(reason="STOCK_DEFAULT", identifiers=dict(expected=expected, actual=expected | change))
+            for name, change in changes.items()}
 
 
 def loader(folder, name):
@@ -82,13 +103,16 @@ def cells(test, folder, manifest, identity, rid):
         report["packed"].update(gpu=gpu, dynamicCodeSupported=mode == "jit", window=None)
         wrong = dict(reason="WrongProvider", pin=token, actualProvider="KhaozEngine.Smoke.GpuStartup.PackedMismatchProvider",
                      expectedProvider=f"KhaozEngine.Gpu.{api}.Internal.Cpp.{provider}")
-        negative = dict(wrongProvider=wrong,
+        gap = (rid, mode) in STOCK_GAPS
+        negative = dict({} if gap else stock_refusals(rid), wrongProvider=wrong,
                         substitutedImage=dict(reason="NATIVE_HASH", identifiers=dict(actual="1" * 64,
                             expected=identity["libraries"][rid]["sha256"])),
                         missingWitness=dict(reason="FEATURE_WITNESS", identifiers=dict(actual=None, feature="compute")))
         write(path / "feed.json", manifest)
-        write(path / "cell.json", dict(rid=rid, mode=mode, exit=0, negative=negative))
+        write(path / "cell.json", dict(rid=rid, mode=mode, exit=0, negative=negative) | ({} if gap else dict(stockExit=0)))
         write(path / "headless.json", report)
+        if not gap:
+            write(path / "stock.json", stock(deepcopy(report)))
         write(path / "wrong-provider.json", wrong)
 
 
@@ -115,7 +139,8 @@ def player(test, folder, feed, native, package, version, abi, source):
                     package=dict(version=version, sha256=contract["packageSha256"]))
     pin(fixture.startup, identity, "win-x64")
     fixture.startup["started"]["nativeModule"]["path"] = r"C:\player\khaoz_native.dll"
-    report = fixture.activity(True) | opened() | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+    report = fixture.activity(True) | opened() | dict(schema=1, environment={},
+        profile="hosted-lavapipe", launch="abc", rid="win-x64",
         runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
         loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
         startup=fixture.startup, windowsVulkan=fixture.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")

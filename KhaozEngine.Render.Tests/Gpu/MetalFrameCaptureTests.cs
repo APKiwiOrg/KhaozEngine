@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using Xunit;
 using Xunit.Abstractions;
@@ -87,8 +88,7 @@ namespace KhaozEngine.Tests.Gpu
                 "a GPU-trace capture to be startable, which MTL_SHADER_VALIDATION refuses while still reporting "
                 + "the destination as supported")) return;
 
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             bool enabled = MetalFrameCapture.CaptureIsEnabledForThisProcess();
             _out.WriteLine($"MTL_CAPTURE_ENABLED reaches MTLCaptureManager: {enabled}");
@@ -150,8 +150,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             string path = Path.Combine(Path.GetTempPath(), $"ke-metal-{Guid.NewGuid():N}.gputrace");
             try

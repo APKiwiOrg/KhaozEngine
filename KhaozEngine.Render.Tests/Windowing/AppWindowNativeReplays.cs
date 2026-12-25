@@ -618,7 +618,7 @@ public sealed partial class AppWindowDisposalTests
     {
         Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
         using var first = CreateWindow("first disposal");
-        Environment.SetEnvironmentVariable("KE_WINDOW_PROVIDER", null);
+        Environment.SetEnvironmentVariable("KE_WINDOW_PROVIDER", "silk");
         using var second = CreateWindow("second disposal");
         Window("first disposal");
         Window("second disposal");

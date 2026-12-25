@@ -352,4 +352,48 @@ public sealed partial class AppWindowDisposalTests
             return (x, y, 400, 300);
         }
     }
+
+    [NativeFact]
+    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
+
+    internal static void ReplayScaledPlace()
+    {
+        using var first = CreateWindow("first");
+        EnableFullscreenControls();
+        var fit = (Fraction: 0.75f, MaxScale: 2f);
+        (int X, int Y, int Width, int Height) placedBySdl = (290, 230, 400, 300), centred = (170, 140, 640, 480);
+
+        using (var plain = CreateWindow("plain", width: 400, height: 300)) AssertBounds(placedBySdl, plain);
+        using (var tall = CreateWindow("tall", width: 800, height: 600))
+        {
+            AssertBounds((90, 100, 800, 600), tall);
+            tall.InitialMonitor = InitialMonitor.Primary;
+            tall.ApplyLaunchPlacement();
+            AssertBounds((90, 100, 800, 600), tall);
+        }
+        using (var wayland = CreateWindow("wayland", kind: GpuWindowKind.Wayland, width: 400, height: 300, fit: fit))
+            AssertBounds(placedBySdl with { Width = 640, Height = 480 }, wayland);
+        // GameApp asks for its mode before the first turn, while X11 still has time to answer the opening place.
+        using (var x11 = CreateWindow("x11", kind: GpuWindowKind.X11, width: 400, height: 300, fit: fit))
+        {
+            AssertBounds(centred, x11);
+            x11.Show();
+            ReturnsThroughBorderless(x11, centred);
+        }
+
+        using var window = CreateWindow("scaled", width: 400, height: 300, fit: fit);
+        AssertBounds(centred, window);
+        window.Show();
+        ReturnsThroughBorderless(window, centred);
+        // The centre holds only until the window system has answered, so a later drag wins.
+        RestoreCompositorBounds(Window("scaled"), 200, 150, 640, 480);
+        window.ServiceWindow();
+        ReturnsThroughBorderless(window, (200, 150, 640, 480));
+        window.MoveTo(90, 70);
+        ReturnsThroughBorderless(window, (90, 70, 640, 480));
+
+        // Larger than the usable bounds, a window keeps its left edge and its title bar inside them.
+        using var large = CreateWindow("large", width: 950, height: 700, fit: fit);
+        AssertBounds((40, 100, 950, 700), large);
+    }
 }

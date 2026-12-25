@@ -10,7 +10,7 @@ namespace KhaozEngine.Gpu.Metal.Internal.Cpp;
 internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
     : IGpuBackendProvider, IGpuHeadlessDiagnosticProvider, IGpuWindowHostPreparation
 {
-    internal static readonly ILogger DeviceLog = Log.Get("MetalCandidateDevice");
+    internal static readonly ILogger DeviceLog = Log.For<CppMetalDevice>();
 
     public bool IsSupported()
     {
@@ -26,7 +26,7 @@ internal sealed unsafe class CppMetalProvider(bool observeIdentity = false)
         }
     }
 
-    /// <summary>Opens a borrowed Cocoa NSWindow on AppKit main, where the caller also resizes and disposes the graphics context while keeping the window and content view alive through any close retry. On definitive close, the C++ Metal candidate keeps a borrowed layer installed and detaches a layer it created.</summary>
+    /// <summary>Opens a borrowed Cocoa NSWindow on AppKit main, where the caller also resizes and disposes the graphics context while keeping the window and content view alive through any close retry. On definitive close, the native Metal backend keeps a borrowed layer installed and detaches a layer it created.</summary>
     public GpuProviderDevice CreateForWindow(in GpuWindowedDeviceRequest request)
         => CppMetalWindowedDevice.Open(CppMetalWindowedDevice.Prepare(new(request)), observeIdentity);
 

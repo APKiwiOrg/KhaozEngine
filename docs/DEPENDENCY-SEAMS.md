@@ -114,7 +114,7 @@ asset with Jolt linked inside the physics domain. Only engine-owned records and 
 | Social / presence | `KhaozEngine.Social` (`ISocialProvider`, whose `TryInitialize` must be re-attemptable on the same instance and whose `IsConnected` is the RECOVERABLE way to report a dropped connection where a throw is the terminal one, value types, `NullSocialProvider` no-op, `SocialPresenceController` + `SocialPresenceState`/`SocialPresenceOptions`) | `KhaozEngine.Social.Discord` (`DiscordSocialProvider`) | none - hand-rolled Discord IPC over `System.IO.Pipes` / `System.Net.Sockets` (no third-party lib) |
 | Player identity | `KhaozEngine.Identity` (`IIdentityProvider`, `IIdentityValidator` + `IdentityValidation` - the three-outcome result of `ValidateDetailedAsync`, so a backend can report a provider outage instead of flattening it onto a refused credential, `ITokenCache` + `FileTokenCache`, `IBrowserLauncher`, `ILoopbackListener`, shared `Interactive.SystemBrowserLauncher` and `Interactive.HttpLoopbackListener` adapters, `IdentitySession` orchestrator, `SessionToken` HMAC, `SignInException` - the shared base a backend's own sign-in failure derives from, so a consumer catches one type across every provider, with its `SignInRefusal` reason, and the `/auth/exchange` wire DTOs `AuthExchangeRequest`, `AuthExchangeResponse` and `AuthExchangeStatuses` a client and an auth service share) | `KhaozEngine.Identity.Oidc` (`OidcClientProvider`, `OidcTokenValidator`, legacy adapter wrappers), `KhaozEngine.Identity.Discord` (`DiscordClientProvider`, `DiscordTokenValidator`) | Microsoft.IdentityModel.Protocols.OpenIdConnect + Microsoft.IdentityModel.JsonWebTokens (Oidc only). Discord backend has no third-party lib (plain HTTP token-introspection call) |
 | Sign-in exchange | `KhaozEngine.Identity.Exchange` (`AuthExchange`, the pure decision behind `/auth/exchange`: any `IIdentityValidator` keyed by provider id, any `IAccountStore`, a signing key of at least `SigningSecret.MinimumBytes`, and the fixed shape, provider deadline, find-or-create, admissible-subject, ban-then-whitelist and mint sequence. `AuthExchangeResult` with `AuthExchangeOutcome` and the log-only `AuthExchangeCause`, `AuthExchangeOptions`, `AuthAdmission.Decide`, and `IAuthExchangePolicy` + `SessionClaims`, the game's display name and token claims hooks, which cannot reorder the gate) | the game's own `IAuthExchangePolicy` (the reference consumer's character shell and v3 persistence key), or the defaults (the tile-grid MMO's provider-subject name fallback and v2). The HTTP handler is `KhaozEngine.Identity.Exchange.AspNetCore`, a separate package over the core (`MapAuthExchange`, `AddAuthExchangeHosting`, `TrustedProxyNetworks`, `AuthExchangeClientKey`), so the core stays testable with no web server | (no extra dep in the core. Engine edges to `Identity`, `Accounts` and `Netcode` only, and no HTTP type. The handler takes the `Microsoft.AspNetCore.App` shared framework through a `FrameworkReference` and no package) |
-| Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Both desktop providers expose no stock rumble motors | Silk.NET and GLFW by default. `KE_WINDOW_PROVIDER=native` selects the SDL3 candidate | Windowing uses the internal interop assembly in `KhaozEngine.Native` for the candidate |
+| Windowing / input | `AppWindow` in `KhaozEngine.Windowing` reads raw input. Consumers read immutable `InputState` through `InputManager` and `Pointer`, and request rumble through `AppWindow.Rumble`. Neither window host drives a rumble motor | SDL3 on the four RIDs that ship `KhaozEngine.Native`. Silk.NET and GLFW with `KE_WINDOW_PROVIDER=silk` and on every other platform, where the default graphics backend refuses | Windowing uses the internal interop assembly in `KhaozEngine.Native` for SDL |
 | Native frame packet | `KhaozEngine.Render3D` writes the view, settings, features and draw streams into a reusable pinned arena | The renderer validates and digests the packet and packs shader upload images at prepare | Render3D uses the generated layouts from `KhaozEngine.Native` for the [render ABI](../native/README.md#render-domain) |
 | glTF load | `KhaozEngine.Render3D` `GltfLoader` (returns engine `GltfMesh`/`AnimationClip`/`Skeleton`) | (containment, in loader) | SharpGLTF |
 | Visual image decode | `KhaozEngine.Render2D` `ImageRgba` and `ImageDecodeAdmission` | `RuntimeImageCodec` freezes the [codec selection](../KhaozEngine.Render2D/README.md#visual-image-decoding) at the first decode or codec-specific budget preflight. Native is the default on the four supported desktop RIDs | Render2D references the internal interop assembly in `KhaozEngine.Native` |
@@ -210,8 +210,8 @@ The seam it adds to `Windowing` is `AppWindow.InputFilter` (the two rows in the 
 delegate rather than an interface: one method, one caller, no state the window has to own, composition through a
 lambda without a new public type, and it matches the delegate-shaped callbacks the frame loop already takes. The rule
 it does NOT break is the one that matters here. A filter transforms an already-built immutable snapshot, so
-`AppWindow` remains the only class in the engine that touches the Silk and GLFW input statics, and a filter has no
-way to reach them.
+`AppWindow` remains the only class in the engine that touches a window host's raw input, and a filter has no
+way to reach it.
 
 ## Commerce wallet seams
 
@@ -1851,8 +1851,8 @@ ordering, and Metal uses a serial compute encoder and hazard-tracked buffers
 submit boundary and a wait. The ordering contract adds no explicit barrier member or capability flag.
 It registers under `GpuBackendKind.VulkanNative`, which landed in
 `17.32.0`, so the backend is selectable by name (`KE_GRAPHICS_BACKEND=vulkan-native`) and a machine that cannot
-run it arrives through the reported fallback. **Since 17.40.0 the OS probe selects it on Linux**, and since
-18.0.0 there is nothing behind it: a process that has not referenced the package has no provider to select and
+run it refuses with a typed reason. **The OS probe selects it on Windows and Linux**, and
+there is nothing behind it: a process that has not referenced the package has no provider to select and
 fails to create a device
 ([#723](https://github.com/APKiwiOrg/KhaozEngine/issues/723) is the consumer-side shape of that). The
 `vulkan-native` CI leg verifies the committed `vulkan-native` goldens on lavapipe, a byte-identical copy of the
@@ -1867,11 +1867,10 @@ KhaozEngine.Gpu.Vulkan -> KhaozEngine.Native
 KhaozEngine.Gpu.Vulkan -> Silk.NET.Vulkan(+.Extensions.KHR/.EXT)
 ```
 
-The opt-in headless C++ candidate calls the shared native interop assembly through friend access.
-It supports transfers, staging readback, eligible color mip chains, and single-sample graphics draws
-with color and depth attachments. Compute, timestamps and presentation stay with the managed provider.
-Its checked ABI and staged runtime are documented in [the native package](../native/README.md).
-
+The backend a game runs is C++ in `KhaozEngine.Native`. The package reaches it through the shared native
+interop assembly by friend access. `Silk.NET.Vulkan` belongs to the managed provider, which the package keeps
+as the control of the comparison suites. No public call registers it.
+The checked ABI and staged runtime are documented in [the native package](../native/README.md).
 
 Two things differ from the Direct3D 11 instance, and both are worth knowing before reading one package as a
 template for the other.
@@ -1928,7 +1927,7 @@ is measured against.
 ```
 KhaozEngine.Gpu.Metal -> KhaozEngine.Gpu           (the only direction, for the third time)
 KhaozEngine.Gpu.Metal -> KhaozEngine.Diagnostics   (the probe's log lines, same as both siblings)
-KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ candidate)
+KhaozEngine.Gpu.Metal -> KhaozEngine.Native        (exact engine-version reference for the C++ backend)
 KhaozEngine.Gpu.Metal -> (no direct third-party package)
 ```
 
@@ -1960,13 +1959,15 @@ package.
 
 ### GPU backend packages and decision P2
 
-The Vulkan and Metal adapters reach their C++ candidates through the GPU C ABI in the
-same-version `KhaozEngine.Native` package. The backend token still chooses the API. Stock
-registration keeps the managed Vulkan and Objective-C Metal implementations. The unpackaged
-`KhaozEngine.Gpu.Qualification` host registers a candidate before the first probe, preserves an
-existing registration and refuses a provider mismatch. The `desktop-packed` dispatch verifies
-that choice against exact feed bytes. The [Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt)
-joins the same-tree evidence. D3D11 is the Windows default.
+The Vulkan and Metal packages reach their C++ backends through the GPU C ABI in the
+same-version `KhaozEngine.Native` package. The backend token chooses the API, and registration
+seats the C++ backend. The managed Vulkan and Objective-C Metal providers stay inside the packages
+as controls for the comparison suites and have no public registration. The unpackaged
+`KhaozEngine.Gpu.Qualification` host opens the stock route or pins a C++ backend before the first
+probe, preserves an existing registration and refuses a provider mismatch. The `desktop-packed`
+dispatch verifies that choice against exact feed bytes. The
+[Gate 3 receipt](CROSS-PLATFORM.md#gate-3-receipt) joins the same-tree evidence.
+Vulkan is the default on Windows and Linux and Metal on macOS. Direct3D 11 stays a choice on Windows.
 
 The Direct3D 11, Vulkan and Metal backends consume the compiled graphics and compute records defined
 by `KhaozEngine.Gpu`. Vulkan loads bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 passes
@@ -2032,11 +2033,12 @@ The pattern is applied at the granularity the dependency warrants:
    `Null*` backend live together. The null backend keeps audio headless-testable and lets a server run with
    no device, while still being one `add` for a game that wants sound.
 3. **Containment** (windowing/input, glTF load, image + font decode, content validation): a single class or loader owns the raw dependency and hands
-   the rest of the engine an immutable snapshot or an engine-native type. There is no second backend planned,
-   but the dependency is still corralled to one place so it cannot leak across the codebase. The input rule
-   ("only `AppWindow` touches Silk.NET/GLFW input statics") is enforced as a hard rule in
+   the rest of the engine an immutable snapshot or an engine-native type. The dependency is corralled to one
+   place so it cannot leak across the codebase. That is how windowing carries two hosts, SDL and GLFW, behind one
+   `AppWindow`. The input rule
+   ("only `AppWindow` touches a window host's raw input") is enforced as a hard rule in
    [USING-KHAOZENGINE.md](USING-KHAOZENGINE.md) and `../AGENTS.md`. Since 14.25.0 the containment is split in
-   two: `AppWindow` owns the Silk/GLFW binding and the platform reads, and `InputAccumulator` owns the pure
+   two: `AppWindow` owns the SDL and GLFW bindings and the platform reads, and `InputAccumulator` owns the pure
    raw-event to `InputState` state machine with those reads passed in as arguments. The rule is unchanged
    (`AppWindow` is still the sole toucher), but the half that has no platform dependency is now on the testable
    side of the line, which is what the rule was always for. Two bugs, focus-loss release semantics and
@@ -2440,7 +2442,7 @@ To swap or add a backend for a seam that already has the separate-package split:
 | Social / presence | `../KhaozEngine.Social/ISocialProvider.cs`, `NullSocialProvider.cs`, `SocialPresenceController.cs` | `../KhaozEngine.Social.Discord/DiscordSocialProvider.cs` (+ `Internal/DiscordIpcClient.cs`, `NamedPipeDiscordTransport.cs`) |
 | Player identity | `../KhaozEngine.Identity/IIdentityProvider.cs`, `IIdentityValidator.cs`, `IdentityValidation.cs`, `ITokenCache.cs`, `IBrowserLauncher.cs`, `ILoopbackListener.cs`, `SystemBrowserLauncher.cs`, `HttpLoopbackListener.cs`, `IdentitySession.cs`, `SessionToken.cs`, `FileTokenCache.cs`, `SignInException.cs`, `SignInRefusal.cs`, `SignInEndpointRole.cs`, `AuthExchangeProtocol.cs` | `../KhaozEngine.Identity.Oidc/OidcClientProvider.cs`, `OidcTokenValidator.cs`, `SystemBrowserLauncher.cs`, `HttpLoopbackListener.cs`, and `../KhaozEngine.Identity.Discord/DiscordClientProvider.cs`, `DiscordTokenValidator.cs` |
 | Sign-in exchange | `../KhaozEngine.Identity.Exchange/IAuthExchangePolicy.cs`, `AuthExchangeOptions.cs`, `AuthExchangeOutcome.cs`, `AuthExchangeResult.cs` | `../KhaozEngine.Identity.Exchange/AuthExchange.cs`, `AuthAdmission.cs`, and the HTTP handler `../KhaozEngine.Identity.Exchange.AspNetCore/AuthExchangeEndpoints.cs`, `AuthExchangeHandler.cs`, `AuthExchangeHosting.cs`, `TrustedProxyNetworks.cs`, `AuthExchangeClientKey.cs` (ASP.NET Core) |
-| Windowing/input | `../KhaozEngine.Windowing/AppWindow.cs` reads platform input and `InputAccumulator.cs` publishes snapshots | Silk.NET/GLFW or opt-in SDL3 through the native platform ABI |
+| Windowing/input | `../KhaozEngine.Windowing/AppWindow.cs` reads platform input and `InputAccumulator.cs` publishes snapshots | SDL3 through the native platform ABI, or Silk.NET/GLFW |
 | glTF load | `../KhaozEngine.Render3D/Models/GltfLoader.cs` (contains SharpGLTF) | (containment) |
 | Visual image decode | `../KhaozEngine.Render2D/ImageRgba.cs`, `RuntimeImageCodec.cs` | StbImageSharp in the selector and native stb_image in `../native/src/image/` through `NativeVisualImageCodec.cs` |
 | Font rasterization | `../KhaozEngine.Render2D/SpriteFont.cs` (contains StbTrueTypeSharp) | (containment) |

@@ -16,13 +16,13 @@ public sealed partial class AppWindow
     /// <summary>Creates a hidden window with the requested graphics backend, presentation, frame cap and launch focus.</summary>
     public AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference = null, bool focusOnLaunch = true)
-        : this(title, width, height, presentMode, frameCap, backendPreference, focusOnLaunch, null, null) { }
+        : this(title, width, height, presentMode, frameCap, backendPreference, focusOnLaunch, null, null,
+            WindowHostChoice.RequireForWindow()) { }
 
     AppWindow(string title, int width, int height, PresentMode presentMode, FrameCap frameCap,
         GpuBackendKind? backendPreference, bool focusOnLaunch, (float Fraction, float MaxScale)? fit,
-        NativeReplay? replay)
+        NativeReplay? replay, WindowHost host)
     {
-        WindowsConsole.EnsureParentConsoleAttached();
         _requestedCap = frameCap;
         _presentMode = presentMode;
         _bounds.Follow(new(width, height), default, WindowClock());
@@ -31,7 +31,7 @@ public sealed partial class AppWindow
         ResolveLaunchPlacement(focusOnLaunch);
         try
         {
-            if (UseNativeProvider)
+            if (host == WindowHost.Sdl)
             {
                 _nativeWindow = CreateNativeWindow(title, width, height);
                 _bounds.AsksAgain = true;
@@ -111,10 +111,12 @@ public sealed partial class AppWindow
 
     /// <summary>Creates a window on the replay driver, for which time stands still unless a clock is given.</summary>
     internal static AppWindow CreateNativeReplayWindow(string title, Func<GpuDeviceContext> headlessDevice,
-        GpuWindowKind kind = default, Func<long>? clock = null, (float Fraction, float MaxScale)? fit = null)
+        GpuWindowKind kind = default, int width = 64, int height = 48, Func<long>? clock = null,
+        (float Fraction, float MaxScale)? fit = null)
     {
-        if (!UseNativeProvider) throw new InvalidOperationException("The replay requires the native window provider.");
-        return new AppWindow(title, 64, 48, PresentMode.Immediate, FrameCap.Uncapped, null, false, fit,
-            new NativeReplay(headlessDevice, kind, clock ?? (static () => 0)));
+        var host = WindowHostChoice.ForWindow.Require();
+        if (host != WindowHost.Sdl) throw new InvalidOperationException("The replay requires the native window provider.");
+        return new AppWindow(title, width, height, PresentMode.Immediate, FrameCap.Uncapped, null, false, fit,
+            new NativeReplay(headlessDevice, kind, clock ?? (static () => 0)), host);
     }
 }

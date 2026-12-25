@@ -55,9 +55,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// whatever machine it is running on.
         /// </summary>
         internal const string NoLoaderResolved =
-            "no Vulkan loader could be resolved on this machine, so there is no libvulkan on the search path at "
-            + "all, which is the expected state on macOS, where this package loads harmlessly and is never "
-            + "selected";
+            "no Vulkan loader could be found on this machine, which is vulkan-1.dll on Windows and libvulkan "
+            + "elsewhere";
 
         /// <summary>
         /// The sentence for a machine with a Vulkan LOADER and no DRIVER behind it, which is one machine state

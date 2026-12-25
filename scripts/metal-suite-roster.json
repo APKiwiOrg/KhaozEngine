@@ -3,8 +3,7 @@
     "KhaozEngine.Render.Tests",
     "KhaozEngine.TileEdit.Tests"
   ],
-  "control_only_hosts": [
-    "KhaozEngine.MapEditor.Tests",
+  "stock_hosts": [
     "KhaozEngine.WorldMap.Gui.Tests"
   ],
   "window_qualification": [
@@ -368,7 +367,7 @@
     ],
     [
       "KhaozEngine.Render.Tests",
-      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate"
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsTheManagedProviderOnlyForAnExplicitControl"
     ],
     [
       "KhaozEngine.Render.Tests",
@@ -543,7 +542,7 @@
       ],
       [
         "KhaozEngine.Render.Tests",
-        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate"
+        "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsTheManagedProviderOnlyForAnExplicitControl"
       ],
       [
         "KhaozEngine.Render.Tests",
@@ -558,6 +557,12 @@
       [
         "KhaozEngine.TileEdit.Tests",
         "KhaozEngine.Tests.TileEdit.RenderServiceTests.RenderView_ProducesAPngOfTheRequestedSize"
+      ]
+    ],
+    "projects-1": [
+      [
+        "KhaozEngine.MapEditor.Tests",
+        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
       ]
     ]
   },
@@ -732,12 +737,6 @@
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalSwapchainGpuTests.AHeadlessLayerVendsDrawablesAndPresentsThem"
       ]
-    ],
-    "projects-1": [
-      [
-        "KhaozEngine.MapEditor.Tests",
-        "KhaozEngine.Tests.MapEditTool.NativeMapCaptureWireTests.NativeRenderWire_TransportsExactRequest"
-      ]
     ]
   },
   "candidate_required": {
@@ -812,7 +811,7 @@
       "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherArithmeticGpuTests.CurrentGatherControlsChangeOnlyTheMetalCurrentRead",
       "KhaozEngine.Tests.Gpu.TemporalVisibilityGatherGpuTests.BothOracleProgramsCompileForEveryBackend",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.NativeIdentityPreservesTheAppleGpuFamily",
-      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsOnlyAnExplicitCandidate",
+      "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.RegistrationSelectsTheManagedProviderOnlyForAnExplicitControl",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.ProviderSelectionComesFromOneExplicitValue",
       "KhaozEngine.Tests.Gpu.MetalSuiteSelectionTests.TestProcessCannotSelectBothProviders",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.CandidateRejectsAMissingCocoaHandle",

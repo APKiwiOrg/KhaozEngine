@@ -9,9 +9,6 @@ on:
       native-digest:
         type: string
         default: ''
-      physics-stage-available:
-        type: string
-        default: ''
       gpu-disk-cache:
         type: string
         default: ''
@@ -58,15 +55,13 @@ jobs:
       - run: dotnet restore
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.physics-stage-available == 'true' || matrix.provider == 'candidate'
         with:
           name: vulkan-physics-stage-linux-x64
           path: ${{ runner.temp }}/suite-physics-stage
       - uses: ./.github/actions/physics-test-stage
         with:
-          stage: ${{ (inputs.physics-stage-available == 'true' || matrix.provider == 'candidate') && format('{0}/suite-physics-stage', runner.temp) || '' }}
+          stage: ${{ runner.temp }}/suite-physics-stage
           world-data: 'true'
-          allow-host-build: ${{ matrix.provider != 'candidate' }}
       - run: sh scripts/build-release-tests.sh KhaozEngine.slnx --no-restore
 
       - name: 'Test: native physics canary'
@@ -102,19 +97,12 @@ jobs:
           echo "lavapipe ICD: $icd"
           { echo "VK_ICD_FILENAMES=$icd"; echo "VK_DRIVER_FILES=$icd"; } >> "$GITHUB_ENV"
 
-      # The layer check matters more here than anywhere: this whole job IS the layer. Without it the run would
-      # be a second, slower copy of the golden subset, passing and proving nothing.
-      - name: Install the Khronos validation layer
-        if: matrix.vulkanEvidence == false
-        run: |
-          set -x
-          sudo apt-get install -y vulkan-validationlayers
-          layer=$(grep -rl VK_LAYER_KHRONOS_validation /usr/share/vulkan /etc/vulkan 2>/dev/null | head -1)
-          if [ -z "$layer" ]; then
-            echo "::error::VK_LAYER_KHRONOS_validation is not on this runner after installing vulkan-validationlayers, so this job would run the golden subset a second time and validate nothing"
-            exit 1
-          fi
-          echo "Khronos validation layer manifest: $layer"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sync-validation-layer
+          key: sync-validation-layer-${{ hashFiles('native/scripts/ci_sync_validation_layer.py') }}
+      - name: Install the pinned layer for sync validation
+        run: python3 -B native/scripts/ci_sync_validation_layer.py install
 
       # THE SUBSET IS THE GOLDEN FAMILY PLUS THE COMPUTE SUITE, and the naming contract is what selects it
       # (design section 15). `FullyQualifiedName~Golden` is the same substring the matrix job's push path uses,
@@ -136,9 +124,11 @@ jobs:
           KE_GPU_TESTS: '1'
           KE_GRAPHICS_BACKEND: vulkan-native
           VULKAN_SUITE: ${{ matrix.vulkanEvidence && '1' || '' }}
+          CPP_PROVIDER: ${{ matrix.provider != 'control' && '1' || '' }}
           KE_VULKAN_DEVICE: llvmpipe
           KE_VULKAN_REQUIRED: '1'
           KE_VULKAN_VALIDATION: sync
+          VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
         # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
         # its exit code must not depend on an implicit shell option.
@@ -149,8 +139,12 @@ jobs:
         # formatted validation lines are written into a stream the runner discards and the gate step below
         # scans a log that structurally cannot contain them. It also prints one `Passed <TestName>` line per
         # test, which is what puts each message next to the test that provoked it.
+        #
+        # The layer proof matters more here than anywhere: this whole job IS the layer. Without it the run would be
+        # a second, slower copy of the golden subset, passing and proving nothing.
         run: |
           set -o pipefail
+          python3 -B native/scripts/ci_sync_validation_layer.py check || exit $?
           mkdir -p TestResults
           logger=()
           if [ "$VULKAN_SUITE" = 1 ]; then
@@ -165,13 +159,13 @@ jobs:
             filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$filter") || exit $?
           fi
           blame=(--blame)
-          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
+          if [ "$CPP_PROVIDER" = 1 ]; then
             blame=(--blame-crash --blame-crash-dump-type mini --diag 'TestResults/sync-vstest.log;tracelevel=info')
             awk '$1 == "oom_kill" { print "oom_kill_before=" $2 }' /proc/vmstat > TestResults/sync-memory.log
           fi
           suite_status=0
           dotnet test -c Release --no-build --filter "$filter" "${blame[@]}" --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log || suite_status=$?
-          if [ "$KE_VULKAN_TEST_PROVIDER" = candidate ]; then
+          if [ "$CPP_PROVIDER" = 1 ]; then
             awk '$1 == "oom_kill" { print "oom_kill_after=" $2 }' /proc/vmstat >> TestResults/sync-memory.log
           fi
           exit "$suite_status"
@@ -274,11 +268,11 @@ jobs:
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
 
-      - name: Upload candidate crash diagnostics
-        if: failure() && matrix.provider == 'candidate'
+      - name: Upload C++ provider crash diagnostics
+        if: failure() && matrix.provider != 'control'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: vulkan-sync-crash-candidate
+          name: vulkan-sync-crash-${{ matrix.provider }}
           path: |
             TestResults/**/*.dmp
             TestResults/sync-vstest*.log

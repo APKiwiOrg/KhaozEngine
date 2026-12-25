@@ -18,15 +18,20 @@ ROOT = Path(__file__).resolve().parents[2]
 LOADER_PROJECT = "KhaozEngine.Native.Tests/KhaozEngine.Native.Tests.csproj"
 SHOWCASE_PROJECT = "KhaozEngine.Showcase.Tests/KhaozEngine.Showcase.Tests.csproj"
 WORLD_PROJECT = "KhaozEngine.WorldData.Tests/KhaozEngine.WorldData.Tests.csproj"
+RENDER_PROJECT = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 TILE_PHYSICS_PROJECT = "KhaozEngine.TileWorld.Physics.Tests/KhaozEngine.TileWorld.Physics.Tests.csproj"
 REQUIRED_SUITES = {
     LOADER_PROJECT: "loader",
-    "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": "managed-render-steep",
+    RENDER_PROJECT: "managed-render-steep",
     "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": "managed-tileworld",
     TILE_PHYSICS_PROJECT: "managed-tileworld-physics",
     SHOWCASE_PROJECT: "showcase-physics",
     WORLD_PROJECT: "managed-worlddata",
 }
+# Only a Windows host collects these cases, so only there can their absence be a failure.
+WINDOWS_SUITES = {RENDER_PROJECT: "managed-render-windows"}
+# Written by the Direct3D 11 window case. The console logger drops the output of a passing test.
+ADAPTER_LINE = "Direct3D 11 adapter: "
 JOBS = ("build", "physics")
 
 
@@ -49,7 +54,7 @@ def managed_projects(root, job=None):
     return [project for project, label in projects.items() if job in (None, label)]
 
 
-def run_managed_tests(projects, library, fixtures=None, *, job="build"):
+def run_managed_tests(projects, library, fixtures=None, *, job="build", windows=sys.platform == "win32"):
     if job == "physics" and (projects.count(TILE_PHYSICS_PROJECT) != 1
                              or REQUIRED_SUITES.get(TILE_PHYSICS_PROJECT) != "managed-tileworld-physics"):
         raise ValueError("The physics job requires the registered tile physics project and suite")
@@ -66,6 +71,7 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build"):
         return
 
     check_results = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["check_results"]
+    suites = REQUIRED_SUITES | (WINDOWS_SUITES if windows else {})
     environment = {**os.environ, "KE_NATIVE_TESTS": "1"}
     properties = [f"-p:KhaozNativeLibPath={library.resolve()}"]
     if fixtures:
@@ -78,9 +84,14 @@ def run_managed_tests(projects, library, fixtures=None, *, job="build"):
                  *properties, "--logger", "trx;LogFileName=native.trx", "--results-directory", str(results)],
                 check=True, cwd=ROOT, env=environment,
             )
-            suite = REQUIRED_SUITES.get(project, "managed")
-            count = check_results(ET.parse(results / "native.trx").getroot(), suite)
+            suite = suites.get(project, "managed")
+            report = ET.parse(results / "native.trx").getroot()
+            count = check_results(report, suite)
             print(f"{project}: verified {count} passing native cases", flush=True)
+            for output in report.iterfind(".//{*}UnitTestResult/{*}Output/{*}StdOut"):
+                for line in (output.text or "").splitlines():
+                    if line.startswith(ADAPTER_LINE):
+                        print(line, flush=True)
 
 
 def main():

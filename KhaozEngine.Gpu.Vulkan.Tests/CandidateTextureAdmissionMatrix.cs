@@ -79,7 +79,10 @@ public sealed partial class CandidateTests
             var d = row.Description;
             fixture.Invoke(CandidateFixture.Command.FailNextImageCreation);
             bool witnessBuffer = (d.Usage & staging) != 0 && (row.Prior != BaseAdmission.Buffer || row.Change != AdmissionChange.None);
-            if (witnessBuffer) fixture.Invoke(CandidateFixture.Command.FailNextBufferCreation);
+            // The C++ backend asks for own memory first and for a shared block after a refusal.
+            bool asksTwice = !managed && row.Change == AdmissionChange.BufferRequest;
+            if (witnessBuffer)
+                fixture.Invoke(asksTwice ? CandidateFixture.Command.FailNextTwoBufferCreations : CandidateFixture.Command.FailNextBufferCreation);
             void Create() { using var texture = device.Factory.CreateTexture(d); }
 
             switch (row.Prior)

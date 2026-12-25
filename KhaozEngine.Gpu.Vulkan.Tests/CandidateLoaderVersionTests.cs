@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Threading.Tasks;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
@@ -89,7 +90,7 @@ public sealed partial class CandidateTests
         };
         bool diagnostic = scenario.StartsWith("version-diagnostic-", StringComparison.Ordinal);
         Exception control = VersionRefusal(new VulkanBackendProvider(), command, diagnostic, fixture);
-        Exception candidate = VersionRefusal(KhaozEngineVulkan.CreateCandidate(), command, diagnostic, fixture);
+        Exception candidate = VersionRefusal(new CppVulkanProvider(), command, diagnostic, fixture);
 
         if (diagnostic && command == CandidateFixture.Command.FailInstanceVersion)
         {
@@ -138,7 +139,7 @@ public sealed partial class CandidateTests
                 VulkanBackendCreationRefusal.DriverTooOld),
         };
         Environment.SetEnvironmentVariable(VulkanValidation.EnvVarName, "off");
-        foreach (var create in new Func<IGpuBackendProvider>[] { () => new VulkanBackendProvider(), KhaozEngineVulkan.CreateCandidate })
+        foreach (var create in new Func<IGpuBackendProvider>[] { () => new VulkanBackendProvider(), () => new CppVulkanProvider() })
         {
             Assert.Equal(ordinary, CreationReason(VersionRefusal(create(), command, diagnostic: false, fixture)));
             Assert.Equal(frozen, CreationReason(VersionRefusal(create(), command, diagnostic: true, fixture)));
@@ -177,7 +178,7 @@ public sealed partial class CandidateTests
         fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
         Assert.Contains("vkCreateInstance returned VK_ERROR_INITIALIZATION_FAILED", VulkanSupportProbe.MissingRequirement()?.Text);
 
-        var candidate = KhaozEngineVulkan.CreateCandidate();
+        var candidate = new CppVulkanProvider();
         fixture.Invoke(CandidateFixture.Command.OmitInstanceLayers);
         Assert.True(candidate.IsSupported());
 
@@ -201,7 +202,7 @@ public sealed partial class CandidateTests
     {
         var selection = new GpuBackendSelection(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null);
         GpuBackendKind fallback = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS());
-        foreach (IGpuBackendProvider provider in new[] { new VulkanBackendProvider(), KhaozEngineVulkan.CreateCandidate() })
+        foreach (IGpuBackendProvider provider in new IGpuBackendProvider[] { new VulkanBackendProvider(), new CppVulkanProvider() })
         {
             GpuBackendProviders.Register(selection.Backend, provider);
             fixture.Invoke(CandidateFixture.Command.FailInstanceVersion);

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
+using Silk.NET.Maths;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_platform_reason;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
@@ -12,17 +13,6 @@ namespace KhaozEngine.Windowing;
 
 public sealed partial class AppWindow
 {
-    const string WindowProviderVariable = "KE_WINDOW_PROVIDER";
-    static readonly Lazy<bool> NativeProvider = new(
-        () => SelectsNativeProvider(Environment.GetEnvironmentVariable(WindowProviderVariable)));
-
-    static bool UseNativeProvider => NativeProvider.Value;
-    static bool NativeProviderRequested => NativeProvider.IsValueCreated ? UseNativeProvider
-        : SelectsNativeProvider(Environment.GetEnvironmentVariable(WindowProviderVariable));
-
-    /// <summary>Whether this KE_WINDOW_PROVIDER value, or null when it is unset, selects the native window host.</summary>
-    internal static bool SelectsNativeProvider(string? variable) => variable == "native";
-
     [ThreadStatic] static List<AppWindow>? s_nativeWindows;
     [ThreadStatic] static bool s_nativeRunActive;
 
@@ -73,16 +63,32 @@ public sealed partial class AppWindow
         _accumulator.EnablePointerGestures();
         ReadNativeGestureFailure();
 
+        var display = ReadNativeDisplay(0);
         if (fit is { } sizing)
         {
-            var display = ReadNativeDisplay(0);
             var screen = new ScreenMetrics(display.usable_bounds.width, display.usable_bounds.height,
                 display.coordinates_per_point);
             var design = _bounds.Size;
             var (width, height) = FitScaledSize(screen, design.X, design.Y, sizing.Fraction, sizing.MaxScale);
             if (width != design.X || height != design.Y) Resize(width, height);
         }
+
+        // SDL's own centre leaves no room for the title bar. A driver that cannot move a window, such as SDL's offscreen
+        // one, still opens it.
+        if (NativeWindowCanMove)
+        {
+            var (x, y) = OpeningPlace(display, _bounds.Size);
+            _bounds.Ask(null, new(x, y));
+            TryNative(SendNativeBounds);
+        }
         RefreshNativeFullscreen();
+    }
+
+    static (int X, int Y) OpeningPlace(in khaoz_platform_display display, Vector2D<int> size)
+    {
+        var area = display.usable_bounds;
+        return WindowPlacement.OpenIn(new(0, "", area.x, area.y, area.width, area.height), size.X, size.Y,
+            display.coordinates_per_point);
     }
 
     void BeginNativeDisposal()

@@ -137,8 +137,7 @@ public sealed partial class CandidateTests
 
     static IGpuDevice Open(out GpuThreadingCaps? threading)
     {
-        IGpuBackendProvider provider = KhaozEngineVulkan.CreateCandidate();
-        Assert.IsType<CppVulkanProvider>(provider);
+        var provider = new CppVulkanProvider();
         GpuBackendProviders.Register(GpuBackendKind.VulkanNative, provider);
         var creation = GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless();
         threading = creation.ThreadingCaps;

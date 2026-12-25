@@ -57,7 +57,7 @@ internal sealed unsafe partial class CppGpuCommands
     static CppGpuBuffer RequireGeometryBuffer(IGpuBuffer? buffer, string context)
         => buffer as CppGpuBuffer ?? throw new GpuResourceOwnershipArgumentException(
             buffer is null ? GpuResourceOwnershipRefusal.MissingResource : GpuResourceOwnershipRefusal.ForeignBackend,
-            "The geometry buffer must belong to the native Vulkan candidate.", nameof(buffer))
+            "The geometry buffer must belong to the native Vulkan backend.", nameof(buffer))
         {
             ExpectedBackend = GpuBackendKind.VulkanNative,
             ActualType = buffer?.GetType(),

@@ -22,13 +22,13 @@ public sealed class NativeBundleProgramTests
     [Trait("NativeRendererGpu", "Required")]
     public unsafe void RealBundleWarmsRigidAndPrecisePrograms()
     {
-        var (backend, device, handle) = OpenCandidate();
-        using var owner = device;
+        var backend = GpuBackendSelector.Select();
+        using var device = GpuBackendProviders.Require(backend).CreateHeadless().Device;
         var desc = new khaoz_render_renderer_desc
         {
             size = (uint)sizeof(khaoz_render_renderer_desc),
             version = KHAOZ_RENDER_DESCRIPTOR_VERSION,
-            device = handle,
+            device = NativeHandle(device),
             backend = (uint)NativeBundlePrograms.DeclaredBackend(backend),
             host_color_count = 1,
             host_depth_format = KhaozNative.KHAOZ_RENDER_NO_DEPTH,
@@ -55,22 +55,12 @@ public sealed class NativeBundleProgramTests
         }
     }
 
-    static (GpuBackendKind Backend, IGpuDevice Device, ulong Handle) OpenCandidate()
+    static ulong NativeHandle(IGpuDevice device) => device switch
     {
-        if (VulkanTestProvider.ExplicitMode == "candidate")
-        {
-            const GpuBackendKind backend = GpuBackendKind.VulkanNative;
-            var device = Assert.IsType<CppGpuDevice>(GpuBackendProviders.Require(backend).CreateHeadless().Device);
-            return (backend, device, device.Handle);
-        }
-        if (MetalTestProvider.IsCandidate)
-        {
-            const GpuBackendKind backend = GpuBackendKind.MetalNative;
-            var device = Assert.IsType<CppMetalDevice>(GpuBackendProviders.Require(backend).CreateHeadless().Device);
-            return (backend, device, device.RequireHandle());
-        }
-        throw new InvalidOperationException("Select the Vulkan or Metal candidate for this native GPU test.");
-    }
+        CppGpuDevice vulkan => vulkan.Handle,
+        CppMetalDevice metal => metal.RequireHandle(),
+        _ => throw new InvalidOperationException($"{device.GetType().Name} has no native device handle."),
+    };
 
     static void AssertCreated(NativeBundleProgramResult[] results, string id, string variant)
     {

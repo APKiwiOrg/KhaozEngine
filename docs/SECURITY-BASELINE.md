@@ -22,11 +22,12 @@ The engine reaches platform APIs and bundled native code through narrow seams:
 
 | Native lib | Reached via | What it parses / handles |
 |---|---|---|
-| Silk.NET + GLFW (natives bundled per-RID) | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events |
+| SDL3 (static in `khaoz_native`), the stock window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
+| Silk.NET + GLFW (natives bundled per-RID), the other window host | `KhaozEngine.Windowing` (`AppWindow` only) | OS window + input events, clipboard text, gamepads |
 | The platform graphics driver (Metal, Direct3D 11, Vulkan) | `KhaozEngine.Gpu.Metal` / `.D3D11` / `.Vulkan`, behind `KhaozEngine.Gpu` (the only graphics-API-aware layer) | GPU command submission |
 | Metal shader library compiler and FXC | `KhaozEngine.Gpu.Metal` and `.D3D11` | Native compilation of MSL and HLSL stages from shader bundles |
 | Silk.NET.OpenAL | `KhaozEngine.Audio` | audio device output |
-| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Native` interop and the opt-in headless Vulkan and Metal candidates | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
+| `khaoz_native`, engine-owned C++ with vendored Vulkan headers, volk, VMA and metal-cpp | `KhaozEngine.Gpu.Vulkan` and `KhaozEngine.Gpu.Metal` through `KhaozEngine.Native`, the default backends of every system | In-process device creation and graphics resource management, compiled SPIR-V and bundled MSL admission, submission and readback |
 | `khaoz_native` physics domain, engine-owned C++ with statically linked Jolt | `KhaozEngine.Physics.Jolt` through `KhaozEngine.Native` | All shipped 3D physics, including collision geometry installation, rigid-body simulation and queries, and checkpoint capture and restore |
 
 A memory-safety bug in this code can affect the game process. Consumers republish to pick up fixes
@@ -54,7 +55,7 @@ repository, the selected attempt's verified checkout and producer-logged artifac
 The Linux GPU gate installs lavapipe and its validation layer from version-pinned packages and
 verifies each SHA-256 on download and cache hits.
 
-The candidate resolves the platform Vulkan loader inside the game process. The operator who launches
+The C++ Vulkan backend resolves the platform Vulkan loader inside the game process. The operator who launches
 the process owns `KHAOZ_NATIVE_VULKAN_LOADER` and any path it names. A loader selected through this
 override runs with the process's privileges. The qualified CI gate uses the pinned driver and
 validation layer under [the native package's test contract](../native/README.md#gpu-domain).
@@ -358,9 +359,9 @@ The posture is defense in depth: no single control is the whole story.
    the threat model. They are primitives the game wires up, not automatic guarantees.
 
 3. **Patched dependencies via self-contained publish.** Each game ships as a self-contained build: its
-   own pinned .NET runtime plus native libraries such as GLFW, the platform graphics loader and OpenAL
-   for its RID. Shader bundles carry the target payloads and binding table. When a runtime or native-library
-   CVE lands, the game
+   own pinned .NET runtime plus native libraries such as `khaoz_native` with SDL3, GLFW, the platform
+   graphics loader and OpenAL for its RID. Shader bundles carry the target payloads and binding table. When a
+   runtime or native-library CVE lands, the game
    re-publishes a self-contained build to pick up the fix and ships it (the signed updater is the
    delivery mechanism). Adoption path: a game bumps its `KhaozEngine.*` pin and re-publishes; the runtime
    version travels with the publish, not the engine packages. If a head single-file publishes

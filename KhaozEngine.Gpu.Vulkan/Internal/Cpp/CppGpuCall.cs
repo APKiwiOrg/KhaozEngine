@@ -9,7 +9,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 internal static unsafe class CppGpuCall
 {
     internal static VulkanFeatureException Unsupported(string feature, string? deviceName = null)
-        => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan candidate does not provide {feature}.")
+        => new(VulkanFeatureRefusal.CandidateFeatureUnavailable, $"The native Vulkan backend does not provide {feature}.")
         { FeatureName = feature, DeviceName = deviceName };
 
     internal static void Check(int status, in khaoz_gpu_refusal refusal, string operation, string? paramName = null,
@@ -75,7 +75,7 @@ internal static unsafe class CppGpuCall
             KHAOZ_GPU_REASON_DRIVER or KHAOZ_GPU_REASON_SHADER_MODULE or KHAOZ_GPU_REASON_DESCRIPTOR_LAYOUT
                 or KHAOZ_GPU_REASON_DESCRIPTOR_POOL or KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE
                 or KHAOZ_GPU_REASON_PIPELINE_LAYOUT or KHAOZ_GPU_REASON_GRAPHICS_PIPELINE
-                => NativeFailure(refusal, message),
+                => NativeFailure(in refusal, message),
             KHAOZ_GPU_REASON_DEVICE_STATE => DeviceState(operation, message),
             KHAOZ_GPU_REASON_WINDOW_CLOSE_INCONCLUSIVE => new VulkanResultException(
                 VulkanResultRefusal.PresentationCloseInconclusive, message)
@@ -121,7 +121,7 @@ internal static unsafe class CppGpuCall
         Check(status, in refusal, operation, parameter);
     }
 
-    static VulkanResultException NativeFailure(in khaoz_gpu_refusal refusal, string message)
+    internal static VulkanResultException NativeFailure(in khaoz_gpu_refusal refusal, string message)
         => new(VulkanResultRefusal.NativeCallFailed, message)
         {
             Call = Marshal.PtrToStringUTF8((nint)refusal.driver_call),

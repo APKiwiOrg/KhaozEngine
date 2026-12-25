@@ -1,7 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
-using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -11,8 +10,8 @@ internal static class MetalTestProvider
     internal const string Variable = "KE_METAL_TEST_PROVIDER";
 
     internal static string? ExplicitMode { get; } = Parse(Environment.GetEnvironmentVariable(Variable));
-    internal static bool IsCandidate => ExplicitMode == "candidate";
-    static readonly IGpuBackendProvider? Candidate = IsCandidate ? new CppMetalProvider() : null;
+    internal static bool RunsCpp => ExplicitMode != "control";
+    static readonly IGpuBackendProvider? Control = RunsCpp ? null : KhaozEngineMetal.CreateControl();
 
     internal static void Prepare()
     {
@@ -22,10 +21,10 @@ internal static class MetalTestProvider
 
     static void Register()
     {
-        if (Candidate is null)
+        if (Control is null)
             KhaozEngineMetal.Register();
         else
-            GpuBackendProviders.Register(GpuBackendKind.MetalNative, Candidate);
+            GpuBackendProviders.Register(GpuBackendKind.MetalNative, Control);
     }
 
     internal static IGpuDevice CreateHeadless()

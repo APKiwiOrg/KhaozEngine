@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.KhaozNative;
+using static KhaozEngine.Native.Interop.khaoz_gpu_window_device_feature;
 
 namespace KhaozEngine.Gpu.Qualification;
 
@@ -56,8 +57,12 @@ public sealed record StartupVulkanIdentity(string AdapterKey, string Driver, Sta
     }
 }
 
+/// <summary>How the device learns that a presented image is free again.</summary>
+public enum StartupPresentCompletion { KhrFence, ExtFence, QueueIdle }
+
 public sealed record StartupVulkanPresentation(uint GraphicsQueue, uint PresentQueue, uint DriverId, string? DriverUuid,
-    uint ApiVersion, uint InstanceApiVersion, uint InstanceFeatures, uint DeviceFeatures, uint PresentMode)
+    uint ApiVersion, uint InstanceApiVersion, uint InstanceFeatures, uint DeviceFeatures, uint PresentMode,
+    StartupPresentCompletion? Completion)
 {
     internal static StartupVulkanPresentation Read(CppGpuWindowDevice device)
     {
@@ -65,6 +70,17 @@ public sealed record StartupVulkanPresentation(uint GraphicsQueue, uint PresentQ
         ReadOnlySpan<byte> uuid = facts.driver_uuid;
         return new(facts.graphics_queue_family, facts.present_queue_family, facts.driver_id,
             uuid.ContainsAnyExcept((byte)0) ? Convert.ToHexStringLower(uuid) : null, facts.api_version,
-            facts.instance_api_version, facts.instance_features, facts.device_features, facts.present_mode);
+            facts.instance_api_version, facts.instance_features, facts.device_features, facts.present_mode,
+            ReadCompletion((khaoz_gpu_window_device_feature)facts.device_features));
     }
+
+    static StartupPresentCompletion? ReadCompletion(khaoz_gpu_window_device_feature features)
+        => (features & (KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE | KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE
+            | KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE)) switch
+        {
+            KHAOZ_GPU_WINDOW_DEVICE_KHR_PRESENT_FENCE => StartupPresentCompletion.KhrFence,
+            KHAOZ_GPU_WINDOW_DEVICE_EXT_PRESENT_FENCE => StartupPresentCompletion.ExtFence,
+            KHAOZ_GPU_WINDOW_DEVICE_PRESENT_QUEUE_IDLE => StartupPresentCompletion.QueueIdle,
+            _ => null,
+        };
 }

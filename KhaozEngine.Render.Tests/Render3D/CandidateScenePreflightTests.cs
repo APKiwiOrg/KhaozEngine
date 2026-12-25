@@ -1,5 +1,4 @@
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Native;
@@ -16,7 +15,7 @@ public sealed class CandidateScenePreflightTests
     {
         using var fixture = new VulkanWaitFixture();
         fixture.LimitFragmentStorage();
-        using var device = Assert.IsType<CppGpuDevice>(KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device);
+        using var device = Assert.IsType<CppGpuDevice>(new CppVulkanProvider().CreateHeadless().Device);
 
         var refusal = Assert.Throws<LitReceiverNotSupportedException>(() =>
             new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm)));

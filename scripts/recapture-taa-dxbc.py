@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Recapture bundled temporal DXBC from the Windows FXC validation step.
+"""Recapture bundled temporal DXBC from the Windows FXC validation job.
 
 Dispatch cross-platform-gpu.yml with legs=direct3d11-native and dumpDxbc=true.
 DumpVisibilityDisassembly fails on purpose after printing the complete capture.
@@ -20,7 +20,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = ROOT / "KhaozEngine.Render.Tests" / "Fixtures" / "taa-visibility-dxbc-active"
-LEG = "direct3d11-native"
+JOB = "FXC shader validation"
 
 KEY = r"([\w.-]+)\|([\w-]+)\|(vertex|fragment)"
 DIGEST = r"([0-9a-f]{64})"
@@ -48,11 +48,10 @@ def download(run_id):
     head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if run["headSha"] != head:
         sys.exit(f"run {run_id} captured {run['headSha']}, but this checkout is {head}")
-    legs = [job for job in run["jobs"] if LEG in job["name"] and job["status"] == "completed"
-            and job["conclusion"] == "failure"]
-    if len(legs) != 1:
-        sys.exit(f"run {run_id} must have one failed {LEG} capture job")
-    return gh("run", "view", run_id, "--log", "--job", str(legs[0]["databaseId"]))
+    captures = [job for job in run["jobs"] if job["name"].endswith(JOB) and job["conclusion"] == "failure"]
+    if len(captures) != 1:
+        sys.exit(f"run {run_id} must have one failed {JOB} job")
+    return gh("run", "view", run_id, "--log", "--job", str(captures[0]["databaseId"]))
 
 
 def roster():

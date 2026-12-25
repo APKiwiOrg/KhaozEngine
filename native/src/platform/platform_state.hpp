@@ -10,6 +10,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -75,6 +76,12 @@ class Window {
                       const std::vector<khaoz_platform_gamepad>& gamepads, uint64_t new_id);
 
   private:
+    struct Finger {
+        SDL_TouchID touch;
+        SDL_FingerID id;
+        SDL_FPoint place;
+    };
+
     EventBuffer pending_;
     RetainedBatch retained_;
     int logical_width_{};
@@ -84,12 +91,16 @@ class Window {
     float pointer_x_{};
     float pointer_y_{};
     bool pointer_valid_{};
+    std::optional<Finger> finger_;
     bool captured_{};
     bool overrun_{};
     bool close_requested_{};
 
     void enqueue(khaoz_platform_event event, std::string_view utf8 = {});
     khaoz_platform_event pointer_event(khaoz_platform_event_kind kind, uint32_t event_modifiers) const;
+    void place_pointer(SDL_FPoint place);
+    void press(uint32_t button, bool down, uint32_t event_modifiers);
+    void touch(const SDL_TouchFingerEvent& event, uint32_t event_modifiers);
     void capture_changed(bool enabled, uint32_t event_modifiers);
     void seed_pointer();
 };
@@ -122,6 +133,7 @@ class Runtime {
     khaoz_status create(const khaoz_platform_window_settings& settings, khaoz_platform_window*& handle,
                         khaoz_platform_result& result);
     void destroy(Window& window);
+    void update_display_sleep() const;
     khaoz_status pump(khaoz_platform_result& result);
     khaoz_status set_capture(Window& window, bool enabled, khaoz_platform_result& result);
     khaoz_status poll(Window& window, const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result);

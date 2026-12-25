@@ -10,7 +10,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Leave the launch placement to the game (the zero value): the engine moves nothing, so a saved
         /// position restored through <see cref="IDisplaySettings.ApplyDisplay"/> is what the player sees.</summary>
         Saved = 0,
-        /// <summary>The primary monitor, which is index 0 (GLFW enumerates the primary monitor first).</summary>
+        /// <summary>The primary monitor, which is index 0.</summary>
         Primary = 1,
         /// <summary>The monitor with the greatest x origin (see <see cref="WindowPlacement.RightmostIndex"/>).</summary>
         Rightmost = 2,

@@ -19,8 +19,8 @@ internal static class VulkanBackendCreationChecks
         VulkanBackendCreationRefusal reason = VulkanBackendCreationRefusal.PhysicalDevicesMissing)
     {
         if (count != 0) return;
-        throw new VulkanBackendCreationStateException(reason,
-            "The native Vulkan backend found no physical device. That is a loader with no installed ICD behind it.")
+        throw new VulkanBackendCreationStateException(reason, VulkanDriverRemedy.Append(
+            "The native Vulkan backend found no graphics adapter. The Vulkan loader is installed and no driver answers it"))
         { PhysicalDeviceCount = count };
     }
 
@@ -43,10 +43,8 @@ internal static class VulkanBackendCreationChecks
             reasons.Add(names[i] + ": " + (rejections[i] ?? "no reason recorded"));
         }
         throw new VulkanBackendCreationStateException(AdapterRule(candidates, VulkanBackendCreationRefusal.EligibleDeviceMissing),
-            "No physical device on this machine can run the native Vulkan backend, on a machine whose support "
-            + "probe answered yes. Every device and its own reason: " + string.Join(". ", reasons)
-            + ". The probe and this call ask the same requirement method, so a disagreement means the machine "
-            + "changed between them.")
+            VulkanDriverRemedy.Append("No graphics adapter on this machine can run the native Vulkan backend. "
+                + "Every adapter and its reason: " + string.Join(". ", reasons)))
         { CandidateCount = candidates.Count, CandidateNames = names, CandidateRejections = rejections };
     }
 }

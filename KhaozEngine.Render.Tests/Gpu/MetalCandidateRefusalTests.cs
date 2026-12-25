@@ -531,9 +531,9 @@ public sealed class MetalCandidateRefusalTests
     }
 
     internal static string? SkipReason() =>
-        MetalTestProvider.IsCandidate && Environment.GetEnvironmentVariable("KE_GRAPHICS_BACKEND") == "metal-native"
+        MetalTestProvider.RunsCpp && GpuBackendSelector.Select() == GpuBackendKind.MetalNative
             ? GpuTestGate.SkipReason()
-            : "Requires the explicitly selected Metal candidate.";
+            : "Requires the C++ Metal provider on the Metal backend.";
 }
 
 sealed class MetalCandidateFactAttribute : FactAttribute

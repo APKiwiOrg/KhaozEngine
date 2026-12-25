@@ -429,7 +429,7 @@
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
-      "reason": "Requires the explicitly selected Metal candidate.",
+      "reason": "Requires the C++ Metal provider on the Metal backend.",
       "methods": [
         "KhaozEngine.Tests.Gpu.MetalBufferQueueGpuTests.A_fence_stays_pending_during_healthy_device_disposal",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.ABindOutsideARecordingIsRefusedAheadOfItsResource",
@@ -1034,6 +1034,8 @@
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
         "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
         "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_keeps_resources_until_the_window_drain_finishes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.GameApp_reports_the_terminal_drain_failure_after_the_window_closes",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_clipboard_registration_belongs_to_the_latest_live_owner",
@@ -1046,6 +1048,7 @@
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_loop_services_input_while_minimized_and_resizes_before_rendering_again",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_requests_on_a_maximized_or_minimized_window_take_effect",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_restore_settles_before_the_window_takes_its_place",
+        "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_scaled_window_opens_inside_the_usable_bounds",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_startup_refusal_names_only_library_failures",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_window_keeps_the_windowed_bounds_it_last_had",
         "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Native_window_returns_from_fullscreen_to_its_place",
@@ -1096,9 +1099,9 @@
       ]
     }
   ],
-  "control_only_hosts": [
-    "KhaozEngine.WorldMap.Gui.Tests"
-  ],
+  "stock_hosts": {
+    "KhaozEngine.WorldMap.Gui.Tests": "KhaozEngine.Tests.WorldMap.Gui.WorldMapViewSnapshotGoldenTests.Capture_SubmitsDrawsAfterEvictionAndViewDisposal"
+  },
   "known_control_findings": [
     {
       "issue": 1758,

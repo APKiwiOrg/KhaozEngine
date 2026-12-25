@@ -5,9 +5,9 @@ using KhaozEngine.Diagnostics;
 namespace KhaozEngine.Gpu.Metal.Internal
 {
     /// <summary>
-    /// The engine's native Metal backend as the GPU seam sees it. Registered by
-    /// <see cref="KhaozEngineMetal.Register"/> and consumed only through <see cref="IGpuBackendProvider"/>, so
-    /// nothing outside this package ever names an Objective-C handle.
+    /// The Objective-C bindings Metal backend as the GPU seam sees it. Created by
+    /// <see cref="KhaozEngineMetal.CreateControl"/> for comparison and consumed only through
+    /// <see cref="IGpuBackendProvider"/>, so nothing outside this package ever names an Objective-C handle.
     /// <para>
     /// BOTH CREATION PATHS ARE REAL AS OF ROW 15 (https://github.com/APKiwiOrg/KhaozEngine/issues/581).
     /// <see cref="IsSupported"/> acquires the device <c>KE_METAL_DEVICE</c> names and takes M-N4's four reads off

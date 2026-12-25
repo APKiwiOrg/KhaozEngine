@@ -1,7 +1,6 @@
 using System;
 using System.Text.Json;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
@@ -35,7 +34,7 @@ internal sealed class TexturedGoldenVulkanRun : IDisposable
         if (mode is null) return null;
         IGpuBackendProvider provider = mode switch
         {
-            "candidate" => Assert.IsType<CppVulkanProvider>(KhaozEngineVulkan.CreateCandidate()),
+            "candidate" => new CppVulkanProvider(),
             "control" => new VulkanBackendProvider(),
             _ => throw new ArgumentOutOfRangeException(ProviderVariable, mode, "Select candidate or control."),
         };

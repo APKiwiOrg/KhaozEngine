@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -344,30 +345,39 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("GraphicsBackendGlobalState")]
     public sealed class VulkanBackendRegistrationTests
     {
+        /// <summary>A test process runs the C++ provider unless the variable asks for the control.</summary>
         [Fact]
-        public void TheTestAssembly_RegistersTheRealNativeBackend()
+        public void TheTestAssembly_RegistersTheCppProvider_UnlessTheControlIsAskedFor()
         {
-            Assert.True(GpuBackendProviders.IsRegistered(GpuBackendKind.VulkanNative));
+            bool control = Environment.GetEnvironmentVariable("KE_VULKAN_TEST_PROVIDER") == "control";
 
-            IGpuBackendProvider provider = GpuBackendProviders.Require(GpuBackendKind.VulkanNative);
-            Assert.Same(typeof(KhaozEngineVulkan).Assembly, provider.GetType().Assembly);
+            Assert.IsType(control ? typeof(VulkanBackendProvider) : typeof(CppVulkanProvider),
+                GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
         }
 
-        /// <summary>
-        /// A repeated startup call is harmless, which matters because "call it once at startup" is advice rather
-        /// than something the type system enforces, and a game with two entry points can easily call it twice.
-        /// </summary>
+        /// <summary>A repeated startup call seats the same C++ provider.</summary>
         [Fact]
-        public void Register_IsIdempotent()
+        public void Register_SeatsOneCppProvider_HoweverOftenItIsCalled()
         {
             using var scope = new BackendProviderScope(GpuBackendKind.VulkanNative, provider: null);
             KhaozEngineVulkan.Register();
             IGpuBackendProvider first = GpuBackendProviders.Require(GpuBackendKind.VulkanNative);
+            Assert.IsType<CppVulkanProvider>(first);
 
             KhaozEngineVulkan.Register();
             KhaozEngineVulkan.Register();
 
             Assert.Same(first, GpuBackendProviders.Require(GpuBackendKind.VulkanNative));
+        }
+
+        [Fact]
+        public void CreateControl_ReturnsTheManagedProvider_AndRegistersNothing()
+        {
+            using var scope = new BackendProviderScope(GpuBackendKind.VulkanNative, provider: null);
+
+            Assert.IsType<VulkanBackendProvider>(KhaozEngineVulkan.CreateControl());
+
+            Assert.False(GpuBackendProviders.IsRegistered(GpuBackendKind.VulkanNative));
         }
 
         // The fourteenth append site, RequiresProvider answering provider-backed with no edit at all, is asserted

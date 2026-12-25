@@ -38,7 +38,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 using IGpuShaderSet set = device.Factory.CreateShaders(program);
                 set.EnsureCompilationReady();
-                if (!MetalTestProvider.IsCandidate) RequireFunctions(set, $"{assembly}/{program.Id}/{program.Variant}");
+                if (!MetalTestProvider.RunsCpp) RequireFunctions(set, $"{assembly}/{program.Id}/{program.Variant}");
                 programs++;
             }
 
@@ -64,7 +64,7 @@ namespace KhaozEngine.Tests.Gpu
             var program = GpuShaderBundle.FromAssembly(ShippedShaderBundles.For(assembly)).GetCompute(id, variant);
             using IGpuDevice device = MetalTestProvider.CreateHeadless();
             using IGpuComputeShader shader = device.Factory.CreateComputeShader(program);
-            if (!MetalTestProvider.IsCandidate)
+            if (!MetalTestProvider.RunsCpp)
                 Assert.False(Assert.IsType<MetalComputeShader>(shader).Function.IsNull);
             Assert.Equal((program.ThreadGroupSizeX, program.ThreadGroupSizeY, program.ThreadGroupSizeZ),
                 (shader.ThreadGroupSizeX, shader.ThreadGroupSizeY, shader.ThreadGroupSizeZ));

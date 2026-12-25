@@ -2704,6 +2704,9 @@ reads each core dump on the runner and deletes it, under the rules of
 kill leaves no core dump, so use the VSTest exit code and the counter
 alongside the existing blame sequence to investigate a missing test host.
 
+No workflow may upload a process dump. `scripts/tests/dump-uploads.test.py` reads every workflow and refuses an
+upload path that can take one, by its own name or with a folder that a dump option writes to.
+
 [Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls
 the native GPU, terrain and tooling workflows for pull requests, merge groups and untested pushes.
 

@@ -576,7 +576,8 @@ lifecycle lock. They describe device-wide native allocation, including internal/
 are separate from logical payload. `hasUnifiedMemory` supplies true, false or unknown provenance.
 Unified memory is shared CPU/GPU memory, not dedicated VRAM. Missing selectors and query failures
 retain typed Unsupported/Invalid allocation values with reasons. The number of live allocations, which
-Metal does not give, residency and a hard budget remain unsupported. `recommendedMaxWorkingSetSize` is a performance recommendation, not residency or a budget.
+Metal does not give, residency and a hard budget remain unsupported. `recommendedMaxWorkingSetSize` is
+a performance recommendation, not residency or a budget.
 
 Apple defines [counter sampling](https://developer.apple.com/documentation/metal/sampling-gpu-data-into-counter-sample-buffers),
 [execution width](https://developer.apple.com/documentation/metal/mtlcomputepipelinestate/threadexecutionwidth),

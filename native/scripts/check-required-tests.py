@@ -499,7 +499,12 @@ GROUND_CASES = {
                     "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
                     "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
                     "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
-                    "forest over coarse ground", "water over uneven ground", "Golden3D_SplatShadow")
+                    "forest over coarse ground", "water over uneven ground", "Golden3D_SplatShadow", "terrain from above",
+                    "terrain at a distance", "terrain in its colours", "terrain at a grazing angle",
+                    "terrain with its own sampler", "terrain layers before post", "terrain that casts")
+} | {
+    GROUND_CLASS + f'TerrainFixturesWithoutAPictureHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("albedo levels", "chunk sink", "blobs of props", "unload after the scene")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

@@ -1268,7 +1268,9 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
     /* A khaoz_render_ground_draw per ground run in draw order. Needs KEEPS_UPLOADS. */
-    KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64
+    KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64,
+    /* The scene color the post passes read, at the internal size with any smaller levels. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR = 65
 };
 
 /* A run of ground as the record bound it. */

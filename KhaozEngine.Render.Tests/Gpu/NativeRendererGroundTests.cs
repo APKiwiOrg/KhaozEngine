@@ -9,6 +9,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Render3D;
+using KhaozEngine.Tests.Terrain;
 using KhaozEngine.Tests.TileWorld;
 using Xunit;
 using Xunit.Abstractions;
@@ -171,6 +172,13 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
     [InlineData("forest over coarse ground")]
     [InlineData("water over uneven ground")]
     [InlineData(SplatFixture)]
+    [InlineData("terrain from above")]
+    [InlineData("terrain at a distance")]
+    [InlineData("terrain in its colours")]
+    [InlineData("terrain at a grazing angle")]
+    [InlineData("terrain with its own sampler")]
+    [InlineData("terrain layers before post")]
+    [InlineData("terrain that casts")]
     public void GroundFixturesHoldOnNative(string fixture)
     {
         var (world, relief) = (new GoldenTileWorldTests(), new TileGroundReliefGoldenTests(output));
@@ -197,8 +205,29 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
             "forest over coarse ground" => Forest,
             "water over uneven ground" => Shores,
             SplatFixture => new GoldenSnapshotTests(output).Golden3D_SplatShadow,
+            "terrain from above" => new SplatTerrainGridGoldenTests().SplatTerrainNearGolden_GridMatchesReference,
+            "terrain at a distance" => new SplatTerrainGridGoldenTests().SplatTerrainDistanceGolden_GridMatchesReference,
+            "terrain in its colours" => TerrainColours,
+            "terrain at a grazing angle" => new SplatTerrainDistanceGoldenTests(output)
+                .SplatTerrainDistanceGoldenIsTexturedAndLitAtGrazingDistance,
+            "terrain with its own sampler" => new TerrainSamplerOverrideGpuTests().SplatMaterialWithSamplerOverrideRendersTextured,
+            "terrain layers before post" => TerrainLayers,
+            "terrain that casts" => new TerrainShadowCastingGpuTests(output).Terrain_casts_only_when_the_scene_opts_in,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);
+
+        void TerrainColours()
+        {
+            new SplatTerrainGoldenTests(output).SplatTerrainGoldenIsTexturedNotWhite();
+            new TexturedTerrainRenderGpuTests().TexturedTerrainRendersLitAndTextured();
+        }
+
+        static void TerrainLayers()
+        {
+            var tests = new SplatRenderGpuTests();
+            tests.SplatTerrainReadsTheGrassAndImplicitSnowLayers(implicitSnow: false);
+            tests.SplatTerrainReadsTheGrassAndImplicitSnowLayers(implicitSnow: true);
+        }
 
         static void SteepWall()
         {
@@ -228,8 +257,48 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
         {
             using var scene = new ManyPointLightsScene();
             var tests = new ManyPointLightsGpuTests(scene);
-            tests.Every_other_receiver_keeps_its_only_contributing_light_when_it_is_queued_last(ManyPointLightsScene.Surface.TileGround);
-            tests.Perspective_clusters_preserve_receivers_during_orbit_and_near_plane_motion(ManyPointLightsScene.Surface.TileGround);
+            foreach (var surface in new[] { ManyPointLightsScene.Surface.TileGround, ManyPointLightsScene.Surface.SplatTerrain })
+            {
+                tests.Every_other_receiver_keeps_its_only_contributing_light_when_it_is_queued_last(surface);
+                tests.Perspective_clusters_preserve_receivers_during_orbit_and_near_plane_motion(surface);
+            }
+        }
+    }
+
+    // These keep no picture, so they hold native by their own assertions.
+    [NativeRendererCandidateTheory]
+    [InlineData("albedo levels")]
+    [InlineData("chunk sink")]
+    [InlineData("blobs of props")]
+    [InlineData("unload after the scene")]
+    public void TerrainFixturesWithoutAPictureHoldOnNative(string fixture)
+    {
+        Assert.Empty(SkinnedFixturePreview.Trace(RendererKind.Native, fixture switch
+        {
+            "albedo levels" => new SplatAlbedoMipReadbackGpuTests(output).HighMipOfSplatAlbedoIsARealBlurredDownsample,
+            "chunk sink" => ChunkSink,
+            "blobs of props" => Blobs,
+            "unload after the scene" => new SplatRenderGpuTests().UnloadSplatMaterial_AfterSceneDisposed_IsSafeNoOp,
+            _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
+        }));
+
+        static void ChunkSink()
+        {
+            var tests = new Scene3DChunkSinkDisposeGpuTests();
+            tests.Dispose_unloads_every_loaded_chunk_mesh();
+            tests.Dispose_is_idempotent();
+            tests.Dispose_keeps_the_caller_owned_material_by_default();
+            tests.Dispose_frees_the_material_when_ownsMaterial_is_set();
+        }
+
+        static void Blobs()
+        {
+            var tests = new PropBlobShadowGpuTests();
+            tests.DrawProps_registers_no_blob_at_the_default_Off_tier();
+            tests.DrawProps_registers_a_blob_once_the_resolved_tier_is_Blob();
+            tests.DrawProps_with_no_blob_table_registers_nothing_even_at_Blob_tier();
+            tests.Sink_Draw_registers_no_blob_once_the_cluster_has_swapped_to_its_merged_hlod_mesh();
+            tests.Sink_Draw_registers_blobs_for_individual_props_before_the_hlod_swap();
         }
     }
 

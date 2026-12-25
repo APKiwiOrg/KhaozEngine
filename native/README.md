@@ -1046,7 +1046,8 @@ point lights and clusters, atmosphere and underwater light. A frame that writes 
 program, whose set 2 is the camera's motion alone, so ground that moves by itself writes the motion of the world. Ground
 ignores dissolve in the main pass and follows it in the shadow maps. Tile ground needs feature 38 and splat ground
 features 37 and 39. Diagnostic kind 64 lists the mesh, the material, the program and the drawn instances of each ground
-run of the last record, for a renderer that keeps its uploads.
+run of the last record, for a renderer that keeps its uploads. Kind 65 reads back the scene color of the last record as
+the post passes found it.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.

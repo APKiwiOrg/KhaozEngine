@@ -50,7 +50,7 @@ namespace KhaozEngine.Tests.Terrain
                     regions.Add(new TerrainChunkRegion { OriginX = cx * size, OriginZ = cz * size, Size = size });
 
             var handles = new List<MeshHandle>();
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     var mat = scene.LoadTerrainMaterial(material);

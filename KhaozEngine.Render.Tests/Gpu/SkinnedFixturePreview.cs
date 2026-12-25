@@ -143,6 +143,16 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     internal static MotionTargetReadback ReadMotion(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeMotionTarget() : scene.ReadMotionTargetForTests();
 
+    /// <summary>The scene color of the renderer that drew the last frame, before the post passes.</summary>
+    internal static float[] ReadSceneColor(IGpuDevice device, Scene3D scene)
+    {
+        if (scene.LastFrameRenderer == RendererKind.Managed) return TemporalTextureIo.Read(device, scene.ColorTargetsForTests.ColorTex);
+        const uint kind = (uint)KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR;
+        var texels = new Half[scene.CopyNativeRecordedDiagnostics(kind, []) / Marshal.SizeOf<Half>()];
+        scene.CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(texels.AsSpan()));
+        return Array.ConvertAll(texels, channel => (float)channel);
+    }
+
     /// <summary>The render-relative cascade matrices of the renderer that drew the last frame.</summary>
     internal static Matrix4x4[] ReadCascadeFit(Scene3D scene)
     {

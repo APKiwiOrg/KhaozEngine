@@ -860,8 +860,10 @@ terrain may never cast, always casts, or casts in the middle three of nine frame
 both. The shadow maps are drawn again in the frames that change the rule and in no other. Three compare every level of
 every layer of both arrays, and one what the splat readback answers and refuses. The splat shadow golden, the tile world
 goldens, the steep wall, the slot, relief, feather and hex fixtures, the prop forest over coarse ground, the authored
-water over a saddle and over ten other shapes of ground, and the tile rows of the many lights fixture run on each
-renderer.
+water over a saddle and over ten other shapes of ground, and the tile and splat rows of the many lights fixture run on
+each renderer. So do the splat terrain goldens near and at a distance, the colour, grazing view, sampler and layer
+fixtures of splat terrain, and the one in which a ridge casts on request. The fixtures of the splat readback, the chunk
+sink, the blobs of props and the unloads keep no picture and hold the native renderer by their own assertions.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its

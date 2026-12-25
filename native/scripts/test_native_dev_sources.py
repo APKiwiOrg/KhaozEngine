@@ -174,7 +174,7 @@ class DevSourceCheck(unittest.TestCase):
         shutil.copy(NATIVE / "cmake/PrecompiledHeaders.cmake", cls.native / "cmake")
         (cls.native / "cmake/precompiled/standard.hpp").write_text(
             PRECOMPILED.format(width=cls.native / "src/width.hpp"))
-        (cls.native / ".gitignore").write_text("/out/\n__pycache__/\n")
+        (cls.native / ".gitignore").write_text("/out/\n__pycache__/\nobj/\n")
         for index in range(UNITS):
             (cls.native / f"src/unit{index}.cpp").write_text(f"int unit{index}() {{ return {index}; }}\n")
         for name, text in BASE.items():
@@ -281,6 +281,18 @@ class DevSourceCheck(unittest.TestCase):
             (self.native / "src" / name).unlink()
         self.dev_build()
         self.assertEqual(self.check(), (1, set(), {"gone-elsewhere.hpp"}), self.output)
+
+    def test_an_ignored_header_read_by_the_build_is_missing_from_a_checkout(self):
+        folder = self.native / "src/obj"
+        folder.mkdir()
+        self.addCleanup(shutil.rmtree, folder)
+        self.write({"obj/private.hpp": SMALL.format(name="local_value"),
+                    "unit5.cpp": '#include "obj/private.hpp"\nint unit5() { return local_value(); }\n'})
+        self.dev_build()
+        self.assertEqual(self.check(), (1, set(), {"obj/private.hpp"}), self.output)
+        self.run_tool("git", "add", "-f", "src/obj/private.hpp")
+        self.addCleanup(self.run_tool, "git", "reset", "-q", "--", "src/obj/private.hpp")
+        self.assertEqual(self.check(), (0, set(), set()), self.output)
 
     def test_the_check_names_each_changed_file_that_no_unit_reads(self):
         added = {"lone.hpp": "broken\n", "other.cpp": "broken\n"}

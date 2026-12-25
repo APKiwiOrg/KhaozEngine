@@ -99,7 +99,8 @@ the lint database below.
 [`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
 does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
 build. It takes every path under `native/` that changed since the merge base with `origin/main`, and every other
-changed file that the build reads. A path passes only when the script can show that everything that reads it was parsed
+changed file that the build reads. An ignored input outside this build folder is `UNCHECKED` because a clean checkout
+lacks it. A path passes only when the script can show that everything that reads it was parsed
 or compiled without the precompiled header:
 
 - Ninja's dependency log names the units that read a file, whatever kind of file it is.

@@ -67,6 +67,7 @@
     "KhaozEngine.Tests.Gpu.MetalResourceGpuTests.",
     "KhaozEngine.Tests.Gpu.MetalResourceSetGpuTests.DisposingASet_ReleasesNothingItNamed",
     "KhaozEngine.Tests.Gpu.RecordTimeUniformRewriteGpuTests.",
+    "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.",
     "KhaozEngine.Tests.TileEdit.RenderServiceTests."
   ],
   "control_only_cases": {

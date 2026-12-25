@@ -95,9 +95,8 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
         methods.update(tuple(entry) for entry in VK["positive"] if entry[0] == RENDER)
         theories.update({row["method"]: row["suffixes"] for group in VK["required_theory_rows"].values() for row in group})
         methods.update((RENDER, name) for name in theories)
-    skip = next(item for item in VK["skips"] if item.get("provider") == "candidate" and item["assembly"] == RENDER)
     if exceptions:
-        methods.update([(RENDER, "Example.Optional"), (RENDER, skip["methods"][0])])
+        methods.add((RENDER, "Example.Optional"))
     roots, records = {}, []
     adapter, version = "llvmpipe", 1
     if leg == V["EVIDENCE"]["WINDOWS"]:
@@ -110,8 +109,6 @@ def vulkan(folder, scope, provider, stage, *, ordinary=False, filename="suite.js
             if assembly in VK["stock_hosts"]:
                 stdout = "KE_GPU_STOCK_PROVIDER " + V["EVIDENCE"]["PROVIDERS"]["stock"][0]
             outcome, message = "Passed", ""
-            if exceptions and method == skip["methods"][0] and provider == "candidate":
-                stdout, outcome, message = "", "NotExecuted", skip["reason"]
             if method == "Example.Optional":
                 outcome, message = "Failed", "same result"
                 stdout += '\nKE_VULKAN_FAILURE [{"type":"Xunit.Sdk.TrueException"}]'

@@ -49,7 +49,7 @@ set_tests_properties(rows.slow PROPERTIES TIMEOUT 2)
 add_test(NAME rows.switch COMMAND rows-tests first --khaoz-expect-cases=1)
 add_test(NAME rows.twice COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:rows-tests>"
     -P "${PROJECT_SOURCE_DIR}/src/twice.cmake")
-foreach(name absolute selector exclusive temporary)
+foreach(name absolute selector exclusive temporary marker)
     add_test(NAME rows.${name} COMMAND rows-tests ${name})
 endforeach()
 add_test(NAME rows.inverted COMMAND rows-tests failing)
@@ -140,6 +140,7 @@ static bool passes(const char* name) {
         fclose(file);
         return value == 3;
     }
+    if (is("marker")) return first(rows) == 3 && access(getenv("KHAOZ_NATIVE_BREAK_REACHED"), F_OK) != 0;
     if (is("selector")) return first(rows) == 3 && strcmp(getenv("KHAOZ_NATIVE_BREAK"), "selector") != 0;
     if (is("first")) return first(rows) == 3;
     if (is("other")) return first(others) == 3;
@@ -150,7 +151,13 @@ static bool passes(const char* name) {
     if (is("area")) return known_area == 9;
     if (is("area-agrees")) return area(side) == known_area;
     if (is("edge")) return known_edge == 12;
-    if (is("not-reached")) return strcmp(getenv("KHAOZ_NATIVE_BREAK"), "control") == 0;
+    if (is("not-reached")) {
+        FILE* choice = fopen(getenv("KHAOZ_NATIVE_BREAK"), "r");
+        int number = 0;
+        const bool clean = fscanf(choice, "%d", &number) == 1 && number <= 0;
+        fclose(choice);
+        return clean;
+    }
     return !is("failing");
 }
 int main(int count, char** arguments) {
@@ -367,13 +374,14 @@ class CppRuns(unittest.TestCase):
         names = ("switch", "selector", "temporary", "exclusive", "busy", "occupied")
         faults = [first_fault(name, harmless, "rows." + (name if i < 3 else "exclusive"))
                   for i, name in enumerate(names)]
+        faults.append(first_fault("marker", harmless, "rows.marker"))
         faults.append(first_fault("slow", harmless, "rows.slow", expect="hang"))
         with tempfile.TemporaryDirectory(dir=self.tree.scratch) as tmp:
             status, results, log = self.run_faults(faults, TMP=tmp, EXCLUSIVE=str(self.tree.scratch / "resource"))
         self.assertEqual(status, 1, log)
         for item in faults:
             with self.subTest(fault=item["name"]):
-                self.assertEqual(results[item["name"]], "unclear" if item["name"] == "slow" else "survived", log)
+                self.assertEqual(results[item["name"]], "unclear" if item["name"] in ("slow", "marker") else "survived", log)
 
     def test_the_whole_list_gets_its_outcomes_and_leaves_the_tree_alone(self):
         faults = [*CAUGHT, *(fault for fault, _ in HARMLESS)]

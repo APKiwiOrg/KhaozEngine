@@ -311,6 +311,7 @@ class TestRun:
     status: int
     limit: float
     output: str
+    interrupted: bool = False
 
     def passed(self, entry):
         return sum(matches(entry, full, display) for full, display, outcome in self.rows if outcome == "Passed")
@@ -321,7 +322,7 @@ class TestRun:
                   if outcome == "Failed" and any(matches(entry, full, display) for entry in expected)]
         if self.status is None:
             return ending_of(None, self.limit)
-        if HOST_CRASH in self.output:
+        if self.interrupted:
             return "crash", HOST_CRASH
         if failed and self.status == 1:
             return "failure", failed[0]
@@ -343,9 +344,9 @@ def run_tests(folder, name, entries, scratch, environment, host):
         ["dotnet", "exec", "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"), str(program),
          str(folder / f"{name}.dll"), str(results), *entries], LIMIT, cwd=folder, env=environment)
     rows = json.loads(results.read_text()) if results.exists() else []
-    if not results.exists() and Path(f"{results}.started").exists() and status != 2:
-        output = HOST_CRASH
-    return TestRun(rows, status, LIMIT, output)
+    interrupted = not results.exists() and Path(f"{results}.started").exists() and (
+        status in (0, 1) or ending_of(status, LIMIT)[0] == "crash")
+    return TestRun(rows, status, LIMIT, output, interrupted)
 
 
 def run_faults(run, faults, built, record):
@@ -380,7 +381,7 @@ def judge(run, fault, built):
     ending, detail = result.ending({test: control.passed(test) for test in fault.tests})
     expected = Counter((full, display) for full, display, _ in control.rows)
     actual = Counter((full, display) for full, display, _ in result.rows)
-    if actual - expected or (ending == "passed" and actual != expected):
+    if actual - expected or (ending in ("failure", "passed") and actual != expected):
         return "unclear", f"{names}, different test cases"
     if ending == "passed":
         return "survived", names

@@ -316,14 +316,14 @@ def judge(build, run, fault, places):
     for test in fault.tests:
         limit = float(build.properties(test).get("TIMEOUT", LIMIT))
         result = run_test(build, run, place, test, number, limit)
-        control = run_test(build, run, clean, test, 0, limit)
+        control = run_test(build, run, clean, test, -number, limit)
         reaches = result.reached if number else result.loaded
         touched |= reaches
         if control.ending != "passed":
             return "unclear", f"{test} without the fault, {control.detail}\n{last_lines(control.output)}"
         if result.ending == "passed":
             continue
-        if not reaches or not control.loaded:
+        if not reaches or not (control.reached if number else control.loaded):
             doubts.append(f"{test}, before it reached the fault")
         elif result.ending == "failure" and DOCTEST_RESULT in control.output and DOCTEST_RESULT not in result.output:
             doubts.append(f"{test}, missing test result")

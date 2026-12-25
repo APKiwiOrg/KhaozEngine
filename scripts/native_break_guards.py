@@ -158,7 +158,7 @@ def guarded_source(text, path, faults, numbers, support, diagnose=False):
         pieces.append(text[position:body.start + 1])
         for fault, broken in chosen[body]:
             location = f'\n#line 1 "khaoz-break:{fault.name}"\n' if diagnose else line(body.start)
-            pieces.append(f"if (KHAOZ_BREAK_CHOSEN({numbers[fault.name]})) {{ khaoz_break::reached();"
+            pieces.append(f"if (khaoz_break::select({numbers[fault.name]})) {{"
                           f"{location}{broken}\n}} else ")
         pieces.extend(("{", line(body.start), text[body.start + 1:body.end], "\n}", line(body.end)))
         position = body.end
@@ -171,7 +171,6 @@ def support_header():
     return f"""#pragma once
 #include <cstdio>
 #include <cstdlib>
-#define KHAOZ_BREAK_CHOSEN(number) (khaoz_break::chosen == (number))
 namespace khaoz_break {{
 inline int find() {{
     if (const char* path = std::getenv("KHAOZ_NATIVE_BREAK"))
@@ -182,7 +181,7 @@ inline int find() {{
             if (valid)
                 return number;
         }}
-    return -1;
+    return 0;
 }}
 inline const int chosen = find();
 __attribute__((noinline, cold)) inline void reached() {{
@@ -193,6 +192,11 @@ __attribute__((noinline, cold)) inline void reached() {{
         return true;
     }}();
     static_cast<void>(recorded);
+}}
+inline bool select(int number) {{
+    if (chosen == number || chosen == -number)
+        reached();
+    return chosen == number;
 }}
 }} // namespace khaoz_break
 """

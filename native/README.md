@@ -143,7 +143,7 @@ does not stop the other faults. Disabled CTest cases and unsupported result or s
 C# uses the xUnit v2 runner from the test output in a new process for each invocation. It requires the same
 case names on both sides and applies the environment from the managed codec settings unless native tests are enabled.
 
-The runner checks for entry into a guarded function. For a separate C++ build it can see only that the changed
+The runner checks for entry into a guarded function on both runs. For a separate C++ build it can see only that the changed
 object loaded, and for C# it checks the named test results. It cannot isolate a fixed port, a service, a cache or file
 at an absolute path, a process outside the run, or nondeterminism in the test. Use self-contained tests. A change to
 the C++ build during testing invalidates the results. Check that folder and rebuild it before trying again, since the

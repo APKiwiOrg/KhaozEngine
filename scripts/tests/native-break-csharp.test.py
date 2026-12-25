@@ -214,14 +214,18 @@ class Endings(unittest.TestCase):
         }
         for ending, (rows, status, output) in cases.items():
             with self.subTest(ending):
-                self.assertEqual(TestRun(rows, status, 60, output).ending(expected)[0], ending)
+                self.assertEqual(TestRun(rows, status, 60, output, ending == "crash").ending(expected)[0], ending)
         with self.subTest("another test failed"):
             self.assertEqual(TestRun([("B.Other", "B.Other", "Failed")], 1, 60, "").ending(expected)[0], "lost")
+
+    def test_test_output_cannot_report_a_host_crash(self):
+        result = TestRun([("A.Named", "A.Named", "Passed")], 0, 60, HOST_CRASH)
+        self.assertEqual(result.ending({"A.Named": 1})[0], "passed")
 
     def test_a_result_cannot_hide_how_the_host_ended(self):
         for status, evidence, ending in ((None, "", "hang"), (1, HOST_CRASH, "crash"), (0, "", "lost")):
             with self.subTest(ending=ending):
-                result = TestRun([("A.Named", "A.Named", "Failed")], status, 60, evidence)
+                result = TestRun([("A.Named", "A.Named", "Failed")], status, 60, evidence, ending == "crash")
                 self.assertEqual(result.ending({"A.Named": 1})[0], ending)
 
 

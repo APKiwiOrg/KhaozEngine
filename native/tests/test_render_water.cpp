@@ -1,3 +1,4 @@
+#include "render/buffer_limits.hpp"
 #include "render/frame_packet.hpp"
 
 #include <doctest/doctest.h>
@@ -125,6 +126,32 @@ TEST_SUITE("RenderWater") {
         CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_WATER_PLANES);
         CHECK(refusal.expected == most);
         CHECK(refusal.actual == most + 1);
+    }
+
+    TEST_CASE("PlanesAndSurfacesShareTheSlotsOf32Bits") {
+        // A 32-bit size names 3,355,443 slots of 1280 bytes, whichever kind of body takes them.
+        CHECK(items_left(sizeof(water_slot), 0) == 3'355'443);
+        CHECK(items_left(sizeof(water_slot), 3'355'442) == 1);
+        CHECK(items_left(sizeof(water_slot), 3'355'443) == 0);
+        CHECK(items_left(sizeof(water_slot), UINT64_C(1) << 40U) == 0);
+    }
+
+    TEST_CASE("ACopyNeverReportsASizeItCannotName") {
+        CHECK(reported_size(UINT32_MAX) == UINT32_MAX);
+        CHECK_FALSE(reported_size(uint64_t{UINT32_MAX} + 1).has_value());
+
+        const std::array source{std::byte{1}, std::byte{2}};
+        std::array<std::byte, 3> output{};
+        uint32_t size = 7;
+        CHECK(copy_payload(source, nullptr, 0, size));
+        CHECK(size == 2);
+        CHECK_FALSE(copy_payload(source, nullptr, 2, size));
+        CHECK_FALSE(copy_payload(source, output.data(), 1, size));
+        CHECK(output[0] == std::byte{});
+        CHECK(copy_payload(source, output.data(), 3, size));
+        CHECK(output == std::array{std::byte{1}, std::byte{2}, std::byte{}});
+        CHECK(copy_payload({}, output.data(), 0, size));
+        CHECK(size == 0);
     }
 
     TEST_CASE("OnlyBodiesTheRendererDrawsAreAdmitted") {

@@ -1359,7 +1359,8 @@ color, the width in display pixels, what hides the border, the range of its part
 the internal image exceeds the displayed one, which the producer takes so that it matches .NET bit for bit. Part rows
 (kind 39) are 120 bytes: a mesh key, a transform with the exact integer anchor of a rigid row, the dissolve pair, the
 kind of mesh and the bones of a skinned part. Prepare refuses a range that ends outside the part rows with
-`OUTLINE_PART_RANGE` and names the group.
+`OUTLINE_PART_RANGE` and names the group. Groups can share parts, and the first group whose parts no longer fit the
+one buffer of 256-byte slots is refused with `BLOCK_COUNT`.
 
 The outline bones (kind 60) are 64-byte matrices, composed like those of the bone palette. They are a stream of their
 own, because an outline keeps the pose its caller gave it, which can differ from the pose of the body, and needs no
@@ -1423,7 +1424,8 @@ correction (kind 36) and says whether there is one, because .NET inverts a matri
 on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
 reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
 than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`. A bounded surface that names a missing
-look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold with `BLOCK_COUNT`.
+look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold behind the planes with
+`BLOCK_COUNT`.
 
 Water (19) needs at least one plane or bounded surface, and `WATER_PLANES`, `WATER_CLIPMAP`,
 `WATER_COLUMN_LIGHT`, `WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS`, `WATER_OCEAN` and

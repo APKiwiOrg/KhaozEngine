@@ -1,4 +1,5 @@
 #include "frame_packet.hpp"
+#include "buffer_limits.hpp"
 #include "frame_packet_blocks.hpp"
 #include "outline_rows.hpp"
 #include "packet_rows.hpp"
@@ -442,16 +443,23 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
 
 bool validate_water_surfaces(const frame_packet& frame, const block_ranges& ranges,
                              khaoz_render_refusal& refusal) noexcept {
+    const auto bad_surfaces = [&](khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+        return invalid(refusal, {.reason = reason,
+                                 .expected = expected,
+                                 .actual = actual,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_SURFACES),
+                                 .kind = KHAOZ_RENDER_BLOCK_WATER_SURFACES});
+    };
     const auto looks = packet_row_count<khaoz_render_water_look>(frame.water_looks);
     const auto count = packet_row_count<khaoz_render_water_surface>(frame.water_surfaces);
+    // The slots of the surfaces follow those of the planes in one buffer.
+    const auto left = items_left(sizeof(water_slot), packet_row_count<khaoz_render_water_plane>(frame.water_planes));
+    if (count > left)
+        return bad_surfaces(KHAOZ_RENDER_REASON_BLOCK_COUNT, left, count);
     for (std::size_t index = 0; index < count; ++index) {
         const auto look = packet_row<khaoz_render_water_surface>(frame.water_surfaces, index).look;
         if (look >= looks)
-            return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_WATER_ROW,
-                                     .expected = looks,
-                                     .actual = look,
-                                     .index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_SURFACES),
-                                     .kind = KHAOZ_RENDER_BLOCK_WATER_SURFACES});
+            return bad_surfaces(KHAOZ_RENDER_REASON_WATER_ROW, looks, look);
     }
     return true;
 }
@@ -460,17 +468,25 @@ bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, sk
                        khaoz_render_refusal& refusal) noexcept {
     const auto parts = packet_row_count<khaoz_render_outline_part>(frame.outline_parts);
     const auto groups = packet_row_count<khaoz_render_outline_group>(frame.outline_groups);
+    const auto bad_group = [&](std::size_t index, khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+        refusal.descriptor_value = static_cast<uint32_t>(index);
+        return invalid(refusal, {.reason = reason,
+                                 .expected = expected,
+                                 .actual = actual,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
+                                 .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
+    };
+    // Groups can share parts, and each takes slots of its own for them.
+    uint64_t taken = 0;
     for (std::size_t index = 0; index < groups; ++index) {
         const auto group = packet_row<khaoz_render_outline_group>(frame.outline_groups, index);
         const auto end = uint64_t{group.first_part} + group.part_count;
-        if (end <= parts)
-            continue;
-        refusal.descriptor_value = static_cast<uint32_t>(index);
-        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE,
-                                 .expected = parts,
-                                 .actual = end,
-                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
-                                 .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
+        if (end > parts)
+            return bad_group(index, KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, parts, end);
+        const auto left = items_left(sizeof(outline_slot), taken);
+        if (group.part_count > left)
+            return bad_group(index, KHAOZ_RENDER_REASON_BLOCK_COUNT, left, group.part_count);
+        taken += group.part_count;
     }
     const auto failure = check_outline_poses(frame.outline_parts,
                                              packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes);

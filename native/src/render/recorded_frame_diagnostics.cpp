@@ -1,9 +1,9 @@
 #include "recorded_frame_diagnostics.hpp"
 
 #include "abi/abi_guard.hpp"
+#include "buffer_limits.hpp"
 
 #include <algorithm>
-#include <cstring>
 
 namespace khaoz::render {
 
@@ -52,19 +52,13 @@ khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, 
     }
 
     const auto payload = reader->read(*this);
-    output.size = static_cast<uint32_t>(payload.size());
-    if (output.destination == nullptr && output.capacity == 0)
-        return KHAOZ_OK;
-    if (output.destination == nullptr || output.capacity < output.size) {
+    if (!copy_payload(payload, output.destination, output.capacity, output.size)) {
         refusal.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
-        refusal.expected = output.size;
+        refusal.expected = payload.size();
         refusal.actual = output.destination == nullptr ? 0 : output.capacity;
         abi::set_last_error("The recorded diagnostics destination is too small");
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     }
-
-    if (!payload.empty())
-        std::memcpy(output.destination, payload.data(), payload.size());
     return KHAOZ_OK;
 }
 

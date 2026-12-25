@@ -1,5 +1,6 @@
 #pragma once
 
+#include "buffer_limits.hpp"
 #include "frame_packet.hpp"
 
 #include <array>
@@ -176,7 +177,7 @@ inline constexpr std::array frame_packet_blocks{
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_SILHOUETTES,
                        .stride = sizeof(khaoz_render_silhouette),
                        .payload = packet_member<&frame_packet::silhouettes>(),
-                       .max_count = std::numeric_limits<uint32_t>::max()},
+                       .max_count = static_cast<uint32_t>(most_items(sizeof(silhouette_slot)))},
     frame_packet_block{.kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS,
                        .stride = sizeof(khaoz_render_outline_group),
                        .payload = packet_member<&frame_packet::outline_groups>(),

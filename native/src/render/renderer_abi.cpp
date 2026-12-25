@@ -1,5 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "asset_failure.hpp"
+#include "buffer_limits.hpp"
 #include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
 
@@ -471,18 +472,13 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
             }
-            *size = static_cast<uint32_t>(image.size());
-            if (destination == nullptr && capacity == 0)
-                return KHAOZ_OK;
-            if (destination == nullptr || capacity < *size) {
+            if (!khaoz::render::copy_payload(image, destination, capacity, *size)) {
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY;
-                details.expected = *size;
+                details.expected = image.size();
                 details.actual = destination == nullptr ? 0 : capacity;
                 return refuse(refusal, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, details,
                               "The packed image destination is too small");
             }
-            if (!image.empty())
-                std::memcpy(destination, image.data(), image.size());
             return KHAOZ_OK;
         });
     });

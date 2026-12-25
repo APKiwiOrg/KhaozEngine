@@ -1485,7 +1485,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
-/* largest grid with BLOCK_COUNT. */
+/* largest grid with BLOCK_COUNT. So it does with more bounded surfaces, or parts of outline groups, than still fit */
+/* the buffer their slots go to. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */
@@ -1531,7 +1532,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 /* its uploads differ. */
 /* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
 /* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
-/* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */
+/* bytes and actual to the supplied capacity (zero for null), and still returns the image size. An image larger */
+/* than 32 bits can name is refused that way too, and returns zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
                                                                  uint32_t capacity, uint32_t* size, uint32_t kind,
                                                                  khaoz_render_refusal* refusal);

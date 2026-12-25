@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
+#include <memory>
 #include <optional>
 #include <span>
 
@@ -204,6 +205,36 @@ TEST_SUITE("RenderHighlights") {
         packet.groups[1] = group_of(0, 1);
         packet.header.block_count = 2;
         refuses(0, 1);
+    }
+
+    TEST_CASE("GroupsThatShareTheirPartsFitOneBufferOfSlots") {
+        constexpr uint32_t rows = 4096;
+        struct outline_packet {
+            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(outline_packet), 3};
+            std::array<khaoz_render_packet_block, 3> blocks{{
+                {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(outline_packet, view), sizeof(view), 1, sizeof(view), 0},
+                {KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS, offsetof(outline_packet, groups), sizeof(groups), rows,
+                 sizeof(khaoz_render_outline_group), 0},
+                {KHAOZ_RENDER_BLOCK_OUTLINE_PARTS, offsetof(outline_packet, parts), sizeof(parts), rows,
+                 sizeof(khaoz_render_outline_part), 0},
+            }};
+            khaoz_render_frame_view view{};
+            std::array<khaoz_render_outline_group, rows> groups{};
+            std::array<khaoz_render_outline_part, rows> parts{};
+        };
+        const auto packet = std::make_unique<outline_packet>();
+        packet->groups.fill(group_of(0, rows));
+        frame_packet decoded;
+        khaoz_render_refusal refusal{};
+        // 4096 times 4096 slots of 256 bytes are one more than a 32-bit size names.
+        CHECK_FALSE(read_frame_packet(packet.get(), sizeof(outline_packet), decoded, refusal));
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS);
+        CHECK(refusal.descriptor_value == rows - 1);
+        CHECK(refusal.expected == rows - 1);
+        CHECK(refusal.actual == rows);
+        packet->groups.back().part_count = rows - 1;
+        CHECK(read_frame_packet(packet.get(), sizeof(outline_packet), decoded, refusal));
     }
 
     TEST_CASE("AHighlightFeatureNeedsRowsToDraw") {

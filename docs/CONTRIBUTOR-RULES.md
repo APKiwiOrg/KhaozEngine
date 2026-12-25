@@ -264,6 +264,21 @@ In this repository:
   value from prose, so a rule 9 value moves onto a structured member of the thrown exception (the refusal
   bullet under "Engine code and test contracts") and the test asserts that member. It is never a deleted
   assertion and never an exemption.
+- Rule 10 for CTest cases that guard C++ and for C# tests that guard C# is shown with
+  `python3 -B scripts/native-break.py LIST.toml` on macOS or Linux, not by editing a source, building it and restoring
+  it by hand. The list gives each deliberate fault a name, a file, the old and the new text and the tests that have to
+  fail. The top of the script describes its keys. The tool runs those tests without a fault first, then each fault up
+  to its first failing test, and names what was caught, what survived and what did not run. It exits with 0 only when
+  every fault was caught.
+  - C++ faults read the finished [development build](../native/README.md#local-development-build), or another Clang
+    build given with `--build`. C# faults read the Release output of their test project. Build either one first. The
+    faults go into a folder outside the tree, so a stopped run leaves the tree and its builds as they were.
+  - Faults inside a function are compiled once, each behind a guard. Set `own-build = true` for a fault about floating
+    point contraction, inlining or data layout, because a guard can hide it. Such a fault that no test executes
+    counts as survived, while behind a guard the tool can tell that it was not reached.
+  - `--shard I/N` runs one part of a long list, and `--list` names the faults in each part.
+  - A run is never evidence for a gate, and neither is any other build with precompiled headers. The tests still have
+    to pass in a shipping build.
 - Rule 12's category is excluded by every default filter (`product-ci.yml`, `ci.yml`,
   `cross-platform-gpu.yml`). Run it on demand with the cross-platform-gpu `renderTestFilter` input set to
   `Category=Diagnostic`. Issue #491 is the precedent: a wall-clock bound that flaked on a loaded shared runner.

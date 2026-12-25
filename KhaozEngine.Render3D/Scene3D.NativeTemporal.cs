@@ -82,7 +82,7 @@ public sealed partial class Scene3D
     {
         var aa = ResolvedAa();
         var temporal = Post.Temporal;
-        _preparedForward = TemporalActive ? ActiveCamera.Forward : default;
+        _preparedForward = TemporalActive ? _packetForward : default;
         if (!TemporalActive && aa.Mode == AntiAliasingMode.None && temporal.Upscale == TemporalUpscale.Native &&
             request.Requested == TemporalHistoryDetail.Fine)
             return null;

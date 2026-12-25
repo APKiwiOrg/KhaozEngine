@@ -342,7 +342,8 @@ P4_MOTION_CASES = {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
     for dropped in ("hdr-off", "replaced", "restored", "refused")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererMotionTests.AFailedFirstPreparationLeavesTheCutForItsRetry(width: 96, height: 64)",
+    'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.ACutCountsForTheFirstViewThatCarriesIt(request: "failed preparation")',
+    'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.ACutCountsForTheFirstViewThatCarriesIt(request: "handed back")',
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraAspectOnlyWhenRecorded(outcome: "{outcome}")'
     for outcome in ("dropped", "refused", "throwing", "throwing-first", "recorded")

@@ -71,7 +71,7 @@ public sealed partial class Scene3D
             blob_ground_y_tolerance = shadows.BlobGroundYTolerance,
             blob_ground_max_step = shadows.BlobGroundMaxStep,
         };
-        Put(shadow.camera_forward, ActiveCamera.Forward);
+        Put(shadow.camera_forward, _packetForward);
         Put(shadow.blob_color, shadows.BlobColor.ToVector4());
         var live = Vector3.Normalize(Post.LightDirection);
         var direction = _captureShadowDomain is { } fixedDomain ? -fixedDomain.DirectionToLight : live;

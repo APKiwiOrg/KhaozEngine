@@ -99,6 +99,10 @@ anything, and the managed renderer throws there too, because its water state adv
 Queue both forms of `DrawWater` before `PrepareFrame`. A native scene refuses a `WaterSurfaceMesh`
 queued after it with the `InvalidOperationException` a late `WaterPlane` raises on either renderer.
 
+A native view asks its camera for the matrices, the eye and the direction once, when it is captured, and draws
+from that answer. A getter must not change the scene, because each renderer asks at its own moments. The setter
+of `RenderOrigin` may, and what it changes after the capture, a `CameraCut` included, counts for the next view.
+
 A draw that throws or that the renderer refuses restores `Camera.AspectRatio`, the camera's
 `RenderOrigin`, the frame view and the latches, and delivers nothing. It cannot undo what a
 camera did when its matrices were read, such as a follow camera's boom response, which a managed

@@ -84,7 +84,7 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
             (house, null, false), (house, far, false), (moved, null, false), (wide, far, false), (null, house, false),
             (wide, null, false), (wide, null, true), (house, far, true), (moved, moved, true), (wide, house, true),
         ];
-        // The camera sets the other cut after both renderers latched the view, or with another look when native returns its origin.
+        // The camera sets the other cut when managed asks it again while drawing, or with another look when native returns its origin.
         bool later = between == "later view", handedBack = between == "handed back", byCamera = handedBack || between == "direction read";
         ColorGradeLut look = NativeGradeFaultTests.SolidLook(new(.9f, .3f, .1f)),
             otherLook = NativeGradeFaultTests.SolidLook(new(.1f, .3f, .9f));
@@ -113,10 +113,15 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
                         scene.InteriorCut = step.Between;
                         if (handedBack) scene.Post.ColorGrade.Look = otherLook;
                     }
+                    int reads = 0;
+                    void ChangeAfterTheFirstRead()
+                    {
+                        if (++reads > 1) Change();
+                    }
                     // Only a camera that arrives after Begin gets an origin back that it did not have.
                     scene.CameraOverride = new HandedBackCamera(camera)
                     {
-                        HandedBack = handedBack ? Change : null, DirectionRead = handedBack ? null : Change,
+                        HandedBack = handedBack ? Change : null, DirectionRead = handedBack ? null : ChangeAfterTheFirstRead,
                     };
                 }
                 else if (index > 0)
@@ -139,11 +144,17 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
             {
                 if (CompareRepeats(device, $"interior_cut_first_view_{observed}", repeats, managed, native, Width, Height, output))
                     repeated++;
-                if (byCamera) Assert.Equal(observed + 1, changes[native]);
-                if (between == "direction read") Assert.Equal(observed + 1, changes[managed]);
+                if (handedBack) Assert.Equal(observed + 1, changes[native]);
+                else if (byCamera)
+                {
+                    Assert.False(changes.ContainsKey(native), "Native asked the camera of a view twice.");
+                    Assert.Equal(observed + 1, changes[managed]);
+                    // The lamps cast from the second frame on.
+                    Assert.Equal(observed > 0, managed.LastShadowPassDiagnostics.PointFaceDrawCalls > 0);
+                }
                 PairedInteriorCut.Compare(device, managed, native, trace, steps[observed++].Field);
             });
-        Assert.Equal(later ? steps.Length - 1 : 0, repeated);
+        Assert.Equal((steps.Length, later ? steps.Length - 1 : 0), (observed, repeated));
         CheckValidation(device);
     }
 

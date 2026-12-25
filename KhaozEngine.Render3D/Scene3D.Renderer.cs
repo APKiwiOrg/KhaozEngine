@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -13,6 +14,9 @@ public sealed partial class Scene3D
     NativeFramePacketWriter? _managedFramePacket;
     khaoz_render_environment_settings _preparedNativeEnvironment;
     IIsoCamera3D? _preparedOriginCamera;
+
+    // A camera is caller code and can change the scene when it is asked, so a packet takes one answer from it.
+    Vector3 _packetEye, _packetForward;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -49,13 +53,12 @@ public sealed partial class Scene3D
     NativeScreenEffects CaptureScreenEffects()
     {
         var sprites = CollectionsMarshal.AsSpan(_distortionSprites);
-        var forward = sprites.IsEmpty ? default : ActiveCamera.Forward;
-        return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, forward,
+        return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, sprites.IsEmpty ? default : _packetForward,
             ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
     }
 
     NativeFrameViewInputs FramePacketInputs(int width, int height, in NativeDetailRequest detail) =>
-        new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
+        new(0, 0, width, height, width, height, _packetEye, _cameraCutRequested, EffectTimeSeconds)
         {
             Temporal = CaptureTemporalPacket(in detail),
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
@@ -122,11 +125,11 @@ public sealed partial class Scene3D
         }
         catch
         {
+            _cameraCutRequested |= _pendingNativeCut;
+            _pendingNativeCut = false;
             saved.Restore(this);
             throw;
         }
-        _pendingNativeCut = _cameraCutRequested;
-        _cameraCutRequested = false;
         _framePrepared = true;
     }
 
@@ -139,9 +142,10 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         ConfigureNativeAmbientOcclusion();
-        // Read once, because the camera is caller code and can change the settings before the record publishes.
         var detail = CaptureDetailRequest();
         var inputs = FramePacketInputs(width, height, in detail);
+        // A cut that is requested from here on belongs to the next frame.
+        if (first) (_pendingNativeCut, _cameraCutRequested) = (_cameraCutRequested, false);
         var look = PacketGradeLook;
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
@@ -150,18 +154,18 @@ public sealed partial class Scene3D
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
-        // Staged before the camera is asked again, because it is caller code and can change what the packet names.
         PrepareNativeWaterFields(native, in water);
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
-        var clusters = CaptureNativePointClusterView(water.DimsReceivers);
-        // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
-        if (first) saved.ReturnOrigin(this);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
+        native.Write(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            clusters, effects, decals, water);
-        _preparedNativeEnvironment = settings.Environment;
+            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water);
         NotePacketDraws();
+        // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is
+        // written by then, because the setter can change the scene, and native has not claimed it, because it can throw.
+        if (first) saved.ReturnOrigin(this);
+        native.Prepare(in inputs, water);
+        _preparedNativeEnvironment = settings.Environment;
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
         _preparedDetail = detail;

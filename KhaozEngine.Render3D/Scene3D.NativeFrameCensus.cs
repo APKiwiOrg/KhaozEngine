@@ -18,7 +18,7 @@ public sealed partial class Scene3D
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
         ulong lookKey = PacketGradeLook?.PacketKey ?? 0;
-        var environment = NativeEnvironmentPacket.Capture(Post, ToRender(ActiveCamera.Eye).Y + _frameOrigin.Y);
+        var environment = NativeEnvironmentPacket.Capture(Post, ToRender(_packetEye).Y + _frameOrigin.Y);
         return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey, in environment), features);
     }
 

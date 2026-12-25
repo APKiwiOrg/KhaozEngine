@@ -55,15 +55,18 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal int CopyPointShadowAtlas(bool transient, Span<byte> destination) =>
         _renderer.CopyPointShadowAtlas(transient, destination);
 
-    internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
+    internal void Write(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water)
-    {
-        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water) =>
+        _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
             lights, in pointClusterView, effects, decals, water);
-        var prepared = _renderer.Prepare(packet);
+
+    /// <summary>Prepares the packet that was written last.</summary>
+    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water)
+    {
+        var prepared = _renderer.Prepare(_writer.Packet);
         LastPacketDigest = prepared.packet_digest;
         _carriesBathymetry = water.HasBathymetry;
         _carriesOcean = water.HasOcean;

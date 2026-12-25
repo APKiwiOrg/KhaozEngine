@@ -131,6 +131,8 @@ class asset_store {
     void attach_water_domain(resource_token mesh, const void* domain, uint32_t bytes);
     void release(resource_token token);
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
+    // Ground has no material a plant could draw with.
+    [[nodiscard]] std::optional<mesh_view> plant_mesh(uint64_t caller_key) const;
     [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;

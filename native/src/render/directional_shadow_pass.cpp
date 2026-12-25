@@ -115,7 +115,7 @@ void directional_shadow_pass::prepare(pass_context& context) {
             diagnostics_.flags |= KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED;
         if (casters_.changed() || interior_version_ != interiors_.version())
             diagnostics_.flags |= KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED;
-        if (diagnostics_.flags == KHAOZ_RENDER_SHADOW_HAD_PREVIOUS)
+        if (diagnostics_.flags == KHAOZ_RENDER_SHADOW_HAD_PREVIOUS && !foliage_.redraws())
             return;
     }
     prepare_depth(context, fits, settings);
@@ -139,6 +139,7 @@ void directional_shadow_pass::prepare_depth(pass_context& context, const cascade
         uniforms_ = gpu.create_buffer(sizeof(cascade_depth_image), gfx::buffer_usage::uniform);
     prepare_routes(context, fits.count);
     skins_.prepare(context, pending_depth_image_, fits.count);
+    foliage_.prepare(context, fits, pending_depth_image_);
     diagnostics_.flags |= KHAOZ_RENDER_SHADOW_RENDERED;
 }
 
@@ -212,11 +213,16 @@ void directional_shadow_pass::record(pass_context& context) {
         atlas_rendered_ = false;
         upload(commands, uniforms_.borrow(), pending_depth_image_);
         skins_.upload_slots(context);
+        foliage_.upload_slots(context);
         commands.set_framebuffer(atlas_->framebuffer.borrow(), {.discard_depth = true, .discard_stencil = true});
         commands.clear_color(0, {1, 1, 1, 1});
         commands.clear_depth(1);
         for (uint32_t cascade = 0; cascade < pending_.count; ++cascade)
             draw_cascade(context, cascade);
+        for (uint32_t cascade = 0; cascade < pending_.count; ++cascade) {
+            scissor_to(commands, cascade);
+            foliage_.draw(context, cascade);
+        }
         for (uint32_t cascade = 0; cascade < pending_.count; ++cascade) {
             scissor_to(commands, cascade);
             diagnostics_.skinned_draw_calls += skins_.draw_posed(context, cascade);
@@ -226,6 +232,7 @@ void directional_shadow_pass::record(pass_context& context) {
         ++context.result.recorded_pass_count;
         context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE,
                                         std::as_bytes(std::span{pending_depth_image_}));
+        foliage_.keep_calls(context);
     }
     context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL,
                                     std::as_bytes(std::span{receivers_}));
@@ -239,11 +246,17 @@ void directional_shadow_pass::publish() noexcept {
     atlas_rendered_ = true;
     holds_skins_ = diagnostics_.skinned_caster_count != 0;
     skins_.publish();
+    foliage_.publish();
     previous_ = pending_;
     casters_.commit();
     interior_version_ = interiors_.version();
     candidates_ = diagnostics_.caster_candidates;
     depth_image_ = pending_depth_image_;
+}
+
+void directional_shadow_pass::discard() noexcept {
+    skins_.discard();
+    foliage_.discard();
 }
 
 recorded_lut directional_shadow_pass::rendered_atlas() const noexcept {
@@ -255,6 +268,7 @@ recorded_lut directional_shadow_pass::rendered_atlas() const noexcept {
 void directional_shadow_pass::abandon() noexcept {
     routes_.abandon();
     skins_.abandon();
+    foliage_.abandon();
     uniforms_.abandon();
     sampler_.abandon();
     if (atlas_)

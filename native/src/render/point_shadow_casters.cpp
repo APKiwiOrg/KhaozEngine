@@ -59,8 +59,8 @@ uint64_t caster_word(const rigid_shadow_source& source) noexcept {
 
 } // namespace
 
-void point_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets,
-                                   const point_caster_rules& rules) {
+void point_shadow_casters::collect(const packed_rigid_instances& rigid, std::span<const casting_patch> plants,
+                                   const asset_store& assets, const point_caster_rules& rules) {
     interior_version_ = rules.interior_version;
     casters_.clear();
     index_.reset();
@@ -76,7 +76,15 @@ void point_shadow_casters::collect(const packed_rigid_instances& rigid, const as
             }
         }
     }
+    foliage_.collect(plants, assets, rules.fused_transforms, index_);
     index_.seal();
+}
+
+point_shadow_casters::touched point_shadow_casters::query(const point_shadow_shape& shape) {
+    const auto found = index_.query(shape);
+    const auto plants = std::ranges::lower_bound(found, casters_.size());
+    const auto rigid = static_cast<std::size_t>(plants - found.begin());
+    return {found.first(rigid), found.subspan(rigid)};
 }
 
 void point_shadow_casters::classify(point_shadow_request& request) {
@@ -96,7 +104,8 @@ void point_shadow_casters::classify(point_shadow_request& request) {
     uint64_t run_hash = signature_seed;
     uint64_t count = 0;
     uint64_t previous_key = 0;
-    for (const auto index : index_.query(shape)) {
+    const auto [rigid, plants] = query(shape);
+    for (const auto index : rigid) {
         const auto& caster = casters_[index];
         if (caster.source.moving) {
             request.touches_moving = true;
@@ -121,6 +130,11 @@ void point_shadow_casters::classify(point_shadow_request& request) {
         combined += run_hash;
     mix(signature, combined);
     mix(signature, count);
+    for (const auto number : plants) {
+        const auto& plant = foliage_.at(number);
+        mix(signature, plant.mesh_key);
+        mix_matrix(signature, plant.transform);
+    }
 
     const auto& light = request.source->light;
     if ((light.flags & KHAOZ_RENDER_POINT_LIGHT_ANCHORED) != 0) {
@@ -136,11 +150,12 @@ void point_shadow_casters::classify(point_shadow_request& request) {
     request.signature = signature;
 }
 
-void point_shadow_casters::append_spans(const point_shadow_shape& shape, point_caster_layer layer,
-                                        std::vector<point_caster_span>& output) {
+std::span<const uint32_t> point_shadow_casters::append_spans(const point_shadow_shape& shape, point_caster_layer layer,
+                                                             std::vector<point_caster_span>& output) {
     const auto first = output.size();
     uint64_t previous_key = 0;
-    for (const auto index : index_.query(shape)) {
+    const auto [rigid, plants] = query(shape);
+    for (const auto index : rigid) {
         const auto& caster = casters_[index];
         if (layer != point_caster_layer::all && (layer == point_caster_layer::moving) != caster.source.moving)
             continue;
@@ -151,6 +166,7 @@ void point_shadow_casters::append_spans(const point_shadow_shape& shape, point_c
             output.push_back({caster.mesh, caster.slot, 1, caster.source.kind});
         previous_key = caster.mesh_key;
     }
+    return layer == point_caster_layer::moving ? std::span<const uint32_t>{} : plants;
 }
 
 } // namespace khaoz::render

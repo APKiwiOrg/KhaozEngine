@@ -140,6 +140,10 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
     internal static float[] ReadShadowMap(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeShadowMap() : scene.DebugReadShadowMap(out _, out _);
 
+    /// <summary>The point shadow rows that last from frame to frame, of the renderer that drew the last frame.</summary>
+    internal static float[] ReadPointShadowAtlas(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
+        ? scene.ReadNativePointShadowAtlas(transient: false) : scene.DebugReadPointShadowAtlas(out _, out _);
+
     /// <summary>The motion target of the renderer that drew the last frame.</summary>
     internal static MotionTargetReadback ReadMotion(Scene3D scene) => scene.LastFrameRenderer == RendererKind.Native
         ? scene.ReadNativeMotionTarget() : scene.ReadMotionTargetForTests();

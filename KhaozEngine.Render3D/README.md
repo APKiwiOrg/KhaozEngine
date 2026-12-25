@@ -78,8 +78,8 @@ Skinned draws and their shadows dissolve natively on these outputs too.
 `Scene3D.InteriorCut` cuts rigid draws natively on these outputs, dissolving or not, in colour, motion, both shadow maps,
 silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
 loaded with its window.
-A `FoliageBatch` that casts no shadow draws natively on these outputs, motion included, and `LastFoliageStats` reports the
-same workload as managed. A batch with a casting instance and foliage from a published resource still refuse the frame. A
+A `FoliageBatch` draws and casts natively on these outputs, motion included, and `LastFoliageStats` reports the same
+workload as managed. Foliage from a published resource still refuses the frame. A
 batch that the GPU has no room for is logged and left out of the frame, and the next `PrepareFrame` tries it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
@@ -263,7 +263,7 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: coverage, casting or published foliage, particles, billboards, beams, trails,
+a frame contains still can be: coverage, published foliage, particles, billboards, beams, trails,
 overlay meshes, display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

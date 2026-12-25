@@ -1,6 +1,7 @@
 #include "foliage_pass.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "foliage_vertex_layout.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -10,8 +11,6 @@
 
 namespace khaoz::render {
 namespace {
-
-using enum gfx::vertex_format;
 
 struct program_names {
     std::string_view still;
@@ -23,21 +22,6 @@ constexpr std::array<program_names, 2> names{{
     {"foliage.opaque", "foliage.opaque-motion"},
 }};
 constexpr std::array slot_offset{dynamic_uniform{1, 0}};
-constexpr std::array foliage_streams{gfx::vertex_stream{64},
-                                     gfx::vertex_stream{KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES, 1}};
-constexpr std::array<gfx::vertex_attribute, 11> foliage_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {1, 0, float4},
-    {1, 16, float4},
-    {1, 32, float4},
-    {1, 48, float4},
-    {1, 64, float4},
-    {1, 80, float4},
-}};
 
 constexpr std::size_t place(const mesh_view& mesh) noexcept { return mesh.opaque_foliage ? 1 : 0; }
 
@@ -54,44 +38,53 @@ const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t progra
     return context.pipeline({output.motion ? motion : still, output.model_variant(), slot_offset}, desc, material);
 }
 
-// Visits the visible patches whose batch and mesh are still live until one answers true. Ground has no material a plant
-// could draw with.
-bool any_patch(const pass_context& context, const auto& visit) {
+// Visits the patches whose batch and mesh are still live until one answers true.
+bool any_patch(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches, const auto& visit) {
     auto& assets = context.renderer.assets;
-    for (const auto& row : context.frame.images.foliage.draws) {
+    for (const auto& row : patches) {
         const auto batch = assets.foliage_for_packet(row.batch_key);
         if (batch.token == 0)
             continue;
         const auto& patch = batch.patches[row.patch];
-        const auto mesh = assets.mesh_for_packet(patch.mesh_key);
-        if (mesh && !mesh->ground.is_ground() && visit(row, batch, patch, *mesh))
+        const auto mesh = assets.plant_mesh(patch.mesh_key);
+        if (mesh && visit(row, batch, patch, *mesh))
             return true;
     }
     return false;
 }
 
-void each_patch(const pass_context& context, const auto& visit) {
-    any_patch(context, [&](const auto&... patch) {
+void each_patch(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches, const auto& visit) {
+    any_patch(context, patches, [&](const auto&... patch) {
         visit(patch...);
         return false;
     });
 }
 
 // Assets can leave after the frame was packed, and a frame that lost its last plant rolls no state.
-bool draws_foliage(const pass_context& context) {
-    return any_patch(context, [](const auto&...) { return true; });
+bool holds_live(const pass_context& context, std::span<const khaoz_render_foliage_draw> patches) {
+    return any_patch(context, patches, [](const auto&...) { return true; });
 }
+
+bool draws_foliage(const pass_context& context) { return holds_live(context, context.frame.images.foliage.draws); }
 
 } // namespace
 
-pass_access foliage_upload::access(const pass_context& context) const { return {.active = draws_foliage(context)}; }
+pass_access foliage_upload::access(const pass_context& context) const {
+    return {.active = draws_foliage(context) || holds_live(context, context.frame.images.foliage.casters)};
+}
 
 gfx::resource_binding foliage_upload::slot_binding() const noexcept {
     return {slots_.buffer().id(), 0, static_cast<uint32_t>(sizeof(foliage_slot))};
 }
 
 void foliage_upload::prepare(pass_context& context) {
-    slots_.reserve(context, context.frame.images.foliage.slots.size());
+    const auto& images = context.frame.images.foliage;
+    slots_.reserve(context, images.slots.size());
+    casting_.clear();
+    each_patch(context, images.casters,
+               [&](const auto& row, const foliage_batch_view& batch, const auto&, const mesh_view& mesh) {
+                   casting_.push_back({row, batch, mesh});
+               });
 }
 
 void foliage_upload::record(pass_context& context) {
@@ -111,25 +104,31 @@ void foliage_upload::record(pass_context& context) {
     stats.uniform_upload_bytes = static_cast<uint32_t>(bytes.size());
     stats.instance_upload_bytes = claimed;
     stats.reads_history = reads_history ? 1U : 0U;
+    context.diagnostics.foliage_shadow.caster_count = static_cast<uint32_t>(casting_.size());
 }
 
 uint64_t foliage_upload::claim_instances(pass_context& context) {
     batches_ = &context.renderer.assets.foliage();
     uint64_t bytes = 0;
-    each_patch(context, [&](const auto&, const foliage_batch_view& batch, const auto&, const auto&) {
+    const auto claim = [&](const foliage_batch_view& batch) {
         const auto unclaimed = batches_->unclaimed_upload(batch.token);
         if (unclaimed == 0)
             return;
         claims_.push_back(batch.token);
         batches_->claim_upload(batch.token);
         bytes += unclaimed;
-    });
+    };
+    each_patch(context, context.frame.images.foliage.draws,
+               [&](const auto&, const foliage_batch_view& batch, const auto&, const auto&) { claim(batch); });
+    for (const auto& patch : casting_)
+        claim(patch.batch);
     return bytes;
 }
 
 void foliage_upload::publish() noexcept {
     slots_.publish();
     claims_.clear();
+    casting_.clear();
 }
 
 void foliage_upload::discard() noexcept {
@@ -137,12 +136,14 @@ void foliage_upload::discard() noexcept {
     for (const auto token : claims_)
         batches_->return_upload(token);
     claims_.clear();
+    casting_.clear();
 }
 
 void reserve_foliage_pipelines(pass_context& context) {
-    each_patch(context, [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
-        static_cast<void>(foliage_pipeline(context, place(mesh)));
-    });
+    each_patch(context, context.frame.images.foliage.draws,
+               [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
+                   static_cast<void>(foliage_pipeline(context, place(mesh)));
+               });
 }
 
 pass_access foliage_pass::access(const pass_context& context) const {
@@ -154,7 +155,8 @@ pass_access foliage_pass::access(const pass_context& context) const {
 void foliage_pass::prepare(pass_context& context) {
     programs_ = {};
     framebuffer_ = opaque_framebuffer(context);
-    each_patch(context, [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
+    const auto& patches = context.frame.images.foliage.draws;
+    each_patch(context, patches, [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
         const auto index = place(mesh);
         auto& used = programs_.at(index);
         if (used.pipeline != nullptr)
@@ -185,34 +187,36 @@ void foliage_pass::record(pass_context& context) {
     calls_.clear();
     commands.set_framebuffer(framebuffer_);
     const frame_pipeline* bound = nullptr;
-    each_patch(context, [&](const khaoz_render_foliage_draw& row, const foliage_batch_view& batch,
-                            const khaoz_assets_foliage_patch& patch, const mesh_view& mesh) {
-        const auto& used = programs_.at(place(mesh));
-        const auto offset = row.uniform_slot * static_cast<uint32_t>(sizeof(foliage_slot));
-        if (used.pipeline != bound)
-            commands.set_pipeline(used.pipeline->pipeline());
-        bound = used.pipeline;
-        commands.set_resource_set(0, mesh.opaque_foliage ? opaque_set_ : mesh.material_set);
-        commands.set_resource_set(1, used.slots, offset);
-        if (used.motion.id() != 0)
-            commands.set_resource_set(2, used.motion);
-        commands.set_vertex_buffer(0, mesh.vertices);
-        commands.set_vertex_buffer(1, batch.instances);
-        commands.set_index_buffer(mesh.indices, mesh.index_format);
-        commands.draw_indexed(mesh.index_count, row.instance_count, 0, 0, patch.first_instance);
-        ++result.recorded_draw_count;
-        ++result.scene_draw_count;
-        ++stats.patch_count;
-        stats.instance_count += row.instance_count;
-        stats.triangle_count += uint64_t{mesh.index_count / 3U} * row.instance_count;
-        calls_.push_back({.batch_key = row.batch_key,
-                          .patch = row.patch,
-                          .first_instance = patch.first_instance,
-                          .instance_count = row.instance_count,
-                          .index_count = mesh.index_count,
-                          .slot_offset = offset,
-                          .opaque = mesh.opaque_foliage ? 1U : 0U});
-    });
+    const auto& patches = context.frame.images.foliage.draws;
+    each_patch(context, patches,
+               [&](const khaoz_render_foliage_draw& row, const foliage_batch_view& batch,
+                   const khaoz_assets_foliage_patch& patch, const mesh_view& mesh) {
+                   const auto& used = programs_.at(place(mesh));
+                   const auto offset = row.uniform_slot * static_cast<uint32_t>(sizeof(foliage_slot));
+                   if (used.pipeline != bound)
+                       commands.set_pipeline(used.pipeline->pipeline());
+                   bound = used.pipeline;
+                   commands.set_resource_set(0, mesh.opaque_foliage ? opaque_set_ : mesh.material_set);
+                   commands.set_resource_set(1, used.slots, offset);
+                   if (used.motion.id() != 0)
+                       commands.set_resource_set(2, used.motion);
+                   commands.set_vertex_buffer(0, mesh.vertices);
+                   commands.set_vertex_buffer(1, batch.instances);
+                   commands.set_index_buffer(mesh.indices, mesh.index_format);
+                   commands.draw_indexed(mesh.index_count, row.instance_count, 0, 0, patch.first_instance);
+                   ++result.recorded_draw_count;
+                   ++result.scene_draw_count;
+                   ++stats.patch_count;
+                   stats.instance_count += row.instance_count;
+                   stats.triangle_count += uint64_t{mesh.index_count / 3U} * row.instance_count;
+                   calls_.push_back({.batch_key = row.batch_key,
+                                     .patch = row.patch,
+                                     .first_instance = patch.first_instance,
+                                     .instance_count = row.instance_count,
+                                     .index_count = mesh.index_count,
+                                     .slot_offset = offset,
+                                     .opaque = mesh.opaque_foliage ? 1U : 0U});
+               });
     context.diagnostics.foliage = stats;
     context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS, std::as_bytes(std::span{calls_}));
     ++result.recorded_pass_count;

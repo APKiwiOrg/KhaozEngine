@@ -34,3 +34,4 @@ render.Device.PointFaceRing
 render.Cpu.Water
 render.Cpu.InteriorCut
 render.Cpu.Foliage
+render.Cpu.FoliageShadows

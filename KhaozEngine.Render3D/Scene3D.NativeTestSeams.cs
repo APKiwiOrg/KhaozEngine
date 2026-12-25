@@ -31,6 +31,29 @@ public sealed partial class Scene3D
     /// <summary>The foliage patches managed drew in the last view, in their order.</summary>
     internal IReadOnlyList<(ulong Batch, uint Patch, bool Opaque)> FoliageDrawsForTests() => Array.AsReadOnly(_foliageDraws
         .Select(draw => (draw.Batch.PacketKey, (uint)draw.Index, _meshes[draw.Patch.Mesh.Index] is { OpaqueFoliage: true })).ToArray());
+    /// <summary>The foliage patch that managed draws from these buffers and this instance on, or null for any other draw.</summary>
+    internal (ulong Batch, uint Patch, bool Solid)? FoliagePatchForTests(IGpuBuffer vertices, IGpuBuffer instances, uint first)
+    {
+        foreach (var draw in _foliageDraws.Concat(_foliageShadowDraws))
+            if (ReferenceEquals(draw.Batch.Buffer, instances) && draw.Patch.Start == first
+                && _meshes[draw.Patch.Mesh.Index] is { } mesh && ReferenceEquals(mesh.Vb, vertices))
+                return (draw.Batch.PacketKey, (uint)draw.Index, !mesh.CutsOutShadow);
+        return null;
+    }
+
+    /// <summary>The batch and the mesh of the resting plant that managed draws into a point face, or null for any other draw.</summary>
+    internal (ulong Batch, ulong Mesh)? FoliageProxyForTests(IGpuBuffer vertices, IGpuBuffer instances, uint first)
+    {
+        foreach (var (batch, stream) in _foliagePointStreams)
+            if (ReferenceEquals(stream.Buffer, instances) && first < stream.Casters.Length && stream.Casters[(int)first].Mesh is var plant
+                && _meshes[plant.Index] is { } mesh && ReferenceEquals(mesh.Vb, vertices))
+                return (batch.PacketKey, NativeSceneAssets.MeshKey(plant));
+        return null;
+    }
+
+    internal bool HoldsFoliageProxiesForTests(IGpuBuffer buffer) =>
+        _foliagePointStreams.Values.Any(stream => ReferenceEquals(stream.Buffer, buffer));
+
     internal IReadOnlyList<int> FoliageCacheCountsForTests => Array.AsReadOnly(new[]
     {
         _foliagePointSources.Count, _foliagePointPending.Count, _foliagePointSourceOrder.Count,

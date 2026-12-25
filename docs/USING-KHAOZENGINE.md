@@ -678,9 +678,9 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
-`FoliageBatch` without a casting instance. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
-does. An admitted mesh with ground of its own still refuses the frame, and so does foliage that casts or was published with
-a resource. See the [native packet contract](../native/README.md#render-domain) for raw
+`FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
+does. An admitted mesh with ground of its own still refuses the frame, and so does foliage that was published with a
+resource. See the [native packet contract](../native/README.md#render-domain) for raw
 frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and

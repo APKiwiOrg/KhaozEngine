@@ -65,12 +65,15 @@ public sealed class FoliageShadowGpuScene : IDisposable
         scene.Camera.Elevation = .95f;
         scene.Camera.Zoom = 1f;
         scene.Camera.Frame(new Vector3(0f, 0f, 3f), new Vector3(14f, 6f, 14f));
-        _preview!.Capture(s =>
+        return SkinnedFixturePreview.Observe(_gpu!.GpuDevice, scene, Width, Height, () =>
         {
-            s.Draw(Floor, Matrix4x4.Identity, Color.White, Material.None, false);
-            draw(s);
+            _preview!.Capture(s =>
+            {
+                s.Draw(Floor, Matrix4x4.Identity, Color.White, Material.None, false);
+                draw(s);
+            });
+            return _preview.ReadbackRgba();
         });
-        return _preview.ReadbackRgba();
     }
 
     public void Dispose()

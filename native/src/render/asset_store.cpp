@@ -468,6 +468,13 @@ foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const no
     return in_packet(batch.token) ? batch : foliage_batch_view{};
 }
 
+std::optional<mesh_view> asset_store::plant_mesh(uint64_t caller_key) const {
+    auto mesh = mesh_for_packet(caller_key);
+    if (mesh && mesh->ground.is_ground())
+        mesh.reset();
+    return mesh;
+}
+
 outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const noexcept {
     return {this,
             [](const void* store, uint64_t key) {

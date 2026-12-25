@@ -516,14 +516,26 @@ FOLIAGE_CASES = {
     for path in ("submissions", "dropped", "refused", "later view", "released", "late motion", "resized", "first sight", "disposed",
                  "unloaded", "handed back")
 } | {
-    FOLIAGE_CLASS + f'FoliageThatCastsOrComesPreparedStillRefusesTheFrame(kind: "{kind}")'
-    for kind in ("casting", "prepared")
+    FOLIAGE_CLASS + f"FoliageThatComesPreparedStillRefusesTheFrame(casts: {casts})" for casts in ("False", "True")
 } | {
     FOLIAGE_CLASS + f'FoliageFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("repeated frames", "still against rigid", "wind", "interactor", "separate submissions",
                     "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
                     "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
-                    "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion")
+                    "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion",
+                    "crowded lamps")
+}
+FOLIAGE_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageShadowTests."
+FOLIAGE_SHADOW_CASES = {
+    FOLIAGE_SHADOW_CLASS + f'CastingPlantsMatchManagedMapsAndPixels(row: "{row}")'
+    for row in ("sun", "three cascades", "lamps", "origin", "cut", "company", "company on the cpu", "combined")
+} | {
+    FOLIAGE_SHADOW_CLASS + f'CastingPlantsRedrawTheMapsInTheFramesOfManaged(path: "{path}")'
+    for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded")
+} | {
+    FOLIAGE_SHADOW_CLASS + f'FoliageShadowFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("displaced", "camera wind fade", "without casters", "cutout", "off camera and removed", "ground cover",
+                    "lamp at rest", "aged scene")
 }
 UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
 UPLOAD_CASES = {
@@ -1610,6 +1622,11 @@ REQUIRED = {
             f"ABatchTheDeviceHasNoRoomForStaysOutUntilTheNextFrame(creation: {creation})" for creation in (1, 2)
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingPlantLeavesTheMapsForTheRetry"
+            f"(lamp: {lamp}, buffers: 1, sets: {sets}, pipelines: {pipelines})"
+            for lamp, sets, pipelines in (("False", 5, 2), ("True", 0, 0))
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
             for frame, cpu, sets, pipelines in (
@@ -1823,7 +1840,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
-                                  | FOLIAGE_CASES | UPLOAD_CASES
+                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {

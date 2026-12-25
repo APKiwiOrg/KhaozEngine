@@ -88,6 +88,17 @@ public sealed partial class Scene3D
         foliage.Unloaded.Clear();
     }
 
+    void PublishNativeFoliageShadows(NativeSceneRenderer native)
+    {
+        native.TryReadFoliageShadow(out var stats);
+        _frameStats.Instances += (int)stats.cascade_instance_count;
+        _frameStats.Triangles += (long)stats.cascade_triangle_count;
+        _frameStats.AddInstanceUpload((long)stats.point_upload_bytes);
+        FoliageShadowDrawCalls = 0;
+        foreach (uint draws in (ReadOnlySpan<uint>)stats.cascade_draw_counts) FoliageShadowDrawCalls += (int)draws;
+        FoliagePointShadowDrawCalls = (int)stats.point_draw_count;
+    }
+
     void PublishNativeFoliage(NativeSceneRenderer native)
     {
         bool drawn = native.TryReadFoliage(out khaoz_render_foliage_stats stats);
@@ -96,6 +107,7 @@ public sealed partial class Scene3D
         _frameStats.AddInstanceUpload((long)stats.instance_upload_bytes);
         LastFoliageStats = new(_foliagePatchTests, (int)stats.patch_count, (int)stats.instance_count,
             (long)stats.instance_upload_bytes, stats.uniform_upload_bytes);
+        PublishNativeFoliageShadows(native);
         if (_packetFoliage is not { } foliage) return;
         _recordedFoliageCull = foliage.Cull;
         if (!drawn) return;

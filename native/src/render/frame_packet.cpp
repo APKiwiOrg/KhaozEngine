@@ -552,6 +552,9 @@ bool validate_foliage(const frame_packet& frame, const block_ranges& ranges, fol
                 return refuse(KHAOZ_RENDER_REASON_FOLIAGE_PATCH, batch.patches.size(), row.patch);
             if (const auto held = batch.patches[row.patch].instance_count; row.instance_count > held)
                 return refuse(KHAOZ_RENDER_REASON_FOLIAGE_COUNT, held, row.instance_count);
+            if (kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS && !casts_shadow(batch.patches[row.patch]))
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_CASTER, KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS,
+                              batch.patches[row.patch].flags);
         }
         return true;
     };

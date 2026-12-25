@@ -248,6 +248,7 @@ typedef struct khaoz_assets_foliage_patch {
 } khaoz_assets_foliage_patch;
 
 /* Placed foliage with everything its draws and shadows read. Neither the instances nor the patches are reordered. */
+/* The casting patches ascend and share no instance. */
 typedef struct khaoz_assets_foliage_batch_desc {
     uint32_t size;                             /* sizeof(khaoz_assets_foliage_batch_desc), in bytes. */
     uint32_t version;                          /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */

@@ -21,10 +21,11 @@ struct foliage_slot {
 static_assert(sizeof(khaoz_render_foliage_uniforms) == 288);
 static_assert(sizeof(foliage_slot) == 512);
 
-// A slot per submission, and the patches of live batches that the camera sees in submission order.
+// A slot per submission, and the patches of live batches in submission order: those the camera sees, and all that cast.
 struct foliage_images {
     std::vector<foliage_slot> slots;
     std::vector<khaoz_render_foliage_draw> draws;
+    std::vector<khaoz_render_foliage_draw> casters;
     bool queued{};
     bool supported{};
 

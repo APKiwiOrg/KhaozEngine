@@ -305,6 +305,17 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_foliage_call.first_instance), nameof(khaoz_render_foliage_call.instance_count),
                  nameof(khaoz_render_foliage_call.index_count), nameof(khaoz_render_foliage_call.slot_offset),
                  nameof(khaoz_render_foliage_call.opaque)]);
+            CheckNativeLayout<khaoz_render_foliage_shadow_stats>(native, ref member,
+                [nameof(khaoz_render_foliage_shadow_stats.cascade_draw_counts),
+                 nameof(khaoz_render_foliage_shadow_stats.cascade_instance_count),
+                 nameof(khaoz_render_foliage_shadow_stats.cascade_triangle_count),
+                 nameof(khaoz_render_foliage_shadow_stats.point_upload_bytes),
+                 nameof(khaoz_render_foliage_shadow_stats.point_draw_count),
+                 nameof(khaoz_render_foliage_shadow_stats.caster_count)]);
+            CheckNativeLayout<khaoz_render_foliage_point_run>(native, ref member,
+                [nameof(khaoz_render_foliage_point_run.batch_key), nameof(khaoz_render_foliage_point_run.mesh_key),
+                 nameof(khaoz_render_foliage_point_run.light), nameof(khaoz_render_foliage_point_run.first_instance),
+                 nameof(khaoz_render_foliage_point_run.instance_count), nameof(khaoz_render_foliage_point_run.reserved)]);
             CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
                 [nameof(khaoz_render_silhouette.mesh_key),
                  nameof(khaoz_render_silhouette.transform),

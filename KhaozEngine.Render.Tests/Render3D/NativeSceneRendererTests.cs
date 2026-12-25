@@ -174,11 +174,11 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Water.SeaState.CascadeResolution = 32;
         scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
-        var meadow = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .2f), new FoliageInstance(prop.Parts[3], Matrix4x4.Identity, .4f)]);
+        var meadow = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .2f, CastsShadows: true), new FoliageInstance(prop.Parts[3], Matrix4x4.Identity, .4f)]);
         var breeze = new FoliageRenderSettings { WindStrength = .5f };
         FoliageInteractor[] walkers = [new FoliageInteractor(Vector3.UnitX, 2f)];
-        var lamp = new Vector3(.5f, 3f, .5f);
-        // The lamp has its atlas in the second frame and a row for the skin in the third.
+        Vector3 lamp = new(.5f, 3f, .5f), torch = new(-1f, 2f, .5f);
+        // The lamps have their atlas in the second frame and a row for the skin in the third.
         for (int frame = 0; frame < 3; frame++)
         {
             scene.Begin();
@@ -189,6 +189,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
+            scene.AddLight(torch, Color.White, 8f, 1f, LightShadow.Dynamic);
             scene.DrawWater(in water);
             scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
@@ -218,6 +219,7 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
+            scene.AddLight(torch, Color.White, 8f, 1f, LightShadow.Dynamic);
             scene.DrawWater(in water);
             scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
             scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
@@ -243,6 +245,8 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(1, scene.DrawnSkinnedInstances);
         Assert.Equal(3 + PropStage.PartCount, scene.DrawnInstances);
         Assert.Equal((2, 0L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
+        Assert.NotEqual(0, scene.FoliageShadowDrawCalls);
+        Assert.Equal(6, scene.FoliagePointShadowDrawCalls);
         Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
         Assert.Equal((1, 1), (scene.WaterCausticDiagnostics.DrawnPlanes, scene.WaterCausticDiagnostics.FftPlanes));

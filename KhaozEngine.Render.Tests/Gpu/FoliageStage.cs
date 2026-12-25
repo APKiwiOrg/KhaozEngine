@@ -11,20 +11,24 @@ internal sealed class FoliageStage
 {
     internal const int Width = 176, Height = 120;
     internal const long MeadowBytes = 168 * 96, ThicketBytes = 10 * 96;
+    /// <summary>The cutouts of the meadow and the whole thicket.</summary>
+    internal const int CastingPlants = 168 / 3 + 10;
     const int Row = 12;
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
     static readonly FoliageMotionProfile Stiff = new(.3f, .15f, .4f, .035f);
 
     readonly Scene3D _scene;
     readonly Vector3 _at;
-    readonly bool _decals, _grounded;
+    readonly bool _decals, _casts, _grounded;
     readonly FlyCamera3D? _camera;
     readonly MeshHandle _floor, _box, _blade, _shrub, _glow, _tiles, _terrain;
     FoliageBatch _meadow, _thicket;
 
-    internal FoliageStage(Scene3D scene, string row)
+    /// <summary>With casting, the cutouts of the meadow and all of the thicket cast. The blades never do.</summary>
+    internal FoliageStage(Scene3D scene, string row, bool casts = false)
     {
         _scene = scene;
+        _casts = casts;
         _at = Centre(row);
         _decals = row == "combined";
         _grounded = Grounded(row);
@@ -157,12 +161,13 @@ internal sealed class FoliageStage
     {
         float rank = plant * .618034f % 1f;
         return new FoliageInstance(plant % 3 == 0 ? Card : _blade, Grown(plant, .8f + .5f * rank,
-            new(-4.4f + .8f * (plant % Row) + .3f * rank, 0f, -7.2f + .8f * (plant / Row) - .25f * rank)), rank);
+            new(-4.4f + .8f * (plant % Row) + .3f * rank, 0f, -7.2f + .8f * (plant / Row) - .25f * rank)), rank,
+            CastsShadows: _casts && plant % 3 == 0);
     })], patchSize: 3f);
 
     FoliageBatch Plant() => _scene.CreateFoliageBatch([.. Enumerable.Range(0, (int)ThicketBytes / 96).Select(plant =>
         new FoliageInstance(plant % 2 == 0 ? _shrub : _glow, Grown(plant, 1f + .06f * plant,
-            new(1.9f * MathF.Cos(plant * .63f) + .4f, 0f, 1.3f * MathF.Sin(plant * .63f) - .3f)), plant / 10f, Stiff))]);
+            new(1.9f * MathF.Cos(plant * .63f) + .4f, 0f, 1.3f * MathF.Sin(plant * .63f) - .3f)), plant / 10f, Stiff, _casts))]);
 
     Matrix4x4 Grown(int plant, float size, Vector3 place) =>
         Matrix4x4.CreateScale(size) * Matrix4x4.CreateRotationY(2.4f * plant) * Matrix4x4.CreateTranslation(_at + place);

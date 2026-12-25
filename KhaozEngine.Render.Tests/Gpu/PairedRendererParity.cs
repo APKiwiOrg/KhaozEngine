@@ -147,6 +147,8 @@ internal static class PairedRendererParity
         Assert.Equal(managed.CulledSkinnedInstances, native.CulledSkinnedInstances);
         Assert.Equal(managed.LastFrameStats, native.LastFrameStats);
         Assert.Equal(managed.LastFoliageStats, native.LastFoliageStats);
+        Assert.Equal((managed.FoliageShadowDrawCalls, managed.FoliagePointShadowDrawCalls),
+            (native.FoliageShadowDrawCalls, native.FoliagePointShadowDrawCalls));
         Assert.Equal(managed.ShadowPassSkippedLastFrame, native.ShadowPassSkippedLastFrame);
         Assert.Equal(ShadowWorkload(managed.LastShadowPassDiagnostics), ShadowWorkload(native.LastShadowPassDiagnostics));
         Assert.Equal(ShadowDecision(managed.LastShadowPassDiagnostics), ShadowDecision(native.LastShadowPassDiagnostics));

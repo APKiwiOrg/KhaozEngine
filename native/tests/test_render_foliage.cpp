@@ -89,10 +89,10 @@ struct foliage_packet {
             view.absolute_view_projection[lane * 5] = 1.0F;
         for (auto& row : draws)
             row = whole_patch(0);
-        casters = whole_patch(0);
+        casters = whole_patch(1);
     }
 
-    // The patches of a batch_request hold one plant and two.
+    // The patches of a batch_request hold one plant and two, and only the second casts.
     static khaoz_render_foliage_draw whole_patch(uint32_t patch) {
         khaoz_render_foliage_draw row{};
         row.batch_key = batch_key;
@@ -150,6 +150,8 @@ TEST_SUITE("RenderFoliage") {
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, draws, 0, {1, most}});
         CHECK(refusal([](auto& packet) { packet.casters.instance_count = 0; }) ==
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, casters, 0, {1, 0}});
+        CHECK(refusal([](auto& packet) { packet.casters = foliage_packet::whole_patch(0); }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_CASTER, casters, 0, {KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS, 0}});
         // Nobody knows the patches of a batch that is gone, and nothing draws them.
         CHECK(refusal([](auto& packet) {
                   packet.draws[1].batch_key = batch_key + 1;
@@ -171,7 +173,8 @@ TEST_SUITE("RenderFoliage") {
         const batch_request batch;
         foliage_packet packet;
         packet.uniforms[1].focus_radius[3] = 60.0F;
-        packet.header.block_count = 3;
+        // Far behind the camera, from where its shadow can still fall into the picture.
+        packet.casters.bounds_min[2] = packet.casters.bounds_max[2] = -500.0F;
         const auto kept = [&](auto edit) {
             auto changed = packet;
             // Beyond the near plane, where a cascade would still keep it.
@@ -192,6 +195,7 @@ TEST_SUITE("RenderFoliage") {
             std::vector<uint32_t> rows;
             std::span<const std::byte> image;
             REQUIRE(prepared.images.image(KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS, image));
+            CHECK(same_bytes(std::span{prepared.images.foliage.casters}, std::span{&changed.casters, 1}));
             for (const auto& draw : prepared.images.foliage.draws)
                 for (uint32_t row = 0; row < foliage_packet::rows; ++row)
                     if (same_bytes(std::span{&draw, 1}, std::span{changed.draws}.subspan(row, 1)))
@@ -212,11 +216,10 @@ TEST_SUITE("RenderFoliage") {
               }) == rows{0, 1, 2, 3});
     }
 
-    TEST_CASE("NativeDrawsFoliageThatNeitherCastsNorStandsAtAnAnchor") {
+    TEST_CASE("NativeDrawsFoliageThatStandsAtNoAnchor") {
         const batch_request batch;
         const auto unported = [&](auto edit) {
             foliage_packet packet;
-            packet.header.block_count = 3;
             edit(packet);
             frame_packet frame;
             REQUIRE(read(packet, one_batch(batch), frame) == refused_row{});
@@ -227,7 +230,8 @@ TEST_SUITE("RenderFoliage") {
             return prepared.first_unported_feature();
         };
         CHECK(unported([](auto&) {}) == 0);
-        CHECK(unported([](auto& packet) { packet.header.block_count = 4; }) == KHAOZ_RENDER_FEATURE_FOLIAGE);
+        CHECK(unported([](auto& packet) { packet.casters.flags = KHAOZ_RENDER_FOLIAGE_ANCHORED; }) ==
+              KHAOZ_RENDER_FEATURE_FOLIAGE);
         CHECK(unported([](auto& packet) {
                   packet.draws[3].batch_key = 0;
                   packet.draws[3].flags = KHAOZ_RENDER_FOLIAGE_ANCHORED;
@@ -280,6 +284,12 @@ TEST_SUITE("RenderAssets") {
                           KHAOZ_ASSETS_PATCH_RANGE) == bounds{1, 0});
             CHECK(refuses([](auto& request, auto&) { request.patches[1].first_instance = UINT32_MAX; },
                           KHAOZ_ASSETS_PATCH_RANGE) == bounds{3, huge + 1});
+            CHECK(refuses(
+                      [](auto& request, auto&) {
+                          request.patches[0].instance_count = 2;
+                          request.patches[0].flags = KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS;
+                      },
+                      KHAOZ_ASSETS_PATCH_RANGE) == bounds{2, 1});
             CHECK(refuses([](auto& request, auto&) { request.patches[0].bounds_max[2] = infinite; },
                           KHAOZ_ASSETS_PATCH_VALUE) == bounds{0, bits(infinite)});
             CHECK(refuses([](auto& request, auto&) { request.patches[0].root_max[1] = infinite; },

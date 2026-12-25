@@ -130,6 +130,9 @@ jobs:
           KE_VULKAN_VALIDATION: sync
           VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}
           KE_VULKAN_PIPELINE_CACHE: ${{ env.GPU_DISK_CACHE }}
+          CRASH_REPORT: TestResults/vulkan-sync-crash-${{ matrix.provider }}
+          # The crash collector turns the loader's whole log on otherwise, 95 KB for each of the suite's hundreds of instances.
+          VK_LOADER_DEBUG: ''
         # pipefail explicitly, for the reason the matrix job's test step states: this is a gating command and
         # its exit code must not depend on an implicit shell option.
         #
@@ -158,13 +161,16 @@ jobs:
           else
             filter=$(python3 scripts/gpu-test-shards.py managed-renderer-filter "$filter") || exit $?
           fi
+          collector=()
           blame=(--blame)
           if [ "$CPP_PROVIDER" = 1 ]; then
-            blame=(--blame-crash --blame-crash-dump-type mini --diag 'TestResults/sync-vstest.log;tracelevel=info')
+            # The limit ends a hung suite before the job's own limit, which would skip the upload of the report.
+            collector=(python3 -B scripts/vulkan_crash_stack.py --evidence "$CRASH_REPORT" --seconds 2100 --stack-seconds 180 --)
+            blame=(--blame --diag 'TestResults/sync-vstest.log;tracelevel=info')
             awk '$1 == "oom_kill" { print "oom_kill_before=" $2 }' /proc/vmstat > TestResults/sync-memory.log
           fi
           suite_status=0
-          dotnet test -c Release --no-build --filter "$filter" "${blame[@]}" --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log || suite_status=$?
+          "${collector[@]}" dotnet test -c Release --no-build --filter "$filter" "${blame[@]}" --results-directory TestResults --logger "console;verbosity=detailed" "${logger[@]}" 2>&1 | tee TestResults/sync-validation.log || suite_status=$?
           if [ "$CPP_PROVIDER" = 1 ]; then
             awk '$1 == "oom_kill" { print "oom_kill_after=" $2 }' /proc/vmstat >> TestResults/sync-memory.log
           fi
@@ -268,13 +274,13 @@ jobs:
           path: TestResults/**/Sequence_*.xml
           if-no-files-found: ignore
 
-      - name: Upload C++ provider crash diagnostics
+      - name: Upload C++ provider crash report
         if: failure() && matrix.provider != 'control'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vulkan-sync-crash-${{ matrix.provider }}
           path: |
-            TestResults/**/*.dmp
+            TestResults/vulkan-sync-crash-${{ matrix.provider }}
             TestResults/sync-vstest*.log
             TestResults/sync-memory.log
           if-no-files-found: ignore

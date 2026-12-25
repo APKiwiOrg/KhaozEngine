@@ -2697,8 +2697,11 @@ PASSED:
 
 A sync job on the C++ Vulkan provider retains `vulkan-sync-crash-stock` or `vulkan-sync-crash-candidate` for
 seven days on failure. It
-contains VSTest process diagnostics, any mini crash dumps, and the host's OOM-kill counter before
-and after the suite. A kernel kill can leave no dump, so use the VSTest exit code and the counter
+contains VSTest process diagnostics, the native stack of each crashed process as text, and the host's
+OOM-kill counter before and after the suite. The suite runs under `scripts/vulkan_crash_stack.py`, which
+reads each core dump on the runner and deletes it, under the rules of
+[No memory in the evidence](#c-vulkan-run-on-a-real-nvidia-driver). A crash also leaves a notice in the job. A kernel
+kill leaves no core dump, so use the VSTest exit code and the counter
 alongside the existing blame sequence to investigate a missing test host.
 
 [Product CI](../.github/workflows/product-ci.yml) selects dependency-based builds and headless tests and calls

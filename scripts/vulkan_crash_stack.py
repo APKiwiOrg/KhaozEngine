@@ -203,7 +203,7 @@ def watch(command, env, folder, seconds, stack_seconds, own, **options):
         scratch = Path(scratch)
         if any(Path(part).name == VSTEST for part in command):
             command = [*command, f"--Diag:{scratch / 'vstest.log'};tracelevel=warning"]
-        env = {**env, "VK_LOADER_DEBUG": "all", "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
+        env = {"VK_LOADER_DEBUG": "all", **env, "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
         started = time.monotonic()
         with dumps_in(scratch) as problem:
             ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, **options)
@@ -255,6 +255,9 @@ def main():
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     record = capture(command, dict(os.environ), args.evidence, args.seconds, args.stack_seconds, show=lambda line: True)
     print((args.evidence / "crash.json").read_text(encoding="utf-8"))
+    if count := len(record["crashes"]):
+        print(f"::notice::{count} core dump(s) of crashed processes were read on this runner and deleted, because a dump holds "
+              f"the memory and the environment of its process. The report is in {args.evidence.name}.")
     return int(record["how"] != "finished" or record["code"] != 0 or bool(record["crashes"]))
 
 

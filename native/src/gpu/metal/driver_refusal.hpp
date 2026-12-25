@@ -34,4 +34,15 @@ inline void copy_diagnostic(const char* text, std::span<char> destination) noexc
     throw gpu::refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, diagnostic};
 }
 
+[[noreturn]] inline void refuse_command_queue(const char* device) {
+    khaoz_gpu_refusal details{};
+    details.reason = gpu::abi_u32(KHAOZ_GPU_REASON_DRIVER);
+    details.driver_call = "newCommandQueue";
+    // The device's own text dies with the refused device.
+    thread_local char name[sizeof(khaoz_gpu_device_info::adapter_name)];
+    copy_diagnostic(device, name);
+    details.device_name = name;
+    throw gpu::refusal_error{KHAOZ_ERROR_INTERNAL, details, "Could not open the Metal command queue"};
+}
+
 } // namespace khaoz::metal

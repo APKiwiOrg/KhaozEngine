@@ -288,6 +288,9 @@ internal unsafe partial struct khaoz_gpu_refusal
     public sbyte* driver_call;
 
     public khaoz_gpu_dynamic_offset_refusal dynamic_offset;
+
+    [NativeTypeName("const char *")]
+    public sbyte* device_name;
 }
 
 internal enum khaoz_gpu_validation_mode

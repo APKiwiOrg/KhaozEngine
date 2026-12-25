@@ -368,7 +368,7 @@ def check_gpu_call_layouts(include_root, target):
             "range_bytes": 16,
             "segment_stride": 20,
         }),
-        "khaoz_gpu_refusal": (104, {"dynamic_offset": 80}),
+        "khaoz_gpu_refusal": (112, {"dynamic_offset": 80, "device_name": 104}),
         "khaoz_gpu_trace_arm_desc": (32, {"size": 0, "version": 4, "has_arm": 8, "take_arm": 16, "context": 24}),
         "khaoz_gpu_device_diagnostic_desc": (80, {
             "size": 0,

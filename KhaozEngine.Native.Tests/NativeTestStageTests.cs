@@ -84,6 +84,32 @@ public sealed class NativeTestStageTests
         }
     }
 
+    [Fact]
+    public async Task A_new_host_removes_an_owner_file_without_a_folder_unless_its_host_runs()
+    {
+        string temp = Directory.CreateTempSubdirectory("ke-stage-hosts-").FullName;
+        string dead = Path.Combine(temp, "ke-native-test-dead.owner"), starting = Path.Combine(temp, "ke-native-test-starting.owner");
+        try
+        {
+            await File.WriteAllTextAsync(dead, "");
+            using (new FileStream(starting, FileMode.CreateNew, FileAccess.ReadWrite, FileShare.None))
+            {
+                using Process host = Start(temp);
+                host.StandardInput.Close();
+                string? folder = await host.StandardOutput.ReadLineAsync();
+                await host.WaitForExitAsync();
+
+                Assert.True(host.ExitCode == 0, await host.StandardError.ReadToEndAsync());
+                Assert.NotNull(folder);
+                Assert.Equal([starting], Directory.EnumerateFileSystemEntries(temp, "ke-native-test-*"));
+            }
+        }
+        finally
+        {
+            NativeTestStage.Delete(temp);
+        }
+    }
+
     static Process Start(string temp)
     {
         var start = new ProcessStartInfo(Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",

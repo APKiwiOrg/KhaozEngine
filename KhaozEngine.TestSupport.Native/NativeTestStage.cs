@@ -30,7 +30,7 @@ public sealed class NativeTestStage : IDisposable
             RemoveAbandoned();
             string path = Path.Combine(Path.GetTempPath(), Prefix + Path.GetRandomFileName());
             // The system drops this lock however the host ends, so a later host can tell that the folder is abandoned.
-            var owner = OpenOwner(path + OwnerSuffix, FileMode.CreateNew);
+            var owner = CreateOwner(path + OwnerSuffix);
             try
             {
                 Directory.CreateDirectory(path);
@@ -75,17 +75,30 @@ public sealed class NativeTestStage : IDisposable
         foreach (string file in Directory.EnumerateFiles(Path.GetTempPath(), Prefix + "*" + OwnerSuffix))
         {
             string path = file[..^OwnerSuffix.Length];
-            // A starting host creates and locks its owner file before the folder.
-            if (!Directory.Exists(path)) continue;
             try
             {
-                Remove(path, OpenOwner(file, FileMode.Open));
+                var owner = OpenOwner(file, FileMode.Open);
+                if (Directory.Exists(path)) Remove(path, owner);
+                else
+                {
+                    owner.Dispose();
+                    File.Delete(file);
+                }
             }
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
             {
                 // Its host still runs, or a child of a dead host still uses the folder. A later host tries again.
             }
         }
+    }
+
+    static FileStream CreateOwner(string file)
+    {
+        if (OperatingSystem.IsWindows()) return OpenOwner(file, FileMode.CreateNew);
+        // Unix creates and locks a file in two steps, so other hosts may see this one only after both.
+        var owner = OpenOwner(file + ".new", FileMode.CreateNew);
+        File.Move(owner.Name, file);
+        return owner;
     }
 
     static FileStream OpenOwner(string file, FileMode mode) => new(file, mode, FileAccess.ReadWrite, FileShare.None);
@@ -119,7 +132,7 @@ public sealed class NativeTestStage : IDisposable
         finally
         {
             // A folder that cannot go keeps its owner file, so a later host removes both.
-            if (!Directory.Exists(path)) File.Delete(owner.Name);
+            if (!Directory.Exists(path)) File.Delete(path + OwnerSuffix);
         }
     }
 

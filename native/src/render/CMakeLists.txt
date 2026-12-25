@@ -19,6 +19,7 @@ add_library(khaoz_render_objects OBJECT
     environment_images.cpp
     foliage_batches.cpp
     foliage_images.cpp
+    foliage_pass.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp

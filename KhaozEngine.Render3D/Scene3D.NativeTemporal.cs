@@ -35,6 +35,7 @@ public sealed partial class Scene3D
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
         _preparedOriginCamera = null;
+        _recordedFoliageCull = null;
         _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();

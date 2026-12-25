@@ -2944,6 +2944,57 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS = 69,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70,
+}
+
+internal partial struct khaoz_render_foliage_stats
+{
+    [NativeTypeName("uint32_t")]
+    public uint patch_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint uniform_upload_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong instance_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong instance_upload_bytes;
+
+    [NativeTypeName("uint64_t")]
+    public ulong triangle_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reads_history;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+}
+
+internal partial struct khaoz_render_foliage_call
+{
+    [NativeTypeName("uint64_t")]
+    public ulong batch_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint index_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint slot_offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint opaque;
 }
 
 internal enum khaoz_render_water_column_path

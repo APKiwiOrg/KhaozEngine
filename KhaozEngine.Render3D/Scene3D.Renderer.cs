@@ -223,7 +223,7 @@ public sealed partial class Scene3D
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
         (_drawnSkinnedInstances, _culledSkinnedInstances) = native.PreparedSkins;
-        LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
+        PublishNativeFoliage(native);
         PublishNativeShadowDiagnostics();
         PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();

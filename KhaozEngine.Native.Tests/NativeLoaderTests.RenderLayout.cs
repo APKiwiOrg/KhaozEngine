@@ -295,6 +295,16 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_foliage_draw.flags), nameof(khaoz_render_foliage_draw.bounds_min),
                  nameof(khaoz_render_foliage_draw.bounds_max), nameof(khaoz_render_foliage_draw.cull_radius),
                  nameof(khaoz_render_foliage_draw.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_stats>(native, ref member,
+                [nameof(khaoz_render_foliage_stats.patch_count), nameof(khaoz_render_foliage_stats.uniform_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.instance_count), nameof(khaoz_render_foliage_stats.instance_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.triangle_count), nameof(khaoz_render_foliage_stats.reads_history),
+                 nameof(khaoz_render_foliage_stats.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_call>(native, ref member,
+                [nameof(khaoz_render_foliage_call.batch_key), nameof(khaoz_render_foliage_call.patch),
+                 nameof(khaoz_render_foliage_call.first_instance), nameof(khaoz_render_foliage_call.instance_count),
+                 nameof(khaoz_render_foliage_call.index_count), nameof(khaoz_render_foliage_call.slot_offset),
+                 nameof(khaoz_render_foliage_call.opaque)]);
             CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
                 [nameof(khaoz_render_silhouette.mesh_key),
                  nameof(khaoz_render_silhouette.transform),

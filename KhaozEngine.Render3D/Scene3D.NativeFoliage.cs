@@ -70,4 +70,27 @@ public sealed partial class Scene3D
         foreach (var batch in foliage.Unloaded) native.Assets.LoadFoliage(batch);
         foliage.Unloaded.Clear();
     }
+
+    void PublishNativeFoliage(NativeSceneRenderer native)
+    {
+        bool drawn = native.TryReadFoliage(out khaoz_render_foliage_stats stats);
+        _frameStats.Instances += (int)stats.instance_count;
+        _frameStats.Triangles += (long)stats.triangle_count;
+        _frameStats.AddInstanceUpload((long)stats.instance_upload_bytes);
+        LastFoliageStats = new(_foliagePatchTests, (int)stats.patch_count, (int)stats.instance_count,
+            (long)stats.instance_upload_bytes, stats.uniform_upload_bytes);
+        if (_packetFoliage is not { } foliage) return;
+        _recordedFoliageCull = foliage.Cull;
+        if (!drawn) return;
+        foliage.Slots.CopyTo(CollectionsMarshal.AsSpan(_foliageUniforms));
+        if (foliage.Scale is not { } scale) return;
+        (_foliageScale, _foliagePreviousScale, _foliagePreviousScaleValid) = (scale.Current, scale.Previous, scale.HasPrevious);
+        _foliageScaleFrame = _frameIndex;
+        if (stats.reads_history == 0)
+            foreach (ref var slot in CollectionsMarshal.AsSpan(_foliageUniforms)[..foliage.Slots.Length])
+            {
+                slot = slot.WithPrevious(slot);
+                slot.WindFade.Z = slot.WindFade.Y;
+            }
+    }
 }

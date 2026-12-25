@@ -1317,8 +1317,34 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
     /* The rg16 float coverage and the r32 depth of what the scene leaves visible of the last group it can hide. */
     KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
-    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
+    /* One khaoz_render_foliage_stats. A view that sees no foliage has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
+    /* The uploaded 512-byte slots, those past the last submission included. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS = 69,
+    /* A khaoz_render_foliage_call per draw, in order. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70
 };
+
+typedef struct khaoz_render_foliage_stats {
+    uint32_t patch_count;          /* Patches that were drawn, with one draw each. */
+    uint32_t uniform_upload_bytes; /* Of every slot the buffer holds, used or not. */
+    uint64_t instance_count;
+    uint64_t instance_upload_bytes; /* Of the batches that no record before this one saw. */
+    uint64_t triangle_count;
+    uint32_t reads_history; /* Whether the previous lanes went up as submitted. */
+    uint32_t reserved;
+} khaoz_render_foliage_stats;
+
+typedef struct khaoz_render_foliage_call {
+    uint64_t batch_key;
+    uint32_t patch;
+    uint32_t first_instance;
+    uint32_t instance_count;
+    uint32_t index_count;
+    uint32_t slot_offset; /* The dynamic offset of its uniforms, in bytes. */
+    uint32_t opaque;      /* Whether its mesh draws without a texture, a cutoff and a tangent basis. */
+} khaoz_render_foliage_call;
 
 /* How a record made the scene color before water readable. */
 enum khaoz_render_water_column_path {
@@ -1401,7 +1427,7 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, silhouettes, target outlines with their masks, decals, ambient occlusion, */
+    /* Rigid and skinned geometry, foliage, silhouettes, target outlines with their masks, decals, ambient occlusion, */
     /* background, distortion sprites, display lines, one for a queue of water planes, three for each body with a */
     /* caustic layer, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;

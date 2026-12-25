@@ -1660,6 +1660,19 @@ Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89)
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
+A frame with a row in view uploads the whole slot buffer once, before any pass that draws plants. The buffer starts at four
+slots and at least doubles when it grows, and a refused record keeps the one it found. When the frame has no history to
+read, each slot repeats its own submission as the one before, so no plant reports motion. The plants draw over the targets
+of the opaque pass, after its rigid meshes and before the blobs and skins, one draw a row. A mesh without maps, cutoff and
+tangents takes `foliage.opaque`, whose set 0 leaves the material out, and any other takes `foliage.lit`. Both have a form
+that writes motion, with the block of the last view at set 2, and forms for the ambient target. `foliage.lit` declares the
+interior field and never cuts by it, so plants stand inside a cut in both renderers.
+
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
+submits it is prepared, and the first record with a row of it in view names its bytes, because the managed renderer
+uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and one row
+a draw.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.

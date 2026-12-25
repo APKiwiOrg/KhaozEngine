@@ -8,6 +8,7 @@ import posixpath
 import re
 import runpy
 import subprocess
+from typing import Callable, NamedTuple
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,6 +30,15 @@ PHYSICS_RUNTIME_GLOBS = {
 }
 
 
+class Repository(NamedTuple):
+    manifest: dict
+    graph: dict
+    canonical: set
+    outside: set
+    native_projects: set
+    world_data_tests: Callable
+
+
 def uses_physics(graph, roots):
     return PHYSICS_ADAPTER in closure(graph, roots)
 
@@ -44,11 +54,11 @@ def closure(graph, projects):
     return reached
 
 
-def audit_inventory(manifest, canonical, outside):
+def audit_inventory(manifest, canonical, outside, read_project):
     graph = {}
     tests = set()
     for project in sorted(canonical | outside):
-        document = ET.parse(ROOT / project)
+        document = read_project(ROOT / project)
         folder = posixpath.dirname(project)
         graph[project] = {posixpath.normpath(posixpath.join(folder, item.attrib['Include'].replace('\\', '/')))
                           for item in document.iter('ProjectReference') if 'Include' in item.attrib}
@@ -200,7 +210,88 @@ def can_reuse_render_native_stage(pull_request_base, event, push_base, registere
     return comparison.returncode == 0
 
 
-def main():
+def registered_native_projects(graph, root=ROOT):
+    managed_projects = runpy.run_path(str(ROOT / 'native/scripts/run-managed-tests.py'))['managed_projects']
+    registered = set(managed_projects(root))
+    if unknown := registered - graph.keys():
+        raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
+    return registered | {project for project in graph if project.startswith('native/')}
+
+
+def read_repository():
+    """Read and audit every project file and registry a plan needs."""
+    manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
+    canonical = {item.attrib['Path'].replace('\\', '/') for item in ET.parse(SOLUTION).iter('Project')}
+    outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
+    world_data = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))
+    graph = audit_inventory(manifest, canonical, outside, world_data['document'])
+    return Repository(manifest, graph, canonical, outside, registered_native_projects(graph), world_data['test_projects'])
+
+
+def plan(args, repository):
+    """Select the roots, stages and routes of one run, and write its solutions when asked to."""
+    manifest, graph, canonical, outside, native_projects, world_data_test_projects = repository
+    full = args.full == 'true'
+    segments = json.loads(args.segments)
+    if not isinstance(segments, list) or not all(isinstance(name, str) for name in segments):
+        raise ValueError('ci-scope segments must be an array of strings')
+    if not full and set(segments) - manifest.keys():
+        raise ValueError(f'Unknown scope segments: {sorted(set(segments) - manifest.keys())}')
+    valid_rules = audit_rules(manifest, graph, full)
+    push_base = push_comparison_base(args.scope_reason) if args.scope_event == 'push' else None
+    reuse = valid_rules and (args.tested_tree == 'true' or
+                             (push_base is not None and git_lines('rev-parse', 'HEAD') == [push_base]))
+    selected = manifest if full else set(segments)
+    tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
+                    for root in manifest[name]['roots']})
+    build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
+    overlays = sorted(set(selected) & OVERLAYS.keys())
+    physics_rids = []
+    if uses_physics(graph, set(tests) | {root for name in overlays for root in manifest[name]['roots']}):
+        physics_rids.append('linux-x64')
+    if 'water-kernel' in overlays:
+        physics_rids.append('osx-arm64')
+    candidate, = manifest['compile-vulkan-candidate-tests']['roots']
+    render_roots = set(manifest['render']['roots'])
+    native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
+    render = 'render' in selected
+    candidate_gate = full or native_selected or render
+    native_build = full or native_selected or (render and not can_reuse_render_native_stage(
+        args.native_base, args.scope_event, push_base, render_roots & native_projects,
+    ))
+    if args.include_candidate_gate and candidate_gate:
+        build = sorted(set(build) | {candidate} | render_roots)
+    world_data_tests = [project.relative_to(ROOT).as_posix()
+                        for project in world_data_test_projects(ROOT / root for root in build)]
+    native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
+    if args.include_candidate_gate and physics_rids:
+        build = sorted(set(build) | {PHYSICS_CANARY})
+        tests = sorted(set(tests) | {PHYSICS_CANARY})
+    if args.solutions:
+        args.solutions.mkdir(parents=True, exist_ok=True)
+        write_solution(args.solutions / 'product.slnx', build)
+        write_solution(args.solutions / 'tests.slnx', tests)
+        write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
+    routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
+    if not reuse and (args.pr_event_file or args.scope_event == 'push'):
+        route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
+        path_base = push_base if args.scope_event == 'push' else args.native_base
+        routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
+            full, selected, args.pr_event_file, changed_paths(path_base),
+        )
+        if pr_full:
+            pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
+    return {'build_roots': build, 'test_roots': tests,
+            'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
+            'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
+            'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
+            'native_test_rids': native_test_rids if ordinary else [],
+            'world_data_tests': world_data_tests if ordinary else [],
+            'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
+            'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}
+
+
+def argument_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('full', choices=('true', 'false'))
     parser.add_argument('segments', help='JSON array emitted by ci-scope')
@@ -213,77 +304,14 @@ def main():
     parser.add_argument('--tested-tree', choices=('true', 'false'), default='false',
                         help='Whether a trusted full run tested this tree')
     parser.add_argument('--pr-event-file', type=Path, help='Select the pull request or merge group calls')
-    args = parser.parse_args()
+    return parser
 
+
+def main():
+    parser = argument_parser()
+    args = parser.parse_args()
     try:
-        full = args.full == 'true'
-        manifest = json.loads((ROOT / '.github/ci-projects.json').read_text())
-        segments = json.loads(args.segments)
-        if not isinstance(segments, list) or not all(isinstance(name, str) for name in segments):
-            raise ValueError('ci-scope segments must be an array of strings')
-        if not full and set(segments) - manifest.keys():
-            raise ValueError(f'Unknown scope segments: {sorted(set(segments) - manifest.keys())}')
-        canonical = {item.attrib['Path'].replace('\\', '/') for item in ET.parse(SOLUTION).iter('Project')}
-        outside = set(runpy.run_path(str(ROOT / 'scripts/outside-solution-projects.py'))['outside'](ROOT))
-        graph = audit_inventory(manifest, canonical, outside)
-        managed_projects = runpy.run_path(str(ROOT / 'native/scripts/run-managed-tests.py'))['managed_projects']
-        native_projects = set(managed_projects(ROOT))
-        if unknown := native_projects - graph.keys():
-            raise ValueError(f'Registered native test projects missing from the inventory: {sorted(unknown)}')
-        native_projects.update(project for project in graph if project.startswith('native/'))
-        valid_rules = audit_rules(manifest, graph, full)
-        push_base = push_comparison_base(args.scope_reason) if args.scope_event == 'push' else None
-        reuse = valid_rules and (args.tested_tree == 'true' or
-                                 (push_base is not None and git_lines('rev-parse', 'HEAD') == [push_base]))
-        selected = manifest if full else set(segments)
-        tests = sorted({root for name in selected if manifest[name]['role'] == 'test'
-                        for root in manifest[name]['roots']})
-        build = sorted(canonical | outside if full else {root for name in selected for root in manifest[name]['roots']})
-        overlays = sorted(set(selected) & OVERLAYS.keys())
-        physics_rids = []
-        if uses_physics(graph, set(tests) | {root for name in overlays for root in manifest[name]['roots']}):
-            physics_rids.append('linux-x64')
-        if 'water-kernel' in overlays:
-            physics_rids.append('osx-arm64')
-        candidate, = manifest['compile-vulkan-candidate-tests']['roots']
-        render_roots = set(manifest['render']['roots'])
-        native_selected = bool((native_projects - render_roots).intersection(build) or candidate in build)
-        render = 'render' in selected
-        candidate_gate = full or native_selected or render
-        native_build = full or native_selected or (render and not can_reuse_render_native_stage(
-            args.native_base, args.scope_event, push_base, render_roots & native_projects,
-        ))
-        if args.include_candidate_gate and candidate_gate:
-            build = sorted(set(build) | {candidate} | render_roots)
-        world_data_test_projects = runpy.run_path(str(ROOT / 'scripts/world_data_projects.py'))['test_projects']
-        world_data_tests = [project.relative_to(ROOT).as_posix()
-                            for project in world_data_test_projects(ROOT / root for root in build)]
-        native_test_rids = sorted(set(physics_rids) | ({'linux-x64'} if world_data_tests else set()))
-        if args.include_candidate_gate and physics_rids:
-            build = sorted(set(build) | {PHYSICS_CANARY})
-            tests = sorted(set(tests) | {PHYSICS_CANARY})
-        if args.solutions:
-            args.solutions.mkdir(parents=True, exist_ok=True)
-            write_solution(args.solutions / 'product.slnx', build)
-            write_solution(args.solutions / 'tests.slnx', tests)
-            write_solution(args.solutions / 'water.slnx', [*manifest['water-kernel']['roots'], PHYSICS_CANARY])
-        routes, reasons, pr_rids, ordinary, pr_full, pr_full_skips, pr_suites = {}, {}, [], True, False, (), []
-        if not reuse and (args.pr_event_file or args.scope_event == 'push'):
-            route_planner = runpy.run_path(str(ROOT / 'scripts/ci_product_pr_routes.py'))
-            path_base = push_base if args.scope_event == 'push' else args.native_base
-            routes, reasons, pr_rids, ordinary, pr_full, pr_suites = route_planner['plan_routes'](
-                full, selected, args.pr_event_file, changed_paths(path_base),
-            )
-            if pr_full:
-                pr_full_skips = route_planner['full_non_test_skips'](args.scope_event)
-        print(json.dumps({'build_roots': build, 'test_roots': tests,
-                          'outside_roots': sorted(outside.intersection(build)), 'overlays': overlays,
-                          'valid_rules': valid_rules, 'reuse': reuse, 'native': ordinary and native_build,
-                          'candidate': ordinary and candidate_gate, 'physics_rids': physics_rids if ordinary else [],
-                          'native_test_rids': native_test_rids if ordinary else [],
-                          'world_data_tests': world_data_tests if ordinary else [],
-                          'pr_routes': routes, 'pr_reasons': reasons, 'pr_physics_rids': pr_rids,
-                          'pr_full': pr_full, 'pr_full_skips': pr_full_skips, 'pr_tooling_suites': pr_suites}))
+        print(json.dumps(plan(args, read_repository())))
     except (KeyError, OSError, TypeError, ValueError, ET.ParseError) as error:
         parser.error(str(error))
 

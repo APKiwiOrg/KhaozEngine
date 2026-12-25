@@ -59,6 +59,66 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
     }
 
+    // The sets of the ground name the shadow maps, so maps that cannot be given to all of them are not taken.
+    [NativeRendererFaultTheory]
+    [InlineData(256, 512)]
+    public void ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(int held, int wanted)
+    {
+        var managed = Refuse(RendererKind.Managed);
+        var native = Refuse(RendererKind.Native);
+        Assert.Equal(managed.Held, native.Held);
+        Assert.Equal(managed.Wanted, native.Wanted);
+
+        (byte[] Held, byte[] Wanted) Refuse(RendererKind renderer)
+        {
+            using var gpu = OpenForOneRenderer();
+            var settings = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowMapResolution = held, ShadowCascadeCount = 2 };
+            using var rig = new Rig(gpu, 48, renderer, settings);
+            var ground = new GroundPatches(rig.Scene);
+            ground.Settle(rig);
+            Record(held);
+            var before = rig.Pixels();
+            int sets = rig.Created(DelayDescriptorFailure, () => Begin(wanted));
+            Draw();
+            var after = rig.Pixels();
+            Assert.NotEqual(before, after);
+            Record(held);
+            Assert.Equal(before, rig.Pixels());
+            if (renderer == RendererKind.Native)
+                for (int creation = 1; creation <= sets; creation++)
+                {
+                    Record(wanted, creation);
+                    Assert.Equal((creation, held), (creation, settings.ShadowMapResolution));
+                    Assert.Equal(before, rig.Pixels());
+                }
+            Record(wanted);
+            Assert.Equal(wanted, settings.ShadowMapResolution);
+            Assert.Equal(after, rig.Pixels());
+            rig.Close();
+            return (before, after);
+
+            void Record(int resolution, int refused = 0)
+            {
+                for (int i = 0; i < refused; i++) rig.Control(DelayDescriptorFailure);
+                Begin(resolution);
+                Draw();
+            }
+
+            // The layout is taken here, with a set for every material that reads the maps.
+            void Begin(int resolution)
+            {
+                rig.Scene.RequestShadowMapLayout(resolution, 2);
+                rig.Scene.Begin();
+            }
+
+            void Draw()
+            {
+                ground.Draw(withGround: true);
+                rig.RecordView();
+            }
+        }
+    }
+
     /// <summary>A patch for each ground program beside one whose set is gone, over a floor and under a box.</summary>
     sealed class GroundPatches
     {

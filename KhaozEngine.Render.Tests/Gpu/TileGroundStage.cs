@@ -67,7 +67,9 @@ internal sealed class TileGroundStage
         (_reliefSet, TileGroundMaterialConfig.BuildReliefParams(TileGroundSamples.ReliefLayers(), .2f)),
     ];
 
-    internal void Draw(int frame)
+    internal void Draw(int frame) => Draw(frame, lit: true);
+
+    internal void Draw(int frame, bool lit)
     {
         var target = _origin + new Vector3(frame * .05f, .3f, .1f);
         if (_perspective)
@@ -81,8 +83,11 @@ internal sealed class TileGroundStage
             _scene.Camera.Frame(target, new Vector3(6.4f, 1.6f, 5f));
         }
         _scene.EffectTimeSeconds = frame / 30f;
-        _scene.AddLight(World(1.4f, 2.4f, 1.1f).Translation, new Color(1f, .8f, .5f), 6f, 1.4f, LightShadow.Static(1));
-        _scene.AddLight(World(-1.6f + frame * .06f, 2.2f, .9f).Translation, new Color(.5f, .7f, 1f), 6f, 1f, LightShadow.Dynamic);
+        if (lit)
+        {
+            _scene.AddLight(World(1.4f, 2.4f, 1.1f).Translation, new Color(1f, .8f, .5f), 6f, 1.4f, LightShadow.Static(1));
+            _scene.AddLight(World(-1.6f + frame * .06f, 2.2f, .9f).Translation, new Color(.5f, .7f, 1f), 6f, 1f, LightShadow.Dynamic);
+        }
 
         _scene.Draw(_plain, World(-2.6f, .1f, 1.4f));
         // The same triangles as the ground before it, which is drawn later and covers it.
@@ -98,6 +103,10 @@ internal sealed class TileGroundStage
         // Between two instances in view stands one that is not.
         foreach (var at in new[] { new Vector2(-2.7f, -1.4f), new Vector2(400f, 0f), new Vector2(2.7f, -1.4f) })
             _scene.Draw(new RigidInstanceDraw(_wall, World(at.X, .02f, at.Y)) { Motion = MotionKey.From((ulong)(at.X + 500f)) });
+        // This one only casts, the next one fades there and nowhere else.
+        _scene.Draw(new RigidInstanceDraw(_wall, Matrix4x4.CreateScale(.5f) * World(-.4f, 1.4f, 2.4f)) { ShadowOnly = true });
+        _scene.Draw(new RigidInstanceDraw(_flat, Matrix4x4.CreateScale(.5f) * World(1.3f, 1.2f, -.4f))
+            { Dissolve = .5f, DissolveEdgeWidth = .05f });
         DrawVisitor(frame);
         if (!_marked) return;
         _scene.AddShadowBlob(new ShadowBlob(World(.3f, .6f, 1.6f).Translation, _origin.Y + .1f, .7f, .8f, .1f * frame));

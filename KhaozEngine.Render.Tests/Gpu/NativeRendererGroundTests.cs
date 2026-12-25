@@ -35,13 +35,14 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
         int observed = 0;
         TileGroundStage? stage = null;
         PairedRendererParity.Run(device, "ground_" + row, 224, 144, scene => (stage = new TileGroundStage(scene, row)).Draw, output,
-            compareGolden: false, frames: TileGroundStage.Frames, compareEveryFrame: true,
+            compareGolden: false, frames: TileGroundStage.Frames, compareEveryFrame: true, compareCascadeUploads: true,
             shadows: Shadows(512), compareBeforePixels: (managed, native, trace) =>
             {
                 int frame = observed++;
                 var programs = CompareDraws(managed, native).Select(draw => draw.program).Distinct();
                 Assert.Equal(3, programs.Count());
                 if (frame == 0) CompareUniforms(native, stage!);
+                PairedPointShadowUploads.Compare(managed, native, trace, compareAtlas: frame > 0);
                 NativeRendererMaterialTests.CompareInstances(managed, native, trace);
                 if (native.TemporalActive)
                     PairedSkinMotion.RequireSameBits(managed.ReadMotionTargetForTests(), native.ReadNativeMotionTarget());
@@ -53,6 +54,38 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
                     native.EffectiveAmbientOcclusion);
             });
         Assert.Equal(TileGroundStage.Frames, observed);
+        CheckValidation(device);
+    }
+
+    // The ground samples the shadow maps through sets of its own, which outlive the maps they were made with.
+    [NativeRendererCandidateTheory]
+    [InlineData(256, 512)]
+    public void GroundReadsTheShadowMapsOfItsOwnFrame(int small, int large)
+    {
+        (int Resolution, int Cascades, bool Lit)[] visits =
+            [(small, 2, false), (large, 3, false), (large, 3, true), (large, 3, true), (small, 2, true), (small, 2, false)];
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        int observed = 0;
+        PairedRendererParity.Run(device, "ground_shadow_maps", 224, 144, scene =>
+        {
+            var stage = new TileGroundStage(scene, "maps");
+            return frame =>
+            {
+                // A layout is taken by the frame that begins after its request.
+                if (frame + 1 < visits.Length) scene.RequestShadowMapLayout(visits[frame + 1].Resolution, visits[frame + 1].Cascades);
+                stage.Draw(frame, visits[frame].Lit);
+            };
+        }, output, compareGolden: false, frames: visits.Length, compareEveryFrame: true, compareCascadeUploads: true, shadows: Shadows(small),
+            compareBeforePixels: (managed, native, _) =>
+            {
+                var visit = visits[observed++];
+                CompareDraws(managed, native);
+                Assert.Equal(visit.Cascades, native.LastShadowPassDiagnostics.CascadeCount);
+                // Point maps are asked for by the lights of the frame before.
+                Assert.Equal(visit.Lit && visits[observed - 2].Lit ? 2 : 0, native.PointShadowedLights);
+            });
+        Assert.Equal(visits.Length, observed);
         CheckValidation(device);
     }
 

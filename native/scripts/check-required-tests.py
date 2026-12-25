@@ -469,6 +469,8 @@ GROUND_CASES = {
     GROUND_CLASS + f"EveryLevelOfEveryGroundLayerEqualsManaged(width: {width}, height: {height}, "
     f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
     for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
+} | {
+    GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1445,6 +1447,8 @@ REQUIRED = {
             f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
             for motion, sets in (("False", 1), ("True", 2))
         ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'

@@ -697,6 +697,14 @@
   "candidate_positive": [
     [
       "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity"
     ],
     [
@@ -937,6 +945,24 @@
       "(programId: \"coverage.outline-full\", expectedVariant: \"outline\")",
       "(programId: \"coverage.point\", expectedVariant: \"point\")",
       "(programId: \"coverage.point-dissolve\", expectedVariant: \"point-dissolve\")"
+    ],
+    "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription": [
+      "(changed: Layout)",
+      "(changed: Topology)",
+      "(changed: Cull)",
+      "(changed: Fill)",
+      "(changed: FrontFace)",
+      "(changed: DepthClip)",
+      "(changed: DepthTest)",
+      "(changed: DepthWrite)",
+      "(changed: DepthComparison)",
+      "(changed: Blend)",
+      "(changed: BlendConstant)",
+      "(changed: VertexFormat)",
+      "(changed: VertexStep)",
+      "(changed: ColorFormat)",
+      "(changed: DepthFormat)",
+      "(changed: SampleCount)"
     ],
     "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.EscapedBundleVariantKeepsItsConstructionIdentity": [
       "(oversized: False)",

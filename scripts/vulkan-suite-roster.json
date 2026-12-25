@@ -449,6 +449,8 @@
         "KhaozEngine.Tests.Gpu.MetalMemoryReportGpuTests.MemoryTotalsFollowEachResource",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.AManagedBindReplacesThePipelineThatNativeCodeBound",
         "KhaozEngine.Tests.Gpu.MetalNativeRecordingGpuTests.ManagedDrawUsesItsOwnScissorAfterFramebufferRebind",
+        "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityFollowsItsDescription",
+        "KhaozEngine.Tests.Gpu.MetalPipelineIdentityGpuTests.GraphicsPipelineIdentityHashesItsProgram",
         "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
       ]
     },

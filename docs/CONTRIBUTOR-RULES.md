@@ -340,6 +340,36 @@ library directory for a direct build. A qualified local fallback builds the requ
 The wrapper fails when it cannot stage a required library. Library-only staging keeps the managed
 image comparator for ordinary source tests.
 
+### Native gate
+
+`python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree
+with the commit the branch left `--base` at, `origin/main` unless you name another, and runs what the change reaches.
+
+| Run | Preset | Use |
+|---|---|---|
+| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | While working. Never evidence |
+| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Before a merge. Counts as evidence |
+
+- `--list` prints the steps a run would take and why, and runs nothing. `--domains gpu,render` builds fewer domains
+  and `--skip GROUP` leaves out a group. Both name what they left out, and the verdict then reads `passed in part`.
+- Ninja's dependency log says which domains and sources read a native file. The project graph and the exported
+  names say which test projects can call a domain. A file that neither places selects every step but lint, which
+  covers the changed sources and the readers of changed headers.
+- Each step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of all the step reads: files,
+  headers, project files, tool versions, the environment that changes results, its command and the gate's own
+  scripts. A native library counts by its objects without debug information, so a changed comment keeps test
+  receipts. A failed step leaves none. `--final` accepts no receipt older than the branch base, and a CI environment
+  or `--no-receipts` uses none.
+- There is one build folder per preset and worktree. Each part of a run declares the folders it writes. A plan in
+  which two parts could write one folder together is refused, a lock on each folder keeps a second run out, and a test
+  that writes into a build output fails.
+- `--known-failures FILE` names tests that fail on this machine for a known reason, one `step: test` on each line.
+  They stay in the report.
+- With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another.
+
+The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,
+windowed tests and the renderer cost measurements.
+
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a
 [`Microsoft.DotNet.ILCompiler` floor](../KhaozEngine.Physics.AotProbe/PatchedILCompiler.targets) of

@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -22,22 +23,27 @@ public sealed partial class CandidateTests
         AssertValidated(device);
     }
 
-    [NativeFact]
-    public void GraphicsPipelineIdentityHashesItsProgram()
+    [NativeTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GraphicsPipelineIdentityHashesItsProgram(bool precise)
     {
         const string source = "khaozengine.bundle-spirv/1", artifact = "spirv.bytes/1";
         using var device = Open();
-        var program = GpuPipelineIdentities.Program();
-        var vertex = program.Vertex.Spirv.Span;
+        GpuPipelineProperty? changed = precise ? GpuPipelineProperty.PreciseVertex : null;
+        var program = GpuPipelineIdentities.Program(changed);
+        byte[] vertex = program.Vertex.Spirv.ToArray();
+        byte[] driverVertex = precise ? SpirvPreciseMath.Declare(vertex) : vertex;
         var fragment = program.Fragment.Spirv.Span;
-        var identity = GpuPipelineIdentities.Read(device);
+        var identity = GpuPipelineIdentities.Read(device, changed);
 
         GpuPipelineStageIdentity[] stages =
         [
-            new("vertex", "main", GpuPipelineIdentities.Bytes(vertex, source), null, GpuPipelineIdentities.Bytes(vertex, artifact)),
+            new("vertex", "main", GpuPipelineIdentities.Bytes(vertex, source), null, GpuPipelineIdentities.Bytes(driverVertex, artifact)),
             new("fragment", "main", GpuPipelineIdentities.Bytes(fragment, source), null, GpuPipelineIdentities.Bytes(fragment, artifact)),
         ];
         Assert.Equal(stages, identity.Stages);
+        Assert.Equal(precise, identity.Stages[0].SourceSha256.Sha256 != identity.Stages[0].ShaderArtifactSha256.Sha256);
         Assert.Equal(GpuPipelineIdentities.StageSet("source", ("vertex", "main", stages[0].SourceSha256),
             ("fragment", "main", stages[1].SourceSha256)), identity.SourceSha256);
         Assert.Equal(GpuPipelineIdentities.StageSet("artifact", ("vertex", "main", stages[0].ShaderArtifactSha256),

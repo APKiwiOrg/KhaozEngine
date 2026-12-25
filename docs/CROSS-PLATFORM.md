@@ -1336,17 +1336,18 @@ the result as diagnostic only. Qualification still requires the normal dispatch 
 its paired receipts.
 
 Each shard runs the managed control twice, each time on its own runner, with the page heap armed
-for `testhost.exe` through Image File Execution Options. The `full` job puts an inaccessible page
-at the allocation boundary. A memory access faults when it reaches a protected page. The
-`standard` job checks each block when the block is freed, so it reports an overrun late and can miss
-a read of freed memory. Both collect a full crash dump with `--blame-crash`.
+for `testhost.exe` through Image File Execution Options. Windows Server 2025 gives each block its own
+pages in the `standard` job as in the `full` one. A memory access faults when it reaches a protected
+page, and a smaller overrun is found when the block is freed. Both collect a full crash dump with
+`--blame-crash`. The dumps stay on the runner.
 
 `scripts/windows-page-heap.ps1` then reads each dump with `cdb` and writes the report to the
 `vulkan-headless-page-heap-<heap>-<scope>` artifact and the job log. A .NET crash dump has no
 exception stream, so the script takes the fault context from the `KiUserExceptionDispatch` frame.
-The report holds the exception record, the registers and the native stack of the fault, then every
-thread and the loaded modules. A dump with no such frame gets the debugger's automatic analysis
-instead. Read the native stack before the managed one. The runtime's fatal error text can name an
+The report holds the exception record, the heap block it is about with the stack that allocated or
+released it, the native stack of the fault, then every thread and the loaded modules. It leaves out
+registers and memory, because the log and the artifact are public. A dump with neither an exception
+nor such a frame has only its threads and modules. Read the native stack before the managed one. The runtime's fatal error text can name an
 earlier P/Invoke than the native call that faulted. It named `malloc` for the fault this route
 found, which was the managed provider resolving an entry point through a destroyed device inside
 the Vulkan loader.

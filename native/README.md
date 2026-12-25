@@ -4072,9 +4072,29 @@ CTest JUnit results must include each required case, with no skipped or failed r
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
 CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
 a missing executable have other results and stay red. A physical Mac runs all six.
-On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
-A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
-[The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
+On Windows the native tests run with page heap. Windows Server 2025 gives each heap block its own pages with the
+standard setting too, so both settings act alike:
+
+- A write into a released block, or past the last page of a block, stops at once with `0xc0000005`.
+- A write past the end of a block inside its last page stops with `0xc0000421` and stop code `f` when the block is
+  released, also when that is at process exit. Without page heap it goes unnoticed.
+- A second release stops with `0xc0000421` and stop code `7`.
+
+The 294 native tests take 11.5 seconds with page heap and 9.4 without
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+
+A crashed test leaves a report in the job log and in the `native-crash-report-win-x64` artifact. Its dump never leaves
+the runner, because a dump holds the memory and the environment of the process and both the log and the artifacts are
+public. The report holds the exception, the heap block it is about, the stack of the stopped thread, the stacks of every
+thread and the modules. It names a block in use with the stack that allocated it and a released block with the stack that
+released it. Page heap drops the stack of the allocation when a block is released, so the report cannot have it. When no
+block can be named, the report says why. Registers, stack words and other contents stay out.
+
+[The page heap script](../scripts/windows-page-heap.ps1) arms page heap and writes the report. It takes the block from
+page heap's own records in the dump ([`windows_page_heap.py`](../scripts/windows_page_heap.py)), because `!heap -p -a` of
+Microsoft's debugger [prints nothing since version 10.0.22621](https://github.com/microsoft/WinDbg-Feedback/issues/99).
+Before the tests start, each run damages a block on purpose (`crash-report` in
+[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it.
 The script also sets `KHAOZ_TEST_CRASH_DUMPS`, and only then does [`doctest_main.cpp`](tests/doctest_main.cpp) let Windows
 write a dump. doctest itself ends a crashed process with `exit(1)`, which leaves nothing to read, so its handler is
 off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. No

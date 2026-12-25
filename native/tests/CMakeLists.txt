@@ -11,7 +11,7 @@ add_test(NAME abi.AbiHeaderIsC11 COMMAND khaoz_native_abi_header)
 add_library(khaoz_native_doctest INTERFACE)
 target_include_directories(khaoz_native_doctest SYSTEM INTERFACE "${PROJECT_SOURCE_DIR}/third_party/doctest")
 
-add_executable(khaoz_native_tests doctest_main.cpp test_abi_guard.cpp)
+add_executable(khaoz_native_tests doctest_main.cpp test_abi_guard.cpp $<$<PLATFORM_ID:Windows>:test_crash_report.cpp>)
 set_target_properties(khaoz_native_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 target_include_directories(khaoz_native_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(khaoz_native_tests PRIVATE khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)

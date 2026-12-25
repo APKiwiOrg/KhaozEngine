@@ -352,6 +352,8 @@ jobs:
           python3 -B scripts/tests/packed-gpu-sizes.test.py
           python3 -B scripts/tests/packed-gpu-gate-roster.test.py
           python3 -B scripts/tests/workflow-permissions.test.py
+          python3 -B scripts/tests/windows-page-heap-records.test.py
+          pwsh -NoProfile -File scripts/tests/windows-page-heap.test.ps1
           python3 -B scripts/tests/packed-gpu-gate.test.py
           python3 -B scripts/tests/vulkan-hardware.test.py
           python3 -B scripts/tests/vulkan-crash-stack.test.py
@@ -706,6 +708,8 @@ jobs:
             --test-compile-commands (Join-Path $build "compile_commands.json")
           & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Image khaoz_native_tests.exe -Heap standard `
             -Dumps "$env:RUNNER_TEMP/native-dumps"
+          & (Join-Path $env:GITHUB_WORKSPACE "scripts/windows-page-heap.ps1") -Check (Join-Path $build "khaoz_native_tests.exe") -Symbols $build `
+            -Dumps "$env:RUNNER_TEMP/native-dumps"
           & $env:CTEST_EXE -LE gpu-driver --preset $env:PRESET --test-dir $build --no-tests=error --output-junit $ctestResults
           Pop-Location
           python -B native/scripts/check-required-tests.py $ctestResults --suite ctest "--domains=$env:DOMAINS"
@@ -722,19 +726,17 @@ jobs:
           $env:KhaozNativePython = 'python'
           $stage = ($env:RUNNER_TEMP + "/native-stage").Replace('\', '/')
           & "$env:ProgramFiles\Git\bin\bash.exe" native/scripts/stage-library.sh $env:BUILD_DIR $env:RID $stage "${env:ImageOS} ${env:ImageVersion}"
-      - name: Read the dumps of crashed Windows native tests
+      - name: Report where Windows native tests crashed
         if: ${{ failure() && runner.os == 'Windows' }}
         shell: pwsh
         run: >-
-          scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/native-dump-report"
+          scripts/windows-page-heap.ps1 -Report "$env:RUNNER_TEMP/native-crash-report-win-x64"
           -Symbols (Join-Path $PWD $env:BUILD_DIR) -Dumps "$env:RUNNER_TEMP/native-dumps"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: ${{ failure() && runner.os == 'Windows' }}
         with:
-          name: native-crash-dumps-win-x64
-          path: |
-            ${{ runner.temp }}/native-dumps
-            ${{ runner.temp }}/native-dump-report
+          name: native-crash-report-win-x64
+          path: ${{ runner.temp }}/native-crash-report-win-x64
           if-no-files-found: ignore
           retention-days: 7
           overwrite: ${{ github.run_attempt > 1 }}

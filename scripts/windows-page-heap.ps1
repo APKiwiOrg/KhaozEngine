@@ -1,12 +1,14 @@
 param(
     [string]$Image,
     [ValidateSet('full', 'standard')][string]$Heap = 'full',
+    [string]$Check,
     [string]$Report,
     [string[]]$Symbols = @(),
     [Parameter(Mandatory)][string[]]$Dumps
 )
 
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
 $cdb = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits/10/Debuggers/x64/cdb.exe'
 if (-not (Test-Path -LiteralPath $cdb -PathType Leaf)) { throw "The console debugger is missing at $cdb" }
 
@@ -14,7 +16,7 @@ if ($Image) {
     $options = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\$Image"
     New-Item -Path $options -Force | Out-Null
     Set-ItemProperty -Path $options -Name GlobalFlag -Type DWord -Value 0x02000000
-    # Bit 0 guards every allocation with its own page. Without it the heap checks each block when it is freed.
+    # Bit 1 keeps the stack of each call. Windows Server 2025 gives each block its own pages with and without bit 0.
     Set-ItemProperty -Path $options -Name PageHeapFlags -Type DWord -Value ($Heap -eq 'full' ? 0x3 : 0x2)
     $folder = (New-Item -ItemType Directory -Force $Dumps[0]).FullName
     $local = "HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\$Image"
@@ -28,24 +30,140 @@ if ($Image) {
     return
 }
 
-if (-not $Report) { throw 'Pass -Image to arm page heap or -Report to read the dumps' }
-New-Item -ItemType Directory -Force $Report | Out-Null
-$search = (@("srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols") + $Symbols) -join ';'
-# The test platform keeps a second copy of each dump beside its attachments.
-$files = @($Dumps | Where-Object { Test-Path -LiteralPath $_ } |
-    ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -Filter '*.dmp' } |
-    Group-Object Name, Length | ForEach-Object { $_.Group[0] })
-"Found $($files.Count) dump(s)"
-foreach ($file in $files) {
-    $text = Join-Path $Report "$($file.BaseName).txt"
-    "== $($file.FullName), $($file.Length) bytes" | Tee-Object -FilePath $text
-    $fault = '!analyze -v'
-    # A .NET crash dump carries no exception stream. The dispatcher frame holds the context and, 0x4f0 above it, the record.
-    $stacks = & $cdb -z $file.FullName -y $search -c '~*kn 200; q' 2>&1 | Out-String
-    if ($stacks -match '(?m)^[0-9a-f]+ ([0-9a-f`]+) [0-9a-f`]+\s+ntdll!KiUserExceptionDispatch') {
-        $frame = $Matches[1] -replace '`', ''
-        $fault = ".exr $frame+4f0; .cxr $frame; r; kn 200"
+# Registers, stack words and most parameters hold what the process had in memory, and the job log is public. A section
+# of the debugger's output therefore keeps only the lines whose shape is known here.
+$number = '[0-9a-f`]+'
+$recordLines = '^(ExceptionAddress|\s*ExceptionCode|\s*ExceptionFlags): |^Attempt to [a-z -]+ address [0-9a-f]+$'
+$python = (Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+
+function Read-Dump([IO.FileInfo]$File, [Collections.IDictionary]$Steps) {
+    # The check runs in every job, so it does without the network. The names it needs are in the job's own symbols.
+    $server = $Check ? @() : @("srv*$env:RUNNER_TEMP\symbols*https://msdl.microsoft.com/download/symbols")
+    $search = ($server + $Symbols) -join ';'
+    $commands = @('.lines') + @($Steps.Keys | ForEach-Object { ".echo ==$_"; $Steps[$_] }) + '.echo ==closing', 'q'
+    $sections = @{ opening = [Collections.Generic.List[string]]::new() }
+    $section = 'opening'
+    foreach ($line in & $cdb -z $File.FullName -y $search -c ($commands -join '; ') 2>&1 | Out-String -Stream) {
+        if ($line -match '^==(\w+)$') {
+            $section = $Matches[1]
+            $sections[$section] = [Collections.Generic.List[string]]::new()
+        } else { $sections[$section].Add($line.TrimEnd()) }
     }
-    & $cdb -z $file.FullName -y $search -c ".lines; $fault; ~*kn 60; lm; q" 2>&1 |
-        Tee-Object -FilePath $text -Append
+    $sections
 }
+
+function Get-Place([string]$Site) { $Site -match '^[^\s!+]+(!|\+0x)' ? $Site : 'outside every module' }
+
+function Get-Calls([string[]]$Lines) {
+    foreach ($line in $Lines) {
+        if ($line -match '^[.# ]*(\d+)\s+Id: ') { "thread $($Matches[1])" }
+        elseif ($line -match '^([0-9a-f]{2,}) (?:[0-9a-f`]{17} [0-9a-f`]{17}|\(Inline Function\) \S+)\s+(.+)$') {
+            "  $($Matches[1]) $(Get-Place $Matches[2])"
+        }
+    }
+}
+
+function Get-NearestSymbols([string[]]$Addresses, [IO.FileInfo]$File) {
+    if (-not $Addresses) { return }
+    $steps = [ordered]@{}
+    foreach ($index in 0..($Addresses.Count - 1)) { $steps["call$index"] = "ln $($Addresses[$index])" }
+    $seen = Read-Dump $File $steps
+    foreach ($index in 0..($Addresses.Count - 1)) {
+        $site, $line = $null
+        switch -Regex ($seen["call$index"]) {
+            "^\($number\)\s+([^\s!]+!.+?)\s+\|" { $site = $Matches[1] }
+            '^(\S.*)\((\d+)\)(\+0x[0-9a-f]+)?$' { $line = " [$($Matches[1]) @ $($Matches[2])]" }
+        }
+        '  {0:x2} {1}{2}' -f $index, (Get-Place $site), $line
+    }
+}
+
+function Get-Parameters([string[]]$Record) {
+    $Record | Where-Object { $_ -match '^\s+Parameter\[\d+\]: ([0-9a-f]{16})$' } | ForEach-Object { $Matches[1] }
+}
+
+function Get-Block([string[]]$Record, [IO.FileInfo]$File) {
+    if ($Record -match 'ExceptionCode: c0000374') {
+        $heaps = (Read-Dump $File ([ordered]@{ heaps = '!heap -s' })).heaps
+        $named = @($heaps | Where-Object { $_ -match '^Error (address: [0-9a-f]+|type:\s+HEAP_FAILURE_\w+)$' })
+        if ($named) { return @('Windows found this block damaged. Without page heap it keeps no stack of it.') + $named }
+        return 'No heap block can be named, because the debugger does not say which one Windows found damaged.'
+    }
+    $values = @(Get-Parameters $Record)
+    $address = switch -Regex ($Record) {
+        'ExceptionCode: c0000005' { $values[1] }
+        # A verifier stop holds its magic number, the stop code, the heap, the block and the size of the block. For a
+        # block that is released twice it names the heap's own record of the block.
+        'ExceptionCode: c0000421' { $values[3] }
+    }
+    if (-not $address) { return 'No heap block can be named, because this exception does not say which one it is about.' }
+    $found = & $python -B "$PSScriptRoot/windows_page_heap.py" $File.FullName $address | Out-String
+    if ($LASTEXITCODE) { return 'No heap block can be named, because the dump could not be read.' }
+    $found = $found | ConvertFrom-Json
+    if (-not $found.block) {
+        return $found.known ? "No heap block can be named, because $address is in none of the $($found.known) that page heap knows." :
+            'No heap block can be named, because the dump has no record of page heap that this report can read.'
+    }
+    $block = $found.block
+    "Block $($block.address), $($block.size) bytes, $($block.released ? 'released' : 'in use')"
+    if (-not $block.calls) { return 'Its stack could not be read.' }
+    if ($block.released) { 'Released by this stack. Page heap drops the stack of the allocation at that moment.' }
+    else { 'Allocated by this stack' }
+    Get-NearestSymbols $block.calls $File
+}
+
+function Get-Report([IO.FileInfo]$File) {
+    $seen = Read-Dump $File ([ordered]@{ record = '.exr -1'; context = '.ecxr'; stack = 'kn 200'; threads = '~*kn 200'; modules = 'lm' })
+    $stopped = $seen.opening -match 'has an exception of interest'
+    # A .NET crash dump carries no exception stream, and .NET fails on purpose after a fault, so the stream can be about
+    # that. The dispatcher frame of the fault holds its context and, 0x4f0 above it, its record.
+    $frame = ($stopped ? $seen.stack : $seen.threads) |
+        Where-Object { $_ -match "^[0-9a-f]+ ($number) $number\s+ntdll!KiUserExceptionDispatch" } |
+        ForEach-Object { $Matches[1] -replace '`', '' } | Select-Object -First 1
+    if ($frame) {
+        $found = Read-Dump $File ([ordered]@{ record = ".exr $frame+4f0"; context = ".cxr $frame"; stack = 'kn 200' })
+        $seen.record, $seen.stack = $found.record, $found.stack
+    } elseif (-not $stopped) { $seen.record = $seen.stack = @() }
+    $record = @($seen.record | Where-Object { $_ -match $recordLines })
+    if ($record -match 'ExceptionCode: c0000421') { $record += "Verifier stop code: $(@(Get-Parameters $seen.record)[1].TrimStart('0'))" }
+    "== $($File.Name), $($File.Length) bytes"
+    '== exception'
+    $record ? $record : 'The dump holds no exception.'
+    '== heap block'
+    Get-Block $seen.record $File
+    '== stack of the stopped thread'
+    Get-Calls $seen.stack
+    '== every thread'
+    Get-Calls $seen.threads
+    '== modules'
+    $seen.modules | Where-Object { $_ -match "^($number $number\s+\S+)" } | ForEach-Object { $Matches[1] }
+}
+
+function Get-DumpFiles {
+    # The test platform keeps a second copy of each dump beside its attachments.
+    $Dumps | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { Get-ChildItem -LiteralPath $_ -Recurse -Filter '*.dmp' } |
+        Group-Object Name, Length | ForEach-Object { $_.Group[0] }
+}
+
+if ($Check) {
+    # The case damages a block on purpose. A report that does not name this block would say nothing after a real crash either.
+    $said = & $Check --no-skip --test-suite=crash-report --test-case=DamagesItsOwnHeap 2>&1 | Out-String
+    $block = $said -match 'block=(?:0x)?([0-9A-Fa-f]{16})' ? $Matches[1].ToLowerInvariant() : 'none'
+    $files = @(Get-DumpFiles)
+    $lines = @($files | ForEach-Object { Get-Report $_ })
+    $files | Remove-Item
+    $text = $lines -join "`n"
+    if ($files.Count -ne 1 -or $text -notmatch "Block $block, .* in use(?s:.*)take_damaged_block(?s:.*)== stack of the stopped(?s:.*)release_damaged_block") {
+        $lines
+        throw "The crash report does not name the block that $Check damaged on purpose. It printed '$block' and left $($files.Count) dump(s)."
+    }
+    'The crash report names the block that the check damaged on purpose, with the stacks of its allocation and of the stop'
+    return
+}
+
+if (-not $Report) { throw 'Pass -Image to arm page heap, -Check to try the report or -Report to read the dumps' }
+New-Item -ItemType Directory -Force $Report | Out-Null
+$files = @(Get-DumpFiles)
+if (-not $files) { 'No process left a dump'; return }
+"::notice::$($files.Count) dump(s) of crashed processes stay on this runner, because a dump holds the memory and the environment of its process. The report is in this log and in $(Split-Path -Leaf $Report)."
+foreach ($file in $files) { Get-Report $file | Tee-Object -FilePath (Join-Path $Report "$($file.BaseName).txt") }

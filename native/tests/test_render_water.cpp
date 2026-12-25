@@ -136,7 +136,7 @@ TEST_SUITE("RenderWater") {
         CHECK(items_left(sizeof(water_slot), UINT64_C(1) << 40U) == 0);
     }
 
-    TEST_CASE("ACopyNeverReportsASizeItCannotName") {
+    TEST_CASE("NoCopyAndNoCounterReportsASizeItCannotName") {
         CHECK(reported_size(UINT32_MAX) == UINT32_MAX);
         CHECK_FALSE(reported_size(uint64_t{UINT32_MAX} + 1).has_value());
 
@@ -152,6 +152,12 @@ TEST_SUITE("RenderWater") {
         CHECK(output == std::array{std::byte{1}, std::byte{2}, std::byte{}});
         CHECK(copy_payload({}, output.data(), 0, size));
         CHECK(size == 0);
+
+        uint32_t counter = UINT32_MAX - 2;
+        add_bytes(counter, 1);
+        CHECK(counter == UINT32_MAX - 1);
+        add_bytes(counter, UINT64_C(1) << 40U);
+        CHECK(counter == UINT32_MAX);
     }
 
     TEST_CASE("OnlyBodiesTheRendererDrawsAreAdmitted") {

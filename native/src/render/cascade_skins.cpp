@@ -1,5 +1,6 @@
 #include "cascade_skins.hpp"
 
+#include "buffer_limits.hpp"
 #include "renderer_state.hpp"
 #include "rest_vertex_layout.hpp"
 #include "skin_pass.hpp"
@@ -78,7 +79,7 @@ void cascade_skins::upload_slots(pass_context& context) const {
         return;
     upload(context.commands, buffer_.buffer(), slots_);
     // Managed counts what the programs read of a slot.
-    context.result.skinned_upload_bytes += packed_bytes_;
+    add_bytes(context.result.skinned_upload_bytes, packed_bytes_);
     context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS, std::as_bytes(std::span{slots_}));
 }
 

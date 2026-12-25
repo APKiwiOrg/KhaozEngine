@@ -86,7 +86,7 @@ void skin_motion_upload::record(pass_context& context) {
     } else {
         send(palettes_, palette_slots(images.skins.skins.size()), KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES);
         // Managed uploads and counts the whole buffer.
-        context.result.skinned_upload_bytes += static_cast<uint32_t>(palettes_.capacity()) * previous_skin_bytes;
+        add_bytes(context.result.skinned_upload_bytes, uint64_t{palettes_.capacity()} * previous_skin_bytes);
     }
 }
 

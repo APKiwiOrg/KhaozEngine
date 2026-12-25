@@ -1351,7 +1351,8 @@ typedef struct khaoz_render_record_results {
     uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws of the view and of each cascade. */
     /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes for each caster in each cascade, */
     /* or 160 for a dissolving one. Point shadow slots are not counted. A view that keeps a skin and writes motion */
-    /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms. */
+    /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms, and */
+    /* UINT32_MAX for more bytes than 32 bits name. */
     uint32_t skinned_upload_bytes;
     /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
     /* that writes motion. Zero when the vertex shader deforms. */
@@ -1485,9 +1486,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
-/* largest grid with BLOCK_COUNT. So it does with more bounded surfaces than still fit the buffer of the slots, and */
-/* with the first skin or outline group, named in descriptor_value, whose slots, bones or deformed vertices no longer */
-/* fit theirs. expected is what still fits and actual what it asks for. */
+/* largest grid with BLOCK_COUNT. BLOCK_COUNT also refuses more bounded surfaces, or parts of outline groups, than */
+/* still fit the buffer their slots go to, the first outline group whose poses find no room, and the first skin in */
+/* view or casting that finds none for its slot of 8448 bytes. With CPU skinning both count by their deformed */
+/* vertices. descriptor_value names the skin or group, expected what still fits and actual what it asks for. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */

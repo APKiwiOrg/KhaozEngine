@@ -477,11 +477,17 @@ bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, sk
                                  .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
                                  .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
     };
+    // Groups can share parts, and each takes slots of its own for them.
+    uint64_t taken = 0;
     for (std::size_t index = 0; index < groups; ++index) {
         const auto group = packet_row<khaoz_render_outline_group>(frame.outline_groups, index);
         const auto end = uint64_t{group.first_part} + group.part_count;
         if (end > parts)
             return bad_group(index, KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, parts, end);
+        const auto left = items_left(sizeof(outline_slot), taken);
+        if (group.part_count > left)
+            return bad_group(index, KHAOZ_RENDER_REASON_BLOCK_COUNT, left, group.part_count);
+        taken += group.part_count;
     }
     if (const auto failure = check_outline_poses(
             frame.outline_parts, packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes)) {

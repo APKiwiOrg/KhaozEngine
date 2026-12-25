@@ -29,8 +29,9 @@ struct outline_room_failure {
     uint64_t actual;
 };
 
-// Finds the first group that no longer fits the buffers of a view. Groups can share parts, and each group takes a slot
-// and a pose of its own for every one of them. The ranges must lie inside the parts.
+// Finds the first group whose poses, or deformed vertices, no longer fit the buffer of a view, with what was left and
+// what the group asks for. Groups can share parts, and each takes a pose of its own for them. The ranges must lie
+// inside the parts.
 [[nodiscard]] std::optional<outline_room_failure> check_outline_room(const outline_rows& rows,
                                                                      skinned_mesh_lookup meshes, bool on_cpu) noexcept;
 

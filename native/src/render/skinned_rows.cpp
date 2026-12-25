@@ -1,10 +1,21 @@
 #include "skinned_rows.hpp"
 
+#include "shadow_cast_kind.hpp"
 #include "skin_room.hpp"
 
 #include <cstring>
 
 namespace khaoz::render {
+
+namespace {
+
+// Whether the view or a shadow map can keep the skin of a row. The packer decides with the maps at hand.
+bool can_be_kept(const khaoz_render_skinned_instance& row) noexcept {
+    return (row.flags & (KHAOZ_RENDER_RIGID_SHADOW_ONLY | KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED)) == 0 ||
+           cast_kind(row) != shadow_cast_kind::none;
+}
+
+} // namespace
 
 std::size_t skinned_row_count(std::span<const std::byte> rows) noexcept {
     return rows.size() / sizeof(khaoz_render_skinned_instance);
@@ -18,7 +29,8 @@ khaoz_render_skinned_instance skinned_row(std::span<const std::byte> rows, std::
 
 std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte> rows, std::size_t palette_bones,
                                                       skinned_mesh_lookup meshes, bool on_cpu) noexcept {
-    skin_room room{on_cpu};
+    // A slot of the last poses is the larger one of the two a skin can take.
+    skin_room<previous_skin_bytes> room{on_cpu};
     const auto count = static_cast<uint32_t>(skinned_row_count(rows));
     for (uint32_t index = 0; index < count; ++index) {
         const auto row = skinned_row(rows, index);
@@ -31,7 +43,9 @@ std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte>
         const auto end = uint64_t{row.first_bone} + row.bone_count;
         if (end > palette_bones)
             return skinned_row_failure{KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, index, palette_bones, end};
-        const auto wanted = mesh ? room.wanted(*mesh, row.bone_count) : 0;
+        if (!mesh || !can_be_kept(row))
+            continue;
+        const auto wanted = room.wanted(*mesh);
         if (!room.take(wanted))
             return skinned_row_failure{KHAOZ_RENDER_REASON_BLOCK_COUNT, index, room.left(), wanted};
     }

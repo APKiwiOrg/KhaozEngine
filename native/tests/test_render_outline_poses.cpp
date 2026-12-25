@@ -8,6 +8,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <vector>
@@ -56,6 +57,22 @@ struct skin_meshes {
                     default:
                         return std::nullopt;
                     }
+                }};
+    }
+};
+
+// The skins of it deform one vertex more than a buffer of 32-bit size takes, once there are too many.
+struct large_mesh {
+    static constexpr uint32_t vertex_count = 65'536;
+    static constexpr uint32_t too_many = 1024;
+    std::vector<rest_vertex> vertices = std::vector<rest_vertex>(vertex_count);
+    rest_pose rest{std::as_bytes(std::span{vertices})};
+
+    [[nodiscard]] skinned_mesh_lookup lookup() const {
+        return {this, [](const void* context, uint64_t key) noexcept -> std::optional<skinned_mesh_facts> {
+                    if (key != body)
+                        return std::nullopt;
+                    return skinned_mesh_facts{body_bones, 0.0F, {}, &static_cast<const large_mesh*>(context)->rest};
                 }};
     }
 };
@@ -131,55 +148,96 @@ struct pose_stage {
 } // namespace
 
 TEST_SUITE("RenderOutlinePoses") {
-    TEST_CASE("EverySkinAndEveryPoseFitsTheBufferOfItsArm") {
-        // A 32-bit size names 67,108,863 bones or vertices of 64 bytes, one less than 1024 skins of this mesh deform.
-        constexpr uint32_t mesh_vertices = 65'536;
-        constexpr uint32_t count = 1024;
-        const std::vector<rest_vertex> vertices(mesh_vertices);
-        const rest_pose rest{std::as_bytes(std::span{vertices})};
-        const skinned_mesh_lookup meshes{
-            &rest, [](const void* context, uint64_t) noexcept -> std::optional<skinned_mesh_facts> {
-                return skinned_mesh_facts{body_bones, 0.0F, {}, static_cast<const rest_pose*>(context)};
-            }};
-
+    TEST_CASE("EverySkinThatCanBeKeptFitsTheBufferOfItsArm") {
+        constexpr uint32_t most_slots = 508'400; // Of 8448 bytes, in a buffer of 32-bit size.
+        const large_mesh mesh;
         khaoz_render_skinned_instance row{};
+        row.mesh_key = body;
         row.bone_count = body_bones;
-        const std::vector rows(count, row);
-        const auto check_rows = [&](std::size_t first, bool on_cpu) {
-            return check_skinned_rows(std::as_bytes(std::span{rows}.first(first)), body_bones, meshes, on_cpu);
+        std::vector rows(most_slots + 1, row);
+        const auto check = [&](std::size_t count, bool on_cpu) {
+            return check_skinned_rows(std::as_bytes(std::span{rows}.first(count)), body_bones, mesh.lookup(), on_cpu);
         };
-        CHECK_FALSE(check_rows(count, false).has_value());
-        CHECK_FALSE(check_rows(count - 1, true).has_value());
-        const auto skins = check_rows(count, true).value_or(skinned_row_failure{});
-        CHECK(skins.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
-        CHECK(skins.row == count - 1);
-        CHECK(skins.expected == mesh_vertices - 1);
-        CHECK(skins.actual == mesh_vertices);
+        CHECK_FALSE(check(most_slots, false).has_value());
+        const auto posed = check(most_slots + 1, false).value_or(skinned_row_failure{});
+        CHECK(posed.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(posed.row == most_slots);
+        CHECK(posed.expected == 0);
+        CHECK(posed.actual == 1);
 
-        std::vector parts(512, skin(body, {0, body_bones}));
-        std::vector<khaoz_render_outline_group> groups(count);
-        const auto check_groups = [&](std::size_t first, uint32_t shared, bool on_cpu) {
-            for (auto& group : groups)
-                group.part_count = shared;
-            return check_outline_room({std::as_bytes(std::span{groups}.first(first)), std::as_bytes(std::span{parts})},
-                                      meshes, on_cpu);
+        CHECK_FALSE(check(large_mesh::too_many - 1, true).has_value());
+        const auto deformed = check(large_mesh::too_many, true).value_or(skinned_row_failure{});
+        CHECK(deformed.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(deformed.row == large_mesh::too_many - 1);
+        CHECK(deformed.expected == large_mesh::vertex_count - 1);
+        CHECK(deformed.actual == large_mesh::vertex_count);
+
+        const auto others = std::span{rows}.first(large_mesh::too_many - 1);
+        for (auto& other : others)
+            other.flags = KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED;
+        CHECK_FALSE(check(large_mesh::too_many, true).has_value());
+        for (auto& other : others)
+            other.flags |= KHAOZ_RENDER_RIGID_CASTS_SHADOWS;
+        CHECK(check(large_mesh::too_many, true).has_value());
+        others.front().mesh_key = gone;
+        CHECK_FALSE(check(large_mesh::too_many, true).has_value());
+    }
+
+    TEST_CASE("EveryPoseOfAGroupFitsTheBufferOfItsArm") {
+        constexpr uint32_t shared = 512;
+        constexpr uint32_t rows = 1024; // Which ask for one pose more than a buffer of 8192-byte palettes takes.
+        struct shared_packet {
+            khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(shared_packet), 4};
+            std::array<khaoz_render_packet_block, 4> blocks{{
+                {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(shared_packet, view), sizeof(view), 1, sizeof(view), 0},
+                {KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS, offsetof(shared_packet, groups), sizeof(groups), rows,
+                 sizeof(khaoz_render_outline_group), 0},
+                {KHAOZ_RENDER_BLOCK_OUTLINE_PARTS, offsetof(shared_packet, parts), sizeof(parts), shared,
+                 sizeof(khaoz_render_outline_part), 0},
+                {KHAOZ_RENDER_BLOCK_OUTLINE_BONES, offsetof(shared_packet, bones), sizeof(bones), body_bones,
+                 sizeof(khaoz_render_bone_matrix), 0},
+            }};
+            khaoz_render_frame_view view{};
+            std::array<khaoz_render_outline_group, rows> groups{};
+            std::array<khaoz_render_outline_part, shared> parts{};
+            std::array<khaoz_render_bone_matrix, body_bones> bones{};
         };
-        CHECK_FALSE(check_groups(count - 1, 1, true).has_value());
-        const auto deformed = check_groups(count, 1, true).value_or(outline_room_failure{});
-        CHECK(deformed.group == count - 1);
-        CHECK(deformed.expected == mesh_vertices - 1);
-        CHECK(deformed.actual == mesh_vertices);
+        const large_mesh mesh;
+        const auto packet = std::make_unique<shared_packet>();
+        packet->parts.fill(skin(body, {0, body_bones}));
+        for (auto& group : packet->groups)
+            group.part_count = shared;
+        frame_packet decoded;
+        khaoz_render_refusal refusal{};
+        const auto reads = [&] {
+            return read_frame_packet(packet.get(), sizeof(shared_packet), decoded, refusal, mesh.lookup());
+        };
+        CHECK_FALSE(reads());
+        CHECK(refusal.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
+        CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS);
+        CHECK(refusal.descriptor_value == rows - 1);
+        CHECK(refusal.expected == shared - 1);
+        CHECK(refusal.actual == shared);
+        packet->groups.back().part_count = shared - 1;
+        CHECK(reads());
+        packet->groups.back().part_count = shared;
+        packet->parts.front() = dissolved(packet->parts.front());
+        CHECK(reads());
 
-        // A pose for the vertex shader takes 128 bones whatever its mesh has, so 524,287 of them fit.
-        CHECK_FALSE(check_groups(count - 1, 512, false).has_value());
-        const auto posed = check_groups(count, 512, false).value_or(outline_room_failure{});
-        CHECK(posed.group == count - 1);
-        CHECK(posed.expected == KHAOZ_RENDER_MAX_SKIN_BONES - 1);
-        CHECK(posed.actual == KHAOZ_RENDER_MAX_SKIN_BONES);
-        for (auto& part : parts)
-            part = dissolved(part);
-        CHECK_FALSE(check_groups(count, 512, false).has_value());
-        CHECK_FALSE(check_groups(count, 512, true).has_value());
+        const auto check = [&](std::size_t count) {
+            return check_outline_room(
+                {std::as_bytes(std::span{packet->groups}.first(count)), std::as_bytes(std::span{packet->parts})},
+                mesh.lookup(), true);
+        };
+        for (auto& group : packet->groups) {
+            group.first_part = 1;
+            group.part_count = 1;
+        }
+        CHECK_FALSE(check(rows - 1).has_value());
+        const auto deformed = check(rows).value_or(outline_room_failure{});
+        CHECK(deformed.group == rows - 1);
+        CHECK(deformed.expected == large_mesh::vertex_count - 1);
+        CHECK(deformed.actual == large_mesh::vertex_count);
     }
 
     TEST_CASE("EachDrawnSkinOfTheVertexShaderTakesAPaletteThatEndsInIdentities") {

@@ -99,11 +99,11 @@ void packed_skins::collect_requests(const frame_packet& packet, std::span<const 
 }
 
 void packed_skins::find_lights(packed_skin& skin) {
-    skin.first_light = static_cast<uint32_t>(lights.size());
+    skin.first_light = lights.size();
     for (const auto& request : requests_)
         if (touches_point_shell(skin.sphere, request.absolute))
             lights.push_back(request.source->index);
-    skin.light_count = static_cast<uint32_t>(lights.size()) - skin.first_light;
+    skin.light_count = static_cast<uint32_t>(lights.size() - skin.first_light);
 }
 
 void packed_skins::deform(const packed_skin& skin, const rest_pose& rest) {

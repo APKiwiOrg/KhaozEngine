@@ -24,6 +24,11 @@ constexpr std::optional<uint32_t> reported_size(uint64_t bytes) noexcept {
     return bytes > std::numeric_limits<uint32_t>::max() ? std::nullopt : std::optional{static_cast<uint32_t>(bytes)};
 }
 
+// A byte counter of a result stops at the largest number it names.
+constexpr void add_bytes(uint32_t& counter, uint64_t bytes) noexcept {
+    counter += static_cast<uint32_t>(std::min(bytes, uint64_t{std::numeric_limits<uint32_t>::max() - counter}));
+}
+
 // Copies bytes the caller has room for. No destination and no room only asks for the size. A size no 32 bits name is
 // reported as zero and refused.
 inline bool copy_payload(std::span<const std::byte> bytes, void* destination, uint32_t capacity,

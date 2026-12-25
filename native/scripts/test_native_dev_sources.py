@@ -1,8 +1,10 @@
 """Exercise the dev source check against a real CMake build that uses the precompiled header module."""
 
 import json
+from importlib import import_module
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -14,7 +16,7 @@ from unittest.mock import patch
 
 NATIVE = Path(__file__).resolve().parents[1]
 SCRIPTS = ("check-native-dev-sources.py", "check-vendored-includes.py", "compile_commands.py",
-           "native_compile_sources.py", "native_isa.py", "ninja_qualification.py")
+           "native_compile_sources.py", "native_file_readers.py", "native_isa.py", "ninja_qualification.py")
 UNITS = 8
 PROJECT = """cmake_minimum_required(VERSION 3.28)
 project(dev_sources LANGUAGES CXX)
@@ -25,17 +27,26 @@ include(cmake/PrecompiledHeaders.cmake)
 khaoz_precompile_headers("${CMAKE_CURRENT_SOURCE_DIR}")
 """
 TARGETS = """file(GLOB found CONFIGURE_DEPENDS "found-*.cpp")
-add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp ${{found}})
+configure_file(made.hpp.in made.hpp)
+include_directories("${{CMAKE_CURRENT_BINARY_DIR}}" library ../../shared)
+if(WIN32)
+    include(windows.cmake)
+endif()
+add_custom_command(OUTPUT table.txt COMMAND "${{CMAKE_COMMAND}}" -E copy
+    "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp" table.txt DEPENDS "${{CMAKE_CURRENT_SOURCE_DIR}}/table.hpp")
+add_custom_target(table ALL DEPENDS table.txt)
+add_library(large OBJECT {units} plain.cpp flagged.cpp defined.cpp patched.cpp ${{found}})
 add_library(small OBJECT unit0.cpp)
 set_source_files_properties({units} flagged.cpp defined.cpp PROPERTIES COMPILE_OPTIONS -frounding-math)
 set_source_files_properties(flagged.cpp PROPERTIES COMPILE_FLAGS -DWIDE_ROWS)
 set_source_files_properties(defined.cpp PROPERTIES COMPILE_DEFINITIONS WIDE_ROWS)
 """
 PRECOMPILED = """#pragma once
-#include <bitset>
-#include <cmath>
-#include <string>
-#include <vector>
+#include <row_bits.hpp>
+#include <row_list.hpp>
+#include <row_nan.hpp>
+#include <row_text.hpp>
+#include <row_view.hpp>
 #include "{width}"
 """
 WIDTH = """#pragma once
@@ -45,22 +56,66 @@ inline int width() { return 2; }
 inline int width() { return 1; }
 #endif
 """
-IS_NAN = "#include <cmath>\nbool {name}_nan(float value) {{ return std::isnan(value); }}\n"
-VECTOR = "#include <vector>\n"
-FIRST = "#pragma once\n{include}inline int {name}(const std::vector<int>& rows) {{ return rows.front(){more}; }}\n"
-CALL = '{include}#include "{name}.hpp"\nint call_{name}() {{ return {name}(std::vector<int>{{1}}); }}\n'
-GIVER = "#pragma once\n#include <string_view>\nint giver({text} text);\n"
+IS_NAN = "#include <row_nan.hpp>\nbool {name}_nan(float value) {{ return is_nan(value); }}\n"
+LIST = "#include <row_list.hpp>\n"
+FIRST = "#pragma once\n{include}inline int {name}(const row_list& rows) {{ return rows.front(){more}; }}\n"
+CALL = '{include}#include "{name}.hpp"\nint call_{name}() {{ return {name}(row_list{{1}}); }}\n'
+SMALL = "#pragma once\ninline int {name}() {{ return 0; }}\n"
+GREEDY = "#pragma once\ninline int {name}() {{ return row_list{{1}}.front(); }}\n"
+GIVER = "#pragma once\n#include <row_view.hpp>\nint giver({text} text);\n"
+# Headers of its own, because each compile that opens libc++'s takes seconds on a loaded Mac.
+LIBRARY = {
+    "row_bits.hpp": "struct row_bits { int count() const { return 0; } };",
+    "row_list.hpp": "struct row_list { int row; int front() const { return row; } int size() const { return row; } };",
+    "row_nan.hpp": "inline bool is_nan(float value) { return __builtin_isnan(value); }",
+    "row_text.hpp": "struct row_text { row_text(const char*) {} };",
+    "row_view.hpp": "struct row_view { row_view(const char*) {} };",
+}
 BASE = {
+    **{f"library/{name}": f"#pragma once\n{text}\n" for name, text in LIBRARY.items()},
     "width.hpp": WIDTH,
-    "user.hpp": FIRST.format(name="user", include=VECTOR, more=""),
-    "giver.hpp": GIVER.format(text="std::string_view"),
+    "user.hpp": FIRST.format(name="user", include=LIST, more=""),
+    "giver.hpp": GIVER.format(text="row_view"),
     "taker.hpp": FIRST.format(name="taker", include="", more=""),
     "unit1.cpp": CALL.format(name="user", include=""),
     "unit2.cpp": '#include "giver.hpp"\nint call_giver() { return giver("a"); }\n',
-    "unit3.cpp": CALL.format(name="taker", include=VECTOR),
+    "unit3.cpp": CALL.format(name="taker", include=LIST),
     "unit4.cpp": IS_NAN.format(name="unit4"),
     "plain.cpp": IS_NAN.format(name="plain"),
     "flagged.cpp": '#include "width.hpp"\nint flagged_width() { return width(); }\n',
+    "unit6.cpp": """#include "counted.hpp"
+#include "shared.hpp"
+int unit6() { return counted() + shared(); }
+""",
+    "unit7.cpp": """#include "kept.hpp"
+#include "made.hpp"
+#include "rows.inc"
+#include "table.hpp"
+#ifdef _WIN32
+#include "windows.hpp"
+#endif
+int unit7() { return kept() + made() + rows() + table(); }
+""",
+    "counted.hpp": """#pragma once
+#ifdef COUNTED
+inline int counted() { return row_list{1}.front(); }
+#else
+inline int counted() { return 0; }
+#endif
+""",
+    "kept.hpp": SMALL.format(name="kept"),
+    "made.hpp.in": SMALL.format(name="made"),
+    "rows.inc": SMALL.format(name="rows"),
+    "table.hpp": SMALL.format(name="table"),
+    "gone.hpp": SMALL.format(name="gone"),
+    "gone-elsewhere.hpp": SMALL.format(name="gone_elsewhere"),
+    "windows.hpp": SMALL.format(name="windows"),
+    "windows.cpp": '#include "windows-only.hpp"\n#include "gone-elsewhere.hpp"\n',
+    "windows-only.hpp": '#pragma once\n#include "kept.hpp"\n',
+    "windows.cmake": "add_library(windows OBJECT windows.cpp patched.cpp)\n",
+    "other.cmake": "include(windows.cmake)\n",
+    "patched.cpp": "int patched() { return 1; }\n",
+    "../../shared/shared.hpp": SMALL.format(name="shared"),
     "defined.cpp": '#include "width.hpp"\nint defined_width() { return width(); }\n',
 }
 
@@ -83,16 +138,37 @@ class CompilerName(unittest.TestCase):
                     self.assertEqual(compiler(), str(Path(folder) / expected))
 
 
+class NeverRead(unittest.TestCase):
+    def test_no_native_build_reads_a_file_on_the_list(self):
+        with patch.object(sys, "path", [str(NATIVE / "scripts"), *sys.path]):
+            check = import_module("check-native-dev-sources")
+            file_readers = import_module("native_file_readers")
+        listed = subprocess.run(["git", "ls-files", "-z", "--full-name", "."], cwd=NATIVE, check=True,
+                                capture_output=True, text=True).stdout.split("\0")
+        paths = {NATIVE.parent / name for name in listed if name}
+        for pattern in check.NEVER_READ:
+            with self.subTest(pattern), patch.object(check, "NEVER_READ", (pattern,)):
+                self.assertTrue(any(map(check.never_read, paths)))
+        # SDL's own build file installs a README of its own.
+        places = [NATIVE.name, f":(exclude){NATIVE.name}/third_party"]
+        readers = file_readers.FileReaders(NATIVE.parent, places, set(), set())
+        self.assertEqual({path: found for path in paths if check.never_read(path)
+                          if (found := readers.all_of(path))}, {})
+
+
 class DevSourceCheck(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         scratch = tempfile.TemporaryDirectory(prefix="ke-dev-sources-")
         cls.addClassCleanup(scratch.cleanup)
-        cls.native = Path(scratch.name).resolve() / "native"
+        cls.root = Path(scratch.name).resolve()
+        cls.native = cls.root / "native"
+        (cls.root / "shared").mkdir()
+        (cls.native / "src/library").mkdir(parents=True)
         cls.build = cls.native / "out/dev"
         cls.environment = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
         for folder in ("scripts", "src", "cmake/precompiled"):
-            (cls.native / folder).mkdir(parents=True)
+            (cls.native / folder).mkdir(parents=True, exist_ok=True)
         for script in SCRIPTS:
             shutil.copy(NATIVE / "scripts" / script, cls.native / "scripts")
         shutil.copy(NATIVE / "cmake/PrecompiledHeaders.cmake", cls.native / "cmake")
@@ -106,8 +182,8 @@ class DevSourceCheck(unittest.TestCase):
         units = " ".join(f"unit{index}.cpp" for index in range(UNITS))
         (cls.native / "CMakeLists.txt").write_text(PROJECT)
         (cls.native / "src/CMakeLists.txt").write_text(TARGETS.format(units=units))
-        cls.run_tool("git", "init", "-q")
-        cls.run_tool("git", "add", ".")
+        cls.run_tool("git", "init", "-q", "..")
+        cls.run_tool("git", "add", "..")
         cls.run_tool("git", "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "base")
         cls.run_tool("cmake", "-G", "Ninja", "-B", cls.build, f"-DCMAKE_CXX_COMPILER={compiler()}",
                      "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
@@ -124,7 +200,7 @@ class DevSourceCheck(unittest.TestCase):
         cls.run_tool("cmake", "--build", cls.build)
 
     def setUp(self):
-        self.addCleanup(self.run_tool, "git", "checkout", "-q", "--", ".")
+        self.addCleanup(self.run_tool, "git", "checkout", "-q", "--", "..")
 
     def write(self, sources):
         for name, text in sources.items():
@@ -136,30 +212,75 @@ class DevSourceCheck(unittest.TestCase):
             [sys.executable, "-B", self.native / "scripts/check-native-dev-sources.py", "--build", self.build,
              "--base", "HEAD", *arguments],
             cwd=self.native, env=self.environment, capture_output=True, text=True)
-        named = {"FAILED": set(), "UNCHECKED": set()}
-        for line in result.stdout.splitlines():
-            word, _, name = line.partition(" ")
-            named.get(word, set()).add(name)
+        self.output = result.stdout + result.stderr
+        named = {word: set(re.findall(rf"^{word} (?:native/src/)?([^:\n]+)", result.stdout, re.M))
+                 for word in ("FAILED", "UNCHECKED")}
         return result.returncode, named["FAILED"], named["UNCHECKED"]
 
     def test_the_check_names_each_source_that_only_builds_with_the_precompiled_header(self):
-        counts = " + static_cast<int>(std::bitset<4>().count())"
-        source = "int unit5() { return static_cast<int>(std::vector<int>(2).size()); }\n"
+        counts = " + row_bits{}.count()"
+        source = "int unit5() { return row_list{2}.size(); }\n"
         self.write({
             "unit5.cpp": source,
-            "user.hpp": FIRST.format(name="user", include=VECTOR, more=counts),
-            "giver.hpp": GIVER.format(text="const std::string&"),
+            "user.hpp": FIRST.format(name="user", include=LIST, more=counts),
+            "giver.hpp": GIVER.format(text="const row_text&"),
             "taker.hpp": FIRST.format(name="taker", include="", more=" + 1"),
         })
         self.dev_build()
-        self.assertEqual(self.check(), (1, {"src/unit5.cpp", "src/unit1.cpp", "src/unit2.cpp"}, set()))
+        self.assertEqual(self.check(), (1, {"unit5.cpp", "unit1.cpp", "unit2.cpp"}, set()))
         self.write({
-            "unit5.cpp": VECTOR + source,
-            "user.hpp": FIRST.format(name="user", include=VECTOR + "#include <bitset>\n", more=counts),
-            "giver.hpp": GIVER.format(text="const std::string&").replace("string_view>", "string>"),
+            "unit5.cpp": LIST + source,
+            "user.hpp": FIRST.format(name="user", include=LIST + "#include <row_bits.hpp>\n", more=counts),
+            "giver.hpp": GIVER.format(text="const row_text&").replace("row_view.hpp", "row_text.hpp"),
         })
         self.dev_build()
         self.assertEqual(self.check(), (0, set(), set()))
+
+    def test_a_change_is_parsed_with_its_readers_whatever_file_it_is_in(self):
+        targets = (self.native / "src/CMakeLists.txt").read_text()
+        changes = {
+            "read by one unit": {"rows.inc": GREEDY.format(name="rows"),
+                                 "../../shared/shared.hpp": GREEDY.format(name="shared")},
+            "decides the configuration": {"made.hpp.in": GREEDY.format(name="made"),
+                                          "CMakeLists.txt": f"add_compile_definitions(COUNTED)\n{targets}"},
+        }
+        for change, sources in changes.items():
+            with self.subTest(change):
+                self.write(sources)
+                self.dev_build()
+                self.assertEqual(self.check(), (1, {"unit6.cpp", "unit7.cpp"}, set()), self.output)
+                self.run_tool("git", "checkout", "-q", "--", "..")
+
+    def test_a_change_with_too_many_readers_is_not_parsed(self):
+        self.write({"user.hpp": BASE["user.hpp"] + "\n"})
+        self.dev_build()
+        self.assertEqual(self.check("--most-units", "1"), (0, set(), set()))
+        self.assertEqual(self.check("--most-units", "0"), (3, set(), set()))
+
+    def test_a_small_change_is_parsed_beside_one_with_too_many_readers(self):
+        targets = (self.native / "src/CMakeLists.txt").read_text()
+        self.write({"CMakeLists.txt": targets + "\n", "rows.inc": GREEDY.format(name="rows")})
+        self.dev_build()
+        self.assertEqual(self.check("--most-units", "1"), (1, {"unit7.cpp"}, set()))
+        self.assertIn("TOO MANY native/src/CMakeLists.txt", self.output)
+
+    def test_a_change_with_readers_that_were_not_compiled_with_it_is_named_with_them(self):
+        readers = {"windows.hpp": "unit7.cpp", "windows-only.hpp": "windows.cpp", "kept.hpp": "windows.cpp",
+                   "patched.cpp": "windows.cmake", "table.hpp": "table.txt", "windows.cmake": ""}
+        self.write({name: BASE[name] + "\n" for name in readers})
+        self.dev_build()
+        self.assertEqual(self.check(), (1, set(), set(readers)), self.output)
+        reasons = dict(re.findall(r"^UNCHECKED native/src/(\S+): (.*)$", self.output, re.M))
+        for name, reader in readers.items():
+            with self.subTest(name):
+                self.assertIn(reader, reasons[name])
+        self.assertNotIn("other.cmake", reasons["patched.cpp"])
+
+    def test_a_deleted_file_passes_only_when_nothing_names_it(self):
+        for name in ("gone.hpp", "gone-elsewhere.hpp"):
+            (self.native / "src" / name).unlink()
+        self.dev_build()
+        self.assertEqual(self.check(), (1, set(), {"gone-elsewhere.hpp"}), self.output)
 
     def test_the_check_names_each_changed_file_that_no_unit_reads(self):
         added = {"lone.hpp": "broken\n", "other.cpp": "broken\n"}
@@ -167,7 +288,7 @@ class DevSourceCheck(unittest.TestCase):
             self.addCleanup((self.native / "src" / name).unlink)
         self.write({**added, "unit6.cpp": "int unit6() { return 7; }\n"})
         self.dev_build()
-        self.assertEqual(self.check(), (1, set(), {"src/lone.hpp", "src/other.cpp"}))
+        self.assertEqual(self.check(), (1, set(), {"lone.hpp", "other.cpp"}))
 
     def test_the_check_refuses_a_build_that_is_not_finished(self):
         self.addCleanup(self.dev_build)
@@ -175,7 +296,7 @@ class DevSourceCheck(unittest.TestCase):
         self.write({"plain.cpp": "broken\n"})
         self.assertNotEqual(subprocess.run(["cmake", "--build", self.build], env=self.environment,
                                            stdout=subprocess.DEVNULL).returncode, 0)
-        self.assertEqual(self.check(), (1, set(), {"src/plain.cpp"}))
+        self.assertEqual(self.check(), (1, set(), {"plain.cpp"}))
 
     def test_the_check_refuses_a_build_that_cmake_has_not_configured_again(self):
         self.addCleanup(self.dev_build)
@@ -183,7 +304,7 @@ class DevSourceCheck(unittest.TestCase):
         self.dev_build()
         self.assertEqual(self.check(), (0, set(), set()))
         self.write({"CMakeLists.txt": (self.native / "src/CMakeLists.txt").read_text() + "\n"})
-        self.assertEqual(self.check(), (1, set(), {"src/plain.cpp"}))
+        self.assertEqual(self.check(), (1, set(), {"plain.cpp", "CMakeLists.txt"}))
 
     def test_the_lint_database_lists_each_file_once_without_precompiled_headers(self):
         built = json.loads((self.build / "compile_commands.json").read_text())
@@ -191,7 +312,8 @@ class DevSourceCheck(unittest.TestCase):
         self.assertEqual(self.check("--database-only"), (0, set(), set()))
         entries = json.loads((self.build / "lint/compile_commands.json").read_text())
         self.assertEqual(sorted(Path(entry["file"]).name for entry in entries),
-                         ["defined.cpp", "flagged.cpp", "plain.cpp", *(f"unit{index}.cpp" for index in range(UNITS))])
+                         ["defined.cpp", "flagged.cpp", "patched.cpp", "plain.cpp",
+                          *(f"unit{index}.cpp" for index in range(UNITS))])
         self.assertFalse([entry for entry in entries if any("pch" in argument for argument in entry["arguments"])])
 
     def test_the_precompiled_header_leaves_the_machine_code_unchanged(self):

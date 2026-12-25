@@ -15,7 +15,7 @@ TOOLS = ("scripts/native-break.py", "scripts/native_break_cpp.py", "scripts/nati
          "scripts/native_break_work.py",
          *(f"native/scripts/{name}.py" for name in
            ("check-native-dev-sources", "check-vendored-includes", "compile_commands", "native_compile_sources",
-            "native_isa", "ninja_qualification")))
+            "native_file_readers", "native_isa", "ninja_qualification")))
 RESULT = re.compile(r"^(caught|survived|unclear|not run) \d+: (.*)$", re.M)
 NAME = re.compile(r"([\w-]+)(?: \(([^)]*)\))?")
 

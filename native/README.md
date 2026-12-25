@@ -1647,6 +1647,19 @@ Neither shadow map can see from its casters that another field cuts them. The ow
 it, the cascades draw again when that count moved and report changed caster data, and the point pass mixes it into the
 signature of each light.
 
+A foliage draw row (kind 71) is 56 bytes: the key of a batch, one of its patches, how many plants of the patch can show,
+the uniform row of its submission, and the absolute bounds and radius the camera culls it by. Render3D picks the patches and
+the counts, because it keeps the placements the thinning reads. The rows stand in submission order. A uniform row (kind 70)
+holds the 288 bytes of one submission: its fades, wind and interactors, the pixel scale, and the same of the frame before.
+Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
+(kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
+with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, and a count of zero or past its patch with
+`FOLIAGE_COUNT`, and names the row. It skips a row whose batch is gone, which can happen after the submission.
+
+Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
+offsets in 256.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.

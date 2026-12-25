@@ -58,6 +58,9 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
+    KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
+    KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
 }
 
 internal enum khaoz_render_feature
@@ -155,6 +158,9 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS = 70,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS = 71,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS = 72,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -2280,6 +2286,164 @@ internal partial struct khaoz_render_interior_cut
     }
 }
 
+internal partial struct khaoz_render_foliage_uniforms
+{
+    [NativeTypeName("float[4]")]
+    public _focus_radius_e__FixedBuffer focus_radius;
+
+    [NativeTypeName("float[4]")]
+    public _density_e__FixedBuffer density;
+
+    [NativeTypeName("float[4]")]
+    public _fade_wind_e__FixedBuffer fade_wind;
+
+    [NativeTypeName("float[4]")]
+    public _wind_time_e__FixedBuffer wind_time;
+
+    [NativeTypeName("float[16]")]
+    public _interactors_e__FixedBuffer interactors;
+
+    [NativeTypeName("float[4]")]
+    public _strengths_e__FixedBuffer strengths;
+
+    [NativeTypeName("float[4]")]
+    public _wind_fade_e__FixedBuffer wind_fade;
+
+    [NativeTypeName("float[4]")]
+    public _agitation_e__FixedBuffer agitation;
+
+    [NativeTypeName("float[4]")]
+    public _previous_focus_e__FixedBuffer previous_focus;
+
+    [NativeTypeName("float[16]")]
+    public _previous_interactors_e__FixedBuffer previous_interactors;
+
+    [NativeTypeName("float[4]")]
+    public _previous_strengths_e__FixedBuffer previous_strengths;
+
+    [NativeTypeName("float[4]")]
+    public _previous_agitation_e__FixedBuffer previous_agitation;
+
+    [InlineArray(4)]
+    public partial struct _focus_radius_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _density_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _fade_wind_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _wind_time_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _interactors_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _strengths_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _wind_fade_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _agitation_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _previous_focus_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _previous_interactors_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _previous_strengths_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _previous_agitation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal enum khaoz_render_foliage_flags
+{
+    KHAOZ_RENDER_FOLIAGE_ANCHORED = ((int)(1U << 0)),
+    KHAOZ_RENDER_FOLIAGE_UNCULLED = ((int)(1U << 1)),
+}
+
+internal partial struct khaoz_render_foliage_draw
+{
+    [NativeTypeName("uint64_t")]
+    public ulong batch_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint uniform_slot;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_min_e__FixedBuffer bounds_min;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_max_e__FixedBuffer bounds_max;
+
+    public float cull_radius;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _bounds_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _bounds_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_silhouette
 {
     [NativeTypeName("uint64_t")]
@@ -2735,6 +2899,8 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
+    KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }
 
 internal enum khaoz_render_diagnostic_kind

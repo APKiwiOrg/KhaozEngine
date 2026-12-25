@@ -196,6 +196,18 @@ internal sealed unsafe class NativeFramePacketBlocks
         Block.Of<khaoz_render_interior_cut>(KHAOZ_RENDER_BLOCK_INTERIOR_CUT,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.Write(bytes, in input.Settings.InteriorCut),
             present: static (in Inputs input) => input.Settings.InteriorCut.field_key != 0),
+        Block.Of<khaoz_render_foliage_uniforms>(KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Foliage!.Slots).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Foliage!.Slots.Length,
+            present: static (in Inputs input) => input.Viewport.Foliage is not null),
+        Block.Of<khaoz_render_foliage_draw>(KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Foliage!.Draws).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Foliage!.Draws.Length,
+            present: static (in Inputs input) => input.Viewport.Foliage is { Draws.IsEmpty: false }),
+        Block.Of<khaoz_render_foliage_draw>(KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Foliage!.Casters).CopyTo(bytes),
+            count: static (in Inputs input) => input.Viewport.Foliage!.Casters.Length,
+            present: static (in Inputs input) => input.Viewport.Foliage is { Casters.IsEmpty: false }),
     ];
 
     private BlockRevision<khaoz_render_post_settings> _postRevision;

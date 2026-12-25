@@ -18,6 +18,7 @@ add_library(khaoz_render_objects OBJECT
     directional_shadow_pass.cpp
     environment_images.cpp
     foliage_batches.cpp
+    foliage_images.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -122,7 +123,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
-    silhouette_images.cpp outline_images.cpp
+    silhouette_images.cpp outline_images.cpp foliage_images.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -183,6 +184,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
     khaoz_add_doctest(render.Cpu.Highlights 7 --test-suite=RenderHighlights)
     khaoz_add_doctest(render.Cpu.InteriorCut 1 --test-suite=RenderInteriorCut)
+    khaoz_add_doctest(render.Cpu.Foliage 2 --test-suite=RenderFoliage)
     khaoz_add_doctest(render.Cpu.OutlinePoses 6 --test-suite=RenderOutlinePoses)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
     khaoz_add_doctest(render.Cpu.Water 15 --test-suite=RenderWater)

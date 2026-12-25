@@ -44,7 +44,7 @@ public sealed partial class Scene3D
     }
 
     readonly record struct FoliageDraw(FoliageBatch Batch, FoliagePatch Patch, int Count, int UniformSlot,
-        MeshBounds Bounds, float CullRadius);
+        MeshBounds Bounds, float CullRadius, int Index);
 
     /// <summary>Last completed foliage submission counters. These are workload counts, not GPU timings.</summary>
     public FoliageFrameStats LastFoliageStats { get; private set; }
@@ -91,8 +91,10 @@ public sealed partial class Scene3D
 
         int slot = _foliageUniforms.Count;
         int candidates = 0;
-        foreach (FoliagePatch patch in batch.Layout.Patches)
+        FoliagePatch[] patches = batch.Layout.Patches;
+        for (int index = 0; index < patches.Length; index++)
         {
+            FoliagePatch patch = patches[index];
             _foliagePatchTests++;
             int count = patch.CandidateCount(batch.Layout.Instances, focus, settings);
             if (count == 0) continue;
@@ -101,7 +103,7 @@ public sealed partial class Scene3D
             float radius = legacy
                 ? patch.CullingRadius(settings.WindStrength > 0f || interactors.Length > 0)
                 : bounds.Radius;
-            var draw = new FoliageDraw(batch, patch, count, slot, FoliageAbsoluteBounds(batch, bounds), radius);
+            var draw = new FoliageDraw(batch, patch, count, slot, FoliageAbsoluteBounds(batch, bounds), radius, index);
             _foliageDraws.Add(draw);
             if (patch.CastsShadows) _foliageShadowDraws.Add(draw);
             candidates = checked(candidates + count);
@@ -110,7 +112,7 @@ public sealed partial class Scene3D
         {
             ModelRenderer.FoliageUniforms uniforms =
                 ModelRenderer.FoliageUniforms.Build(focus, settings, interactors, EffectTimeSeconds);
-            bool motion = TemporalActive;
+            bool motion = SubmissionTemporalActive;
             _foliageDrawnWithoutMotion |= !motion;
             _foliageUniforms.Add(motion ? WithFoliageMotion(batch, uniforms) : uniforms);
         }

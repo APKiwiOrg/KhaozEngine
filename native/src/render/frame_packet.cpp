@@ -229,6 +229,20 @@ PIN_FIELD(interior_cut, inverse_cell_size, 16);
 PIN_FIELD(interior_cut, base_height, 20);
 PIN_FIELD(interior_cut, inverse_height_step, 24);
 
+PIN_SIZE(foliage_uniforms, 288);
+PIN_FIELD(foliage_uniforms, fade_wind, 32);
+PIN_FIELD(foliage_uniforms, interactors, 64);
+PIN_FIELD(foliage_uniforms, wind_fade, 144);
+PIN_FIELD(foliage_uniforms, previous_focus, 176);
+PIN_FIELD(foliage_uniforms, previous_interactors, 192);
+PIN_FIELD(foliage_uniforms, previous_agitation, 272);
+
+PIN_SIZE(foliage_draw, 56);
+PIN_FIELD(foliage_draw, patch, 8);
+PIN_FIELD(foliage_draw, uniform_slot, 16);
+PIN_FIELD(foliage_draw, bounds_min, 24);
+PIN_FIELD(foliage_draw, cull_radius, 48);
+
 PIN_SIZE(silhouette, 96);
 PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
@@ -511,6 +525,39 @@ bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, sk
     return !full || bad_group(full->group, KHAOZ_RENDER_REASON_BLOCK_COUNT, full->expected, full->actual);
 }
 
+bool validate_foliage(const frame_packet& frame, const block_ranges& ranges, foliage_batch_lookup batches,
+                      khaoz_render_refusal& refusal) noexcept {
+    const auto slots = packet_row_count<khaoz_render_foliage_uniforms>(frame.foliage_uniforms);
+    const auto valid = [&](khaoz_render_block_kind kind, std::span<const std::byte> rows) {
+        const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto row = packet_row<khaoz_render_foliage_draw>(rows, index);
+            const auto refuse = [&](khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+                refusal.descriptor_value = static_cast<uint32_t>(index);
+                return invalid(refusal, {.reason = reason,
+                                         .expected = expected,
+                                         .actual = actual,
+                                         .index = table_index(ranges, kind),
+                                         .kind = static_cast<uint32_t>(kind)});
+            };
+            if (row.uniform_slot >= slots)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_SLOT, slots, row.uniform_slot);
+            if (row.instance_count == 0)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_COUNT, 1, 0);
+            const auto batch = batches(row.batch_key);
+            if (batch.token == 0)
+                continue;
+            if (row.patch >= batch.patches.size())
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_PATCH, batch.patches.size(), row.patch);
+            if (const auto held = batch.patches[row.patch].instance_count; row.instance_count > held)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_COUNT, held, row.instance_count);
+        }
+        return true;
+    };
+    return valid(KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS, frame.foliage_draws) &&
+           valid(KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS, frame.foliage_casters);
+}
+
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
     for (auto value : bytes)
         hash = (hash ^ std::to_integer<uint8_t>(value)) * UINT64_C(1099511628211);
@@ -526,7 +573,7 @@ uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const
 } // namespace
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
-                       skinned_mesh_lookup skinned_meshes) noexcept {
+                       skinned_mesh_lookup skinned_meshes, foliage_batch_lookup foliage) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -595,7 +642,9 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         digest = hash_block(digest, shape.kind, payload);
     }
     if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal) ||
-        !validate_water_surfaces(frame, ranges, refusal) || !validate_outlines(frame, ranges, skinned_meshes, refusal))
+        !validate_water_surfaces(frame, ranges, refusal) ||
+        !validate_outlines(frame, ranges, skinned_meshes, refusal) ||
+        !validate_foliage(frame, ranges, foliage, refusal))
         return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
@@ -667,6 +716,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     const auto coverage_levels =
         frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
     frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
+    frame.images.foliage.pack(*this);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

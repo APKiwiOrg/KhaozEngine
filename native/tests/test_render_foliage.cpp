@@ -1,3 +1,5 @@
+#include "render/foliage_images.hpp"
+#include "render/frame_packet.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <doctest/doctest.h>
@@ -9,6 +11,7 @@
 #include <cstdint>
 #include <limits>
 #include <span>
+#include <vector>
 
 namespace {
 
@@ -52,7 +55,163 @@ struct batch_request {
     }
 };
 
+// A batch without a buffer, for what the packet reads of it.
+foliage_batch_lookup one_batch(const batch_request& request) {
+    return {&request, [](const void* context, uint64_t key) noexcept {
+                return key == batch_key ? foliage_batch_view{7, {}, static_cast<const batch_request*>(context)->patches}
+                                        : foliage_batch_view{};
+            }};
+}
+
+struct foliage_packet {
+    static constexpr std::size_t rows = 4;
+
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(foliage_packet), 4};
+    std::array<khaoz_render_packet_block, 4> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(foliage_packet, view), sizeof(view), 1, sizeof(view), 0},
+        {KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS, offsetof(foliage_packet, uniforms), sizeof(uniforms), 2,
+         sizeof(khaoz_render_foliage_uniforms), 0},
+        {KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS, offsetof(foliage_packet, draws), sizeof(draws), rows,
+         sizeof(khaoz_render_foliage_draw), 0},
+        {KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS, offsetof(foliage_packet, casters), sizeof(casters), 1,
+         sizeof(khaoz_render_foliage_draw), 0},
+    }};
+    khaoz_render_frame_view view{};
+    std::array<khaoz_render_foliage_uniforms, 2> uniforms{};
+    std::array<khaoz_render_foliage_draw, rows> draws{};
+    khaoz_render_foliage_draw casters{};
+
+    foliage_packet() {
+        view.display_width = view.internal_width = 32;
+        view.display_height = view.internal_height = 24;
+        // The clip volume of an identity matrix: x and y from -1 to 1 and z from 0 to 1.
+        for (std::size_t lane = 0; lane < 4; ++lane)
+            view.absolute_view_projection[lane * 5] = 1.0F;
+        for (auto& row : draws)
+            row = whole_patch(0);
+        casters = whole_patch(0);
+    }
+
+    // The patches of a batch_request hold one plant and two.
+    static khaoz_render_foliage_draw whole_patch(uint32_t patch) {
+        khaoz_render_foliage_draw row{};
+        row.batch_key = batch_key;
+        row.patch = patch;
+        row.instance_count = patch + 1;
+        return row;
+    }
+};
+
+struct refused_row {
+    uint32_t reason;
+    uint32_t block;
+    uint32_t row;
+    std::array<uint64_t, 2> bounds;
+
+    bool operator==(const refused_row&) const = default;
+};
+
+refused_row read(const foliage_packet& packet, foliage_batch_lookup batches, frame_packet& frame) {
+    khaoz_render_refusal refusal{};
+    const bool valid = read_frame_packet(&packet, sizeof(packet), frame, refusal, {}, batches);
+    CHECK(valid == (refusal.reason == 0));
+    return {refusal.reason, refusal.block_kind, refusal.descriptor_value, {refusal.expected, refusal.actual}};
+}
+
 } // namespace
+
+TEST_SUITE("RenderFoliage") {
+    TEST_CASE("APatchRowStaysInsideThePacketAndItsLiveBatch") {
+        const batch_request batch;
+        const auto batches = one_batch(batch);
+        const auto refusal = [&](auto edit) {
+            foliage_packet packet;
+            edit(packet);
+            frame_packet frame;
+            return read(packet, batches, frame);
+        };
+        constexpr auto draws = static_cast<uint32_t>(KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS);
+        constexpr auto casters = static_cast<uint32_t>(KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS);
+        constexpr uint32_t most = std::numeric_limits<uint32_t>::max();
+
+        CHECK(refusal([](auto&) {}) == refused_row{});
+        CHECK(refusal([](auto& packet) { packet.draws[3] = foliage_packet::whole_patch(1); }) == refused_row{});
+        CHECK(refusal([](auto& packet) { packet.draws[2].uniform_slot = 2; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_SLOT, draws, 2, {2, 2}});
+        CHECK(refusal([](auto& packet) { packet.casters.uniform_slot = most; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_SLOT, casters, 0, {2, most}});
+        CHECK(refusal([](auto& packet) { packet.draws[1].patch = 2; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_PATCH, draws, 1, {2, 2}});
+        CHECK(refusal([](auto& packet) {
+                  packet.draws[3] = foliage_packet::whole_patch(1);
+                  packet.draws[3].instance_count = 3;
+              }) == refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, draws, 3, {2, 3}});
+        CHECK(refusal([](auto& packet) { packet.draws[0].instance_count = most; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, draws, 0, {1, most}});
+        CHECK(refusal([](auto& packet) { packet.casters.instance_count = 0; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, casters, 0, {1, 0}});
+        // Nobody knows the patches of a batch that is gone, and nothing draws them.
+        CHECK(refusal([](auto& packet) {
+                  packet.draws[1].batch_key = batch_key + 1;
+                  packet.draws[1].patch = most;
+              }) == refused_row{});
+
+        // A buffer counts its bytes in 32 bits, so it holds no more slots than that.
+        CHECK(refusal([](auto& packet) {
+                  auto& block = packet.blocks[1];
+                  block.count = static_cast<uint32_t>(huge / sizeof(foliage_slot));
+                  block.size = block.count * block.stride;
+              }) == refused_row{KHAOZ_RENDER_REASON_BLOCK_COUNT,
+                                KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS,
+                                0,
+                                {huge / sizeof(foliage_slot) - 1, huge / sizeof(foliage_slot)}});
+    }
+
+    TEST_CASE("TheCameraKeepsTheLivePatchesItCanSee") {
+        const batch_request batch;
+        foliage_packet packet;
+        packet.uniforms[1].focus_radius[3] = 60.0F;
+        packet.header.block_count = 3;
+        const auto kept = [&](auto edit) {
+            auto changed = packet;
+            // Beyond the near plane, where a cascade would still keep it.
+            changed.draws[0].bounds_min[2] = changed.draws[0].bounds_max[2] = -0.5F;
+            changed.draws[1].bounds_min[0] = 1.0F;
+            changed.draws[1].bounds_max[0] = 2.0F;
+            changed.draws[1].cull_radius = 0.25F;
+            changed.draws[2].bounds_max[0] = 3.0F;
+            changed.draws[2].cull_radius = 0.75F;
+            changed.draws[3] = foliage_packet::whole_patch(1);
+            changed.draws[3].uniform_slot = 1;
+            edit(changed);
+            frame_packet frame;
+            REQUIRE(read(changed, one_batch(batch), frame) == refused_row{});
+            frame.foliage_batches = one_batch(batch);
+            prepared_frame prepared;
+            frame.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN);
+            std::vector<uint32_t> rows;
+            std::span<const std::byte> image;
+            REQUIRE(prepared.images.image(KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS, image));
+            for (const auto& draw : prepared.images.foliage.draws)
+                for (uint32_t row = 0; row < foliage_packet::rows; ++row)
+                    if (same_bytes(std::span{&draw, 1}, std::span{changed.draws}.subspan(row, 1)))
+                        rows.push_back(row);
+            CHECK(image.size() == rows.size() * sizeof(khaoz_render_foliage_draw));
+            REQUIRE(prepared.images.image(KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS, image));
+            CHECK(image.size() == 2 * sizeof(foliage_slot));
+            CHECK(prepared.images.foliage.slots[1].uniforms.focus_radius[3] == 60.0F);
+            return rows;
+        };
+        using rows = std::vector<uint32_t>;
+        CHECK(kept([](auto&) {}) == rows{2, 3});
+        CHECK(kept([](auto& changed) { changed.draws[0].flags = KHAOZ_RENDER_FOLIAGE_UNCULLED; }) == rows{0, 2, 3});
+        CHECK(kept([](auto& changed) { changed.draws[2].batch_key = batch_key + 1; }) == rows{3});
+        CHECK(kept([](auto& changed) {
+                  changed.draws[0].bounds_max[2] = not_a_number;
+                  changed.draws[1].cull_radius = infinite;
+              }) == rows{0, 1, 2, 3});
+    }
+}
 
 TEST_SUITE("RenderAssets") {
     TEST_CASE("ABatchIsFoundByItsKeyWhilePublishedAndKeepsItsInstancesUntilItsRelease") {

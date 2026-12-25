@@ -31,3 +31,4 @@ render.Device.PointCasterIndex
 render.Device.PointFaceRing
 render.Cpu.Water
 render.Cpu.InteriorCut
+render.Cpu.Foliage

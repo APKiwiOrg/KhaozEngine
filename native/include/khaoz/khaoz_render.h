@@ -79,7 +79,13 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
     /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
     /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
-    KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53
+    KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
+    KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
+    /* expected is the patch count of the row's live batch. */
+    KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
+    /* A row draws at least one instance. expected is what the patch holds, or one for a row that asks for none. */
+    KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100
 };
 
 enum khaoz_render_feature {
@@ -174,7 +180,10 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
-    KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62
+    KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS = 70,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS = 71,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS = 72
 };
 
 enum khaoz_render_rigid_flags {
@@ -948,6 +957,44 @@ typedef struct khaoz_render_interior_cut {
     uint32_t reserved;
 } khaoz_render_interior_cut;
 
+/* What the vertices of one submission of foliage read. The previous lanes hold the submission of the frame before, */
+/* or this one again when there was none, and zero in a view that writes no motion. A record that reads no history */
+/* puts this submission in them. */
+typedef struct khaoz_render_foliage_uniforms {
+    float focus_radius[4]; /* The focus and the draw radius. */
+    float density[4];      /* The density near and far, then where thinning ends and how wide it is. */
+    float fade_wind[4];    /* The band in which one instance fades, then the strength, speed and frequency of wind. */
+    float wind_time[4];    /* The direction of the wind along X and Z, its clock and the band of the outer fade. */
+    float interactors[16]; /* The position and radius of each. */
+    float strengths[4];
+    /* Blade pixels under which wind stops, metres per internal pixel at clip w 1, the same a frame before, zero. */
+    float wind_fade[4];
+    float agitation[4];
+    float previous_focus[4]; /* W is the clock of the wind. */
+    float previous_interactors[16];
+    float previous_strengths[4];
+    float previous_agitation[4];
+} khaoz_render_foliage_uniforms;
+
+enum khaoz_render_foliage_flags {
+    KHAOZ_RENDER_FOLIAGE_ANCHORED = 1u << 0u, /* The instances stand in the space of an anchor. */
+    KHAOZ_RENDER_FOLIAGE_UNCULLED = 1u << 1u  /* The camera's frustum does not take it out. */
+};
+
+/* A prefix of one patch as one submission draws it. The bounds are absolute. The view culls the sphere around their */
+/* center, and one that is not finite stays. */
+typedef struct khaoz_render_foliage_draw {
+    uint64_t batch_key; /* The caller key of a foliage batch. A key without a live batch draws nothing. */
+    uint32_t patch;     /* A row of that batch's patches. */
+    uint32_t instance_count;
+    uint32_t uniform_slot; /* A row of the foliage uniforms. */
+    uint32_t flags;        /* khaoz_render_foliage_flags. */
+    float bounds_min[3];
+    float bounds_max[3];
+    float cull_radius;
+    uint32_t reserved;
+} khaoz_render_foliage_draw;
+
 /* An inverted hull. The transform is absolute, and the width pushes the vertices out along the outline normals. */
 typedef struct khaoz_render_silhouette {
     uint64_t mesh_key;
@@ -1199,7 +1246,11 @@ enum khaoz_render_image_kind {
     /* The 64-byte vertices of the drawn skinned parts in part order. Empty without cpu_skinning. */
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
     /* A 256-byte slot per bounded surface with its two matrices, of which the shader reads 128 bytes. */
-    KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50
+    KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
+    KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
+    /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */
+    KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89
 };
 
 enum khaoz_render_diagnostic_kind {
@@ -1492,11 +1543,12 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
 /* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36), bounded water */
-/* surfaces (61) and an interior cut (62). */
+/* surfaces (61), an interior cut (62), foliage uniforms (70), the patches drawn with them (71) and those that cast */
+/* a shadow (72). */
 /* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. Nor is */
 /* a bounded surface whose mesh is gone or holds no domain. Ocean water whose spectrum key has no live spectrum */
 /* refuses the record with KHAOZ_ASSETS_REASON_STALE. An interior cut whose field key has no live field, or */
-/* whose window is not finite, cuts nothing. */
+/* whose window is not finite, cuts nothing. Nor is a patch drawn whose batch or mesh is gone. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
@@ -1505,6 +1557,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* and the first skin in view or casting that finds none for its slot of 8448 bytes, whether a shadow map keeps the */
 /* caster or not. Both count in slots, or with CPU skinning in deformed vertices. descriptor_value names the skin or */
 /* group, expected what still fits and actual what it asks for. */
+/* A foliage row past the uniforms of the packet is refused with FOLIAGE_SLOT, one past the patches of its live batch */
+/* with FOLIAGE_PATCH and one without instances, or with more than its patch holds, with FOLIAGE_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */

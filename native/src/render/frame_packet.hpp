@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ambient_occlusion_fallback.hpp"
+#include "foliage_batch_lookup.hpp"
 #include "frame_packers.hpp"
 #include "interior_field_lookup.hpp"
 #include "outline_mesh_lookup.hpp"
@@ -78,10 +79,14 @@ struct frame_packet {
     std::span<const std::byte> outline_groups;
     std::span<const std::byte> outline_parts;
     std::span<const std::byte> outline_bones;
+    std::span<const std::byte> foliage_uniforms;
+    std::span<const std::byte> foliage_draws;
+    std::span<const std::byte> foliage_casters;
     // The reader of the packet sets these before it packs a frame.
     water_field_lookup water_fields{};
     interior_field_lookup interior_fields{};
     outline_mesh_lookup outline_meshes{};
+    foliage_batch_lookup foliage_batches{};
     // The layers the caustic atlases of the renderer hold already.
     uint32_t caustic_atlas_layers{};
 
@@ -111,6 +116,6 @@ class prepared_frame_storage {
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
-                       skinned_mesh_lookup skinned_meshes = {}) noexcept;
+                       skinned_mesh_lookup skinned_meshes = {}, foliage_batch_lookup foliage = {}) noexcept;
 
 } // namespace khaoz::render

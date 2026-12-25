@@ -453,15 +453,18 @@ class NativeCiTests(unittest.TestCase):
                                  registration)[1].split())
         metal = REQUIRED_TEST_GATE["domain_ctest_names"]("gpu-metal", native)
         timestamps = {name for name in metal if name.startswith("gpu.Metal.MetalTimestamp")}
-        self.assertEqual({"gpu.Metal." + case for case in declared}, timestamps)
+        self.assertEqual({"gpu.Metal." + case for case in declared}, REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"])
+        self.assertLessEqual(REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"], timestamps)
         self.assertIn("skipped_case_exit_code = 77;", (native / "tests/doctest_skip.hpp").read_text(encoding="utf-8"))
 
         abi, _ = REQUIRED_TEST_GATE["ctest_groups"]("gpu", native)
-        names = sorted({*CTEST_NAMES, *abi, *metal})
-        timestamp, other = min(timestamps), min(metal - timestamps)
+        later = "gpu.Metal.MetalTimestampOfALaterChange"
+        names = sorted({*CTEST_NAMES, *abi, *metal, later})
+        timestamp, other = min(REQUIRED_TEST_GATE["TIMESTAMP_CTESTS"]), min(metal - timestamps)
         for skipped, message, accepted in ((timestamp, "SKIP_RETURN_CODE=77", True),
                                            (timestamp, "Unable to find executable", False),
                                            (timestamp, "SKIP_REGULAR_EXPRESSION_MATCHED", False),
+                                           (later, "SKIP_RETURN_CODE=77", False),
                                            (other, "SKIP_RETURN_CODE=77", False)):
             with self.subTest(skipped=skipped, message=message):
                 report = results("ctest", names, skipped, message)
@@ -470,6 +473,11 @@ class NativeCiTests(unittest.TestCase):
                 else:
                     with self.assertRaises(ValueError):
                         CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
+        for fault in ("failure", "error"):
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                report = results("ctest", names, timestamp, "SKIP_RETURN_CODE=77")
+                ET.SubElement(next(case for case in report if case.get("name") == timestamp), fault, message="Failed")
+                CHECK_RESULTS(report, "ctest", "gpu", rid="osx-arm64")
 
     def test_every_registered_render_case_is_required(self):
         native = SCRIPTS.parent

@@ -1422,6 +1422,15 @@ COCOA_TESTS = {
 }
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
+# They skip on a GPU without timestamp counters.
+TIMESTAMP_CTESTS = {
+    "gpu.Metal.MetalTimestampPollSurvivesAnOccupiedReadbackGate",
+    "gpu.Metal.MetalTimestampTailResolvesAndRejectsCompletionLoss",
+    "gpu.Metal.MetalTimestampLossDuringClockSamplingSkipsTheCounterRead",
+    "gpu.Metal.MetalTimestampTailUsesThePoolsPreparedStageDescriptor",
+    "gpu.Metal.MetalTimestampInvalidSampleRemainsTerminal",
+    "gpu.Metal.MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion",
+}
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
@@ -1708,11 +1717,13 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def unavailable_timestamps(case):
-    """A timestamp case that exited with its own skip code, because the GPU has no timestamp counters."""
-    skipped = case.find("skipped")
-    return (case.attrib["name"].startswith("gpu.Metal.MetalTimestamp") and skipped is not None
-            and skipped.get("message") == "SKIP_RETURN_CODE=77")
+def ctest_passed(case):
+    """Whether a case ran without a fault, or is one of those that may exit with their own skip code."""
+    if any(case.find(fault) is not None for fault in ("failure", "error")):
+        return False
+    if (skipped := case.find("skipped")) is not None:
+        return case.attrib["name"] in TIMESTAMP_CTESTS and skipped.get("message") == "SKIP_RETURN_CODE=77"
+    return case.get("status") == "run"
 
 
 def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
@@ -1723,9 +1734,7 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         if counters is None or len(results) != int(counters.attrib["total"]):
             raise ValueError("TRX total does not match the recorded results")
     else:
-        results = [(case.attrib["name"], unavailable_timestamps(case) or case.get("status") == "run"
-                    and not any(case.find(outcome) is not None for outcome in ("failure", "skipped", "error")))
-                   for case in root.findall(".//testcase")]
+        results = [(case.attrib["name"], ctest_passed(case)) for case in root.findall(".//testcase")]
 
     if not results:
         raise ValueError("No native test cases executed")

@@ -317,7 +317,8 @@ instead.
   lists the names of all tests in the test projects it builds, `tools/` included, and the check compares. The `groups`
   of the list are left out of these names by their trait: `Diagnostic`, `LiveSocket` and `NativeRendererGpu=Required`.
 - **A list that is out of date.** An entry is red when its test ran after all or no longer exists. An entry can name a
-  class or a namespace, but then none of its tests may run.
+  class or a namespace, but then none of its tests may run. Where two projects have a test of the same name, `project`
+  says which of them the entry means.
 - **A missing result file.** A job that runs tests uploads its TRX or CTest files in a step named
   `Keep test results: ARCHIVE`. The check asks the run for these steps, so it knows each archive it must have, and a
   rerun of a job replaces its archive. A request that fails, breaks off or brings damaged data is repeated after 5, 15
@@ -334,6 +335,9 @@ The check does not see everything:
 
 - **A test that runs on one backend only.** It counts as run when one job passed it. The full suites of the
   [Gate 3 run set](../CROSS-PLATFORM.md#gate-3-receipt) cover every backend.
+- **A row of a theory.** A theory counts as run when one of its rows passed. A row that every job skips is not named.
+- **A test that only a Windows or macOS build has.** The names come from the Linux build, so such a test is not missed
+  when no job selects it.
 - **A test that returns early.** It counts as passed. A test that lacks something it needs has to skip with its reason.
 - **A native test that no CTest run selects.** Only C# names are listed. `native/ci/required-ctest` requires the GPU and
   render cases by name.

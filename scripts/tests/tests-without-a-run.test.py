@@ -70,7 +70,7 @@ def ctest(name, skipped):
 
 
 class JudgementTests(unittest.TestCase):
-    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0])):
+    def landing(self, runs, entries=(), names=(RUNS, SKIPS.partition("(")[0]), project=None):
         """Judge runs of the form name -> (full, {archive: content or None})."""
         output = StringIO()
         with tempfile.TemporaryDirectory() as scratch, redirect_stdout(output), \
@@ -87,7 +87,8 @@ class JudgementTests(unittest.TestCase):
             if names:
                 first = next(iter(next(iter(runs.values()))[1]))
                 (folders[0] / first / RULE.NAMES).write_text("".join(f"{PROJECT}\t{name}\n" for name in names))
-            status = RULE.check(folders, [dict(test=name, reason="reason", runs="by hand") for name in entries])
+            status = RULE.check(folders, [dict(test=name, reason="reason", runs="by hand", **(dict(project=project) if project else {}))
+                                          for name in entries])
         return status, output.getvalue()
 
     def test_a_full_landing_is_red_for_each_kind_of_gap(self):
@@ -103,6 +104,7 @@ class JudgementTests(unittest.TestCase):
             ("listed test ran", {"linux": trx(**both)}, dict(entries=[closes, RUNS]), [RUNS]),
             ("listed class ran in part", {"linux": trx(**both)}, dict(entries=["Example.Window"]), ["Example.Window", RUNS]),
             ("listed test is gone", {"linux": trx(**both)}, dict(entries=[closes, LATER]), [LATER]),
+            ("listed for another project", {"linux": trx(**both)}, dict(entries=[closes], project="Other.Tests"), [closes, "Other.Tests"]),
             ("result file without its test", {"linux": trx(**both), "mac": trx(**both).replace(b'testId="1"', b'testId="9"')},
              dict(entries=[closes]), ["mac"]),
         ):
@@ -117,6 +119,10 @@ class JudgementTests(unittest.TestCase):
         for label, archives, options in (
             ("another job ran it", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"}), "mac": trx(**{SKIPS: None})}, {}),
             ("the test is listed", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"})}, dict(entries=[closes])),
+            ("it is listed for its project", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"})}, dict(entries=[closes], project=PROJECT)),
+            ("a project of the same name ran it", {"linux": trx(**{RUNS: None, SKIPS: "needs a window"}),
+                                                   "mac": trx(**{SKIPS: None}).replace(PROJECT.encode(), b"Other.Tests")},
+             dict(entries=[closes], project=PROJECT)),
             ("its class is listed", {"linux": trx(**{RUNS: None, "Example.Azure.Live": "needs an account"})},
              dict(entries=["Example.Azure"], names=(RUNS,))),
         ):
@@ -339,6 +345,7 @@ class RepositoryTests(unittest.TestCase):
         for entry in ROSTER["tests"]:
             with self.subTest(entry["test"]):
                 self.assertTrue(entry["reason"] and entry["runs"])
+                self.assertLessEqual(set(entry), {"test", "project", "reason", "runs"})
                 self.assertTrue(entry["test"].startswith(("KhaozEngine.Tests.", "Renderer.Perf.Tests.")) or entry["test"] in native)
         for group in ROSTER["groups"]:
             with self.subTest(group["filter"]):

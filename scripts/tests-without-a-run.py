@@ -219,21 +219,24 @@ def read(folders):
     return evidence, missing
 
 
-def covers(entry, name):
-    return name == entry["test"] or name.startswith(entry["test"] + ".")
+def covers(entry, test):
+    project, name = test
+    return entry.get("project", project) == project and (name == entry["test"] or name.startswith(entry["test"] + "."))
 
 
 def judge(evidence, entries):
     """The tests that nothing ran and no entry names, then the entries that say something untrue."""
     idle = sorted(evidence.known - evidence.ran)
-    unlisted = [test for test in idle if not any(covers(entry, test[1]) for entry in entries)]
+    unlisted = [test for test in idle if not any(covers(entry, test) for entry in entries)]
     stale = []
     for entry in entries:
-        ran = sorted(name for _, name in evidence.ran if covers(entry, name))
+        title = entry["test"] + (f" ({entry['project']})" if "project" in entry else "")
+        ran = sorted(name for project, name in evidence.ran if covers(entry, (project, name)))
         if ran:
-            stale.append(f"{entry['test']} is on the list, but {ran[0]} ran. Remove the entry or name the other tests one by one.")
-        elif not any(covers(entry, name) for _, name in idle):
-            stale.append(f"{entry['test']} is on the list, but no test has this name. Remove the entry.")
+            stale.append(f"{title} is on the list, but {ran[0]} ran. Remove the entry, name the other tests one by one "
+                         "or name the project.")
+        elif not any(covers(entry, test) for test in idle):
+            stale.append(f"{title} is on the list, but no test has this name. Remove the entry.")
     return unlisted, stale
 
 

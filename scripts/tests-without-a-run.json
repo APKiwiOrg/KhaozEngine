@@ -45,7 +45,7 @@
     {
       "test": "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpFoliageOpaqueDisassembly",
       "reason": "Prints shader code for a person to read.",
-      "runs": "Dispatch of cross-platform-gpu.yml with this test as renderTestFilter."
+      "runs": "Dispatch of cross-platform-gpu.yml with exactly FullyQualifiedName~DumpFoliageOpaqueDisassembly as renderTestFilter."
     },
     {
       "test": "KhaozEngine.Tests.Gpu.D3D11FxcValidationTests.DumpVisibilityDisassembly",

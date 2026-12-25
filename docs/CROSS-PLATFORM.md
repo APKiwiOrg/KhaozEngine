@@ -624,8 +624,9 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   has to leave a file with this driver's vendor ID in its header. The audit library records the size and a 64 bit FNV-1a
   hash of the bytes that each `vkCreatePipelineCache` starts with. In the second process at least one such call has to
   succeed with the size and the hash of the saved file. Without that match, without a hash or without a call the run
-  fails. Each of the two processes has to end normally, so one that dies after its last result fails the run. The
-  receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
+  fails. Each of the two processes has to end normally. On Linux they run under the crash collector, so one that dies
+  after its last result fails the run too. On Windows only an ending that the test console reports does. The receipt has
+  the size and the time of the test in both starts. NVIDIA keeps a shader cache of
   its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
   `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.
 - **Cache of the sample.** The sample runs with a pipeline cache, as a game does from its second start. Each backend has
@@ -650,7 +651,7 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   lets only known lines of the debugger through, and turns each address in them into a library and an offset. Such a
   place answers whether code of an unloaded driver was called. A register or stack word that points into no library is
   left out, and the address of a fault reads `null` below 4096. After each of these cases the collector also removes
-  every new file from the evidence folder that is neither its own nor vstest's, and `crash.json` names it.
+  every new file from the evidence folder that is neither its own nor part of a run's record, and `crash.json` names it.
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped
@@ -658,8 +659,9 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   a pass has to finish and that is missing or was cut short. It takes that list from the tested commit and not from the
   archive, so a run that fell out of the archive shows too. The receipt counts for each group what was selected, reached,
   passed, failed, skipped and not reached. The summary names each skipped test with its reason. A test host that dies
-  after its last result reads `crashed`, because a driver fault at teardown shows
-  nowhere else.
+  after its last result reads `crashed`, because a driver fault at teardown shows nowhere else. The crash collector sees
+  every such death. It exists on Linux only, for the loss cases and the cache starts. All other runs see only a death that
+  the test console reports, and it reports none in `exit()`.
 - **Nothing falls out silently.** The render pass stage runs every GPU fact that no other stage selects: motion vectors
   and render origins first, then the passes that store and reload depth. Which test is a GPU fact is read from its
   attribute in the sources, and the prepare job fails with the name of a fact that matches no discovered test. What is

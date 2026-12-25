@@ -27,8 +27,9 @@ FRAME = re.compile(r"^#(\d+)\s+(?:(0x[0-9a-f]+) in )?(<signal handler called>|\S
 ADDRESS = re.compile(r"0x[0-9a-f]+")
 ARGUMENT = re.compile(r"\b(\w+)=(?!=)[^,)]*")
 OUTSIDE = "outside every library"
-# What vstest leaves in the folder of a run. The evidence is public, so any other new file is removed.
-VSTEST_FILES = "results.trx", "Sequence_*.xml"
+# What vstest, the tests and the audit library leave for a run's record. The evidence is public, so any other new file goes.
+RUN_FILES = ("results.trx", "Sequence_*.xml", "observations/vulkan-*.jsonl", "observations/*.audit.jsonl",
+             "observations/*.device.json", "observations/*.pumps.json")
 WORD_BYTES = 8
 # Linux maps nothing this low, so such an address is a null pointer with a small offset.
 NULL_PAGE = 4096
@@ -182,10 +183,10 @@ def read_dump(dump, events, deadline):
 
 
 def drop_unknown(folder, before, own):
-    """Remove each new file that is neither the collector's own nor vstest's, and return the names."""
+    """Remove each new file that is neither the collector's own nor one of a test run, and return the names."""
     dropped = []
     for path in sorted(set(folder.rglob("*")) - before):
-        known = path in own or any(path.match(name) for name in VSTEST_FILES)
+        known = path in own or any(path.match(name) for name in RUN_FILES)
         if path.is_symlink() or path.is_file() and not known:
             path.unlink()
             dropped.append(str(path.relative_to(folder)))

@@ -77,7 +77,7 @@ class Run:
     step: str = ""
     # Whether the loader unloads the driver with the last instance, as it does for a game.
     unloads: bool = False
-    # Whether a crash may be what the run is there for, so it leaves the native stack of the process.
+    # Whether each crash has to show, also one after the last result, so it leaves the native stack of the process.
     dumps: bool = False
     # Whether a pass is worth nothing without it.
     required: bool = False

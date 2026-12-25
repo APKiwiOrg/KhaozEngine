@@ -169,12 +169,15 @@ class EvidenceTests(unittest.TestCase):
     def test_a_file_that_nobody_knows_leaves_the_evidence(self):
         def leave(folder):
             (folder / "attachments").mkdir()
-            for name in ("core.77", "attachments/memory.bin", "results.trx", "attachments/Sequence_1.xml"):
+            (folder / "observations").mkdir()
+            for name in (*known, "core.77", "attachments/memory.bin", "observations/core.jsonl.gz"):
                 (folder / name).write_text("left by the test\n")
 
+        known = ("results.trx", "attachments/Sequence_1.xml", "observations/vulkan-77.jsonl",
+                 "observations/Tests-77.audit.jsonl", "observations/Tests-77.device.json", "observations/Tests-77.pumps.json")
         files, printed, record = self.run_crash(DEBUGGER, leave=leave)
-        self.assert_public(files, printed, "results.trx", "attachments/Sequence_1.xml")
-        self.assertEqual(["attachments/memory.bin", "core.77"], record["removed"])
+        self.assert_public(files, printed, *known)
+        self.assertEqual(["attachments/memory.bin", "core.77", "observations/core.jsonl.gz"], record["removed"])
 
 
 class CorePatternTests(unittest.TestCase):

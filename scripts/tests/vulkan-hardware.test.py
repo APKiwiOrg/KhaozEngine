@@ -1,5 +1,6 @@
 """Check who may spend paid T4 minutes on the C++ Vulkan run, and that a rehearsal never passes for one."""
 
+from contextlib import nullcontext
 import ctypes
 from dataclasses import replace
 import json
@@ -780,6 +781,49 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual((record["ended"], [row["test"] for row in record["failed"]]), (ended, red))
         record = self.cache_run((cold, (None, [], {})), endings=("crashed",))
         self.assertEqual((record["ended"], record["not_run"]), ("crashed", ["warm"]))
+
+    def test_a_start_that_dies_after_a_green_console_is_no_pass(self):
+        data = struct.pack("<4I", 32, 1, ADAPTERS[HARDWARE].vendor, 7864).ljust(500, b"x")
+        crash = {"signal": "SIGSEGV", "process": 77, "place": "other"}
+        for dying, ended, red in ((None, "passed", []), ("cold", "crashed", ["cold"]), ("warm", "crashed", ["warm"])):
+            def launch(command, env, log, limit, **options):
+                log.write_text("Test Run Successful.\n")
+                (log.parent / "results.trx").write_text(self.results("Passed"))
+                files, seen = Path(env["KE_VULKAN_PIPELINE_CACHE"]), Path(env["KE_VULKAN_SUITE_EVIDENCE"])
+                before = b"".join(path.read_bytes() for path in files.iterdir())
+                (files / "device.vkpipelinecache").write_bytes(data)
+                (seen / "host-1.device.json").write_text(json.dumps(
+                    {"Provider": "CppVulkanProvider", "Device": "CppGpuDevice", "NativeSha256": DIGEST}))
+                (seen / "vulkan-1.jsonl").write_text("".join(json.dumps(row) + "\n" for row in ({"kind": "device", **T4}, seed(before))))
+                if log.parent.name == dying:
+                    record = Path(env["LD_DEBUG_OUTPUT"]).with_suffix(".77")
+                    record.write_text("")
+                    (record.parent / "core.11.77.!dotnet").write_text("memory")
+                return Ending("finished", 0, 900, 9000)
+
+            self.setUp()
+            run = replace(self.bundle.runs[0], stage="cache", name="pipelines", kind="cache")
+            with self.subTest(dying=dying), patch("vulkan_crash_stack.launch", launch), \
+                    patch("vulkan_crash_stack.dumps_in", lambda folder: nullcontext()), \
+                    patch("vulkan_crash_stack.read_dump", lambda *_: (crash, [])):
+                record = run_cache(self.session, run, 120)
+                self.assertEqual((record["ended"], [row["test"] for row in record["failed"]]), (ended, red))
+                self.assertEqual(record["stacks"]["crashes"], [crash] if dying else [])
+                self.assertIsNone(self.session.state["stopped"])
+
+    def test_the_cache_starts_run_under_the_crash_collector_where_it_exists(self):
+        for windows in (False, True):
+            started = []
+
+            def run(session, part, seconds, extra):
+                started.append(part.dumps)
+                return {"ended": "dropped", "outcomes": {}}
+
+            self.setUp()
+            self.bundle.windows = windows
+            with self.subTest(windows=windows), patch("vulkan_hardware_run.run_tests", run):
+                run_cache(self.session, replace(self.bundle.runs[0], stage="cache", name="pipelines", kind="cache"), 120)
+                self.assertEqual(started, [not windows] * 2)
 
     def test_the_named_contract_tests_are_counted_with_those_that_did_not_run(self):
         self.case[1:3] = [f"Tests.{NAMED[0]}", f"Tests.{NAMED[0]}(compute: True)"]

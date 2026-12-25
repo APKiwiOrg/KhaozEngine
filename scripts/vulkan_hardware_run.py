@@ -420,10 +420,11 @@ def run_cache(session, run, seconds):
     # NVIDIA keeps a cache of its own, which can warm the second start as well. This variable is documented for OpenGL.
     extra = {"KE_VULKAN_PIPELINE_CACHE": str(files), "__GL_SHADER_DISK_CACHE": "0"}
     for name in CACHE_STARTS:
-        part = replace(run, kind="tests", name=f"{run.name}/{name}")
+        # The test console says nothing of a process that dies in exit(). The collector sees it, and exists on Linux only.
+        part = replace(run, kind="tests", name=f"{run.name}/{name}", dumps=not session.bundle.windows)
         record = run_tests(session, part, seconds - (time.monotonic() - began), extra)
         traces = [read_lines(path) for path in (folder / name / "observations").glob("vulkan-*.jsonl")]
-        start = {"start": name, "ended": record["ended"], "passed": record["outcomes"] == {"Passed": 1},
+        start = {"start": name, "ended": record["ended"], "stacks": record.get("stacks"), "passed": record["outcomes"] == {"Passed": 1},
                  "peak_mb": record.get("peak_mb", 0), "seconds": test_seconds(folder / name), **saved_cache(files),
                  "seeds": [[row["seed"], row["result"], row.get("hash")] for trace in traces for row in trace
                            if row["kind"] == "pipeline_cache"]}
@@ -442,6 +443,9 @@ def run_cache(session, run, seconds):
               "not_run": [start["start"] for start in starts if start not in ran],
               "failed": [{"test": start["start"], "method": f"cache.{start['start']}", "assembly": "cache",
                           "reason": ". ".join(start["failures"])} for start in failed]}
+    if stacks := [start["stacks"] for start in starts if start["stacks"]]:
+        record["stacks"] = {**stacks[-1], **stacks[0], "crashes": [crash for seen in stacks for crash in seen["crashes"]],
+                            "unread": sum(seen["unread"] for seen in stacks)}
     write(folder / "run.json", record)
     return record
 

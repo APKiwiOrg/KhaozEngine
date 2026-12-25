@@ -13,6 +13,11 @@ namespace khaoz::render {
 // Fills the levels below the first from the one above each and waits for the GPU.
 void generate_levels(const gfx::device& gpu, gfx::texture_handle image);
 
+struct array_level {
+    uint32_t level;
+    uint32_t layer;
+};
+
 // The RGBA8 texture arrays that the materials of ground name.
 class texture_array_store {
   public:
@@ -20,6 +25,7 @@ class texture_array_store {
 
     resource_token create(const khaoz_assets_texture_array_desc& desc);
     void read(resource_token token, void* pixels, uint32_t pixel_bytes) const;
+    void read_level(resource_token token, array_level source, void* pixels, uint32_t pixel_bytes) const;
     void release(resource_token token);
     void abandon() noexcept;
     void clear() noexcept { arrays_.clear(); }

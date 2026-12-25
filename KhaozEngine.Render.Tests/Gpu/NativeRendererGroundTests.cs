@@ -19,7 +19,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeRendererGroundTests(ITestOutputHelper output)
+public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
 {
     [NativeRendererCandidateTheory]
     [InlineData("bloom")]
@@ -92,25 +92,22 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(20, 12, 8, 16)]
-    [InlineData(32, 32, 1, 1)]
-    public void EveryLevelOfEveryGroundLayerEqualsManaged(int width, int height, int surfaceWidth, int surfaceHeight)
+    [InlineData("relief", 20, 12, 8, 16)]
+    [InlineData("relief", 32, 32, 1, 1)]
+    [InlineData("splat", 20, 12, 20, 12)]
+    public void EveryLevelOfEveryGroundLayerEqualsManaged(string family, int width, int height, int surfaceWidth, int surfaceHeight)
     {
-        const int layers = 5;
+        const int layers = SplatMaterialConfig.LayerCount;
         var noise = new Random(7);
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Native);
-        var material = scene.LoadTileGroundMaterial(width, height,
-            [.. Enumerable.Range(0, layers).Select(_ => new TileGroundLayerImage
-            {
-                AlbedoRgba = Noise(width, height), SurfaceRgba = Noise(surfaceWidth, surfaceHeight), NormalMapped = true,
-            })], surfaceWidth, surfaceHeight);
+        var (material, managed) = family == "splat" ? LoadSplat() : LoadRelief();
 
         foreach (var (part, across, down) in new[] { (NativeSceneAssets.GroundPart.Albedo, width, height),
                      (NativeSceneAssets.GroundPart.Surface, surfaceWidth, surfaceHeight) })
         {
-            var array = scene.TileGroundArrayForTests(material, part == NativeSceneAssets.GroundPart.Surface);
+            var array = managed(part == NativeSceneAssets.GroundPart.Surface);
             var sizes = Enumerable.Range(0, (int)array.MipLevels).Select(level => (Width: Math.Max(1, across >> level), Height: Math.Max(1, down >> level))).ToArray();
             var actual = new byte[layers * sizes.Sum(size => size.Width * size.Height * 4)];
             scene.ReadNativeGround(material, part, actual);
@@ -125,6 +122,23 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
             Assert.Equal(actual.Length, at);
         }
         CheckValidation(device);
+
+        (GroundSlot, Func<bool, IGpuTexture>) LoadRelief()
+        {
+            var loaded = scene.LoadTileGroundMaterial(width, height,
+                [.. Enumerable.Range(0, layers).Select(_ => new TileGroundLayerImage
+                {
+                    AlbedoRgba = Noise(width, height), SurfaceRgba = Noise(surfaceWidth, surfaceHeight), NormalMapped = true,
+                })], surfaceWidth, surfaceHeight);
+            return (new(loaded.ListIndex, Splat: false), surface => scene.TileGroundArrayForTests(loaded, surface));
+        }
+
+        (GroundSlot, Func<bool, IGpuTexture>) LoadSplat()
+        {
+            var loaded = scene.LoadSplatMaterial(width, height, [.. Enumerable.Range(0, layers).Select(_ => new SplatLayerImage
+                { AlbedoRgba = Noise(width, height), NormalRgba = Noise(surfaceWidth, surfaceHeight) })]);
+            return (new(loaded.ListIndex, Splat: true), normals => scene.SplatArrayForTests(loaded, normals));
+        }
 
         byte[] Noise(int across, int down)
         {
@@ -239,7 +253,7 @@ public sealed class NativeRendererGroundTests(ITestOutputHelper output)
         {
             var expected = MemoryMarshal.AsBytes(uniforms.AsSpan()).ToArray();
             var actual = new byte[expected.Length];
-            native.ReadNativeGround(material, NativeSceneAssets.GroundPart.Uniforms, actual);
+            native.ReadNativeGround(new(material.ListIndex, Splat: false), NativeSceneAssets.GroundPart.Uniforms, actual);
             Assert.Equal(expected, actual);
         }
     }

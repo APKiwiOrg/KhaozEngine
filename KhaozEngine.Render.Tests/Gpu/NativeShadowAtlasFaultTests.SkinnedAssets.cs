@@ -15,6 +15,7 @@ public sealed partial class NativeShadowAtlasFaultTests
 {
     const byte DelayImageFailure = 110;
     const byte DelayBufferFailure = 114;
+    const byte DelaySamplerFailure = 115;
 
     [StructLayout(LayoutKind.Sequential)]
     struct FixtureCreations { internal uint Images, Buffers, DescriptorSets, Pipelines; }
@@ -32,6 +33,7 @@ public sealed partial class NativeShadowAtlasFaultTests
     [InlineData("prop", 26)]
     // Three per renderer for the mesh and one for the params.
     [InlineData("ground", 8)]
+    [InlineData("splat", 8)]
     public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -49,6 +51,19 @@ public sealed partial class NativeShadowAtlasFaultTests
             var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
             var positions = tube.Vertices.Select(vertex => vertex.Position * 1.1f).ToArray();
             var source = scene.LoadSkinnedMesh(tube);
+
+            // What managed makes for a splat material stays behind when a later part of it is refused, so none of it is.
+            FixtureCreations managedHalf = default;
+            if (load == "splat")
+            {
+                using var other = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
+                SplatSamples.LoadSet(other);
+                FixtureCreations start = default, end = default;
+                count(&start);
+                SplatSamples.LoadSet(other);
+                count(&end);
+                managedHalf = new() { Images = end.Images - start.Images, Buffers = end.Buffers - start.Buffers, DescriptorSets = end.DescriptorSets - start.DescriptorSets };
+            }
 
             // The first load also creates what later ones share, so the second one is counted.
             FixtureCreations before = default, after = default;
@@ -68,17 +83,17 @@ public sealed partial class NativeShadowAtlasFaultTests
             Drain();
             Assert.Equal(idle, LiveObjects());
             uint images = after.Images - before.Images, sets = after.DescriptorSets - before.DescriptorSets;
-            Assert.Equal((load is "prop" or "ground", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
-            foreach (var (fault, creations) in new[] { (DelayImageFailure, images),
-                         (DelayBufferFailure, after.Buffers - before.Buffers), (DelayDescriptorFailure, sets) })
+            Assert.Equal((load is "prop" or "ground" or "splat", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
+            foreach (var (fault, kept, creations) in new[] { (DelayImageFailure, managedHalf.Images, images),
+                         (DelayBufferFailure, managedHalf.Buffers, after.Buffers - before.Buffers), (DelayDescriptorFailure, managedHalf.DescriptorSets, sets) })
             {
                 NativeRendererException? last = null;
-                for (int creation = 1; creation <= creations; creation++)
+                for (uint creation = kept + 1; creation <= creations; creation++)
                 {
-                    for (int i = 0; i < creation; i++) control(fault);
+                    for (uint i = 0; i < creation; i++) control(fault);
                     last = Record.Exception(() => Load()) as NativeRendererException;
                     Drain();
-                    Assert.Equal((live, 0, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount, scene.LiveTileGroundMaterialCount));
+                    Assert.Equal((live, 0, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount, scene.LiveTileGroundMaterialCount + scene.LiveSplatMaterialCount));
                     Assert.Equal(idle, LiveObjects());
                     var retried = Load();
                     Assert.All(Resources(retried), resource => Assert.NotEqual(0ul, resource.Token));
@@ -87,6 +102,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                 }
                 if (creations != 0) Assert.Equal(NativeRendererRefusal.AssetGpuFailure, last?.Reason);
             }
+            if (load == "splat") RefuseItsSampler();
             scene.UnloadSkinnedMesh(source);
             Drain();
             Assert.Equal(0, scene.RetiredResourceCount);
@@ -95,6 +111,7 @@ public sealed partial class NativeShadowAtlasFaultTests
             {
                 "prop" => scene.LoadProp(PropStage.Parts()),
                 "ground" => LoadGround(),
+                "splat" => LoadSplat(null),
                 "load" => scene.LoadSkinnedMesh(tube),
                 "view" => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6)),
                 _ => scene.CreateSkinnedMeshView(source, tube.Indices32.AsSpan(0, 6), positions),
@@ -111,6 +128,32 @@ public sealed partial class NativeShadowAtlasFaultTests
                 }
             }
 
+            (Scene3D.SplatMaterialHandle, MeshHandle) LoadSplat(TerrainSamplerConfig? sampler)
+            {
+                var material = SplatSamples.LoadSet(scene, sampler);
+                try { return (material, scene.LoadMesh(SplatSamples.Chunk(.5f), material)); }
+                catch
+                {
+                    scene.UnloadSplatMaterial(material);
+                    throw;
+                }
+            }
+
+            // Managed makes the sampler of a material first, and native keeps one for each sampling it has seen.
+            void RefuseItsSampler()
+            {
+                var sampling = new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, 1, 3);
+                for (int i = 0; i < 2; i++) control(DelaySamplerFailure);
+                var refusal = Assert.IsType<NativeRendererException>(Record.Exception(() => LoadSplat(sampling)));
+                Assert.Equal(NativeRendererRefusal.AssetGpuFailure, refusal.Reason);
+                Drain();
+                Assert.Equal((live, 0), (LiveMeshes(), scene.LiveSplatMaterialCount));
+                Assert.Equal(idle, LiveObjects());
+                Unload(LoadSplat(sampling));
+                Drain();
+                Assert.Equal(idle, LiveObjects());
+            }
+
             void Unload(object loaded)
             {
                 switch (loaded)
@@ -122,6 +165,10 @@ public sealed partial class NativeShadowAtlasFaultTests
                         scene.UnloadMesh(mesh);
                         scene.UnloadTileGroundMaterial(material);
                         break;
+                    case (Scene3D.SplatMaterialHandle material, MeshHandle mesh):
+                        scene.UnloadMesh(mesh);
+                        scene.UnloadSplatMaterial(material);
+                        break;
                     default:
                         scene.UnloadSkinnedMesh((SkinnedMeshHandle)loaded);
                         break;
@@ -132,6 +179,7 @@ public sealed partial class NativeShadowAtlasFaultTests
             {
                 Scene3D.PropHandle prop => prop.Parts.Select(scene.NativeResource),
                 (Scene3D.TileGroundMaterialHandle, MeshHandle mesh) => [scene.NativeResource(mesh)],
+                (Scene3D.SplatMaterialHandle, MeshHandle mesh) => [scene.NativeResource(mesh)],
                 _ => [scene.NativeResource((SkinnedMeshHandle)loaded)],
             };
 

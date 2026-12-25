@@ -16,7 +16,7 @@ using enum gfx::resource_kind;
 // Set 1 of the ground programs: the params, one array or two, their sampler, then the shadow rows of the rigid set.
 constexpr std::array tile_kinds{uniform_buffer, sampled_texture, sampler,        sampled_texture,
                                 sampler,        sampled_texture, sampled_texture};
-constexpr std::array relief_kinds{uniform_buffer,  sampled_texture, sampled_texture, sampler,
+constexpr std::array paired_kinds{uniform_buffer,  sampled_texture, sampled_texture, sampler,
                                   sampled_texture, sampler,         sampled_texture, sampled_texture};
 
 struct ground_layout {
@@ -26,28 +26,42 @@ struct ground_layout {
 
 // By ground_set.
 constexpr std::array<ground_layout, ground_set_count> ground_layouts{
-    {{"ground.tile", tile_kinds}, {"ground.relief", relief_kinds}}};
+    {{"ground.tile", tile_kinds}, {"ground.relief", paired_kinds}, {"ground.splat", paired_kinds}}};
 
 constexpr std::size_t place(ground_set shape) noexcept { return static_cast<std::size_t>(shape); }
 
 constexpr ground_set shape_of(uint32_t program) noexcept {
-    return program == KHAOZ_ASSETS_PROGRAM_GROUND_TILE ? ground_set::tile : ground_set::relief;
+    switch (program) {
+    case KHAOZ_ASSETS_PROGRAM_GROUND_TILE:
+        return ground_set::tile;
+    case KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT:
+        return ground_set::splat;
+    default:
+        return ground_set::relief;
+    }
 }
 
 constexpr std::array tile_shapes{ground_set::tile};
 constexpr std::array relief_shapes{ground_set::tile, ground_set::relief};
+constexpr std::array splat_shapes{ground_set::splat};
 
 struct ground_family {
     std::span<const ground_set> shapes;
     uint32_t params_bytes;
     uint32_t plain_program; // Every material of the family draws it.
     bool has_surface;
+    uint32_t least_layers; // Of either array.
+    uint32_t most_layers;
 };
 
 // By khaoz_assets_ground_family, which starts at one.
 constexpr std::array ground_families{
-    ground_family{tile_shapes, KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES, KHAOZ_ASSETS_PROGRAM_GROUND_TILE, false},
-    ground_family{relief_shapes, KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES, KHAOZ_ASSETS_PROGRAM_GROUND_TILE, true}};
+    ground_family{tile_shapes, KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES, KHAOZ_ASSETS_PROGRAM_GROUND_TILE, false, 1,
+                  KHAOZ_ASSETS_GROUND_MAX_LAYERS},
+    ground_family{relief_shapes, KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES, KHAOZ_ASSETS_PROGRAM_GROUND_TILE, true, 1,
+                  KHAOZ_ASSETS_GROUND_MAX_LAYERS},
+    ground_family{splat_shapes, KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES, KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, true,
+                  KHAOZ_ASSETS_GROUND_SPLAT_LAYERS, KHAOZ_ASSETS_GROUND_SPLAT_LAYERS}};
 
 const ground_family& family_of(uint32_t family) { return ground_families.at(family - 1); }
 
@@ -101,7 +115,7 @@ ground_material_store::set_owner ground_material_store::create_set(const entry& 
                                                                    ground_set shape) {
     std::vector<gfx::resource_binding> bindings{{material.params.borrow().id(), 0, material.params_bytes},
                                                 {arrays_.image(material.arrays[0]).id()}};
-    bindings.reserve(relief_kinds.size());
+    bindings.reserve(paired_kinds.size());
     if (shape != ground_set::tile)
         bindings.push_back({arrays_.image(material.arrays[1]).id()});
     bindings.push_back({material.sampler.id()});
@@ -127,12 +141,13 @@ resource_token ground_material_store::create(const khaoz_assets_ground_material_
     require_field((desc.surface != 0) == family.has_surface, KHAOZ_ASSETS_SURFACE, uint64_t{family.has_surface},
                   desc.surface);
     const auto layers = arrays_.layer_count(desc.albedo);
-    require_field(layers <= KHAOZ_ASSETS_GROUND_MAX_LAYERS, KHAOZ_ASSETS_LAYER_COUNT, KHAOZ_ASSETS_GROUND_MAX_LAYERS,
-                  layers);
-    // Not every layer has a surface.
-    if (desc.surface != 0) {
+    require_field(layers >= family.least_layers && layers <= family.most_layers, KHAOZ_ASSETS_LAYER_COUNT,
+                  family.most_layers, layers);
+    // Not every layer of relief has a surface.
+    if (family.has_surface) {
         const auto surfaces = arrays_.layer_count(desc.surface);
-        require_field(surfaces <= layers, KHAOZ_ASSETS_LAYER_COUNT, layers, surfaces);
+        require_field(surfaces >= family.least_layers && surfaces <= layers, KHAOZ_ASSETS_LAYER_COUNT, layers,
+                      surfaces);
     }
     require_stream(desc.params, desc.params_bytes, family.params_bytes, KHAOZ_ASSETS_PARAMS, KHAOZ_ASSETS_PARAMS_BYTES);
     require_field(desc.sampler_filter <= KHAOZ_GPU_FILTER_ANISOTROPIC, KHAOZ_ASSETS_SAMPLER_FILTER,
@@ -219,8 +234,8 @@ void ground_material_store::replace(rebinding& next) {
 }
 
 void ground_material_store::require_program(const ground_use& use) const {
-    require_field(use.program <= KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX, KHAOZ_ASSETS_PROGRAM,
-                  KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX, use.program);
+    require_field(use.program <= KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, KHAOZ_ASSETS_PROGRAM,
+                  KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, use.program);
     if (use.material == 0)
         return;
     const auto& held = require_entry(materials_, use.material, KHAOZ_ASSETS_GROUND_MATERIAL)->second;

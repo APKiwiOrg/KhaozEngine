@@ -30,8 +30,8 @@ struct ground_use {
 };
 
 // The shapes of set 1 among the ground programs.
-enum class ground_set : uint8_t { tile, relief };
-inline constexpr std::size_t ground_set_count = 2;
+enum class ground_set : uint8_t { tile, relief, splat };
+inline constexpr std::size_t ground_set_count = 3;
 
 // The texture arrays and materials of ground meshes. A material owns its sets, which end with the shared shadow rows.
 class ground_material_store {
@@ -72,7 +72,7 @@ class ground_material_store {
         uint64_t caller_key{};
         uint32_t family{};
         bool published{true};
-        std::array<resource_token, 2> arrays{}; // Albedo, then the surface of a family that has one.
+        std::array<resource_token, 2> arrays{}; // Albedo, then the surface or the normals of a family that has them.
         gfx::owned_handle<gfx::object_kind::buffer> params;
         uint32_t params_bytes{};
         gfx::sampler_handle sampler;

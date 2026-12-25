@@ -32,7 +32,8 @@ void register_ground_programs(khaoz_renderer_token renderer) {
     constexpr uint32_t image = KHAOZ_GPU_RESOURCE_TEXTURE_READ_ONLY;
     constexpr uint32_t sampler = KHAOZ_GPU_RESOURCE_SAMPLER;
     register_ground(renderer, "ground.tile", std::array{params, image, sampler, image, sampler, image, image});
-    register_ground(renderer, "ground.relief", std::array{params, image, image, sampler, image, sampler, image, image});
+    for (const std::string_view id : {"ground.relief", "ground.splat"})
+        register_ground(renderer, id, std::array{params, image, image, sampler, image, sampler, image, image});
 }
 
 struct array_shape {
@@ -95,6 +96,14 @@ khaoz_assets_ground_material_desc ground_request(uint64_t key, khaoz_render_reso
             .sampler_filter = KHAOZ_GPU_FILTER_ANISOTROPIC,
             .max_anisotropy = 16,
             .mip_lod_bias = 1};
+}
+
+khaoz_assets_ground_material_desc splat_request(uint64_t key, khaoz_render_resource_token albedo,
+                                                khaoz_render_resource_token normals) {
+    auto desc = ground_request(key, albedo, normals);
+    desc.family = KHAOZ_ASSETS_FAMILY_SPLAT;
+    desc.params_bytes = KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES;
+    return desc;
 }
 
 khaoz_render_resource_token create_ground(khaoz_renderer_token renderer,
@@ -176,6 +185,38 @@ TEST_SUITE("RenderGroundMaterials") {
         device.verify_and_close();
     }
 
+    TEST_CASE("OneLevelOfOneLayerReadsAlone") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            const array_source source{{.layers = 3, .supplied = 3}};
+            const auto desc = source.request(3);
+            khaoz_render_resource_token array{};
+            ok(khaoz_assets_texture_array_create(scene.renderer, &desc, &array, nullptr));
+            for (uint32_t index = 0; index < source.pixels.size(); ++index) {
+                const auto& expected = source.pixels[index];
+                std::vector<std::byte> bytes(expected.size());
+                ok(khaoz_assets_texture_array_read_level(scene.renderer, array, index % 3, index / 3, bytes.data(),
+                                                         static_cast<uint32_t>(bytes.size()), nullptr));
+                CHECK(bytes == expected);
+            }
+
+            std::array<std::byte, 32> pixels{};
+            const auto refused = [&](uint32_t level, uint32_t layer, uint32_t size, khaoz_assets_field field) {
+                khaoz_render_refusal refusal{};
+                CHECK(khaoz_assets_texture_array_read_level(scene.renderer, array, level, layer, pixels.data(), size,
+                                                            &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(refusal.block_kind == KHAOZ_ASSETS_TEXTURE_ARRAY);
+                CHECK(refusal.block_index == field);
+                return bounds{refusal.expected, refusal.actual};
+            };
+            CHECK(refused(3, 0, 4, KHAOZ_ASSETS_LEVEL_COUNT) == bounds{3, 3});
+            CHECK(refused(0, 3, 32, KHAOZ_ASSETS_LAYER_COUNT) == bounds{3, 3});
+            CHECK(refused(1, 0, 32, KHAOZ_ASSETS_PIXEL_BYTES) == bounds{8, 32});
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("AnArrayRefusesALayoutItsImagesDoNotFill") {
         khaoz::gpu::test::headless device;
         {
@@ -234,13 +275,21 @@ TEST_SUITE("RenderGroundMaterials") {
                 return refused_field(renderer, khaoz_assets_ground_material_create, base, edit, field);
             };
             CHECK(refused(plain, [](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
-            for (const uint32_t family : {0U, 3U})
+            for (const uint32_t family : {0U, 4U})
                 CHECK(refused(
-                          plain, [=](auto& desc) { desc.family = family; }, KHAOZ_ASSETS_FAMILY) == bounds{2, family});
+                          plain, [=](auto& desc) { desc.family = family; }, KHAOZ_ASSETS_FAMILY) == bounds{3, family});
             CHECK(refused(plain, [](auto& desc) { desc.reserved = 7; }, KHAOZ_ASSETS_RESERVED) == bounds{0, 7});
             CHECK(
                 refused(plain, [&](auto& desc) { desc.surface = albedo; }, KHAOZ_ASSETS_SURFACE) == bounds{0, albedo});
             CHECK(refused(relief, [](auto& desc) { desc.surface = 0; }, KHAOZ_ASSETS_SURFACE) == bounds{1, 0});
+            const auto five = create_array(renderer, {.layers = KHAOZ_ASSETS_GROUND_SPLAT_LAYERS});
+            const auto splat = splat_request(7, five, five);
+            CHECK(refused(splat, [](auto& desc) { desc.surface = 0; }, KHAOZ_ASSETS_SURFACE) == bounds{1, 0});
+            CHECK(refused(splat, [&](auto& desc) { desc.albedo = albedo; }, KHAOZ_ASSETS_LAYER_COUNT) == bounds{5, 3});
+            CHECK(refused(splat, [&](auto& desc) { desc.surface = albedo; }, KHAOZ_ASSETS_LAYER_COUNT) == bounds{5, 3});
+            CHECK(refused(
+                      splat, [](auto& desc) { desc.params_bytes = 4144; }, KHAOZ_ASSETS_PARAMS_BYTES) ==
+                  bounds{112, 4144});
             CHECK(refused(plain, [&](auto& desc) { desc.albedo = wide; }, KHAOZ_ASSETS_LAYER_COUNT) == bounds{64, 65});
             CHECK(refused(relief, [&](auto& desc) { desc.surface = wide; }, KHAOZ_ASSETS_LAYER_COUNT) == bounds{3, 65});
             CHECK(refused(plain, [](auto& desc) { desc.params = nullptr; }, KHAOZ_ASSETS_PARAMS) == bounds{1, 0});
@@ -259,12 +308,21 @@ TEST_SUITE("RenderGroundMaterials") {
             CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
             CHECK(refusal.actual == plain.caller_key);
             CHECK(refused_field(
-                      renderer, khaoz_assets_mesh_create, ground_mesh({.material = tile, .program = 4}), [](auto&) {},
-                      KHAOZ_ASSETS_PROGRAM) == bounds{3, 4});
+                      renderer, khaoz_assets_mesh_create, ground_mesh({.material = tile, .program = 5}), [](auto&) {},
+                      KHAOZ_ASSETS_PROGRAM) == bounds{4, 5});
             CHECK(refused_field(
                       renderer, khaoz_assets_mesh_create,
                       ground_mesh({.material = tile, .program = KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF}), [](auto&) {},
                       KHAOZ_ASSETS_PROGRAM) == bounds{1, 2});
+            CHECK(refused_field(
+                      renderer, khaoz_assets_mesh_create,
+                      ground_mesh({.material = tile, .program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT}), [](auto&) {},
+                      KHAOZ_ASSETS_PROGRAM) == bounds{1, 4});
+            CHECK(refused_field(
+                      renderer, khaoz_assets_mesh_create,
+                      ground_mesh(
+                          {.material = create_ground(renderer, splat), .program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE}),
+                      [](auto&) {}, KHAOZ_ASSETS_PROGRAM) == bounds{4, 1});
             for (const auto& [token, program, expected] :
                  {std::array<uint64_t, 3>{tile, KHAOZ_ASSETS_PROGRAM_MODEL, KHAOZ_ASSETS_MATERIAL},
                   std::array<uint64_t, 3>{albedo, KHAOZ_ASSETS_PROGRAM_GROUND_TILE, KHAOZ_ASSETS_GROUND_MATERIAL}}) {
@@ -339,6 +397,17 @@ TEST_SUITE("RenderGroundMaterials") {
             CHECK(present(assets.mesh(tile)).vertices.id() != 0);
             for (const auto token : {tile, relief, hex, bare, next, albedo, normals_and_heights})
                 ok(khaoz_assets_release(renderer, token, nullptr));
+
+            const auto layers = create_array(renderer, {.layers = KHAOZ_ASSETS_GROUND_SPLAT_LAYERS});
+            const auto terrain = create_ground(renderer, splat_request(9, layers, layers));
+            const auto chunk = create_mesh(
+                renderer, ground_mesh({.material = terrain, .program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, .key = 1}));
+            CHECK(surface_of(chunk).set.id() != 0);
+            ok(khaoz_assets_ground_material_unpublish(renderer, terrain, nullptr));
+            CHECK(surface_of(chunk).program == KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT);
+            CHECK(surface_of(chunk).set.id() == 0);
+            for (const auto token : {terrain, chunk, layers})
+                ok(khaoz_assets_release(renderer, token, nullptr));
         }
         device.verify_and_close();
     }
@@ -356,9 +425,14 @@ TEST_SUITE("RenderGroundMaterials") {
                 renderer, ground_mesh({.material = material, .program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE, .key = 1}));
             const auto relief = create_mesh(
                 renderer, ground_mesh({.material = material, .program = KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF, .key = 2}));
+            const auto layers = create_array(renderer, {.layers = KHAOZ_ASSETS_GROUND_SPLAT_LAYERS});
+            const auto terrain = create_ground(renderer, splat_request(10, layers, layers));
+            const auto chunk = create_mesh(
+                renderer, ground_mesh({.material = terrain, .program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, .key = 3}));
             const auto sets = [&] {
                 return std::array{present(state.assets.mesh(tile)).ground.set.id(),
-                                  present(state.assets.mesh(relief)).ground.set.id()};
+                                  present(state.assets.mesh(relief)).ground.set.id(),
+                                  present(state.assets.mesh(chunk)).ground.set.id()};
             };
             const auto first = sets();
             state.assets.ensure_material_sets();
@@ -374,8 +448,8 @@ TEST_SUITE("RenderGroundMaterials") {
             state.rigid.bindings().publish(rigid_binding_owner::cascade, cascade_map_slot, {atlas.borrow().id()});
             state.assets.ensure_material_sets();
             const auto second = sets();
-            CHECK(second[0] != first[0]);
-            CHECK(second[1] != first[1]);
+            for (size_t set = 0; set < second.size(); ++set)
+                CHECK(second.at(set) != first.at(set));
             state.assets.ensure_material_sets();
             CHECK(sets() == second);
         }

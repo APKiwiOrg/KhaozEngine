@@ -78,7 +78,11 @@ public sealed partial class NativeSceneRendererTests
         byte[] splatPixels = [.. pixels, .. pixels, .. pixels, .. pixels];
         var splat = scene.LoadSplatMaterial(2, 2, Enumerable.Repeat(
             new SplatLayerImage { AlbedoRgba = splatPixels, NormalRgba = splatPixels }, SplatMaterialConfig.LayerCount).ToList());
-        Assert.Equal(NativeResourceGap.Splat, scene.NativeResource(scene.LoadMesh(box, splat)).Gap);
+        var chunk = scene.LoadMesh(box, splat);
+        Assert.NotEqual(0ul, scene.NativeResource(chunk).Token);
+        scene.UnloadSplatMaterial(splat);
+        Assert.NotEqual(0ul, scene.NativeResource(chunk).Token);
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, splat)).Token);
         var skin = SkinnedMeshBuilder.BuildTube(.5f, 4f, 6, 6, 4, Axis.Z);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadSkinnedMesh(skin)).Token);
         var tile = scene.LoadTileGroundMaterial(1, 1, [new TileGroundLayerImage { AlbedoRgba = pixels }]);

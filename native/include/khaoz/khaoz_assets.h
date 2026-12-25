@@ -21,6 +21,8 @@ extern "C" {
 #define KHAOZ_ASSETS_GROUND_MAX_LAYERS 64u
 #define KHAOZ_ASSETS_GROUND_TILE_PARAMS_BYTES 2080u
 #define KHAOZ_ASSETS_GROUND_RELIEF_PARAMS_BYTES 4144u
+#define KHAOZ_ASSETS_GROUND_SPLAT_LAYERS 5u
+#define KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES 112u
 
 enum khaoz_assets_kind {
     KHAOZ_ASSETS_TEXTURE = 1,
@@ -215,23 +217,25 @@ enum khaoz_assets_program {
     KHAOZ_ASSETS_PROGRAM_MODEL = 0, /* The rigid programs, with the four maps of a material. */
     KHAOZ_ASSETS_PROGRAM_GROUND_TILE = 1,
     KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF = 2,
-    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3
+    KHAOZ_ASSETS_PROGRAM_GROUND_RELIEF_HEX = 3,
+    KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT = 4 /* Terrain, which casts shadows only when the scene lets it. */
 };
 
 /* Which ground programs a material serves. It decides the arrays, the size of the params and the binding sets. */
 enum khaoz_assets_ground_family {
-    KHAOZ_ASSETS_FAMILY_TILE = 1,  /* GROUND_TILE alone: albedo and GROUND_TILE_PARAMS_BYTES. */
-    KHAOZ_ASSETS_FAMILY_RELIEF = 2 /* All three tile programs: albedo, surface and GROUND_RELIEF_PARAMS_BYTES. */
+    KHAOZ_ASSETS_FAMILY_TILE = 1,   /* GROUND_TILE alone: albedo and GROUND_TILE_PARAMS_BYTES. */
+    KHAOZ_ASSETS_FAMILY_RELIEF = 2, /* All three tile programs: albedo, surface and GROUND_RELIEF_PARAMS_BYTES. */
+    KHAOZ_ASSETS_FAMILY_SPLAT = 3   /* GROUND_SPLAT alone: albedo, normals and GROUND_SPLAT_PARAMS_BYTES. */
 };
 
-/* What the ground programs read besides a mesh. A vertex names its layers by number. */
+/* What the ground programs read besides a mesh. A vertex names its layers by number, or carries splat weights. */
 typedef struct khaoz_assets_ground_material_desc {
     uint32_t size;                       /* sizeof(khaoz_assets_ground_material_desc), in bytes. */
     uint32_t version;                    /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
     uint64_t caller_key;                 /* Nonzero facade identity. */
     uint32_t family;                     /* khaoz_assets_ground_family. */
     uint32_t reserved;                   /* Zero. */
-    khaoz_render_resource_token albedo;  /* Texture array token with up to GROUND_MAX_LAYERS layers. */
+    khaoz_render_resource_token albedo;  /* Up to GROUND_MAX_LAYERS layers, or exactly GROUND_SPLAT_LAYERS. */
     khaoz_render_resource_token surface; /* The second texture array of a family that reads two, otherwise zero. */
     const void* params;                  /* The finished uniform block of the programs. Only its size is checked. */
     uint32_t params_bytes;               /* Exactly the size of the family. */
@@ -407,6 +411,14 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_material_unpublish(khaoz_r
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer,
                                                            khaoz_render_resource_token asset, void* bytes,
                                                            uint32_t byte_count, khaoz_render_refusal* refusal);
+
+/* Synchronous readback of one level of one layer of a live texture array, as packed RGBA8 rows. A refusal names */
+/* LEVEL_COUNT or LAYER_COUNT for a number past the end. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_array_read_level(khaoz_renderer_token renderer,
+                                                                        khaoz_render_resource_token array,
+                                                                        uint32_t level, uint32_t layer, void* pixels,
+                                                                        uint32_t pixel_bytes,
+                                                                        khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release views before their source, meshes before their materials and materials before their textures. A ground */

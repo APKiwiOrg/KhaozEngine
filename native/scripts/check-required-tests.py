@@ -483,9 +483,12 @@ GROUND_CASES = {
     GROUND_CLASS + f'GroundMatchesManagedOnEveryOutput(row: "{row}")'
     for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "origin", "ortho", "combined")
 } | {
-    GROUND_CLASS + f"EveryLevelOfEveryGroundLayerEqualsManaged(width: {width}, height: {height}, "
+    GROUND_CLASS + f'EveryLevelOfEveryGroundLayerEqualsManaged(family: "{family}", width: {width}, height: {height}, '
     f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
-    for width, height, surface_width, surface_height in ((20, 12, 8, 16), (32, 32, 1, 1))
+    for family, width, height, surface_width, surface_height in (
+        ("relief", 20, 12, 8, 16), ("relief", 32, 32, 1, 1), ("splat", 20, 12, 20, 12))
+} | {
+    GROUND_CLASS + "ASplatLevelIsReadFromTheNativeArrayAndRefusedLikeManaged(width: 20, height: 12)"
 } | {
     GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
 } | {
@@ -1580,7 +1583,7 @@ REQUIRED = {
         ),
         *(
             f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8))
+            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."

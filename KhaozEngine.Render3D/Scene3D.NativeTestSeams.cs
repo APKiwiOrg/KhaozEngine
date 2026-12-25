@@ -35,8 +35,10 @@ public sealed partial class Scene3D
     internal object? TileGroundMaterialIdentityForTests(int index) => _tileGroundMaterials[index] is { } value ? TestObservationIdentity.For(value) : null;
     internal IGpuTexture TileGroundArrayForTests(TileGroundMaterialHandle material, bool surface) =>
         surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
-    internal void ReadNativeGround(TileGroundMaterialHandle material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
-        _nativeRenderer!.Assets.ReadGround(material.ListIndex, part, destination);
+    internal IGpuTexture SplatArrayForTests(SplatMaterialHandle material, bool normals) =>
+        normals ? _splatMaterials[material.ListIndex]!.NormalArray : _splatMaterials[material.ListIndex]!.AlbedoArray;
+    internal void ReadNativeGround(GroundSlot material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadGround(material, part, destination);
 
     /// <summary>The ground runs managed draws in the prepared frame, in their order.</summary>
     internal IReadOnlyList<(ulong Mesh, ulong Material, TileGroundProgram Program, int Instances)> GroundDrawsForTests()

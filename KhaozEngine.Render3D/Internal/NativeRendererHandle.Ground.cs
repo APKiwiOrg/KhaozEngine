@@ -12,6 +12,8 @@ internal sealed unsafe partial class NativeRendererHandle
     internal ulong CreateTextureArray(int width, int height, IReadOnlyList<byte[]> layers)
     {
         RequireAssetOwner();
+        // Managed takes a splat layer that brings more bytes than its texels need.
+        int bytes = checked(width * height * 4);
         var images = new khaoz_assets_image[layers.Count];
         var pins = new GCHandle[layers.Count];
         try
@@ -19,7 +21,7 @@ internal sealed unsafe partial class NativeRendererHandle
             for (int i = 0; i < layers.Count; i++)
             {
                 pins[i] = GCHandle.Alloc(layers[i], GCHandleType.Pinned);
-                images[i] = new() { pixels = (void*)pins[i].AddrOfPinnedObject(), pixel_bytes = (uint)layers[i].Length };
+                images[i] = new() { pixels = (void*)pins[i].AddrOfPinnedObject(), pixel_bytes = (uint)layers[i].AsSpan(0, bytes).Length };
             }
             fixed (khaoz_assets_image* first = images)
             {
@@ -81,6 +83,18 @@ internal sealed unsafe partial class NativeRendererHandle
         RequireAssetOwner();
         khaoz_render_refusal refusal;
         CheckAssetCall(KhaozNative.khaoz_assets_ground_material_unpublish(Token, material, &refusal), refusal);
+    }
+
+    /// <summary>Reads back one level of one layer of an array.</summary>
+    internal void ReadTextureArrayLevel(ulong array, int level, int layer, Span<byte> destination)
+    {
+        RequireAssetOwner();
+        fixed (byte* pixels = destination)
+        {
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_texture_array_read_level(Token, array, (uint)level, (uint)layer, pixels,
+                (uint)destination.Length, &refusal), refusal);
+        }
     }
 
     /// <summary>Reads back the texels of an array, every level of a layer in turn, or the uniform block of a material.</summary>

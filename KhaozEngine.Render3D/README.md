@@ -194,7 +194,10 @@ does for the managed arrays. A mesh loaded with the material draws with the prog
 hex-tiled. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
 unloaded keeps casting and draws nothing on either renderer.
 
-Textures with other mip policies, splat ground, and progressive
+`LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
+caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
+
+Textures with other mip policies and progressive
 uploads still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 

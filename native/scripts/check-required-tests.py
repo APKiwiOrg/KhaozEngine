@@ -525,6 +525,21 @@ FOLIAGE_CASES = {
                     "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
                     "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion")
 }
+UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
+UPLOAD_CASES = {
+    UPLOAD_CLASS + f"AMeshStagedOverManyUpdatesMatchesManaged(plainFirst: {plain_first})"
+    for plain_first in ("True", "False")
+} | {
+    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(end: "{end}", expected: "{expected}")'
+    for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
+                          ("read by a list", "0 1"), ("the same twice", "00 00 11"),
+                          ("first owner cancelled", "00 00 11"), ("scene closed", "0000 1111"))
+} | {
+    UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
+    for close in ("False", "True")
+} | {
+    UPLOAD_CLASS + 'UploadFixturesHoldOnNative(fixture: "water")'
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -1741,7 +1756,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
-                                  | FOLIAGE_CASES
+                                  | FOLIAGE_CASES | UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]

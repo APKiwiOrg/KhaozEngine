@@ -887,6 +887,13 @@ and the composites with the managed uploads, the masks bit for bit and the pixel
 frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
 is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
 suite and the garment outline run on each renderer, both goldens among them.
+The upload pairs bring a mesh with four maps and a pool to both renderers over many small updates, 73 km from the origin,
+beside a loaded mesh that shares two of the maps and arrives before the upload or in the middle of it. Every frame compares
+the bytes of each update, the reservation, the frame of the publication and the pixels. While the mesh is drawn, with a
+dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
+its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
+comes back on either renderer. The bounded water fixture of the admitted uploads runs on each renderer. Those that
+draw foliage wait for its payloads.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of

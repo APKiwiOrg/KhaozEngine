@@ -210,7 +210,7 @@ jobs:
           [xml]$trx = Get-Content -Raw TestResults/control-output.trx
           $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
           if ($counts.Count -ne 1 -or $counts[0].total -ne '9' -or $counts[0].passed -ne '9' -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Free control correctness requires nine passes and zero skips' }
-      - name: Upload tooling test results
+      - name: 'Keep test results: renderer-tooling-${{ matrix.os }}-${{ matrix.ref }}'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -263,7 +263,7 @@ jobs:
           $name = 'KhaozEngine.Tests.Benchmarks.ItemsBenchmarkAcceptanceTests.A_quick_run_measures_every_budget_and_coalesces_the_crafts_into_ONE_commit'
           if ($counts.Count -ne 1 -or $counts[0].total -ne '1' -or $counts[0].passed -ne '1' -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Items acceptance requires exactly one pass and zero skips' }
           if ($results.Count -ne 1 -or $results[0].testName -ne $name -or $results[0].outcome -ne 'Passed') { throw 'The named Items acceptance fact must pass' }
-      - name: Upload Items acceptance result
+      - name: 'Keep test results: items-benchmark-${{ matrix.ref }}'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -379,7 +379,7 @@ jobs:
             $matching = @($results | Where-Object { $_.testName -eq $name -and $_.outcome -eq 'Passed' })
             if ($matching.Count -ne 1) { throw "Navigation research fact must pass once, $name" }
           }
-      - name: Upload navigation research results
+      - name: 'Keep test results: nav-capture-research-${{ matrix.ref }}'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -438,7 +438,7 @@ jobs:
           if ($counts.Count -ne 1 -or [int]$counts[0].total -le 0 -or $counts[0].total -ne $counts[0].passed -or $counts[0].notExecuted -ne '0' -or $counts[0].failed -ne '0') { throw 'Coverage tooling requires nonempty passes and zero skips' }
           if ($results.Count -ne [int]$counts[0].total -or @($results | Where-Object { $_.outcome -ne 'Passed' }).Count -ne 0) { throw 'Every selected coverage fact must pass' }
           if (@($results | Where-Object { $_.testName -match 'CoverageVerifyProcessTests' }).Count -eq 0) { throw 'Coverage CLI process tests must execute' }
-      - name: Upload headless coverage tooling results
+      - name: 'Keep test results: coverage-tooling-${{ matrix.ref }}'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -476,7 +476,7 @@ jobs:
           [xml]$trx = Get-Content -Raw TestResults/physics-trace.trx
           $counts = @($trx.SelectNodes('//*[local-name()="Counters"]'))
           if ($counts.Count -ne 1 -or [int]$counts[0].executed -le 0) { throw 'Physics Trace tooling requires at least one executed test' }
-      - name: Upload physics trace tooling results
+      - name: 'Keep test results: tooling-physics-trace-${{ matrix.ref }}'
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

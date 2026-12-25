@@ -471,7 +471,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/product-ci-results"
           docker logs product-ci-sql > "$RUNNER_TEMP/product-ci-results/sql-server.log" 2>&1 || true
-      - name: Collect Linux test results
+      - name: 'Keep test results: product-ci-linux-x64'
         if: ${{ !cancelled() && needs.scope.outputs.build == 'true' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         timeout-minutes: 5
@@ -527,7 +527,7 @@ jobs:
         run: sh scripts/test-native-physics-stage.sh --no-build --no-restore
       - name: 'Test: water-kernel'
         run: bash scripts/ci-product-test.sh water-kernel
-      - name: Collect ARM64 water test results
+      - name: 'Keep test results: product-ci-macos-arm64'
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         timeout-minutes: 5
@@ -783,12 +783,27 @@ jobs:
           sh "$snapshot/scripts/refresh-third-party.sh" --check
       - name: 'Test: managed native'
         shell: bash
-        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR"
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-results"
+          cp "$BUILD_DIR"/ctest*.xml "$RUNNER_TEMP/native-results"
+          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" "$BUILD_DIR" \
+            --results "$RUNNER_TEMP/native-results"
       - name: 'Test: native physics'
         # Few hosted macOS jobs can run at once, so macOS keeps these suites in its build.
         if: runner.os == 'macOS'
         shell: bash
-        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
+        run: >-
+          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
+          --results "$RUNNER_TEMP/native-results"
+      - name: 'Keep test results: native-results-${{ matrix.rid }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-results-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-results
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: khaoz-native-stage-${{ matrix.rid }}
@@ -822,7 +837,18 @@ jobs:
           path: ${{ runner.temp }}/native-stage
       - name: 'Test: native physics'
         shell: bash
-        run: python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
+        run: >-
+          python -B native/scripts/run-managed-tests.py "$RUNNER_TEMP/native-stage/lib/$RID" --job physics
+          --results "$RUNNER_TEMP/native-results"
+      - name: 'Keep test results: native-physics-results-${{ matrix.rid }}'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-physics-results-${{ matrix.rid }}
+          path: ${{ runner.temp }}/native-results
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
 
   gpu-pr:
     name: GPU
@@ -1149,6 +1175,8 @@ jobs:
           export LD_LIBRARY_PATH="$KHAOZ_GPU_STAGE/lib/linux-x64"
           ctest --test-dir "$native" --timeout 300 --no-tests=error --output-on-failure --output-junit "$native/ctest.xml"
           python3 -B native/scripts/check-required-tests.py "$native/ctest.xml" --suite ctest-gpu "--domains=$DOMAINS"
+          mkdir -p "$RUNNER_TEMP/gpu-results"
+          cp "$native/ctest.xml" "$RUNNER_TEMP/gpu-results/gpu-driver.xml"
       - name: 'Test: managed GPU candidate'
         if: needs.scope.outputs.native == 'true'
         run: |
@@ -1255,11 +1283,13 @@ jobs:
             python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
               --suite "vulkan-textured-$provider"
           done
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: 'Keep test results: vulkan-textured-results'
         if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vulkan-textured-results
           path: |
+            ${{ runner.temp }}/gpu-results/gpu-driver.xml
             ${{ runner.temp }}/gpu-results/managed.trx
             ${{ runner.temp }}/gpu-results/wait.trx
             ${{ runner.temp }}/gpu-results/render-*.trx
@@ -1375,8 +1405,9 @@ jobs:
             '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \
             --suite vulkan-paired-renderer
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - name: 'Keep test results: vulkan-sanitized-results'
         if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: vulkan-sanitized-results
           path: |
@@ -1441,6 +1472,15 @@ jobs:
             '/TestCaseFilter:FullyQualifiedName=KhaozEngine.Tests.Render3D.NativeBundleProgramTests.RealBundleWarmsRigidAndPrecisePrograms' \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-metal.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-programs-metal.trx" --suite managed-gpu-render-programs
+      - name: 'Keep test results: native-metal-results'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-metal-results
+          path: ${{ runner.temp }}/gpu-results/*.trx
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
 
   native-lint:
     name: 'Test: native-lint'
@@ -1553,6 +1593,15 @@ jobs:
           python3 -B scripts/check-required-tests.py "out/build/$SANITIZER_PRESET/ctest.xml" --suite ctest-gpu-abi
           sh scripts/refresh-third-party.sh --check
           OFFLINE
+      - name: 'Keep test results: native-lint-results'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-lint-results
+          path: native/out/build/${{ env.SANITIZER_PRESET }}/ctest.xml
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: 'Test: native pack contract'
         run: |
           mkdir -p local-feed

@@ -825,7 +825,17 @@ jobs:
             filter='FullyQualifiedName~DumpFoliageOpaqueDisassembly'
           fi
           dotnet test "$RENDER_TESTS" -c Release --no-build --filter "$filter" \
+            --logger 'trx;LogFileName=fxc.trx' --results-directory TestResults \
             -- RunConfiguration.TreatNoTestsAsError=true
+      - name: 'Keep test results: fxc-results'
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: fxc-results
+          path: TestResults/fxc.trx
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: ${{ github.run_attempt > 1 }}
       - name: Upload bundled foliage DXBC capture
         if: always() && env.FOLIAGE_DUMP == '1'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -2168,11 +2178,11 @@ jobs:
       # THE BALANCE'S EVIDENCE: the TRX files the report was read from, which carry every test's duration on
       # this backend's rasterizer. The slice tables in scripts/gpu-test-shards.py are re-balanced from these,
       # so a slice that drifts long can be moved without a diagnostic re-run. Kept a week. A few MB per backend.
-      - name: Upload the shard test timings
-        if: always() && matrix.shard != ''
+      - name: 'Keep test results: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}'
+        if: always() && !matrix.nativeRenderer
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}-${{ matrix.shard }}
+          name: shard-trx-${{ matrix.leg }}${{ matrix.providerSuffix }}${{ env.SHARD_SUFFIX }}
           path: |
             TestResults/*.trx
             TestResults/metal-window-contracts/*.trx

@@ -2606,7 +2606,7 @@ golden, HLSL and crash evidence. On Metal that includes `metal-validation-debug-
 device-loss detector over its own log. Each artifact holds that shard's tests alone, so a full reading is every
 shard's artifact for the backend. `vulkan-device-limits-vulkan-native` comes from the `rest` shard alone and keeps
 its name. Each shard also uploads a small `shard-report-<backend>-<shard>` for the `full suite` job and its TRX
-files as `shard-trx-<backend>-<shard>`, kept a week, which carry the per-test durations the slice tables are
+files as `shard-trx-<backend>-<shard>`, or `shard-trx-<backend>` without shards, kept a week, which carry the per-test durations the slice tables are
 balanced from. Unsharded runs keep the names below unchanged.
 
 Six artifacts carry no pixels at all and upload on `always()`, because each of them is read off a run that

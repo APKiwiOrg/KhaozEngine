@@ -1098,11 +1098,11 @@ offscreen.
 | `silk`, `native` (SDL), visible | Yes, shown | Real ones the system composites | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
-does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded, a `Render3DPreview`
-drawn by the 2D pass, scenes disposed unused or with their last frame in flight, and a window closed with a live
-scene. The game rows run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a resize, and
-compare three frames that a capture tap reads. The first frame after a resize still goes into the old extent on both
-renderers, because Metal applies a new extent with the next present.
+does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
+a `Render3DPreview` drawn by the 2D pass, scenes disposed unused or with their last frame in flight, and a window closed
+with a live scene. The game rows run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a
+resize, and compare three frames that a capture tap reads. The first frame after a resize still goes into the old extent
+on both renderers, because Metal applies a new extent with the next present.
 
 The visible rows show a window for a few seconds and can take the focus, so they need
 `KE_METAL_VISIBLE_WINDOW_DIR`, the absolute path of a folder. They write their captures and a `result.<host>.json`

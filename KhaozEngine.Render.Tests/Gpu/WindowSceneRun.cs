@@ -47,6 +47,9 @@ internal sealed class WindowSceneRun : IDisposable
     /// <summary>The drawable textures the captured frames were drawn into, which only the fixture's layer reports.</summary>
     internal HashSet<nuint> Drawables { get; } = [];
 
+    /// <summary>How many captured frames had a drawable. The others went into the device's own texture.</summary>
+    internal int DrawableFrames { get; private set; }
+
     internal static ShadowSettings Shadows() => new()
     {
         Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, ShadowCascadeCount = 2, ShadowMaxDistance = 40f,
@@ -81,7 +84,6 @@ internal sealed class WindowSceneRun : IDisposable
             Surface.Render(frame);
             Assert.Equal(_renderer, Surface.Scene.LastFrameRenderer);
             Assert.True(Surface.Scene.LastShadowPassDiagnostics.RigidDrawCalls > 0);
-            if (_renderer == RendererKind.Native) frame.Commands.SetFramebuffer(_device.SwapchainFramebuffer!);
             if (hud is not null)
             {
                 _canvas.NewFrame(frame);
@@ -92,6 +94,9 @@ internal sealed class WindowSceneRun : IDisposable
             Capture(frame.Commands, (_renderer == RendererKind.Native
                 ? Surface.Scene.LastNativePacketDigest : Surface.Scene.LastManagedPacketDigest)!.Value);
         }, suppressed, hostClears);
+
+    /// <summary>Runs one frame the way a game does while it is minimised, without a prepare or a record.</summary>
+    internal void Skip() => Run(null, _ => { }, suppressed: true, hostClears: true);
 
     /// <summary>Fills one drawable with a colour the scene never draws.</summary>
     internal void Fill() => Run(null, frame =>
@@ -116,6 +121,8 @@ internal sealed class WindowSceneRun : IDisposable
         var pixels = _device.Factory.CreateBuffer(new(Pitch(target.Width) * target.Height, GpuBufferUsage.Staging));
         _reads.Add((digest, pixels, target.Width, target.Height));
         _fixture.CopyDrawable(_device, commands, pixels);
+        if ((_device.ReadPresentation().flags & (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0) return;
+        DrawableFrames++;
         Drawables.Add(_fixture.AcquiredDrawableTexture());
     }
 

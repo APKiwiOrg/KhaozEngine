@@ -63,8 +63,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         foreach (var (name, frame) in managed)
         {
             AssertScene(frame, (_, _) => false);
-            PairedPixelComparison.AssertWithinBar(0, 0, frame.Rgba, native[name].Rgba, frame.Width, frame.Height,
-                $"game_{name}_{host}", "metal-window", folder ?? GoldenCompare.EvidenceDir(), new ChildOutput());
+            PairedPixelComparison.AssertWithinBar(frame.Digest, native[name].Digest, frame.Rgba, native[name].Rgba,
+                frame.Width, frame.Height, $"game_{name}_{host}", "metal-window", folder ?? GoldenCompare.EvidenceDir(), new ChildOutput());
         }
         foreach (var run in new[] { managedRun, nativeRun })
         {

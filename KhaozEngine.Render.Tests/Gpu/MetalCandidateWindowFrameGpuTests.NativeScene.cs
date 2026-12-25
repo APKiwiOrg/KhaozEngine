@@ -83,6 +83,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 
         using var window = WindowSceneHost.Open(fixture, host);
         var previews = new List<byte[]>();
+        var leaving = new List<WindowPixels>();
         Action<WindowSceneRun, RendererKind> steps = scenario switch
         {
             "frames" => (run, _) =>
@@ -114,15 +115,17 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
                 run.Draw(0, Hud(run.White));
                 run.Draw(1, suppressed: true);
                 run.Draw(2, Hud(run.White));
+                run.Skip();
                 run.Draw(3, Hud(run.White));
             },
             "preview" => (run, renderer) => previews.Add(DrawWithPreview(run, window, renderer)),
-            "lifetime" => (run, renderer) => DrawAcrossSceneLifetimes(fixture, run, window, renderer),
+            "lifetime" => (run, renderer) => leaving.Add(DrawAcrossSceneLifetimes(fixture, run, window, renderer)),
             _ => throw new ArgumentException("Unknown native scene scenario.", nameof(scenario)),
         };
 
         var managed = Draw(fixture, window, RendererKind.Managed, steps, host);
         var native = Draw(fixture, window, RendererKind.Native, steps, host);
+        if (scenario == "lifetime") (managed, native) = ([leaving[0], .. managed], [leaving[1], .. native]);
         CompareFrames($"window_{scenario}_{host}", managed, native);
         if (scenario == "resize") Assert.Equal(3, managed.Select(frame => frame.Width).Distinct().Count());
         if (scenario == "preview")
@@ -145,7 +148,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
         var frames = run.Read();
         bool drawable = host == WindowSceneHost.Layer;
         // A hidden window has no drawable, so its frames go into the device's own texture.
-        Assert.Equal(drawable, ((CppMetalDevice)window.GpuDevice).ReadPresentation().acquisitions > 0);
+        Assert.Equal(drawable ? frames.Count : 0, run.DrawableFrames);
         if (drawable) Assert.True(run.Drawables.Count > 1, "The layer handed out one drawable only.");
         return frames;
     }
@@ -249,7 +252,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
     }
 
     [SupportedOSPlatform("macos")]
-    static void DrawAcrossSceneLifetimes(MetalWindowFrameFixture fixture, WindowSceneRun run, AppWindow window,
+    static WindowPixels DrawAcrossSceneLifetimes(MetalWindowFrameFixture fixture, WindowSceneRun run, AppWindow window,
         RendererKind renderer)
     {
         run.Draw(0, Hud(run.White));
@@ -258,8 +261,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 
         var device = (CppMetalDevice)window.GpuDevice;
         MetalWindowFrameFixture.CommandHold? hold = null;
-        var leaving = new WindowSceneRun(fixture, window, renderer);
-        leaving.Draw(0, beforeRecord: commands => hold = fixture.HoldCommands(device, commands));
+        using var leaving = new WindowSceneRun(fixture, window, renderer);
+        leaving.Draw(0, Hud(leaving.White), beforeRecord: commands => hold = fixture.HoldCommands(device, commands));
         using (var completion = device.Factory.CreateFence())
         {
             using var last = device.Factory.CreateCommandList();
@@ -269,11 +272,11 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
             Assert.False(completion.Signaled);
             // Disposal waits for the GPU, so the held frame has to finish while it does.
             using var release = new Timer(_ => hold!.Dispose(), null, 250, Timeout.Infinite);
-            leaving.Dispose();
-            device.WaitForIdle();
+            WindowSceneRun.Close(leaving.Surface, renderer);
             Assert.True(completion.Signaled);
         }
         run.Draw(2, Hud(run.White));
+        return Assert.Single(leaving.Read());
     }
 
     [SupportedOSPlatform("macos")]

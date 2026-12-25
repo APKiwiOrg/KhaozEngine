@@ -111,6 +111,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   render origin and frame view, and a requested camera cut applies to the retry. `Scene3D.ColorGradeFailure`
   follows recorded views only. `Scene3D.LastTemporalDiagnostics` is filled on native scenes, and
   `Scene3D.LastFrameStats` counts their motion uploads.
+- `Render3DSurface.Render` leaves the window's framebuffer bound after a native scene, so the 2D pass of a host with its
+  own surfaces draws and clips as it does after a managed one.
 - `Scene3D.EffectiveAmbientOcclusion`, `AmbientOcclusionTextureBytes` and `AmbientOcclusionFailure` answer on
   native scenes. The native renderer creates its occlusion resources while it records, so a refusal shows
   after the draw and not after `PrepareFrame`. That frame draws the ordinary output, and the request is

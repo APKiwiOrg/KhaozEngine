@@ -4389,11 +4389,9 @@ cl.Begin();
   frame's pre-record phase" above), and the surface's own call then finds the frame prepared and no-ops. `GameApp3D`
   already does this, so a game on it needs no change.
 
-  **A host with its own `Render3DSurface` binds the window again after the 3D pass.** Call
-  `frame.Commands.SetFramebuffer(window.GpuDevice.SwapchainFramebuffer!)` between `Render3DSurface.Render(frame)` and
-  the first 2D draw. The native renderer records into the frame's list on its own, so the list no longer knows which
-  target is bound, and on Metal a clip set by the 2D pass then has no effect. The call is harmless after a managed
-  frame. `GameApp3D` makes it for you.
+  **`Render3DSurface.Render` leaves the window bound.** The native renderer records into the frame's list on its own
+  and the list then no longer knows its target, so the surface binds the window's framebuffer again. The first 2D draw
+  of a host needs no bind of its own.
 
   **A `Scene3D` records ONCE per `Begin`.** Recording consumes the prepared frame, so a host that wants the same
   scene recorded twice (two viewports, a split screen, a preview beside the world) calls `Begin` again and re-queues

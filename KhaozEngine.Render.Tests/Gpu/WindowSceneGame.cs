@@ -27,7 +27,7 @@ internal sealed class WindowSceneGame : GameApp3D, IFrameCaptureTap
     readonly MeshHandle _previewBox;
     readonly SpriteFont _font;
     readonly Texture2D _white;
-    readonly List<(string Name, IGpuTexture Pixels)> _reads = [];
+    readonly List<(string Name, ulong Digest, IGpuTexture Pixels)> _reads = [];
     readonly RendererKind _renderer;
     int _frame = -1, _loading;
 
@@ -35,6 +35,7 @@ internal sealed class WindowSceneGame : GameApp3D, IFrameCaptureTap
         : base(Options(fixture, host, renderer), WindowSceneRun.Shadows())
     {
         _renderer = renderer;
+        if (renderer == RendererKind.Managed) Scene.EnableManagedFrameDigestCapture();
         _draw = WindowSceneRun.Setup(Scene);
         _preview = MetalCandidateWindowFrameGpuTests.OpenPreview(Window, renderer);
         _previewBox = _preview.Scene.LoadMesh(MeshPrimitives.Box(1.6f));
@@ -127,19 +128,20 @@ internal sealed class WindowSceneGame : GameApp3D, IFrameCaptureTap
         var staging = context.Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             image.Width, image.Height, image.Format, GpuTextureUsage.Staging));
         context.Commands.CopyTexture(image, staging);
-        _reads.Add((name, staging));
+        _reads.Add((name, (_renderer == RendererKind.Native
+            ? Scene.LastNativePacketDigest : Scene.LastManagedPacketDigest)!.Value, staging));
     }
 
     public void AfterSubmit(FrameCaptureContext context)
     {
         if (_reads.Count == 0) return;
         context.Device.WaitForIdle();
-        foreach (var (name, staging) in _reads)
+        foreach (var (name, digest, staging) in _reads)
         {
             var map = context.Device.Map(staging, GpuMapMode.Read);
             try
             {
-                Captured.Add(name, new(0, (int)staging.Width, (int)staging.Height,
+                Captured.Add(name, new(digest, (int)staging.Width, (int)staging.Height,
                     WindowPixels.Unpack(in map, staging.Width, staging.Height, map.RowPitch, staging.Format)));
             }
             finally { context.Device.Unmap(staging); }
@@ -150,7 +152,7 @@ internal sealed class WindowSceneGame : GameApp3D, IFrameCaptureTap
 
     public void Detach(Action<IDisposable> retire)
     {
-        foreach (var (_, staging) in _reads) retire(staging);
+        foreach (var (_, _, staging) in _reads) retire(staging);
         _reads.Clear();
     }
 

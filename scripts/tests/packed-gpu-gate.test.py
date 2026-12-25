@@ -104,6 +104,13 @@ class ReceiptTests(unittest.TestCase):
             self.assertTrue(differential["approved_provider_skips"])
         self.assertEqual("passed", result["rows"]["desktop-packed/goldens"]["counts"]["verdict"])
         self.assertTrue(result["rows"]["desktop-packed/showcase"]["player_sha256"])
+        for api in ("vulkan", "metal"):
+            self.assertGreater(result["rows"][f"all/{api}/native-renderer/suite"]["required_results"]
+                               [f"native-renderer-{api}-native.trx"], 0)
+        stock = result["rows"]["metal-native/render-2"]
+        self.assertGreater(stock["counts"]["passed"], 0)
+        self.assertEqual(result["rows"]["all/metal/candidate/render-2"]["candidate_window_contracts"],
+                         stock["candidate_window_contracts"])
         self.assertIn("desktop-packed/refusals/d3d11-only", result["required"])
         self.assertIn("all/vulkan/candidate/render-10", result["required"])
         self.assertNotIn("all/vulkan/candidate/render-2", result["required"])

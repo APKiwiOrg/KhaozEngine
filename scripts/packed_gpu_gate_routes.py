@@ -16,6 +16,7 @@ METAL = read_json(SCRIPTS / "metal-suite-roster.json")
 PACKED = "desktop-packed"
 WSI = "vulkan-window-system-probe"
 MINIMUM = "metal-packed-macos-15"
+STOCK_METAL = "metal-native"
 HEADLESS = {"vulkan-headless-linux-arm64": "linux-arm64", "vulkan-headless-windows": "win-x64"}
 PROVIDERS = ("control", "candidate")
 RUNNERS = {"win-x64": "windows-latest", "osx-arm64": "macos-15",
@@ -113,6 +114,9 @@ def matrix():
                           rid, provider, "sync", (f"vulkan-suite-sync-{provider}",),
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
+        if api != "direct3d11":
+            yield Row("all", f"{api}/native-renderer/suite", f"{label} / {backend}-native-renderer", rid, "candidate", tier,
+                      (f"native-renderer-tests-{backend}",), ("Run test suite",), runner)
     leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
     base = f"{runner} / vulkan-native"
     for scope in SHARDS["shards"](leg):
@@ -122,6 +126,17 @@ def matrix():
     yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
     yield Row("all", "fxc", f"{runner} / FXC shader validation", "win-x64", tier="FXC",
               steps=("Shader FXC validation and Vortice struct sizes (no device)",), runner=runner)
+
+
+def stock_metal():
+    base = f"macos-26 / {STOCK_METAL}"
+    yield Row(STOCK_METAL, "dispatch", "select legs", steps=("Record the stock Metal suite",))
+    for scope in SHARDS["shards"](STOCK_METAL):
+        contracts = ("Test: Metal Cocoa window contracts",) if scope == "render-2" else ()
+        yield Row(STOCK_METAL, scope, f"{base} / {scope}", "osx-arm64", "candidate", "push",
+                  (f"shard-report-{STOCK_METAL}-{scope}", f"shard-trx-{STOCK_METAL}-{scope}"),
+                  ("Run test suite", "Record the shard report", *contracts), "macos-26")
+    yield Row(STOCK_METAL, "summary", f"{base} / full suite", "osx-arm64", "candidate", "census")
 
 
 def references(route, rid):
@@ -165,7 +180,7 @@ def distribution():
 
 
 def required_rows():
-    rows = [*product(), *matrix(), *distribution()]
+    rows = [*product(), *matrix(), *stock_metal(), *distribution()]
     for route, rid in HEADLESS.items():
         rows.extend(references(route, rid))
         for scope in [*SHARDS["shards"](SHARDS["HEADLESS_LEGS"][rid]), "sync"]:

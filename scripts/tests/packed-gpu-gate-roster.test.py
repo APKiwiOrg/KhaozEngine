@@ -14,14 +14,15 @@ SCRIPTS = Path(__file__).resolve().parents[1]
 ROOT = SCRIPTS.parent
 sys.path[:0] = [str(SCRIPTS), str(ROOT / "native/scripts")]
 from packed_gpu_gate_host import workflow
-from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, WSI, required_rows
+from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SHARDS, STOCK_METAL, WSI, required_rows
 from packed_gpu_gate_workflows import EXECUTE, Dispatch, Unreadable
 
 WORKFLOWS = {path.name: path.read_text() for path in (ROOT / ".github/workflows").glob("*.yml")}
 # The dispatch inputs documented for a Gate 3 set.
 INPUTS = {
     "product": {},
-    "all": dict(legs="all", vulkanImplementation="both", metalImplementation="both"),
+    "all": dict(legs="all", renderer="both", vulkanImplementation="both", metalImplementation="both"),
+    STOCK_METAL: dict(legs=STOCK_METAL),
     **{route: dict(legs=route, productCiRunId="1") for route in HEADLESS},
     MINIMUM: dict(legs=MINIMUM),
     WSI: dict(legs=WSI),
@@ -195,6 +196,8 @@ class RosterTests(unittest.TestCase):
               for shard in SHARDS["shards"](api + "-native")[-1:]}
              | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
                 for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}
+             | {(f"{STOCK_METAL}/{shard}", "job", f"macos-26 / {STOCK_METAL} / {shard}")
+                for shard in SHARDS["shards"](STOCK_METAL)[-1:]}
              | {("all/cocoa-fixture", "job", "Build: Metal window fixture")}),
             ("ci_product_pr_routes.py", "('win32-lavapipe', 'win32-swiftshader')", "('win32-lavapipe',)",
              {(f"desktop-packed/window/{profile}", "job", f"{window} / Test: win-x64 packed window profiles")

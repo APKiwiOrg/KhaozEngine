@@ -447,10 +447,16 @@ jobs:
       - name: Record full desktop qualification
         if: >-
           github.event_name == 'workflow_dispatch' && inputs.legs == 'all' && !inputs.bake &&
-          inputs.renderer == 'managed' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
+          inputs.renderer == 'both' && inputs.tier == 'push' && inputs.vulkanImplementation == 'both' &&
           inputs.metalImplementation == 'both' && !inputs.renderTestFilter && !inputs.vulkanHeapDiagnostic &&
           !inputs.dumpDxbc && inputs.planFor == 'workflow_dispatch'
         run: echo "Full desktop provider comparison"
+      - name: Record the stock Metal suite
+        if: >-
+          github.event_name == 'workflow_dispatch' && inputs.legs == 'metal-native' && !inputs.bake &&
+          inputs.renderer == 'managed' && inputs.tier == 'push' && inputs.metalImplementation == 'stock' &&
+          !inputs.renderTestFilter && inputs.planFor == 'workflow_dispatch'
+        run: echo "Full suite on the stock Metal provider"
 
       - id: pick
         shell: bash

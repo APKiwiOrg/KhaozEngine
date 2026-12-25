@@ -1790,22 +1790,30 @@ two differ.
 Freeze a clean branch commit and run a full Product CI workflow dispatch. Keep the
 managed startup refusals, wait fixtures, textured controls and sanitizer results with
 the native stages and smoke results. Once it passes,
-dispatch `cross-platform-gpu.yml` six times on that same branch and commit. Leave all filters
-and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
+dispatch `cross-platform-gpu.yml` seven times and `tooling-validation.yml` once on that same branch and
+commit. Leave all filters and heap diagnostics empty. Run the collector promptly while the one-day handoff archives
 are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
+| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows. |
+| `metal-native` | Leave every other input at its default. This is the full suite on the stock Metal provider. The candidate rows of `all` run only the comparison cases of the Metal roster. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
 | `desktop-packed` | Supply `productCiRunId` and `productCiAttempt`. Keep the complete feed, eight headless publishes, [isolated startup refusals](#packed-startup-refusals), seven window cells, sizes, Windows golden receipt and launchable player. |
 
+Dispatch `tooling-validation.yml` with `suite=renderer`. A pull request leaves `Test: renderer-headless`
+out on macOS to save macOS time, so the gate takes it from this run. The collector does not read this run.
+Check that it is green yourself.
+
+The list has the full suite of every backend. A landing can run a test on one backend and skip it on
+another, and this set is where the other backend runs it.
+
 The required rows name their jobs, steps, archives and some runners exactly, in
 [`packed_gpu_gate_routes.py`](../scripts/packed_gpu_gate_routes.py). The offline
 [roster test](../scripts/tests/packed-gpu-gate-roster.test.py) runs with the Product CI tooling tests.
-It works out from the workflow files which jobs each of the seven dispatches runs, then compares every
+It works out from the workflow files which jobs each of the eight collected dispatches runs, then compares every
 row with the jobs of its own route. A step or upload whose condition is false on that route does not
 count. A required step or archive whose condition waits for a result of the run fails too, unless the
 test's `OPEN` table lists it with that exact condition. The test also reports a `Diagnose:` job, a
@@ -1827,7 +1835,7 @@ authenticated GitHub CLI access. Replace each capitalized argument with its run 
 file path. Keep both files outside the repository.
 
 ```sh
-python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
+python3 -B scripts/run-packed-gpu-gate.py --product PRODUCT --all MATRIX --metal-native STOCK --vulkan-headless-linux-arm64 ARM --vulkan-headless-windows WINDOWS --metal-packed-macos-15 METAL --vulkan-window-system-probe WSI --desktop-packed PACKED --physical PRIVATE_INDEX --output MANIFEST
 ```
 
 Pass `--before PREVIOUS_SIZE_REPORT` for signed changes against a full four-RID baseline

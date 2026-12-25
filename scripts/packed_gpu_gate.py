@@ -14,8 +14,8 @@ from packed_gpu_gate_physical import COCOA
 from packed_gpu_receipt import STOCK_GAPS
 from packed_gpu_refusals import CASES, refusal
 from packed_gpu_sizes import NO_BASELINE, comparison
-from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SCRIPTS, WSI, required_rows
-from packed_gpu_gate_suites import goldens, headless, matrix, product_gpu, reference
+from packed_gpu_gate_routes import HEADLESS, MINIMUM, PACKED, SCRIPTS, STOCK_METAL, WSI, required_rows
+from packed_gpu_gate_suites import goldens, headless, matrix, product_gpu, reference, stock_metal
 
 ERRORS = (InvalidOperation, RuntimeError, ValueError, TypeError, KeyError, IndexError, OSError, AttributeError, ParseError,
           BadZipFile, subprocess.CalledProcessError)
@@ -49,6 +49,8 @@ class Hosted:
                 proof = product_gpu(archives.get(route, row.artifacts[0]), name)
             elif route == "all" and "/" in name:
                 proof = matrix(row, archives, identity, metal)
+            elif route == STOCK_METAL:
+                proof = stock_metal(row, archives)
             elif route == WSI:
                 proof = vulkan_pair(row, archives.get(route, row.artifacts[0]), identity)
             elif route == MINIMUM and name == "draw":

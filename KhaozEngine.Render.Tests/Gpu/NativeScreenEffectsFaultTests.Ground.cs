@@ -16,7 +16,7 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(true, 2)]
     public void ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(bool motion, int sets)
     {
-        const int pipelines = 3;
+        const int pipelines = 4;
         var (managed, native) = (Draw(RendererKind.Managed), Draw(RendererKind.Native));
         Assert.Equal(managed.Count, native.Count);
         for (int i = 0; i < managed.Count; i++) Assert.Equal(managed[i], native[i]);
@@ -119,11 +119,11 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
     }
 
-    /// <summary>A patch for each ground program beside one whose set is gone, over a floor and under a box.</summary>
+    /// <summary>A patch for each ground program beside two whose sets are gone, over a floor and under a box.</summary>
     sealed class GroundPatches
     {
         readonly Scene3D _scene;
-        readonly MeshHandle _floor, _box, _orphan;
+        readonly MeshHandle _floor, _box, _orphan, _orphanHill;
         readonly MeshHandle[] _patches;
 
         internal GroundPatches(Scene3D scene)
@@ -139,13 +139,17 @@ public sealed partial class NativeScreenEffectsFaultTests
                 scene.LoadMesh(TileGroundSamples.PlainPatch(), first),
                 scene.LoadMesh(TileGroundSamples.ReliefPatch(), second),
                 scene.LoadMesh(TileGroundSamples.HexPatch(), second),
+                scene.LoadMesh(SplatSamples.Chunk(.3f), SplatSamples.LoadSet(scene)),
             ];
             var gone = TileGroundSamples.LoadReliefSet(scene);
             _orphan = scene.LoadMesh(TileGroundSamples.HexPatch(), gone);
             scene.UnloadTileGroundMaterial(gone);
+            var goneTerrain = SplatSamples.LoadSet(scene);
+            _orphanHill = scene.LoadMesh(SplatSamples.Chunk(.3f), goneTerrain);
+            scene.UnloadSplatMaterial(goneTerrain);
         }
 
-        /// <summary>Records without the ground until the device has passed every frame that could read the set of the orphan.</summary>
+        /// <summary>Records without the ground until the device has passed every frame that could read the sets of the orphans.</summary>
         internal void Settle(Rig rig)
         {
             for (int i = 0; i < 6; i++)
@@ -161,8 +165,9 @@ public sealed partial class NativeScreenEffectsFaultTests
             _scene.Draw(_floor, Matrix4x4.CreateTranslation(0f, -.05f, 0f), new Color(.5f, .5f, .45f));
             _scene.Draw(_box, Matrix4x4.CreateTranslation(.6f, 1.2f, .4f), new Color(.8f, .4f, .3f));
             _scene.Draw(_orphan, Matrix4x4.CreateTranslation(0f, .1f, 2.5f));
+            _scene.Draw(_orphanHill, Matrix4x4.CreateTranslation(2.5f, .1f, 2.5f));
             for (int i = 0; withGround && i < _patches.Length; i++)
-                _scene.Draw(_patches[i], Matrix4x4.CreateTranslation(2.5f * (i - 1), .05f, 0f));
+                _scene.Draw(_patches[i], Matrix4x4.CreateTranslation(2.5f * (i % 3 - 1), .05f, -2.2f * (i / 3)));
         }
     }
 }

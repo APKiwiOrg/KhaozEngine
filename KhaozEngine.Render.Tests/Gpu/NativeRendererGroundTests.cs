@@ -21,6 +21,8 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
 {
+    internal const string SplatFixture = nameof(GoldenSnapshotTests.Golden3D_SplatShadow);
+
     [NativeRendererCandidateTheory]
     [InlineData("bloom")]
     [InlineData("ldr")]
@@ -42,7 +44,7 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
             {
                 int frame = observed++;
                 var programs = CompareDraws(managed, native).Select(draw => draw.program).Distinct();
-                Assert.Equal(3, programs.Count());
+                Assert.Equal(4, programs.Count());
                 if (frame == 0) CompareUniforms(native, stage!);
                 PairedPointShadowUploads.Compare(managed, native, trace, compareAtlas: frame > 0);
                 NativeRendererMaterialTests.CompareInstances(managed, native, trace);
@@ -168,6 +170,7 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
     [InlineData("many lights")]
     [InlineData("forest over coarse ground")]
     [InlineData("water over uneven ground")]
+    [InlineData(SplatFixture)]
     public void GroundFixturesHoldOnNative(string fixture)
     {
         var (world, relief) = (new GoldenTileWorldTests(), new TileGroundReliefGoldenTests(output));
@@ -193,6 +196,7 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
             "many lights" => ManyLights,
             "forest over coarse ground" => Forest,
             "water over uneven ground" => Shores,
+            SplatFixture => new GoldenSnapshotTests(output).Golden3D_SplatShadow,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);
 
@@ -242,9 +246,12 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
         var actual = new khaoz_render_ground_draw[native.CopyNativeRecordedDiagnostics(kind, []) / Marshal.SizeOf<khaoz_render_ground_draw>()];
         native.CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(actual.AsSpan()));
         Assert.NotEmpty(actual);
-        Assert.Equal(managed.GroundDrawsForTests().Select(draw => (draw.Mesh, draw.Material, (uint)draw.Program + 1, (uint)draw.Instances)),
+        Assert.Equal(managed.GroundDrawsForTests().Select(draw => (draw.Mesh, draw.Material, Program(draw.Program), (uint)draw.Instances)),
             actual.Select(draw => (draw.mesh_key, draw.material_key, draw.program, draw.instance_count)));
         return actual;
+
+        static uint Program(TileGroundProgram? tile) =>
+            tile is { } program ? (uint)program + 1 : (uint)khaoz_assets_program.KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT;
     }
 
     static void CompareUniforms(Scene3D native, TileGroundStage stage)
@@ -253,7 +260,7 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
         {
             var expected = MemoryMarshal.AsBytes(uniforms.AsSpan()).ToArray();
             var actual = new byte[expected.Length];
-            native.ReadNativeGround(new(material.ListIndex, Splat: false), NativeSceneAssets.GroundPart.Uniforms, actual);
+            native.ReadNativeGround(material, NativeSceneAssets.GroundPart.Uniforms, actual);
             Assert.Equal(expected, actual);
         }
     }

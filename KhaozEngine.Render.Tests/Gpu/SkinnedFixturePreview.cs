@@ -77,17 +77,19 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         && at < managed.Count && managed[at].Pixels.AsSpan().SequenceEqual(pixels);
 
     /// <summary>A snapshot of a fixture, added to the trace when there is one.</summary>
-    internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames)
+    internal static byte[] Snapshot(int width, int height, Action<Scene3D> setup, Action<Scene3D> drawFrame, int frames = 1,
+        ShadowSettings? shadows = null)
     {
-        if (s_trace is null) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames);
+        if (s_trace is null) return Render3DSnapshot.Capture(width, height, setup, drawFrame, frames, shadows);
         byte[] pixels = [];
-        Sequence(width, height, setup, (scene, _) => drawFrame(scene), frames, (_, capture) => pixels = capture.Rgba, warmupFrames: frames - 1);
+        Sequence(width, height, setup, (scene, _) => drawFrame(scene), frames, (_, capture) => pixels = capture.Rgba,
+            warmupFrames: frames - 1, shadows);
         return pixels;
     }
 
     /// <summary>A sequence of a fixture, whose delivered frames are added to the trace when there is one.</summary>
     internal static void Sequence(int width, int height, Action<Scene3D> setup, Action<Scene3D, int> drawFrame, int frames,
-        Action<int, Render3DCapture> onFrame, int warmupFrames)
+        Action<int, Render3DCapture> onFrame, int warmupFrames, ShadowSettings? shadows = null)
     {
         var trace = s_trace;
         Scene3D? drawn = null;
@@ -104,7 +106,7 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
                 trace.Add(Describe(drawn, capture.Rgba, width, height, GoldenCompare.GoldenBackendToken(capture.Backend)));
             }
             onFrame(frame, capture);
-        }, warmupFrames);
+        }, warmupFrames, shadows);
     }
 
     /// <summary>The same for a capture that makes its own scene, which it hands to the given setup before the first frame.</summary>

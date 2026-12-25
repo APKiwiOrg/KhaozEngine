@@ -652,9 +652,10 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. The native renderer draws tile ground with and
-without relief, and every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`. A mesh from a progressive upload still refuses the
-frame. See the [native packet contract](../native/README.md#render-domain) for raw frame inputs.
+native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
+with and without relief, and every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`. A mesh from a
+progressive upload still refuses the frame. See the [native packet contract](../native/README.md#render-domain) for raw
+frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game

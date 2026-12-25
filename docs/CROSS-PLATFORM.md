@@ -814,17 +814,17 @@ compares the packet, the last palettes or positions, the motion target bit for b
 two drawn frames one that is skipped, dropped, refused, resized, cut, without motion or switched halfway, skins that are
 queued after a record, and a mesh that is unloaded before its frame is prepared.
 The highlight pairs draw silhouettes and target outlines over eight frames. The silhouettes have two widths, each second
-one lies over the one before, around boxes and cones of which some dissolve, with a post in front of the first two. The
-outlines have one part and several, widths from 0.5 to 8 pixels, a cutout, a dissolving part beside its complement, an
-anchored one that dissolves, both occlusion modes and groups with nothing to draw. The rows cover LDR, HDR with bloom, 4x
-MSAA, supersampling, a pixelated and a smooth fixed size, a frame that writes motion, two temporal presets, a render
-origin 73 km out, a wider second view, the MotionVectors view and one frame with skins, water and decals. That frame and
-the one with bloom also have ambient occlusion and a shadow map. Every frame
-compares the slots and composites with the managed uploads, the three masks of the last group and the motion target bit
-for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn frames one without
-a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue meshes that are
-unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and attachment outline
-fixtures of the managed suite run on each renderer, the silhouette golden among them.
+one lies over the one before, around boxes, a cone, a patch of splat terrain and one of tile ground, of which some
+dissolve, with a post in front of the first two. The outlines have one part and several, widths from 0.5 to 8 pixels, a
+cutout, a dissolving part beside its complement, an anchored one that dissolves, both occlusion modes and groups with
+nothing to draw. The rows cover LDR, HDR with bloom, 4x MSAA, supersampling, a pixelated and a smooth fixed size, a
+frame that writes motion, two temporal presets, a render origin 73 km out, a wider second view, the MotionVectors view
+and one frame with skins, water and decals. That frame and the one with bloom also have ambient occlusion and a shadow
+map. Every frame compares the slots and composites with the managed uploads, the three masks of the last group and the
+motion target bit for bit, and the pixels. Another group is the last one in each frame. More pairs put between two drawn
+frames one without a highlight, dropped, refused, resized or with other samples and one with a skinned part, and queue
+meshes that are unloaded before the frame is prepared, alone and beside live ones. The silhouette, target outline and
+attachment outline fixtures of the managed suite run on each renderer, the silhouette golden among them.
 The prop pairs draw props of four parts whose borders meet: a plinth without maps, walls with an albedo, a normal and a
 metallic roughness map and 32-bit indices, a roof with an emissive map and masked vanes. Each of the six frames draws one
 prop whole, one by its parts with a motion key each, eight as instances, and one that dissolves against its complement,
@@ -845,18 +845,23 @@ Five more rows hold the scene still and change only the field and the render ori
 refused or drawn before each frame, or with a camera that sets another cut while its view is captured. The colour,
 shadow and highlight fixtures of the cut and the one of a tile world run on each renderer. On MoltenVK a black block
 stands behind the view of the colour and highlight ones, for the reason given under the MSL discards below.
-The ground pairs draw tile ground of the plain, the relief and the hex-tiled program among rigid meshes and a prop,
-queued so that no two runs of one kind follow each other. The layers carry normal, roughness and height maps, a feather
-breakup, both kinds of hex tiling and steep companions, and one plain mesh draws from the relief set. A rigid sheet
-repeats the triangles of the ground above it, so the order of the two passes shows. Other ground only casts, dissolves
-in the shadow maps, stands out of view between two visible instances, moves, and loses its material after its draw is
-queued. Six frames run in HDR with bloom, LDR, 4x MSAA, two temporal presets, with ambient occlusion, under a physical
-atmosphere in an orthographic view and 73 km from the origin, with decals and blobs in four of the rows. Each compares
-the ground runs with their material and program, the params, the instances, the shadow maps of cascades and lamps, the
-motion target and the pixels. One row changes the size of the cascade atlas and brings the lamps and takes them away.
-Two compare every level of every layer of both arrays. The tile world goldens, the steep wall, the slot, relief, feather
-and hex fixtures, the prop forest over coarse ground, the authored water over a saddle and over ten other shapes of
-ground, and the tile rows of the many lights fixture run on each renderer.
+The ground pairs draw splat terrain and tile ground of the plain, the relief and the hex-tiled program among rigid
+meshes and a prop, queued so that no two runs of one kind follow each other. The tile layers carry normal, roughness and
+height maps, a feather breakup, both kinds of hex tiling and steep companions, and one plain mesh draws from the relief
+set. One splat set samples through the shared sampler on three planes, and the other through its own on one. A rigid
+sheet and a splat chunk repeat the triangles of the tiles above them, and another sheet those of a splat chunk, so the
+order of all three shows. Other ground only casts, dissolves in the shadow maps, stands out of view between two visible
+instances, moves, and loses its material after its draw is queued. Six frames run in HDR with bloom, LDR, 4x MSAA, two
+temporal presets, with ambient occlusion, under a physical atmosphere in an orthographic view and 73 km from the origin,
+with decals, blobs and casting terrain in four of the rows. Each compares the ground runs with their material and
+program, the params, the instances, the shadow maps of cascades and lamps, the motion target and the pixels. One row
+changes the size of the cascade atlas and brings the lamps and takes them away. Four more hold still a scene in which
+terrain may never cast, always casts, or casts in the middle three of nine frames, under the key light, beside a lamp or
+both. The shadow maps are drawn again in the frames that change the rule and in no other. Three compare every level of
+every layer of both arrays, and one what the splat readback answers and refuses. The splat shadow golden, the tile world
+goldens, the steep wall, the slot, relief, feather and hex fixtures, the prop forest over coarse ground, the authored
+water over a saddle and over ten other shapes of ground, and the tile rows of the many lights fixture run on each
+renderer.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -917,6 +922,8 @@ loads, unloads, edits, replaces and switches fields on both renderers and finds 
 old bathymetry, which native keeps until the frame that read it is done. Another finds the set of a field gone with the
 first frame that does not read it.
 A replaced slot buffer leaves with the set of a water program that draws nothing in that frame.
+It refuses each pipeline and set of the first ground that a view draws, in every program, and the set of each ground
+material when the shadow maps are replaced. The maps before stand, and the retry equals the managed renderer.
 It refuses the image and the buffer of a first and of another interior field, and each set of a first cut, of another
 one and of a cut that ends. The cut before draws again without a creation, except that after a refused end the material
 sets are made again, and the retry equals the managed renderer. One row finds the image of each field alive in the same

@@ -249,7 +249,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
@@ -492,12 +491,15 @@ GROUND_CASES = {
 } | {
     GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
 } | {
+    GROUND_CLASS + f'TerrainCastsOnlyWhileTheSceneLetsIt(setting: "{setting}", lights: "{lights}")'
+    for setting, lights in (("never", "both"), ("always", "both"), ("changing", "key light"), ("changing", "lamp"))
+} | {
     GROUND_CLASS + f'GroundFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("tile world from the south east", "tile world from above", "tile world with checkers",
                     "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
                     "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
                     "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
-                    "forest over coarse ground", "water over uneven ground")
+                    "forest over coarse ground", "water over uneven ground", "Golden3D_SplatShadow")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

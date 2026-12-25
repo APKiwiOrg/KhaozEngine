@@ -1,25 +1,23 @@
 """Compile C# projects with a deliberate fault and run built tests on them, in a copy of the test output."""
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
 import os
 from pathlib import Path
-import queue
 import re
 import shutil
 import subprocess
 import threading
-import time
 import xml.etree.ElementTree as xml
 
 from native_break_faults import CONTROL, ROOT, ControlFailure
-from native_break_runs import CONTROL_LIMIT, clone, ending_of, first_error, last_lines, limit_for, run_limited
+from native_break_runs import LIMIT, ending_of, first_error, fresh, last_lines, run_limited
 
 CONFIGURATION = "Release"
 MANAGED_CODEC = ROOT / "test-shared/ManagedImageCodec.runsettings"
-TRX = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
-FILTER_SYNTAX = re.compile(r"([\\()&|=!~])")
+HOST = Path(__file__).with_name("native_break_host.cs")
 HOST_CRASH = "Test host process crashed"
 # The compilers of one run share a process, which starts once and ends 10 seconds after the last of them.
 COMPILER_SERVER = (f"/shared:native-break-{os.getpid()}", "/keepalive:10")
@@ -163,6 +161,18 @@ class Compiler:
         if not self.arguments:
             raise ValueError(f"MSBuild gave no compiler call for {project.path.name}")
 
+    def host(self, output, folder):
+        """Use the xUnit runner already in the test output, with a new host process for each invocation."""
+        host = folder / "native_break_host.dll"
+        references = [arg for arg in self.arguments
+                      if arg.startswith("/reference:") and "microsoft.netcore.app.ref/" in arg.lower()]
+        references.extend(f"/reference:{output / file}" for file in
+                          ("xunit.abstractions.dll", "xunit.runner.utility.netcoreapp10.dll"))
+        command = ["dotnet", str(self.program), *COMPILER_SERVER, "/noconfig", "/target:exe", f"/out:{host}",
+                   *references, str(HOST)]
+        subprocess.run(command, cwd=self.project.path.parent, check=True, capture_output=True, text=True)
+        return str(host)
+
     def compile(self, name, changed, moved):
         """Compile the project with other texts for its sources and other files for its references.
 
@@ -253,11 +263,11 @@ class Builder:
         return libraries
 
 
-def build_faults(run, mine, jobs, record):
-    """Compile this shard's faults. Return the folder of each test project's output and the libraries to put there."""
-    built = {"folders": {}, "controls": {}, "faults": {}}
-    for name in sorted({fault.project for fault in mine}):
-        faults = [fault for fault in mine if fault.project == name]
+def build_faults(run, listed, jobs, record):
+    """Compile the faults. Return the folder of each test project's output and the libraries to put there."""
+    built = {"folders": {}, "controls": {}, "faults": {}, "hosts": {}}
+    for name in sorted({fault.project for fault in listed}):
+        faults = [fault for fault in listed if fault.project == name]
         folder = run / "csharp" / Path(name).name
         folder.mkdir(parents=True)
         graph = Graph(name, folder)
@@ -274,6 +284,7 @@ def build_faults(run, mine, jobs, record):
         with ThreadPoolExecutor(max_workers=jobs) as pool:
             # MSBuild takes the longest, so it describes these projects side by side.
             list(pool.map(builder.clean, changed))
+            built["hosts"][name] = builder.compiler(next(iter(changed))).host(graph.folder, folder)
             for fault, (libraries, reason) in zip(faults, pool.map(libraries_or_reason, faults)):
                 if libraries:
                     built["faults"][fault.name] = libraries
@@ -292,15 +303,6 @@ def matches(entry, full_name, display_name):
     return entry[1:] in display_name if entry.startswith("~") else entry == full_name
 
 
-def test_filter(entries):
-    """Name each entry for VSTest: a full test name, or ~ and a part of a display name."""
-    def escape(text):
-        return FILTER_SYNTAX.sub(r"\\\1", text)
-
-    return "|".join(f"DisplayName~{escape(entry[1:])}" if entry.startswith("~")
-                    else f"FullyQualifiedName={escape(entry)}" for entry in entries)
-
-
 @dataclass(frozen=True)
 class TestRun:
     """A run of some tests up to the first failure: each one's full name, display name and outcome, and how it ended."""
@@ -308,7 +310,6 @@ class TestRun:
     rows: list
     status: int
     limit: float
-    seconds: float
     output: str
 
     def passed(self, entry):
@@ -318,83 +319,71 @@ class TestRun:
         """Return how the tests ended, given how many tests of each entry passed without a fault."""
         failed = [display for full, display, outcome in self.rows
                   if outcome == "Failed" and any(matches(entry, full, display) for entry in expected)]
-        if failed:
-            return "failure", failed[0]
         if self.status is None:
             return ending_of(None, self.limit)
         if HOST_CRASH in self.output:
             return "crash", HOST_CRASH
+        if failed and self.status == 1:
+            return "failure", failed[0]
+        if self.status or any(outcome != "Passed" for _, _, outcome in self.rows):
+            return "lost", f"exit {self.status}"
         if short := [entry for entry, count in expected.items() if self.passed(entry) < max(count, 1)]:
             return "lost", f"no result for {', '.join(short)}"
         return "passed", ""
 
 
-def run_tests(folder, name, entries, scratch, limit):
-    results, temporary = scratch / "results.trx", scratch / "tmp"
-    temporary.mkdir(parents=True)
-    settings = [] if os.environ.get("KE_NATIVE_TESTS") == "1" else [f"--Settings:{MANAGED_CODEC}"]
-    started = time.monotonic()
+def run_tests(folder, name, entries, scratch, environment, host):
+    if os.environ.get("KE_NATIVE_TESTS") != "1":
+        for item in xml.parse(MANAGED_CODEC).iterfind("./RunConfiguration/EnvironmentVariables/*"):
+            environment[item.tag] = item.text
+    results = scratch / "rows.json"
+    program = folder / "native_break_host.dll"
+    shutil.copyfile(host, program)
     status, output = run_limited(
-        ["dotnet", "vstest", str(folder / f"{name}.dll"), f"--TestCaseFilter:{test_filter(entries)}", *settings,
-         f"--logger:trx;LogFileName={results.name}", f"--ResultsDirectory:{scratch}", "--", "xUnit.StopOnFail=true"],
-        limit, cwd=folder, env={**os.environ, "TMPDIR": str(temporary), "DOTNET_CLI_UI_LANGUAGE": "en"})
-    rows = []
-    if results.is_file():
-        document = xml.parse(results).getroot()
-        methods = {}
-        for definition in document.iterfind(".//t:UnitTest", TRX):
-            method = definition.find("t:TestMethod", TRX)
-            methods[definition.get("id")] = f"{method.get('className')}.{method.get('name')}".partition("(")[0]
-        rows = [(methods[row.get("testId")], row.get("testName"), row.get("outcome"))
-                for row in document.iterfind(".//t:UnitTestResult", TRX)]
-    return TestRun(rows, status, limit, time.monotonic() - started, output)
+        ["dotnet", "exec", "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"), str(program),
+         str(folder / f"{name}.dll"), str(results), *entries], LIMIT, cwd=folder, env=environment)
+    rows = json.loads(results.read_text()) if results.exists() else []
+    if not results.exists() and Path(f"{results}.started").exists() and status != 2:
+        output = HOST_CRASH
+    return TestRun(rows, status, LIMIT, output)
 
 
-def run_faults(run, mine, built, jobs, record):
-    for name in sorted({fault.project for fault in mine}):
-        ready = [fault for fault in mine if fault.project == name and fault.name in built["faults"]]
-        if ready:
-            run_project(run, name, ready, built, jobs, record)
-
-
-def run_project(run, name, faults, built, jobs, record):
-    output, library = Path(built["folders"][name]), Path(name).name
-    copies = queue.SimpleQueue()
-    for number in range(min(jobs, len(faults))):
-        copy = run / f"{library}-{number}"
-        clone(output, copy)
-        copies.put(copy)
-
-    def attempt(libraries, entries, limit=CONTROL_LIMIT):
-        copy = copies.get()
-        scratch = run / f"{copy.name}-results"
+def run_faults(run, faults, built, record):
+    for fault in faults:
+        if fault.name not in built["faults"]:
+            continue
         try:
+            answer = judge(run, fault, built)
+        except (OSError, xml.ParseError, json.JSONDecodeError) as error:
+            answer = "unclear", f"{', '.join(fault.tests)}, no usable test result: {error}"
+        record.add(fault.name, *answer)
+
+
+def judge(run, fault, built):
+    project = fault.project
+    clean = built["controls"][project]
+
+    def attempt(libraries):
+        with fresh(run, built["folders"][project]) as (scratch, folder, environment):
             for file, path in libraries.items():
-                shutil.copyfile(path, copy / file)
-            return run_tests(copy, library, entries, scratch, limit)
-        finally:
-            for file in libraries:
-                shutil.copyfile(output / file, copy / file)
-            shutil.rmtree(scratch, ignore_errors=True)
-            copies.put(copy)
+                target = folder / file
+                target.unlink()
+                shutil.copyfile(path, target)
+            return run_tests(folder, Path(project).name, fault.tests, scratch, environment, built["hosts"][project])
 
-    entries = sorted({test for fault in faults for test in fault.tests})
-    control = attempt(built["controls"][name], entries)
-    ending, detail = control.ending(dict.fromkeys(entries, 1))
-    if ending != "passed" or any(outcome != "Passed" for _, _, outcome in control.rows):
-        raise ControlFailure(f"{name} without a fault, {ending}, {detail}\n{last_lines(control.output)}")
-    record.add(f"{CONTROL} {name}", "passed", f"{len(control.rows)} tests without a fault")
-
-    def judge(fault):
-        expected = {test: control.passed(test) for test in fault.tests}
-        result = attempt(built["faults"][fault.name], fault.tests, limit_for(control.seconds))
-        ending, detail = result.ending(expected)
-        if ending == "passed":
-            return "survived", ", ".join(fault.tests)
-        if ending in ("failure", fault.expect):
-            return "caught", detail
-        return "unclear", f"{ending}, {detail}. {last_lines(result.output, 3)}"
-
-    with ThreadPoolExecutor(max_workers=jobs) as pool:
-        for fault, answer in zip(faults, pool.map(judge, faults)):
-            record.add(fault.name, *answer)
+    result = attempt({**clean, **built["faults"][fault.name]})
+    control = attempt(clean)
+    ending, detail = control.ending(dict.fromkeys(fault.tests, 1))
+    names = ", ".join(fault.tests)
+    if ending != "passed":
+        return "unclear", f"{names} without the fault, {ending}, {detail}. {last_lines(control.output, 3)}"
+    ending, detail = result.ending({test: control.passed(test) for test in fault.tests})
+    expected = Counter((full, display) for full, display, _ in control.rows)
+    actual = Counter((full, display) for full, display, _ in result.rows)
+    if actual - expected or (ending == "passed" and actual != expected):
+        return "unclear", f"{names}, different test cases"
+    if ending == "passed":
+        return "survived", names
+    if ending in ("failure", fault.expect):
+        return "caught", detail
+    return "unclear", f"{names}, {ending}, {detail}. {last_lines(result.output, 3)}"

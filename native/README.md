@@ -133,6 +133,22 @@ clang-tidy -quiet -p out/build/macos-arm64-dev/lint --config-file=.clang-tidy sr
 `cmake --build` does not need `--clean-first`. Warnings are errors in every first-party target, so a file with a
 warning has no object, and the next build compiles it again.
 
+### Deliberate faults
+
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to prove a test detects a deliberate fault.
+It reports `caught` only when the named test fails with the fault and passes without it. The two invocations run
+alone, with the same command, test selection and time limit, each in fresh copies at the same paths with private home,
+cache and temporary directories. A failed clean run makes that fault `unclear` and names the test. A failed link
+does not stop the other faults. Disabled CTest cases and unsupported result or setup rules are refused.
+C# uses the xUnit v2 runner from the test output in a new process for each invocation. It requires the same
+case names on both sides and applies the environment from the managed codec settings unless native tests are enabled.
+
+The runner checks for entry into a guarded function. For a separate C++ build it can see only that the changed
+object loaded, and for C# it checks the named test results. It cannot isolate a fixed port, a service, a cache or file
+at an absolute path, a process outside the run, or nondeterminism in the test. Use self-contained tests. A change to
+the C++ build during testing invalidates the results. Check that folder and rebuild it before trying again, since the
+runner cannot safely undo another process's writes.
+
 ### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked

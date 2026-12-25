@@ -16,7 +16,7 @@ The list is a TOML file. A key above the first [[fault]] is a default for every 
 
 C++ tests are CTest names of the dev build. C# tests are full names, or ~ and a part of a display name.
 
-A fault is caught when one of its tests ran it and failed. It survived when all of them passed. It is unclear when a
+A fault is caught only when its isolated test fails and its clean twin passes. It survived when all of them passed. It is unclear when a
 test hung, crashed, gave no result or failed before it reached the fault. It was not run when no test reached it, when
 it did not build, or when the compiler gave the same code as without it. The exit status is 0 when every fault was
 caught, 1 when one was not, and 2 for a list or a build that cannot be used. A run is never evidence for a gate.
@@ -28,7 +28,6 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import signal
 import subprocess
 import sys
@@ -37,42 +36,10 @@ import threading
 import native_break_cpp as cpp
 import native_break_csharp as csharp
 from native_break_faults import CONTROL, ROOT, ControlFailure, Fault, Record, read_faults
-from native_break_work import Lock, private_folder, run_folder
-
-# What a fault costs beside a guarded one, so that the shards get equal work.
-COST = {"guard": 1, "C#": 5, "own build": 6}
-
+from native_break_work import private_folder, run_folder
 
 def kind_of(fault):
     return "C#" if fault.is_csharp else "own build" if cpp.wants_own_build(fault) else "guard"
-
-
-def split(faults, count):
-    """Give each shard faults of about the same cost, the same way in every run."""
-    shards, load = [[] for _ in range(count)], [0] * count
-    for fault in sorted(faults, key=lambda fault: -COST[kind_of(fault)]):
-        lightest = load.index(min(load))
-        shards[lightest].append(fault)
-        load[lightest] += COST[kind_of(fault)]
-    return shards
-
-
-def shard_of(text):
-    match = re.fullmatch(r"([1-9]\d*)/([1-9]\d*)", text)
-    if match is None or int(match[1]) > int(match[2]):
-        raise argparse.ArgumentTypeError("expected I/N with I from 1 to N")
-    return int(match[1]), int(match[2])
-
-
-def identity(faults, build):
-    """Name what the shards of a list can share: the faults, their sources, this tool and the dev build."""
-    state = hashlib.sha256(json.dumps([asdict(fault) for fault in faults]).encode())
-    for path in sorted({fault.source for fault in faults} | set(Path(__file__).parent.glob("native?break*.py"))):
-        state.update(path.read_bytes())
-    log = build / ".ninja_log"
-    if log.is_file():
-        state.update(f"{build} {log.stat().st_mtime_ns} {log.stat().st_size}".encode())
-    return state.hexdigest()[:16]
 
 
 def phase_command(kind, plan):
@@ -98,24 +65,22 @@ def run_phase(kind, path):
     end_with_parent()
     plan = json.loads(path.read_text(encoding="utf-8"))
     run, state, jobs = path.parent, path.parent / "state.json", plan["jobs"]
-    faults, mine = ([Fault(**{**row, "tests": tuple(row["tests"])}) for row in plan[key]] for key in ("faults", "mine"))
-    native, managed = ([fault for fault in mine if fault.is_csharp is wanted] for wanted in (False, True))
+    faults = [Fault(**row) for row in plan["faults"]]
+    native, managed = ([fault for fault in faults if fault.is_csharp is wanted] for wanted in (False, True))
     record = Record(run / "results.jsonl")
     try:
         build = cpp.DevBuild(Path(plan["build"])) if native else None
         if kind == "build":
             built = {"C++": {}, "C#": {}}
             if native:
-                every = [fault for fault in faults if not fault.is_csharp]
-                with Lock(run.parent / "guarded.lock"):
-                    built["C++"] = cpp.build_faults(build, run.parent, run, every, native, jobs, record)
+                built["C++"] = cpp.build_faults(build, run, native, jobs, record)
             built["C#"] = csharp.build_faults(run, managed, jobs, record)
             state.write_text(json.dumps(built), encoding="utf-8")
         else:
             built = json.loads(state.read_text(encoding="utf-8"))
             if native:
-                cpp.run_faults(build, run, native, built["C++"], jobs, record)
-            csharp.run_faults(run, managed, built["C#"], jobs, record)
+                cpp.run_faults(build, run, native, built["C++"], record)
+            csharp.run_faults(run, managed, built["C#"], record)
     except ControlFailure as failure:
         record.add(CONTROL, "failed", str(failure))
         return 1
@@ -128,12 +93,11 @@ def run_phase(kind, path):
     return 0
 
 
-def run_shard(faults, mine, build, work, jobs):
-    """Build and run the shard. Return its results and the exit status of the last half that ran."""
-    with run_folder(work, identity(faults, build)) as run:
+def execute(faults, build, work, jobs):
+    with run_folder(work) as run:
         plan = run / "plan.json"
-        plan.write_text(json.dumps({"build": str(build), "jobs": jobs, "faults": [asdict(fault) for fault in faults],
-                                    "mine": [asdict(fault) for fault in mine]}), encoding="utf-8")
+        plan.write_text(json.dumps({"build": str(build), "jobs": jobs, "faults": list(map(asdict, faults))}),
+                        encoding="utf-8")
         status = 1
         try:
             for kind in ("build", "break"):
@@ -150,10 +114,10 @@ def run_shard(faults, mine, build, work, jobs):
         return Record(run / "results.jsonl").read(), status
 
 
-def summarize(mine, results):
+def summarize(faults, results):
     """Name each fault under its outcome and return whether every one was caught."""
     outcomes = {"caught": [], "survived": [], "unclear": [], "not run": []}
-    for fault in mine:
+    for fault in faults:
         outcome, _ = results.get(fault.name, ("no result", ""))
         if outcome in outcomes:
             outcomes[outcome].append(fault.name)
@@ -162,7 +126,7 @@ def summarize(mine, results):
     print()
     for outcome, names in outcomes.items():
         print(f"{outcome} {len(names)}: {', '.join(names) or 'none'}")
-    return len(outcomes["caught"]) == len(mine)
+    return len(outcomes["caught"]) == len(faults)
 
 
 def stop(*_):
@@ -172,28 +136,24 @@ def stop(*_):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("faults", type=Path, help="the TOML list")
-    parser.add_argument("--shard", type=shard_of, default=(1, 1), metavar="I/N", help="run the I-th of N equal parts")
-    parser.add_argument("--list", action="store_true", help="only name the faults of each of the N parts")
+    parser.add_argument("--list", action="store_true", help="only name the faults and their build types")
     parser.add_argument("--build", type=Path, default=cpp.DEV_BUILD, help="finished dev build, which is only read")
     parser.add_argument("--work", type=Path, help="folder for the faulted sources and builds, not in the tree")
-    parser.add_argument("--jobs", type=int, default=4, help="compilers or tests at a time")
+    parser.add_argument("--jobs", type=int, default=4, help="compilers at a time")
     args = parser.parse_args()
     signal.signal(signal.SIGTERM, stop)
     try:
         faults = read_faults(args.faults)
-        index, count = args.shard
-        if count > len(faults):
-            raise ValueError(f"the list has {len(faults)} faults, too few for {count} shards")
-        shards = split(faults, count)
+        if not faults or args.jobs < 1:
+            raise ValueError("give at least one fault and one compiler")
         if args.list:
-            for number, shard in enumerate(shards, 1):
-                print(f"shard {number}/{count}: " + ", ".join(f"{fault.name} ({kind_of(fault)})" for fault in shard))
+            for fault in faults:
+                print(f"{fault.name} ({kind_of(fault)})")
             return 0
         key = hashlib.sha256(str(ROOT).encode()).hexdigest()[:12]
         work = private_folder(args.work or Path(f"/tmp/khaozengine-native-faults-{key}"))
-        mine = shards[index - 1]
-        results, status = run_shard(faults, mine, args.build.resolve(), work, args.jobs)
-        caught = summarize(mine, results)
+        results, status = execute(faults, args.build.resolve(), work, args.jobs)
+        caught = summarize(faults, results)
         return 2 if status == 2 else 0 if caught and status == 0 else 1
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)

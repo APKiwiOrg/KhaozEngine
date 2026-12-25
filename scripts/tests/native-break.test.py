@@ -41,6 +41,17 @@ add_test(NAME rows.relative COMMAND sh -c "./rows-tests first")
 add_test(NAME rows.timed COMMAND rows-tests first)
 set_tests_properties(rows.timed PROPERTIES TIMEOUT 10)
 add_test(NAME rows.alone COMMAND alone)
+target_compile_definitions(rows-tests PRIVATE BUILD_DIR="${PROJECT_BINARY_DIR}")
+add_test(NAME rows.disabled COMMAND rows-tests first)
+set_tests_properties(rows.disabled PROPERTIES DISABLED TRUE)
+add_test(NAME rows.slow COMMAND rows-tests slow)
+set_tests_properties(rows.slow PROPERTIES TIMEOUT 2)
+add_test(NAME rows.switch COMMAND rows-tests first --khaoz-expect-cases=1)
+add_test(NAME rows.twice COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:rows-tests>"
+    -P "${PROJECT_SOURCE_DIR}/src/twice.cmake")
+foreach(name absolute selector exclusive temporary)
+    add_test(NAME rows.${name} COMMAND rows-tests ${name})
+endforeach()
 add_test(NAME rows.inverted COMMAND rows-tests failing)
 set_tests_properties(rows.inverted PROPERTIES WILL_FAIL TRUE)
 add_test(NAME rows.skipped COMMAND rows-tests first)
@@ -51,6 +62,12 @@ SOURCES = {
     "native/src/check.cmake": """execute_process(COMMAND "${program}" first RESULT_VARIABLE result OUTPUT_QUIET)
 if(NOT result STREQUAL "0")
     message(FATAL_ERROR "the program ended with ${result}")
+endif()
+""",
+    "native/src/twice.cmake": """execute_process(COMMAND "${program}" first RESULT_VARIABLE result OUTPUT_QUIET)
+execute_process(COMMAND "${program}" last OUTPUT_QUIET)
+if(NOT result STREQUAL "0")
+    message(FATAL_ERROR "first failed")
 endif()
 """,
     "native/src/alone.c": "int main(void) { return 0; }\n",
@@ -87,6 +104,9 @@ int unnamed(int value) { return value; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
+#include <sys/file.h>
+#include <poll.h>
 static bool passes(const char* name) {
     const auto is = [&](const char* other) { return strcmp(name, other) == 0; };
     const int rows[] = {3, 5};
@@ -94,6 +114,33 @@ static bool passes(const char* name) {
     volatile int side = 3;
     constexpr int known_area = area(3);
     constexpr int known_edge = edge(3);
+    if (is("absolute")) {
+        fclose(fopen(BUILD_DIR "/escaped", "w"));
+        return first(rows) == 3;
+    }
+    if (is("slow")) {
+        const int value = first(rows);
+        poll(nullptr, 0, 4000);
+        return value == 3;
+    }
+    if (is("exclusive")) {
+        const int value = first(rows);
+        FILE* shared = fopen(getenv("EXCLUSIVE"), "a");
+        if (flock(fileno(shared), LOCK_EX | LOCK_NB) != 0) return false;
+        const int result = system("cmake -E capabilities > /dev/null");
+        fclose(shared);
+        return result == 0 && value == 3;
+    }
+    if (is("temporary")) {
+        const int value = first(rows);
+        char path[4096];
+        snprintf(path, sizeof(path), "%s/in-use", getenv("TMP"));
+        FILE* file = fopen(path, "wx");
+        if (!file) return false;
+        fclose(file);
+        return value == 3;
+    }
+    if (is("selector")) return first(rows) == 3 && strcmp(getenv("KHAOZ_NATIVE_BREAK"), "selector") != 0;
     if (is("first")) return first(rows) == 3;
     if (is("other")) return first(others) == 3;
     if (is("last")) return last(rows, 2) == 5;
@@ -106,9 +153,9 @@ static bool passes(const char* name) {
     if (is("not-reached")) return strcmp(getenv("KHAOZ_NATIVE_BREAK"), "control") == 0;
     return !is("failing");
 }
-int main(int, char** arguments) {
+int main(int count, char** arguments) {
     fclose(fopen("rows.log", "w"));
-    const bool passed = passes(arguments[1]);
+    const bool passed = passes(arguments[1]) && (count < 4 || strcmp(arguments[3], "--abort-after=1") != 0);
     printf("[doctest] Status: %s!\\n", passed ? "SUCCESS" : "FAILURE");
     return passed ? 0 : 1;
 }
@@ -186,8 +233,8 @@ class ListRules(unittest.TestCase):
             before = tree.state()
             taken = tree.write_list("taken", [FIRST, LAST])
             root = patch.object(native_break_faults, "ROOT", tree.root)
-            self.assertEqual(tree.run(taken, "--shard", "2/2", "--list")[0], 0)
-            self.assertEqual(tree.run(taken, "--shard", "3/3", "--list")[0], 2)
+            self.assertEqual(tree.run(taken, "--list")[0], 0)
+            self.assertEqual(tree.run(taken, "--shard", "2/2", "--list")[0], 2)
             self.assertEqual(tree.run(tree.write_list("empty", []), "--list")[0], 2)
             tree.work = tree.root / "work"
             self.assertEqual(tree.run(taken)[0], 2)
@@ -219,27 +266,16 @@ class ListRules(unittest.TestCase):
                 path.parent.mkdir()
                 path.write_text("keep")
 
-            def run(name):
-                with native_break_work.run_folder(work, name) as folder:
-                    (folder / "plan.json").write_text("")
-                    (work / name / "guarded.json").write_text("")
-                self.assertFalse(folder.exists())
-
-            run("first")
-            shutil.copytree(work / "first", work / "copy", dirs_exist_ok=True)
-            run("second")
-            self.assertFalse((work / "first").exists())
-            self.assertTrue((work / "copy/guarded.json").is_file())
-            (work / "second/keep.md").write_text("keep")
-            run("third")
-            self.assertEqual([path.read_text() for path in [*strange, work / "second/keep.md"]], ["keep"] * 4)
-            self.assertFalse((work / "second/guarded.json").exists())
-            with self.assertRaises(ValueError):
-                run("reports")
-            with native_break_work.run_folder(work, "third"):
-                (work / "third/guarded.json").write_text("")
-                run("fourth")
-                self.assertTrue((work / "third/guarded.json").exists())
+            with native_break_work.run_folder(work) as active:
+                (active / "report").write_text("active")
+                shutil.copytree(active, work / "run-copy")
+                with native_break_work.run_folder(work) as second:
+                    self.assertNotEqual(active, second)
+                    self.assertEqual((active / "report").read_text(), "active")
+                self.assertFalse(second.exists())
+            self.assertFalse(active.exists())
+            self.assertEqual((work / "run-copy/report").read_text(), "active")
+            self.assertEqual([path.read_text() for path in strange], ["keep"] * 3)
 
     def test_only_a_change_inside_one_function_body_gets_a_guard(self):
         cases = {
@@ -301,23 +337,58 @@ class CppRuns(unittest.TestCase):
         path = self.tree.write_list("list", faults)
         return self.tree.run(path, "--build", self.tree.root / BUILD, *arguments, **environment)
 
-    def test_the_shards_together_give_every_fault_its_outcome_and_leave_the_tree_alone(self):
+    def test_a_disabled_case_is_refused(self):
+        self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.disabled"]}])[0], 2)
+
+    def test_a_link_error_leaves_the_other_verdicts_intact(self):
+        missing = first_fault("missing", "extern int absent(); return absent();", "rows.first")
+        for own in (False, True):
+            with self.subTest(own=own):
+                status, results, log = self.run_faults([{**missing, "own-build": own}, FIRST, SURVIVOR])
+                self.assertEqual((status, results), (1, {"missing": "not built", FIRST["name"]: "caught",
+                                                       SURVIVOR["name"]: "survived"}), log)
+
+    def test_a_write_to_an_absolute_build_path_invalidates_the_run(self):
+        escaped = self.tree.root / BUILD / "escaped"
+        times = escaped.parent.stat()
+        self.addCleanup(os.utime, escaped.parent, ns=(times.st_atime_ns, times.st_mtime_ns))
+        self.addCleanup(escaped.unlink, missing_ok=True)
+        status, results, log = self.run_faults([{**FIRST, "tests": ["rows.absolute"]}])
+        self.assertEqual(status, 2, log)
+        self.assertNotIn("caught", results.values())
+
+    def test_a_second_process_cannot_hide_the_loss_of_the_first(self):
+        broken = first_fault("lost", "_exit(3);", "rows.twice")
+        status, results, log = self.run_faults([broken])
+        self.assertEqual((status, results), (1, {"lost": "unclear"}), log)
+
+    def test_harmless_changes_cannot_be_caught_by_the_runner_itself(self):
+        harmless = "return rows[0] + 0;"
+        names = ("switch", "selector", "temporary", "exclusive", "busy", "occupied")
+        faults = [first_fault(name, harmless, "rows." + (name if i < 3 else "exclusive"))
+                  for i, name in enumerate(names)]
+        faults.append(first_fault("slow", harmless, "rows.slow", expect="hang"))
+        with tempfile.TemporaryDirectory(dir=self.tree.scratch) as tmp:
+            status, results, log = self.run_faults(faults, TMP=tmp, EXCLUSIVE=str(self.tree.scratch / "resource"))
+        self.assertEqual(status, 1, log)
+        for item in faults:
+            with self.subTest(fault=item["name"]):
+                self.assertEqual(results[item["name"]], "unclear" if item["name"] == "slow" else "survived", log)
+
+    def test_the_whole_list_gets_its_outcomes_and_leaves_the_tree_alone(self):
         faults = [*CAUGHT, *(fault for fault, _ in HARMLESS)]
-        listing = self.run_faults(faults, "--shard", "1/2", "--list")[2]
-        shards = [set(re.findall(r"([\w-]+) \(", line)) for line in listing.splitlines()]
-        self.assertEqual(sorted(name for shard in shards for name in shard), sorted(OUTCOMES))
-        self.assertEqual(len(shards), 2)
-        for number, names in enumerate(shards, 1):
-            status, outcomes, output = self.run_faults(faults, "--shard", f"{number}/2")
-            self.assertEqual((status, outcomes), (1, {name: OUTCOMES[name] for name in names}), output)
+        listing = self.run_faults(faults, "--list")[2]
+        self.assertEqual(sorted(re.findall(r"([\w-]+) \(", listing)), sorted(OUTCOMES))
+        status, outcomes, output = self.run_faults(faults)
+        self.assertEqual((status, outcomes), (1, OUTCOMES), output)
         self.assertEqual(self.tree.state(), self.before)
 
     def test_one_survivor_beside_a_caught_fault_fails_the_run(self):
         self.assertEqual(self.run_faults([FIRST, SURVIVOR])[0], 1)
 
-    def test_a_test_that_fails_without_a_fault_stops_the_run(self):
+    def test_a_failed_clean_twin_does_not_discard_other_results(self):
         status, outcomes, output = self.run_faults([FIRST, {**LAST, "tests": ["rows.failing"]}])
-        self.assertEqual((status, outcomes), (1, {FIRST["name"]: "no result", LAST["name"]: "no result"}), output)
+        self.assertEqual((status, outcomes), (1, {FIRST["name"]: "caught", LAST["name"]: "unclear"}), output)
 
     def test_a_run_that_could_not_show_a_fault_is_refused(self):
         unread = fault("unread-is-two", "unread.hpp", "return 1;", "return 2;", "rows.first")
@@ -383,9 +454,9 @@ class CppRuns(unittest.TestCase):
                 if ending is signal.SIGTERM:
                     self.assertEqual((process.returncode, self.tree.outcomes(output)),
                                      (1, {ENDLESS["name"]: "no result"}), output)
-                self.assertEqual(len(list(self.tree.work.glob("*/run-*"))), ending is signal.SIGKILL)
+                self.assertEqual(len(list(self.tree.work.glob("run-*"))), ending is signal.SIGKILL)
         self.assertEqual(self.tree.run(path, "--build", self.tree.root / BUILD)[0], 1)
-        self.assertEqual(list(self.tree.work.glob("*/run-*")), [])
+        self.assertEqual(list(self.tree.work.glob("run-*")), [])
 
 
 if __name__ == "__main__":

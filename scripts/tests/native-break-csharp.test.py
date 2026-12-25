@@ -14,7 +14,7 @@ from native_break_fixture import ROOT, Tree
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_break_csharp
 from native_break_csharp import HOST_CRASH, TestRun
-from native_break_faults import ControlFailure, Fault, Record
+from native_break_faults import Fault
 
 FRAMEWORK = "net10.0"
 PACKAGES = ("Microsoft.NET.Test.Sdk", "xunit", "xunit.runner.visualstudio")
@@ -53,7 +53,16 @@ public static class Board
 """,
     "Rows.Tests/RowTests.cs": """using Shelf;
 using Xunit;
+using System.IO;
+using System.Linq;
+using System.Collections.Generic;
 namespace Rows.Tests;
+public class Alphabetical : Xunit.Sdk.ITestCaseOrderer
+{
+    public IEnumerable<T> OrderTestCases<T>(IEnumerable<T> cases) where T : Xunit.Abstractions.ITestCase
+        => cases.OrderBy(item => item.DisplayName);
+}
+[TestCaseOrderer("Rows.Tests.Alphabetical", "Rows.Tests")]
 public class RowTests
 {
     [Fact] public void First_is_first() => Assert.Equal(3, Row.First([3, 5]));
@@ -67,6 +76,23 @@ public class RowTests
     [Fact] public void Stride_is_three_on_a_board() => Assert.Equal(3, Board.Stride());
     [Theory, InlineData(1, 2), InlineData(3, 6)]
     public void Width_is_double(int columns, int width) => Assert.Equal(width, Row.Width(columns));
+    private static bool ready;
+    [Fact] public void Prepare()
+    {
+        ready = true;
+        if (Row.First([3, 5]) != 3) File.WriteAllText("left", "changed");
+        Assert.Equal(3, Row.First([3, 5]));
+    }
+    [Fact] public void Requires_prepare() => Assert.True(ready);
+    [Fact] public void Starts_clean() => Assert.False(File.Exists("left"));
+    [Fact] public void Exclusive()
+    {
+        using var held = File.Open(System.Environment.GetEnvironmentVariable("RESOURCE"),
+                                   FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        using var child = System.Diagnostics.Process.Start("dotnet", "--version");
+        child.WaitForExit();
+        Assert.Equal(3, Row.First([3, 5]));
+    }
     [Fact] public void Failing() => Assert.Equal(4, Row.First([3, 5]));
 }
 """,
@@ -92,6 +118,13 @@ FIRST = row_fault("first-is-second", "rows[0]", "rows[1]", "First_is_first")
 STOPS = ("=> rows[0];", "{ System.Environment.Exit(0); return 0; }", "First_is_first")
 OUTCOMES = [
     (FIRST, "caught"),
+    (row_fault("writes", "rows[0]", "rows[1]", "Prepare"), "caught"),
+    (row_fault("clean", "Unused() => 1", "Unused() => 2", "Starts_clean"), "survived"),
+    (row_fault("order", "Unused() => 1", "Unused() => 2", "Requires_prepare"), "unclear"),
+    *((row_fault(name, "Unused() => 1", "Unused() => 2", "Exclusive"), "survived")
+      for name in ("one", "two", "three")),
+    *((row_fault(name, "rows[0]", "rows[1]", "First_is_first", name), "unclear")
+      for name in ("Failing", "Absent")),
     # Only the second row of the theory can see this one.
     (row_fault("width-stops-at-four", "columns * 2", "System.Math.Min(columns * 2, 4)",
                "~Width_is_double(columns: 3"), "caught"),
@@ -143,20 +176,9 @@ class CSharpRuns(unittest.TestCase):
     def test_every_fault_gets_its_outcome_and_the_tree_stays_as_it_was(self):
         self.addCleanup(self.tree.remove_work)
         faults = self.tree.write_list("list", [fault for fault, _ in OUTCOMES], project="Rows.Tests")
-        status, outcomes, output = self.tree.run(faults)
+        status, outcomes, output = self.tree.run(faults, RESOURCE=str(self.tree.scratch / "resource"))
         self.assertEqual((status, outcomes), (1, {fault["name"]: known for fault, known in OUTCOMES}), output)
         self.assertEqual(self.tree.state(), self.before)
-
-    def test_the_run_stops_when_a_named_test_does_not_pass_without_a_fault(self):
-        output, = self.tree.root.glob("Rows.Tests/bin/Release/*")
-        built = {"folders": {"Rows.Tests": str(output)}, "controls": {"Rows.Tests": {}}}
-        for name in ("Failing", "Absent"):
-            with self.subTest(name), tempfile.TemporaryDirectory(prefix="ke-break-control-") as run:
-                run = Path(run).resolve()
-                tests = [*FIRST["tests"], f"Rows.Tests.RowTests.{name}"]
-                with self.assertRaises(ControlFailure):
-                    native_break_csharp.run_project(run, "Rows.Tests", [self.known({**FIRST, "tests": tests})], built,
-                                                    1, Record(run / "results"))
 
     def test_a_source_or_an_output_that_cannot_show_a_fault_is_refused(self):
         with patch.multiple(native_break_csharp, ROOT=self.tree.root), \
@@ -192,9 +214,15 @@ class Endings(unittest.TestCase):
         }
         for ending, (rows, status, output) in cases.items():
             with self.subTest(ending):
-                self.assertEqual(TestRun(rows, status, 60, 1, output).ending(expected)[0], ending)
+                self.assertEqual(TestRun(rows, status, 60, output).ending(expected)[0], ending)
         with self.subTest("another test failed"):
-            self.assertEqual(TestRun([("B.Other", "B.Other", "Failed")], 1, 60, 1, "").ending(expected)[0], "lost")
+            self.assertEqual(TestRun([("B.Other", "B.Other", "Failed")], 1, 60, "").ending(expected)[0], "lost")
+
+    def test_a_result_cannot_hide_how_the_host_ended(self):
+        for status, evidence, ending in ((None, "", "hang"), (1, HOST_CRASH, "crash"), (0, "", "lost")):
+            with self.subTest(ending=ending):
+                result = TestRun([("A.Named", "A.Named", "Failed")], status, 60, evidence)
+                self.assertEqual(result.ending({"A.Named": 1})[0], ending)
 
 
 if __name__ == "__main__":

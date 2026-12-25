@@ -1,35 +1,16 @@
-"""The folder outside the tree where runs keep their faulted sources and builds, and what a run may delete there."""
+"""Private scratch directories, including recovery of a run whose owner was killed."""
 
 from contextlib import contextmanager
 import fcntl
 import os
+from pathlib import Path
 import shutil
 import stat
+import tempfile
 
 from native_break_faults import ROOT
 
 MARK = ".made-by-native-break"
-GATE = ".native-break.lock"
-# What the runs of one list share beside their own folders.
-SHARED = ("guarded", "guarded.json", "guarded.draft", "guarded.lock")
-
-
-class Lock:
-    """A file lock that ends with its process, however that ends."""
-
-    def __init__(self, path, *, shared=False, wait=True):
-        self.file = path.open("a")
-        self.held = True
-        try:
-            fcntl.flock(self.file, (fcntl.LOCK_SH if shared else fcntl.LOCK_EX) | (0 if wait else fcntl.LOCK_NB))
-        except BlockingIOError:
-            self.held = False
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_):
-        self.file.close()
 
 
 def private_folder(path):
@@ -42,65 +23,25 @@ def private_folder(path):
     return path.resolve()
 
 
-def mark_of(folder):
-    return f"native-break.py made this folder and deletes it again.\n{folder}\n"
-
-
-def made_here(folder):
-    """Tell whether a run made the folder. Its mark names the folder, so that a copy of it is not taken for one."""
-    mark = folder / MARK
-    return not folder.is_symlink() and mark.is_file() and mark.read_text(errors="replace") == mark_of(folder)
-
-
-def make(folder):
-    try:
-        folder.mkdir(mode=0o700)
-    except FileExistsError:
-        raise ValueError(f"{folder} exists and no run of this tool made it. Move it or give another --work") from None
-    (folder / MARK).write_text(mark_of(folder))
-
-
-def remove_ended_runs(folder):
-    for run in folder.glob("run-*"):
-        if made_here(run):
-            with Lock(run / MARK, wait=False) as lock:
-                if lock.held:
-                    shutil.rmtree(run)
-
-
-def remove_unused(folder):
-    """Remove what the runs of another list have left, unless one still runs. Files of anyone else stay."""
-    remove_ended_runs(folder)
-    with Lock(folder / MARK, wait=False) as lock:
-        if not lock.held:
-            return
-        for path in (folder / name for name in SHARED):
-            if path.is_dir():
-                shutil.rmtree(path)
-            else:
-                path.unlink(missing_ok=True)
-        if [path.name for path in folder.iterdir()] == [MARK]:
-            shutil.rmtree(folder)
-
-
 @contextmanager
-def run_folder(work, name):
-    """Give this process a folder of its own beside what the runs of the same list share."""
-    shared = work / name
-    with Lock(work / GATE):
-        for folder in work.iterdir():
-            if folder != shared and made_here(folder):
-                remove_unused(folder)
-        if made_here(shared):
-            remove_ended_runs(shared)
-        else:
-            make(shared)
-        in_use = Lock(shared / MARK, shared=True)
-        run = shared / f"run-{os.getpid()}"
-        make(run)
-        alive = Lock(run / MARK)
-    with in_use, alive:
+def run_folder(work):
+    for folder in work.glob("run-*"):
+        if folder.is_symlink() or (folder / MARK).is_symlink() or not (folder / MARK).is_file():
+            continue
         try:
-            yield run
-        finally:
-            shutil.rmtree(run, ignore_errors=True)
+            with (folder / MARK).open() as mark:
+                fcntl.flock(mark, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if mark.read() == str(folder):
+                    shutil.rmtree(folder)
+        except (FileNotFoundError, NotADirectoryError, BlockingIOError):
+            continue
+    with tempfile.TemporaryDirectory(dir=work, prefix="run-") as name:
+        run = Path(name)
+        with (run / MARK).open("x") as mark:
+            fcntl.flock(mark, fcntl.LOCK_EX)
+            mark.write(name)
+            mark.flush()
+            try:
+                yield run
+            finally:
+                (run / MARK).unlink(missing_ok=True)

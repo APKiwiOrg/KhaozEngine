@@ -1,4 +1,4 @@
-"""Put several faults into one copy of a C++ source, each behind a guard that an environment variable chooses."""
+"""Put several faults into one copy of a C++ source, each behind a guard."""
 
 from dataclasses import dataclass
 import re
@@ -141,7 +141,7 @@ def guardable(fault, text):
     return faulted_body(fault, text, function_bodies(text)) is not None
 
 
-def guarded_source(text, path, faults, numbers, support):
+def guarded_source(text, path, faults, numbers, support, diagnose=False):
     """Return the source with every fault behind its guard. Each fault has to be guardable."""
     bodies = function_bodies(text)
     chosen = {}
@@ -157,29 +157,31 @@ def guarded_source(text, path, faults, numbers, support):
     for body in sorted(chosen, key=lambda body: body.start):
         pieces.append(text[position:body.start + 1])
         for fault, broken in chosen[body]:
+            location = f'\n#line 1 "khaoz-break:{fault.name}"\n' if diagnose else line(body.start)
             pieces.append(f"if (KHAOZ_BREAK_CHOSEN({numbers[fault.name]})) {{ khaoz_break::reached();"
-                          f'\n#line 1 "khaoz-break:{fault.name}"\n{broken}\n}} else ')
+                          f"{location}{broken}\n}} else ")
         pieces.extend(("{", line(body.start), text[body.start + 1:body.end], "\n}", line(body.end)))
         position = body.end
     pieces.append(text[position:])
     return "".join(pieces)
 
 
-def support_header(names):
+def support_header():
     """Return the header that reads the chosen fault once and records that its guard was reached."""
-    table = ", ".join(f'"{name}"' for name in names)
     return f"""#pragma once
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #define KHAOZ_BREAK_CHOSEN(number) (khaoz_break::chosen == (number))
 namespace khaoz_break {{
 inline int find() {{
-    constexpr const char* names[] = {{{table}}};
-    const char* name = std::getenv("KHAOZ_NATIVE_BREAK");
-    for (int number = 0; name != nullptr && number < static_cast<int>(sizeof(names) / sizeof(*names)); ++number)
-        if (std::strcmp(name, names[number]) == 0)
-            return number;
+    if (const char* path = std::getenv("KHAOZ_NATIVE_BREAK"))
+        if (std::FILE* file = std::fopen(path, "r")) {{
+            int number = -1;
+            const bool valid = std::fscanf(file, "%d", &number) == 1;
+            std::fclose(file);
+            if (valid)
+                return number;
+        }}
     return -1;
 }}
 inline const int chosen = find();

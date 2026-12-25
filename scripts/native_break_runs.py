@@ -1,5 +1,6 @@
 """Run a test in a copy of its folder and within a time limit, and tell how it ended."""
 
+from contextlib import contextmanager
 import ctypes
 import os
 from pathlib import Path
@@ -8,8 +9,7 @@ import signal
 import subprocess
 import sys
 
-CONTROL_LIMIT = 180
-SHORTEST_LIMIT = 60
+LIMIT = 60
 CRASHES = {signal.SIGILL, signal.SIGTRAP, signal.SIGABRT, signal.SIGFPE, signal.SIGBUS, signal.SIGSEGV,
            signal.SIGSYS}
 
@@ -36,12 +36,27 @@ def copy_outputs(build, destination):
         target = Path(os.readlink(path))
         if target.is_absolute() and target.is_relative_to(build):
             path.unlink()
-            path.symlink_to(destination / target.relative_to(build))
+            path.symlink_to(os.path.relpath(destination / target.relative_to(build), path.parent))
 
 
-def limit_for(seconds):
-    """Return how long a test may take with a fault when it took these seconds without one."""
-    return max(SHORTEST_LIMIT, 20 * seconds)
+@contextmanager
+def fresh(run, source):
+    """Recreate the same paths for each invocation, even for tests that remember their current directory."""
+    scratch = run / "test"
+    scratch.mkdir()
+    try:
+        folder = scratch / "build"
+        clone(source, folder)
+        home, temporary = scratch / "home", scratch / "tmp"
+        home.mkdir()
+        temporary.mkdir()
+        environment = dict(os.environ, HOME=str(home), USERPROFILE=str(home), DOTNET_CLI_HOME=str(home),
+                           XDG_CACHE_HOME=str(home / ".cache"), XDG_CONFIG_HOME=str(home / ".config"),
+                           XDG_DATA_HOME=str(home / ".local/share"), TMPDIR=str(temporary), TEMP=str(temporary),
+                           TMP=str(temporary), PWD=str(folder))
+        yield scratch, folder, environment
+    finally:
+        shutil.rmtree(scratch)
 
 
 def descendants(process):

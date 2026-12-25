@@ -119,7 +119,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
                 run.Draw(3, Hud(run.White));
             },
             "preview" => (run, renderer) => previews.Add(DrawWithPreview(run, window, renderer)),
-            "lifetime" => (run, renderer) => leaving.Add(DrawAcrossSceneLifetimes(fixture, run, window, renderer)),
+            "lifetime" => (run, renderer) => leaving.Add(DrawAcrossSceneLifetimes(fixture, run, window, renderer, host)),
             _ => throw new ArgumentException("Unknown native scene scenario.", nameof(scenario)),
         };
 
@@ -143,14 +143,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
     static IReadOnlyList<WindowPixels> Draw(MetalWindowFrameFixture fixture, AppWindow window, RendererKind renderer,
         Action<WindowSceneRun, RendererKind> steps, string host)
     {
-        using var run = new WindowSceneRun(fixture, window, renderer);
+        using var run = new WindowSceneRun(fixture, window, renderer, host);
         steps(run, renderer);
-        var frames = run.Read();
-        bool drawable = host == WindowSceneHost.Layer;
-        // A hidden window has no drawable, so its frames go into the device's own texture.
-        Assert.Equal(drawable ? frames.Count : 0, run.DrawableFrames);
-        if (drawable) Assert.True(run.Drawables.Count > 1, "The layer handed out one drawable only.");
-        return frames;
+        if (host == WindowSceneHost.Layer) Assert.True(run.Drawables.Count > 1, "The layer handed out one drawable only.");
+        return run.Read();
     }
 
     static void CompareFrames(string name, IReadOnlyList<WindowPixels> managed, IReadOnlyList<WindowPixels> native)
@@ -253,7 +249,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 
     [SupportedOSPlatform("macos")]
     static WindowPixels DrawAcrossSceneLifetimes(MetalWindowFrameFixture fixture, WindowSceneRun run, AppWindow window,
-        RendererKind renderer)
+        RendererKind renderer, string host)
     {
         run.Draw(0, Hud(run.White));
         WindowSceneRun.Close(new Render3DSurface(window, WindowSceneRun.Shadows(), renderer), renderer);
@@ -261,20 +257,23 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 
         var device = (CppMetalDevice)window.GpuDevice;
         MetalWindowFrameFixture.CommandHold? hold = null;
-        using var leaving = new WindowSceneRun(fixture, window, renderer);
-        leaving.Draw(0, Hud(leaving.White), beforeRecord: commands => hold = fixture.HoldCommands(device, commands));
-        using (var completion = device.Factory.CreateFence())
+        void Release() => Interlocked.Exchange(ref hold, null)?.Dispose();
+        using var leaving = new WindowSceneRun(fixture, window, renderer, host);
+        using var completion = device.Factory.CreateFence();
+        using var last = device.Factory.CreateCommandList();
+        try
         {
-            using var last = device.Factory.CreateCommandList();
+            leaving.Draw(0, Hud(leaving.White), beforeRecord: commands => hold = fixture.HoldCommands(device, commands));
             last.Begin();
             last.End();
             device.Submit(last, completion);
             Assert.False(completion.Signaled);
             // Disposal waits for the GPU, so the held frame has to finish while it does.
-            using var release = new Timer(_ => hold!.Dispose(), null, 250, Timeout.Infinite);
+            using var release = new Timer(_ => Release(), null, 250, Timeout.Infinite);
             WindowSceneRun.Close(leaving.Surface, renderer);
             Assert.True(completion.Signaled);
         }
+        finally { Release(); }
         run.Draw(2, Hud(run.White));
         return Assert.Single(leaving.Read());
     }
@@ -288,7 +287,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
             var window = WindowSceneHost.Open(fixture, host);
             var device = (CppMetalDevice)window.GpuDevice;
             ulong identity = device.Identity;
-            var run = new WindowSceneRun(fixture, window, renderer);
+            var run = new WindowSceneRun(fixture, window, renderer, host);
             run.Draw(0, Hud(run.White));
             run.Draw(1, Hud(run.White));
             closed.Add(run.Read());

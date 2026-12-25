@@ -1102,7 +1102,7 @@ roster requires each of these results on each leg.
 ### Native 3D scenes in a window
 
 Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
-compare every frame under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
+compare the frames they read under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
 Vulkan window yet. There, as on Metal, `NativeRendererWindowFormatTests` covers the BGRA8 format of the usual window
 offscreen.
 
@@ -1110,18 +1110,21 @@ offscreen.
 | --- | --- | --- | --- |
 | `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
 | `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
-| `silk`, `native` (SDL), visible | Yes, shown | Real ones the system composites | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+| `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
 does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
 a `Render3DPreview` drawn by the 2D pass, scenes disposed unused or with their last frame in flight, and a window closed
-with a live scene. The game rows run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a
-resize, and compare three frames that a capture tap reads. The first frame after a resize still goes into the old extent
-on both renderers, because Metal applies a new extent with the next present.
+with a live scene. Each frame that is read has to have a drawable on `layer` and none in a hidden window. The game rows
+run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a resize, and compare three frames that
+a capture tap reads. The first frame after a resize still goes into the old extent on both renderers, because Metal
+applies a new extent with the next present.
 
 The visible rows show a window for a few seconds and can take the focus, so they need
 `KE_METAL_VISIBLE_WINDOW_DIR`, the absolute path of a folder. They write their captures and a `result.<host>.json`
-there. The window has to stay uncovered on a display that is awake, or the run stops with the frame that had no
+there, with the drawables the run got, the frames it handed over and the time at which the system says it showed the last
+one. Only that time proves a frame on the display. The rows do not judge it, because the system reports it late or never.
+The window has to stay uncovered on a display that is awake, or the run stops at the first frame it reads without a
 drawable. The hosted window contract step sets the variable and requires every row above.
 
 ### Metal Cocoa window-system probe

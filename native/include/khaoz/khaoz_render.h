@@ -1501,9 +1501,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
 /* largest grid with BLOCK_COUNT. BLOCK_COUNT also refuses more bounded surfaces, or parts of outline groups, than */
-/* still fit the buffer their slots go to, the first outline group whose poses find no room, and the first skin in */
-/* view or casting that finds none for its slot of 8448 bytes. With CPU skinning both count by their deformed */
-/* vertices. descriptor_value names the skin or group, expected what still fits and actual what it asks for. */
+/* still fit the buffer their slots go to, the first outline group whose drawn skins find no room for their poses, */
+/* and the first skin in view or casting that finds none for its slot of 8448 bytes, whether a shadow map keeps the */
+/* caster or not. Both count in slots, or with CPU skinning in deformed vertices. descriptor_value names the skin or */
+/* group, expected what still fits and actual what it asks for. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */

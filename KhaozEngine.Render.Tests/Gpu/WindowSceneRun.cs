@@ -23,15 +23,18 @@ internal sealed class WindowSceneRun : IDisposable
     readonly AppWindow _window;
     readonly CppMetalDevice _device;
     readonly RendererKind _renderer;
+    readonly bool _drawables;
     readonly Frame _frame = new();
     readonly IGpuCommandList _commands;
     readonly Render2DSurface _canvas;
     readonly Action<int> _draw;
     readonly List<(ulong Digest, IGpuBuffer Pixels, uint Width, uint Height)> _reads = [];
 
-    internal WindowSceneRun(MetalWindowFrameFixture fixture, AppWindow window, RendererKind renderer)
+    internal WindowSceneRun(MetalWindowFrameFixture fixture, AppWindow window, RendererKind renderer, string host)
     {
         (_fixture, _window, _renderer) = (fixture, window, renderer);
+        // A hidden window has no drawable, so its frames go into the device's own texture.
+        _drawables = host == WindowSceneHost.Layer;
         _device = Assert.IsAssignableFrom<CppMetalDevice>(window.GpuDevice);
         _commands = _device.Factory.CreateCommandList();
         _canvas = new Render2DSurface(window);
@@ -46,9 +49,6 @@ internal sealed class WindowSceneRun : IDisposable
 
     /// <summary>The drawable textures the captured frames were drawn into, which only the fixture's layer reports.</summary>
     internal HashSet<nuint> Drawables { get; } = [];
-
-    /// <summary>How many captured frames had a drawable. The others went into the device's own texture.</summary>
-    internal int DrawableFrames { get; private set; }
 
     internal static ShadowSettings Shadows() => new()
     {
@@ -67,7 +67,7 @@ internal sealed class WindowSceneRun : IDisposable
         return NativeRendererResolveTests.Stage(scene);
     }
 
-    /// <summary>Runs one frame through the window's own phases. A suppressed one prepares and records nothing.</summary>
+    /// <summary>Runs one frame through the window's own phases. A suppressed one is prepared and never recorded.</summary>
     internal void Draw(int index, Action<SpriteBatch, Frame>? hud = null, Action<int>? beforeScene = null,
         Action<int>? insideScene = null, Action<IGpuCommandList>? beforeRecord = null, bool suppressed = false,
         bool hostClears = true) => Run(frame =>
@@ -121,9 +121,9 @@ internal sealed class WindowSceneRun : IDisposable
         var pixels = _device.Factory.CreateBuffer(new(Pitch(target.Width) * target.Height, GpuBufferUsage.Staging));
         _reads.Add((digest, pixels, target.Width, target.Height));
         _fixture.CopyDrawable(_device, commands, pixels);
-        if ((_device.ReadPresentation().flags & (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE) == 0) return;
-        DrawableFrames++;
-        Drawables.Add(_fixture.AcquiredDrawableTexture());
+        Assert.Equal(_drawables, (_device.ReadPresentation().flags
+            & (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE) != 0);
+        if (_drawables) Drawables.Add(_fixture.AcquiredDrawableTexture());
     }
 
     internal IReadOnlyList<WindowPixels> Read()

@@ -1360,9 +1360,10 @@ color, the width in display pixels, what hides the border, the range of its part
 the internal image exceeds the displayed one, which the producer takes so that it matches .NET bit for bit. Part rows
 (kind 39) are 120 bytes: a mesh key, a transform with the exact integer anchor of a rigid row, the dissolve pair, the
 kind of mesh, the interior flag of a rigid part and the bones of a skinned one. Prepare refuses a range that ends
-outside the part rows with `OUTLINE_PART_RANGE` and names the group. Groups can share parts and take a slot and a pose
-of their own for each. The first group whose slots, poses or deformed vertices no longer fit their buffer is refused
-with `BLOCK_COUNT`, and so is the first skin, in view or casting, whose pose slot or deformed vertices do not fit.
+outside the part rows with `OUTLINE_PART_RANGE` and names the group. Groups can share parts. Each takes a slot of its own
+for every part, and a pose for every skin of them that draws. The first group whose slots, poses or deformed vertices no
+longer fit their buffer is refused with `BLOCK_COUNT`, and so is the first skin, in view or casting, whose pose slot or
+deformed vertices do not fit.
 
 The outline bones (kind 60) are 64-byte matrices, composed like those of the bone palette. They are a stream of their
 own, because an outline keeps the pose its caller gave it, which can differ from the pose of the body, and needs no

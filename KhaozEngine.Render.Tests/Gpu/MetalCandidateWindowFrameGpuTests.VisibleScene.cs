@@ -52,7 +52,8 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
                 frames = compared.Select(entry => new
                 {
                     name = entry.Key, managed[entry.Key].Width, managed[entry.Key].Height,
-                    entry.Value.MaxChannelDifference, entry.Value.PixelsAboveOne, entry.Value.Passed,
+                    SamePacket = managed[entry.Key].Digest == native[entry.Key].Digest,
+                    entry.Value.MaxChannelDifference, entry.Value.PixelsAboveOne, SamePixels = entry.Value.Passed,
                 }),
             }, new JsonSerializerOptions { WriteIndented = true }));
         }

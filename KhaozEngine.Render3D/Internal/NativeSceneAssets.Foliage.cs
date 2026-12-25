@@ -1,7 +1,6 @@
 using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
-using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Native.Interop.khaoz_assets_foliage_patch_flags;
@@ -22,7 +21,7 @@ internal sealed partial class NativeSceneAssets
         catch (NativeRendererException error) when (error.Reason
             is NativeRendererRefusal.AssetGpuFailure or NativeRendererRefusal.AssetHostAllocation)
         {
-            ReportFoliageFailure(error);
+            _unreported.Add($"Could not upload a foliage batch. {error.Message}");
         }
     }
 
@@ -61,17 +60,5 @@ internal sealed partial class NativeSceneAssets
 
         static void Put<T>(Span<float> target, in T value) where T : unmanaged =>
             MemoryMarshal.Write(MemoryMarshal.AsBytes(target), in value);
-    }
-
-    static void ReportFoliageFailure(Exception failure)
-    {
-        try
-        {
-            Log.For<NativeSceneAssets>().Error($"Could not upload a foliage batch. {failure.Message}");
-        }
-        catch
-        {
-            // A caller-supplied clock can throw while reporting.
-        }
     }
 }

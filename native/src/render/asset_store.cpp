@@ -460,7 +460,12 @@ gfx::texture_handle asset_store::albedo_of(const material_entry& material) const
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
     const auto found = mesh_keys_.find(caller_key);
-    return found == mesh_keys_.end() ? std::nullopt : mesh(found->second);
+    return found == mesh_keys_.end() || !in_packet(found->second) ? std::nullopt : mesh(found->second);
+}
+
+foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {
+    const auto batch = foliage_.published(caller_key);
+    return in_packet(batch.token) ? batch : foliage_batch_view{};
 }
 
 outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const noexcept {

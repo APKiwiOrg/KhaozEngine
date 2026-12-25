@@ -1,4 +1,5 @@
 #include "frame_packet.hpp"
+#include "asset_checks.hpp"
 #include "buffer_limits.hpp"
 #include "frame_packet_blocks.hpp"
 #include "outline_rows.hpp"
@@ -691,6 +692,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.temporal_resolve = temporal_resolve;
     frame.results = results;
     frame.required_features = required_features;
+    frame.newest_asset = newest_asset();
     frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty(),
                               frame.temporal.resolve() ? &temporal_resolve : nullptr);
     frame.images.environment.pack(frame.view, environment, frame.post);

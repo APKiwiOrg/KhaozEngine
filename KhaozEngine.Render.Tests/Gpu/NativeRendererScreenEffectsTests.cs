@@ -16,6 +16,26 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("GpuCandidate", "Required")]
 public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
 {
+    sealed class AskedTransition(IScreenTransition inner, Action asked) : IScreenTransition
+    {
+        public TransitionPhase Phase => inner.Phase;
+        public bool IsActive
+        {
+            get
+            {
+                asked();
+                return inner.IsActive;
+            }
+        }
+        public float Cover => inner.Cover;
+        public ScreenTransitionStyle Style => inner.Style;
+        public Color Color => inner.Color;
+        public void Begin() => inner.Begin();
+        public void Update(float dt, bool destinationReady) => inner.Update(dt, destinationReady);
+        public event Action? Swapped { add => inner.Swapped += value; remove => inner.Swapped -= value; }
+        public event Action? Completed { add => inner.Completed += value; remove => inner.Completed -= value; }
+    }
+
     internal const string DistortionFixture = nameof(GoldenSnapshotTests.Golden3D_Distortion);
 
     [NativeRendererCandidateTheory]
@@ -111,6 +131,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
     [InlineData("solid")]
     [InlineData("frozen")]
     [InlineData("invalid")]
+    [InlineData("draws when asked")]
     public void TransitionCoversDisplayLinesAndRetainsTheOrigin(string style)
     {
         using var gpu = OpenCandidate();
@@ -126,9 +147,15 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
             post.Hdr.Enabled = style != "solid";
             scene.Camera.Frame(Vector3.Zero, new Vector3(4f, 3f, 4f));
             var box = scene.LoadMesh(MeshPrimitives.Box());
-            IScreenTransition transition = style == "solid"
+            IScreenTransition transition = style is "solid" or "draws when asked"
                 ? new HardBlink(.5f, 0f, .5f, new Color(.32f, .83f, .16f, .62f))
                 : new CameraDissolve(0f, 1f);
+            Action? draw = null;
+            if (style == "draws when asked") transition = new AskedTransition(transition, () =>
+            {
+                draw?.Invoke();
+                draw = null;
+            });
             scene.ScreenTransition = transition;
             return frame =>
             {
@@ -145,6 +172,7 @@ public sealed class NativeRendererScreenEffectsTests(ITestOutputHelper output)
                 if (style == "invalid" && frame == 3) post.RenderWidth = 161;
                 if (style == "invalid" && frame == 6) post.Hdr.Enabled = false;
                 if (frame > 1 || style == "invalid") transition.Update(.25f, true);
+                draw = () => scene.Draw(box, Matrix4x4.CreateTranslation(1.1f - frame * .2f, -.5f, .8f), new Color(.9f, .5f, .2f));
             };
         }, output, compareGolden: false, frames: 7, compareEveryFrame: true, compareUploads: CompareUploads);
         CheckValidation(gpu.GpuDevice);

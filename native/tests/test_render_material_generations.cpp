@@ -1,3 +1,4 @@
+#include "render/asset_checks.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render_assets_fixture.hpp"
 
@@ -118,6 +119,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             const gfx::recorder commands{renderer.gpu.borrow(), list.borrow()};
             constexpr uint32_t width = 4;
             prepared_frame frame;
+            frame.newest_asset = newest_asset();
             frame.post.flags = KHAOZ_RENDER_POST_HDR;
             frame.view.internal_width = width;
             frame.view.internal_height = width;

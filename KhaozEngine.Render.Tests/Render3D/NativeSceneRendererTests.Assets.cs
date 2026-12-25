@@ -110,11 +110,15 @@ public sealed partial class NativeSceneRendererTests
             scene.PrepareFrame(Width, Height);
             plantTokens = [.. plants.Select(batch => batch.NativeToken)];
             plants[1].Dispose();
+            // The key of the drawn mesh moves to another one after the frame was prepared, so nothing draws under it.
+            Assert.Equal(0, KhaozNative.khaoz_assets_mesh_unpublish(renderer, meshToken, null));
+            ulong successor = CreatePacketKeyProbe(renderer, device.Backend, textured, box);
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
             {
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out var frame));
-                Assert.Equal(4u, frame.RecordResults.recorded_draw_count);
+                Assert.Equal(3u, frame.RecordResults.recorded_draw_count);
             }
+            Assert.Equal(0, KhaozNative.khaoz_assets_release(renderer, successor, null));
 
             plants[0].Dispose();
             foreach (ulong token in plantTokens) Assert.Equal(0, KhaozNative.khaoz_assets_foliage_batch_unpublish(renderer, token, null));

@@ -58,13 +58,10 @@ const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t progra
 // could draw with.
 bool any_patch(const pass_context& context, const auto& visit) {
     auto& assets = context.renderer.assets;
-    const auto published = assets.foliage().lookup();
-    const auto& foliage = context.frame.images.foliage;
-    for (std::size_t index = 0; index < foliage.draws.size(); ++index) {
-        const auto batch = foliage.packed_batch(index, published);
+    for (const auto& row : context.frame.images.foliage.draws) {
+        const auto batch = assets.foliage_for_packet(row.batch_key);
         if (batch.token == 0)
             continue;
-        const auto& row = foliage.draws[index];
         const auto& patch = batch.patches[row.patch];
         const auto mesh = assets.mesh_for_packet(patch.mesh_key);
         if (mesh && !mesh->ground.is_ground() && visit(row, batch, patch, *mesh))

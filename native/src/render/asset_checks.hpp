@@ -17,11 +17,19 @@ namespace khaoz::render {
 inline constexpr auto asset_token_tag = uint64_t{0xa0};
 inline constexpr auto asset_token_shift = 56u;
 
-inline resource_token next_asset_token(khaoz_assets_kind kind) {
-    constexpr auto maximum_generation = (uint64_t{1} << asset_token_shift) - 1u;
+inline constexpr auto asset_generation_mask = (uint64_t{1} << asset_token_shift) - 1u;
+
+inline std::atomic_uint64_t& next_asset_generation() noexcept {
     static std::atomic_uint64_t generation{1};
-    const auto value = generation.fetch_add(1, std::memory_order_relaxed);
-    if (value > maximum_generation)
+    return generation;
+}
+
+// The generation of the asset that was made last, whatever its kind.
+inline uint64_t newest_asset() noexcept { return next_asset_generation().load(std::memory_order_relaxed) - 1; }
+
+inline resource_token next_asset_token(khaoz_assets_kind kind) {
+    const auto value = next_asset_generation().fetch_add(1, std::memory_order_relaxed);
+    if (value > asset_generation_mask)
         throw std::bad_alloc{};
     return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | value;
 }

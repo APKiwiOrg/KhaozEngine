@@ -104,8 +104,7 @@ void foliage_upload::record(pass_context& context) {
     stats.uniform_upload_bytes = static_cast<uint32_t>(bytes.size());
     stats.instance_upload_bytes = claimed;
     stats.reads_history = reads_history ? 1U : 0U;
-    if (!casting_.empty())
-        context.diagnostics.foliage_shadow.emplace().caster_count = static_cast<uint32_t>(casting_.size());
+    context.diagnostics.foliage_shadow.caster_count = static_cast<uint32_t>(casting_.size());
 }
 
 uint64_t foliage_upload::claim_instances(pass_context& context) {

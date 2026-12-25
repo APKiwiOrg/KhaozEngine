@@ -70,7 +70,7 @@ struct recorded_frame_values {
     std::optional<khaoz_render_water_volumes> water_volumes;
     std::optional<khaoz_render_water_caustics> water_caustics;
     std::optional<khaoz_render_foliage_stats> foliage;
-    std::optional<khaoz_render_foliage_shadow_stats> foliage_shadow;
+    khaoz_render_foliage_shadow_stats foliage_shadow{}; // Three passes count in it.
     // Images that the targets of the record keep.
     std::optional<recorded_lut> outline_coverage;
     std::optional<recorded_lut> outline_visible;
@@ -141,7 +141,11 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     {KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES, read_recorded_value<&recorded_frame_values::water_volumes>},
     {KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, read_recorded_value<&recorded_frame_values::water_caustics>},
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE, read_recorded_value<&recorded_frame_values::foliage>},
-    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW, read_recorded_value<&recorded_frame_values::foliage_shadow>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SHADOW,
+     [](const recorded_frame_diagnostics& diagnostics) noexcept {
+         const auto& stats = diagnostics.foliage_shadow;
+         return stats.caster_count == 0 ? std::span<const std::byte>{} : std::as_bytes(std::span{&stats, 1});
+     }},
     // The renderer reads armed counts and outline images from the GPU. A record without them has no payload.
     {KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS, read_nothing},
     {KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE, read_nothing},

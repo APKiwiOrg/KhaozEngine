@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
-#include <random>
 #include <span>
 #include <vector>
 
@@ -20,7 +19,6 @@ namespace {
 using namespace khaoz::render;
 using namespace khaoz::render::test;
 
-constexpr uint32_t casts = KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS;
 constexpr uint64_t shrub = first_mesh_key;
 constexpr uint64_t fern = first_mesh_key + 1;
 constexpr float infinite = std::numeric_limits<float>::infinity();
@@ -37,12 +35,17 @@ struct planting {
     std::vector<instance> instances;
     std::vector<khaoz_assets_foliage_patch> patches;
 
-    planting& patch(uint64_t mesh, uint32_t flags, std::initializer_list<float> places, float motion = 0.5F) {
+    planting& casting(uint64_t mesh, std::initializer_list<float> places, float motion = 0.5F) {
+        silent(mesh, places, motion);
+        patches.back().flags = KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS;
+        return *this;
+    }
+
+    planting& silent(uint64_t mesh, std::initializer_list<float> places, float motion = 0.5F) {
         khaoz_assets_foliage_patch row{};
         row.mesh_key = mesh;
         row.first_instance = static_cast<uint32_t>(instances.size());
         row.instance_count = static_cast<uint32_t>(places.size());
-        row.flags = flags;
         patches.push_back(row);
         for (const float x : places) {
             auto& plant = instances.emplace_back();
@@ -89,12 +92,17 @@ class grove {
         return token;
     }
 
-    [[nodiscard]] casting_patch submit(khaoz_render_resource_token token, uint32_t patch, uint32_t count) const {
+    struct shown {
+        uint32_t patch;
+        uint32_t count;
+    };
+
+    [[nodiscard]] casting_patch submit(khaoz_render_resource_token token, shown plants) const {
         const auto batch = assets().foliage().batch(token);
         khaoz_render_foliage_draw row{};
-        row.patch = patch;
-        row.instance_count = count;
-        return {row, batch, present(assets().plant_mesh(batch.patches[patch].mesh_key))};
+        row.patch = plants.patch;
+        row.instance_count = plants.count;
+        return {row, batch, present(assets().plant_mesh(batch.patches[plants.patch].mesh_key))};
     }
 
     [[nodiscard]] asset_store& assets() const { return resolve(scene_.renderer).assets; }
@@ -143,25 +151,20 @@ class lamp {
 TEST_SUITE("RenderFoliageShadows") {
     TEST_CASE("ACascadeTakesABoxFromAnywhereBeforeItsNearPlane") {
         const frustum_planes cascade{identity, near_plane::skipped};
-        CHECK(cascade.intersects_box({-0.2F, -0.2F, 0.2F}, {0.2F, 0.2F, 0.8F}, {}));
-        CHECK(cascade.intersects_box({-0.2F, -0.2F, -3}, {0.2F, 0.2F, -2}, {}));
+        CHECK(cascade.intersects_box({-0.2F, -0.2F, 0.2F}, {0.2F, 0.2F, 0.8F}));
+        CHECK(cascade.intersects_box({-0.2F, -0.2F, -3}, {0.2F, 0.2F, -2}));
         // Each side of the planes takes the corner that reaches farthest in.
-        CHECK(cascade.intersects_box({0.5F, 0, 0.2F}, {3, 1, 0.8F}, {}));
-        CHECK(cascade.intersects_box({-3, 0, 0.2F}, {-0.5F, 1, 0.8F}, {}));
-        CHECK_FALSE(cascade.intersects_box({3, 0, 0}, {4, 1, 1}, {}));
-        CHECK_FALSE(cascade.intersects_box({0, 0, 2}, {1, 1, 3}, {}));
+        CHECK(cascade.intersects_box({0.5F, 0, 0.2F}, {3, 1, 0.8F}));
+        CHECK(cascade.intersects_box({-3, 0, 0.2F}, {-0.5F, 1, 0.8F}));
+        CHECK_FALSE(cascade.intersects_box({3, 0, 0}, {4, 1, 1}));
+        CHECK_FALSE(cascade.intersects_box({0, 0, 2}, {1, 1, 3}));
         const frustum_planes camera{identity};
-        CHECK_FALSE(camera.intersects_box({-0.2F, -0.2F, -3}, {0.2F, 0.2F, -2}, {}));
-        // The planes start at the render origin, and a patch keeps its place in the world.
-        const frame_vec3 minimum{4095.8F, -0.2F, 0.2F};
-        const frame_vec3 maximum{4096.2F, 0.2F, 0.8F};
-        CHECK_FALSE(cascade.intersects_box(minimum, maximum, {}));
-        CHECK(cascade.intersects_box(minimum, maximum, {4096, 0, 0}));
+        CHECK_FALSE(camera.intersects_box({-0.2F, -0.2F, -3}, {0.2F, 0.2F, -2}));
     }
 
     TEST_CASE("TheRestPoseKeepsTheTransformsOfTheCastingPlants") {
         planting plants;
-        plants.patch(shrub, casts, {1, 2}).patch(shrub, 0, {3}).patch(fern, casts, {4});
+        plants.casting(shrub, {1, 2}).silent(shrub, {3}).casting(fern, {4});
         const foliage_rest_pose rest{plants.patches, std::as_bytes(std::span{plants.instances})};
         REQUIRE(rest.plants().size() == 3);
         CHECK(rest.first(0) == 0);
@@ -169,9 +172,9 @@ TEST_SUITE("RenderFoliageShadows") {
         for (const auto [plant, instance] : {std::array{0U, 0U}, std::array{1U, 1U}, std::array{2U, 3U}})
             CHECK(std::ranges::equal(rest.plants()[plant], std::span{plants.instances[instance]}.first<16>()));
 
-        planting silent;
-        silent.patch(shrub, 0, {1});
-        CHECK(foliage_rest_pose(silent.patches, std::as_bytes(std::span{silent.instances})).plants().empty());
+        planting grass;
+        grass.silent(shrub, {1});
+        CHECK(foliage_rest_pose(grass.patches, std::as_bytes(std::span{grass.instances})).plants().empty());
     }
 
     TEST_CASE("TheCasterIndexAnswersWhatAWalkOverEveryCasterAnswers") {
@@ -183,10 +186,11 @@ TEST_SUITE("RenderFoliageShadows") {
             casters.push_back({{x, 0, 0}, 1});
         for (const float radius : {12.0F, not_a_number, infinite})
             casters.push_back({{13, 0, 0}, radius});
-        std::mt19937 random{5741};
+        uint32_t scattered = 5741;
         const auto between = [&](int lowest, int highest) {
             const auto range = static_cast<uint32_t>(highest - lowest + 1);
-            return static_cast<float>(lowest + static_cast<int>(random() % range));
+            scattered = scattered * 1664525U + 1013904223U;
+            return static_cast<float>(lowest + static_cast<int>((scattered >> 16U) % range));
         };
         // A caster as wide as a cell still stands in one, and a light has to look for it that far out.
         const auto radius_of = [](uint32_t number) { return number % 19 == 0 ? 12.0F : number % 4 == 0 ? 8.0F : 0.5F; };
@@ -241,19 +245,17 @@ TEST_SUITE("RenderPointCasterIndex") {
         {
             grove scene{device.id};
             planting mixed;
-            mixed.patch(shrub, casts, {0, 1, 2})
-                .patch(shrub, 0, {9})
-                .patch(shrub, casts, {3, 4})
-                .patch(fern, casts, {5});
+            mixed.casting(shrub, {0, 1, 2}).silent(shrub, {9}).casting(shrub, {3, 4}).casting(fern, {5});
             planting alone;
-            alone.patch(fern, casts, {6});
+            alone.casting(fern, {6});
             const auto first = scene.plant(mixed);
             const auto second = scene.plant(alone);
             lamp light;
             const point_shadow_shape wide{.center = {3, 1, 0}, .radius = 20};
             // The shorter submission of a patch adds nothing to the longer one, whichever came first.
-            const std::array plants{scene.submit(first, 2, 2),  scene.submit(first, 0, 2), scene.submit(first, 0, 3),
-                                    scene.submit(second, 0, 1), scene.submit(first, 3, 1), scene.submit(first, 0, 1)};
+            const std::array plants{scene.submit(first, {2, 2}), scene.submit(first, {0, 2}),
+                                    scene.submit(first, {0, 3}), scene.submit(second, {0, 1}),
+                                    scene.submit(first, {3, 1}), scene.submit(first, {0, 1})};
             using row = std::array<std::size_t, 2>;
             CHECK(light.row(scene, plants, wide) == row{7, 3});
             CHECK(light.row(scene, std::span{plants}.subspan(1, 1), wide) == row{2, 1});
@@ -270,18 +272,19 @@ TEST_SUITE("RenderPointCasterIndex") {
         {
             grove scene{device.id};
             const auto planted = [&](uint64_t mesh, std::initializer_list<float> places, float motion) {
-                return scene.plant(planting{}.patch(mesh, casts, places, motion));
+                return scene.plant(planting{}.casting(mesh, places, motion));
             };
             lamp light;
-            const auto known = [&](khaoz_render_resource_token batch, uint32_t count, uint32_t slot = 0) {
-                auto patch = scene.submit(batch, 0, count);
-                patch.row.uniform_slot = slot;
-                patch.row.cull_radius = static_cast<float>(slot);
+            const auto known = [&](khaoz_render_resource_token batch, uint32_t count) {
+                const auto patch = scene.submit(batch, {0, count});
                 return light.signature(scene, std::span{&patch, 1});
             };
             const auto calm = planted(shrub, {1, 2, 50}, 0.25F);
             const auto still = known(calm, 3);
-            CHECK(known(calm, 3, 4) == still);
+            auto elsewhere = scene.submit(calm, {0, 3});
+            elsewhere.row.uniform_slot = 4;
+            elsewhere.row.cull_radius = 4;
+            CHECK(light.signature(scene, std::span{&elsewhere, 1}) == still);
             CHECK(known(planted(shrub, {1, 2, 50}, 0.75F), 3) == still);
             // The third plant stands beyond the light.
             CHECK(known(calm, 2) == still);

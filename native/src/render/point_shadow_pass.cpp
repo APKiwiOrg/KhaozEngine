@@ -183,8 +183,7 @@ void point_shadow_pass::record_atlas_rows(pass_context& context) {
             const auto [rigid, plants, skinned] = draw_face(context, draw_rows_[index], {0, face_set, offset});
             context.result.recorded_draw_count += rigid + plants + skinned;
             counts.face_draws += rigid + plants + skinned;
-            if (plants != 0)
-                context.diagnostics.foliage_shadow.value().point_draw_count += plants;
+            context.diagnostics.foliage_shadow.point_draw_count += plants;
             counts.transient_rigid_draws += row.transient ? rigid : 0U;
             skinned_draws += skinned;
         }

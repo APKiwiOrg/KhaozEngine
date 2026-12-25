@@ -17,7 +17,7 @@ namespace {
 constexpr std::array program_names{std::string_view{"foliage.cascade"}, std::string_view{"foliage.cascade-cutout"}};
 constexpr std::array dynamic_slots{dynamic_uniform{0, 0}, dynamic_uniform{1, 0}};
 
-constexpr std::size_t place(const mesh_view& mesh) noexcept { return mesh.cuts_out_shadow() ? 1 : 0; }
+std::size_t place(const mesh_view& mesh) noexcept { return mesh.cuts_out_shadow() ? 1 : 0; }
 
 } // namespace
 
@@ -88,14 +88,14 @@ void cascade_foliage::draw(pass_context& context, uint32_t cascade) {
         return;
     const auto& commands = context.commands;
     const auto origin = xyz(context.frame.view.render_origin);
-    auto& stats = context.diagnostics.foliage_shadow.value();
+    auto& stats = context.diagnostics.foliage_shadow;
     const frame_pipeline* bound = nullptr;
     for (const auto& item : uploads_.casting()) {
         const auto& [row, batch, mesh] = item;
         const auto minimum = xyz(row.bounds_min);
         const auto maximum = xyz(row.bounds_max);
         if (!within_capture(minimum, maximum, context.frame.shadow_capture) ||
-            !volumes_.at(cascade).intersects_box(minimum, maximum, origin))
+            !volumes_.at(cascade).intersects_box(minimum - origin, maximum - origin))
             continue;
         const auto index = place(mesh);
         const auto& used = programs_.at(index);

@@ -25,7 +25,7 @@ void point_shadow_foliage::collect(std::span<const casting_patch> patches, const
         auto& state = batches_[patch.batch.token];
         state.patches.resize(patch.batch.patches.size());
         state.spheres.resize(patch.batch.rest->plants().size());
-        if (!state.patches[patch.row.patch].slot)
+        if (!state.patches[patch.row.patch].placed)
             place(state, patch.batch, assets);
         measure(state, patch, fused);
         if (!state.source) {
@@ -43,10 +43,11 @@ void point_shadow_foliage::place(batch_state& state, const foliage_batch_view& b
     state.origin.reset();
     for (std::size_t index = 0; index < state.patches.size(); ++index) {
         const auto& patch = batch.patches[index];
-        auto& slot = state.patches[index].slot;
-        if (!casts_shadow(patch) || (!slot && !assets.plant_mesh(patch.mesh_key)))
+        auto& known = state.patches[index];
+        if (!casts_shadow(patch) || (!known.placed && !assets.plant_mesh(patch.mesh_key)))
             continue;
-        slot = state.placed;
+        known.placed = true;
+        known.slot = state.placed;
         state.placed += patch.instance_count;
     }
 }
@@ -83,7 +84,7 @@ void point_shadow_foliage::add_plants(point_caster_index& index) {
         const auto& patch = patches_[item.patch];
         const auto& state = *sources_[item.source].state;
         const auto first = patch.batch.rest->first(patch.row.patch);
-        const auto slot = state.patches[patch.row.patch].slot.value();
+        const auto slot = state.patches[patch.row.patch].slot;
         for (uint32_t plant = 0; plant < item.count; ++plant) {
             plants_.push_back({item.source, item.patch, first + plant, slot + plant});
             index.add(state.spheres[first + plant]);
@@ -142,12 +143,12 @@ void point_shadow_foliage::upload_plants(pass_context& context) {
         images_.resize(start + state.placed);
         const auto& batch = patches_[item.patch].batch;
         for (uint32_t index = 0; index < state.patches.size(); ++index) {
-            const auto slot = state.patches[index].slot;
-            if (!slot)
+            const auto& known = state.patches[index];
+            if (!known.placed)
                 continue;
             const auto plants =
                 batch.rest->plants().subspan(batch.rest->first(index), batch.patches[index].instance_count);
-            std::ranges::transform(plants, images_.begin() + static_cast<std::ptrdiff_t>(start + *slot),
+            std::ranges::transform(plants, images_.begin() + static_cast<std::ptrdiff_t>(start + known.slot),
                                    [&](const plant_transform& transform) {
                                        rigid_image image{.model = transform, .tint = {1, 1, 1, 1}};
                                        for (std::size_t axis = 0; axis < origin.size(); ++axis)
@@ -161,7 +162,7 @@ void point_shadow_foliage::upload_plants(pass_context& context) {
     if (images_.empty())
         return;
     const auto bytes = std::as_bytes(std::span{images_});
-    context.diagnostics.foliage_shadow.value().point_upload_bytes = bytes.size();
+    context.diagnostics.foliage_shadow.point_upload_bytes = bytes.size();
     context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES, bytes);
 }
 

@@ -51,7 +51,8 @@ class point_shadow_foliage {
   private:
     // A caller can create the mesh of a patch after the batch, so what depends on it waits for the first use.
     struct patch_state {
-        std::optional<uint32_t> slot;             // Of its first plant in the buffer.
+        bool placed{};
+        uint32_t slot{};                          // Of its first plant in the buffer, once it is placed.
         std::optional<mesh_shadow_bounds> bounds; // Of the mesh that its spheres were made from.
         bool fused{};
     };

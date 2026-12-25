@@ -124,17 +124,17 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
     [InlineData(LightShadowMode.Dynamic)]
-    public void PointShadowsWithInteriorCutStillRefuse(LightShadowMode mode)
+    public void PointShadowsWithLitVisibilityStillRefuse(LightShadowMode mode)
     {
         VerifyRefusal(64, 48, (scene, _) => RefusedNativeView.Request(scene), (scene, _) => scene.AddLight(Vector3.UnitY, Color.White, 3f, 1f, new LightShadow(mode, 0)),
-            shadows: null, Feature.InteriorCut);
+            shadows: null, Feature.LitVisibility);
     }
 
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(Feature.InteriorCut)]
-    public void ADissolveStillRefusesWithACut(NativeRendererFeature feature)
+    [InlineData(Feature.LitVisibility)]
+    public void ADissolveStillRefusesWithLitVisibility(NativeRendererFeature feature)
     {
         MeshHandle box = default;
         VerifyRefusal(64, 48, (scene, _) =>

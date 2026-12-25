@@ -458,6 +458,20 @@ PROP_CASES = {
     PROP_CLASS + f'PropFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("glowing panel", "glow that blooms", "welded facets")
 }
+INTERIOR_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererInteriorCutTests."
+INTERIOR_CASES = {
+    INTERIOR_CLASS + f'ACutMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "origin", "orthographic")
+} | {
+    INTERIOR_CLASS + f'AViewDrawsTheCutItAsksForPastAnotherOne(between: "{between}")'
+    for between in ("dropped", "refused", "later view")
+} | {
+    INTERIOR_CLASS + f'InteriorFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("colour", "colour and motion", "no opt in", "opted in miss", "reused scene", "rebased boundary",
+                    "cascade", "point", "cascade opt out", "point opt out", "reused shadows", "outline coverage",
+                    "extruded hull", "highlight opt out", "reused highlights", "hull below the top", "cell boundaries",
+                    "height boundaries")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -799,7 +813,7 @@ P2_POINT_LIGHT_CASES = {
     "(coordinate: 16777216)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithInteriorCutStillRefuse"
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithLitVisibilityStillRefuse"
     "(mode: Dynamic)",
 }
 P2_POINT_SHADOW_CASES = {
@@ -822,7 +836,7 @@ P3_DISSOLVE_CASES = {
     DISSOLVE_CLASS + f'AMovingDissolveMatchesManagedOnEveryOutput(row: "{row}")'
     for row in ("hdr", "ldr", "msaa", "motion", "occluded", "occluded_motion", "resolved", "combined")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithLitVisibility(feature: LitVisibility)",
 }
 
 # Growth on first use or later, the kind of creation the Vulkan fixture refuses, and how many of them a record makes.
@@ -1425,6 +1439,16 @@ REQUIRED = {
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedInteriorSetKeepsTheRecordedCutAndTheRetryDraws(next: "{following}", sets: {sets})'
+            for following, sets in (("first", 7), ("another", 6), ("none", 6))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AnInteriorFieldLivesAsLongAsManagedKeepsIt(extent: 48)",
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
             f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
             for frame, cpu, sets, pipelines in (
@@ -1618,7 +1642,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
-                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | INTERIOR_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]

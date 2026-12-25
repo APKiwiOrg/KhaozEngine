@@ -76,7 +76,9 @@ leaves the status, failure and texture bytes alone.
 Rigid draws dissolve natively on every one of these outputs, with their edge colour and complement, and their
 key and point shadows dissolve with them, inverted or not.
 Skinned draws and their shadows dissolve natively on these outputs too.
-Interior cut and foliage retain their respective feature refusals, dissolving or not.
+`Scene3D.InteriorCut` cuts rigid draws natively on these outputs, dissolving or not, in colour, motion, both shadow maps,
+silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
+loaded with its window. Foliage retains its feature refusal.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -249,7 +251,7 @@ Prepare can succeed for a frame that record refuses. The default `Post` settings
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
 frame contains still can be: coverage, foliage, splat ground, tile ground
 and terrain,
-an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
+the water parts named above, particles, billboards, beams, trails, overlay meshes,
 display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

@@ -19,6 +19,8 @@ public sealed partial class Scene3D
             w.Look.SwellAmplitude, w.Look.SwellWavelength, w.Look.WaveSource, w.Look.DeepColor)).ToArray());
     internal IReadOnlyList<ModelRenderer.PointLightData> LightsForTests => Array.AsReadOnly(_lights.ToArray());
     internal IReadOnlyList<ModelRenderer.InstanceData> RelativeInstancesForTests => Array.AsReadOnly(_instanceDataRelative.ToArray());
+    /// <summary>Has every packet ask for the visibility attachment native never draws, without a managed target for it.</summary>
+    internal bool DeclareLitVisibilityForTests { get; set; }
     internal void ResetCaptureFrameIndexForTests() => _frameIndex = 0;
     internal IReadOnlyList<RenderAnchor?> FoliageAnchorsForTests => Array.AsReadOnly(_foliageBatches.Select(b => b.PreparedAnchor).ToArray());
     internal int FoliageDrawCountForTests => _foliageDraws.Count;

@@ -31,6 +31,8 @@ public sealed class RendererPerfWorkflowContractTests
             Assert.True(System.IO.Directory.Exists(cache));
             Assert.StartsWith(".." + Path.DirectorySeparatorChar, Path.GetRelativePath(fixture.Directory, cache), StringComparison.Ordinal);
             Assert.Empty(fixture.Git("status", "--porcelain"));
+            var shell = fixture.Execute("bash", ["-c", "printf %s \"$XDG_CACHE_HOME\""]);
+            Assert.Equal((0, cache), shell);
             var otherResult = other.Execute("pwsh", ["-NoProfile", "-Command", "$env:XDG_CACHE_HOME"]);
             Assert.True(otherResult.Code == 0, otherResult.Output);
             otherCache = otherResult.Output.Trim();
@@ -230,7 +232,8 @@ public sealed class RendererPerfWorkflowContractTests
             var start = new ProcessStartInfo(executable) { WorkingDirectory = Directory, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (string arg in args) start.ArgumentList.Add(arg);
             foreach (var pair in Environment) start.Environment[pair.Key] = pair.Value;
-            if (executable == "pwsh") _powerShellCache.Apply(start);
+            // Every child needs it, because the workflow's own steps start pwsh through bash.
+            _powerShellCache.Apply(start);
             // The fixture cannot inherit a caller's native GPU enablement.
             start.Environment.Remove("KE_GPU_TESTS");
             using var process = Process.Start(start)!;

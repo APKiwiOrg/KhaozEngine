@@ -640,7 +640,13 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   `scripts/vulkan_crash_stack.py` runs these cases. It lets the kernel write a core dump, puts the native stack beside
   the result as `stack-<pid>.txt`, and names the place: `vkDestroyInstance`, code of a library that had left the
   process, or another one. The verdict shows it for each case. The first crash installs gdb and may take 60 seconds
-  for that, each later stack 15. If no stack could be read, the core dump stays in the evidence, up to 200 MB.
+  for that, each later stack 15. If no stack could be read, the record says why.
+- **No memory in the evidence.** This repository is public, and so is the evidence. A core dump therefore stays on the
+  machine and is deleted, also when the debugger fails or runs out of time. A dump of a process that the case did not
+  start is deleted unread. A filter lets only known lines of the debugger through, and turns each address in them into a
+  library and an offset. Such a place answers whether code of an unloaded driver was called. A register or stack word
+  that points into no library is left out. After each of these cases the collector also removes every new file from the
+  evidence folder that is neither its own nor vstest's, and `crash.json` names it.
 - **Native cases.** Each has 60 seconds before it counts as hung. One that the end of the group cuts off did not run. The
   receipt has the seconds of each.
 - **Pass.** A run is `clean` only if each process got through its whole selection. A test that did not run, a skipped

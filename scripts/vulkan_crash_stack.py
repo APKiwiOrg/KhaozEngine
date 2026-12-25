@@ -2,7 +2,6 @@
 
 import argparse
 from contextlib import contextmanager
-import gzip
 import json
 import os
 from pathlib import Path
@@ -18,7 +17,6 @@ from vulkan_hardware_host import KEEP_DRIVER, launch
 
 CORE_PATTERN = Path("/proc/sys/kernel/core_pattern")
 STACK_SECONDS = 60
-KEPT_DUMP_MB = 200
 VSTEST = "vstest.console.dll"
 # vstest keeps what a test host writes to its error stream out of the console, and the Vulkan loader writes there.
 HOST_ERROR = "Test host standard error line: "
@@ -26,10 +24,17 @@ HOST_ERROR = "Test host standard error line: "
 WITH_DUMPS = ("sh", "-c", 'sudo -n prlimit --pid $$ --core=unlimited:unlimited 2>/dev/null '
               '|| ulimit -S -c "$(ulimit -H -c)"; exec "$@"', "sh")
 FRAME = re.compile(r"^#(\d+)\s+(?:(0x[0-9a-f]+) in )?(<signal handler called>|\S+)")
+ADDRESS = re.compile(r"0x[0-9a-f]+")
+ARGUMENT = re.compile(r"\b(\w+)=(?!=)[^,)]*")
+OUTSIDE = "outside every library"
+# What vstest leaves in the folder of a run. The evidence is public, so any other new file is removed.
+VSTEST_FILES = "results.trx", "Sequence_*.xml"
+WORD_BYTES = 8
+THREADS, REGISTERS, SIGNAL, STACK = ("crashing thread", "every thread"), "registers", "signal", "stack memory"
 GDB = ("set pagination off", "set width 0", "set print frame-arguments none", "set backtrace past-main on",
-       "echo == crashing thread\\n", "bt 64", "echo == registers\\n", "info registers",
-       "echo == signal\\n", "p $_siginfo", "echo == stack memory\\n", "x/256ag $sp",
-       "echo == libraries\\n", "info sharedlibrary", "echo == every thread\\n", "thread apply all bt 64")
+       f"echo == {THREADS[0]}\\n", "bt 64", f"echo == {REGISTERS}\\n", "info registers",
+       f"echo == {SIGNAL}\\n", "p $_siginfo", f"echo == {STACK}\\n", "x/256ag $sp",
+       f"echo == {THREADS[1]}\\n", "thread apply all bt 64")
 
 
 def sudo(command, **options):
@@ -67,15 +72,19 @@ def library_events(lines):
     return events
 
 
-def unloaded_code(address, events):
-    """The library and offset an address belonged to, if that library had left the process."""
-    held = {}
+def code_at(address, events):
+    """The library and offset of an address, and whether that library had left the process by then."""
+    held = []
     for event in events:
-        key = Path(event["library"]).name
-        held[key] = {**held.get(key, {}), **event}
-    for name, last in held.items():
-        if last["event"] == "unload" and 0 <= address - last.get("base", address + 1) < last["size"]:
-            return f"{name}+{address - last['base']:#x}"
+        name = Path(event["library"]).name
+        if event["event"] == "load":
+            held.append({**event, "name": name, "left": False})
+        elif there := [library for library in held if library["name"] == name and not library["left"]]:
+            there[-1]["left"] = True
+    # An address of a library that left can belong to a later one.
+    for library in sorted(reversed(held), key=lambda library: library["left"]):
+        if 0 <= address - library["base"] < library["size"]:
+            return f"{library['name']}+{address - library['base']:#x}", library["left"]
     return None
 
 
@@ -92,9 +101,38 @@ def place(frames, events):
         return "unknown"
     if any(name == "vkDestroyInstance" for _, name, _ in frames):
         return "vkDestroyInstance"
-    if frames[0][0] and (code := unloaded_code(int(frames[0][0], 16), events)):
-        return f"unloaded code: {code}"
-    return "other"
+    code, left = frames[0][0] and code_at(int(frames[0][0], 16), events) or ("", False)
+    return f"unloaded code: {code}" if left else "other"
+
+
+def publishable(stack, events):
+    """What of the debugger's text may be public. A value of the process stays only as a place in a library."""
+    def where(word):
+        code, left = code_at(int(word, 16), events) or ("", False)
+        return f"{code} (unloaded)" if left else code
+
+    # A line that none of these branches can read is dropped.
+    kept, section, words = [], "", 0
+    for line in stack.splitlines():
+        if line in {f"== {name}" for name in (*THREADS, REGISTERS, SIGNAL, STACK)}:
+            section = line[3:]
+            kept.append(line)
+        elif section in THREADS:
+            if FRAME.match(line):
+                kept.append(ADDRESS.sub(lambda found: where(found[0]) or OUTSIDE, ARGUMENT.sub(r"\1=...", line)))
+            elif found := re.match(r"Thread \d+", line):
+                kept.append(found[0])
+        elif section == REGISTERS:
+            if (found := re.match(r"(\w+)\s+(0x[0-9a-f]+)", line)) and (code := where(found[2])):
+                kept.append(f"{found[1]} {code}")
+        elif section == SIGNAL:
+            kept += re.findall(r"\b(?:si_signo|si_code) = -?\d+", line)
+            kept += [f"si_addr = {where(word) or OUTSIDE}" for word in re.findall(r"\bsi_addr = (0x[0-9a-f]+)", line)[:1]]
+        elif section == STACK:
+            for word in re.findall(r"\t(0x[0-9a-f]+)", line):
+                kept += [f"sp+{words * WORD_BYTES:#x} {code}"] if (code := where(word)) else []
+                words += 1
+    return kept
 
 
 def remaining(deadline):
@@ -114,14 +152,8 @@ def install_debugger(deadline):
         apt("install", "-y", "--no-install-recommends", "gdb")
 
 
-def keep(dump, megabytes, folder):
-    """Without a stack the dump itself is the evidence, unless it is too large to upload."""
-    if megabytes <= KEPT_DUMP_MB:
-        with dump.open("rb") as source, gzip.open(folder / f"core-{dump.name.split('.')[2]}.gz", "wb", 1) as target:
-            shutil.copyfileobj(source, target)
-
-
-def read_dump(dump, events, folder, deadline):
+def read_dump(dump, events, deadline):
+    """What the evidence says about one crash, and the lines of its stack."""
     _, number, process, program = dump.name.split(".", 3)
     crash = {"signal": signal.Signals(int(number)).name, "process": int(process), "program": program.replace("!", "/"),
              "dump_mb": dump.stat().st_blocks * 512 >> 20}
@@ -132,17 +164,64 @@ def read_dump(dump, events, folder, deadline):
         crash["debugger_seconds"] = round(time.monotonic() - started, 1)
         started = time.monotonic()
         command = ["gdb", "--batch", "-nx", *(part for line in GDB for part in ("-ex", line)), crash["program"], str(dump)]
-        stack = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=remaining(deadline),
-                               env={**os.environ, "DEBUGINFOD_URLS": ""}).stdout.decode("utf-8", "replace")
+        read = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=remaining(deadline),
+                              env={**os.environ, "DEBUGINFOD_URLS": ""})
+        stack = read.stdout.decode("utf-8", "replace")
         crash["stack_seconds"] = round(time.monotonic() - started, 1)
+        if not crashing_frames(stack):
+            crash["error"] = f"the debugger named no frame, exit {read.returncode}"
     except (OSError, subprocess.SubprocessError) as error:
         crash["error"] = str(error)
-        partial = getattr(error, "stdout", None) or b""
-        stack = partial.decode("utf-8", "replace")
-        keep(dump, crash["dump_mb"], folder)
-    (folder / f"stack-{process}.txt").write_text(stack, encoding="utf-8")
-    frames = crashing_frames(stack)
-    return {**crash, "place": place(frames, events), "frames": [line for _, _, line in frames[:12]]}
+        stack = (getattr(error, "stdout", None) or b"").decode("utf-8", "replace")
+    lines = publishable(stack, events)
+    frames = [line for _, _, line in crashing_frames("\n".join(lines) + "\n")[:12]]
+    return {**crash, "place": place(crashing_frames(stack), events), "frames": frames}, lines
+
+
+def drop_unknown(folder, before, own):
+    """Remove each new file that is neither the collector's own nor vstest's, and return the names."""
+    dropped = []
+    for path in sorted(set(folder.rglob("*")) - before):
+        known = path in own or any(path.match(name) for name in VSTEST_FILES)
+        if path.is_symlink() or path.is_file() and not known:
+            path.unlink()
+            dropped.append(str(path.relative_to(folder)))
+    return dropped
+
+
+def watch(command, env, folder, seconds, stack_seconds, own, **options):
+    """Run the command, write what its crashes leave, and add each file written to the collector's own."""
+    def write(name, lines):
+        (folder / name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        own.add(folder / name)
+
+    with tempfile.TemporaryDirectory(prefix="ke-crash-") as scratch:
+        scratch = Path(scratch)
+        if any(Path(part).name == VSTEST for part in command):
+            command = [*command, f"--Diag:{scratch / 'vstest.log'};tracelevel=warning"]
+        env = {**env, "VK_LOADER_DEBUG": "all", "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
+        started = time.monotonic()
+        with dumps_in(scratch) as problem:
+            ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, **options)
+        elapsed = round(time.monotonic() - started, 1)
+        crashes, deadline = [], time.monotonic() + stack_seconds
+        for dump in sorted(scratch.glob("core.*")):
+            process = dump.name.split(".")[2]
+            loaded = scratch / f"libraries.{process}"
+            # The core pattern holds for the whole machine. Only a process of this command leaves such a record.
+            if loaded.is_file():
+                events = library_events(loaded.read_text(errors="replace").splitlines())
+                write(f"libraries-{process}.txt",
+                      [f"{event['event']} {event['library']} {event.get('base', 0):#x}" for event in events])
+                crash, stack = read_dump(dump, events, deadline)
+                write(f"stack-{process}.txt", stack)
+                crashes.append(crash)
+            dump.unlink()
+        if (scratch / "vstest.log").is_file():
+            lines = (scratch / "vstest.log").read_text(encoding="utf-8", errors="replace").splitlines()
+            write("host-errors.log", [line.partition(HOST_ERROR)[2] for line in lines if HOST_ERROR in line])
+    return {"driver_kept": env.get(KEEP_DRIVER) == "1", "how": ending.how, "code": ending.code, "seconds": elapsed,
+            "crashes": crashes, **({"error": problem} if problem else {})}, ending
 
 
 def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=None, show=lambda line: False):
@@ -150,29 +229,12 @@ def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=N
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     command = [str(part) for part in command]
-    with tempfile.TemporaryDirectory(prefix="ke-crash-") as scratch:
-        scratch = Path(scratch)
-        if any(Path(part).name == VSTEST for part in command):
-            command.append(f"--Diag:{scratch / 'vstest.log'};tracelevel=warning")
-        env = {**env, "VK_LOADER_DEBUG": "all", "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
-        started = time.monotonic()
-        with dumps_in(scratch) as problem:
-            ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, cwd=cwd, show=show)
-        elapsed = round(time.monotonic() - started, 1)
-        crashes, deadline = [], time.monotonic() + stack_seconds
-        for dump in sorted(scratch.glob("core.*")):
-            record = scratch / f"libraries.{dump.name.split('.')[2]}"
-            events = library_events(record.read_text(errors="replace").splitlines()) if record.is_file() else []
-            lines = [f"{event['event']} {event['library']} {event.get('base', 0):#x}" for event in events]
-            (folder / f"libraries-{dump.name.split('.')[2]}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
-            crashes.append(read_dump(dump, events, folder, deadline))
-            dump.unlink()
-        if (scratch / "vstest.log").is_file():
-            lines = (scratch / "vstest.log").read_text(encoding="utf-8", errors="replace").splitlines()
-            errors = [line.partition(HOST_ERROR)[2] for line in lines if HOST_ERROR in line]
-            (folder / "host-errors.log").write_text("\n".join(errors) + "\n", encoding="utf-8")
-    record = {"driver_kept": env.get(KEEP_DRIVER) == "1", "how": ending.how, "code": ending.code, "seconds": elapsed,
-              "crashes": crashes, **({"error": problem} if problem else {})}
+    before, own = set(folder.rglob("*")), {folder / "run.log"}
+    try:
+        record, ending = watch(command, env, folder, seconds, stack_seconds, own, cwd=cwd, show=show)
+    finally:
+        removed = drop_unknown(folder, before, own)
+    record = {**record, "removed": removed}
     (folder / "crash.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     return {**record, "ending": ending}
 

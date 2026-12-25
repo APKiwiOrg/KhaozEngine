@@ -1,4 +1,3 @@
-using System;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -28,8 +27,7 @@ public sealed class CoveragePreciseExecutionTests
         CoverageGpuArithmeticTests.AssertPinnedWords(inputs, result);
         Assert.NotEmpty(result);
         for (int i = 0; i < expected.Length; i++)
-            if (float.IsNaN(BitConverter.UInt32BitsToSingle(expected[i])))
-                Assert.True(float.IsNaN(BitConverter.UInt32BitsToSingle(result[i])));
-            else Assert.Equal(expected[i], result[i]);
+            Assert.True(CoverageGpuArithmeticProbe.Matches(i % CoverageGpuArithmeticProbe.OutputWords, expected[i], result[i]),
+                $"Word {i}: expected 0x{expected[i]:x8}, actual 0x{result[i]:x8}");
     }
 }

@@ -157,7 +157,7 @@ void water_pass::prepare(pass_context& context) {
                                        bounded_uniforms);
 }
 
-// The set of a field or a domain the view no longer reads would keep it alive.
+// The set of a field, a domain or a sea the view no longer reads would keep it alive.
 void water_pass::read_fields(pass_context& context) {
     const auto& water = context.frame.images.water;
     const auto& live = context.renderer.assets.water_fields();
@@ -170,6 +170,10 @@ void water_pass::read_fields(pass_context& context) {
     for (const auto key : water.bounded.meshes)
         if (const auto mesh = context.renderer.assets.mesh_for_packet(key); mesh && mesh->water_domain.resource != 0)
             fields_.push_back(mesh->water_domain.resource);
+    // A view without an ocean keeps the last one.
+    const auto sea = water.ocean.wanted ? ocean_.map() : ocean_.recorded_map().texture;
+    if (sea.id() != 0)
+        fields_.push_back(sea.id());
 
     std::vector<uint64_t> unread;
     for (const auto field : recorded_fields_)

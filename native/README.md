@@ -1656,7 +1656,8 @@ Render3D finishes all of it, because that state rolls with the submissions and v
 with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, and a count of zero or past its patch with
 `FOLIAGE_COUNT`, and names the row. It skips a row whose batch is gone, which can happen after the submission.
 
-Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+Foliage (36) is refused while the packet holds a caster row or a row with the anchored flag of a prepared batch, because
+neither has a producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 

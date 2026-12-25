@@ -653,8 +653,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. The native renderer draws every water
-feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`. A mesh from a progressive upload still refuses the
-frame. See the [native packet contract](../native/README.md#render-domain) for raw frame inputs.
+feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every `FoliageBatch` without a casting instance. A mesh
+from a progressive upload still refuses the frame, and so does foliage that casts or was published with a resource. See the [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game

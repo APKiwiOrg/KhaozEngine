@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
+using static KhaozEngine.Render3D.NativeRendererFeature;
 
 namespace KhaozEngine.Render3D;
 
@@ -13,6 +14,22 @@ public sealed partial class Scene3D
     // Managed drops what a view culled from the submissions of the frame, so a later view of it starts without them.
     FoliageCull? _recordedFoliageCull;
     ulong _foliageKeys;
+
+    void AddFoliageFeatures(ref NativeFrameFeatures features)
+    {
+        AddFoliageFeatures(ref features, _foliageDraws);
+        AddFoliageFeatures(ref features, _foliageShadowDraws);
+    }
+
+    void AddFoliageFeatures(ref NativeFrameFeatures features, List<FoliageDraw> draws)
+    {
+        foreach (var draw in draws)
+        {
+            if (!FoliageDrawValid(draw)) continue;
+            features.Add(Foliage);
+            features.AddResourceGap(NativeResource(draw.Patch.Mesh).Gap);
+        }
+    }
 
     NativeFoliage? CapturePacketFoliage()
     {

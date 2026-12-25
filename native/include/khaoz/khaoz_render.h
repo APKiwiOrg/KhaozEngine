@@ -1675,6 +1675,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* The record of ocean water evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
 /* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
 /* written in place, so a host that submits the list of such a record has grown it by one step. */
+/* Foliage rows imply Foliage (36). It is native without casters and without an anchored row. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

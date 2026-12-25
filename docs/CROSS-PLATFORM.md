@@ -844,6 +844,17 @@ Three more rows hold the scene still and change only the field and the render or
 refused or drawn before each frame. The colour, shadow and highlight fixtures of the cut run on each renderer. On
 MoltenVK a black block stands behind the view of the colour and highlight ones, for the reason given under the MSL
 discards below.
+The foliage pairs draw a meadow of opaque blades and masked sprigs and a thicket of tangent-bearing shrubs and glowing
+sprigs around two boxes, in the sun and beside a static and a dynamic lamp. The meadow is submitted twice in other winds,
+with thinning, fades and walkers, and the view zooms from frame to frame. The rows cover HDR with bloom, LDR, 4x MSAA, two
+temporal presets, ambient occlusion, a physical atmosphere, a render origin 73 km out, an orthographic view and an interior
+cut. Every frame first compares the bytes of each uniform slot and the patch, plants, indices, slot and program of each
+draw, then the instances, statistics and motion, and then the pixels. Ten more rows show the motion vectors and hold the
+state that rolls from frame to frame: submissions left out and reordered, a view dropped, refused or followed by another
+one, motion switched on between the submission and the view, other render sizes, a batch first seen late, a batch disposed
+and a mesh unloaded after their submission, and a camera that changes the culling while the view is captured. The colour,
+profile and motion fixtures of the managed suite run on each renderer. Of those, the splat and tile ground row waits for
+that ground, and the pixel identity of the opaque material cut waits for casting foliage and the visibility target.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -908,6 +919,10 @@ It refuses the image and the buffer of a first and of another interior field, an
 one and of a cut that ends. The cut before draws again without a creation, except that after a refused end the material
 sets are made again, and the retry equals the managed renderer. One row finds the image of each field alive in the same
 frames on both renderers, also when the next frame draws no shadow, silhouette or outline.
+It refuses each buffer, set and pipeline of the first foliage, with and without motion, of more submissions than the slot
+buffer holds and of a slot upload with a buffer of its own. The frame before draws again without a creation, and the retry
+equals the managed renderer with its statistics. It also refuses both buffers of a batch upload, which leaves the batch out
+of one frame.
 It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
 recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
 upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the

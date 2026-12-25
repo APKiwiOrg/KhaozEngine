@@ -25,6 +25,10 @@ public sealed partial class Scene3D
     internal IReadOnlyList<RenderAnchor?> FoliageAnchorsForTests => Array.AsReadOnly(_foliageBatches.Select(b => b.PreparedAnchor).ToArray());
     internal int FoliageDrawCountForTests => _foliageDraws.Count;
     internal void OmitFirstFoliageDrawForTests() => _foliageDraws.RemoveAt(0);
+
+    /// <summary>The foliage patches managed drew in the last view, in their order.</summary>
+    internal IReadOnlyList<(ulong Batch, uint Patch, bool Opaque)> FoliageDrawsForTests() => Array.AsReadOnly(_foliageDraws
+        .Select(draw => (draw.Batch.PacketKey, (uint)draw.Index, _meshes[draw.Patch.Mesh.Index] is { OpaqueFoliage: true })).ToArray());
     internal IReadOnlyList<int> FoliageCacheCountsForTests => Array.AsReadOnly(new[]
     {
         _foliagePointSources.Count, _foliagePointPending.Count, _foliagePointSourceOrder.Count,

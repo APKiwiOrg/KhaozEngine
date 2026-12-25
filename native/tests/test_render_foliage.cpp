@@ -211,6 +211,28 @@ TEST_SUITE("RenderFoliage") {
                   changed.draws[1].cull_radius = infinite;
               }) == rows{0, 1, 2, 3});
     }
+
+    TEST_CASE("NativeDrawsFoliageThatNeitherCastsNorStandsAtAnAnchor") {
+        const batch_request batch;
+        const auto unported = [&](auto edit) {
+            foliage_packet packet;
+            packet.header.block_count = 3;
+            edit(packet);
+            frame_packet frame;
+            REQUIRE(read(packet, one_batch(batch), frame) == refused_row{});
+            frame.post.flags = KHAOZ_RENDER_POST_HDR;
+            frame.foliage_batches = one_batch(batch);
+            prepared_frame prepared;
+            frame.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN);
+            return prepared.first_unported_feature();
+        };
+        CHECK(unported([](auto&) {}) == 0);
+        CHECK(unported([](auto& packet) { packet.header.block_count = 4; }) == KHAOZ_RENDER_FEATURE_FOLIAGE);
+        CHECK(unported([](auto& packet) {
+                  packet.draws[3].batch_key = 0;
+                  packet.draws[3].flags = KHAOZ_RENDER_FOLIAGE_ANCHORED;
+              }) == KHAOZ_RENDER_FEATURE_FOLIAGE);
+    }
 }
 
 TEST_SUITE("RenderAssets") {

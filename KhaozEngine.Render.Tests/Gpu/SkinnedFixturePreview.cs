@@ -18,7 +18,7 @@ namespace KhaozEngine.Tests.Gpu;
 internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int height) : IDisposable
 {
     internal readonly record struct Shot(ulong Digest, byte[] Pixels, int Width, int Height, RenderFrameStats Stats,
-        (int Drawn, int Culled) Skins, string Backend);
+        (int Drawn, int Culled) Skins, FoliageFrameStats Foliage, string Backend);
 
     [ThreadStatic]
     static List<Shot>? s_trace;
@@ -64,7 +64,8 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         try { native = Trace(RendererKind.Native, fixture); }
         finally { s_managed = null; }
         Assert.NotEmpty(native);
-        Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins)), native.Select(shot => (shot.Stats, shot.Skins)));
+        Assert.Equal(managed.Select(shot => (shot.Stats, shot.Skins, shot.Foliage)),
+            native.Select(shot => (shot.Stats, shot.Skins, shot.Foliage)));
         for (int i = 0; i < native.Count; i++)
             PairedPixelComparison.AssertWithinBar(managed[i].Digest, ownFields || ownDigestShots?.Contains(i) == true ? managed[i].Digest : native[i].Digest,
                 managed[i].Pixels, native[i].Pixels, native[i].Width, native[i].Height, $"{name}_{i}",
@@ -148,7 +149,7 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
 
     static Shot Describe(Scene3D scene, byte[] pixels, int width, int height, string backend) =>
         new(NativeRendererMotionTests.PacketDigest(scene), pixels, width, height,
-            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances), backend);
+            scene.LastFrameStats, (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances), scene.LastFoliageStats, backend);
 
     public void Dispose() => _preview.Dispose();
 }

@@ -94,6 +94,8 @@ public sealed partial class NativeSceneRendererTests
             scene.ReleaseResource(published);
         }
 
+        FoliageBatch[] plants = [.. Enumerable.Range(0, 2).Select(_ => scene.CreateFoliageBatch([new FoliageInstance(untextured, Matrix4x4.Identity, .5f)]))];
+        ulong[] plantTokens;
         scene.Post.Quality.MaterialAnisotropy = 1;
         scene.Begin();
         Assert.Equal(meshToken, scene.NativeResource(textured).Token);
@@ -105,13 +107,18 @@ public sealed partial class NativeSceneRendererTests
             submission.Begin();
             scene.BeginFrame(submission);
             scene.Draw(textured, Matrix4x4.Identity);
+            foreach (var batch in plants) Assert.Equal(1, scene.DrawFoliage(batch, Vector3.Zero, new FoliageRenderSettings()));
             scene.PrepareFrame(Width, Height);
+            plantTokens = [.. plants.Select(batch => batch.NativeToken)];
+            plants[1].Dispose();
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
             {
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out var frame));
-                Assert.Equal(3u, frame.RecordResults.recorded_draw_count);
+                Assert.Equal(4u, frame.RecordResults.recorded_draw_count);
             }
 
+            plants[0].Dispose();
+            foreach (ulong token in plantTokens) Assert.Equal(0, KhaozNative.khaoz_assets_foliage_batch_unpublish(renderer, token, null));
             Assert.True(scene.UnloadSharedTexture("asset-test"));
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(surface).Gap);
@@ -138,6 +145,7 @@ public sealed partial class NativeSceneRendererTests
 
         AssertStaleRelease(renderer, device.Backend, meshToken, NativeRendererAssetKind.Mesh);
         AssertStaleRelease(renderer, device.Backend, textureToken, NativeRendererAssetKind.Texture);
+        foreach (ulong token in plantTokens) AssertStaleRelease(renderer, device.Backend, token, NativeRendererAssetKind.FoliageBatch);
     }
 
     static void AssertRefusedUnloadKeepsKeys(Scene3D scene, ulong renderer, GpuBackendKind backend,

@@ -2575,8 +2575,8 @@ PASSED:
   the job on an error-severity line: the gate goes red and the log that explains it survives the red.
   **Two independent producers put validation text in these logs, and only one of them is the engine.** The
   engine-formatted lines (`Vulkan validation [<Severity>] <VUID>: <text>`, written by `VulkanValidationPump`)
-  appear only when the run armed a rung, because the test host configures a console sink for the Vulkan
-  backend's log categories exactly then and leaves the ambient logger unconfigured otherwise
+  appear only when the run armed a rung, because the test host configures a console sink for the log
+  categories of the managed and the C++ Vulkan backend exactly then and leaves the ambient logger unconfigured otherwise
   ([#565](https://github.com/APKiwiOrg/KhaozEngine/issues/565)). The Khronos layer's own output
   (`Validation Error:` / `Validation Warning:`) is written by the layer on its own account and is independent of
   that sink. One line under the category `VulkanValidationLogHost` is written per armed run. That marker

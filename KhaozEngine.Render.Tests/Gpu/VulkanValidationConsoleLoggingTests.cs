@@ -1,6 +1,8 @@
 using System;
+using System.Linq;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu
@@ -122,6 +124,7 @@ namespace KhaozEngine.Tests.Gpu
 
             manager.GetLogger("VulkanInstance").Info("the rung is live");
             manager.GetLogger("VulkanInstance").Debug("below the floor");
+            manager.GetLogger("CppMetalDevice").Info("the other backend");
             manager.GetLogger("AudioEngine").Warn("unrelated engine chatter");
             // What Log.Warn would route to on an armed process: the default category, deliberately unprefixed.
             manager.GetLogger(manager.DefaultCategory).Warn("through the facade's default category");
@@ -129,6 +132,19 @@ namespace KhaozEngine.Tests.Gpu
             var entry = Assert.Single(sink.Entries);
             Assert.Equal("VulkanInstance", entry.Category);
             Assert.Equal(LogLevel.Info, entry.Level);
+        }
+
+        [Fact]
+        public void TheLogOfTheCppBackendReachesTheSink()
+        {
+            string[] sources =
+                [CppVulkanProvider.LogSink.Category, CppAdapterSelection.LogSink.Category, CppGpuWindowDevice.LogSink.Category];
+            var sink = new InMemorySink();
+            using var manager = new LogManager(VulkanValidationConsoleLogging.BuildOptions(sink));
+
+            foreach (string source in sources) manager.GetLogger(source).Info("opened");
+
+            Assert.Equal(sources, sink.Entries.Select(entry => entry.Category));
         }
 
         /// <summary>The rest of the configuration an armed leg depends on: writes land before the call returns

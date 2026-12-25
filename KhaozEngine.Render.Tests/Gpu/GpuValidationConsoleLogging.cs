@@ -80,8 +80,8 @@ namespace KhaozEngine.Tests.Gpu
             // done nothing but a handful of environment reads.
             if (!vulkanArmed && !metalIsArmed) return;
 
-            var prefixes = new List<string>(3);
-            if (vulkanArmed) prefixes.Add(VulkanValidationConsoleLogging.CategoryPrefix);
+            var prefixes = new List<string>();
+            if (vulkanArmed) prefixes.AddRange(VulkanValidationConsoleLogging.CategoryPrefixes);
             if (metalIsArmed) prefixes.AddRange(MetalValidationRecording.CategoryPrefixes);
 
             // useStdErrForErrors: false, deliberately. The artifact's whole value is the INTERLEAVING with test

@@ -38,7 +38,11 @@ def native_project(root, above_floor=False):
     if macos:
         cache.update(CMAKE_OSX_ARCHITECTURES="arm64", CMAKE_OSX_DEPLOYMENT_TARGET="15.0")
     (native / "CMakePresets.json").write_text(json.dumps({
-        "version": 8, "configurePresets": [{"name": "fixture", "generator": "Ninja", "cacheVariables": cache}],
+        "version": 8, "configurePresets": [
+            {"name": "fixture", "generator": "Ninja", "cacheVariables": cache},
+            {"name": "fixture-dev", "inherits": "fixture",
+             "cacheVariables": {"KHAOZ_NATIVE_PRECOMPILED_HEADERS": True}},
+        ],
     }))
     cmake = f"""cmake_minimum_required(VERSION 3.28)
 project(qualification_fixture LANGUAGES C)
@@ -251,6 +255,17 @@ target_link_libraries(khaoz_native_objects INTERFACE khaoz_core_math)
                            capture_output=True, check=True)
             self.assertEqual(shipping_notice_inputs(build, source, commands),
                              ["third_party/core-math/vendor.c", "third_party/core-math/vendor.h"])
+
+    def test_a_build_with_precompiled_headers_is_never_qualified(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            native, rid = native_project(root)
+            with self.assertRaises(ValueError):
+                BUILD(rid, "fixture-dev", root / "dev", [], native)
+            self.assertFalse((root / "dev/qualified-build.json").exists())
+            BUILD(rid, "fixture", root / "build", [], native)
+            receipt = json.loads((root / "build/qualified-build.json").read_text())
+            self.assertEqual(receipt["preset"], "fixture")
 
     def test_receipt_binds_the_database_and_the_built_library(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -2,7 +2,7 @@
 """Check changed C++ without the dev preset's precompiled headers and write the database clang-tidy reads.
 
 Run it after a dev build. That build compiles C, Objective-C++ and small targets without a precompiled
-header, so only units that used one are parsed again.
+header, so only units that used one are parsed again. A changed file that neither compiled fails the check.
 """
 
 import argparse
@@ -18,17 +18,16 @@ from pathlib import Path
 
 from compile_commands import compile_arguments, read_compile_commands
 from native_isa import CMAKE_PCH_HEADERS, audit_clang_pch
-from ninja_qualification import ninja_tool
+from ninja_qualification import ninja_program, ninja_tool
 
 include_guard = import_module("check-vendored-includes")
 
 NATIVE = Path(__file__).resolve().parents[1]
 DEV_BUILD = NATIVE / "out/build/macos-arm64-dev"
 LINT_DATABASE = "lint/compile_commands.json"
+SOURCE_SUFFIXES = {".c", ".cpp", ".m", ".mm"}
 HEADER_SUFFIXES = {".h", ".hpp"}
-COMPILED_FOLDERS = ("include", "src", "tests")
-INCLUDE_LINE = re.compile(r"^[ \t]*#[ \t]*include\b.*$", re.M)
-CONDITION_LINE = re.compile(r"^[ \t]*#[ \t]*(?:if|ifdef|ifndef|elif|else|endif)\b.*$", re.M)
+FOREIGN_FOLDERS = (":(exclude)cmake", ":(exclude)third_party")
 DEPENDENCY_RECORD = re.compile(r"(\S.*): #deps \d+, deps mtime \d+ \((?:VALID|STALE)\)")
 
 
@@ -71,25 +70,27 @@ def write_lint_database(build, units):
     return database, len(entries)
 
 
-def git(*arguments, check=True):
-    return subprocess.run(["git", "-C", str(NATIVE), *arguments], check=check, capture_output=True, text=True)
+def git(*arguments):
+    return subprocess.run(["git", "-C", str(NATIVE), *arguments], check=True, capture_output=True, text=True).stdout
 
 
-def changed_sources(fork):
-    names = git("diff", "--name-only", "--diff-filter=d", "--relative", "-z", fork, "--", *COMPILED_FOLDERS).stdout
-    names += git("ls-files", "--others", "--exclude-standard", "-z", "--", *COMPILED_FOLDERS).stdout
+def changed_files(fork):
+    names = git("diff", "--name-only", "--diff-filter=d", "--relative", "-z", fork, "--", ".", *FOREIGN_FOLDERS)
+    names += git("ls-files", "--others", "--exclude-standard", "-z", "--", ".", *FOREIGN_FOLDERS)
     paths = {NATIVE / name for name in names.split("\0") if name}
-    return {path for path in paths if path.suffix == ".cpp"}, {path for path in paths if path.suffix in HEADER_SUFFIXES}
+    return ({path for path in paths if path.suffix in SOURCE_SUFFIXES},
+            {path for path in paths if path.suffix in HEADER_SUFFIXES})
 
 
-def lost_an_include(header, fork):
-    """Tell whether the header may hand its includers fewer headers than it did at the fork."""
-    committed = git("show", f"{fork}:./{header.relative_to(NATIVE).as_posix()}", check=False)
-    if committed.returncode != 0:
-        return False
-    before, after = committed.stdout, header.read_text(encoding="utf-8")
-    return (not set(INCLUDE_LINE.findall(before)) <= set(INCLUDE_LINE.findall(after))
-            or CONDITION_LINE.findall(before) != CONDITION_LINE.findall(after))
+def object_path(entry, directory):
+    return (directory / entry["output"]).resolve()
+
+
+def stale_objects(build, units):
+    """Return what Ninja would still do for the objects, which is empty after a finished build."""
+    outputs = [object_path(entry, directory).relative_to(build) for entry, directory, _, _ in units]
+    plan = subprocess.run([ninja_program(build), "-n", *outputs], cwd=build, check=True, capture_output=True, text=True)
+    return "" if plan.stdout.strip().endswith("ninja: no work to do.") else plan.stdout
 
 
 def included_headers(build, headers):
@@ -107,57 +108,43 @@ def included_headers(build, headers):
     return records
 
 
-def syntax_command(entry, source, *options):
-    return [entry["arguments"][0], *include_guard.own_options(entry), *options, "-fsyntax-only", str(source)]
-
-
-def run_checks(commands, jobs):
-    """Run the commands and return the output of each one that failed."""
-    def run(command):
-        return subprocess.run(command[1], cwd=command[0], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+def failed_parses(units, jobs):
+    """Parse the units and return the sources that failed with what the compiler said."""
+    def parse(unit):
+        entry, directory, source = unit
+        command = [entry["arguments"][0], *include_guard.own_options(entry), "-fsyntax-only", str(source)]
+        return subprocess.run(command, cwd=directory, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
 
     with ThreadPoolExecutor(max_workers=jobs) as pool:
-        results = list(pool.map(run, commands))
-    return {index: result.stdout for index, result in enumerate(results) if result.returncode != 0}
+        results = zip(units, pool.map(parse, units))
+        return [(source, result.stdout) for (_, _, source), result in results if result.returncode != 0]
 
 
 def check_changed(build, units, base, jobs):
-    fork = git("merge-base", base, "HEAD").stdout.strip()
-    sources, headers = changed_sources(fork)
-    for source in sorted(sources - {source for _, _, source, _ in units}):
-        print(f"{source.relative_to(NATIVE)}: not compiled by {build.name}, check it on a host that does")
-
-    precompiled = [(entry, directory, source) for entry, directory, source, used_pch in units if used_pch]
-    selected = {index for index, (_, _, source) in enumerate(precompiled) if source in sources}
-    if headers and precompiled:
+    fork = git("merge-base", base, "HEAD").strip()
+    sources, headers = changed_files(fork)
+    unchecked = sources | headers
+    parsed, failed = [], []
+    if unchecked and (plan := stale_objects(build, units)):
+        print(f"{plan}{build} is not up to date with the tree. Finish a dev build first", file=sys.stderr)
+    elif unchecked:
         records = included_headers(build, headers)
-        outputs = [(directory / entry["output"]).resolve() for entry, directory, _ in precompiled]
-        if missing := [output for output in outputs if output not in records]:
-            raise ValueError(f"{len(missing)} objects have no dependency record in {build}. Finish a dev build first")
+        for entry, directory, source, used_pch in units:
+            # An object without a record may have read any header.
+            read = records.get(object_path(entry, directory), headers) | ({source} & sources)
+            unchecked -= read
+            if read and used_pch:
+                parsed.append((entry, directory, source))
+        failed = failed_parses(parsed, jobs)
 
-        alone = []
-        for header in sorted(headers):
-            includers = [index for index, output in enumerate(outputs) if header in records[output]]
-            if lost_an_include(header, fork):
-                selected.update(includers)
-            elif includers:
-                alone.append((header, includers))
-        failed = run_checks([
-            (precompiled[includers[0]][1],
-             syntax_command(precompiled[includers[0]][0], header, "-w", "-x", "c++-header"))
-            for header, includers in alone], jobs)
-        # A header may rely on what its includers read first, so only they can settle a failure.
-        for index in failed:
-            selected.update(alone[index][1])
-
-    chosen = [precompiled[index] for index in sorted(selected)]
-    failed = run_checks([(directory, syntax_command(entry, source)) for entry, directory, source in chosen], jobs)
-    for index, output in failed.items():
+    for source, output in failed:
         print(output, file=sys.stderr)
-        print(f"FAILED {chosen[index][2].relative_to(NATIVE)}")
-    print(f"{len(sources)} changed C++ files and {len(headers)} changed headers since {fork[:12]}: parsed "
-          f"{len(chosen)} units without a precompiled header, {len(failed)} failed")
-    return not failed
+        print(f"FAILED {source.relative_to(NATIVE)}")
+    for path in sorted(unchecked):
+        print(f"UNCHECKED {path.relative_to(NATIVE)}")
+    print(f"{len(sources)} changed sources and {len(headers)} changed headers since {fork[:12]}: parsed {len(parsed)} "
+          f"units without a precompiled header, {len(failed)} failed, {len(unchecked)} changed files not checked")
+    return not failed and not unchecked
 
 
 def main():

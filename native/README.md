@@ -81,25 +81,28 @@ The `gpu-driver` tests also run in this build. They need `KHAOZ_NATIVE_VULKAN_LO
 
 A build with precompiled headers is never evidence for a gate. The precompiled header gives a source file includes
 that it does not name, so the file builds here and fails in a shipping build. Only the preset sets
-`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`.
+`KHAOZ_NATIVE_PRECOMPILED_HEADERS`, and no other build reads the headers in `cmake/precompiled`. A qualified build
+refuses the variable, and its receipt names the preset it used.
 
 [`PrecompiledHeaders.cmake`](cmake/PrecompiledHeaders.cmake) gives a precompiled header to each first-party target with
 more than seven C++ sources that share their compile options. Targets that link the GPU dependencies also get Vulkan,
 volk and VMA. Below that size the header costs more to build than it saves. C and Objective-C++ sources build without
 one.
 
-The header is parsed with the options its users share, and a source with other options builds without it. Clang marks
-a function for strict floating point when it parses it. With a header parsed without `-frounding-math`, `std::isnan`
-compiles to other instructions in the world data sources and fewer library calls are inlined. Contraction options are
-read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
+The header is parsed with the options, flags and definitions its users share, and a source with others builds
+without it. Clang marks a function for strict floating point when it parses it. With a header parsed without
+`-frounding-math`, `std::isnan` compiles to other instructions in the world data sources and fewer library calls are
+inlined. Contraction options are read at each use, so a source that only adds `-ffp-contract=off` keeps the header.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) refuses that option on the generated header, so give it
 the lint database below.
 
 [`check-native-dev-sources.py`](scripts/check-native-dev-sources.py) finds a missing include before a shipping build
-does. Run it after a dev build that succeeded. It parses the C++ files changed since the merge base with `origin/main`
-without the precompiled header. A changed header is parsed alone. Its includers are parsed when that fails, and when
-the header lost an include, because they may have relied on it. Ninja's dependency log names the includers, so the
-check refuses a build folder whose build did not finish.
+does. Run it after a dev build that succeeded, because it refuses a build folder in which Ninja still has an object to
+build. It takes the native files changed since the merge base with `origin/main` and parses each unit that used the
+precompiled header and is changed or reads a changed header. Ninja's dependency log names those units, and the dev
+build has compiled the others without the header. The check exits 1 with a `FAILED` line for a source that does not
+parse, and with an `UNCHECKED` line for a changed file that no unit of the build reads, such as a source of another
+platform or a header without an includer. Those need a host or a set of domains that compiles them.
 
 The check also writes `lint/compile_commands.json` in the build folder. LLVM's clang-tidy cannot read the precompiled
 headers of Apple's compiler, so this database leaves them out. It lists each first-party file once and names the macOS

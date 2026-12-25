@@ -2,10 +2,17 @@
 # -frounding-math compiles differently in a source that has it. It reads these options at each use instead.
 set(khaoz_header_neutral_options -ffp-contract=off -fno-fast-math)
 
-function(khaoz_header_options result target source)
-    get_property(options SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY COMPILE_OPTIONS)
-    list(REMOVE_ITEM options ${khaoz_header_neutral_options})
-    set(${result} "${options}" PARENT_SCOPE)
+set(khaoz_source_properties COMPILE_OPTIONS COMPILE_FLAGS COMPILE_DEFINITIONS)
+
+# Names what a source adds to the options of its target, apart from the options that a shared header can ignore.
+function(khaoz_source_options result target source)
+    set(group)
+    foreach(property IN LISTS khaoz_source_properties)
+        get_property(options SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY ${property})
+        list(REMOVE_ITEM options ${khaoz_header_neutral_options})
+        string(JOIN " " group "${group}" "${property}" ${options})
+    endforeach()
+    set(${result} "${group}" PARENT_SCOPE)
 endfunction()
 
 function(khaoz_precompile_target_headers target)
@@ -15,8 +22,7 @@ function(khaoz_precompile_target_headers target)
     set(groups)
     foreach(source IN LISTS sources)
         cmake_path(ABSOLUTE_PATH source BASE_DIRECTORY "${source_dir}" NORMALIZE)
-        khaoz_header_options(options ${target} "${source}")
-        string(JOIN " " group "options:" ${options})
+        khaoz_source_options(group ${target} "${source}")
         if(NOT group IN_LIST groups)
             list(APPEND groups "${group}")
             set("${group}")
@@ -46,10 +52,13 @@ function(khaoz_precompile_target_headers target)
 
     # Every user of the header needs the options it was parsed with, so the smaller groups build without one.
     list(GET "${shared}" 0 source)
-    khaoz_header_options(options ${target} "${source}")
     get_target_property(binary_dir ${target} BINARY_DIR)
-    set_property(SOURCE "${binary_dir}/CMakeFiles/${target}.dir/cmake_pch.hxx.cxx" TARGET_DIRECTORY ${target}
-        PROPERTY COMPILE_OPTIONS ${options})
+    foreach(property IN LISTS khaoz_source_properties)
+        get_property(options SOURCE "${source}" TARGET_DIRECTORY ${target} PROPERTY ${property})
+        list(REMOVE_ITEM options ${khaoz_header_neutral_options})
+        set_property(SOURCE "${binary_dir}/CMakeFiles/${target}.dir/cmake_pch.hxx.cxx" TARGET_DIRECTORY ${target}
+            PROPERTY ${property} ${options})
+    endforeach()
     list(REMOVE_ITEM groups "${shared}")
     foreach(group IN LISTS groups)
         set_property(SOURCE ${${group}} TARGET_DIRECTORY ${target} PROPERTY SKIP_PRECOMPILE_HEADERS ON)

@@ -106,9 +106,9 @@ internal static class CoverageGpuArithmeticProbe
         return results;
     }
 
-    // Vulkan fixes the bits of no NaN that arithmetic returns. A field that only copies a word keeps the bits of its NaN.
+    // Vulkan fixes the bits of no NaN that arithmetic returns. Fields 6 to 10 mask a bit or pick an input, others copy one.
     internal static bool Matches(int field, uint expected, uint actual) => expected == actual
-        || (field is (>= 3 and <= 10) or (>= 18 and <= 32) && float.IsNaN(F(expected)) && float.IsNaN(F(actual)));
+        || (field is (>= 3 and <= 5) or (>= 18 and <= 32) && float.IsNaN(F(expected)) && float.IsNaN(F(actual)));
 
     static float F(uint word) => BitConverter.UInt32BitsToSingle(word);
     static uint U(float value) => BitConverter.SingleToUInt32Bits(value);

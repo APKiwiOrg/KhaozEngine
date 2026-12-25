@@ -142,6 +142,7 @@ class Variant:
         self.out = work.folder
         self.objects = {}
         self.linked = {}
+        self.folder.mkdir(parents=True, exist_ok=True)
 
     def overlay(self, sources):
         """Write the sources beside each other and name them in a file system overlay for Clang."""
@@ -160,7 +161,7 @@ class Variant:
         overlay = self.overlay(sources)
         marks = self.folder / "marks.h"
         marks.write_text(MARK_HEADER, encoding="utf-8")
-        read = dev_sources.included_headers(self.build.folder, set(sources))
+        read = {path: files & sources.keys() for path, files in self.build.readers.items() if files}
         affected = [path for path in self.build.entries if read.get(path)]
         unread = set(sources) - {source for path in affected for source in read[path]}
         if unread:
@@ -227,6 +228,7 @@ def build_faults(build, run, faults, jobs, record):
     names = {test for fault in faults for test in fault.tests}
     build.require_tests(names)
     build.require_current()
+    build.readers = dev_sources.included_headers(build.folder, {fault.source for fault in faults})
     original = run / "native"
     original.mkdir()
     copy_outputs(build.folder, original / "build")
@@ -240,7 +242,6 @@ def build_faults(build, run, faults, jobs, record):
         variant = Variant(build, run / "guarded", work)
         numbers = {fault.name: number for number, fault in enumerate(guarded, 1)}
         support = variant.folder / "khaoz_break.hpp"
-        variant.folder.mkdir(exist_ok=True)
         support.write_text(guards.support_header(), encoding="utf-8")
         sources = {}
         for path in {fault.source for fault in guarded}:
@@ -264,13 +265,11 @@ def build_faults(build, run, faults, jobs, record):
         group = [fault for fault in alone if fault.source == source]
         programs = build.programs({test for fault in group for test in fault.tests})
         clean = Variant(build, run / "clean" / str(index), work)
-        clean.folder.mkdir(parents=True)
         if failures := clean.compile({source: group[0].text()}, jobs):
             raise ControlFailure(f"the sources do not build without a fault. {first_error(failures[0][1])}")
         control = clean.link(programs)
         for number, fault in enumerate(group):
             variant = Variant(build, run / "own" / str(index) / str(number), work)
-            variant.folder.mkdir(parents=True)
             if failures := variant.compile({source: fault.broken_text()}, jobs):
                 record.add(fault.name, "not built", first_error(failures[0][1]))
             elif variant.has_the_code_of(clean):

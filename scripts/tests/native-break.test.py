@@ -15,6 +15,7 @@ from unittest.mock import patch
 from native_break_fixture import ROOT, Tree, Witness
 
 sys.path.insert(0, str(ROOT / "scripts"))
+import native_break_cpp
 import native_break_faults
 import native_break_guards
 import native_break_runs
@@ -51,7 +52,7 @@ add_test(NAME rows.script COMMAND "${CMAKE_COMMAND}" "-Dprogram=$<TARGET_FILE:ro
     -P "${PROJECT_SOURCE_DIR}/src/check.cmake")
 add_test(NAME rows.relative COMMAND sh -c "./rows-tests first")
 add_test(NAME rows.timed COMMAND rows-tests first)
-set_tests_properties(rows.timed PROPERTIES TIMEOUT 10)
+set_tests_properties(rows.timed PROPERTIES TIMEOUT 3)
 add_test(NAME rows.alone COMMAND alone)
 target_compile_definitions(rows-tests PRIVATE BUILD_DIR="${PROJECT_BINARY_DIR}")
 add_test(NAME rows.disabled COMMAND rows-tests first)
@@ -141,7 +142,9 @@ static bool passes(const char* name) {
     if (is("history")) {
         const int value = first(rows);
         FILE* log = fopen(getenv("EVENTS"), "a");
-        fputc(value == 3 ? 'C' : 'F', log);
+        struct stat file{};
+        if (stat("baseline", &file) != 0) return false;
+        fprintf(log, "%c%llu\\n", value == 3 ? 'C' : 'F', static_cast<unsigned long long>(file.st_ino));
         fclose(log);
         return value == 3;
     }
@@ -277,7 +280,6 @@ HARMLESS = [
     (fault("alone-is-not-loaded", "alone.c", "return 0;", "return 1;", "rows.first"), "not reached"),
     (fault("wide-is-spelled-out", "sizes.cpp", "sizeof(long long)", "sizeof(long long int)", "rows.sizes",
            own_build=True), "same code"),
-    (first_fault("first-is-text", 'return "text";', "rows.first"), "not built"),
     (fault("limit-is-text", "rows.cpp", "LIMIT = 4", 'LIMIT = "text"', "rows.limit"), "not built"),
     (first_fault("first-sleeps", "sleep(30); return rows[0];", "rows.timed"), "unclear"),
     (first_fault("first-crashes", "_exit(134);", "rows.first"), "unclear"),
@@ -286,7 +288,6 @@ HARMLESS = [
     (first_fault("first-is-killed", "return raise(SIGKILL);", "rows.first", expect="crash"), "unclear"),
     (fault("fails-before-it", "rows.cpp", "return LIMIT;", "return LIMIT + 1;", "rows.not-reached"), "unclear"),
 ]
-OUTCOMES = {**{fault["name"]: "caught" for fault in CAUGHT}, **{fault["name"]: known for fault, known in HARMLESS}}
 
 
 class ListRules(unittest.TestCase):
@@ -424,15 +425,19 @@ class CppRuns(unittest.TestCase):
                       "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON")
         cls.tree.tool("cmake", "--build", BUILD)
         cls.before = cls.tree.state()
+        with patch.object(native_break_cpp, "ROOT", cls.tree.root):
+            cls.build = native_break_cpp.DevBuild(cls.tree.root / BUILD)
 
     def setUp(self):
         self.addCleanup(self.tree.remove_work)
+        self.enterContext(patch.object(native_break_cpp, "ROOT", self.tree.root))
+        self.enterContext(patch.object(native_break_faults, "ROOT", self.tree.root))
 
     def run_faults(self, faults, *arguments, **environment):
         path = self.tree.write_list("list", faults)
         return self.tree.run(path, "--build", self.tree.root / BUILD, *arguments, **environment)
 
-    def test_the_four_results_come_from_the_same_starting_state(self):
+    def test_the_whole_list_gets_its_outcomes_and_leaves_the_tree_alone(self):
         harmless = "return rows[0] == 0 ? 3 : rows[0];"
         cases = [
             (first_fault("history", "return rows[1];", "rows.history"), "caught"),
@@ -444,18 +449,34 @@ class CppRuns(unittest.TestCase):
             (first_fault("once", 'if (fopen(getenv("FIRST_TRY"), "wx")) for (;;) pause(); return rows[0];',
                          "rows.once", expect="hang"), "unclear"),
             (first_fault("files", harmless, "rows.files"), "survived"),
+            (first_fault("lost", "_exit(3);", "rows.twice"), "unclear"),
+            ({**LAST, "name": "failed-clean", "tests": ["rows.failing"]}, "unclear"),
+            (first_fault("marker", harmless, "rows.marker"), "unclear"),
+            (first_fault("slow", harmless, "rows.slow", expect="hang"), "unclear"),
+            *((first_fault(name, harmless, "rows." + name), "survived")
+              for name in ("switch", "selector", "temporary")),
+            *((first_fault(name, harmless, "rows.exclusive"), "survived") for name in ("exclusive", "busy", "occupied")),
+            *(({**FIRST, "name": name, "own-build": True}, "caught") for name in ("Left", "left")),
+            *((item, "caught") for item in CAUGHT),
+            *HARMLESS,
         ]
         events = self.tree.scratch / "history"
         home = str(self.tree.scratch)
-        status, results, log = self.run_faults([item for item, _ in cases], EVENTS=str(events),
-            HOME=home, ORIGINAL_HOME=home, FIRST_TRY=str(self.tree.scratch / "first"))
-        self.assertEqual(status, 1, log)
+        items = [item for item, _ in cases]
+        names = sorted(item["name"] for item in items)
+        listing = self.run_faults(items, "--list")[2]
+        self.assertEqual(sorted(re.findall(r"([\w-]+) \(", listing)), names)
+        status, results, log = self.run_faults(items, EVENTS=str(events), HOME=home, ORIGINAL_HOME=home,
+            FIRST_TRY=str(self.tree.scratch / "first"), TMP=home, EXCLUSIVE=str(self.tree.scratch / "resource"))
+        self.assertEqual((status, sorted(results)), (1, names), log)
         for item, verdict in cases:
             with self.subTest(name=item["name"]):
                 self.assertEqual(results.get(item["name"]), verdict, log)
         with self.subTest(folder="outside"):
             self.assertFalse((self.tree.root / "native/src/rows.log").exists())
-        self.assertEqual(events.read_text(), "CFCF")
+        events = events.read_text().splitlines()
+        self.assertEqual([event[0] for event in events], list("CFCF"))
+        self.assertEqual(len({event[1:] for event in events}), 1)
         self.assertIn("pass, hang, pass, pass", log)
         self.assertEqual(self.tree.state(), self.before)
 
@@ -470,11 +491,6 @@ class CppRuns(unittest.TestCase):
         self.assertEqual(status, 2, log)
         self.assertIn("native/created.expected", log)
 
-    def test_two_names_can_differ_only_in_case(self):
-        items = [{**FIRST, "name": name, "own-build": True} for name in ("Left", "left")]
-        status, results, log = self.run_faults(items)
-        self.assertEqual((status, results), (0, {"Left": "caught", "left": "caught"}), log)
-
     def test_the_build_is_checked_again_after_compiling(self):
         source = self.tree.root / "native/src/rows.cpp"
         before = source.stat()
@@ -487,13 +503,24 @@ class CppRuns(unittest.TestCase):
     def test_a_disabled_case_is_refused(self):
         self.assertEqual(self.run_faults([{**FIRST, "tests": ["rows.disabled"]}])[0], 2)
 
-    def test_a_link_error_leaves_the_other_verdicts_intact(self):
+    def test_a_broken_build_leaves_the_other_verdicts_intact(self):
+        invalid = first_fault("first-is-text", 'return "text";', "rows.first")
         missing = first_fault("missing", "extern int absent(); return absent();", "rows.first")
-        for own in (False, True):
-            with self.subTest(own=own):
-                status, results, log = self.run_faults([{**missing, "own-build": own}, FIRST, SURVIVOR])
-                self.assertEqual((status, results), (1, {"missing": "not built", FIRST["name"]: "caught",
-                                                       SURVIVOR["name"]: "survived"}), log)
+        for item in (invalid, missing, {**missing, "own-build": True}):
+            with self.subTest(item=item["name"], own=item.get("own-build")), tempfile.TemporaryDirectory() as name:
+                run = Path(name).resolve()
+                path = self.tree.write_list("invalid", [item, FIRST, SURVIVOR])
+                if item.get("own-build"):
+                    status, results, log = self.run_faults([item, FIRST, SURVIVOR])
+                    self.assertEqual((status, results), (1, {item["name"]: "not built", FIRST["name"]: "caught",
+                                                            SURVIVOR["name"]: "survived"}), log)
+                    continue
+                faults = native_break_faults.read_faults(path)
+                record = native_break_faults.Record(run / "results")
+                built = native_break_cpp.build_faults(self.build, run, faults, 4, record)
+                native_break_cpp.run_faults(self.build, run, faults, built, record)
+                self.assertEqual({key: value for key, (value, _) in record.read().items()},
+                                 {item["name"]: "not built", FIRST["name"]: "caught", SURVIVOR["name"]: "survived"})
 
     def test_a_write_to_an_absolute_build_path_invalidates_the_run(self):
         escaped = self.tree.root / BUILD / "escaped"
@@ -504,55 +531,23 @@ class CppRuns(unittest.TestCase):
         self.assertEqual(status, 2, log)
         self.assertNotIn("caught", results.values())
 
-    def test_a_second_process_cannot_hide_the_loss_of_the_first(self):
-        broken = first_fault("lost", "_exit(3);", "rows.twice")
-        status, results, log = self.run_faults([broken])
-        self.assertEqual((status, results), (1, {"lost": "unclear"}), log)
-
-    def test_harmless_changes_cannot_be_caught_by_the_runner_itself(self):
-        harmless = "return rows[0] + 0;"
-        names = ("switch", "selector", "temporary", "exclusive", "busy", "occupied")
-        faults = [first_fault(name, harmless, "rows." + (name if i < 3 else "exclusive"))
-                  for i, name in enumerate(names)]
-        faults.append(first_fault("marker", harmless, "rows.marker"))
-        faults.append(first_fault("slow", harmless, "rows.slow", expect="hang"))
-        with tempfile.TemporaryDirectory(dir=self.tree.scratch) as tmp:
-            status, results, log = self.run_faults(faults, TMP=tmp, EXCLUSIVE=str(self.tree.scratch / "resource"))
-        self.assertEqual(status, 1, log)
-        for item in faults:
-            with self.subTest(fault=item["name"]):
-                self.assertEqual(results[item["name"]], "unclear" if item["name"] in ("slow", "marker") else "survived", log)
-
-    def test_the_whole_list_gets_its_outcomes_and_leaves_the_tree_alone(self):
-        faults = [*CAUGHT, *(fault for fault, _ in HARMLESS)]
-        listing = self.run_faults(faults, "--list")[2]
-        self.assertEqual(sorted(re.findall(r"([\w-]+) \(", listing)), sorted(OUTCOMES))
-        status, outcomes, output = self.run_faults(faults)
-        self.assertEqual((status, outcomes), (1, OUTCOMES), output)
-        self.assertEqual(self.tree.state(), self.before)
-
     def test_one_survivor_beside_a_caught_fault_fails_the_run(self):
         self.assertEqual(self.run_faults([FIRST, SURVIVOR])[0], 1)
 
-    def test_a_failed_clean_twin_does_not_discard_other_results(self):
-        status, outcomes, output = self.run_faults([FIRST, {**LAST, "tests": ["rows.failing"]}])
-        self.assertEqual((status, outcomes), (1, {FIRST["name"]: "caught", LAST["name"]: "unclear"}), output)
-
     def test_a_run_that_could_not_show_a_fault_is_refused(self):
         unread = fault("unread-is-two", "unread.hpp", "return 1;", "return 2;", "rows.first")
-        for reason, faults in {"no such test": [{**FIRST, "tests": ["rows.absent"]}],
-                               "the test has to fail": [{**FIRST, "tests": ["rows.inverted"]}],
-                               "the status can mean skipped": [{**FIRST, "tests": ["rows.skipped"]}],
-                               "no source reads the header": [unread]}.items():
-            with self.subTest(reason):
-                self.assertEqual(self.run_faults(faults)[0], 2)
+        for test in ("rows.absent", "rows.inverted", "rows.skipped"):
+            with self.subTest(test=test), self.assertRaises(ValueError):
+                self.build.require_tests([test])
+        self.assertEqual(self.run_faults([unread])[0], 2)
 
     def test_a_build_that_is_older_than_a_source_is_refused(self):
         source = self.tree.root / "native/src/sizes.cpp"
         times = source.stat()
         self.addCleanup(os.utime, source, ns=(times.st_atime_ns, times.st_mtime_ns))
         os.utime(source)
-        self.assertEqual(self.run_faults([FIRST])[0], 2)
+        with self.assertRaises(ValueError):
+            self.build.require_current()
 
     def test_a_build_that_does_not_compile_this_tree_by_its_path_is_refused(self):
         native = self.tree.root / "native"
@@ -568,8 +563,8 @@ class CppRuns(unittest.TestCase):
                 build, source = places[name]
                 (folder / "CMakeCache.txt").write_text(
                     f"CMAKE_CACHEFILE_DIR:INTERNAL={build}\nCMAKE_HOME_DIRECTORY:INTERNAL={source}\n")
-            with self.subTest(name):
-                self.assertEqual(self.tree.run(self.tree.write_list("list", [FIRST]), "--build", folder)[0], 2)
+            with self.subTest(name), self.assertRaises(ValueError):
+                native_break_cpp.DevBuild(folder)
 
     def test_a_job_of_build_slot_gets_a_step_for_the_build_and_one_for_the_runs(self):
         programs = self.tree.scratch / "bin"

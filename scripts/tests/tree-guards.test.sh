@@ -6,6 +6,7 @@
 #
 # Fixture text is assembled at runtime so this file passes the guards it exercises.
 # Run it from anywhere:  sh scripts/tests/tree-guards.test.sh [scripts-dir] [guard...]
+# All five guards take minutes on a machine that is slow to start a process. Name one guard there.
 set -eu
 
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -21,6 +22,8 @@ pass=0
 fail=0
 ok() { pass=$((pass + 1)); echo "  ok    $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL  $1"; sed 's/^/        /' "$2"; }
+
+. "$here/tool-shims.sh"
 
 tests() { case " $GUARDS " in *" $1 "*) ;; *) return 1 ;; esac; }
 out() { printf '%s/out.%s' "$TMPROOT" "$1"; }
@@ -198,6 +201,77 @@ settle() {
   tar -xf "$TMPROOT/kept/files.tar"
   rm -r "$TMPROOT/kept"
 }
+
+echo "== a file that is staged while a guard runs =="
+fresh; clean racing; commit; dirty racing
+for guard in $GUARDS; do
+  shimmed STAGE_AFTER_CALL none sh "$SCRIPTS/check-$guard.sh" --tree
+  read -r calls < "$SHIMS/calls/git"
+  while [ "$calls" -gt 0 ]; do
+    git reset -q
+    shimmed STAGE_AFTER_CALL "git $calls" sh "$SCRIPTS/check-$guard.sh" --tree
+    if [ "$rc" = 1 ]; then ok "${guard}_reports_a_file_staged_after_git_call_$calls"
+    else bad "${guard}_reports_a_file_staged_after_git_call_$calls (exit $rc)" "$SHIM_OUT"; fi
+    calls=$((calls - 1))
+  done
+done
+
+echo "== a name with a newline =="
+newline=$(printf 'two\nlines')
+fresh; clean "$newline"; commit; dirty "$newline"
+for guard in $GUARDS; do
+  case "$guard" in dashes|scratch|home-paths) run "$guard"; exits "${guard}_reports_a_changed_name_with_a_newline" 1 "$guard" ;; esac
+done
+commit
+for guard in $GUARDS; do run "$guard"; exits "${guard}_reports_an_indexed_name_with_a_newline" 1 "$guard"; done
+
+echo "== a changed file that cannot be read =="
+fresh; clean locked; commit; dirty locked; chmod 000 locked.md locked.cs
+if [ -r locked.md ]; then echo "  skip  this account reads every file"
+else
+  for guard in $GUARDS; do run "$guard"; exits "${guard}_does_not_pass_an_unreadable_file" 2 "$guard"; done
+fi
+
+echo "== a tool that fails =="
+# Each guard passes here only when every step works: it reports the upstream files when it loses its exceptions, its
+# baseline or the parents of the merge.
+inherited=$(printf 'See super%s/plans/x.md in /%s/%s/work.' powers Users fixture-person)
+fresh
+clean kept
+printf 'One; two.\n' > listed.md; lines 7 > listed.cs
+printf 'One; two.\n' > exempt.md
+printf '2 listed.md\n# quoted\nexempt exempt.md\n' > .prose-baseline
+printf '9 listed.cs\n# data\nexempt upstream.cs\n' > .filesize-baseline
+ln -s kept.md link.md; ln -s kept.cs link.cs
+commit
+git checkout -q -b side
+mkdir docs
+printf '%s\n' "$inherited" > upstream.md; lines 9 > upstream.cs
+printf '%s\n' "$inherited" > docs/old-2026-10-24.md
+printf 'upstream.md\ndocs/old-2026-10-24.md\n' > .home-paths-ignore
+commit
+git checkout -q -
+git merge -q --no-ff --no-commit side
+echo 'Staged text.' > kept.md; lines 3 > kept.cs
+git add kept.md kept.cs
+echo 'Changed text.' > kept.md; lines 8 > listed.cs
+for guard in $GUARDS; do
+  # Whole-tree mode has no merge parents to excuse the upstream files.
+  cp .home-paths-ignore .scratch-check-ignore
+  fails_with_every_tool "$guard --tree" sh "$SCRIPTS/check-$guard.sh" --tree
+  rm .scratch-check-ignore
+  fails_with_every_tool "$guard staged" sh "$SCRIPTS/check-$guard.sh"
+  case "$guard" in
+    file-size) baseline=.filesize-baseline; entries=$(printf '8 listed.cs\n# data\nexempt upstream.cs')
+      fails_with_every_tool "$guard --file" sh "$SCRIPTS/check-$guard.sh" --file kept.cs ;;
+    prose) baseline=.prose-baseline; entries=$(printf '1 listed.md\n# quoted\nexempt exempt.md') ;;
+    *) continue ;;
+  esac
+  fails_with_every_tool "$guard --preview" sh "$SCRIPTS/check-$guard.sh" --preview
+  fails_with_every_tool "$guard --update" sh "$SCRIPTS/check-$guard.sh" --update
+  if [ "$(sed '1,/^$/d' "$baseline")" = "$entries" ]; then ok "${guard}_update_that_failed_kept_every_entry"
+  else bad "${guard}_update_that_failed_kept_every_entry" "$baseline"; fi
+done
 
 echo "== a blob git cannot read =="
 fresh; dirty lost; commit

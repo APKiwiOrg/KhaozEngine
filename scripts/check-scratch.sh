@@ -27,6 +27,8 @@
 # Each violation is one stderr line, check-scratch: <path>: <reason>. Exit 0 clean, 1 on a violation,
 # 2 on an unknown mode or a git error.
 set -eu
+# Bytes, so that no tool stops at a name or a line in another encoding.
+export LC_ALL=C
 
 mode=${1:-staged}
 case "$mode" in
@@ -61,11 +63,13 @@ case "$self_here/" in
 esac
 set -- . ":(exclude)${self_dir}check-scratch.sh" ":(exclude)${self_dir}tests/check-scratch.test.sh"
 if [ -f .scratch-check-ignore ]; then
-  while IFS= read -r spec || [ -n "$spec" ]; do
-    spec=$(printf '%s' "$spec" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+  specs=$(sed 's/^[[:space:]]*//; s/[[:space:]]*$//' .scratch-check-ignore)
+  while IFS= read -r spec; do
     case "$spec" in ''|'#'*) continue ;; esac
     set -- "$@" ":(exclude)$spec"
-  done < .scratch-check-ignore
+  done <<EOF
+$specs
+EOF
 fi
 
 # The one R2 classifier for both modes. Input lines are path:line:text. A reference is superpowers/
@@ -151,28 +155,26 @@ merge_new_lines='
 # match, and only prints an error for a blob it could not read.
 search='
   exec 3>&1
-  errors=$(LC_ALL=C git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -F --no-color \
+  errors=$(git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -F --no-color \
     -e superpowers/ "$@" 2>&1 >&3)
   status=$?
   case "$errors" in *error:*) status=2 ;; esac
   [ -z "$errors" ] || printf "%s\n" "$errors" >&2
   [ "$status" -le 1 ]'
 
-# tree_refs . <exclude pathspec>...: path:line:text for every tracked line that search finds. The index holds every
-# file in a few packs, so only a file that differs on disk is opened.
+# tree_refs <pathspec>...: path:line:text for every tracked line that search finds. The index holds every file in a
+# few packs, so only a file that differs on disk is opened. One list decides which side answers for a file. It comes
+# first, and its files are left out of the index that is searched, so a file that is staged meanwhile is still judged.
 tree_refs() {
-  differ=$(g diff --name-only --no-renames --ignore-submodules=all) || return 2
-  indexed=$(sh -c "$search" sh --cached -- "$@") || return 2
-  if [ -z "$differ" ]; then printf '%s\n' "$indexed"; return 0; fi
-  shift
-  on_disk=$(g diff --name-only --no-renames --ignore-submodules=all -z | tr '\0' '\n' | sed 's/^/:(literal)/' \
-    | tr '\n' '\0' | xargs -0 sh -c "$search" sh -- "$@") || return 2
-  {
-    printf '%s\n\n%s\n' "$differ" "$indexed" | LC_ALL=C awk '
-      !listed { if ($0 == "") listed = 1; else differ[$0] = 1; next }
-      match($0, /:[0-9]+:/) && !(substr($0, 1, RSTART - 1) in differ)'
-    printf '%s\n' "$on_disk"
-  } | LC_ALL=C sort -s -t: -k1,1
+  g diff --name-only --no-renames --ignore-submodules=all -z -- "$@" > "$work/changed" || return 2
+  index=$(git rev-parse --git-path index) || return 2
+  if [ -f "$index" ]; then cp "$index" "$work/index" || return 2; fi
+  GIT_INDEX_FILE="$work/index" git update-index -z --force-remove --stdin < "$work/changed" || return 2
+  GIT_INDEX_FILE="$work/index" sh -c "$search" sh --cached -- "$@" > "$work/refs" || return 2
+  if [ -s "$work/changed" ]; then
+    GIT_LITERAL_PATHSPECS=1 xargs -0 sh -c "$search" sh -- < "$work/changed" >> "$work/refs" || return 2
+  fi
+  sort -s -t: -k1,1 "$work/refs"
 }
 
 # report_each <reason>: one violation per path read from stdin.
@@ -182,9 +184,12 @@ report_each() {
   done
 }
 
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
 if [ "$mode" = --tree ]; then
   # R1
-  hits=$(g ls-files | grep -E "$scratch_paths" || true)
+  g ls-files > "$work/tracked" || exit 2
+  hits=$(grep -E "$scratch_paths" "$work/tracked") || [ $? -eq 1 ] || exit 2
   report_each "tracked under a scratch folder, which is local only" <<EOF
 $hits
 EOF
@@ -197,6 +202,7 @@ EOF
 
 else
   staged=$(g diff --cached --name-only --diff-filter=d)
+  merge_heads=
   merge_parents=
   if g rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
     merge_head_file=$(g rev-parse --git-path MERGE_HEAD) || exit 2
@@ -206,7 +212,7 @@ $merge_heads"
   fi
 
   # R1
-  hits=$(printf '%s\n' "$staged" | grep -E "$scratch_paths" || true)
+  hits=$(printf '%s\n' "$staged" | grep -E "$scratch_paths") || [ $? -eq 1 ] || exit 2
   report_each "staged under a scratch folder, which is local only" <<EOF
 $hits
 EOF
@@ -228,22 +234,19 @@ EOF
         printf '%s\n' "$refs"
       done
     ) || exit 2
-    added=$({
-      printf '%s\n' "$parent_refs"
-      printf '%s\n' "$added" | sed 's/^/+:/'
-    } | awk "$merge_new_lines")
+    added=$(printf '%s\n' "$added" | sed 's/^/+:/')
+    added=$(printf '%s\n%s\n' "$parent_refs" "$added" | awk "$merge_new_lines")
   fi
   out=$(printf '%s\n' "$added" | awk "$classify")
   if [ -n "$out" ]; then printf '%s\n' "$out" >&2; fail=1; fi
 
   # R3. -M so a rename reads as a rename, not an addition.
-  dated=$(g diff --cached --name-only -M --diff-filter=A -- docs \
-    | grep -E '^docs/' | grep -vE '^docs/verification/' \
-    | grep -E '20[0-9][0-9]-[01][0-9]-[0-3][0-9]' || true)
+  g diff --cached --name-only -M --diff-filter=A -- docs > "$work/new" || exit 2
+  dated=$(awk '/^docs\// && !/^docs\/verification\// && /20[0-9][0-9]-[01][0-9]-[0-3][0-9]/' "$work/new")
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     in_parent=0
-    for parent in $merge_parents; do
+    for parent in $merge_heads; do
       if g cat-file -e "$parent:$f" 2>/dev/null; then in_parent=1; break; fi
     done
     if [ "$in_parent" -eq 0 ]; then report "$f" "new doc named by date, name docs by topic"; fi

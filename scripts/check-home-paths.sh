@@ -8,6 +8,8 @@
 # Staged mode reads that list from the index.
 # Exit 0 clean, 1 on a violation, 2 on bad usage or a git error.
 set -eu
+# Bytes, so that no tool stops at a name or a line in another encoding.
+export LC_ALL=C
 
 mode=${1:-staged}
 case "$mode" in
@@ -27,13 +29,13 @@ if [ "$mode" = --tree ]; then
 elif g cat-file -e :.home-paths-ignore 2>/dev/null; then
   ignore=$(g show :.home-paths-ignore)
 fi
+specs=$(printf '%s\n' "$ignore" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
 set -- .
-while IFS= read -r spec || [ -n "$spec" ]; do
-  spec=$(printf '%s' "$spec" | tr -d '\r' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+while IFS= read -r spec; do
   case "$spec" in ''|'#'*) continue ;; esac
   set -- "$@" ":(exclude)$spec"
 done <<EOF
-$ignore
+$specs
 EOF
 
 # Windows separators may be escaped in source or JSON. The memory form uses a dash as its separator.
@@ -83,31 +85,31 @@ hdr { next }
 # and git finds a string far faster than the pattern.
 search='
   exec 3>&1
-  errors=$(LC_ALL=C git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -i -F --no-color \
+  errors=$(git -c core.quotePath=false -c grep.column=false --no-pager grep -I -n -i -F --no-color \
     -e /users/ -e /home/ -e "users\\" -e -users- "$@" 2>&1 >&3)
   status=$?
   case "$errors" in *error:*) status=2 ;; esac
   [ -z "$errors" ] || printf "%s\n" "$errors" >&2
   [ "$status" -le 1 ]'
 
-# tree_refs . <exclude pathspec>...: path:line:text for every tracked line that search finds. The index holds every
-# file in a few packs, so only a file that differs on disk is opened.
+# tree_refs <pathspec>...: path:line:text for every tracked line that search finds. The index holds every file in a
+# few packs, so only a file that differs on disk is opened. One list decides which side answers for a file. It comes
+# first, and its files are left out of the index that is searched, so a file that is staged meanwhile is still judged.
 tree_refs() {
-  differ=$(g diff --name-only --no-renames --ignore-submodules=all) || return 2
-  indexed=$(sh -c "$search" sh --cached -- "$@") || return 2
-  if [ -z "$differ" ]; then printf '%s\n' "$indexed"; return 0; fi
-  shift
-  on_disk=$(g diff --name-only --no-renames --ignore-submodules=all -z | tr '\0' '\n' | sed 's/^/:(literal)/' \
-    | tr '\n' '\0' | xargs -0 sh -c "$search" sh -- "$@") || return 2
-  {
-    printf '%s\n\n%s\n' "$differ" "$indexed" | LC_ALL=C awk '
-      !listed { if ($0 == "") listed = 1; else differ[$0] = 1; next }
-      match($0, /:[0-9]+:/) && !(substr($0, 1, RSTART - 1) in differ)'
-    printf '%s\n' "$on_disk"
-  } | LC_ALL=C sort -s -t: -k1,1
+  g diff --name-only --no-renames --ignore-submodules=all -z -- "$@" > "$work/changed" || return 2
+  index=$(git rev-parse --git-path index) || return 2
+  if [ -f "$index" ]; then cp "$index" "$work/index" || return 2; fi
+  GIT_INDEX_FILE="$work/index" git update-index -z --force-remove --stdin < "$work/changed" || return 2
+  GIT_INDEX_FILE="$work/index" sh -c "$search" sh --cached -- "$@" > "$work/refs" || return 2
+  if [ -s "$work/changed" ]; then
+    GIT_LITERAL_PATHSPECS=1 xargs -0 sh -c "$search" sh -- < "$work/changed" >> "$work/refs" || return 2
+  fi
+  sort -s -t: -k1,1 "$work/refs"
 }
 
 if [ "$mode" = --tree ]; then
+  work=$(mktemp -d)
+  trap 'rm -rf "$work"' EXIT
   refs=$(tree_refs "$@") || { echo 'check-home-paths: git grep failed' >&2; exit 2; }
 else
   diff=$(g diff --cached --no-color --no-ext-diff --no-textconv --unified=0 --inter-hunk-context=0 \

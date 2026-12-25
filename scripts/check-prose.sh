@@ -76,6 +76,8 @@
 # docs/SERVER-STATUS.md replicated per repo. A false positive frozen in the baseline costs nothing (the
 # number only has to not grow) and is dropped by --update the day the line is backticked.
 set -eu
+# Bytes, so that no tool stops at a name or a line in another encoding.
+export LC_ALL=C
 
 BASELINE=.prose-baseline
 mode=${1:-staged}
@@ -133,14 +135,13 @@ scan() {
 report() {
   echo "check-prose: prose semicolon found in .md (banned in shipped text: split the sentence, or use a comma, colon, or parentheses):" >&2
   cat >&2
-  return 1
 }
 
 # Read scan_docs rows on stdin. Put each path that went over its limit in $work/over with its hits, and each path
 # that fell below it in $work/fewer.
 judge() {
   # The side= operands tell the inputs apart. NR == FNR would read the rows as entries when the baseline is empty.
-  LC_ALL=C awk -v baseline="$BASELINE" -v over_file="$work/over" -v fewer_file="$work/fewer" '
+  awk -v baseline="$BASELINE" -v over_file="$work/over" -v fewer_file="$work/fewer" '
     side == "baseline" {
       if ($0 ~ /^[[:space:]]*#/) next
       path = $0
@@ -199,11 +200,13 @@ on_disk() {
 # a symbolic link, whose blob is only the name of its target. Deliberately the same set as staged mode sees (no
 # vendor/generated exclusion list): text we did not write is handled by an "exempt" line, which is explicit and
 # reviewable, rather than by a path pattern that would also silently stop checking anything new added under it.
+# The list of what differs comes first, so a file that is staged meanwhile is still judged.
 list_docs() {
-  git ls-files -s -z -- '*.md' > "$work/index" || return 2
   git diff --name-only --no-renames --ignore-submodules=all --relative -z -- '*.md' > "$work/changed" || return 2
-  tr '\0' '\n' < "$work/index" > "$work/index.lines"
-  tr '\0' '\n' < "$work/changed" > "$work/changed.lines"
+  git ls-files -s -z -- '*.md' > "$work/index" || return 2
+  # One name on each line. A name with a newline shows a question mark for it.
+  tr '\0\n' '\n?' < "$work/changed" > "$work/changed.lines" || return 2
+  tr '\0\n' '\n?' < "$work/index" > "$work/index.lines" || return 2
   awk '
     side == "changed" { disk[$0] = 1; next }
     {
@@ -214,16 +217,17 @@ list_docs() {
       if (path in disk || $1 == "120000") print "disk " path
       else if ($1 != "160000") print $2 " " path
     }
-  ' side=changed "$work/changed.lines" side=index "$work/index.lines" | on_disk
+  ' side=changed "$work/changed.lines" side=index "$work/index.lines" > "$work/listed" || return 2
+  on_disk < "$work/listed"
 }
 
 # "doc <count> <path>" for each row of a list_docs file, followed by one "hit <path>:<lineno>: <line>" for each prose
 # line carrying a semicolon. One git process hands every blob to one awk, under a header line that names it.
 scan_docs() {
   mark="check-prose $$"
-  {
-    sed '/^disk /d; s/ .*//' "$1" | git cat-file --batch="$mark %(objectname)" && echo "$mark end"
-  } | LC_ALL=C awk -v mark="$mark" "$scanner"'
+  sed '/^disk /d; s/ .*//' "$1" > "$work/blobs" || return 2
+  # awk accepts nothing short of every blob and the end line, which a failing git does not write.
+  { git cat-file --batch="$mark %(objectname)" < "$work/blobs" && echo "$mark end"; } | awk -v mark="$mark" "$scanner"'
     function take(line) { if (carries(line, ++nr)) hit[doc, ++count[doc]] = nr ": " line }
     function expect_next() {
       do blob++; while (blob <= docs && source[blob] == "disk")
@@ -249,7 +253,11 @@ scan_docs() {
       for (doc = 1; doc <= docs; doc++) {
         if (source[doc] == "disk") {
           nr = 0
-          while ((getline text < path[doc]) > 0) take(text)
+          while ((more = (getline text < path[doc])) > 0) take(text)
+          if (more < 0) {
+            print "check-prose: cannot read " path[doc] > "/dev/stderr"
+            exit 2
+          }
           close(path[doc])
         }
         print "doc " (count[doc] + 0) " " path[doc]
@@ -265,7 +273,8 @@ scan_docs() {
 with_hits() {
   list_docs > "$work/docs" || return 2
   scan_docs "$work/docs" > "$work/rows" || return 2
-  LC_ALL=C sed -n '/^doc 0 /d; s/^doc //p' "$work/rows" | sort -rn
+  sed -n '/^doc 0 /d; s/^doc //p' "$work/rows" > "$work/hits" || return 2
+  sort -rn "$work/hits"
 }
 
 open_work() {
@@ -328,7 +337,7 @@ case "$mode" in
     open_work
     list_docs > "$work/docs" || exit 2
     scan_docs "$work/docs" > "$work/rows" || exit 2
-    judge < "$work/rows"
+    judge < "$work/rows" || exit 2
 
     if [ -s "$work/over" ]; then
       echo "check-prose: .md files carry more prose semicolons than $BASELINE allows:" >&2
@@ -349,30 +358,38 @@ case "$mode" in
   staged)
     # Unchanged by the ratchet, and deliberately so: this is the leg that stops the pile growing. It
     # never reads $BASELINE, so a baselined file still cannot ADD a semicolon in a new line.
-    fail=0
-    files=$(git diff --cached --name-only --diff-filter=ACMR -- '*.md' 2>/dev/null || true)
+    files=$(git diff --cached --name-only --diff-filter=ACMR --ignore-submodules=all -- '*.md') || exit 2
     [ -n "$files" ] || exit 0
-    out=$(
-      printf '%s\n' "$files" | while IFS= read -r f; do
-        [ -n "$f" ] || continue
-        added=$(git diff --cached --unified=0 -- "$f" 2>/dev/null | awk '
-          /^@@ / {
-            n = $3
-            sub(/^\+/, "", n)
-            c = n
-            len = 1
-            if (index(n, ",")) { split(n, a, ","); c = a[1]; len = a[2] }
-            for (i = 0; i < len; i++) print c + i
-          }')
-        [ -n "$added" ] || continue
-        git show ":$f" 2>/dev/null | scan | awk -F'\t' -v add=" $(printf '%s' "$added" | tr '\n' ' ') " -v f="$f" '
-          { if (index(add, " " $1 " ")) printf "  %s:%s: %s\n", f, $1, substr($0, index($0, "\t") + 1) }'
-      done
-    )
-    if [ -n "$out" ]; then
-      printf '%s\n' "$out" | report || fail=1
+    open_work
+    printf '%s\n' "$files" > "$work/files"
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      git --literal-pathspecs diff --cached --unified=0 -- "$f" > "$work/diff" || exit 2
+      awk '
+        /^@@ / {
+          n = $3
+          sub(/^\+/, "", n)
+          c = n
+          len = 1
+          if (index(n, ",")) { split(n, a, ","); c = a[1]; len = a[2] }
+          for (i = 0; i < len; i++) print c + i
+        }' "$work/diff" > "$work/added" || exit 2
+      [ -s "$work/added" ] || continue
+      git show ":0:$f" > "$work/blob" || exit 2
+      scan < "$work/blob" > "$work/hits" || exit 2
+      awk -v f="$f" '
+        side == "added" { added[$0] = 1; next }
+        {
+          at = index($0, "\t")
+          if (substr($0, 1, at - 1) in added) printf "  %s:%s: %s\n", f, substr($0, 1, at - 1), substr($0, at + 1)
+        }
+      ' side=added "$work/added" side=hits "$work/hits" >> "$work/found" || exit 2
+    done < "$work/files"
+    if [ -s "$work/found" ]; then
+      report < "$work/found"
+      exit 1
     fi
-    exit $fail
+    exit 0
     ;;
 
   --init)
@@ -386,7 +403,7 @@ case "$mode" in
     write_baseline_header > "$tmp"
     with_hits >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
     total=$(awk '/^[0-9]+ /{ s += $1 } END { print s + 0 }' "$BASELINE")
     echo "check-prose: wrote $BASELINE with $n file(s) carrying $total prose semicolon(s)."
     ;;
@@ -401,16 +418,18 @@ case "$mode" in
     write_baseline_header > "$tmp"
     # Walk the EXISTING entries only. A file cleaned to zero or deleted drops out, one that improved
     # but still has hits gets its lower number. Nothing is ever added or raised.
-    sed -n 's/^[0-9][0-9]* /disk /p' "$BASELINE" | on_disk > "$work/docs"
+    sed -n 's/^[0-9][0-9]* /disk /p' "$BASELINE" > "$work/listed" || exit 2
+    on_disk < "$work/listed" > "$work/docs"
     scan_docs "$work/docs" > "$work/rows" || exit 2
-    LC_ALL=C awk '
+    awk '
       { path = $0 }
       side == "baseline" {
         if (sub(/^[0-9]+ /, "", path) && !(path in recorded)) recorded[path] = $1
         next
       }
       sub(/^doc [0-9]+ /, "", path) && $2 > 0 { print ($2 + 0 < recorded[path] + 0 ? $2 : recorded[path]) " " path }
-    ' side=baseline "$BASELINE" side=rows "$work/rows" | sort -rn >> "$tmp"
+    ' side=baseline "$BASELINE" side=rows "$work/rows" > "$work/lowered" || exit 2
+    sort -rn "$work/lowered" >> "$tmp" || exit 2
     # Exempt lines are a hand-edit the ratchet never touches: carry every "exempt <path>" line through
     # unchanged, along with any "#" comment line(s) immediately above it (the reason, by convention).
     # This rewrites the whole file like the numeric pass above, so without this step --update would
@@ -432,8 +451,8 @@ case "$mode" in
       { buf = "" }
     ' "$BASELINE" >> "$tmp"
     mv "$tmp" "$BASELINE"
-    n=$(grep -cE '^[0-9]+ ' "$BASELINE" || true)
-    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE" || true)
+    n=$(grep -cE '^[0-9]+ ' "$BASELINE") || [ $? -eq 1 ] || exit 2
+    x=$(grep -cE '^[[:space:]]*exempt[[:space:]]+' "$BASELINE") || [ $? -eq 1 ] || exit 2
     total=$(awk '/^[0-9]+ /{ s += $1 } END { print s + 0 }' "$BASELINE")
     echo "check-prose: ratcheted $BASELINE down to $n file(s) carrying $total prose semicolon(s), $x exempt."
     ;;

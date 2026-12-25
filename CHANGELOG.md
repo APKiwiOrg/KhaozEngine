@@ -275,7 +275,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 44 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 45 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -403,9 +403,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - A game whose window or graphics device can't be created tells the player why. When the process ends because of it,
   `GameApp` shows one error box of the operating system after the crash file is written, with the reason, what helps and
   the path of the file. The texts are the `startup.failure.*` keys of the new `StartupFailureStrings`, with keys of their
-  own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES` or `KE_AUTOMATION=1`, runs without a desktop, captured output and games
-  that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage` turns it off. The exception and
-  the exit code stay the same. [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
+  own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES` or `KE_AUTOMATION=1`, runs without a desktop,
+  captured output and games that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage`
+  turns it off. The exception and the exit code stay the same.
+  [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
 - `CrashReport` writes one crash file for one exception object. Before, an object that was reported twice as unhandled
   left two.
 - The platform domain exports `khaoz_platform_message_box_show`, an error box that needs no window.

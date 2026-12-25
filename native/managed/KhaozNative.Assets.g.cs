@@ -15,6 +15,7 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
     KHAOZ_ASSETS_WATER_SPECTRUM = 9,
     KHAOZ_ASSETS_INTERIOR_FIELD = 10,
+    KHAOZ_ASSETS_FOLIAGE_BATCH = 13,
 }
 
 internal enum khaoz_assets_field
@@ -44,6 +45,16 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_BOUNDS = 23,
     KHAOZ_ASSETS_MODE = 24,
     KHAOZ_ASSETS_CASCADE_COUNT = 25,
+    KHAOZ_ASSETS_INSTANCES = 34,
+    KHAOZ_ASSETS_INSTANCE_COUNT = 35,
+    KHAOZ_ASSETS_INSTANCE_BYTES = 36,
+    KHAOZ_ASSETS_PATCHES = 37,
+    KHAOZ_ASSETS_PATCH_COUNT = 38,
+    KHAOZ_ASSETS_PATCH_BYTES = 39,
+    KHAOZ_ASSETS_PATCH_MESH = 40,
+    KHAOZ_ASSETS_PATCH_RANGE = 41,
+    KHAOZ_ASSETS_PATCH_VALUE = 42,
+    KHAOZ_ASSETS_PATCH_FLAGS = 43,
 }
 
 internal enum khaoz_assets_reason
@@ -238,6 +249,104 @@ internal unsafe partial struct khaoz_assets_interior_field_desc
 
     [NativeTypeName("uint32_t")]
     public uint cells;
+}
+
+internal enum khaoz_assets_foliage_patch_flags
+{
+    KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS = ((int)(1U << 0)),
+    KHAOZ_ASSETS_FOLIAGE_CUSTOM_MOTION = ((int)(1U << 1)),
+}
+
+internal partial struct khaoz_assets_foliage_patch
+{
+    [NativeTypeName("uint64_t")]
+    public ulong mesh_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_min_e__FixedBuffer bounds_min;
+
+    [NativeTypeName("float[3]")]
+    public _bounds_max_e__FixedBuffer bounds_max;
+
+    [NativeTypeName("float[2]")]
+    public _root_min_e__FixedBuffer root_min;
+
+    [NativeTypeName("float[2]")]
+    public _root_max_e__FixedBuffer root_max;
+
+    public float max_height;
+
+    public float lean_height;
+
+    public float shiver_height;
+
+    public float wind_scale_height;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _bounds_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _bounds_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _root_min_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _root_max_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal unsafe partial struct khaoz_assets_foliage_batch_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("const void *")]
+    public void* instances;
+
+    [NativeTypeName("const khaoz_assets_foliage_patch *")]
+    public khaoz_assets_foliage_patch* patches;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint patch_bytes;
 }
 
 internal partial struct khaoz_assets_material_desc
@@ -457,6 +566,14 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_foliage_batch_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_foliage_batch_desc *")] khaoz_assets_foliage_batch_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* batch, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_foliage_batch_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong batch, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
@@ -491,4 +608,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE 4096u")]
     public const uint KHAOZ_ASSETS_INTERIOR_FIELD_MAX_SIDE = 4096U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES 96u")]
+    public const uint KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES = 96U;
 }

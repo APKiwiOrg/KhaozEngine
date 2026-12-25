@@ -17,6 +17,7 @@ add_library(khaoz_render_objects OBJECT
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
     environment_images.cpp
+    foliage_batches.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -134,6 +135,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_environment_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_foliage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
@@ -203,7 +205,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
-        khaoz_add_doctest(render.Device.Assets 16 ${portable} --test-suite=RenderAssets)
+        khaoz_add_doctest(render.Device.Assets 18 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)

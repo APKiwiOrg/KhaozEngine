@@ -1802,7 +1802,7 @@ calling it between recordings. The helper copies to staging textures and returns
 array layer in turn from its base level down. A buffer comes back as its bytes.
 
 The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, grade looks, optics fields,
-bathymetries, ocean spectra and interior fields into the renderer.
+bathymetries, ocean spectra, interior fields and foliage batches into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1835,6 +1835,14 @@ An interior field holds the RGBA8 texels of a square of 1 to 4096 cells a side, 
 packs them, and nothing in the call says who did. Its key is the version of the managed field, which counts every field of
 the process. It is uploaded, replaced and retired as a bathymetry is, and a recorded view without a field retires the last
 one too, because the managed renderer frees it there.
+
+A foliage batch holds the packed 96-byte plants of one batch and the table of its patches. A patch names a mesh key, a
+range of plants, their bounds, the range of their roots, the heights their motion depends on, and whether they cast. One
+call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
+past the plants, an empty patch and a value that is not finite. The key is a number the scene gives its batches in turn.
+Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. A batch
+the device has no room for keeps that copy, stays out of the frame with a logged error and is tried again by the next
+view. Unpublishing drops the key at once and keeps the plants until the host releases the token.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

@@ -244,6 +244,22 @@ khaoz_status KHAOZ_CALL khaoz_assets_interior_field_read(khaoz_renderer_token re
                        [&](asset_store& assets) { assets.interior_fields().read(field, pixels, pixel_bytes); });
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_create(khaoz_renderer_token renderer,
+                                                          const khaoz_assets_foliage_batch_desc* desc,
+                                                          khaoz_render_resource_token* batch,
+                                                          khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_FOLIAGE_BATCH, desc, batch, refusal, &asset_store::create_foliage_batch);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_renderer_token renderer,
+                                                             khaoz_render_resource_token batch,
+                                                             khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_FOLIAGE_BATCH}, refusal,
+                       [&](asset_store& assets) { assets.foliage().unpublish(batch); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
     return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,

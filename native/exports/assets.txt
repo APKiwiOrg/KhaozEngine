@@ -1,3 +1,5 @@
+khaoz_assets_foliage_batch_create
+khaoz_assets_foliage_batch_unpublish
 khaoz_assets_grade_look_create
 khaoz_assets_grade_look_read_atlas
 khaoz_assets_grade_look_unpublish

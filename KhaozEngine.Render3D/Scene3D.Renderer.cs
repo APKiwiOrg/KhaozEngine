@@ -150,6 +150,7 @@ public sealed partial class Scene3D
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
+        PrepareNativeFoliage(native);
         var clusters = CaptureNativePointClusterView(water.DimsReceivers);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);

@@ -6,6 +6,7 @@
 #include "gfx/recorder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -33,6 +34,18 @@ mesh_shadow_bounds shadow_bounds(const khaoz_assets_mesh_desc& desc) {
         }
     }
     return {(min + max) * 0.5F, cascade_length(max - min) * 0.5F};
+}
+
+bool has_tangents(const khaoz_assets_mesh_desc& desc) {
+    constexpr std::size_t tangent = 12 * sizeof(float);
+    const auto* bytes = static_cast<const std::byte*>(desc.vertices);
+    for (uint32_t i = 0; i < desc.vertex_count; ++i) {
+        std::array<float, 4> value{};
+        std::memcpy(value.data(), bytes + std::size_t{i} * desc.vertex_stride + tangent, sizeof(value));
+        if (std::ranges::any_of(value, [](float lane) { return lane != 0.0F; }))
+            return true;
+    }
+    return false;
 }
 
 } // namespace
@@ -70,6 +83,7 @@ void asset_store::abandon() noexcept {
         entry.atlas.abandon();
     water_fields_.abandon();
     interior_fields_.abandon();
+    foliage_.abandon();
     skinned_sets_.abandon();
     material_sampler_.abandon();
 }
@@ -87,6 +101,7 @@ void asset_store::clear_completed() noexcept {
     grade_looks_.clear();
     water_fields_.clear();
     interior_fields_.clear();
+    foliage_.clear();
     const auto sampler = std::move(material_sampler_);
 }
 
@@ -240,11 +255,12 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                             {0, desc.caller_key}};
 
     try {
-        meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
-                                          upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
-                                          upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
-                                          desc.material, desc.caller_key, desc.index_count,
-                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc)});
+        meshes_.emplace(token,
+                        mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
+                                   upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
+                                   upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes), desc.material,
+                                   desc.caller_key, desc.index_count, static_cast<gfx::index_format>(desc.index_format),
+                                   shadow_bounds(desc), material.plain() && !has_tangents(desc)});
     } catch (...) {
         mesh_keys_.erase(key_entry);
         throw;
@@ -388,6 +404,8 @@ void asset_store::release(resource_token token) {
         return water_fields_.release(token);
     case KHAOZ_ASSETS_INTERIOR_FIELD:
         return interior_fields_.release(token);
+    case KHAOZ_ASSETS_FOLIAGE_BATCH:
+        return foliage_.release(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,
@@ -412,7 +430,8 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
                      {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
                      mesh.shadow_bounds,
                      albedo_of(material),
-                     {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes}};
+                     {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes},
+                     mesh.opaque_foliage};
 }
 
 gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {

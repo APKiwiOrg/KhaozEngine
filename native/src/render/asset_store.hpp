@@ -1,5 +1,6 @@
 #pragma once
 
+#include "foliage_batches.hpp"
 #include "interior_fields.hpp"
 #include "khaoz/khaoz_assets.h"
 #include "mesh_bounds.hpp"
@@ -28,6 +29,8 @@ struct mesh_view {
     gfx::texture_handle albedo;
     // The area its bounded water covers, or no resource.
     gfx::resource_binding water_domain;
+    // Foliage over it reads no texture, cutoff or tangent basis.
+    bool opaque_foliage;
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
@@ -56,8 +59,8 @@ struct texture_view {
 class asset_store {
   public:
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu) {
-    }
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu),
+          foliage_(gpu) {}
 
     void initialize();
     void abandon() noexcept;
@@ -84,6 +87,8 @@ class asset_store {
         return interior_fields_.create(desc);
     }
     [[nodiscard]] interior_field_store& interior_fields() noexcept { return interior_fields_; }
+    resource_token create_foliage_batch(const khaoz_assets_foliage_batch_desc& desc) { return foliage_.create(desc); }
+    [[nodiscard]] foliage_batch_store& foliage() noexcept { return foliage_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
@@ -140,6 +145,10 @@ class asset_store {
         size_t references{};
 
         [[nodiscard]] bool has_map() const noexcept;
+        // Neither a map, a cutoff nor a glow.
+        [[nodiscard]] bool plain() const noexcept {
+            return !has_map() && alpha_cutoff == 0.0F && params.borrow().id() == 0;
+        }
         [[nodiscard]] bool has_skin() const noexcept { return sets.skinned.borrow().id() != 0; }
     };
 
@@ -152,6 +161,7 @@ class asset_store {
         uint32_t index_count;
         gfx::index_format index_format;
         mesh_shadow_bounds shadow_bounds;
+        bool opaque_foliage;
         buffer_owner water_domain{};
         uint32_t water_domain_bytes{};
     };
@@ -214,6 +224,7 @@ class asset_store {
     std::map<resource_token, sampling_retirement> retired_sampling_;
     water_field_store water_fields_;
     interior_field_store interior_fields_;
+    foliage_batch_store foliage_;
 };
 
 } // namespace khaoz::render

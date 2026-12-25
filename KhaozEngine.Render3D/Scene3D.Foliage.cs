@@ -56,7 +56,7 @@ public sealed partial class Scene3D
         ObjectDisposedException.ThrowIf(_foliageDisposed, this);
         FoliagePatchLayout layout = FoliagePatchLayout.Build(instances, FoliageBounds, patchSize, meshOrder: FoliageMeshOrder);
         var data = PackFoliage(layout);
-        var batch = new FoliageBatch(this, layout, data);
+        var batch = new FoliageBatch(this, layout, data) { PacketKey = ++_foliageKeys };
         _foliageBatches.Add(batch);
         return batch;
     }
@@ -120,6 +120,7 @@ public sealed partial class Scene3D
     internal void ReleaseFoliage(FoliageBatch batch)
     {
         if (batch.IsDisposed) return;
+        _nativeRenderer?.Assets.RetireFoliage(batch, _retired);
         batch.IsDisposed = true;
         _foliageBatches.Remove(batch);
         if (batch.Buffer is not null) _retired.Retire(batch.Buffer);

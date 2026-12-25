@@ -11,8 +11,9 @@ namespace {
 
 // Whether the view or a shadow map can keep the skin of a row. The packer decides with the maps at hand.
 bool can_be_kept(const khaoz_render_skinned_instance& row) noexcept {
-    return (row.flags & (KHAOZ_RENDER_RIGID_SHADOW_ONLY | KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED)) == 0 ||
-           cast_kind(row) != shadow_cast_kind::none;
+    const bool in_view =
+        (row.flags & KHAOZ_RENDER_RIGID_SHADOW_ONLY) == 0 && (row.flags & KHAOZ_RENDER_RIGID_MAIN_PASS_CULLED) == 0;
+    return in_view || cast_kind(row) != shadow_cast_kind::none;
 }
 
 } // namespace

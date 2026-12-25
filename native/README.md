@@ -4097,8 +4097,9 @@ Before the tests start, each run damages a block on purpose (`crash-report` in
 [`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it.
 The script also sets `KHAOZ_TEST_CRASH_DUMPS`, and only then does [`doctest_main.cpp`](tests/doctest_main.cpp) let Windows
 write a dump. doctest itself ends a crashed process with `exit(1)`, which leaves nothing to read, so its handler is
-off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. No
-crash or failed assertion opens a dialog.
+off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. Windows
+ends a process over a damaged heap without asking it, so then only the CTest name and the stack name the case. No crash or
+failed assertion opens a dialog.
 
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.

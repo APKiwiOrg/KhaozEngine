@@ -2700,9 +2700,10 @@ seven days on failure. It
 contains VSTest process diagnostics, the native stack of each crashed process as text, and the host's
 OOM-kill counter before and after the suite. The suite runs under `scripts/vulkan_crash_stack.py`, which
 reads each core dump on the runner and deletes it, under the rules of
-[No memory in the evidence](#c-vulkan-run-on-a-real-nvidia-driver). A crash also leaves a notice in the job. A kernel
-kill leaves no core dump, so use the VSTest exit code and the counter
-alongside the existing blame sequence to investigate a missing test host.
+[No memory in the evidence](#c-vulkan-run-on-a-real-nvidia-driver). A crash also leaves a notice in the job. The
+step ends with 1 for every failure. The exit code of VSTest is `code` in `crash.json`, and `how` says whether the suite
+finished, was killed by the kernel or was stopped as hung after 25 minutes. A kernel kill leaves no core dump, so use
+`crash.json` and the counter alongside the existing blame sequence to investigate a missing test host.
 
 No workflow may upload a process dump. `scripts/tests/dump-uploads.test.py` reads every workflow and refuses an
 upload path that can take one, by its own name or with a folder that a dump option writes to.

@@ -128,8 +128,8 @@ class Ending(NamedTuple):
     free_mb: int
 
 
-def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tree=Tree):
-    """Run one process tree with a hard time limit, and stop it before the machine runs out of memory."""
+def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tree=Tree, reserve_mb=RESERVE_MB):
+    """Run one process tree with a hard time limit, and stop it before the machine has less memory than the reserve."""
     log.parent.mkdir(parents=True, exist_ok=True)
     process = subprocess.Popen([str(part) for part in command], env=env, cwd=cwd, stdin=subprocess.DEVNULL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=os.name != "nt")
@@ -141,8 +141,8 @@ def launch(command, env, log, seconds, *, cwd=None, show=lambda line: False, tre
         limit = time.monotonic() + seconds
         while not ended.wait(WATCH_SECONDS):
             seen["peak"], seen["free"] = max(seen["peak"], watched.used_mb()), min(seen["free"], watched.free_mb())
-            if seen["free"] < RESERVE_MB or time.monotonic() > limit:
-                seen["how"] = "killed" if seen["free"] < RESERVE_MB else "hung"
+            if seen["free"] < reserve_mb or time.monotonic() > limit:
+                seen["how"] = "killed" if seen["free"] < reserve_mb else "hung"
                 watched.stop()
                 return
 

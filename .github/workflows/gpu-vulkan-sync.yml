@@ -164,8 +164,10 @@ jobs:
           collector=()
           blame=(--blame)
           if [ "$CPP_PROVIDER" = 1 ]; then
-            # The limit ends a hung suite before the job's own limit, which would skip the upload of the report.
-            collector=(python3 -B scripts/vulkan_crash_stack.py --evidence "$CRASH_REPORT" --seconds 2100 --stack-seconds 180 --)
+            # The suite starts about 11 minutes into this job of 45. The limit leaves time to upload the report of a hung
+            # suite, because the job's own limit would skip the upload.
+            collector=(python3 -B scripts/vulkan_crash_stack.py --evidence "$CRASH_REPORT" --seconds 1500 --stack-seconds 180
+              --no-memory-reserve --)
             blame=(--blame --diag 'TestResults/sync-vstest.log;tracelevel=info')
             awk '$1 == "oom_kill" { print "oom_kill_before=" $2 }' /proc/vmstat > TestResults/sync-memory.log
           fi

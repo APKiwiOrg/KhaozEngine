@@ -1119,7 +1119,7 @@ class MachineTests(unittest.TestCase):
 
 
 class MemoryTests(unittest.TestCase):
-    def run_beside(self, free_mb, sleep):
+    def run_beside(self, free_mb, sleep, **options):
         class Tree(LinuxTree):
             def free_mb(self):
                 return free_mb
@@ -1132,11 +1132,12 @@ class MemoryTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             return launch([sys.executable, "-c", f"import time; time.sleep({sleep})"], dict(os.environ),
-                          Path(folder) / "log", 50, tree=Tree)
+                          Path(folder) / "log", 50, tree=Tree, **options)
 
     def test_a_process_is_stopped_before_the_machine_runs_out_of_memory(self):
         self.assertEqual(self.run_beside(9000, 0)[:3], ("finished", 0, 700))
         self.assertEqual(self.run_beside(1000, 60).how, "killed")
+        self.assertEqual(self.run_beside(1, 0.7, reserve_mb=0)[:2], ("finished", 0))
 
     @unittest.skipUnless(sys.platform == "linux", "reads /proc")
     def test_the_memory_of_child_processes_counts(self):

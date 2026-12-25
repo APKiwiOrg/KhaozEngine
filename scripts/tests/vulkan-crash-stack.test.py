@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import vulkan_crash_stack
 from vulkan_crash_stack import OUTSIDE, WITH_DUMPS, capture, crashing_frames, dumps_in, library_events, place, publishable
 from vulkan_hardware_host import Ending
+from vulkan_hardware_memory import RESERVE_MB
 
 LOADED = """\
      77:	file=libGLX_nvidia.so.0 [0];  dynamically loaded by /opt/libvulkan.so.1 [0]
@@ -208,6 +209,17 @@ class EvidenceTests(unittest.TestCase):
                 notices = [line for line in printed.getvalue().splitlines() if line.startswith("::notice::")]
                 self.assertEqual(announced, bool(notices))
                 self.assertTrue(all("sync-crash" in line for line in notices))
+
+    def test_the_exit_code_of_the_collector_says_whether_the_command_got_through(self):
+        for ending, red in (({"how": "finished", "code": 0}, False), ({"how": "finished", "code": 1}, True), ({"how": "hung", "code": 0}, True),
+                            ({"how": "killed", "code": -9}, True), ({"how": "killed", "code": 0}, False)):
+            for options, reserve in (([], RESERVE_MB), (["--no-memory-reserve"], 0)):
+                with self.subTest(ending=ending, options=options), tempfile.TemporaryDirectory() as root:
+                    (Path(root) / "crash.json").write_text("{}\n")
+                    with patch.object(vulkan_crash_stack, "capture", return_value={**ending, "crashes": []}) as run, redirect_stdout(io.StringIO()), \
+                            patch.object(sys, "argv", ["vulkan_crash_stack.py", "--evidence", root, *options, "--", "test"]):
+                        self.assertEqual(int(red), vulkan_crash_stack.main())
+                    self.assertEqual(reserve, run.call_args.kwargs["reserve_mb"])
 
 
 class CorePatternTests(unittest.TestCase):

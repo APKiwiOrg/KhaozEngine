@@ -4075,6 +4075,11 @@ a missing executable have other results and stay red. A physical Mac runs all si
 On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
 A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
 [The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
+The script also sets `KHAOZ_TEST_CRASH_DUMPS`, and only then does [`doctest_main.cpp`](tests/doctest_main.cpp) let Windows
+write a dump. doctest itself ends a crashed process with `exit(1)`, which leaves nothing to read, so its handler is
+off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. No
+crash or failed assertion opens a dialog.
+
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both

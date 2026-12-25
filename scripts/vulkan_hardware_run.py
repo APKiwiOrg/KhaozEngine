@@ -381,6 +381,9 @@ def saved_cache(folder):
 def cache_failures(start, before, kind):
     vendor = ADAPTERS[kind].vendor
     failures = [] if start["passed"] else ["the test did not pass"]
+    if start["ended"] != "finished":
+        # A process can die after the result of its test is written.
+        failures.append(f"the process ended {start['ended']}")
     if start["header"] != [32, 1] or start["vendor"] != vendor:
         failures.append(f"no cache of this driver: {start['files']} files, header {start['header']}, vendor {start['vendor']}")
     elif start["bytes"] <= 32 and kind == HARDWARE:
@@ -423,8 +426,9 @@ def run_cache(session, run, seconds):
               f"{start['seconds']} s, seeds {start['seeds']}", flush=True)
     ran = [start for start in starts if start["ended"] != "dropped"]
     failed = [start for start in ran if start["failures"]]
+    ended = [start["ended"] for start in ran if start["ended"] != "finished"] + ["limit"] * (len(ran) < len(starts))
     record = {"stage": run.stage, "run": run.name, "provider": "candidate", "selected": len(starts), "starts": starts,
-              "ended": "limit" if len(ran) < len(starts) else "failed" if failed else "passed", "validation": "",
+              "ended": ended[0] if ended else "failed" if failed else "passed", "validation": "",
               "seconds": round(time.monotonic() - began, 1), "peak_mb": max(start["peak_mb"] for start in starts),
               "outcomes": {"Passed": len(ran) - len(failed), "Failed": len(failed)},
               "not_run": [start["start"] for start in starts if start not in ran],

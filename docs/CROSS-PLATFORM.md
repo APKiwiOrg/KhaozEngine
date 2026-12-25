@@ -622,7 +622,8 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   uploaded.
 - **Pipeline cache.** One shadowed skinned model is drawn in two processes with a cache folder of their own. The first
   has to leave a file with this driver's vendor ID in its header, and the driver has to accept those very bytes in the
-  second. The receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
+  second. Each of the two processes has to end normally, so one that dies after its last result fails the run. The
+  receipt has the size and the time of the test in both starts. NVIDIA keeps a shader cache of
   its own. Its variable against that is set on Linux and documented for OpenGL only, so the times alone prove nothing. The contract tests
   `PipelineCacheStartsTheNextDeviceWarm` and `PipelineCacheReplacesAFileFromElsewhere` are listed by name.
 - **Cache of the sample.** The sample runs with a pipeline cache, as a game does from its second start. Each backend has

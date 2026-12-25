@@ -685,9 +685,9 @@ class MachineTests(unittest.TestCase):
             self.assertEqual(len(run_native(self.session, replace(native, name="short"), 74)["not_run"]), 2)
         self.assertEqual(limits[2:], [60])
 
-    def cache_run(self, starts, kind=HARDWARE):
-        """Two starts whose test process saves these bytes and reports these seeds."""
-        pending = iter(starts)
+    def cache_run(self, starts, kind=HARDWARE, endings=()):
+        """Two starts whose test process saves these bytes, reports these seeds and ends like this."""
+        pending, ends = iter(starts), iter(endings)
 
         def run(session, part, seconds, extra):
             data, seeds, outcomes = next(pending)
@@ -699,7 +699,7 @@ class MachineTests(unittest.TestCase):
             (folder / "vulkan-1.jsonl").write_text("".join(
                 json.dumps({"kind": "pipeline_cache", "seed": size, "result": answer}) + "\n" for size, answer in seeds))
             (folder.parent / "results.trx").write_text(self.results("Passed").replace('testName=', 'duration="00:01:02.5" testName='))
-            return {"ended": "finished" if outcomes else "dropped", "outcomes": outcomes}
+            return {"ended": next(ends, "finished") if outcomes else "dropped", "outcomes": outcomes}
 
         self.setUp()
         self.session.state["kind"] = kind
@@ -735,6 +735,17 @@ class MachineTests(unittest.TestCase):
         for seeds, ended in (([[32, 0]], "passed"), ([[0, 0]], "failed")):
             with self.subTest(seeds=seeds):
                 self.assertEqual(self.cache_run(((header, [], green), (header, seeds, green)), REHEARSAL)["ended"], ended)
+
+    def test_a_start_whose_process_dies_after_its_result_is_no_pass(self):
+        data = struct.pack("<4I", 32, 1, ADAPTERS[HARDWARE].vendor, 7864).ljust(500, b"x")
+        cold, warm = (data, [[0, 0]], {"Passed": 1}), (data, [[500, 0]], {"Passed": 1})
+        for endings, ended, red in ((("crashed", "finished"), "crashed", ["cold"]), (("finished", "crashed"), "crashed", ["warm"]),
+                                    (("finished", "killed"), "killed", ["warm"]), (("hung", "crashed"), "hung", ["cold", "warm"])):
+            with self.subTest(endings=endings):
+                record = self.cache_run((cold, warm), endings=endings)
+                self.assertEqual((record["ended"], [row["test"] for row in record["failed"]]), (ended, red))
+        record = self.cache_run((cold, (None, [], {})), endings=("crashed",))
+        self.assertEqual((record["ended"], record["not_run"]), ("crashed", ["warm"]))
 
     def test_the_named_contract_tests_are_counted_with_those_that_did_not_run(self):
         self.case[1:3] = [f"Tests.{NAMED[0]}", f"Tests.{NAMED[0]}(compute: True)"]

@@ -706,7 +706,8 @@ asked for, the staging and uniform ring bytes behind them, the peak payload and 
 resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
 buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
 driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
+Metal. Do not add the two. `live_allocation_count` is the number of those blocks on Vulkan, because drivers cap how
+many can be live. Metal has no such number and gives `KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN`. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
 type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
 their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
 land in slower memory while a shared block still has room. `architecture` says whether Metal memory is

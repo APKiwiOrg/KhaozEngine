@@ -858,7 +858,7 @@ It overlaps logical payload and excludes native texture row padding. Resource cr
 after success, and disposal retires it once, including disposal after device death. Peak live payload
 is historical. Views/shaders and DXGI-owned backbuffers are excluded. An owned swapchain depth texture
 is included. History/scratch categories are unavailable because resource descriptions do not identify
-them. Native committed allocation sizes, residency, budget and unified/discrete memory classification
+them. Native allocation sizes and counts, residency, budget and unified/discrete memory classification
 remain unavailable. Adapter capacity and requested payload never substitute for native memory queries.
 
 Set `KE_D3D11_INVOCATION_DIAGNOSTICS=1` only on a separate untimed diagnostic device to use

@@ -483,7 +483,7 @@ def check_gpu_call_layouts(include_root, target):
         "khaoz_gpu_device_memory": (64, {
             "size": 0, "version": 4, "buffer_payload_bytes": 8, "texture_payload_bytes": 16,
             "staging_capacity_bytes": 24, "peak_payload_bytes": 32, "resource_count": 40, "committed_bytes": 48,
-            "architecture": 56, "reserved": 60,
+            "architecture": 56, "live_allocation_count": 60,
         }),
         "khaoz_gpu_pipeline_witness_desc": (24, {
             "size": 0, "version": 4, "json": 8, "json_bytes": 16,
@@ -496,6 +496,7 @@ def check_gpu_call_layouts(include_root, target):
         '_Static_assert(KHAOZ_GPU_DIAGNOSTIC_MAX_BYTES == 1048576u, "gpu-diagnostic-byte-limit");',
         '_Static_assert(KHAOZ_GPU_REASON_TEXTURE_FORMAT_USAGE == 120, "gpu-texture-format-usage-reason");',
         '_Static_assert(KHAOZ_GPU_REASON_MULTISAMPLED_TRANSFER_IMAGE == 121, "gpu-multisampled-transfer-image-reason");',
+        '_Static_assert(KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN == 0xffffffffu, "gpu-allocation-count-unknown");',
         '_Static_assert(KHAOZ_GPU_WINDOW_WIN32 == 1, "gpu-window-win32");',
         '_Static_assert(KHAOZ_GPU_WINDOW_XLIB == 2, "gpu-window-xlib");',
         '_Static_assert(KHAOZ_GPU_WINDOW_WAYLAND == 3, "gpu-window-wayland");',

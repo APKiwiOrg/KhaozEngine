@@ -519,7 +519,7 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_gpu_device_memory.resource_count),
                  nameof(khaoz_gpu_device_memory.committed_bytes),
                  nameof(khaoz_gpu_device_memory.architecture),
-                 nameof(khaoz_gpu_device_memory.reserved)]);
+                 nameof(khaoz_gpu_device_memory.live_allocation_count)]);
             CheckNativeLayout<khaoz_gpu_pipeline_witness_desc>(native, ref member,
                 [nameof(khaoz_gpu_pipeline_witness_desc.size),
                  nameof(khaoz_gpu_pipeline_witness_desc.version),

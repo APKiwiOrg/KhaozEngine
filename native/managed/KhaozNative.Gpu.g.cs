@@ -525,7 +525,7 @@ internal partial struct khaoz_gpu_device_memory
     public uint architecture;
 
     [NativeTypeName("uint32_t")]
-    public uint reserved;
+    public uint live_allocation_count;
 }
 
 internal partial struct khaoz_gpu_device_info_v2
@@ -2412,6 +2412,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_GPU_DESCRIPTOR_VERSION 2u")]
     public const uint KHAOZ_GPU_DESCRIPTOR_VERSION = 2U;
+
+    [NativeTypeName("#define KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN 0xffffffffu")]
+    public const uint KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN = 0xffffffffU;
 
     [NativeTypeName("#define KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES 255u")]
     public const uint KHAOZ_GPU_SHADER_ENTRY_POINT_MAX_BYTES = 255U;

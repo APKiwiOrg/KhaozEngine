@@ -440,6 +440,7 @@ if(BUILD_TESTING)
             set_tests_properties("gpu.Metal.${case}" PROPERTIES TIMEOUT 60)
         endforeach()
         foreach(case DeviceDescriptionReportsMetalBackend MetalBufferBlitReadsBackInSubmitOrder MetalRecordingAndFenceRefusals
+            MetalMemoryReportHasNoAllocationCount
             MetalStagingLeaseAndReadAdmission MetalDrainAndLateChildRelease MetalUniformCopiesUseCapturedSegments
             MetalQueueCapacityRefusesAnotherUnsubmittedBuffer MetalUniformUpdatesAndCopiesFollowListOrder
             MetalDeviceOpensHeadlesslyWithOnlyImplementedCapabilities MetalLegacyRoutesRefuseUnsupportedOperations

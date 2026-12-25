@@ -71,6 +71,7 @@ gpu.Metal.MetalAbandonsPendingTextureSetupOnDeviceDisposal
 gpu.Metal.MetalPendingTextureUploadSurvivesLateResourceRelease
 gpu.Metal.DeviceDescriptionReportsMetalBackend
 gpu.Metal.MetalBufferBlitReadsBackInSubmitOrder
+gpu.Metal.MetalMemoryReportHasNoAllocationCount
 gpu.Metal.MetalRecordingAndFenceRefusals
 gpu.Metal.MetalStagingLeaseAndReadAdmission
 gpu.Metal.MetalDrainAndLateChildRelease

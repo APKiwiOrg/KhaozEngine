@@ -17,8 +17,11 @@ void khaoz::vulkan::device::read_native_memory(khaoz_gpu_handle, khaoz_gpu_devic
     require_open();
     std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> heaps{};
     vmaGetHeapBudgets(allocator, heaps.data());
-    for (const auto& heap : heaps)
+    memory.live_allocation_count = 0;
+    for (const auto& heap : heaps) {
         memory.committed_bytes += heap.statistics.blockBytes;
+        memory.live_allocation_count += heap.statistics.blockCount;
+    }
 }
 
 void khaoz::vulkan::device::require_call(khaoz_gpu_handle owner) {

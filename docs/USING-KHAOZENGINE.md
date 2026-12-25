@@ -21343,6 +21343,10 @@ if (device is IGpuResourceMemoryDiagnostics memory)
 }
 ```
 
+`LiveAllocationCount` is the number of native allocations behind the committed bytes. Drivers cap that number, so it
+can run out while the bytes stay flat. Both Vulkan backends supply it. On Metal and Direct3D 11 it has no value, the
+status `Unsupported` and a reason.
+
 Every `GpuDiagnosticMetric` retains its value, unit, source, support status, reason and provenance.
 Unsupported or invalid values are null with a reason. DXBC temporary slots are intermediate-code
 statistics, not physical registers. Execution width is a limit, not achieved occupancy. Unified memory

@@ -154,6 +154,11 @@ public sealed class RendererPerfProtocolTests
         Assert.Equal(GpuDiagnosticProvenance.IntermediateCode, restored.Pipelines[0].Executables[0].Statistics[0].Metric.Provenance);
         Assert.Null(restored.Pipelines[0].Executables[0].PhysicalRegisters.Value);
         Assert.Null(restored.Memory.Native[0].ResidentBytes.Value);
+        // A report from before the count existed has to read as missing.
+        JsonNode earlier = JsonNode.Parse(bytes)!;
+        Assert.True(earlier["memory"]!["native"]![0]!.AsObject().Remove("liveAllocationCount"));
+        var absent = RendererPerfReportJson.Parse(JsonSerializer.SerializeToUtf8Bytes(earlier)).Memory.Native[0].LiveAllocationCount;
+        Assert.Equal((GpuDiagnosticStatus.Unsupported, null), (absent.Status, absent.Value));
         Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Parse(bytes.AsSpan(0, bytes.Length - 1)));
         Assert.Throws<RendererPerfProtocolException>(() => RendererPerfReportJson.Serialize(report with
         {

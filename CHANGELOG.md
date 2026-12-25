@@ -266,7 +266,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 43 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 46 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)
@@ -308,6 +308,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
   managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
   [Metal](KhaozEngine.Gpu.Metal/README.md)
+- `GpuResourceMemorySnapshot.LiveAllocationCount` gives the number of live native allocations on both Vulkan
+  backends, which drivers cap. Metal and Direct3D 11 report it as unsupported.
+  [Memory diagnostics](KhaozEngine.Gpu/README.md#optional-compiler-and-memory-diagnostics)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)

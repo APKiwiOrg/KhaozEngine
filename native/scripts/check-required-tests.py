@@ -538,7 +538,8 @@ UPLOAD_CASES = {
     UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
     for close in ("False", "True")
 } | {
-    UPLOAD_CLASS + 'UploadFixturesHoldOnNative(fixture: "water")'
+    UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("water", "hidden roof")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

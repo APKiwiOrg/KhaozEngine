@@ -276,7 +276,11 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
 
     [NativeRendererCandidateTheory]
     [InlineData("water")]
-    public void UploadFixturesHoldOnNative(string fixture) =>
-        SkinnedFixturePreview.HoldOnNative("upload_" + fixture,
-            new NativeResourceUploadGpuTests().PublishedWater_OnlyWaterChangesPixelsAndPreservesLookAndDomain, output);
+    [InlineData("hidden roof")]
+    public void UploadFixturesHoldOnNative(string fixture) => SkinnedFixturePreview.HoldOnNative("upload_" + fixture.Replace(' ', '_'), fixture switch
+    {
+        "water" => new NativeResourceUploadGpuTests().PublishedWater_OnlyWaterChangesPixelsAndPreservesLookAndDomain,
+        "hidden roof" => new NativeMapReadinessTests().HiddenRoof_RealSinkSubmitsShadowWithoutAColourDraw,
+        _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
+    }, output);
 }

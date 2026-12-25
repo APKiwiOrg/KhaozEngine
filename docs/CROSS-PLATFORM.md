@@ -892,8 +892,8 @@ beside a loaded mesh that shares two of the maps and arrives before the upload o
 the bytes of each update, the reservation, the frame of the publication and the pixels. While the mesh is drawn, with a
 dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
 its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
-comes back on either renderer. The bounded water fixture of the admitted uploads runs on each renderer. Those that
-draw foliage wait for its payloads.
+comes back on either renderer. The bounded water fixture of the admitted uploads and the hidden roof of a native map run on
+each renderer. The other map scenes lay ground or foliage and wait for those payloads.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of

@@ -181,6 +181,7 @@ void asset_store::read_stream(resource_token token, uint32_t stream, void* bytes
     };
     if (asset_kind(token) == KHAOZ_ASSETS_TEXTURE) {
         const auto& texture = require_entry(textures_, token, KHAOZ_ASSETS_TEXTURE)->second;
+        staged_.require_finished(token);
         require_field(stream == KHAOZ_ASSETS_STREAM_TEXELS, KHAOZ_ASSETS_STREAM, KHAOZ_ASSETS_STREAM_TEXELS, stream);
         held = gfx::read_rgba(gpu_, texture.image.borrow(), texture.description);
         require_target(held.size());

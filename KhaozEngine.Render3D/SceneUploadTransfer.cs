@@ -2,8 +2,7 @@ using System;
 
 namespace KhaozEngine.Render3D;
 
-/// <summary>One copy of an admitted upload, advanced within a byte allowance. It keeps four-byte alignment until its
-/// tail and stays within one row of <paramref name="rowBytes"/> at a time, or in one run when that is zero.</summary>
+/// <summary>One copy of an admitted upload, advanced within a byte allowance.</summary>
 internal sealed class SceneUploadTransfer(SceneUploadTarget target, byte[] bytes, int rowBytes = 0)
 {
     int _offset;

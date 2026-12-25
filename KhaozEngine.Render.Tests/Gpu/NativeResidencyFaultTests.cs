@@ -106,9 +106,9 @@ public sealed unsafe class NativeResidencyFaultTests
     }
 
     [NativeRendererFaultTheory]
-    [InlineData("model", 4, 4)]
-    [InlineData("pool", 0, 4)]
-    public void AnAdmittedMeshIsOnTheDeviceOnce(string input, uint images, uint buffers)
+    [InlineData("model", 4, 4, 3)]
+    [InlineData("pool", 0, 4, 0)]
+    public void AnAdmittedMeshIsOnTheDeviceOnce(string input, uint images, uint buffers, uint managedSets)
     {
         var data = input == "model" ? UploadStage.ModelData : UploadStage.PoolData;
         foreach (var renderer in new[] { RendererKind.Managed, RendererKind.Native })
@@ -122,7 +122,9 @@ public sealed unsafe class NativeResidencyFaultTests
                 var held = uploads.Load(data);
                 uploads.Settle();
                 var live = faulty.Live();
-                Assert.Equal((renderer, images, buffers), (renderer, live.Images - idle.Images, live.Buffers - idle.Buffers));
+                // Native gives every mesh a material of its own, and that takes one set.
+                Assert.Equal((renderer, images, buffers, renderer == RendererKind.Managed ? managedSets : 1),
+                    (renderer, live.Images - idle.Images, live.Buffers - idle.Buffers, live.Sets - idle.Sets));
                 uploads.Scene.ReleaseResource(held);
                 uploads.Settle();
                 Assert.Equal(idle, faulty.Live());

@@ -64,7 +64,8 @@ public sealed partial class Scene3D
         int index = _slots.Alloc(out int generation, meshOrder);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
-            source.OpaqueFoliage && material is null && !nativeUpload.BindsMaterial && alphaCutoff == 0f, tileGroundProgram);
+            source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
+            tileGroundProgram);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);

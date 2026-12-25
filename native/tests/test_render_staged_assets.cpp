@@ -410,6 +410,8 @@ TEST_SUITE("RenderStagedAssets") {
             incomplete(bind(), 16);
             ok(stage.write(texture, KHAOZ_ASSETS_STREAM_TEXELS, 16, pixels.subspan(16)));
             incomplete(bind(), sizeof(texels));
+            incomplete(khaoz_assets_stream_read(renderer, texture, KHAOZ_ASSETS_STREAM_TEXELS, nullptr, 0, &refusal),
+                       sizeof(texels));
             CHECK(textured == 0);
             CHECK_FALSE(stage.ready(transfer));
             ok(stage.submit(transfer, std::array{texture}));

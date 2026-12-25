@@ -151,8 +151,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         DropTextures(asset.Textures, retire);
     }
 
-    /// <summary>Unloads the texture of a slot and settles the lease once it is destroyed. False when this renderer
-    /// holds no such texture, which leaves the lease to the caller.</summary>
+    /// <summary>Unloads the texture of a slot if this renderer holds it, and settles the lease once it is destroyed.</summary>
     internal bool RetireTexture(int slot, GpuRetireQueue retire, SceneUploadLease? lease = null)
     {
         if (!_textures.Remove(slot, out var texture)) return false;

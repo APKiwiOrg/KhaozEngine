@@ -135,8 +135,7 @@ public sealed partial class Scene3D
         return (handle, fill, true);
     }
 
-    /// <summary>The managed texture behind a resident handle, borrowed for binding. It is null for one that only the
-    /// native renderer holds.</summary>
+    /// <summary>The managed texture behind a resident handle, borrowed for binding.</summary>
     internal IGpuTexture? MaterialTextureOf(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
 
     // A convenience load is about to draw with a texture an admitted upload is still writing. It cannot wait for the

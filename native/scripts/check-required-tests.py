@@ -1640,8 +1640,9 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers})'
-            for name, images, buffers in (("model", 4, 4), ("pool", 0, 4))
+            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+            f"managedSets: {managed})"
+            for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."

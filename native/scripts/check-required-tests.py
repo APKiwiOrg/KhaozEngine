@@ -470,7 +470,7 @@ INTERIOR_CASES = {
     for row in ("bloom", "ldr", "msaa", "resolved", "origin", "orthographic")
 } | {
     INTERIOR_CLASS + f'AViewDrawsTheCutItAsksForPastAnotherOne(between: "{between}")'
-    for between in ("dropped", "refused", "later view")
+    for between in ("dropped", "refused", "later view", "handed back")
 } | {
     INTERIOR_CLASS + f'InteriorFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("colour", "colour and motion", "no opt in", "opted in miss", "reused scene", "rebased boundary",

@@ -74,7 +74,7 @@ public sealed partial class Scene3D
         AddSkinnedFeatures(ref features);
         features.AddWhen(HasLiveCoverage(), Coverage);
         features.AddWhen(HasLiveFoliage(_foliageDraws) || HasLiveFoliage(_foliageShadowDraws), Foliage);
-        features.AddWhen(InteriorCut is not null, NativeRendererFeature.InteriorCut);
+        features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 
         var items = _instances.Items;
         for (int i = 0; i < items.Count; i++)

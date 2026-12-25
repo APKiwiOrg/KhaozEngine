@@ -118,6 +118,7 @@ namespace KhaozEngine.Render3D
             _currentFrameView = new FrameView(view, cam.Projection, viewProjection, FrameAbsoluteViewProjection(),
                 _frameOrigin, internalWidth, internalHeight, _frameIndex, jitter);
             RefreshInteriorRelevance();
+            _viewInteriorCut = InteriorCut;
             CaptureManagedFrameDigest(displayWidth, displayHeight);
             if (_nativeRenderer is null) PrepareInteriorCut();
             // History moves on a frame's first render only. A second render inside the same frame (an offscreen

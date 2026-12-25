@@ -142,6 +142,7 @@ public sealed partial class Scene3D
         // Read once, because the camera is caller code and can change the settings before the record publishes.
         var detail = CaptureDetailRequest();
         var inputs = FramePacketInputs(width, height, in detail);
+        var look = PacketGradeLook;
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
         var effects = CaptureScreenEffects();
@@ -152,10 +153,9 @@ public sealed partial class Scene3D
         var clusters = CaptureNativePointClusterView(water.DimsReceivers);
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
         if (first) saved.ReturnOrigin(this);
-        var look = PacketGradeLook;
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         PrepareNativeWaterFields(native, in water);
-        native.Assets.PrepareInteriorField(InteriorCut, _retired);
+        native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
         native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
             clusters, effects, decals, water);

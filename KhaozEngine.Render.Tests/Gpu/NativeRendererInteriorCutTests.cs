@@ -70,28 +70,40 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
     [InlineData("dropped")]
     [InlineData("refused")]
     [InlineData("later view")]
+    [InlineData("handed back")]
     public void AViewDrawsTheCutItAsksForPastAnotherOne(string between)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         InteriorHeightField house = Field(default), moved = Field(default, .5f), wide = Field(default, -.25f, 40),
-            other = Field(default, 1f);
+            far = Field(default, 1f);
         (InteriorHeightField? Field, InteriorHeightField? Between, bool Rebased)[] steps =
         [
-            (house, null, false), (house, other, false), (moved, null, false), (wide, other, false), (null, house, false),
-            (wide, null, false), (wide, null, true), (house, other, true), (moved, moved, true), (wide, house, true),
+            (house, null, false), (house, far, false), (moved, null, false), (wide, far, false), (null, house, false),
+            (wide, null, false), (wide, null, true), (house, far, true), (moved, moved, true), (wide, house, true),
         ];
-        bool later = between == "later view";
+        // The camera sets the other cut, and another look, when native returns its origin after capturing the view.
+        bool later = between == "later view", handedBack = between == "handed back";
+        ColorGradeLut look = NativeGradeFaultTests.SolidLook(new(.9f, .3f, .1f)),
+            otherLook = NativeGradeFaultTests.SolidLook(new(.1f, .3f, .9f));
+        var returns = new Dictionary<Scene3D, int>();
         var repeats = new Dictionary<Scene3D, RepeatView>();
         int observed = 0, repeated = 0;
         PairedRendererParity.Run(device, "interior_cut_path_" + between.Replace(' ', '_'), Width, Height, scene =>
         {
-            var stage = new InteriorCutStage(scene, "ldr");
+            var stage = new InteriorCutStage(scene, handedBack ? "bloom" : "ldr");
+            InteriorHeightField? other = null;
+            if (handedBack) SetFromTheCamera();
             return index =>
             {
                 var step = steps[index];
                 if (step.Rebased) scene.RenderOrigin = new Vector3(8f, 0f, -8f);
-                if (index > 0)
+                if (handedBack)
+                {
+                    other = step.Between;
+                    scene.Post.ColorGrade.Look = look;
+                }
+                else if (index > 0)
                 {
                     var renderer = scene.LastFrameRenderer;
                     scene.Begin();
@@ -106,11 +118,27 @@ public sealed class NativeRendererInteriorCutTests(ITestOutputHelper output)
                 scene.InteriorCut = step.Field;
                 if (!later || index == 0) stage.Draw(0);
             };
-        }, output, compareGolden: false, frames: steps.Length, compareEveryFrame: true, repeatRender: index => index > 0,
-            shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
+
+            void SetFromTheCamera()
+            {
+                scene.RenderOrigin = new Vector3(4f, 0f, 0f);
+                scene.Post.ColorGrade.Strength = .5f;
+                scene.CameraOverride = new HandedBackCamera(scene.CameraOverride!)
+                {
+                    HandedBack = () =>
+                    {
+                        returns[scene] = returns.GetValueOrDefault(scene) + 1;
+                        scene.InteriorCut = other;
+                        scene.Post.ColorGrade.Look = otherLook;
+                    },
+                };
+            }
+        }, output, compareGolden: false, frames: steps.Length, compareEveryFrame: true,
+            repeatRender: index => index > 0 && !handedBack, shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
             {
                 if (CompareRepeats(device, $"interior_cut_first_view_{observed}", repeats, managed, native, Width, Height, output))
                     repeated++;
+                if (handedBack) Assert.True(returns[native] > observed);
                 PairedInteriorCut.Compare(device, managed, native, trace, steps[observed++].Field);
             });
         Assert.Equal(later ? steps.Length - 1 : 0, repeated);

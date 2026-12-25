@@ -67,10 +67,9 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
     }
 
     /// <summary>Reads each value as its turn comes, so a write between two steps is seen.</summary>
-    public IEnumerator<T> GetEnumerator()
-    {
-        for (int i = 0; i < Length; i++) yield return this[i];
-    }
+    public Enumerator GetEnumerator() => new(this);
+
+    IEnumerator<T> IEnumerable<T>.GetEnumerator() => GetEnumerator();
 
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
@@ -103,6 +102,33 @@ public sealed unsafe class TileLayer<T> : IReadOnlyList<T> where T : unmanaged, 
     }
 
     private static void ThrowIndex() => throw new IndexOutOfRangeException();
+
+    /// <summary>Walks the values of a layer. A <c>foreach</c> over the layer itself allocates nothing.</summary>
+    public struct Enumerator : IEnumerator<T>
+    {
+        private readonly TileLayer<T> _layer;
+        private int _next;
+
+        internal Enumerator(TileLayer<T> layer) => _layer = layer;
+
+        /// <summary>The value as it was when the last step read it.</summary>
+        public T Current { get; private set; }
+
+        readonly object IEnumerator.Current => Current;
+
+        /// <summary>Reads the next value, or returns false behind the last one.</summary>
+        public bool MoveNext()
+        {
+            if (_next >= _layer.Length) return false;
+            Current = _layer[_next++];
+            return true;
+        }
+
+        void IEnumerator.Reset() => _next = 0;
+
+        /// <summary>Does nothing.</summary>
+        public readonly void Dispose() { }
+    }
 }
 
 /// <summary>Builds a layer from a collection expression.</summary>

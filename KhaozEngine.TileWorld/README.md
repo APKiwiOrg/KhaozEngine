@@ -412,8 +412,8 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 - One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
   one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
   Several threads may read a document that nobody writes, trims or saves meanwhile.
-- `foreach` reads each value as its turn comes. Each walk allocates a small enumerator, so a loop that runs every frame
-  uses the index.
+- `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
+  or another interface, allocates a small enumerator.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
   first layer throws the load refusal of `KhaozEngine.Native`, an `InvalidOperationException`, whether it comes from a
   constructor, a setter or a file.

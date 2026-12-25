@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.TileWorld.TileWalkSurfaceTestData;
 
 namespace KhaozEngine.Tests.TileWorld;
 
-/// <summary>The questions a frame or a server tick asks a layer about one tile allocate nothing, and neither does a write to a layer that nobody shares.</summary>
+/// <summary>The questions a frame or a server tick asks a layer about one tile allocate nothing, and neither does a write to a layer that nobody shares or a walk over one.</summary>
 [Collection("AllocSensitive")]
 public class TileLayerAllocationTests
 {
@@ -44,13 +44,19 @@ public class TileLayerAllocationTests
         }, (float)TileOverlayShape.CornerQuarter),
         ["overlay rotation"] = ((doc, _) => { doc.SetOverlayRotation(X, Z, 0, 1); return doc.GetOverlayRotation(X, Z, 0); }, 1f),
         ["settings"] = ((doc, _) => { doc.SetSettings(X, Z, 0, TileSettings.Indoors); return (float)doc.GetSettings(X, Z, 0); }, (float)TileSettings.Indoors),
+        ["foreach over a layer"] = ((doc, _) =>
+        {
+            int sum = 0;
+            foreach (ushort material in doc.GetRegion(default)!.Planes[0].Underlay!) sum += material;
+            return sum;
+        }, TileRegion.TileCount + 3),
     };
 
     public static TheoryData<string> Names => [.. Cases.Keys];
 
     [Theory]
     [MemberData(nameof(Names))]
-    public void A_question_about_one_tile_and_a_write_to_it_allocate_nothing(string name)
+    public void A_question_a_write_and_a_walk_allocate_nothing(string name)
     {
         TileWorldDocument doc = BridgeWorld();
         doc.SetUnderlay(Pond, Pond, 0, 4);

@@ -153,6 +153,63 @@ public class CompositeAndSnapshotTests
         Assert.Equal(0, ed.History.UndoDepth);
     }
 
+    sealed class StubbornCommand(ITileCommand inner) : ITileCommand
+    {
+        public bool FailNextRevert { get; set; }
+
+        public string Label => inner.Label;
+        public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
+        public bool TryMerge(ITileCommand next) => false;
+        public void Apply(TileWorldDocument doc) => inner.Apply(doc);
+
+        public void Revert(TileWorldDocument doc)
+        {
+            bool fail = FailNextRevert;
+            FailNextRevert = false;
+            if (fail) throw new TileWorldException("revert failed");
+            inner.Revert(doc);
+        }
+    }
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("place and rotate")]
+    [InlineData("delete, create and paint")]
+    public void An_undo_after_one_that_threw_reverts_only_the_children_still_applied(string rest)
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
+        ed.Execute(Paint(4));
+        string before = TileWorldHash.OfWorld(doc);
+        var first = new StubbornCommand(Paint(7));
+        long next = doc.NextObjectId;
+        var composite = new CompositeCommand("Many", rest switch
+        {
+            "remove" => [first, new RemoveObjectCommand(Cat, tree)],
+            "place and rotate" => [first, new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
+            _ => [first, new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
+        });
+        ed.Execute(composite);
+        string after = TileWorldHash.OfWorld(doc);
+
+        foreach (bool applyAgain in new[] { false, true })
+        {
+            first.FailNextRevert = true;
+            Assert.Throws<TileWorldException>(() => ed.Undo());
+            Assert.Equal(2, ed.History.UndoDepth);
+            // Applied again as a whole, so the next revert has every child to take back.
+            if (applyAgain) composite.Apply(doc);
+            Assert.True(ed.Undo());
+            Assert.Equal(before, TileWorldHash.OfWorld(doc));
+            Assert.True(ed.Redo());
+            Assert.Equal(after, TileWorldHash.OfWorld(doc));
+        }
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+
+        static ITileCommand Paint(ushort material, int x = 2) => new SetTilesCommand(new(x, 2, 2, 2), 0, material, null, null, null, null);
+    }
+
     [Fact]
     public void An_empty_composite_applies_and_reverts_cleanly()
     {

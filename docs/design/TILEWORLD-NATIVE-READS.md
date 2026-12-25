@@ -39,8 +39,7 @@ change it [publishes what changed](../../KhaozEngine.TileWorld/README.md#what-a-
 
 The header goes with each patch, and it holds the density of every foliage layer. That is why a large raster costs time
 even when nobody touched it. Placing an object changes the header, because the next object id is in it. Beside the
-largest raster, which has 16 million samples, that takes about 5 ms and allocates 34 MB, and twice as much when the rest
-of the header is longer than a kilobyte.
+largest raster, which has 16 million samples, that takes about 5 ms and allocates 34 MB.
 
 A public function that asks for one height would pay the comparison for every call. Reads of a single tile stay in C#
 anyway, over the native memory of the layers, because a call into native code costs more than the read of one value.

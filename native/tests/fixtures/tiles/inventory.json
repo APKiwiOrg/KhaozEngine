@@ -2051,7 +2051,7 @@
       },
       {
         "path": "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs",
-        "blob": "7099515661504b63ce733126d2d0bd639b9b3851"
+        "blob": "978359d91d798d5738cfcc1259e169dd7b68bb76"
       },
       {
         "path": "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs",
@@ -2063,11 +2063,11 @@
       },
       {
         "path": "KhaozEngine.TileWorld/TileLayer.cs",
-        "blob": "8b3b9eb3661f237d62000ef7ba5007b05f0aa962"
+        "blob": "531e387cb7001a5a1bdb15eba1ebebc03efc347e"
       },
       {
         "path": "KhaozEngine.TileWorld/TileLayerBuffer.cs",
-        "blob": "c0d823fe8ef1f48c8629ed650ea1b8340d6a0546"
+        "blob": "6e7e3ef69665b7dd69d23283f4d0ba4978af23d9"
       }
     ],
     "excerpts": [

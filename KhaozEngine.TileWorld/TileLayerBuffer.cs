@@ -74,7 +74,7 @@ internal sealed unsafe class TileLayerBuffer : CriticalFinalizerObject
     }
 
     /// <summary>The next creation on this thread ends as if native code had no memory left.</summary>
-    internal static void FailNextCreationForTests() => _failNextCreation = true;
+    internal static void FailNextCreationForTests(bool fail = true) => _failNextCreation = fail;
 
     /// <summary>How many finalizers could not end their share. Anything but zero is a fault of this class.</summary>
     internal static int RefusedReleasesForTests => Volatile.Read(ref _refusedReleases);

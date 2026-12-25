@@ -15204,7 +15204,7 @@ document's getters and setters has nothing to change, apart from the rows on oth
 | A type test through `object` | It still compiles and is false from now on, for example `value is short[]` or `Assert.IsType<short[]>(plane.Heights)`. The compiler does not show these places, so search for them. Test for `TileLayer<short>` |
 | A default for a missing layer | `plane.Heights ?? new short[n]` does not compile. Write `plane.Heights?.ToArray() ?? new short[n]` |
 | Array functions | `Array.Fill`, `Clone`, ranges, spans and `ref` access do not work on a layer. Take `ToArray()`, change it and make a new layer |
-| Loops of every frame | `foreach` and LINQ over a layer allocate a small enumerator for each walk. `foreach` over an array did not. Use the index there |
+| Loops of every frame | `foreach` over a layer allocates nothing, as over an array. LINQ, and a walk through `IEnumerable<T>` or another interface, allocates a small enumerator |
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
 | Saving, as before | A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
@@ -15216,8 +15216,8 @@ document's getters and setters has nothing to change, apart from the rows on oth
 // Before: plane.Heights = heights;                 The world and the caller shared one array.
 plane.Heights = heights is null ? null : new TileLayer<short>(heights);
 
-// Compiles with arrays and with layers, for code that has to build against both engines. The values may not be null.
-plane.Heights = [.. values];
+// Compiles with arrays and with layers, for code that has to build against both engines.
+plane.Heights = values is null ? null : [.. values];
 
 // Before: Array.Fill(plane.Settings!, (byte)0);
 plane.Settings = new TileLayer<byte>(TileRegion.TileCount);

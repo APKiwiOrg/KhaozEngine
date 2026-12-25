@@ -37,6 +37,14 @@ public sealed class TileLayerOutOfMemoryTests
         }
     }
 
+    // A failure that the action did not use up must not reach the next test on this thread.
+    private static void WithoutMemory(Action action)
+    {
+        TileLayerBuffer.FailNextCreationForTests();
+        try { Assert.Throws<OutOfMemoryException>(action); }
+        finally { TileLayerBuffer.FailNextCreationForTests(false); }
+    }
+
     /// <summary>A second document over the same layers, as a build takes it.</summary>
     private static TileWorldDocument Snapshot(TileWorldDocument document)
     {
@@ -76,8 +84,7 @@ public sealed class TileLayerOutOfMemoryTests
             region.Dirty = false;
             if (setter == "derived heights") document.PlaneHeight = value;
             object[] old = Values(document);
-            TileLayerBuffer.FailNextCreationForTests();
-            Assert.Throws<OutOfMemoryException>(() => Set(document, setter, value));
+            WithoutMemory(() => Set(document, setter, value));
             Assert.False(region.Dirty);
             Assert.Equal(empty, region.Planes.All(plane => plane.IsEmpty));
             Assert.Equal(old, Values(document));
@@ -98,13 +105,11 @@ public sealed class TileLayerOutOfMemoryTests
         saved.SetUnderlay(X, Z, 0, 3);
         TileWorldFile.Save(saved, world);
 
-        TileLayerBuffer.FailNextCreationForTests();
-        Assert.Throws<OutOfMemoryException>(() => TileWorldFile.Load(world));
+        WithoutMemory(() => TileWorldFile.Load(world));
         Assert.Equal(Values(saved), Values(TileWorldFile.Load(world)));
 
         var streamed = TileWorldSource.Open(world);
-        TileLayerBuffer.FailNextCreationForTests();
-        Assert.Throws<OutOfMemoryException>(() => streamed.EnsureLoaded(default(RegionCoord)));
+        WithoutMemory(() => streamed.EnsureLoaded(default(RegionCoord)));
         Assert.Equal((true, false), (streamed.IsKnown(default), streamed.IsLoaded(default)));
         Assert.NotNull(streamed.EnsureLoaded(default(RegionCoord)));
         Assert.Equal(Values(saved), Values(streamed.Document));
@@ -128,8 +133,7 @@ public sealed class TileLayerOutOfMemoryTests
         {
             var snapshot = Snapshot(document);
             region.Dirty = false;
-            TileLayerBuffer.FailNextCreationForTests();
-            Assert.Throws<OutOfMemoryException>(() => move());
+            WithoutMemory(() => move());
             Assert.Equal((steps, false), ((editing.History.UndoDepth, editing.History.RedoDepth), region.Dirty));
             Assert.Equal(from, Values(document));
 

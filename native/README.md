@@ -4102,6 +4102,12 @@ Before the tests start, each run damages a block on purpose (`crash-report` in
 point, so the fault then lies in the crash report and not in the product. A new Windows can change the layout of page heap's
 records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
 
+When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
+takes the call with `-Check` out of the step `Build and test Windows` in
+[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
+a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+report can be wrong or missing until the repair puts the call back.
+
 The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)
 lets Windows write a dump only in the program with this name. doctest itself ends a crashed process with `exit(1)`, which
 leaves nothing to read, so its handler is off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. Windows

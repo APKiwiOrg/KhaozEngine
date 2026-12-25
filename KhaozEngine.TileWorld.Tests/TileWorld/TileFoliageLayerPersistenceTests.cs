@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Text.Json.Nodes;
 using KhaozEngine.TileWorld;
@@ -50,11 +51,28 @@ public class TileFoliageLayerPersistenceTests
     public void The_rules_of_a_layer_hand_out_nothing_that_can_be_written(bool loaded)
     {
         TileFoliageLayer layer = loaded ? new(TileWorldFile.FoliageToDto(Layer())) : Layer();
-        foreach (IEnumerable rules in (IEnumerable[])[layer.Archetypes, layer.AllowedUnderlays])
+        // Every collection type of the framework, read-only ones included, has a way back to its array.
+        Assert.False(layer.Archetypes is ICollection);
+        Assert.False(layer.AllowedUnderlays is ICollection);
+    }
+
+    [Fact]
+    public void A_layer_keeps_its_rules_when_the_collection_it_came_from_holds_on_to_the_copy()
+    {
+        var kept = new KeepsItsCopies { new TileFoliageArchetype("tree", 1f) };
+        var layer = new TileFoliageLayer("meadow", 0, 0f, 0f, 1f, 1, 1, [1], 1, 1f, 1f, 1f, 0f, kept);
+        foreach (TileFoliageArchetype[] copy in kept.Copies) Array.Clear(copy);
+        Assert.Equal([new TileFoliageArchetype("tree", 1f)], layer.Archetypes);
+    }
+
+    sealed class KeepsItsCopies : List<TileFoliageArchetype>, ICollection<TileFoliageArchetype>
+    {
+        public List<TileFoliageArchetype[]> Copies { get; } = [];
+
+        void ICollection<TileFoliageArchetype>.CopyTo(TileFoliageArchetype[] array, int index)
         {
-            // Every collection type of the framework, read-only ones included, has a way back to its array.
-            Assert.False(rules is ICollection);
-            Assert.StartsWith(nameof(KhaozEngine), rules.GetType().Namespace, StringComparison.Ordinal);
+            CopyTo(array, index);
+            Copies.Add(array);
         }
     }
 

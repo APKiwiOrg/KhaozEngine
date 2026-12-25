@@ -196,14 +196,17 @@ public sealed class TileFoliageLayer
     internal static string InvalidMessage(string detail) => $"Invalid foliage layer: {detail}.";
     internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
 
-    // The read-only collections of the framework all have a way back to their array. A published header rests on these rows.
+    // The read-only collections of the framework all have a way back to their array, and ToArray hands its array to the
+    // collection it copies. A published header rests on these rows.
     sealed class Rules<T>(T[] rows) : IReadOnlyList<T>
     {
-        public int Count => rows.Length;
-        public T this[int index] => rows[index];
+        readonly T[] _rows = [.. rows];
+
+        public int Count => _rows.Length;
+        public T this[int index] => _rows[index];
         public IEnumerator<T> GetEnumerator()
         {
-            foreach (T row in rows) yield return row;
+            foreach (T row in _rows) yield return row;
         }
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }

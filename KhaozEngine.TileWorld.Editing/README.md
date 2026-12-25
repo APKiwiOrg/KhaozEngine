@@ -81,9 +81,9 @@ The undo/redo stack with gesture coalescing. `Execute(doc, command)` applies the
 clearing redo, unless the command on top absorbs it through `TryMerge`, in which case no second step is pushed.
 `Undo(doc)` and `Redo(doc)` move one step and return false when the matching stack is empty. A step whose
 command throws stays where it is, so the same call can be tried again, for example after a layer found no
-memory or after an unloaded region is back. A `CompositeCommand` first applies again what it had already taken
-back, so its step stands as a whole. A step that can never succeed stays too, and the older ones cannot be undone
-past it.
+memory or after an unloaded region is back. The undo of a `CompositeCommand` then goes on at the command that
+threw. A failed undo drops the redo stack, because its steps were recorded over the whole step. A step that can
+never succeed stays too, and the older ones cannot be undone past it.
 
 `CanUndo`, `CanRedo`, `UndoLabel`, `RedoLabel`, `UndoDepth` and `RedoDepth` report the state, and a coalesced
 gesture counts as one step in `UndoDepth`.

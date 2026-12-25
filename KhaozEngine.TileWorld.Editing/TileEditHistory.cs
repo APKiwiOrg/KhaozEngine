@@ -56,13 +56,22 @@ public sealed class TileEditHistory
     }
 
     /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo. A revert that
-    /// throws leaves the step where it is.</summary>
+    /// throws leaves the step where it is and drops the redo stack.</summary>
     public bool Undo(TileWorldDocument doc)
     {
         if (_undo.Count == 0) return false;
         ITileCommand c = _undo[^1];
         _mergeBarrier = true;
-        c.Revert(doc);
+        try
+        {
+            c.Revert(doc);
+        }
+        catch
+        {
+            // They were recorded over the whole step, and a part of it can be gone.
+            _redo.Clear();
+            throw;
+        }
         _undo.RemoveAt(_undo.Count - 1);
         _redo.Add(c);
         return true;

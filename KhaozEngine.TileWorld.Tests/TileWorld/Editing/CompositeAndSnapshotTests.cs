@@ -159,7 +159,6 @@ public class CompositeAndSnapshotTests
         public bool FailNextApply { get; set; }
         public bool FailNextRevert { get; set; }
         public bool AfterWriting { get; init; }
-        public Exception? Thrown { get; private set; }
 
         public string Label => inner.Label;
         public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
@@ -182,7 +181,7 @@ public class CompositeAndSnapshotTests
         void Run(Action write, bool fail)
         {
             if (!fail || AfterWriting) write();
-            if (fail) throw Thrown = new TileWorldException("told to fail");
+            if (fail) throw new TileWorldException("told to fail");
         }
     }
 
@@ -192,7 +191,8 @@ public class CompositeAndSnapshotTests
     [InlineData("remove")]
     [InlineData("place and rotate")]
     [InlineData("delete, create and paint")]
-    public void An_undo_that_throws_leaves_the_whole_step_and_the_ones_after_it_still_fit(string rest)
+    [InlineData("a group in the group")]
+    public void An_undo_after_one_that_threw_goes_on_where_it_stopped(string rest)
     {
         TileEditingDocument ed = Editing(out TileWorldDocument doc);
         long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
@@ -200,38 +200,35 @@ public class CompositeAndSnapshotTests
         string before = TileWorldHash.OfWorld(doc);
         var first = new StubbornCommand(Paint(7));
         long next = doc.NextObjectId;
-        ITileCommand[] others = rest switch
+        var composite = new CompositeCommand("Many", rest switch
         {
-            "remove" => [new RemoveObjectCommand(Cat, tree)],
-            "place and rotate" => [new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
-            _ => [new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
-        };
-        var second = new StubbornCommand(others[0]);
-        ed.Execute(new CompositeCommand("Many", [first, second, .. others[1..]]));
+            "remove" => [first, new RemoveObjectCommand(Cat, tree)],
+            "place and rotate" => [first, new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
+            "delete, create and paint" => [first, new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
+            _ => [new CompositeCommand("Inner", [first, Paint(8)]), Paint(9)],
+        });
+        ed.Execute(composite);
         string after = TileWorldHash.OfWorld(doc);
-        ed.Execute(Paint(9, x: 6));
-        string last = TileWorldHash.OfWorld(doc);
+        ed.Execute(Paint(6));
         Assert.True(ed.Undo());
 
         first.FailNextRevert = true;
         Assert.Throws<TileWorldException>(() => ed.Undo());
-        Assert.Equal((2, after), (ed.History.UndoDepth, TileWorldHash.OfWorld(doc)));
-        Assert.True(ed.Redo());
-        Assert.Equal(last, TileWorldHash.OfWorld(doc));
+        // The step stays, and the edit that was recorded over the whole of it cannot come back over a part.
+        Assert.Equal((2, 0), (ed.History.UndoDepth, ed.History.RedoDepth));
+        ed.Execute(Paint(5));
         Assert.True(ed.Undo());
         Assert.True(ed.Undo());
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
+        Assert.True(ed.Redo());
+        Assert.Equal(after, TileWorldHash.OfWorld(doc));
 
-        // When the children cannot be put back either, the next undo takes back what still stands.
-        Assert.True(ed.Redo());
-        Assert.Equal(after, TileWorldHash.OfWorld(doc));
-        first.FailNextRevert = second.FailNextApply = true;
-        AggregateException both = Assert.Throws<AggregateException>(() => ed.Undo());
-        Assert.Equal([first.Thrown!, second.Thrown!], both.InnerExceptions);
-        Assert.True(ed.Undo());
+        // Applied again after a revert that stopped, the next revert has every child to take back.
+        first.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => composite.Revert(doc));
+        composite.Apply(doc);
+        composite.Revert(doc);
         Assert.Equal(before, TileWorldHash.OfWorld(doc));
-        Assert.True(ed.Redo());
-        Assert.Equal(after, TileWorldHash.OfWorld(doc));
     }
 
     [Theory]

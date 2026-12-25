@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("place-dragged")]
@@ -29,6 +29,12 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("place-snapshot-off-screen")]
     public Task Native_window_returns_from_fullscreen_to_its_place(string scenario) => Run(scenario);
 
+    [NativeFact]
+    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
+}
+
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayPlacement(string scenario)
     {
         using var window = CreateWindow("placement replay",
@@ -352,9 +358,6 @@ public sealed partial class AppWindowDisposalTests
             return (x, y, 400, 300);
         }
     }
-
-    [NativeFact]
-    public Task Native_scaled_window_opens_inside_the_usable_bounds() => Run("scaled-place", usableBounds: "40,60,900,640");
 
     internal static void ReplayScaledPlace()
     {

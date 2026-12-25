@@ -10,10 +10,8 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
-    const string RefusedTitle = "refused startup";
-
     [NativeTheory]
     [Trait("Issue", "2003")]
     [InlineData("startup-unsupported-rid", null)]
@@ -25,6 +23,16 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("startup-provider-missing-export", "khaoz_native_platform_fixture")]
     public Task Native_startup_refusal_names_only_library_failures(string scenario, string? library) =>
         RunOnStockHost(scenario, library);
+
+    [NativeTheory]
+    [InlineData("host-choice-window")]
+    [InlineData("host-choice-scaled")]
+    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library(string scenario) => Run(scenario, fixture: false);
+}
+
+public sealed partial class AppWindowDisposalTests
+{
+    const string RefusedTitle = "refused startup";
 
     internal static void ReplayUnsupportedRid()
     {
@@ -45,11 +53,6 @@ public sealed partial class AppWindowDisposalTests
         VerifyStartupRefusal(OpenScaledWindow, expected);
         Assert.Empty(LoadedImages.Named("glfw"));
     }
-
-    [NativeTheory]
-    [InlineData("host-choice-window")]
-    [InlineData("host-choice-scaled")]
-    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library(string scenario) => Run(scenario, fixture: false);
 
     internal static void ReplayHostChoice(bool scaled)
     {

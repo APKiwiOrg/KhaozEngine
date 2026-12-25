@@ -8,7 +8,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("bounds-borderless")]
@@ -59,7 +59,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("bounds-gone-maximized-asked")]
     [InlineData("bounds-off-screen")]
     public Task Native_window_keeps_the_windowed_bounds_it_last_had(string scenario) => Run(scenario);
+}
 
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayWindowedBounds(string scenario)
     {
         if (scenario == "bounds-saved")

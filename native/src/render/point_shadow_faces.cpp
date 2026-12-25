@@ -1,5 +1,6 @@
 #include "point_shadow_faces.hpp"
 
+#include "interior_cut_pass.hpp"
 #include "renderer_state.hpp"
 #include "shadow_caster_streams.hpp"
 
@@ -40,7 +41,7 @@ gfx::pipeline_desc point_caster_pipeline(std::span<const gfx::vertex_stream> str
 }
 
 void point_shadow_pipelines::ensure(renderer_state& renderer, frame_pipeline_cache& cache) {
-    if (interior_.borrow().id() != 0)
+    if (ready_)
         return;
     if (layout_.borrow().id() == 0) {
         const auto stages = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
@@ -56,22 +57,22 @@ void point_shadow_pipelines::ensure(renderer_state& renderer, frame_pipeline_cac
     for (const auto& program : caster_programs)
         casters_.at(caster_index(program.kind)) =
             create(program.id, point_caster_pipeline(caster_streams, program.attributes));
-    interior_ = renderer.gpu.create_set(casters_.at(caster_index(shadow_cast_kind::dissolving))->layout(1),
-                                        std::array{gfx::resource_binding{renderer.rigid.placeholder(14).id()},
-                                                   gfx::resource_binding{renderer.rigid.point_sampler().id()}});
+    ready_ = true;
+}
+
+void point_shadow_pipelines::bind_interior(pass_context& context) {
+    interior_set_ = interior_cut_set(context, "shadow.point-interior",
+                                     casters_.at(caster_index(shadow_cast_kind::dissolving))->layout(1));
 }
 
 void point_shadow_pipelines::bind_caster(const gfx::recorder& commands, shadow_cast_kind kind,
                                          gfx::graphics_set_binding face) const {
     casters_.at(caster_index(kind))->bind(commands, std::array{face});
     if (kind != shadow_cast_kind::opaque)
-        commands.set_resource_set(1, interior_.borrow());
+        commands.set_resource_set(1, interior_set_);
 }
 
-void point_shadow_pipelines::abandon() noexcept {
-    interior_.abandon();
-    layout_.abandon();
-}
+void point_shadow_pipelines::abandon() noexcept { layout_.abandon(); }
 
 point_shadow_face_ring::storage::storage(gfx::device gpu, gfx::layout_handle layout, uint32_t count)
     : faces(count), buffer(gpu.create_buffer(count * face_bytes, gfx::buffer_usage::uniform)),

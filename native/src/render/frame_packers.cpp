@@ -118,7 +118,11 @@ void packed_frame_images::pack_interior_cut(const khaoz_render_interior_cut& cut
     interior.write(std::span{model}.subspan<interior_cut_offset, 8>());
 }
 
-void packed_frame_images::drop_interior_cut() noexcept { pack_interior_cut({}, {}); }
+void packed_frame_images::drop_interior_cut() noexcept {
+    pack_interior_cut({}, {});
+    silhouettes.drop_interior_cut();
+    outlines.drop_interior_cut();
+}
 
 bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept {
     bytes = {};

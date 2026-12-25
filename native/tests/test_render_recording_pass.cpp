@@ -2,6 +2,7 @@
 #include "render/frame_recording.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render/interior_cut_pass.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render/point_shadow_pass.hpp"
 #include "render/water_column_copy.hpp"
@@ -195,6 +196,7 @@ TEST_SUITE("RenderRecordingPass") {
             pass_list passes;
             const water_ocean_pass ocean;
             const skinned_upload posed;
+            const interior_cut_pass interiors;
             const deformed_skin_upload deformed;
             auto slot = recording_slot::opaque;
             auto atlas = point_shadow_target.front();
@@ -205,7 +207,8 @@ TEST_SUITE("RenderRecordingPass") {
             SUBCASE("Combined") {
                 frame.images.point_lights.records.resize(1);
                 map_shadows();
-                auto producer = std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed});
+                auto producer =
+                    std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed}, interiors);
                 const auto* directional = producer.get();
                 passes.push_back(std::move(producer));
                 passes.push_back(std::make_unique<p1_opaque>(upload, directional));

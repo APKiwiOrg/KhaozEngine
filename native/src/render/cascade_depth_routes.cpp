@@ -1,6 +1,7 @@
 #include "cascade_depth_routes.hpp"
 
 #include "directional_cascade_images.hpp"
+#include "interior_cut_pass.hpp"
 #include "renderer_state.hpp"
 #include "shadow_caster_streams.hpp"
 
@@ -53,12 +54,13 @@ void cascade_depth_routes::ensure(pass_context& context, cascade_route route, gf
             gpu.create_set(entry.pipeline->layout(0),
                            std::array{gfx::resource_binding{cascades.id(), 0, solid ? 64 : cascade_depth_slot_bytes}});
     }
-    if (!solid && interior_.borrow().id() == 0) {
-        const auto& rigid = context.renderer.rigid;
-        interior_ = gpu.create_set(entry.pipeline->layout(interior_slot(route)),
-                                   std::array{gfx::resource_binding{rigid.placeholder(14).id()},
-                                              gfx::resource_binding{rigid.point_sampler().id()}});
-    }
+    if (!solid && interior_layout_.id() == 0)
+        interior_layout_ = entry.pipeline->layout(interior_slot(route));
+}
+
+void cascade_depth_routes::bind_interior(pass_context& context) {
+    if (interior_layout_.id() != 0)
+        interior_set_ = interior_cut_set(context, "shadow.cascade-interior", interior_layout_);
 }
 
 void cascade_depth_routes::bind(const gfx::recorder& commands, cascade_route route, uint32_t cascade) const {
@@ -66,7 +68,7 @@ void cascade_depth_routes::bind(const gfx::recorder& commands, cascade_route rou
     entry.pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, entry.cascades.borrow(),
                                                                         cascade * cascade_depth_slot_bytes}});
     if (route != cascade_route::opaque)
-        commands.set_resource_set(interior_slot(route), interior_.borrow());
+        commands.set_resource_set(interior_slot(route), interior_set_);
 }
 
 gfx::owned_handle<gfx::object_kind::resource_set>
@@ -79,7 +81,6 @@ cascade_depth_routes::create_albedo_set(const pass_context& context, cascade_rou
 }
 
 void cascade_depth_routes::abandon() noexcept {
-    interior_.abandon();
     for (auto& entry : entries_)
         entry.cascades.abandon();
 }

@@ -1,5 +1,6 @@
 #include "silhouette_pass.hpp"
 
+#include "interior_cut_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
 #include "transparent_model_pipeline.hpp"
@@ -35,12 +36,12 @@ void silhouette_pass::prepare(pass_context& context) {
                                              .cull = gfx::cull_mode::front,
                                              .winding = gfx::front_face::counter_clockwise});
     framebuffer_ = model_framebuffer(context);
-    const auto& rigid = context.renderer.rigid;
     draw_set_ = context.targets.resource_set("outline.silhouette", pipeline_->layout(0),
                                              std::array{binding{slots_.buffer().id(), 0, silhouette_uniform_bytes}});
-    interior_set_ = context.targets.resource_set(
-        "outline.silhouette-interior", pipeline_->layout(1),
-        std::array{binding{rigid.placeholder(14).id()}, binding{rigid.point_sampler().id()}});
+}
+
+void silhouette_pass::bind_shared_rows(pass_context& context) {
+    interior_set_ = interior_cut_set(context, "outline.silhouette-interior", pipeline_->layout(1));
 }
 
 void silhouette_pass::record(pass_context& context) {

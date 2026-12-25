@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -52,6 +53,18 @@ std::array<frame_vec4, 2> model_lanes(const packed_frame_images& images) {
     std::ranges::copy(std::span{images.model}.subspan(340, 4), lanes[1].begin());
     return lanes;
 }
+
+struct cut_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(cut_packet), 3};
+    std::array<khaoz_render_packet_block, 3> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(cut_packet, view), sizeof(view), 1, sizeof(view), 0},
+        {KHAOZ_RENDER_BLOCK_INTERIOR_CUT, offsetof(cut_packet, cut), sizeof(cut), 1, sizeof(cut), 0},
+        {KHAOZ_RENDER_BLOCK_SILHOUETTES, offsetof(cut_packet, hull), sizeof(hull), 1, sizeof(hull), 0},
+    }};
+    khaoz_render_frame_view view{};
+    khaoz_render_interior_cut cut = window_request();
+    khaoz_render_silhouette hull{};
+};
 
 // Reads the interior row as a pass outside set 0 does, and refuses the record on request.
 class reading_pass final : public recording_pass {
@@ -139,6 +152,41 @@ TEST_SUITE("RenderAssets") {
             CHECK(lookup(field_key).token == second);
             ok(khaoz_assets_release(scene.renderer, second, nullptr));
             CHECK(lookup(field_key).token == 0);
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AFieldReleasedAfterThePreparationTakesItsWindowOutOfTheRecord") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            khaoz_render_resource_token field{};
+            const auto desc = field_request();
+            ok(khaoz_assets_interior_field_create(scene.renderer, &desc, &field, nullptr));
+            cut_packet packet;
+            packet.view.display_width = packet.view.internal_width = 8;
+            packet.view.display_height = packet.view.internal_height = 8;
+            packet.hull.flags = KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
+            khaoz_render_prepare_results prepared{};
+            ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &prepared, nullptr));
+            const auto window = [&](uint32_t kind, std::size_t offset) {
+                std::array<float, 512> image{};
+                uint32_t size{};
+                ok(khaoz_render_copy_packed_image(scene.renderer, image.data(), sizeof(image), &size, kind, nullptr));
+                REQUIRE(size >= (offset + 4) * sizeof(float));
+                frame_vec4 lanes{};
+                std::ranges::copy(std::span{image}.subspan(offset, 4), lanes.begin());
+                return lanes;
+            };
+            const frame_vec4 expected{window_lanes[0], window_lanes[1], window_lanes[2], 2.0F};
+            CHECK(window(KHAOZ_RENDER_IMAGE_MODEL_FRAME, 336) == expected);
+            CHECK(window(KHAOZ_RENDER_IMAGE_SILHOUETTES, 40) == expected);
+
+            ok(khaoz_assets_release(scene.renderer, field, nullptr));
+            khaoz_render_record_results recorded{};
+            CHECK(khaoz_render_record(scene.renderer, 0, 0, &recorded, nullptr) != KHAOZ_OK);
+            CHECK(window(KHAOZ_RENDER_IMAGE_MODEL_FRAME, 336) == frame_vec4{});
+            CHECK(window(KHAOZ_RENDER_IMAGE_SILHOUETTES, 40) == frame_vec4{});
         }
         device.verify_and_close();
     }

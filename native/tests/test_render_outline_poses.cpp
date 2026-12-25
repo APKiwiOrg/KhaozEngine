@@ -77,6 +77,11 @@ khaoz_render_outline_part dissolved(khaoz_render_outline_part part) {
     return part;
 }
 
+khaoz_render_outline_part cut_inside(khaoz_render_outline_part part) {
+    part.flags = KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
+    return part;
+}
+
 khaoz_render_outline_part rigid() {
     khaoz_render_outline_part part{};
     part.mesh_key = rigid_mesh;
@@ -101,6 +106,7 @@ struct pose_stage {
     skin_meshes meshes;
     std::array<khaoz_render_bone_matrix, stream_bones> bones = bone_stream();
     std::array<khaoz_render_outline_group, 1> groups{};
+    interior_cut_image interior{1, {-2.0F, 3.0F, 4.0F, 16.0F}, {-1.0F, 128.0F, 0.0F, 0.0F}};
     outline_images images;
 
     void pack(std::span<const khaoz_render_outline_part> parts, khaoz_render_skinning_settings skinning) {
@@ -114,7 +120,7 @@ struct pose_stage {
         };
         packet.outline_meshes.skins = meshes.lookup();
         packet.skinning = skinning;
-        images.pack(packet, std::array<float, 16>{}, false);
+        images.pack(packet, interior, std::array<float, 16>{}, false);
     }
 
     void check_part(std::size_t index, uint64_t mesh, outline_geometry geometry, uint32_t pose) const {
@@ -163,8 +169,8 @@ TEST_SUITE("RenderOutlinePoses") {
 
     TEST_CASE("EachDrawnSkinOfTheCpuWritesItsVerticesBehindTheOnesBefore") {
         pose_stage stage;
-        const std::array parts{skin(body, {4, body_bones}), rigid(), dissolved(skin(body, {0, body_bones})),
-                               skin(gone, {0, 0}), skin(limb, {1, limb_bones})};
+        const std::array parts{cut_inside(skin(body, {4, body_bones})), cut_inside(rigid()),
+                               dissolved(skin(body, {0, body_bones})), skin(gone, {0, 0}), skin(limb, {1, limb_bones})};
         std::array<std::array<deformed_vertex, 5>, 2> written{};
         for (const uint32_t fused : {0U, 1U}) {
             CAPTURE(fused);
@@ -174,6 +180,11 @@ TEST_SUITE("RenderOutlinePoses") {
             stage.check_part(1, rigid_mesh, outline_geometry::rigid, 0);
             stage.check_part(2, limb, outline_geometry::deformed, 2);
             CHECK(stage.images.poses.palettes.empty());
+            // The rigid program draws both parts, and only the rigid one is cut.
+            CHECK(stage.images.slots.at(0).params[3] == 0.0F);
+            CHECK(stage.images.slots.at(0).interior_window == frame_vec4{});
+            CHECK(stage.images.slots.at(1).params[3] == 1.0F);
+            CHECK(stage.images.slots.at(1).interior_window == stage.interior.window);
 
             // The last vertex of the limb needs bones past its mesh. They are identities, as in the vertex shader.
             const auto bones = std::span{stage.bones};

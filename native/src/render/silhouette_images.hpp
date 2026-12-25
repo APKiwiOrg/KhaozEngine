@@ -1,6 +1,6 @@
 #pragma once
 
-#include "frame_math.hpp"
+#include "interior_cut_image.hpp"
 
 #include <vector>
 
@@ -26,7 +26,9 @@ struct silhouette_images {
     std::vector<silhouette_slot> slots;
     std::vector<uint64_t> meshes;
 
-    void pack(std::span<const std::byte> rows, std::span<const float, 16> raster, std::span<const float, 3> origin);
+    void pack(std::span<const std::byte> rows, std::span<const float, 16> raster, std::span<const float, 3> origin,
+              const interior_cut_image& interior);
+    void drop_interior_cut() noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
 };
 

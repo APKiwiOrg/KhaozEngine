@@ -21,7 +21,9 @@ struct point_caster_span {
 
 class point_shadow_casters {
   public:
-    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused);
+    // The version of the interior field that cuts the casters joins every signature.
+    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused,
+                 uint64_t interior_version = 0);
     void classify(point_shadow_request& request);
     void append_spans(const point_shadow_shape& shape, point_caster_layer layer,
                       std::vector<point_caster_span>& output);
@@ -37,6 +39,7 @@ class point_shadow_casters {
 
     std::vector<caster> casters_;
     point_caster_index index_;
+    uint64_t interior_version_{};
 };
 
 } // namespace khaoz::render

@@ -89,6 +89,12 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(schedule.diagnostics.shadowed_lights == lights);
             CHECK(casters.touch_tests() >= lights);
             CHECK(casters.touch_tests() <= lights * 9);
+
+            // Another interior field cuts the same casters differently.
+            casters.collect(rigid, assets, false, 1);
+            schedule.prepare(history, view, settings, sources, casters, 0, {});
+            schedule.finish();
+            CHECK(schedule.rows().size() == lights);
         }
         device.verify_and_close();
     }

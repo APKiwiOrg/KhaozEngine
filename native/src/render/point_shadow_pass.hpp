@@ -5,17 +5,19 @@
 
 namespace khaoz::render {
 
+class interior_cut_pass;
 struct p1_frame_upload;
 
 inline constexpr std::array point_shadow_target{recording_target{std::string_view{"shadow.point"}}};
 
 class point_shadow_pass final : public recording_pass {
   public:
-    point_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins)
-        : recording_pass(recording_slot::before_opaque), buffers_(buffers), skins_(skins) {}
+    point_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins, const interior_cut_pass& interiors)
+        : recording_pass(recording_slot::before_opaque), buffers_(buffers), interiors_(interiors), skins_(skins) {}
 
     pass_access access(const pass_context&) const override { return {.writes = point_shadow_target}; }
     void prepare(pass_context& context) override;
+    void bind_shared_rows(pass_context& context) override;
     void record(pass_context& context) override;
     void publish() noexcept override;
     void discard() noexcept override { skins_.discard(); }
@@ -44,6 +46,7 @@ class point_shadow_pass final : public recording_pass {
                                                     gfx::graphics_set_binding face) const;
 
     const p1_frame_upload& buffers_;
+    const interior_cut_pass& interiors_;
     point_shadow_atlases atlases_;
     point_shadow_history history_;
     point_shadow_casters casters_;

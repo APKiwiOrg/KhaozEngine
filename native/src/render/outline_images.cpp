@@ -12,8 +12,8 @@ namespace {
 using group_row = khaoz_render_outline_group;
 using part_row = khaoz_render_outline_part;
 
-outline_slot pack_slot(const part_row& part, float alpha_cutoff, std::span<const float, 16> projection,
-                       std::span<const float, 3> origin) noexcept {
+outline_slot pack_slot(const part_row& part, float alpha_cutoff, const interior_cut_image& interior,
+                       std::span<const float, 16> projection, std::span<const float, 3> origin) noexcept {
     outline_slot slot{};
     std::ranges::copy(projection, slot.view_projection.begin());
     std::ranges::copy(part.transform, slot.world.begin());
@@ -25,6 +25,11 @@ outline_slot pack_slot(const part_row& part, float alpha_cutoff, std::span<const
         slot.render_origin[axis] = origin[axis];
     }
     slot.params = {alpha_cutoff, part.dissolve, part.dissolve_complement, 0.0F};
+    if (part.kind == KHAOZ_RENDER_OUTLINE_RIGID && (part.flags & KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS) != 0) {
+        slot.params[3] = 1.0F;
+        slot.interior_window = interior.window;
+        slot.interior_heights = interior.heights;
+    }
     return slot;
 }
 
@@ -44,7 +49,8 @@ outline_composite pack_composite(const frame_packet& packet, const group_row& gr
 
 } // namespace
 
-void outline_images::pack(const frame_packet& packet, std::span<const float, 16> projection, bool mipped) {
+void outline_images::pack(const frame_packet& packet, const interior_cut_image& interior,
+                          std::span<const float, 16> projection, bool mipped) {
     slots.clear();
     parts.clear();
     poses.begin();
@@ -62,7 +68,7 @@ void outline_images::pack(const frame_packet& packet, std::span<const float, 16>
             if (fully_dissolved(part))
                 continue;
             if (const auto alpha_cutoff = add_part(packet, part))
-                slots.push_back(pack_slot(part, *alpha_cutoff, projection, packet.view.render_origin));
+                slots.push_back(pack_slot(part, *alpha_cutoff, interior, projection, packet.view.render_origin));
         }
         const auto count = static_cast<uint32_t>(slots.size()) - first;
         if (count == 0)
@@ -71,6 +77,11 @@ void outline_images::pack(const frame_packet& packet, std::span<const float, 16>
         composites.push_back(pack_composite(packet, group, mipped));
     }
     poses.finish();
+}
+
+void outline_images::drop_interior_cut() noexcept {
+    for (auto& slot : slots)
+        slot.interior_window = slot.interior_heights = {};
 }
 
 std::optional<float> outline_images::add_part(const frame_packet& packet, const part_row& part) {

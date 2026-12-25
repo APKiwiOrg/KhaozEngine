@@ -643,10 +643,11 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
                                     .atmosphere = frame.images.environment.has_atmosphere,
                                     .column_noise = static_cast<float>(noise_phase)});
     frame.images.caustics.pack(*this);
-    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin);
+    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin,
+                                  frame.images.interior);
     const auto coverage_levels =
         frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
-    frame.images.outlines.pack(*this, frame.images.display_view_projection, coverage_levels > 1);
+    frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

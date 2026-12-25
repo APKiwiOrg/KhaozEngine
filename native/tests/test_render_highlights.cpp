@@ -16,6 +16,7 @@ using namespace khaoz::render;
 
 constexpr frame_vec3 origin{64.0F, 0.5F, -32.0F};
 constexpr uint32_t skin_bones = 2;
+constexpr interior_cut_image interior{.field = 5, .window = {1, 2, 3, 4}, .heights = {5, 6}};
 constexpr std::array<khaoz_render_bone_matrix, skin_bones> bones{};
 
 std::array<float, 16> matrix_from(float first) {
@@ -92,9 +93,10 @@ TEST_SUITE("RenderHighlights") {
             std::ranges::copy(std::array{0.1F, 0.2F, 0.3F, static_cast<float>(index)}, std::begin(row.color));
             row.width = 0.25F * static_cast<float>(index + 1);
         }
+        rows[1].flags = KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
         const auto raster = matrix_from(500.0F);
         silhouette_images images;
-        images.pack(std::as_bytes(std::span{rows}), raster, origin);
+        images.pack(std::as_bytes(std::span{rows}), raster, origin, interior);
         CHECK(std::ranges::equal(images.meshes, std::array<uint64_t, 3>{7, 8, 9}));
         REQUIRE(images.slots.size() == rows.size());
         for (uint32_t index = 0; index < rows.size(); ++index) {
@@ -103,11 +105,12 @@ TEST_SUITE("RenderHighlights") {
             CHECK(slot.view_projection == raster);
             CHECK(slot.world == relative(matrix_from(static_cast<float>(index))));
             CHECK(slot.color == frame_vec4{0.1F, 0.2F, 0.3F, static_cast<float>(index)});
-            CHECK(slot.params == frame_vec4{0.25F * static_cast<float>(index + 1)});
-            CHECK(slot.interior_window == frame_vec4{});
-            CHECK(slot.interior_heights == frame_vec4{});
+            const bool cut = index == 1;
+            CHECK(slot.params == frame_vec4{0.25F * static_cast<float>(index + 1), cut ? 1.0F : 0.0F});
+            CHECK(slot.interior_window == (cut ? interior.window : frame_vec4{}));
+            CHECK(slot.interior_heights == (cut ? interior.heights : frame_vec4{}));
         }
-        images.pack({}, raster, origin);
+        images.pack({}, raster, origin, interior);
         CHECK(images.slots.empty());
         CHECK(images.meshes.empty());
     }
@@ -119,14 +122,14 @@ TEST_SUITE("RenderHighlights") {
         parts[3].dissolve = 0.25F;
         parts[3].dissolve_complement = 1.0F;
         parts[5].dissolve_complement = 1.0F;
-        parts[6].flags = KHAOZ_RENDER_RIGID_ANCHORED;
+        parts[6].flags = KHAOZ_RENDER_RIGID_ANCHORED | KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS;
         parts[6].anchor_x = INT64_C(1) << 40;
         const std::array groups{group_of(0, 4), group_of(4, 2), group_of(6, 1, KHAOZ_RENDER_OUTLINE_NOT_OCCLUDED)};
         auto packet = outlined(groups, parts);
         packet.view.render_origin[0] = 0x1p40F;
         const auto projection = matrix_from(500.0F);
         outline_images images;
-        images.pack(packet, projection, false);
+        images.pack(packet, interior, projection, false);
 
         CHECK(std::ranges::equal(images.parts, std::array{opaque_mesh, cutout_mesh, opaque_mesh}, {},
                                  &outline_part::mesh_key));
@@ -144,6 +147,14 @@ TEST_SUITE("RenderHighlights") {
         // The anchor and the origin cancel before the part's own place is added, so a far part keeps its bits.
         CHECK(images.slots[2].world[12] == parts[6].transform[12]);
         CHECK(images.slots[2].render_origin == frame_vec4{0x1p40F, origin[1], origin[2], 0.0F});
+        CHECK(images.slots[1].interior_window == frame_vec4{});
+        CHECK(images.slots[1].interior_heights == frame_vec4{});
+        CHECK(images.slots[2].params == frame_vec4{0.0F, 0.0F, 0.0F, 1.0F});
+        CHECK(images.slots[2].interior_window == interior.window);
+        CHECK(images.slots[2].interior_heights == interior.heights);
+        images.drop_interior_cut();
+        CHECK(images.slots[2].interior_window == frame_vec4{});
+        CHECK(images.slots[2].interior_heights == frame_vec4{});
     }
 
     TEST_CASE("ACompositeMeasuresTheBorderInDisplayPixels") {
@@ -155,7 +166,7 @@ TEST_SUITE("RenderHighlights") {
         packet.post.clear_color[0] = 0.125F;
         const auto composite = [&](bool mipped) {
             outline_images images;
-            images.pack(packet, matrix_from(0.0F), mipped);
+            images.pack(packet, {}, matrix_from(0.0F), mipped);
             return images.composites.at(0);
         };
         CHECK(composite(false).color == frame_vec4{0.1F, 0.2F, 0.3F, 0.4F});

@@ -95,6 +95,8 @@ public sealed class NativeRendererRefusalTests
     [InlineData((uint)KHAOZ_ASSETS_REASON_GPU_FAILURE, NativeRendererRefusal.AssetGpuFailure, false)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_HOST_ALLOCATION, NativeRendererRefusal.AssetHostAllocation, false)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_DUPLICATE_KEY, NativeRendererRefusal.AssetDuplicateCallerKey, false)]
+    [InlineData((uint)KHAOZ_ASSETS_REASON_INCOMPLETE, NativeRendererRefusal.AssetIncomplete, true)]
+    [InlineData((uint)KHAOZ_ASSETS_REASON_SUBMITTED, NativeRendererRefusal.AssetSubmitted, false)]
     public void AssetRefusalsKeepTheirStructuredIdentifiers(uint reason, NativeRendererRefusal expected, bool hasValues)
     {
         var details = new khaoz_render_refusal
@@ -118,8 +120,9 @@ public sealed class NativeRendererRefusalTests
         Assert.Equal(expected == NativeRendererRefusal.AssetDescriptorField ? NativeRendererAssetField.OutlineStride : null,
             refusal.AssetField);
         Assert.Equal(expected == NativeRendererRefusal.AssetGpuFailure ? 25u : null, refusal.AssetGpuReason);
+        Assert.Equal(expected == NativeRendererRefusal.AssetIncomplete ? details.block_index : null, refusal.AssetStream);
         Assert.Equal(hasValues ? 12ul : null, refusal.Expected);
-        bool hasActual = hasValues || expected == NativeRendererRefusal.AssetDuplicateCallerKey;
+        bool hasActual = hasValues || expected is NativeRendererRefusal.AssetDuplicateCallerKey or NativeRendererRefusal.AssetSubmitted;
         Assert.Equal(hasActual ? 16ul : null, refusal.Actual);
     }
 

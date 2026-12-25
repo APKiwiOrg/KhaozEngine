@@ -626,7 +626,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 885), ("vulkan-native-renderer", 886)):
+        for suite, expected_count in (("metal-native-renderer", 899), ("vulkan-native-renderer", 900)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -674,6 +674,22 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
                 f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
                 for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+                f"managedSets: {managed})"
+                for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+                for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
+                for unloaded in ("skin", "texture", "upload", "burst")
             ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
@@ -1452,7 +1468,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.", step)
         self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.", step)
-        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects"', step)
+        self.assertIn("FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.", step)
+        self.assertIn('"/TestCaseFilter:$grade|$shadow|$atmosphere|$effects|$residency"', step)
         self.assertIn("'/Logger:trx;LogFileName=render-faults.trx'", step)
         self.assertIn('"$results/render-faults.trx" --suite managed-gpu-render-faults', step)
         self.assertIn("${{ runner.temp }}/gpu-results/render-*.trx", linux.split("name: vulkan-textured-results", 1)[1])

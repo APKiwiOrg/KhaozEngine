@@ -177,6 +177,12 @@ with a reference count. A `SurfaceMaps` bundle holds one reference per present s
 bundle's references to the mesh, which releases them on unload. The last release retires the texture through the
 scene's retire queue. Pixels are held from decode until the first upload, then only the encoded bytes are kept.
 
+An admitted upload (`Scene3D.PrepareResourceUpload`) takes its references from the same table. The state machine in
+`SceneResourceUpload` keeps the budgets, the reservation and the order of the writes, and hands every range of bytes to a
+`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh in the
+native renderer, where nothing draws it before its publication, and creates no managed object. A texture that such an upload
+made has no managed twin, so its slot in the scene's list is empty and its native token stands for it.
+
 **A model material set** binds the frame block, the albedo, normal and roughness maps with the albedo slot's sampler,
 the shadow, atmosphere, interior-cut and water bindings, and then the material tail appended at the end of the rigid
 layout (set 0 bindings 18 to 22) and of the skinned fragment layout (set 1 bindings 8 to 12): the normal, roughness
@@ -757,7 +763,7 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 | Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Shaders/khaoz/watervolumes.slang` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
-| Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
+| Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `SceneUploadGpu.cs`, `ManagedSceneUploads.cs`, `Internal/NativeSceneUploads.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
 | Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |

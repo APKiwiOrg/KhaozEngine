@@ -1,7 +1,6 @@
 #include "asset_store.hpp"
 
 #include "asset_checks.hpp"
-#include "directional_cascade_math.hpp"
 #include "gfx/readback.hpp"
 
 #include <algorithm>
@@ -9,7 +8,6 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
-#include <limits>
 
 namespace khaoz::render {
 namespace {
@@ -18,34 +16,6 @@ constexpr int32_t maximum_anisotropy = 16;
 constexpr gfx::texture_desc grade_atlas_desc{KHAOZ_ASSETS_GRADE_ATLAS_WIDTH, KHAOZ_ASSETS_GRADE_ATLAS_HEIGHT,
                                              gfx::pixel_format::rgba16_float, gfx::texture_usage::sampled};
 static_assert(grade_atlas_desc.width * grade_atlas_desc.height * 8u == KHAOZ_ASSETS_GRADE_ATLAS_BYTES);
-
-mesh_shadow_bounds shadow_bounds(const khaoz_assets_mesh_desc& desc) {
-    constexpr float limit = std::numeric_limits<float>::max();
-    cascade_vec min{limit, limit, limit};
-    cascade_vec max{-limit, -limit, -limit};
-    const auto* bytes = static_cast<const std::byte*>(desc.vertices);
-    for (uint32_t i = 0; i < desc.vertex_count; ++i) {
-        cascade_vec position{};
-        std::memcpy(position.data(), bytes + std::size_t{i} * desc.vertex_stride, sizeof(position));
-        for (std::size_t axis = 0; axis < position.size(); ++axis) {
-            min[axis] = std::min(min[axis], position[axis]);
-            max[axis] = std::max(max[axis], position[axis]);
-        }
-    }
-    return {(min + max) * 0.5F, cascade_length(max - min) * 0.5F};
-}
-
-bool has_tangents(const khaoz_assets_mesh_desc& desc) {
-    constexpr std::size_t tangent = 12 * sizeof(float);
-    const auto* bytes = static_cast<const std::byte*>(desc.vertices);
-    for (uint32_t i = 0; i < desc.vertex_count; ++i) {
-        std::array<float, 4> value{};
-        std::memcpy(value.data(), bytes + std::size_t{i} * desc.vertex_stride + tangent, sizeof(value));
-        if (std::ranges::any_of(value, [](float lane) { return lane != 0.0F; }))
-            return true;
-    }
-    return false;
-}
 
 } // namespace
 
@@ -84,11 +54,13 @@ void asset_store::abandon() noexcept {
     interior_fields_.abandon();
     ground_.abandon();
     foliage_.abandon();
+    staged_.abandon();
     skinned_sets_.abandon();
     material_sampler_.abandon();
 }
 
 void asset_store::clear_completed() noexcept {
+    staged_.clear();
     retired_sampling_.clear();
     mesh_keys_.clear();
     meshes_.clear();
@@ -106,7 +78,7 @@ void asset_store::clear_completed() noexcept {
     const auto sampler = std::move(material_sampler_);
 }
 
-resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc) {
+gfx::texture_desc asset_store::describe_texture(const khaoz_assets_texture_desc& desc, stream_source source) {
     require_field(desc.width != 0, KHAOZ_ASSETS_WIDTH, 1, desc.width);
     require_field(desc.height != 0, KHAOZ_ASSETS_HEIGHT, 1, desc.height);
     require_field(desc.format == KHAOZ_GPU_FORMAT_RGBA8_UNORM, KHAOZ_ASSETS_FORMAT, KHAOZ_GPU_FORMAT_RGBA8_UNORM,
@@ -114,18 +86,22 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
     require_field(desc.mip_policy <= KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIP_POLICY, KHAOZ_ASSETS_MIPS_NONE,
                   desc.mip_policy);
     require_stream(desc.pixels, desc.pixel_bytes, packed_rgba8(desc.width, desc.height), KHAOZ_ASSETS_PIXELS,
-                   KHAOZ_ASSETS_PIXEL_BYTES);
+                   KHAOZ_ASSETS_PIXEL_BYTES, source);
 
     const auto levels =
         desc.mip_policy == KHAOZ_ASSETS_MIPS_NONE ? 1u : std::bit_width(std::max(desc.width, desc.height));
     auto usage = gfx::texture_usage::sampled;
     if (levels > 1)
         usage = usage | gfx::texture_usage::generate_mipmaps;
-    const gfx::texture_desc description{desc.width, desc.height, gfx::pixel_format::rgba8_unorm, usage, levels};
+    return {desc.width, desc.height, gfx::pixel_format::rgba8_unorm, usage, levels};
+}
+
+resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc) {
+    const auto description = describe_texture(desc, stream_source::descriptor);
     const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE);
     auto image = gpu_.create_texture(description);
     gpu_.upload_texture(image.borrow(), {desc.width, desc.height}, byte_span(desc.pixels, desc.pixel_bytes));
-    if (levels > 1)
+    if (description.mip_levels > 1)
         generate_levels(gpu_, image.borrow());
     textures_.emplace(token, texture_entry{std::move(image), description});
     return token;
@@ -193,7 +169,7 @@ void asset_store::read_grade_atlas(resource_token token, void* pixels, uint32_t 
     std::memcpy(pixels, image.data(), image.size());
 }
 
-resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
+asset_store::material_entry asset_store::describe_material(const khaoz_assets_material_desc& desc) const {
     require_field(std::isfinite(desc.alpha_cutoff) && desc.alpha_cutoff >= 0.0f, KHAOZ_ASSETS_ALPHA_CUTOFF, 0,
                   std::bit_cast<uint32_t>(desc.alpha_cutoff));
 
@@ -202,22 +178,34 @@ resource_token asset_store::create_material(const khaoz_assets_material_desc& de
 
     material_entry material;
     material.maps = {desc.albedo, desc.normal, desc.roughness, desc.emissive};
-    for (const auto texture : material.maps)
-        if (texture != 0)
-            require_entry(textures_, texture, KHAOZ_ASSETS_TEXTURE);
+    for (const auto texture : material.maps) {
+        if (texture == 0)
+            continue;
+        require_entry(textures_, texture, KHAOZ_ASSETS_TEXTURE);
+        staged_.require_finished(texture);
+    }
 
     material.alpha_cutoff = desc.alpha_cutoff;
-    if (std::ranges::any_of(desc.emissive_factor, [](float value) { return value != 0.0F; })) {
+    if (std::ranges::any_of(desc.emissive_factor, [](float value) { return value != 0.0F; }))
         std::ranges::copy(desc.emissive_factor, material.emissive.begin());
-        material.params = upload(gfx::buffer_usage::uniform, material.emissive.data(), sizeof(material.emissive));
-    }
+    return material;
+}
+
+void asset_store::keep_material(resource_token token, material_entry& material) {
     material.sets = create_material_sets(material, sampler_or_linear(material_sampler_), rigid_.bindings());
     material.generation = {asset_generation_, rigid_.bindings().generation()};
-    const auto token = next_asset_token(KHAOZ_ASSETS_MATERIAL);
     const auto entry = materials_.emplace(token, std::move(material)).first;
     for (const auto texture : entry->second.maps)
         if (texture != 0)
             ++textures_.at(texture).references;
+}
+
+resource_token asset_store::create_material(const khaoz_assets_material_desc& desc) {
+    auto material = describe_material(desc);
+    if (material.glows())
+        material.params = upload(gfx::buffer_usage::uniform, material.emissive.data(), sizeof(material.emissive));
+    const auto token = next_asset_token(KHAOZ_ASSETS_MATERIAL);
+    keep_material(token, material);
     return token;
 }
 
@@ -227,15 +215,31 @@ asset_store::buffer_owner asset_store::upload(gfx::buffer_usage usage, const voi
     return buffer;
 }
 
-resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
+void asset_store::require_mesh_streams(const khaoz_assets_mesh_desc& desc, stream_source source) {
     require_field(desc.vertex_count != 0, KHAOZ_ASSETS_VERTEX_COUNT, 1, desc.vertex_count);
-    require_field(desc.vertex_stride == 64, KHAOZ_ASSETS_VERTEX_STRIDE, 64, desc.vertex_stride);
+    require_field(desc.vertex_stride == model_vertex_bytes, KHAOZ_ASSETS_VERTEX_STRIDE, model_vertex_bytes,
+                  desc.vertex_stride);
     require_stream(desc.vertices, desc.vertex_bytes, uint64_t{desc.vertex_count} * desc.vertex_stride,
-                   KHAOZ_ASSETS_VERTICES, KHAOZ_ASSETS_VERTEX_BYTES);
-    require_field(desc.outline_stride == 12, KHAOZ_ASSETS_OUTLINE_STRIDE, 12, desc.outline_stride);
+                   KHAOZ_ASSETS_VERTICES, KHAOZ_ASSETS_VERTEX_BYTES, source);
+    require_field(desc.outline_stride == outline_normal_bytes, KHAOZ_ASSETS_OUTLINE_STRIDE, outline_normal_bytes,
+                  desc.outline_stride);
     require_stream(desc.outline_normals, desc.outline_bytes, uint64_t{desc.vertex_count} * desc.outline_stride,
-                   KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
-    require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format});
+                   KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES, source);
+    require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format}, source);
+}
+
+std::map<uint64_t, asset_store::mesh_name>::iterator asset_store::claim_mesh_key(uint64_t key, resource_token token) {
+    const auto [entry, inserted] = mesh_keys_.try_emplace(key, mesh_name{token, take_asset_generation()});
+    if (!inserted)
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
+                            "The renderer mesh caller key is already in use",
+                            {0, key}};
+    return entry;
+}
+
+resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
+    require_mesh_streams(desc, stream_source::descriptor);
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
     require_field(desc.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, desc.reserved);
     const bool ground = desc.program != KHAOZ_ASSETS_PROGRAM_MODEL;
@@ -244,23 +248,20 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
     else
         require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL);
     const auto token = next_asset_token(KHAOZ_ASSETS_MESH);
-    const auto [key_entry, inserted] = mesh_keys_.try_emplace(desc.caller_key, token);
-    if (!inserted)
-        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
-                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
-                            "The renderer mesh caller key is already in use",
-                            {0, desc.caller_key}};
+    const auto name = claim_mesh_key(desc.caller_key, token);
 
     try {
-        const bool opaque_foliage = !ground && materials_.at(desc.material).plain() && !has_tangents(desc);
-        meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
-                                          upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
-                                          upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
-                                          desc.material, desc.program, desc.caller_key, desc.index_count,
-                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc),
-                                          opaque_foliage});
+        vertex_scan scan;
+        scan.add(byte_span(desc.vertices, desc.vertex_bytes));
+        const bool opaque_foliage = !ground && materials_.at(desc.material).plain() && !scan.has_tangents();
+        meshes_.emplace(token,
+                        mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
+                                   upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
+                                   upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes), desc.material,
+                                   desc.program, desc.caller_key, desc.vertex_count, desc.index_count,
+                                   static_cast<gfx::index_format>(desc.index_format), scan.bounds(), opaque_foliage});
     } catch (...) {
-        mesh_keys_.erase(key_entry);
+        mesh_keys_.erase(name);
         throw;
     }
     // Ground may outlive its material, so its meshes do not hold it.
@@ -365,7 +366,7 @@ void asset_store::release_mesh(resource_token token) {
 
 void asset_store::forget_key(const mesh_entry& mesh, resource_token token) {
     const auto found = mesh_keys_.find(mesh.caller_key);
-    if (found != mesh_keys_.end() && found->second == token)
+    if (found != mesh_keys_.end() && found->second.token == token)
         mesh_keys_.erase(found);
 }
 
@@ -386,6 +387,9 @@ void asset_store::release_sampling(resource_token token) {
 }
 
 void asset_store::release(resource_token token) {
+    // A staged texture has its image among the others.
+    if (staged_.release(token) && asset_kind(token) != KHAOZ_ASSETS_TEXTURE)
+        return;
     switch (asset_kind(token)) {
     case KHAOZ_ASSETS_TEXTURE:
         return release_texture(token);
@@ -411,6 +415,8 @@ void asset_store::release(resource_token token) {
         return ground_.release(token);
     case KHAOZ_ASSETS_FOLIAGE_BATCH:
         return foliage_.release(token);
+    case KHAOZ_ASSETS_TRANSFER:
+        return staged_.release_transfer(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,
@@ -454,7 +460,7 @@ gfx::texture_handle asset_store::albedo_of(const material_entry& material) const
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
     const auto found = mesh_keys_.find(caller_key);
-    return found == mesh_keys_.end() || !in_packet(found->second) ? std::nullopt : mesh(found->second);
+    return found == mesh_keys_.end() || !in_packet(found->second.given) ? std::nullopt : mesh(found->second.token);
 }
 
 foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {

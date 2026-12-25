@@ -11,6 +11,7 @@
 #include "rigid_resources.hpp"
 #include "skin_deform.hpp"
 #include "skinned_material_sets.hpp"
+#include "staged_assets.hpp"
 #include "water_fields.hpp"
 
 #include <map>
@@ -66,7 +67,7 @@ struct texture_view {
 
 class asset_store {
   public:
-    // While it lives a packet key finds only a mesh, skin or foliage batch that stood when its frame was packed. The
+    // While it lives a packet key finds only a mesh, skin or foliage batch that had it when the frame was packed. The
     // key can have moved to another one since, whose counts the frame never saw.
     class packet_hold {
       public:
@@ -81,7 +82,7 @@ class asset_store {
 
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
         : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu),
-          ground_(gpu, programs), foliage_(gpu) {}
+          ground_(gpu, programs), foliage_(gpu), staged_(gpu) {}
 
     void initialize();
     void abandon() noexcept;
@@ -120,6 +121,10 @@ class asset_store {
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
+    resource_token begin_staged(const khaoz_assets_staged_desc& desc);
+    void publish_staged(resource_token token, const khaoz_assets_publish_desc& desc);
+    [[nodiscard]] staged_asset_store& staged() noexcept { return staged_; }
+    void read_stream(resource_token token, uint32_t stream, void* bytes, uint32_t byte_count) const;
     void set_skinned_bounds(resource_token token, mesh_shadow_bounds bounds);
     resource_token set_anisotropy(int32_t requested);
     void unpublish_mesh(resource_token token);
@@ -135,8 +140,9 @@ class asset_store {
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:
-    [[nodiscard]] bool in_packet(resource_token token) const noexcept {
-        return (token & asset_generation_mask) <= packet_newest_;
+    // A token carries its generation below its tag.
+    [[nodiscard]] bool in_packet(uint64_t generation) const noexcept {
+        return (generation & asset_generation_mask) <= packet_newest_;
     }
 
     using image_owner = gfx::owned_handle<gfx::object_kind::texture>;
@@ -178,6 +184,7 @@ class asset_store {
         size_t references{};
 
         [[nodiscard]] bool has_map() const noexcept;
+        [[nodiscard]] bool glows() const noexcept { return emissive != std::array<float, 4>{}; }
         // Neither a map, a cutoff nor a glow.
         [[nodiscard]] bool plain() const noexcept {
             return !has_map() && alpha_cutoff == 0.0F && params.borrow().id() == 0;
@@ -192,6 +199,7 @@ class asset_store {
         resource_token material;
         uint32_t program;
         uint64_t caller_key;
+        uint32_t vertex_count;
         uint32_t index_count;
         gfx::index_format index_format;
         mesh_shadow_bounds shadow_bounds;
@@ -220,6 +228,30 @@ class asset_store {
         std::vector<set_owner> sets;
     };
 
+    // A staged mesh is older than its key, so a key has a number of its own.
+    struct mesh_name {
+        resource_token token;
+        uint64_t given;
+    };
+
+    struct held_stream {
+        gfx::buffer_handle buffer{};
+        uint64_t size{};
+    };
+
+    [[nodiscard]] static gfx::texture_desc describe_texture(const khaoz_assets_texture_desc& desc,
+                                                            stream_source source);
+    // The material without its params and sets.
+    [[nodiscard]] material_entry describe_material(const khaoz_assets_material_desc& desc) const;
+    static void require_mesh_streams(const khaoz_assets_mesh_desc& desc, stream_source source);
+    [[nodiscard]] static held_stream stream_of(const mesh_entry& mesh, uint32_t stream) noexcept;
+    void keep_material(resource_token token, material_entry& material);
+    [[nodiscard]] std::map<uint64_t, mesh_name>::iterator claim_mesh_key(uint64_t key, resource_token token);
+    resource_token begin_texture(const khaoz_assets_texture_desc& desc);
+    resource_token begin_material(const khaoz_assets_material_desc& desc);
+    resource_token begin_mesh(const khaoz_assets_mesh_desc& desc, uint32_t water_domain_bytes);
+    void publish_material(resource_token token, const khaoz_assets_publish_desc& desc);
+    void publish_mesh(resource_token token, const khaoz_assets_publish_desc& desc);
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
     [[nodiscard]] rigid_material_bindings material_bindings(const material_entry& material) const;
     [[nodiscard]] gfx::texture_handle albedo_of(const material_entry& material) const;
@@ -252,7 +284,7 @@ class asset_store {
     std::map<uint64_t, resource_token> grade_keys_;
     std::map<resource_token, material_entry> materials_;
     std::map<resource_token, mesh_entry> meshes_;
-    std::map<uint64_t, resource_token> mesh_keys_;
+    std::map<uint64_t, mesh_name> mesh_keys_;
     std::map<resource_token, skinned_mesh_entry> skins_;
     std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
@@ -260,6 +292,7 @@ class asset_store {
     interior_field_store interior_fields_;
     ground_material_store ground_;
     foliage_batch_store foliage_;
+    staged_asset_store staged_;
     uint64_t packet_newest_{asset_generation_mask};
 };
 

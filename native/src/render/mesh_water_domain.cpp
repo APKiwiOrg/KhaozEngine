@@ -1,9 +1,11 @@
 #include "asset_checks.hpp"
 #include "asset_store.hpp"
+#include "water_domain_layout.hpp"
 
 #include <array>
-#include <bit>
-#include <cstring>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 
 namespace khaoz::render {
 namespace {
@@ -15,9 +17,7 @@ constexpr uint32_t triangle_bytes = 3 * sizeof(vec4);
 
 } // namespace
 
-void asset_store::attach_water_domain(resource_token token, const void* domain, uint32_t bytes) {
-    auto& mesh = require_entry(meshes_, token, KHAOZ_ASSETS_MESH)->second;
-    require_field(domain != nullptr, KHAOZ_ASSETS_VERTICES, 1, 0);
+uint32_t water_domain_triangles(uint32_t bytes) {
     constexpr uint32_t smallest = header_bytes + triangle_bytes;
     require_field(bytes >= smallest, KHAOZ_ASSETS_VERTEX_BYTES, smallest, bytes);
     require_field(bytes <= KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES, KHAOZ_ASSETS_VERTEX_BYTES,
@@ -25,15 +25,20 @@ void asset_store::attach_water_domain(resource_token token, const void* domain, 
     const uint32_t triangles = (bytes - header_bytes) / triangle_bytes;
     const uint32_t whole = header_bytes + triangles * triangle_bytes;
     require_field(bytes == whole, KHAOZ_ASSETS_VERTEX_BYTES, whole, bytes);
+    return triangles;
+}
 
-    vec4 header{};
-    std::memcpy(header.data(), domain, sizeof(header));
+void require_water_domain_header(uint32_t triangles, std::span<const std::byte> bytes, uint64_t offset) {
     const vec4 expected{static_cast<float>(KHAOZ_ASSETS_WATER_DOMAIN_VERSION), static_cast<float>(triangles)};
     constexpr std::array fields{KHAOZ_ASSETS_FORMAT, KHAOZ_ASSETS_VERTEX_COUNT, KHAOZ_ASSETS_FORMAT,
                                 KHAOZ_ASSETS_FORMAT};
-    for (std::size_t lane = 0; lane < header.size(); ++lane)
-        require_field(header[lane] == expected[lane], fields[lane], std::bit_cast<uint32_t>(expected[lane]),
-                      std::bit_cast<uint32_t>(header[lane]));
+    require_lanes(bytes, offset, expected, fields);
+}
+
+void asset_store::attach_water_domain(resource_token token, const void* domain, uint32_t bytes) {
+    auto& mesh = require_entry(meshes_, token, KHAOZ_ASSETS_MESH)->second;
+    require_field(domain != nullptr, KHAOZ_ASSETS_VERTICES, 1, 0);
+    require_water_domain_header(water_domain_triangles(bytes), byte_span(domain, bytes), 0);
     if (mesh.water_domain.borrow().id() != 0)
         throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
                             KHAOZ_ASSETS_REASON_DUPLICATE_KEY,

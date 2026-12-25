@@ -678,8 +678,9 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
-`FoliageBatch` without a casting instance. A mesh from a progressive upload still refuses the frame, and so does foliage
-that casts or was published with a resource. See the [native packet contract](../native/README.md#render-domain) for raw
+`FoliageBatch` without a casting instance. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
+does. An admitted mesh with ground of its own still refuses the frame, and so does foliage that casts or was published with
+a resource. See the [native packet contract](../native/README.md#render-domain) for raw
 frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
@@ -4544,7 +4545,8 @@ scene.Draw(gun, sockets["socket_nose"] * shipWorld, Color.White);
   written finishes it first. The chain counts once a submission carrying it is accepted, so an upload or convenience
   load whose recording or submission fails leaves it to the texture's next owner, and one whose drain fails
   afterwards has still generated it. A texture an admitted upload created keeps that upload's reservation charged
-  until the texture is destroyed, even after another owner outlives the upload. The retained copies of
+  until the texture is destroyed, even after another owner outlives the upload. Under the native renderer a texture
+  that an admitted upload created exists there alone, and it stays while a loaded mesh still names it. The retained copies of
   `SceneUploadData.Maps`, `MapRigidResource.Maps` and `MapRenderLod.Parts` keep every map, the emissive and each
   image's identity: an image that owns its pixel array is copied and keeps its identity, a shared loader image is
   kept as it is, and a caller-built image is copied without one. Read the residency with

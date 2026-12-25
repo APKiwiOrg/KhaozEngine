@@ -828,33 +828,6 @@ TEST_SUITE("RenderAssets") {
     }
 }
 #if defined(__APPLE__)
-struct metal_test_device {
-    khaoz_gpu_handle id{};
-
-    metal_test_device() {
-        khaoz_gpu_device_diagnostic_desc request{};
-        request.size = sizeof(request);
-        request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        request.backend = KHAOZ_GPU_BACKEND_METAL;
-        request.legacy.size = sizeof(request.legacy);
-        request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
-    }
-
-    ~metal_test_device() {
-        if (id != 0)
-            khaoz_gpu_device_destroy(id, nullptr);
-    }
-
-    void close() {
-        ok(khaoz_gpu_device_destroy(id, nullptr));
-        id = 0;
-    }
-
-    metal_test_device(const metal_test_device&) = delete;
-    metal_test_device& operator=(const metal_test_device&) = delete;
-};
-
 template <class Test> void on_metal(Test test) {
     metal_test_device device;
     {

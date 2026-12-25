@@ -6,6 +6,7 @@ add_library(khaoz_render_objects OBJECT
     ambient_occlusion_fallback.cpp
     ambient_occlusion_images.cpp
     ambient_occlusion_pass.cpp
+    asset_staging.cpp
     asset_store.cpp
     assets_abi.cpp
     cascade_depth_routes.cpp
@@ -116,8 +117,10 @@ add_library(khaoz_render_objects OBJECT
     skinned_packer.cpp
     skinned_rows.cpp
     skinned_upload.cpp
+    staged_assets.cpp
     staged_buffer.cpp
-    transparent_model_pipeline.cpp)
+    transparent_model_pipeline.cpp
+    vertex_scan.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -167,6 +170,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_skin_motion.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_packer.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_staged_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp"
@@ -216,8 +220,9 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.Assets 18 ${portable} --test-suite=RenderAssets)
         khaoz_add_doctest(render.Device.SkinnedAssets 5 ${portable} --test-suite=RenderSkinnedAssets)
         khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
+        khaoz_add_doctest(render.Device.StagedAssets 7 ${portable} --test-suite=RenderStagedAssets)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
-            PROPERTIES LABELS gpu-driver)
+            render.Device.StagedAssets PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
@@ -239,7 +244,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
-            khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
+            khaoz_add_doctest(render.Metal.Assets 4 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
             khaoz_add_doctest(render.Metal.Gfx 7 --test-suite=RenderGfxMetal)

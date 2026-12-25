@@ -22,6 +22,7 @@ render.Device.GroundMaterials
 render.Device.Destroy
 render.Device.Limits
 render.Device.Assets
+render.Device.StagedAssets
 render.Cpu.RecordingSlots
 render.Cpu.OutputLayout
 render.Device.TargetPipelines

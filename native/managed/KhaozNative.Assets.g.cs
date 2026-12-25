@@ -18,6 +18,7 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_TEXTURE_ARRAY = 11,
     KHAOZ_ASSETS_GROUND_MATERIAL = 12,
     KHAOZ_ASSETS_FOLIAGE_BATCH = 13,
+    KHAOZ_ASSETS_TRANSFER = 14,
 }
 
 internal enum khaoz_assets_field
@@ -68,10 +69,18 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_RESERVED = 44,
     KHAOZ_ASSETS_FAMILY = 45,
     KHAOZ_ASSETS_SURFACE = 46,
+    KHAOZ_ASSETS_KIND = 47,
+    KHAOZ_ASSETS_STREAM = 48,
+    KHAOZ_ASSETS_OFFSET = 49,
+    KHAOZ_ASSETS_BYTES = 50,
+    KHAOZ_ASSETS_BYTE_COUNT = 51,
+    KHAOZ_ASSETS_REFERENCE = 52,
 }
 
 internal enum khaoz_assets_reason
 {
+    KHAOZ_ASSETS_REASON_INCOMPLETE = 57,
+    KHAOZ_ASSETS_REASON_SUBMITTED = 58,
     KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE = 64,
     KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION = 65,
     KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD = 66,
@@ -605,6 +614,82 @@ internal unsafe partial struct khaoz_assets_skinned_mesh_desc
     }
 }
 
+internal enum khaoz_assets_stream
+{
+    KHAOZ_ASSETS_STREAM_VERTICES = 1,
+    KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS = 2,
+    KHAOZ_ASSETS_STREAM_INDICES = 3,
+    KHAOZ_ASSETS_STREAM_WATER_DOMAIN = 4,
+    KHAOZ_ASSETS_STREAM_PARAMS = 5,
+    KHAOZ_ASSETS_STREAM_TEXELS = 6,
+}
+
+internal unsafe partial struct khaoz_assets_staged_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint kind;
+
+    [NativeTypeName("uint32_t")]
+    public uint water_domain_bytes;
+
+    [NativeTypeName("const khaoz_assets_texture_desc *")]
+    public khaoz_assets_texture_desc* texture;
+
+    [NativeTypeName("const khaoz_assets_material_desc *")]
+    public khaoz_assets_material_desc* material;
+
+    [NativeTypeName("const khaoz_assets_mesh_desc *")]
+    public khaoz_assets_mesh_desc* mesh;
+}
+
+internal unsafe partial struct khaoz_assets_write_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint32_t")]
+    public uint stream;
+
+    [NativeTypeName("uint32_t")]
+    public uint byte_count;
+
+    [NativeTypeName("uint64_t")]
+    public ulong offset;
+
+    [NativeTypeName("const void *")]
+    public void* bytes;
+}
+
+internal partial struct khaoz_assets_publish_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("khaoz_render_resource_token[4]")]
+    public _references_e__FixedBuffer references;
+
+    [InlineArray(4)]
+    public partial struct _references_e__FixedBuffer
+    {
+        public ulong e0;
+    }
+}
+
 internal static unsafe partial class KhaozNative
 {
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -710,6 +795,30 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_foliage_batch_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong batch, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_staged_begin([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_staged_desc *")] khaoz_assets_staged_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* asset, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_staged_write([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong asset, [NativeTypeName("const khaoz_assets_write_desc *")] khaoz_assets_write_desc* range, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_staged_submit([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong transfer, [NativeTypeName("const khaoz_render_resource_token *")] ulong* textures, [NativeTypeName("uint32_t")] uint texture_count, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_staged_ready([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong transfer, [NativeTypeName("uint32_t *")] uint* ready, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_staged_publish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong asset, [NativeTypeName("const khaoz_assets_publish_desc *")] khaoz_assets_publish_desc* desc, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_stream_read([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong asset, [NativeTypeName("uint32_t")] uint stream, void* bytes, [NativeTypeName("uint32_t")] uint byte_count, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

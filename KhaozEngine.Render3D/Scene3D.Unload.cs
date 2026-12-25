@@ -137,7 +137,7 @@ namespace KhaozEngine.Render3D
         {
             if (!h.IsValid || h.ListIndex >= _textures.Count) return;
             int i = h.ListIndex;
-            _nativeRenderer?.Assets.RetireTexture(i, _retired);
+            bool nativeSettles = _nativeRenderer?.Assets.RetireTexture(i, _retired, lease) == true;
             // The 1-mip LoadTexture path returns with its UpdateTexture staging copy still queued on the device
             // (the mips>1 path already flushes via Submit+WaitForIdle). Destroying the texture while that copy is
             // in flight is a use-after-free the driver may survive silently (hardware) or crash on (Mesa lavapipe's
@@ -145,7 +145,7 @@ namespace KhaozEngine.Render3D
             // returns, so the retire queue's fence, submitted at a later frame boundary, sits behind it in the
             // submission stream and proves it finished - the same proof the drain here gave, without the stall.
             IGpuTexture? texture = _textures[i];
-            _retired.Retire(lease is not null && texture is not null ? new LeasedTexture(texture, lease) : texture,
+            _retired.Retire(lease is null || nativeSettles ? texture : new LeasedTexture(texture, lease),
                 i < _texBillboardSets.Count ? _texBillboardSets[i] : null, null);
             _textures[i] = null;
             if (i < _texBillboardSets.Count) _texBillboardSets[i] = null;

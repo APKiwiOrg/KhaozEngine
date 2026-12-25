@@ -38,7 +38,8 @@ enum khaoz_assets_kind {
     KHAOZ_ASSETS_INTERIOR_FIELD = 10,
     KHAOZ_ASSETS_TEXTURE_ARRAY = 11,
     KHAOZ_ASSETS_GROUND_MATERIAL = 12,
-    KHAOZ_ASSETS_FOLIAGE_BATCH = 13
+    KHAOZ_ASSETS_FOLIAGE_BATCH = 13,
+    KHAOZ_ASSETS_TRANSFER = 14 /* The smaller levels of staged textures on their way through the GPU. */
 };
 
 enum khaoz_assets_field {
@@ -87,11 +88,22 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_PATCH_FLAGS = 43,
     KHAOZ_ASSETS_RESERVED = 44,
     KHAOZ_ASSETS_FAMILY = 45,
-    KHAOZ_ASSETS_SURFACE = 46
+    KHAOZ_ASSETS_SURFACE = 46,
+    KHAOZ_ASSETS_KIND = 47,
+    KHAOZ_ASSETS_STREAM = 48,
+    KHAOZ_ASSETS_OFFSET = 49,
+    KHAOZ_ASSETS_BYTES = 50,
+    KHAOZ_ASSETS_BYTE_COUNT = 51,
+    KHAOZ_ASSETS_REFERENCE = 52
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
 enum khaoz_assets_reason {
+    /* A staged asset is not finished. block_index is a khaoz_assets_stream, expected its bytes and actual those */
+    /* written. Both are equal when only the smaller levels of a texture are missing. */
+    KHAOZ_ASSETS_REASON_INCOMPLETE = 57,
+    /* actual is the token of a transfer that was submitted before. */
+    KHAOZ_ASSETS_REASON_SUBMITTED = 58,
     /* expected and actual are the required and supplied bytes (0 for a null descriptor). */
     KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE = 64,
     /* expected and actual are the supported and supplied versions. */
@@ -337,6 +349,47 @@ typedef struct khaoz_assets_skinned_mesh_desc {
     uint32_t reserved;
 } khaoz_assets_skinned_mesh_desc;
 
+/* The bytes of an asset that is made over many frames. */
+enum khaoz_assets_stream {
+    KHAOZ_ASSETS_STREAM_VERTICES = 1,        /* A mesh: vertex_bytes. */
+    KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS = 2, /* A mesh: outline_bytes. */
+    KHAOZ_ASSETS_STREAM_INDICES = 3,         /* A mesh: index_bytes. */
+    KHAOZ_ASSETS_STREAM_WATER_DOMAIN = 4,    /* A mesh that was begun with water_domain_bytes. */
+    KHAOZ_ASSETS_STREAM_PARAMS = 5,          /* A material that glows: emissive_factor and a zero, as float32. */
+    KHAOZ_ASSETS_STREAM_TEXELS = 6           /* A texture: pixel_bytes of level zero. */
+};
+
+/* An asset whose bytes come later. The descriptor of its kind is the one of its create call with null streams, and */
+/* a zero caller_key and zero references, which come with the publication. A transfer has no descriptor. */
+typedef struct khaoz_assets_staged_desc {
+    uint32_t size;               /* sizeof(khaoz_assets_staged_desc), in bytes. */
+    uint32_t version;            /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint32_t kind;               /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH of the model program or TRANSFER. */
+    uint32_t water_domain_bytes; /* The size of the water domain of a mesh, or zero. */
+    const khaoz_assets_texture_desc* texture;
+    const khaoz_assets_material_desc* material;
+    const khaoz_assets_mesh_desc* mesh;
+} khaoz_assets_staged_desc;
+
+/* The next bytes of one stream. They are borrowed only for the call. */
+typedef struct khaoz_assets_write_desc {
+    uint32_t size;       /* sizeof(khaoz_assets_write_desc), in bytes. */
+    uint32_t version;    /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint32_t stream;     /* khaoz_assets_stream. */
+    uint32_t byte_count; /* Nonzero, and a multiple of four unless it ends the stream. */
+    uint64_t offset;     /* The bytes of the stream written before. */
+    const void* bytes;
+} khaoz_assets_write_desc;
+
+/* What a finished asset is named by and what it refers to. */
+typedef struct khaoz_assets_publish_desc {
+    uint32_t size;                             /* sizeof(khaoz_assets_publish_desc), in bytes. */
+    uint32_t version;                          /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint64_t caller_key;                       /* The nonzero identity of a mesh, or zero for a material. */
+    khaoz_render_resource_token references[4]; /* The material of a mesh, or the albedo, normal, roughness and */
+                                               /* emissive textures of a material. Zero past them. */
+} khaoz_assets_publish_desc;
+
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,
                                                               const khaoz_assets_texture_desc* desc,
                                                               khaoz_render_resource_token* texture,
@@ -479,6 +532,45 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_create(khaoz_render
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_renderer_token renderer,
                                                                        khaoz_render_resource_token batch,
                                                                        khaoz_render_refusal* refusal);
+
+/* Start an asset whose bytes come in later calls. Nothing draws it or refers to it before it is finished. A mesh and */
+/* a material finish with their publication. A texture finishes with its last texel, or with the submission of its */
+/* smaller levels, and is then an ordinary texture. khaoz_assets_release cancels it at any point. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_begin(khaoz_renderer_token renderer,
+                                                            const khaoz_assets_staged_desc* desc,
+                                                            khaoz_render_resource_token* asset,
+                                                            khaoz_render_refusal* refusal);
+
+/* Write the next bytes of one stream. A refused call leaves the stream as it was. A finished asset is stale here. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_write(khaoz_renderer_token renderer,
+                                                            khaoz_render_resource_token asset,
+                                                            const khaoz_assets_write_desc* range,
+                                                            khaoz_render_refusal* refusal);
+
+/* Generate the smaller levels of these written textures and signal the transfer. A transfer is submitted once. Each */
+/* texture and the transfer stay until the GPU is done with them. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_submit(khaoz_renderer_token renderer,
+                                                             khaoz_render_resource_token transfer,
+                                                             const khaoz_render_resource_token* textures,
+                                                             uint32_t texture_count, khaoz_render_refusal* refusal);
+
+/* Set ready to one once the GPU finished a submitted transfer. It never waits. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_ready(khaoz_renderer_token renderer,
+                                                            khaoz_render_resource_token transfer, uint32_t* ready,
+                                                            khaoz_render_refusal* refusal);
+
+/* Turn a written mesh or material into an ordinary one under the same token. A refused call leaves it staged. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_publish(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token asset,
+                                                              const khaoz_assets_publish_desc* desc,
+                                                              khaoz_render_refusal* refusal);
+
+/* Synchronous readback of one stream of a live rigid mesh, or of the TEXELS of a live texture from its base level */
+/* down. The size has to be exact. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_stream_read(khaoz_renderer_token renderer,
+                                                           khaoz_render_resource_token asset, uint32_t stream,
+                                                           void* bytes, uint32_t byte_count,
+                                                           khaoz_render_refusal* refusal);
 
 /* The host proves GPU completion before release. */
 /* Release views before their source, meshes before their materials and materials before their textures. A ground */

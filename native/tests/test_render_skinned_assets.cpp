@@ -188,6 +188,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             using all = std::array<bool, 3>;
 
             const auto drawn = create();
+            const auto staged = stage_mesh(scene.renderer, mesh_desc);
             prepared_frame frame;
             frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
             {
@@ -196,6 +197,21 @@ TEST_SUITE("RenderSkinnedAssets") {
             }
             for (const auto token : drawn)
                 ok(khaoz_assets_release(scene.renderer, token, nullptr));
+            // The staged mesh stood before the frame, and takes the key after it.
+            const khaoz_assets_publish_desc name{
+                sizeof(name), KHAOZ_ASSETS_DESCRIPTOR_VERSION, first_mesh_key, {material}};
+            ok(khaoz_assets_staged_publish(scene.renderer, staged, &name, nullptr));
+            CHECK(found() == all{false, true, false});
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{});
+            }
+            frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{false, true, false});
+            }
+            ok(khaoz_assets_release(scene.renderer, staged, nullptr));
             const auto later = create();
             CHECK(found() == all{true, true, true});
             {

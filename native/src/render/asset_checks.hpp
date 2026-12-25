@@ -3,8 +3,12 @@
 #include "asset_failure.hpp"
 #include "resource_registry.hpp"
 
+#include <array>
 #include <atomic>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <new>
 #include <span>
 
@@ -20,19 +24,23 @@ inline std::atomic_uint64_t& next_asset_generation() noexcept {
     return generation;
 }
 
-// The generation of the asset that was made last, whatever its kind.
+// The number given last, to an asset of any kind or to the key of a mesh.
 inline uint64_t newest_asset() noexcept { return next_asset_generation().load(std::memory_order_relaxed) - 1; }
 
-inline resource_token next_asset_token(khaoz_assets_kind kind) {
+inline uint64_t take_asset_generation() {
     const auto value = next_asset_generation().fetch_add(1, std::memory_order_relaxed);
     if (value > asset_generation_mask)
         throw std::bad_alloc{};
-    return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | value;
+    return value;
+}
+
+inline resource_token next_asset_token(khaoz_assets_kind kind) {
+    return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | take_asset_generation();
 }
 
 inline uint32_t asset_kind(resource_token token) noexcept {
     const auto tag = token >> asset_token_shift;
-    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_FOLIAGE_BATCH)
+    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_TRANSFER)
         return 0;
     return static_cast<uint32_t>(tag - asset_token_tag);
 }
@@ -72,9 +80,28 @@ inline void require_field(bool valid, khaoz_assets_field field, uint64_t expecte
                             {expected, actual, static_cast<uint32_t>(field)}};
 }
 
+template <class Desc> const Desc& require_descriptor(const Desc* desc) {
+    if (desc == nullptr || desc->size != sizeof(Desc))
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE,
+                            "Unexpected renderer asset descriptor size",
+                            {sizeof(Desc), desc == nullptr ? 0 : desc->size}};
+    if (desc->version != KHAOZ_ASSETS_DESCRIPTOR_VERSION)
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION,
+                            "Unsupported renderer asset descriptor version",
+                            {KHAOZ_ASSETS_DESCRIPTOR_VERSION, desc->version}};
+    return *desc;
+}
+
+// The bytes of a stream come with its descriptor, or later into a staged asset.
+enum class stream_source : uint8_t { descriptor, staged };
+
 inline void require_stream(const void* data, uint32_t bytes, uint64_t required_bytes, khaoz_assets_field pointer_field,
-                           khaoz_assets_field count_field) {
-    require_field(data != nullptr, pointer_field, 1, 0);
+                           khaoz_assets_field count_field, stream_source source = stream_source::descriptor) {
+    const bool expected = source == stream_source::descriptor;
+    const bool supplied = data != nullptr;
+    require_field(supplied == expected, pointer_field, uint64_t{expected}, uint64_t{supplied});
     require_field(bytes == required_bytes, count_field, required_bytes, bytes);
 }
 
@@ -85,13 +112,28 @@ struct index_stream {
     uint32_t format;
 };
 
-inline void require_indices(const index_stream& stream) {
+inline void require_indices(const index_stream& stream, stream_source source = stream_source::descriptor) {
     require_field(stream.format <= KHAOZ_GPU_INDEX_UINT32, KHAOZ_ASSETS_INDEX_FORMAT, KHAOZ_GPU_INDEX_UINT32,
                   stream.format);
     require_field(stream.count != 0, KHAOZ_ASSETS_INDEX_COUNT, 1, stream.count);
     const auto width = stream.format == KHAOZ_GPU_INDEX_UINT16 ? sizeof(uint16_t) : sizeof(uint32_t);
     require_stream(stream.data, stream.bytes, uint64_t{stream.count} * width, KHAOZ_ASSETS_INDICES,
-                   KHAOZ_ASSETS_INDEX_BYTES);
+                   KHAOZ_ASSETS_INDEX_BYTES, source);
+}
+
+// Refuses a float among these bytes of a stream that is not the one announced for its place.
+template <std::size_t Count>
+void require_lanes(std::span<const std::byte> bytes, uint64_t offset, const std::array<float, Count>& expected,
+                   const std::array<khaoz_assets_field, Count>& fields) {
+    for (auto lane = offset / sizeof(float); lane < Count; ++lane) {
+        const auto start = lane * sizeof(float) - offset;
+        if (start + sizeof(float) > bytes.size())
+            return;
+        float value{};
+        std::memcpy(&value, bytes.data() + start, sizeof(value));
+        require_field(value == expected[lane], fields[lane], std::bit_cast<uint32_t>(expected[lane]),
+                      std::bit_cast<uint32_t>(value));
+    }
 }
 
 inline uint64_t packed_rgba8(uint32_t width, uint32_t height) noexcept {

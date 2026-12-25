@@ -929,6 +929,13 @@ and the composites with the managed uploads, the masks bit for bit and the pixel
 frames one without an outlined skin, dropped, refused or with a bone index that cannot pose, and outline a skin that
 is unloaded before its frame, alone and beside a rigid part. The skinned outline and pose fixtures of the managed
 suite and the garment outline run on each renderer, both goldens among them.
+The upload pairs bring a mesh with four maps and a pool to both renderers over many small updates, 73 km from the origin,
+beside a loaded mesh that shares two of the maps and arrives before the upload or in the middle of it. Every frame compares
+the bytes of each update, the reservation, the frame of the publication and the pixels. While the mesh is drawn, with a
+dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
+its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
+comes back on either renderer. The bounded water fixture of the admitted uploads and the hidden roof of a native map run on
+each renderer. The other map scenes lay ground or foliage and wait for those payloads.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
@@ -1014,6 +1021,12 @@ refused packet is recorded once more as it is. After a growth no set keeps a rep
 The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
 through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
 of rows.
+It counts the images and buffers of an admitted mesh and finds as many on the native renderer as on the managed one, so
+no managed copy exists beside them. It refuses each image, buffer, set and submission of an admitted upload once, those of
+its byte ranges and mip chains included. The live objects match those before the upload, the reservation comes back once
+and a retry publishes.
+The loader lets a submission finish only once something waits for it. With that it holds that the unload of a skin, a
+texture, an admitted mesh or a burst of them waits for no device and keeps what the last frame drew through three more.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without
 another descriptor allocation,
 that a refused ambient occlusion image, buffer, binding or pipeline draws the ordinary frame on both

@@ -11,7 +11,6 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
-using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -92,15 +91,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, tile)).Token);
 
-        var uploadData = new SceneUploadData(box, null, null, default);
-        using (var upload = scene.PrepareResourceUpload(uploadData, new NativeUploadReservation(scene.MeasureResourceUpload(uploadData))))
-        {
-            upload.Advance(long.MaxValue);
-            device.WaitForIdle();
-            var published = upload.Publish();
-            Assert.Equal(NativeResourceGap.ProgressiveUpload, scene.NativeResource(scene.ResourceMesh(published)).Gap);
-            scene.ReleaseResource(published);
-        }
+        Assert.Equal(NativeResourceGap.ProgressiveUpload, scene.NativeResource(NativeRendererRosterTests.LoadStagedGround(scene, pixels)).Gap);
 
         FoliageBatch[] plants = [.. Enumerable.Range(0, 2).Select(_ => scene.CreateFoliageBatch([new FoliageInstance(untextured, Matrix4x4.Identity, .5f)]))];
         ulong[] plantTokens;

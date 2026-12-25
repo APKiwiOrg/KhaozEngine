@@ -296,8 +296,8 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
-    for feature, drawn_as in (("Texture", "model"), ("ProgressiveUpload", "model"), ("ProgressiveUpload", "bounded water"),
-                              ("ProgressiveUpload", "silhouette"), ("ProgressiveUpload", "outline"), ("Texture", "skinned outline"))
+    for feature, drawn_as in (("Texture", "model"), ("Texture", "bounded water"), ("Texture", "silhouette"),
+                              ("Texture", "outline"), ("Texture", "skinned outline"), ("ProgressiveUpload", "ground"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -524,6 +524,22 @@ FOLIAGE_CASES = {
                     "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
                     "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
                     "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion")
+}
+UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
+UPLOAD_CASES = {
+    UPLOAD_CLASS + f"AMeshStagedOverManyUpdatesMatchesManaged(plainFirst: {plain_first})"
+    for plain_first in ("True", "False")
+} | {
+    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(end: "{end}", expected: "{expected}")'
+    for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
+                          ("read by a list", "0 1"), ("the same twice", "00 00 11"),
+                          ("first owner cancelled", "00 00 11"), ("scene closed", "0000 1111"))
+} | {
+    UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
+    for close in ("False", "True")
+} | {
+    UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("water", "hidden roof")
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1680,6 +1696,22 @@ REQUIRED = {
             for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+            f"managedSets: {managed})"
+            for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
+            for unloaded in ("skin", "texture", "upload", "burst")
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
             for lose_device in ("False", "True")
@@ -1791,7 +1823,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
-                                  | FOLIAGE_CASES
+                                  | FOLIAGE_CASES | UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {

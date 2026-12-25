@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Linq;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
@@ -41,6 +42,10 @@ public sealed partial class Scene3D
         surface ? _tileGroundMaterials[material.ListIndex]!.SurfaceArray! : _tileGroundMaterials[material.ListIndex]!.AlbedoArray;
     internal IGpuTexture SplatArrayForTests(SplatMaterialHandle material, bool normals) =>
         normals ? _splatMaterials[material.ListIndex]!.NormalArray : _splatMaterials[material.ListIndex]!.AlbedoArray;
+    internal void ReadNativeMesh(MeshHandle mesh, khaoz_assets_stream stream, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadMesh(mesh, stream, destination);
+    internal void ReadNativeTexture(TextureHandle texture, Span<byte> destination) =>
+        _nativeRenderer!.Assets.ReadTexture(texture.ListIndex, destination);
     internal void ReadNativeGround(GroundSlot material, NativeSceneAssets.GroundPart part, Span<byte> destination) =>
         _nativeRenderer!.Assets.ReadGround(material, part, destination);
 

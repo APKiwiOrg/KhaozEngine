@@ -24,6 +24,7 @@ namespace KhaozEngine.Render3D
             _alphaCutoffLookup = AlphaCutoffFor;
             _shadowReconfigureLogger = shadowReconfigureLogger ?? KhaozEngine.Diagnostics.Log.For<Scene3D>();
             _retired = construction.OwnPrivateQueue(GpuRetireQueue.Create(gd, maxSealedBatches: GpuRetireQueue.SealedBatchCapFor(gd)));
+            _uploads = _nativeRenderer is { } native ? new NativeSceneUploads(this, gd, native.Assets, _retired) : new ManagedSceneUploads(this, gd);
             _targetOutput = targetOutput;
             if (initialShadows != null) Post.Quality.Shadows = initialShadows;
             _res = construction.Own(new RenderResources(gd, Post.RenderWidth, Post.RenderHeight, Post.Hdr.Enabled, retired: _retired));

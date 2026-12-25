@@ -211,6 +211,7 @@ struct creation_kind {
 };
 creation_kind image_creations{};
 creation_kind buffer_creations{};
+creation_kind submission_requests{};
 creation_kind descriptor_creations{};
 creation_kind pipeline_creations{};
 creation_kind sampler_creations{};
@@ -310,6 +311,8 @@ VKAPI_ATTR VkResult VKAPI_CALL submit(VkQueue queue, uint32_t count, const VkSub
     }
     if (upload.result != VK_SUCCESS)
         return std::exchange(upload.result, VK_SUCCESS);
+    if (submission_requests.refuse())
+        return VK_ERROR_OUT_OF_HOST_MEMORY;
     const auto owner = std::ranges::find_if(live_devices, [queue](const device_state& state) {
         return std::ranges::find(state.queues, queue) != state.queues.end();
     });
@@ -830,6 +833,7 @@ VKAPI_ATTR VkResult VKAPI_CALL create_instance(const VkInstanceCreateInfo* desc,
         descriptor_creations.until_failure = 0;
         pipeline_creations.until_failure = 0;
         sampler_creations.until_failure = 0;
+        submission_requests.until_failure = 0;
         if (std::exchange(fail_instance_creation, false))
             return VK_ERROR_INITIALIZATION_FAILED;
     }
@@ -1878,6 +1882,9 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
         break;
     case gpu_fixture_command::delay_sampler_failure:
         ++sampler_creations.until_failure;
+        break;
+    case gpu_fixture_command::delay_submission_failure:
+        ++submission_requests.until_failure;
         break;
     case gpu_fixture_command::witness_recorded_commands:
         recorded_commands.arm(true);

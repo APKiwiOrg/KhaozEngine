@@ -130,8 +130,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   names a refused sea. A queued `WaterSurfaceMesh` whose mesh was unloaded raises
   `InvalidOperationException` when a native frame is prepared, and at the draw on the managed renderer.
 - `Scene3D.LoadProp` and `LoadPropMeshes` throw when the native renderer refuses a part, and unload the parts before
-  it. `NativeRendererFeature.Prop` keeps its number and no frame is refused for it. A silhouette or an outline of a
-  mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
+  it. `NativeRendererFeature.Prop` keeps its number and no frame of a `Scene3D` is refused for it. A silhouette or an
+  outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
   and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
   `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer

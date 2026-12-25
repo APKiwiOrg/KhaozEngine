@@ -1473,7 +1473,7 @@ plane through it. Planes draw in queue order, and the slot is a dynamic uniform,
 each program and optics field. A field's set leaves with the first record in which no queued plane names the
 field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
 rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
-map when it has an ocean plane, and black one-texel textures for the parts that are off.
+map when it has ocean water, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
 

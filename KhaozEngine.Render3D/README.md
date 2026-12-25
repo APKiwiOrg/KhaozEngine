@@ -249,7 +249,7 @@ Prepare can succeed for a frame that record refuses. The default `Post` settings
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What a
 frame contains still can be: coverage, foliage, splat ground, tile ground
 and terrain,
-an interior cut, the water parts named above, particles, billboards, beams, trails, overlay meshes,
+an interior cut, particles, billboards, beams, trails, overlay meshes,
 display fills, depth-tested lines, and the asset gaps above.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

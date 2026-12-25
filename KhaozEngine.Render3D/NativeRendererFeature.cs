@@ -49,7 +49,7 @@ public enum NativeRendererFeature : uint
     MipDownsample = (uint)KHAOZ_RENDER_FEATURE_MIP_DOWNSAMPLE,
     LitVisibility = (uint)KHAOZ_RENDER_FEATURE_LIT_VISIBILITY,
     Texture = (uint)KHAOZ_RENDER_FEATURE_TEXTURE,
-    /// <summary>Kept for its number. No frame is refused for a prop.</summary>
+    /// <summary>Kept for its number. No frame of a scene is refused for a prop.</summary>
     Prop = (uint)KHAOZ_RENDER_FEATURE_PROP,
     ProgressiveUpload = (uint)KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD,
 }

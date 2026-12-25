@@ -59,11 +59,11 @@ def product():
               steps=("Test: managed native render packet on Metal", "Test: native Metal renderer programs"))
     yield Row("product", "startup-refusals", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "native fixtures",
               ("vulkan-textured-results",), ("Test: managed GPU candidate",))
-    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "paired", "sync",
+    yield Row("product", "vulkan", "Test: native-gpu-linux-x64", "linux-x64", "candidate", "sync",
               ("vulkan-textured-results",), ("Test: native GPU CTest", "Test: managed GPU candidate",
               "Test: native GPU scene preflight", "Test: native GPU renderer faults",
               "Test: managed native render packet", "Test: native Vulkan renderer programs",
-              "Test: textured Vulkan golden on the control and candidate"))
+              "Test: textured Vulkan golden"))
     yield Row("product", "sanitized", "Test: native-gpu-sanitized-linux-x64", "linux-x64", "candidate", "ASan and UBSan",
               ("vulkan-sanitized-results",), ("Build native GPU sanitizer binaries", "Test: sanitized native GPU resource lifetimes",
                      "Test: textured Vulkan golden with ASan and UBSan", "Test: paired Vulkan renderer with ASan and UBSan"))

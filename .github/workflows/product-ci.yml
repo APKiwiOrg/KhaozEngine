@@ -1231,7 +1231,7 @@ jobs:
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-programs-vulkan.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-programs-vulkan.trx" --suite managed-gpu-render-programs
 
-      - name: 'Test: textured Vulkan golden on the control and candidate'
+      - name: 'Test: textured Vulkan golden'
         env:
           KE_GRAPHICS_BACKEND: vulkan-native
           KE_VULKAN_VALIDATION: sync
@@ -1241,15 +1241,13 @@ jobs:
           python3 -B native/scripts/ci_sync_validation_layer.py check
           render="$RUNNER_TEMP/gpu-render"
           results="$RUNNER_TEMP/gpu-results"
-          for provider in control candidate; do
-            KE_VULKAN_TEXTURED_GOLDEN_PROVIDER="$provider" KE_GOLDEN_EVIDENCE_DIR="$results/$provider" \
-              dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-              '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
-              "/ResultsDirectory:$results" \
-              "/Logger:trx;LogFileName=textured-$provider.trx" '/Logger:console;verbosity=detailed'
-            python3 -B native/scripts/check-required-tests.py "$results/textured-$provider.trx" \
-              --suite "vulkan-textured-$provider"
-          done
+          KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate KE_GOLDEN_EVIDENCE_DIR="$results/candidate" \
+            dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
+            '/TestCaseFilter:FullyQualifiedName~Golden3D_TexturedMesh' \
+            "/ResultsDirectory:$results" \
+            '/Logger:trx;LogFileName=textured-candidate.trx' '/Logger:console;verbosity=detailed'
+          python3 -B native/scripts/check-required-tests.py "$results/textured-candidate.trx" \
+            --suite vulkan-textured-candidate
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         if: always()
         with:

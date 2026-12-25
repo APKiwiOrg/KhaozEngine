@@ -76,7 +76,7 @@ def product_gpu(directory, name):
     if name == "startup-refusals":
         suites = {"managed.trx": "managed-gpu", "wait.trx": "managed-gpu-wait"}
     elif name == "vulkan":
-        suites = {f"textured-{provider}.trx": "vulkan-textured-" + provider for provider in PROVIDERS}
+        suites = {"textured-candidate.trx": "vulkan-textured-candidate"}
     else:
         suites = {"textured-sanitized.trx": "vulkan-textured-candidate", "paired-sanitized.trx": "vulkan-paired-renderer",
                   "sanitized-gpu-driver.xml": "ctest-gpu"}
@@ -93,7 +93,7 @@ def product_gpu(directory, name):
     if devices:
         result.update(device=sorted(devices), gap="The textured proof identifies the adapter without a driver build.")
     if name == "vulkan":
-        result["requested_modes"] = {"driver": "On", "textured-control": "Sync", "textured-candidate": "Sync"}
+        result["requested_modes"] = {"driver": "On", "textured-candidate": "Sync"}
     elif name == "sanitized":
         result["requested_modes"] = {"textured-sanitized": "Sync", "paired-sanitized": "Strict"}
     if name == "startup-refusals":

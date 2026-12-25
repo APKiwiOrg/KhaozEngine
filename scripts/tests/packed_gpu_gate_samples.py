@@ -45,7 +45,6 @@ def native_trx(path, suite):
 def product(folder):
     textured, sanitized = folder / "vulkan-textured-results", folder / "vulkan-sanitized-results"
     for path, suite in ((textured / "managed.trx", "managed-gpu"), (textured / "wait.trx", "managed-gpu-wait"),
-                        (textured / "textured-control.trx", "vulkan-textured-control"),
                         (textured / "textured-candidate.trx", "vulkan-textured-candidate"),
                         (sanitized / "textured-sanitized.trx", "vulkan-textured-candidate"),
                         (sanitized / "paired-sanitized.trx", "vulkan-paired-renderer")):

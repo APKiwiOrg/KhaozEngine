@@ -1073,14 +1073,14 @@ hosted failure keeps its messages. The timeout fixture holds work behind a real 
 so the first wait is inconclusive regardless of driver speed.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
-in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
+on the C++ backend with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate`.
 Each test pins the adapter, verifies the concrete provider and device and counts validation
 errors through device teardown. The lavapipe result gate requires both named passing results
-and the corresponding Vulkan evidence in their TRX outputs. Changes selected by the render segment
-require these two processes. Partial scene scopes can use the verified Linux x64 asset from a
+and the corresponding Vulkan evidence in their TRX output. Changes selected by the render segment
+require this process. Partial scene scopes can use the verified Linux x64 asset from a
 prior four-RID stage when the native inputs match the scope baseline, any Render.Tests changes are
 in `Gpu/`, and Render.Tests is the only selected native test or project. The gate always runs
-the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
+the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps the TRX result in
 `vulkan-textured-results`.
 
 When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its

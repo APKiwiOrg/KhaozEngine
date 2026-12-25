@@ -1406,7 +1406,7 @@ way. The gap ends when the Direct3D 11 backend is removed.
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.
 The packed window cells request synchronization validation. Product CI requests `Sync`
-on the textured pair and sanitized textured draw, and `Strict` on the paired sanitizer renderer.
+on the textured draw and its sanitized repeat, and `Strict` on the paired sanitizer renderer.
 The Linux native package smoke has separate headless SDK JIT and hosted NativeAOT steps.
 Both must run on each Linux RID.
 

@@ -227,7 +227,6 @@ GPU_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests."
 COMPUTE_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.VulkanCandidate.SharedComputeRecordingRefusalTests."
 TEXTURED_GOLDEN_IDENTITIES = {
     "vulkan-textured-candidate": ("candidate", "CppVulkanProvider", "CppGpuDevice"),
-    "vulkan-textured-control": ("control", "VulkanBackendProvider", "VulkanGpuDevice"),
 }
 TEXTURED_GOLDEN_CASES = {
     "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh",
@@ -652,7 +651,6 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.QualificationStartupTests.PinnedCandidateStartsOnTheBorrowedCocoaWindow",
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
-    "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
     "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | {
         case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
     },

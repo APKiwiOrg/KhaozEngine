@@ -1938,7 +1938,7 @@ METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 
 P9_RENDERER_CASES = {
     *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
-      for row in range(33)),
+      for row in range(56)),
     "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
     "(width: 80, height: 56)",
 }

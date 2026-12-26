@@ -14,13 +14,16 @@ internal sealed class PairwiseRenderSettings
 
     static readonly bool[] Toggles = [false, true];
 
+    static readonly Level[] AntialiasingLevels = Levels("AA", Enum.GetValues<AntiAliasingMode>(), (s, v) => s.aa = v);
+    static readonly Level[] ScaleLevels = Levels("Scale", Enum.GetValues<RenderScale>(), (s, v) => s.scale = v);
+
     static readonly Level[][] Axes =
     [
-        Levels("AA", Enum.GetValues<AntiAliasingMode>(), (s, v) => s.aa = v),
+        AntialiasingLevels,
         Levels("HDR", Toggles, (s, v) => s.hdr = v),
         Levels("AO", Toggles, (s, v) => s.occlusion = v),
         Levels("History", Enum.GetValues<TemporalHistoryDetail>(), (s, v) => s.history = v),
-        Levels("Scale", Enum.GetValues<RenderScale>(), (s, v) => s.scale = v),
+        ScaleLevels,
         Levels("Shadows", Enum.GetValues<ShadowMode>(), (s, v) => s.shadows = v),
         Levels("Shadow detail", Enum.GetValues<ShadowMapDetail>(), (s, v) => s.shadowDetail = v),
         Levels("Background", Enum.GetValues<BackgroundMode>(), (s, v) => s.background = v),
@@ -31,7 +34,11 @@ internal sealed class PairwiseRenderSettings
         Levels("Debug view", Enum.GetValues<SceneDebugView>(), (s, v) => s.debug = v),
     ];
 
-    internal static IReadOnlyList<PairwiseRenderSettings> Cases { get; } = BuildCases();
+    static readonly Level[] TemporalAntialiasing = Levels("AA", new[] { AntiAliasingMode.Temporal }, (s, v) => s.aa = v);
+
+    internal static IReadOnlyList<PairwiseRenderSettings> Cases { get; } =
+        [.. BuildCases(Axes), .. BuildCases(Axes.Where(axis => axis != AntialiasingLevels && axis != ScaleLevels)
+            .Prepend(TemporalAntialiasing).ToArray())];
 
     AntiAliasingMode aa;
     bool hdr, occlusion, bloom;
@@ -45,6 +52,13 @@ internal sealed class PairwiseRenderSettings
     SceneDebugView debug;
 
     internal string Label { get; private set; } = "";
+    internal bool Shimmer => aa == AntiAliasingMode.Temporal && debug == SceneDebugView.Shimmer;
+    internal SceneDebugView DebugView => debug;
+    internal int Frames => Shimmer ? 64 : 2;
+
+    internal static PairwiseRenderSettings TemporalSignal(SceneDebugView view,
+        IndirectDiffuseMode indirect = IndirectDiffuseMode.Uniform, TemporalHistoryDetail detail = TemporalHistoryDetail.Display)
+        => new() { aa = AntiAliasingMode.Temporal, debug = view, indirect = indirect, history = detail };
 
     internal ShadowSettings MakeShadows()
     {
@@ -71,7 +85,7 @@ internal sealed class PairwiseRenderSettings
         post.Hdr.Enabled = hdr;
         post.AmbientOcclusion.Enabled = occlusion;
         post.Temporal.HistoryDetail = history;
-        post.Temporal.UpscaleRatio = .67f;
+        post.Temporal.UpscaleRatio = Shimmer ? 1f : .67f;
         post.RenderScale = scale;
         post.RenderWidth = Width / 2;
         post.RenderHeight = Height / 2;
@@ -87,13 +101,13 @@ internal sealed class PairwiseRenderSettings
     static Level[] Levels<T>(string axis, IEnumerable<T> values, Action<PairwiseRenderSettings, T> apply)
         => values.Select(value => new Level($"{axis}={value?.ToString() ?? "Off"}", s => apply(s, value))).ToArray();
 
-    static IReadOnlyList<PairwiseRenderSettings> BuildCases()
+    static IReadOnlyList<PairwiseRenderSettings> BuildCases(Level[][] axes)
     {
         var pairs = new List<Pair>();
-        for (int left = 0; left < Axes.Length; left++)
-            for (int right = left + 1; right < Axes.Length; right++)
-                for (int a = 0; a < Axes[left].Length; a++)
-                    for (int b = 0; b < Axes[right].Length; b++)
+        for (int left = 0; left < axes.Length; left++)
+            for (int right = left + 1; right < axes.Length; right++)
+                for (int a = 0; a < axes[left].Length; a++)
+                    for (int b = 0; b < axes[right].Length; b++)
                         pairs.Add(new(left, a, right, b));
 
         var uncovered = new HashSet<Pair>(pairs);
@@ -101,17 +115,17 @@ internal sealed class PairwiseRenderSettings
         while (uncovered.Count > 0)
         {
             var seed = pairs.First(uncovered.Contains);
-            var values = Enumerable.Repeat(-1, Axes.Length).ToArray();
+            var values = Enumerable.Repeat(-1, axes.Length).ToArray();
             values[seed.LeftAxis] = seed.LeftValue;
             values[seed.RightAxis] = seed.RightValue;
 
-            for (int axis = 0; axis < Axes.Length; axis++)
+            for (int axis = 0; axis < axes.Length; axis++)
                 if (values[axis] < 0)
-                    values[axis] = Enumerable.Range(0, Axes[axis].Length)
+                    values[axis] = Enumerable.Range(0, axes[axis].Length)
                         .MaxBy(candidate => Score(axis, candidate));
 
             var settings = new PairwiseRenderSettings();
-            Level[] levels = values.Select((choice, axis) => Axes[axis][choice]).ToArray();
+            Level[] levels = values.Select((choice, axis) => axes[axis][choice]).ToArray();
             foreach (var level in levels) level.Apply(settings);
             settings.Label = string.Join(", ", levels.Select(level => level.Label));
             cases.Add(settings);

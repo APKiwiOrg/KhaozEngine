@@ -7,10 +7,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal static class RendererSelection
 {
-    internal const RendererKind Default = RendererKind.Managed;
-
-    [field: ThreadStatic]
-    internal static RendererKind? DefaultForTests { get; set; }
+    internal const RendererKind Default = RendererKind.Native;
 
     static int warnedInvalidEnvironment;
     static int warnedDeviceFallback;
@@ -39,14 +36,13 @@ internal static class RendererSelection
     {
         if (request.HasValue) return request.Value;
 
-        var selected = DefaultForTests ?? Default;
-        if (selected == RendererKind.Native && device is not INativeGpuToken)
+        if (Default == RendererKind.Native && device is not INativeGpuToken)
         {
             if (Interlocked.Exchange(ref warnedDeviceFallback, 1) == 0)
                 Log.For<Scene3D>().Warn($"Using the managed renderer because {device.Backend} provides no native GPU token.");
             return RendererKind.Managed;
         }
-        return selected;
+        return Default;
     }
 
     internal static void RequireManagedForGoldenBake(RendererKind? renderer)

@@ -38,7 +38,7 @@ namespace KhaozEngine.Game
         /// </summary>
         public bool RendererInitializesSwapchain;
 
-        /// <summary>The 3D renderer override for GameApp3D, or null to honour KE_RENDERER and the managed default.</summary>
+        /// <summary>The 3D renderer override for GameApp3D, or null to honour KE_RENDERER and then the native default.</summary>
         public KhaozEngine.Gpu.RendererKind? Renderer;
 
         /// <summary>

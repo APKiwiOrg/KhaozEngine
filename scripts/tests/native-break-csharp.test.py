@@ -4,6 +4,7 @@
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -189,6 +190,42 @@ OUTCOMES = [
     (row_fault("last-of-text", "Last(int[] rows)", "Last(string rows)", "Last_is_last"), "not built"),
     (row_fault("first-ends-the-host", *STOPS), "unclear"),
 ]
+
+
+class NativeStage(unittest.TestCase):
+    def test_only_changed_native_assets_count_as_work_left(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            folder = Path(scratch)
+            output = folder / "out"
+            project = folder / "stage.proj"
+            targets = ROOT / "KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets"
+            project.write_text(f"""<Project>
+  <PropertyGroup>
+    <TargetDir>{output}/</TargetDir>
+    <RuntimeIdentifier>linux-x64</RuntimeIdentifier>
+    <KhaozNativeLibPath>{folder}</KhaozNativeLibPath>
+    <KhaozNativeLibraryOnly>false</KhaozNativeLibraryOnly>
+    <StageImageCodecAbiFixture>true</StageImageCodecAbiFixture>
+    <StagePlatformFixture>true</StagePlatformFixture>
+  </PropertyGroup>
+  <Import Project="{targets}" />
+</Project>""")
+            library = "libkhaoz_native.so"
+            fixture = "libkhaoz_native_stale_abi_fixture.so"
+            (folder / library).write_bytes(b"library")
+            (folder / fixture).write_bytes(b"fixture")
+            command = ["dotnet", "msbuild", project, "-nodeReuse:false", "-nologo", "-t:StageNativeAssets"]
+            subprocess.run(command, cwd=folder, check=True, capture_output=True)
+            for directory, name in (("", library), ("runtimes/linux-x64/native", library),
+                                    ("ImageCodecTestAssets", fixture), ("PlatformTestAssets", fixture)):
+                with self.subTest(directory=directory):
+                    self.assertEqual((output / directory / name).read_bytes(), (folder / name).read_bytes())
+            question = [*command, "-question"]
+            unchanged = subprocess.run(question, cwd=folder, capture_output=True, text=True)
+            self.assertEqual(unchanged.returncode, 0, unchanged.stdout + unchanged.stderr)
+            (folder / library).write_bytes(b"replacement")
+            self.assertEqual(subprocess.run(question, cwd=folder, capture_output=True).returncode, 1)
+            self.assertEqual((output / library).read_bytes(), b"library")
 
 
 class CSharpRuns(unittest.TestCase):

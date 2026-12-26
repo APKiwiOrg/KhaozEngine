@@ -55,8 +55,10 @@ mkdir -p local-feed
 ```
 
 The library lands in `native/out/build/$preset`. Pass that folder as `KhaozNativeLibPath` to `dotnet build` or
-`dotnet run`, which copies the library into the output. Without the property a clean checkout has no native
-library, so it opens neither a window nor a GPU device. Configuring the same folder with fewer domains later replaces the library.
+`dotnet run`, which copies the library into the output. Staging skips native libraries and test fixtures whose size and
+modification time match the destination so that MSBuild can confirm a finished build without copying them again.
+Without the property a clean checkout has no native library, so it opens neither a window nor a GPU device.
+Configuring the same folder with fewer domains later replaces the library.
 
 ### Local development build
 

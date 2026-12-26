@@ -12,7 +12,7 @@
       <KhaozNativeFixturePath Condition="'$(KhaozNativeFixturePath)' == ''">$(KhaozNativeLibPath)</KhaozNativeFixturePath>
       <_ImageCodecAbiFixture>$(_KhaozNativePrefix)khaoz_native_stale_abi_fixture$(_KhaozNativeExtension)</_ImageCodecAbiFixture>
     </PropertyGroup>
-    <Copy SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
+    <Copy SkipUnchangedFiles="true" SourceFiles="$(KhaozNativeFixturePath)/$(_ImageCodecAbiFixture)"
           DestinationFolder="$(TargetDir)ImageCodecTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>
@@ -29,7 +29,7 @@
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_missing_export_fixture$(_KhaozNativeExtension)" />
       <_PlatformFixture Include="$(KhaozNativeFixturePath)/$(_KhaozNativePrefix)khaoz_native_diagnostics_fixture$(_KhaozNativeExtension)" />
     </ItemGroup>
-    <Copy Condition="Exists('%(_PlatformFixture.Identity)')" SourceFiles="@(_PlatformFixture)"
+    <Copy SkipUnchangedFiles="true" Condition="Exists('%(_PlatformFixture.Identity)')" SourceFiles="@(_PlatformFixture)"
           DestinationFolder="$(TargetDir)PlatformTestAssets">
       <Output TaskParameter="CopiedFiles" ItemName="FileWrites" />
     </Copy>

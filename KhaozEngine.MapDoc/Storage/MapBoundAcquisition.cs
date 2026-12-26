@@ -20,8 +20,9 @@ internal static class MapBoundAcquisition
         foreach (MapSpaceFootprint footprint in footprints.OrderBy(f => f.Id, StringComparer.Ordinal))
         {
             MapSurfaceRef lattice = surface(footprint.Lattice.SurfaceId);
-            foreach (int cell in footprint.SlotCells.Distinct().OrderBy(c => c))
+            foreach (int cell in MapFootprintCellRange.Near(lattice.Frame, footprint, window, work).Distinct().OrderBy(c => c))
             {
+                if (work is not null) work.FootprintCellVisits++;
                 MapExactXz[] rect = MapLatticeRanges.CellRect(lattice.Frame, footprint.Lattice, cell);
                 if (window.MinX.CompareTo(rect[1].X) >= 0 || window.MaxX.CompareTo(rect[0].X) <= 0 ||
                     window.MinZ.CompareTo(rect[1].Z) >= 0 || window.MaxZ.CompareTo(rect[0].Z) <= 0) continue;

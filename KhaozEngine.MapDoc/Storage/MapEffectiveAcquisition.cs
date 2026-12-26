@@ -84,9 +84,10 @@ internal sealed class MapEffectiveAcquisition
         var keys = new SortedSet<MapPatchKey>();
         var window = _scope.WorldRectangle();
         foreach (var footprint in _facts.OwnedRecords.OfType<MapSpaceFootprint>())
-            foreach (int cell in footprint.SlotCells)
+            foreach (int cell in MapFootprintCellRange.Near(_context, footprint, window, _work))
             {
                 _boundBudget.BeforeMetadata();
+                if (_work is not null) _work.FootprintCellVisits++;
                 var bounds = MapEffectiveGeometry.Bounds(MapEffectiveGeometry.CellPolygon(_context, footprint.Lattice, cell));
                 if (!window.Touches(bounds)) continue;
                 foreach (var bound in new[] { footprint.Lower, footprint.Upper })

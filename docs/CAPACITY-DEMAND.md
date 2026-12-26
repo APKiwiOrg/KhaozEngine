@@ -186,7 +186,10 @@ The source contract below also lists helper expressions whose runtime limit name
 composed surface ceiling, also report each check against every origin of the caller's `MaxPageReads` in whole page
 reads, at their `.2` sites. A check that brings the count to `m + 1` needs `ceil(m / 1024)` page reads, which the
 ceiling admits exactly when it fits, so each origin refuses exactly where the ceiling does. A storage budget with no
-query profile reports only the ceiling. This table lists each site under the
+query profile reports only the ceiling. The bound preflight of an effective acquisition counts against a metadata budget
+of its own, one check for each footprint cell it visits and one for each posed support floor. It visits the cells that can
+touch the request, and every cell of a footprint that lies on a posed surface or whose slot is not proven representable.
+This table lists each site under the
 limit it compares directly. The derived allowances above also publish their origin names at those sites. The accessor pre-check before an accessor's role is known compares
 against the larger of `MaxVertices` and `MaxIndices`, a maximum rather than a minimum, so it reports that one field.
 

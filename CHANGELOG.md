@@ -63,6 +63,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
 - `KhaozEngine.Terrain` uses portable native sampling for terrain, collision queries, prop scatter and
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
+- `MapScopedSurfaces.Acquire` and the scene, foliage and water work built on it visit only the space footprint cells near
+  the request, which is faster on large maps with the same answers. A map can also fit a `MaxPageReads` that refused it
+  before, because an effective acquisition charges metadata checks only for the cells it visits.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.

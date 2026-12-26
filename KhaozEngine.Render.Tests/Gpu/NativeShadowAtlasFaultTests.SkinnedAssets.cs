@@ -67,13 +67,15 @@ public sealed partial class NativeShadowAtlasFaultTests
             Drain();
             Assert.Equal(idle, LiveObjects());
             uint imageRequests = after.Images - before.Images;
+            uint bufferRequests = after.Buffers - before.Buffers;
             uint descriptorRequests = after.DescriptorSets - before.DescriptorSets;
             Assert.Equal(images, imageRequests > 0);
+            Assert.True(bufferRequests > 0);
             Assert.Equal(descriptors, descriptorRequests > 0);
             foreach (var (fault, creations) in new[]
                      {
                          (DelayImageFailure, imageRequests),
-                         (DelayBufferFailure, after.Buffers - before.Buffers),
+                         (DelayBufferFailure, bufferRequests),
                          (DelayDescriptorFailure, descriptorRequests),
                      })
                 for (uint creation = 1; creation <= creations; creation++)

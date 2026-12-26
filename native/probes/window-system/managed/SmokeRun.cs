@@ -7,7 +7,7 @@ namespace KhaozEngine.Probes.VulkanWindow;
 static class SmokeRun
 {
     internal static SmokeClose Run(Func<AppWindow> open, Action<AppWindow> exercise,
-        Func<string> operation, Func<bool> validationClosed, Action<AppWindow>? release)
+        Func<string> operation, Func<bool> validationClosed, Action<AppWindow>? release = null)
     {
         AppWindow? window = null;
         IGpuDevice? device = null;

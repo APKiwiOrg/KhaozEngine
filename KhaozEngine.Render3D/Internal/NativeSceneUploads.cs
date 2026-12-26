@@ -29,7 +29,10 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
     // The native list is not in the register, so the one open recording of the device is looked up first.
     void Submit(ulong transfer, List<MaterialTextureFill> fills, string owner)
     {
-        if (GpuRecording.OpenOwner(device) is { } open) throw new GpuNestedRecordingException(open, owner);
+        if (GpuRecording.OpenOwner(device) is { } open)
+            throw new GpuNestedRecordingException(GpuNestedRecordingRefusal.RecordingAlreadyOpen,
+                GpuNestedRecordingException.BuildMessage(open, owner))
+            { Owner = open, Attempted = owner };
         List<MaterialTextureFill> owed = fills.FindAll(fill => !fill.ChainSubmitted);
         assets.SubmitTransfer(transfer, owed);
         foreach (MaterialTextureFill fill in owed) fill.MarkSubmitted();

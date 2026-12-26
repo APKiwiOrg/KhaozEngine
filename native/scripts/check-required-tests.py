@@ -264,7 +264,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_AlphaOverlap",
     "Golden3D_Beam_DepthInterleaved",
     "Golden3D_Bloom",
-    "Golden3D_FilledOverlay",
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
@@ -697,6 +696,19 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'DroppedLaterViewKeepsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
     for change, frame in (("bloom", 1), ("size", 2))
+}
+P7_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDebugEffectsTests."
+P7_EFFECTS_CASES = {
+    P7_EFFECTS_CLASS + 'FillsMatchManagedAndGolden(fixture: "Golden3D_FilledOverlay")',
+} | {
+    P7_EFFECTS_CLASS + f'DebugEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_EFFECTS_CLASS + f'DebugQueuesFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_EFFECTS_CLASS + f'DebugFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("wire occlusion", "fill over grading")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -1629,6 +1641,15 @@ REQUIRED = {
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
         *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
+            f'(stage: "{stage}", fault: {fault}, creation: {creation})'
+            for stage, fault, creation in (
+                ("depth vertex", 114, 1), ("depth uniform", 114, 2),
+                ("fill vertex", 114, 1), ("fill uniform", 114, 2),
+                ("depth pipeline", 112, 1), ("fill pipeline", 112, 1),
+                ("depth grown", 114, 1), ("fill grown", 114, 1))
+        ),
+        *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
         ),
@@ -1887,7 +1908,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
+                                  | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES

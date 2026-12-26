@@ -641,10 +641,13 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 976), ("vulkan-native-renderer", 977)):
+        for suite, expected_count in (("metal-native-renderer", 987), ("vulkan-native-renderer", 988)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
+                for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
+                    with self.subTest(effect=effect), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
                 self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
@@ -877,6 +880,15 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
                 for frame, buffers, images, sets, pipelines in (
                     ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
+                f'(stage: "{stage}", fault: {fault}, creation: {creation})'
+                for stage, fault, creation in (
+                    ("depth vertex", 114, 1), ("depth uniform", 114, 2),
+                    ("fill vertex", 114, 1), ("fill uniform", 114, 2),
+                    ("depth pipeline", 112, 1), ("fill pipeline", 112, 1),
+                    ("depth grown", 114, 1), ("fill grown", 114, 1))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

@@ -1384,7 +1384,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals and the distortion field.
+3. Ground decals, water, depth-tested debug lines, then the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1415,6 +1415,16 @@ with `counts_requested`, out of 9216, and the frame index they belong to. The st
 record, so later records without a request leave the counts readable. Reading them waits for the GPU.
 Submit the list that sampled them first, and read them before the next record with a request, which
 overwrites the image.
+
+Display fills (block 40, feature 29) and depth-tested lines (block 41, feature 30) carry
+28-byte render-relative vertices in submission order. Fills require complete triangles and
+depth lines require complete pairs. Prepared images 60 and 61 return those vertex bytes.
+The effects ranges are blocks 40 to 59, prepared images 60 to 87, recorded diagnostics
+40 to 63 and render or asset refusal reasons 80 to 97.
+Empty queues omit their blocks and draws. Depth lines use the jittered matrix and the
+internal colour and depth targets after water, before the colour resolve. They test depth
+with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
+before the display lines. Both use the alpha-blended `effects.line` shader.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

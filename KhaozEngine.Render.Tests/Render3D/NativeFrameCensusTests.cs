@@ -28,7 +28,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.DisplayBillboards, nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap))]
     [InlineData(Feature.TexturedBillboards, nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved))]
     [InlineData(Feature.Beams, nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved))]
-    [InlineData(Feature.DisplayFills, nameof(GoldenSnapshotTests.Golden3D_FilledOverlay))]
     [InlineData(Feature.Skinning, nameof(GoldenSnapshotTests.Golden3D_SkinnedNormalRoughness))]
     [InlineData(Feature.Splat, nameof(GoldenSnapshotTests.Golden3D_SplatShadow))]
     [InlineData(Feature.MaterialMaps, nameof(GoldenSnapshotTests.Golden3D_NormalRoughness))]
@@ -66,7 +65,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.PointLights)]
     [InlineData(Feature.PointShadows)]
     [InlineData(Feature.Trails)]
-    [InlineData(Feature.DepthLines)]
     [InlineData(Feature.Transition)]
     [InlineData(Feature.InteriorCut)]
     [InlineData(Feature.DebugView)]
@@ -278,9 +276,6 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             case Feature.Trails:
                 scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);
                 break;
-            case Feature.DepthLines:
-                scene.DebugWireSphere(Vector3.Zero, 1, Color.White);
-                break;
             case Feature.Transition:
                 var blink = new HardBlink();
                 blink.Begin();
@@ -325,7 +320,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     private static void AssertRequired(Scene3D scene, NativeRendererFeature feature) =>
         Assert.True(RequiresFeature(scene, feature), $"Required feature {feature} is missing.");
 
-    private static bool RequiresFeature(Scene3D scene, NativeRendererFeature feature)
+    internal static bool RequiresFeature(Scene3D scene, NativeRendererFeature feature)
     {
         var packet = scene.LastManagedFramePacket;
         var block = NativeFrameSettingsTests.Block(packet, khaoz_render_block_kind.KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES);

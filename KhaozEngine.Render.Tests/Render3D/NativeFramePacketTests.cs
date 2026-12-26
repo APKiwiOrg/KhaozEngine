@@ -337,12 +337,15 @@ public sealed class NativeFramePacketTests
         features.Add(NativeRendererFeature.Dissolve);
         LineRenderer.LineVertex[] lines =
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
+        FillRenderer.FillVertex[] fills =
+            [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One), new(Vector3.UnitZ, Vector4.One)];
+        var effects = new NativeDebugEffects(fills, lines);
         var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
         var skins = new NativeSkinStream();
         var skinned = output with { Skins = skins, MissedSkins = skins };
         FillSkins();
 
-        writer.Write(in view, in skinned, draws, in settings, features, lines);
+        writer.Write(in view, in skinned, draws, in settings, features, lines, debugEffects: effects);
         ulong populatedDigest = writer.ComputeDigest();
         writer.Write(in view, in output, [], in settings);
         ulong emptyDigest = writer.ComputeDigest();
@@ -354,7 +357,7 @@ public sealed class NativeFramePacketTests
             else
             {
                 FillSkins();
-                writer.Write(in view, in skinned, draws, in settings, features, lines);
+                writer.Write(in view, in skinned, draws, in settings, features, lines, debugEffects: effects);
             }
         }
         long allocated = GC.GetAllocatedBytesForCurrentThread() - before;

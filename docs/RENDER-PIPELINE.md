@@ -391,6 +391,14 @@ visibility 1. A committed shadow layout replacement invalidates and retires ever
 set before retiring the old atlas graph. Failed replacements preserve the current sets. Preparation borrows
 the current resources again, and atlas, sampler and frame-buffer identity independently invalidate stale sets.
 
+## Debug lines and fills
+
+Both renderers draw depth-tested debug lines after water, then resolve scene colour. Lines use the
+jittered view-projection at internal resolution, including on multisampled colour and depth.
+They blend against scene colour and test scene depth without writing it. Display fills blend on
+the host target after post-processing and before the display lines, at display resolution with
+the unjittered view-projection.
+
 ## Water column scene colour
 
 When any queued legacy plane or bounded native surface effectively enables `WaterColumnLight`, the scene captures
@@ -402,7 +410,7 @@ behind it with the farther water omitted.
 MSAA frames resolve the actual `MsColor` attachment into the existing single-sample `ColorTex` before water
 with `preserveSource: true`. Every multisample survives for water to load and continue writing `MsColor`.
 Metal uses `StoreAndMultisampleResolve` for this early snapshot. The existing final colour resolve still runs
-after water and particles with its original store action.
+after water, particles and depth-tested debug lines with its original store action.
 Single-sample frames copy only `ColorTex` mip zero into a separate, same-format, single-mip, single-sample
 texture. The earlier temporal opaque-only copy includes ambient occlusion when it is enabled.
 

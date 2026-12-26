@@ -196,6 +196,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
             scene.DrawWater(in pool);
+            scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
+            scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
             scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
@@ -226,6 +228,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
             scene.DrawWater(in sea);
             scene.DrawWater(in pool);
+            scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
+            scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
             scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();

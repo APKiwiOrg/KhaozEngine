@@ -4,11 +4,12 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 
 namespace khaoz::render {
 
-enum class debug_vertex_route { depth_lines, display_fills };
+enum class debug_vertex_route : uint8_t { depth_lines, display_fills };
 
 class debug_vertex_pass final : public recording_pass {
   public:

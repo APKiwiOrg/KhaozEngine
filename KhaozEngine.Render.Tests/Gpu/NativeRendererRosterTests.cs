@@ -20,7 +20,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
         [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_FilledOverlay)] = Feature.DisplayFills,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
@@ -41,6 +40,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
+                .Append(NativeRendererDebugEffectsTests.FillFixture)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeRendererWaterTests.SnapshotFixture)

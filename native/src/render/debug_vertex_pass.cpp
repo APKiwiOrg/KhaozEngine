@@ -43,8 +43,9 @@ void debug_vertex_pass::prepare(pass_context& context) {
     const auto& layout = targets.layout();
     auto outputs = depth_tested() ? frame_outputs{layout, std::array{frame_target::color}, true} : context.host_outputs;
     if (depth_tested()) {
-        outputs.depth->test = true;
-        outputs.depth->comparison = gfx::compare::less_equal;
+        outputs.depth = gfx::depth_attachment{.format = layout.describe(frame_target::depth).format,
+                                              .test = true,
+                                              .comparison = gfx::compare::less_equal};
         framebuffer_ = targets.framebuffer(std::array{targets.attachment(frame_target::color)},
                                            targets.attachment(frame_target::depth));
     } else {

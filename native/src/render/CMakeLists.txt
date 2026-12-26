@@ -241,7 +241,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
             render.Device.StagedAssets render.Device.StagedFoliage render.Device.StagedGround PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 20 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 22 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 10 ${portable} --test-suite=RenderGfx)

@@ -153,18 +153,20 @@ public sealed partial class AtmosphereFogGoldenTests : IClassFixture<AtmosphereG
     }
 
     [GpuFact]
-    public void Golden_AdditiveEffectsAttenuateWithoutHaze()
+    public void Golden_AdditiveEffectsAttenuateWithoutHaze() => VerifyAdditiveEffectFog(includeParticle: true);
+
+    internal void VerifyAdditiveEffectFog(bool includeParticle)
     {
         byte[] receiver = _fixture.CaptureEffects(FogControls, _ => { }, opaqueReceiver: true);
-        byte[] black = _fixture.CaptureEffects(FogControls, scene => Effects(scene, Color.Black), opaqueReceiver: true);
+        byte[] black = _fixture.CaptureEffects(FogControls, scene => Effects(scene, Color.Black, includeParticle), opaqueReceiver: true);
         Assert.Equal(receiver, black);
-        byte[] fogged = _fixture.CaptureEffects(FogControls, scene => Effects(scene, Color.White), opaqueReceiver: true);
+        byte[] fogged = _fixture.CaptureEffects(FogControls, scene => Effects(scene, Color.White, includeParticle), opaqueReceiver: true);
         byte[] transmitted = _fixture.CaptureEffects(scene =>
         {
             FogControls(scene);
             scene.Post.Atmosphere.AerialDistanceScale = 0;
-        }, scene => Effects(scene, Color.White), opaqueReceiver: true);
-        for (int x = 150; x <= 330; x += 90)
+        }, scene => Effects(scene, Color.White, includeParticle), opaqueReceiver: true);
+        for (int x = 150; x <= (includeParticle ? 330 : 240); x += 90)
         {
             float energy = Patch(transmitted, x, AtmosphereGoldenScene.Height / 2).Length();
             Assert.True(energy > Patch(fogged, x, AtmosphereGoldenScene.Height / 2).Length() + .05f,
@@ -176,12 +178,17 @@ public sealed partial class AtmosphereFogGoldenTests : IClassFixture<AtmosphereG
     }
 
     [GpuFact]
-    public void Golden_TexturedParticleAndTrailBlendModesIncludeTemporalVariants()
+    public void Golden_TexturedParticleAndTrailBlendModesIncludeTemporalVariants() =>
+        VerifyAtmosphericBlendModes(["textured", "particle", "trail"]);
+
+    internal void VerifyAtmosphericBlendModes(string[] kinds)
     {
         var scene = _fixture.Scene;
-        var texture = scene.GetOrLoadTexture("atmosphere-white", () => scene.LoadTexture(new byte[] { 255, 255, 255, 255 }, 1, 1));
+        var texture = Array.Exists(kinds, kind => kind is "textured" or "particle")
+            ? scene.GetOrLoadTexture("atmosphere-white", () => scene.LoadTexture(new byte[] { 255, 255, 255, 255 }, 1, 1))
+            : default;
         foreach (bool temporal in new[] { false, true })
-            foreach (string kind in new[] { "textured", "particle", "trail" })
+            foreach (string kind in kinds)
             {
                 void Configure(Scene3D s)
                 {
@@ -331,16 +338,17 @@ public sealed partial class AtmosphereFogGoldenTests : IClassFixture<AtmosphereG
         scene.ParticleSoftFade = 0;
     }
 
-    static void Effects(Scene3D scene, Color colour)
+    static void Effects(Scene3D scene, Color colour, bool includeParticle = true)
     {
-        scene.DrawParticle(new ParticleSprite
-        {
-            Position = new Vector3(-6500, 0, 20000),
-            Size = 1600,
-            Color = colour,
-            Shape = ParticleShape.SoftGlow,
-            Blend = BillboardBlend.Additive
-        });
+        if (includeParticle)
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = new Vector3(-6500, 0, 20000),
+                Size = 1600,
+                Color = colour,
+                Shape = ParticleShape.SoftGlow,
+                Blend = BillboardBlend.Additive
+            });
         scene.DrawTrail(new[] { new TrailSample(new(0, -2500, 20000), 1600, 1),
             new TrailSample(new(0, 2500, 20000), 1600, 1) }, TrailStyle.Default with { Color = colour });
         scene.DrawBeam(new Vector3(6500, -2500, 20000), new Vector3(6500, 2500, 20000), 1600, colour);

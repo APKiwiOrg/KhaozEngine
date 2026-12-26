@@ -739,7 +739,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
     frame.images.billboards.pack(display_billboards, effect_settings, view);
     frame.images.beams.pack(beams, effect_settings, view);
-    frame.images.trails.pack(trail_styles, trail_samples, effect_settings, view);
+    frame.images.trails.pack({.styles = trail_styles, .samples = trail_samples}, effect_settings, view);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

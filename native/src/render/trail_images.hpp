@@ -15,9 +15,13 @@ struct trail_vertex {
     std::array<float, 4> color;
 };
 
+struct trail_rows {
+    std::span<const std::byte> styles;
+    std::span<const std::byte> samples;
+};
+
 struct trail_images {
-    void pack(std::span<const std::byte> styles, std::span<const std::byte> samples,
-              const khaoz_render_effect_settings& settings, const khaoz_render_frame_view& view);
+    void pack(trail_rows rows, const khaoz_render_effect_settings& settings, const khaoz_render_frame_view& view);
 
     std::vector<trail_vertex> vertices;
     std::size_t additive_count{};

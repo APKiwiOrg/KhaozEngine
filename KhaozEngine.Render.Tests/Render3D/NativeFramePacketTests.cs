@@ -339,7 +339,11 @@ public sealed class NativeFramePacketTests
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One)];
         FillRenderer.FillVertex[] fills =
             [new(Vector3.Zero, Vector4.One), new(Vector3.UnitX, Vector4.One), new(Vector3.UnitZ, Vector4.One)];
-        var effects = new NativeDebugEffects(fills, lines);
+        Scene3D.BillboardItem[] sprites = [new() { Center = Vector3.Zero, Size = .3f, Color = Vector4.One }];
+        Scene3D.BeamItem[] beams = [new() { B = Vector3.UnitX, Width = .3f, CoreColor = Vector4.One }];
+        Scene3D.TrailItem[] trails = [new() { Count = 2, Style = TrailStyle.Default }];
+        TrailSample[] samples = [new(Vector3.Zero, .3f, .5f), new(Vector3.UnitX, .2f, 1f)];
+        var effects = new NativeDebugEffects(fills, lines, new NativeBillboards(sprites, sprites), beams, trails, samples);
         var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
         var skins = new NativeSkinStream();
         var skinned = output with { Skins = skins, MissedSkins = skins };

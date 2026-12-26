@@ -736,8 +736,9 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
 native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
-with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
-`FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
+with and without relief, every water feature below on a `WaterPlane` and on a `WaterSurfaceMesh`,
+and every `FoliageBatch` with the shadows it casts. Colour-only display billboards, beams and trails
+are also available on native. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
 does, and so does one with ground of its own and foliage that was published with a resource. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 

@@ -26,7 +26,7 @@ frame_vec3 tangent_at(std::span<const sample> samples, std::size_t index) noexce
     return length_squared(tangent) < 1e-10F ? frame_vec3{1.0F, 0.0F, 0.0F} : effect_unit(tangent);
 }
 
-std::array<trail_vertex, 2> corners(std::span<const sample> samples, std::size_t index, float along, const style& look,
+std::array<trail_vertex, 2> corners(std::span<const sample> samples, std::size_t index, const style& look, float along,
                                     frame_vec3 forward) noexcept {
     const auto& point = samples[index];
     const auto tangent = tangent_at(samples, index);
@@ -45,9 +45,9 @@ std::array<trail_vertex, 2> corners(std::span<const sample> samples, std::size_t
 void emit_trail(std::vector<trail_vertex>& vertices, const style& look, std::span<const sample> samples,
                 frame_vec3 forward) {
     const float inverse_span = 1.0F / static_cast<float>(samples.size() - 1);
-    auto a = corners(samples, 0, 0.0F, look, forward);
+    auto a = corners(samples, 0, look, 0.0F, forward);
     for (std::size_t i = 1; i < samples.size(); ++i) {
-        const auto b = corners(samples, i, static_cast<float>(i) * inverse_span, look, forward);
+        const auto b = corners(samples, i, look, static_cast<float>(i) * inverse_span, forward);
         const std::array strip{a[0], a[1], b[0], a[1], b[1], b[0]};
         vertices.insert(vertices.end(), strip.begin(), strip.end());
         a = b;
@@ -56,19 +56,19 @@ void emit_trail(std::vector<trail_vertex>& vertices, const style& look, std::spa
 
 } // namespace
 
-void trail_images::pack(std::span<const std::byte> styles, std::span<const std::byte> samples,
-                        const khaoz_render_effect_settings& settings, const khaoz_render_frame_view& view) {
+void trail_images::pack(trail_rows rows, const khaoz_render_effect_settings& settings,
+                        const khaoz_render_frame_view& view) {
     vertices.clear();
     additive_count = 0;
-    if (styles.empty())
+    if (rows.styles.empty())
         return;
 
     const auto origin = xyz(view.render_origin);
     const auto forward = effect_forward(xyz(settings.camera_forward));
-    const auto count = packet_row_count<style>(styles);
-    samples_.resize(packet_row_count<sample>(samples));
+    const auto count = packet_row_count<style>(rows.styles);
+    samples_.resize(packet_row_count<sample>(rows.samples));
     for (std::size_t i = 0; i < samples_.size(); ++i) {
-        samples_[i] = packet_row<sample>(samples, i);
+        samples_[i] = packet_row<sample>(rows.samples, i);
         const auto position = xyz(samples_[i].position) - origin;
         for (std::size_t lane = 0; lane < position.size(); ++lane)
             samples_[i].position[lane] = position[lane];
@@ -76,7 +76,7 @@ void trail_images::pack(std::span<const std::byte> styles, std::span<const std::
 
     const auto emit = [&](bool additive) {
         for (std::size_t i = 0; i < count; ++i) {
-            const auto look = packet_row<style>(styles, i);
+            const auto look = packet_row<style>(rows.styles, i);
             if ((look.additive != 0) == additive)
                 emit_trail(vertices, look, std::span{samples_}.subspan(look.first_sample, look.sample_count), forward);
         }

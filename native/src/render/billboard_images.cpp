@@ -8,17 +8,23 @@
 #include <cmath>
 #include <cstddef>
 #include <span>
+#include <vector>
 
 namespace khaoz::render {
 namespace {
 
 using sprite = khaoz_render_display_billboard;
 
-void emit_quad(std::vector<billboard_vertex>& vertices, const sprite& row, frame_vec3 right, frame_vec3 up,
-               frame_vec3 origin) {
-    const auto center = xyz(row.center) - origin;
-    const auto r = right * row.size;
-    const auto u = up * row.size;
+struct billboard_placement {
+    frame_vec3 origin;
+    frame_vec3 right;
+    frame_vec3 up;
+};
+
+void emit_quad(std::vector<billboard_vertex>& vertices, const sprite& row, const billboard_placement& placement) {
+    const auto center = xyz(row.center) - placement.origin;
+    const auto r = placement.right * row.size;
+    const auto u = placement.up * row.size;
     const frame_vec4 tint{row.color[0], row.color[1], row.color[2], row.color[3]};
     const billboard_vertex bl{center - r - u, {0.0F, 0.0F}, tint};
     const billboard_vertex br{center + r - u, {1.0F, 0.0F}, tint};
@@ -51,13 +57,13 @@ void billboard_images::pack(std::span<const std::byte> rows, const khaoz_render_
     }
 
     const auto eye = xyz(view.camera_position);
-    const auto origin = xyz(view.render_origin);
+    const billboard_placement placement{xyz(view.render_origin), right, up};
     const auto count = packet_row_count<sprite>(rows);
     vertices.reserve(count * 6);
     for (std::size_t i = 0; i < count; ++i) {
         const auto row = packet_row<sprite>(rows, i);
         if (row.additive != 0)
-            emit_quad(vertices, row, right, up, origin);
+            emit_quad(vertices, row, placement);
         else
             sorted_.push_back({-dot(xyz(row.center) - eye, forward), i});
     }
@@ -73,7 +79,7 @@ void billboard_images::pack(std::span<const std::byte> rows, const khaoz_render_
         return left.index < right.index;
     });
     for (const auto& row : sorted_)
-        emit_quad(vertices, packet_row<sprite>(rows, row.index), right, up, origin);
+        emit_quad(vertices, packet_row<sprite>(rows, row.index), placement);
 }
 
 } // namespace khaoz::render

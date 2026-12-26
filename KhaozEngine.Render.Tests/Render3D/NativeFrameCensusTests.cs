@@ -64,6 +64,8 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.Supersampling)]
     [InlineData(Feature.PointLights)]
     [InlineData(Feature.PointShadows)]
+    [InlineData(Feature.DisplayBillboards)]
+    [InlineData(Feature.Beams)]
     [InlineData(Feature.Trails)]
     [InlineData(Feature.DepthLines)]
     [InlineData(Feature.Transition)]
@@ -273,6 +275,12 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
             case Feature.PointShadows:
                 scene.Post.Quality.Shadows.PointShadows.Enabled = true;
                 scene.AddLight(Vector3.Zero, Color.White, 3, 1, LightShadow.Dynamic);
+                break;
+            case Feature.DisplayBillboards:
+                scene.DrawBillboard(Vector3.Zero, .3f, Color.White, BillboardBlend.Additive);
+                break;
+            case Feature.Beams:
+                scene.DrawBeam(Vector3.Zero, Vector3.UnitX, .3f, Color.White);
                 break;
             case Feature.Trails:
                 scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);

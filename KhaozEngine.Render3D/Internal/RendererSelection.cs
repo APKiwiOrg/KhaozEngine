@@ -25,7 +25,7 @@ internal static class RendererSelection
             throw new ArgumentOutOfRangeException(nameof(option), option, "Choose the managed or native renderer.");
 
         string? value = Environment.GetEnvironmentVariable("KE_RENDERER");
-        if (value is null) return null;
+        if (string.IsNullOrWhiteSpace(value)) return null;
         string name = value.Trim();
         if (name.Equals("managed", StringComparison.OrdinalIgnoreCase)) return RendererKind.Managed;
         if (name.Equals("native", StringComparison.OrdinalIgnoreCase)) return RendererKind.Native;

@@ -7,6 +7,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Render3D;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 
 namespace KhaozEngine.Tests.Gpu;
 
@@ -122,6 +123,7 @@ public sealed partial class InteriorCutHighlightGpuTests : IClassFixture<Interio
             new InteriorVolume { Outline = [new(1.015625f, -2), new(2, -2), new(2, 2), new(1.015625f, 2)], FloorY = -2, CeilingY = 2 },
         ], new InteriorWindow(new Vector2(-2), .015625f, 256), InteriorEncoding.For(-2, 2));
         TemporalFixture? _fixture;
+        FixtureBackdrop? _backdrop;
         MeshHandle _box;
         internal Scene3D Scene => Fixture.Scene;
         TemporalFixture Fixture => _fixture ??= new TemporalFixture(W, H, s =>
@@ -150,7 +152,7 @@ public sealed partial class InteriorCutHighlightGpuTests : IClassFixture<Interio
             Scene.ForceTemporalForTests = temporal;
             // Every capture starts from the same history and jitter phase for exact byte comparisons.
             Scene.CameraCut();
-            byte[] pixels = Fixture.Frame((s, _) =>
+            byte[] pixels = Capture((s, _) =>
             {
                 var world = Matrix4x4.CreateScale(2);
                 if (model) s.Draw(new RigidInstanceDraw(_box, world)
@@ -162,8 +164,16 @@ public sealed partial class InteriorCutHighlightGpuTests : IClassFixture<Interio
             return pixels;
         }
 
+        byte[] Capture(Action<Scene3D, int> draw) =>
+            SkinnedFixturePreview.Observe(Fixture.Device, Scene, W, H, () => Fixture.Frame((s, n) =>
+            {
+                (_backdrop ??= new FixtureBackdrop(Fixture)).Draw();
+                draw(s, n);
+            }));
+
         internal float[] Coverage(bool visible)
         {
+            if (Scene.LastFrameRenderer == RendererKind.Native) return NativeCoverage(visible);
             IGpuTexture source = Scene.OutlineCoverageForTests(visible)!;
             using var staging = Fixture.Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 source.Width, source.Height, source.Format, GpuTextureUsage.Staging));
@@ -188,6 +198,15 @@ public sealed partial class InteriorCutHighlightGpuTests : IClassFixture<Interio
                 return result;
             }
             finally { Fixture.Device.Unmap(staging); }
+        }
+
+        float[] NativeCoverage(bool visible)
+        {
+            byte[] mask = PairedHighlights.Mask(Scene, visible ? KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE : KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE);
+            var result = new float[W * H];
+            for (int i = 0; i < result.Length; i++)
+                result[i] = visible ? (float)BitConverter.ToHalf(mask, i * 4) : mask[i] / 255f;
+            return result;
         }
 
         static InteriorHeightField MakeField(float minX, float floor, float top) => InteriorHeightFieldBuilder.Build([

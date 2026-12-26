@@ -10,6 +10,7 @@ using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.Native;
 using Xunit;
+using static KhaozEngine.Native.Interop.khaoz_render_diagnostic_kind;
 
 namespace KhaozEngine.Tests.Render3D;
 
@@ -81,13 +82,15 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(bundle.Programs[(int)row].Variant, duplicate.ProgramVariant);
     }
 
+    static readonly (bool GpuSkinning, WaterGridMode Grid)[] WarmFrames = [(true, WaterGridMode.CameraFocused), (false, WaterGridMode.Clipmap)];
+
     [NativeFact]
     public void WarmVulkanBackHalfAllocatesNoManagedBytes()
     {
-        foreach (bool gpuSkinning in new[] { true, false })
+        foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppVulkanProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmFrameAllocation(device, gpuSkinning, grid);
             AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
@@ -95,10 +98,10 @@ public sealed partial class NativeSceneRendererTests
     [MetalCandidateFact]
     public void WarmMetalBackHalfAllocatesNoManagedBytes()
     {
-        foreach (bool gpuSkinning in new[] { true, false })
+        foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppMetalProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning);
+            AssertWarmFrameAllocation(device, gpuSkinning, grid);
             AssertWarmMotionAllocation(device, gpuSkinning);
         }
     }
@@ -142,7 +145,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
@@ -153,26 +156,52 @@ public sealed partial class NativeSceneRendererTests
         };
         using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
-        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity);
+        var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity) { CutInsideInteriors = true };
+        scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
+        var prop = scene.LoadProp(PropStage.Parts());
+        var ground = scene.LoadMesh(TileGroundSamples.HexPatch(), TileGroundSamples.LoadReliefSet(scene));
+        var terrain = scene.LoadMesh(SplatSamples.Chunk(.5f), SplatSamples.LoadSet(scene));
+        scene.TerrainCastsShadows = true;
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity);
         var pose = tube.RestPose;
         var bed = scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [2f, 1f, 2f, 1f]));
-        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true }, floorY: -1,
+        var water = new WaterPlane(0, 0, 0, 2, look: new WaterLook { WaterColumnLight = true, UnderwaterCaustics = true }, floorY: -1,
             optics: new WaterOpticsBinding(bed, new Vector3(-8f, 0f, -8f), new Vector2(16f)));
+        var sea = new WaterPlane(0, -.2f, 0, 3, look: new WaterLook { WaveSource = WaterWaveSource.FftOcean, UnderwaterCaustics = true });
+        var pool = new WaterSurfaceMesh(scene.LoadWaterMesh(MeshPrimitives.Plane(2, 2), WaterSurfaceDomain.Encode([new(-1, -1), new(1, -1), new(0, 1)])),
+            default, Matrix4x4.CreateTranslation(0, .1f, 0), new WaterLook { WaveSource = WaterWaveSource.FftOcean, WaterColumnLight = true });
+        scene.Post.Water.SeaState.CascadeResolution = 32;
+        scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
-        var lamp = new Vector3(.5f, 3f, .5f);
-        // The lamp has its atlas in the second frame and a row for the skin in the third.
+        var meadow = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .2f, CastsShadows: true), new FoliageInstance(prop.Parts[3], Matrix4x4.Identity, .4f)]);
+        var breeze = new FoliageRenderSettings { WindStrength = .5f };
+        FoliageInteractor[] walkers = [new FoliageInteractor(Vector3.UnitX, 2f)];
+        Vector3 lamp = new(.5f, 3f, .5f), torch = new(-1f, 2f, .5f);
+        // The lamps have their atlas in the second frame and a row for the skin in the third.
         for (int frame = 0; frame < 3; frame++)
         {
             scene.Begin();
             scene.Draw(in draw);
+            scene.Draw(prop, Matrix4x4.Identity);
+            scene.Draw(ground, Matrix4x4.Identity);
+            scene.Draw(terrain, Matrix4x4.Identity);
+            scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(skin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
+            scene.AddLight(torch, Color.White, 8f, 1f, LightShadow.Dynamic);
             scene.DrawWater(in water);
+            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
+            scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
+            scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
+            scene.DrawWater(in sea);
+            scene.DrawWater(in pool);
+            scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out _));
+            // Only the first frame builds a clipmap grid.
+            AssertNoKeptUploads(scene);
         }
 
         scene.Begin();
@@ -184,9 +213,20 @@ public sealed partial class NativeSceneRendererTests
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Draw(in keyed);
+            scene.Draw(prop, Matrix4x4.Identity);
+            scene.Draw(ground, Matrix4x4.Identity);
+            scene.Draw(terrain, Matrix4x4.Identity);
+            scene.DrawFoliage(meadow, Vector3.Zero, in breeze, walkers);
             scene.DrawSkinned(keyedSkin, pose);
             scene.AddLight(lamp, Color.White, 8f, 1f, LightShadow.Static(1));
+            scene.AddLight(torch, Color.White, 8f, 1f, LightShadow.Dynamic);
             scene.DrawWater(in water);
+            scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .05f, cutInsideInteriors: true);
+            scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
+            scene.DrawSkinnedOutline(skin.Mesh, pose, Matrix4x4.Identity, Color.White, 2f);
+            scene.DrawWater(in sea);
+            scene.DrawWater(in pool);
+            scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();
             scene.PrepareFrame(Width, Height);
@@ -201,14 +241,21 @@ public sealed partial class NativeSceneRendererTests
 
         Assert.True(recorded);
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+        Assert.True(scene.QueuedInstancesForTests[0].CutInsideInteriors);
         Assert.Equal(1, scene.DrawnSkinnedInstances);
-        Assert.True(scene.WaterColumnLightDiagnostics.CopyRan);
+        Assert.Equal(3 + PropStage.PartCount, scene.DrawnInstances);
+        Assert.Equal((2, 0L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
+        Assert.NotEqual(0, scene.FoliageShadowDrawCalls);
+        Assert.Equal(6, scene.FoliagePointShadowDrawCalls);
+        Assert.Equal((2, true), (scene.WaterColumnLightDiagnostics.OptedInPlanes, scene.WaterColumnLightDiagnostics.CopyRan));
         Assert.NotEqual(0, scene.WaterVolumeClusters.ReferenceCount);
+        Assert.Equal((1, 1), (scene.WaterCausticDiagnostics.DrawnPlanes, scene.WaterCausticDiagnostics.FftPlanes));
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.SkinnedDrawCalls);
         Assert.NotEqual(0, scene.LastShadowPassDiagnostics.PointStaticTransientSkinnedDrawCalls);
         Assert.Equal(0L, drawBytes);
         Assert.Equal(0L, prepareBytes);
         Assert.Equal(0L, recordBytes);
+        AssertNoKeptUploads(scene);
     }
 
     // Every other view is dropped after its preparation, so the measured frame also hands over the skins of one.
@@ -224,20 +271,24 @@ public sealed partial class NativeSceneRendererTests
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity) { Motion = MotionKey.From(6) };
         Matrix4x4[][] poses = [MotionTestScene.Bent(tube, .1f), MotionTestScene.Bent(tube, .2f)];
+        var plant = scene.CreateFoliageBatch([new FoliageInstance(scene.LoadMesh(MeshPrimitives.Box()), Matrix4x4.Identity, .2f)]);
+        var breeze = new FoliageRenderSettings { WindStrength = .5f };
         for (int frame = 0; frame < 6; frame++) Frame(frame);
 
         long allocated;
-        using (AllocationRegion.Start("a warm native frame that writes skin motion after a dropped view"))
+        using (AllocationRegion.Start("a warm native frame that writes skin and foliage motion after a dropped view"))
             allocated = Frame(6);
-        Assert.Equal(1, scene.LastTemporalDiagnostics.KeyedSkinned);
+        Assert.Equal((1, 1), (scene.LastTemporalDiagnostics.KeyedSkinned, scene.LastFoliageStats.SubmittedPatches));
         Assert.True(scene.LastTemporalDiagnostics.HistoryValid);
         Assert.Equal(0L, allocated);
+        AssertNoKeptUploads(scene);
 
         long Frame(int frame)
         {
             long before = GC.GetAllocatedBytesForCurrentThread();
             scene.Begin();
             scene.DrawSkinned(skin, poses[frame % 2]);
+            scene.DrawFoliage(plant, Vector3.Zero, in breeze);
             scene.PrepareFrame(Width, Height);
             long bytes = GC.GetAllocatedBytesForCurrentThread() - before;
             if (frame % 2 != 0) return bytes;
@@ -252,6 +303,17 @@ public sealed partial class NativeSceneRendererTests
             return bytes;
         }
     }
+
+    // A scene of a game asks for no copies, and a test that needs them asks when it creates its scene.
+    static void AssertNoKeptUploads(Scene3D scene) => Assert.All(
+        [KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE, KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL,
+         KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS, KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES,
+         KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS, KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS,
+         KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES,
+         KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS, KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES,
+         KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES, KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS, KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS,
+         KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS],
+        (khaoz_render_diagnostic_kind kind) => Assert.Equal(0, scene.CopyNativeRecordedDiagnostics((uint)kind, [])));
 
     static IGpuTexture MakeTarget(IGpuDevice device) =>
         device.Factory.CreateTexture(GpuTextureDescription.Texture2D(

@@ -35,6 +35,7 @@ public sealed partial class Scene3D
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
         _preparedOriginCamera = null;
+        _recordedFoliageCull = null;
         _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
@@ -82,7 +83,7 @@ public sealed partial class Scene3D
     {
         var aa = ResolvedAa();
         var temporal = Post.Temporal;
-        _preparedForward = TemporalActive ? ActiveCamera.Forward : default;
+        _preparedForward = TemporalActive ? _packetForward : default;
         if (!TemporalActive && aa.Mode == AntiAliasingMode.None && temporal.Upscale == TemporalUpscale.Native &&
             request.Requested == TemporalHistoryDetail.Fine)
             return null;

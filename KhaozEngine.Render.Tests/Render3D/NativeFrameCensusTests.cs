@@ -89,6 +89,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
         Submit(scene, feature);
         scene.LatchFrameView(480, 320);
         AssertRequired(scene, feature);
+        if (feature == Feature.TileGround) Assert.False(RequiresFeature(scene, Feature.Terrain));
     }
 
     [Fact]
@@ -295,6 +296,9 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
                 scene.DebugView = SceneDebugView.MotionVectors;
                 break;
             case Feature.Terrain:
+                var splat = scene.LoadSplatMaterial(1, 1, GroundLayerImages.FlatSplatLayers(1));
+                scene.Draw(scene.LoadMesh(GroundLayerImages.FlatTileMesh(), splat), Matrix4x4.Identity);
+                break;
             case Feature.TileGround:
                 var material = scene.LoadTileGroundMaterial(1, 1, GroundLayerImages.FlatGroundLayers(1));
                 scene.Draw(scene.LoadMesh(GroundLayerImages.FlatTileMesh(), material), Matrix4x4.Identity);

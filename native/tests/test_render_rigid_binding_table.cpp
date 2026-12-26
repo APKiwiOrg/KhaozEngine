@@ -256,7 +256,9 @@ TEST_SUITE("RenderMaterialGenerations") {
                                                          1,
                                                          {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                                          KHAOZ_RENDER_NO_DEPTH,
-                                                         1};
+                                                         1,
+                                                         0,
+                                                         0};
             frame_recording recording{description, std::move(passes), {}};
             const auto list = gpu.create_commands();
             const gfx::recorder commands{gpu.borrow(), list.borrow()};

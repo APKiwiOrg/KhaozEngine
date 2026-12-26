@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -142,13 +143,17 @@ namespace KhaozEngine.Render3D
                 // Created, uploaded and mipped in one transient list, and freed if that list is refused mid-frame (#424).
                 IGpuTexture albedo = TextureUploads.CreateAlbedoArray(_gd, w, h, mips, layers, "Scene3D.LoadTileGroundMaterial");
                 unpublished.Add(albedo);
-                IGpuTexture? surface = relief ? CreateTileGroundSurfaceArray(layers, surfaceWidth, surfaceHeight) : null;
+                GroundImages? surfaceImages = relief ? TileGroundSurfaceImages(layers, surfaceWidth, surfaceHeight) : null;
+                IGpuTexture? surface = surfaceImages is { } images ? CreateTileGroundSurfaceArray(in images) : null;
                 if (surface is not null) unpublished.Add(surface);
                 // The material's OWN uniform buffer, holding these params alone and written once, here. The frame
                 // uniforms are not in it: the pipeline reads those from the renderer's shared block at set 0 (#727).
                 IGpuBuffer ubo = _model.CreateTileGroundParamsUbo(tail);
                 unpublished.Add(ubo);
-                return LoadTileGroundMaterial(albedo, ubo, sampler, unpublished, reusableSlot: false, surface, needs);
+                GroundSource? native = _nativeRenderer is null ? null
+                    : GroundSource.Tile(new(width, height, [.. layers.Select(layer => layer.AlbedoRgba)]), surfaceImages, tail,
+                        sampler ?? TerrainSamplerConfig.Default);
+                return LoadTileGroundMaterial(albedo, ubo, sampler, unpublished, reusableSlot: false, surface, needs, native);
             }
             catch
             {
@@ -195,18 +200,17 @@ namespace KhaozEngine.Render3D
         // The relief set's surface array: the layers that carry texels, in slot order, which is the numbering
         // TileGroundRelief.Pack gave them. None at all binds one flat texel, a straight-up normal and roughness 0.5,
         // which no layer reads because none says it has a map.
-        IGpuTexture CreateTileGroundSurfaceArray(IReadOnlyList<TileGroundLayerImage> layers, int surfaceWidth, int surfaceHeight)
+        static GroundImages TileGroundSurfaceImages(IReadOnlyList<TileGroundLayerImage> layers, int surfaceWidth, int surfaceHeight)
         {
             var texels = new List<byte[]>();
             foreach (TileGroundLayerImage layer in layers)
                 if (layer.SurfaceRgba is { } t) texels.Add(t);
-            if (texels.Count == 0)
-                return TextureUploads.CreateLayerArray(_gd, 1, 1, 1, new[] { new byte[] { 128, 128, 255, 128 } },
-                    "Scene3D.LoadTileGroundMaterial");
-            uint w = (uint)surfaceWidth, h = (uint)surfaceHeight;
-            return TextureUploads.CreateLayerArray(_gd, w, h, TileGroundMaterialConfig.MipLevelCount(surfaceWidth, surfaceHeight),
-                texels, "Scene3D.LoadTileGroundMaterial");
+            return texels.Count == 0 ? new(1, 1, [[128, 128, 255, 128]]) : new(surfaceWidth, surfaceHeight, texels);
         }
+
+        IGpuTexture CreateTileGroundSurfaceArray(in GroundImages images) => TextureUploads.CreateLayerArray(_gd,
+            (uint)images.Width, (uint)images.Height, TileGroundMaterialConfig.MipLevelCount(images.Width, images.Height),
+            images.Layers, "Scene3D.LoadTileGroundMaterial");
 
         /// <summary>Upload a mesh and draw it through the tile-ground pipeline with <paramref name="material"/>: its
         /// vertex <c>Color</c> carries the four corner weights, <c>Uv.xy</c> plus <c>Tangent.xy</c> the four corner

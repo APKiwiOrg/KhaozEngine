@@ -17,6 +17,7 @@ public sealed partial class NativeScreenEffectsFaultTests
 {
     private const byte ObserveSetupTexture = 55;
     private const byte FailNextImageCreation = 75;
+    private const byte FailNextTwoImageCreations = 120;
     private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
     private const byte FailFourthDescriptorAllocation = 109;
@@ -430,6 +431,10 @@ public sealed partial class NativeScreenEffectsFaultTests
             _device.WaitForIdle();
             return ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_buffers"))();
         }
+
+        /// <summary>The command lists the queue took so far, those of uploads included, and how often the device was drained for them.</summary>
+        internal (uint Submissions, long Drains) QueueWork() =>
+            (((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_submissions"))(), _device.Counters.DrainCount);
 
         internal bool ObservedSetupTextureIsLive()
         {

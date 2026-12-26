@@ -3,6 +3,10 @@
                OpEntryPoint Vertex %vert "vert" %vertex_index %position
                OpEntryPoint Fragment %frag "frag" %color
                OpEntryPoint Fragment %frag_dual "fragd" %color
+               OpEntryPoint Fragment %frag_middle "fragMiddle" %color
+               OpEntryPoint Fragment %frag_tail "fragTail" %color
+               OpExecutionMode %frag_middle OriginUpperLeft
+               OpExecutionMode %frag_tail OriginUpperLeft
                OpExecutionMode %frag OriginUpperLeft
                OpExecutionMode %frag_dual OriginUpperLeft
                OpDecorate %vertex_index BuiltIn VertexIndex
@@ -14,6 +18,10 @@
                OpDecorate %uniform Binding 0
                OpDecorate %extra DescriptorSet 0
                OpDecorate %extra Binding 1
+               OpDecorate %middle DescriptorSet 1
+               OpDecorate %middle Binding 0
+               OpDecorate %tail DescriptorSet 2
+               OpDecorate %tail Binding 0
        %void = OpTypeVoid
          %fn = OpTypeFunction %void
        %uint = OpTypeInt 32 0
@@ -29,6 +37,8 @@
       %color = OpVariable %output Output
     %uniform = OpVariable %uniform_ptr Uniform
       %extra = OpVariable %uniform_ptr Uniform
+     %middle = OpVariable %uniform_ptr Uniform
+       %tail = OpVariable %uniform_ptr Uniform
       %uzero = OpConstant %uint 0
        %uone = OpConstant %uint 1
        %utwo = OpConstant %uint 2
@@ -66,5 +76,19 @@
           %b = OpLoad %vec %bv
      %merged = OpVectorShuffle %vec %a %b 0 5 6 3
                OpStore %color %merged
+               OpReturn
+               OpFunctionEnd
+ %frag_middle = OpFunction %void None %fn
+    %middle_block = OpLabel
+    %middle_ptr = OpAccessChain %vec_ptr %middle %uzero
+  %middle_color = OpLoad %vec %middle_ptr
+               OpStore %color %middle_color
+               OpReturn
+               OpFunctionEnd
+ %frag_tail = OpFunction %void None %fn
+    %tail_block = OpLabel
+    %tail_ptr = OpAccessChain %vec_ptr %tail %uzero
+  %tail_color = OpLoad %vec %tail_ptr
+               OpStore %color %tail_color
                OpReturn
                OpFunctionEnd

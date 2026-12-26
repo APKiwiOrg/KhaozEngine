@@ -10,6 +10,7 @@ using cascade_receiver_tail = std::array<float, 76>;
 using cascade_depth_image = std::array<float, 256>;
 inline constexpr std::size_t cascade_receiver_offset = 688 / sizeof(float);
 inline constexpr uint32_t cascade_depth_slot_bytes = 256;
+inline constexpr std::size_t cascade_interior_offset = 96 / sizeof(float);
 
 cascade_receiver_tail pack_cascade_receivers(const cascade_fits& fits,
                                              const khaoz_render_shadow_settings& settings) noexcept;

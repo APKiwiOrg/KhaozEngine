@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D.Rendering;
 
@@ -48,6 +49,22 @@ internal sealed unsafe partial class NativeRendererHandle
             khaoz_render_refusal refusal;
             CheckAssetCall(KhaozNative.khaoz_assets_water_bathymetry_create(Token, &desc, &field, &refusal), refusal);
             return field;
+        }
+    }
+
+    internal ulong CreateWaterSpectrum(khaoz_assets_water_spectrum_desc desc, ReadOnlySpan<Vector4> waves)
+    {
+        RequireAssetOwner();
+        fixed (Vector4* pixels = waves)
+        {
+            desc.size = (uint)sizeof(khaoz_assets_water_spectrum_desc);
+            desc.version = KhaozNative.KHAOZ_ASSETS_DESCRIPTOR_VERSION;
+            desc.pixels = pixels;
+            desc.pixel_bytes = checked((uint)waves.Length * (uint)sizeof(Vector4));
+            ulong spectrum;
+            khaoz_render_refusal refusal;
+            CheckAssetCall(KhaozNative.khaoz_assets_water_spectrum_create(Token, &desc, &spectrum, &refusal), refusal);
+            return spectrum;
         }
     }
 

@@ -59,7 +59,7 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
     for (uint32_t slot = 0; slot < count; ++slot) {
         const auto& bound = active[slot];
         const auto& expected = *layout.sets[slot];
-        if (bound.set == nullptr && expected.bindings.empty())
+        if (!uses_resource_set(expected))
             continue;
         require_set_layout(bound, expected, slot);
         const auto uniforms = expected.dynamic_uniform_count();
@@ -75,25 +75,32 @@ void recording::dispatch_compute(const gpu::dispatch_groups& groups, uint32_t fr
 
     compute_offsets_.reserve(total_offsets);
     finish_rendering();
-    for (const auto& binding : active) {
-        if (binding.set == nullptr)
+    bool dependency{};
+    for (uint32_t slot = 0; slot < count; ++slot) {
+        if (!uses_resource_set(*layout.sets[slot]))
             continue;
+        const auto& binding = active[slot];
         for (size_t i = 0; i < binding.set->resources.size(); ++i) {
             if (const auto* image = std::get_if<std::shared_ptr<texture>>(&binding.set->resources[i])) {
                 const auto use = shader_view(**image, binding.set->layout->bindings[i].type);
                 transition_texture(*use.image, use.range, {use.layout});
             }
         }
+        dependency =
+            dependency || shader_access_.needs_barrier(active.subspan(slot, 1), VK_PIPELINE_BIND_POINT_COMPUTE);
     }
-    if (shader_access_.needs_barrier(active, VK_PIPELINE_BIND_POINT_COMPUTE))
+    if (dependency)
         shader_access_.order(owner_.api, commands);
 
     if (uses_uniforms)
         note_uniform_segment(frame);
-    flush_resource_sets(owner_.api, {commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout.handle, alignment, frame}, active,
+    flush_resource_sets(owner_.api, {commands, VK_PIPELINE_BIND_POINT_COMPUTE, layout, alignment, frame}, active,
                         compute_offsets_);
     owner_.api.vkCmdDispatch(commands, groups[0], groups[1], groups[2]);
-    shader_access_.note_accesses(active);
+    for (uint32_t slot = 0; slot < count; ++slot) {
+        if (uses_resource_set(*layout.sets[slot]))
+            shader_access_.note_accesses(active.subspan(slot, 1));
+    }
 }
 
 } // namespace khaoz::vulkan

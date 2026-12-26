@@ -165,29 +165,13 @@ namespace KhaozEngine.Gpu.Metal.Internal
             get { lock (_gate) return _staging.Count; }
         }
 
-        /// <summary>
-        /// The last committed batch's <c>-status</c> and <c>-error</c>, or null when nothing has been committed
-        /// on a live device.
-        ///
-        /// <para><b>THIS IS WHAT MAKES THE GPU TEST AN ASSERTION ABOUT THE BLIT RATHER THAN ABOUT THE PROCESS.</b>
-        /// It is a reading of the very command buffer the uploads were encoded into, so a test that has it is
-        /// asserting something about the eleven-argument copy rather than about the process not having aborted.
-        /// It is no longer the ONLY such reading: the command-list row
-        /// (https://github.com/APKiwiOrg/KhaozEngine/issues/573) registers the device's queue with
-        /// <see cref="MetalCompletionHandler"/>, so the handler attached at <c>BeginBatch</c> now delivers a
-        /// failed setup batch to the device's loss latch on the shipping path, by the same route a failed frame
-        /// takes. This stays because a test wants the outcome of ONE named batch rather than the device's
-        /// latched state.</para>
-        ///
-        /// <para><b>IT IS ONLY MEANINGFUL AFTER A DRAIN.</b> The commit does not wait, so a reading taken
-        /// immediately after <see cref="Flush"/> reports <c>Committed</c> rather than <c>Completed</c>. Every
-        /// caller that wants an outcome calls it after <c>WaitForIdle</c> or after a <c>Map</c>, both of which
-        /// flush and then drain.</para>
-        ///
-        /// <para>NULL ON A DEAD DEVICE, which is the same posture as every release in this type: the driver has
-        /// given up on the work, and messaging a buffer it may already have torn down to ask how it went is the
-        /// one call least worth making.</para>
-        /// </summary>
+        /// <summary>The last retained setup batch, borrowed by tests that own the live device.</summary>
+        internal MTLCommandBuffer LastCommittedForTests
+        {
+            get { lock (_gate) return _disposed || _liveness.IsDead ? default : _lastCommitted; }
+        }
+
+        /// <summary>Read the current status and error of the last committed setup batch, if any.</summary>
         internal MetalCommandBufferFault? LastCommittedFault()
         {
             lock (_gate)

@@ -20,6 +20,7 @@ constexpr std::array ms_water_targets{water_targets[0], ms_scene_color,   water_
                                       water_targets[3], water_targets[4], water_targets[5]};
 constexpr std::array point_stream{gfx::vertex_stream{sizeof(frame_vec3)}};
 constexpr std::array point_attributes{gfx::vertex_attribute{0, 0, gfx::vertex_format::float3}};
+constexpr std::array model_stream{gfx::vertex_stream{64}};
 constexpr std::array ring_stream{gfx::vertex_stream{sizeof(water_clipmap_vertex)}};
 constexpr std::array ring_attributes{
     gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, position), gfx::vertex_format::float3},
@@ -27,7 +28,9 @@ constexpr std::array ring_attributes{
     gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, cell), gfx::vertex_format::float1},
     gfx::vertex_attribute{0, offsetof(water_clipmap_vertex, morph), gfx::vertex_format::float1}};
 constexpr std::array water_slot_uniform{dynamic_uniform{0, 6}};
+constexpr std::array bounded_uniforms{water_slot_uniform[0], dynamic_uniform{1, 0}};
 constexpr std::size_t optics_row = 10;
+constexpr std::size_t bounded_program = 4;
 
 constexpr uint32_t quad_side = 2;
 constexpr uint32_t grid_side = KHAOZ_RENDER_WATER_GRID_RESOLUTION;
@@ -63,7 +66,8 @@ void ensure_texel(gfx::device gpu, gfx::owned_handle<gfx::object_kind::texture>&
     target = std::move(texture);
 }
 
-const frame_pipeline& water_pipeline(pass_context& context, std::string_view program, gfx::pipeline_desc desc) {
+const frame_pipeline& water_pipeline(pass_context& context, std::string_view program, gfx::pipeline_desc desc,
+                                     std::span<const dynamic_uniform> dynamic = water_slot_uniform) {
     const auto& layout = context.targets.layout();
     frame_outputs outputs{layout, std::array{color}, true};
     auto& target = outputs.colors.front();
@@ -73,7 +77,7 @@ const frame_pipeline& water_pipeline(pass_context& context, std::string_view pro
     outputs.apply(desc);
     desc.depth =
         gfx::depth_attachment{.format = layout.describe(depth).format, .test = true, .comparison = gfx::compare::less};
-    return context.pipeline({program, {}, water_slot_uniform}, desc);
+    return context.pipeline({program, {}, dynamic}, desc);
 }
 
 } // namespace
@@ -128,7 +132,7 @@ void water_pass::prepare(pass_context& context) {
     for (auto& program : programs_)
         program.pipeline = nullptr;
     const auto& water = context.frame.images.water;
-    if (water.draws.empty())
+    if (water.draws_nothing())
         return;
     const auto gpu = context.renderer.gpu;
     neutral_.ensure(gpu);
@@ -145,9 +149,15 @@ void water_pass::prepare(pass_context& context) {
             desc = {.streams = ring_stream, .attributes = ring_attributes};
         program.pipeline = &water_pipeline(context, program.id, desc);
     }
+    if (water.bounded.meshes.empty())
+        return;
+    bounded_.reserve(context);
+    auto& program = programs_[bounded_program];
+    program.pipeline = &water_pipeline(context, program.id, {.streams = model_stream, .attributes = point_attributes},
+                                       bounded_uniforms);
 }
 
-// The set of a field the view no longer reads would keep its texture alive.
+// The set of a field, a domain or a sea the view no longer reads would keep it alive.
 void water_pass::read_fields(pass_context& context) {
     const auto& water = context.frame.images.water;
     const auto& live = context.renderer.assets.water_fields();
@@ -157,6 +167,13 @@ void water_pass::read_fields(pass_context& context) {
     for (const auto key : water.optics_keys)
         if (const auto optics = live.find(KHAOZ_ASSETS_WATER_OPTICS, key))
             fields_.push_back(optics->texels.id());
+    for (const auto key : water.bounded.meshes)
+        if (const auto mesh = context.renderer.assets.mesh_for_packet(key); mesh && mesh->water_domain.resource != 0)
+            fields_.push_back(mesh->water_domain.resource);
+    // A view without an ocean keeps the last one.
+    const auto sea = water.ocean.wanted ? ocean_.map() : ocean_.recorded_map().texture;
+    if (sea.id() != 0)
+        fields_.push_back(sea.id());
 
     std::vector<uint64_t> unread;
     for (const auto field : recorded_fields_)
@@ -175,9 +192,10 @@ water_pass::set_rows water_pass::shared_rows(const pass_context& context) const 
     const binding field{neutral_.field.borrow().id()};
     const binding point{rigid.point_sampler().id()};
     const auto scene_color = water.column_planes != 0 ? copied_scene_color(context) : neutral_.color.borrow();
+    const auto ocean = water.ocean.wanted ? ocean_.map() : neutral_.ocean.borrow();
     return {bathymetry ? binding{bathymetry->texels.id()} : field,
             binding{neutral_.linear_clamp.borrow().id()},
-            binding{neutral_.ocean.borrow().id()},
+            binding{ocean.id()},
             binding{rigid.linear_sampler().id()},
             binding{context.targets.texture(depth_color).id()},
             point,
@@ -198,7 +216,7 @@ void water_pass::bind_shared_rows(pass_context& context) {
     read_fields(context);
     sets_.clear();
     const auto& water = context.frame.images.water;
-    if (water.draws.empty())
+    if (water.draws_nothing())
         return;
     auto rows = shared_rows(context);
     const auto unbound = rows.at(optics_row);
@@ -219,6 +237,12 @@ void water_pass::bind_shared_rows(pass_context& context) {
         const auto slot = optics ? static_cast<uint32_t>(optics->token) : 0U;
         sets_.push_back(context.targets.passes().resource_set(program.id, program.pipeline->layout(0), rows, slot));
     }
+    if (water.bounded.meshes.empty())
+        return;
+    rows.at(optics_row) = unbound;
+    const auto& program = programs_[bounded_program];
+    bounded_set_ = context.targets.passes().resource_set(program.id, program.pipeline->layout(0), rows);
+    bounded_.bind(context, program.pipeline->layout(1));
 }
 
 void water_pass::bind_geometry(const gfx::recorder& commands, water_route route) const {
@@ -246,12 +270,15 @@ void water_pass::record(pass_context& context) {
     if (!water.queued)
         return;
     // Managed counts queued planes as one scene draw whether or not the view reaches one.
-    ++context.result.scene_draw_count;
+    const auto planes = static_cast<uint32_t>(water.plane_count());
+    context.result.scene_draw_count += planes != 0 ? 1U : 0U;
     clipmap_.record_uploads(context);
     const auto& commands = context.commands;
-    if (water.draws.empty())
+    if (water.draws_nothing())
         return;
     upload(commands, slots_.buffer(), water.slots);
+    if (!water.bounded.meshes.empty())
+        bounded_.upload_transforms(context);
     if (!water.quads.empty())
         upload(commands, quads_.storage.borrow(), water.quads);
     if (!water.grids.empty())
@@ -273,22 +300,27 @@ void water_pass::record(pass_context& context) {
         draw_geometry(commands, water, draw);
         ++context.result.recorded_draw_count;
     }
+    if (!water.bounded.meshes.empty())
+        bounded_.draw(context, *programs_[bounded_program].pipeline, bounded_set_, planes);
     ++context.result.recorded_pass_count;
 }
 
 void water_pass::publish() noexcept {
     recorded_fields_.swap(fields_);
     slots_.publish();
+    bounded_.publish();
     clipmap_.publish();
 }
 
 void water_pass::discard() noexcept {
     slots_.discard();
+    bounded_.discard();
     clipmap_.discard();
 }
 
 void water_pass::abandon() noexcept {
     slots_.abandon();
+    bounded_.abandon();
     quads_.storage.abandon();
     grids_.storage.abandon();
     quad_indices_.abandon();

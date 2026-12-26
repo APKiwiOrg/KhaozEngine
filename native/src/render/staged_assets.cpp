@@ -44,7 +44,8 @@ asset_failure incomplete(const staged_stream& stream) noexcept {
 } // namespace
 
 staged_stream* staged_asset::find(uint32_t name) noexcept {
-    const auto found = std::ranges::find(streams, name, &staged_stream::name);
+    const auto found = std::ranges::find_if(
+        streams, [name](const staged_stream& stream) { return static_cast<uint32_t>(stream.name) == name; });
     return found == streams.end() ? nullptr : &*found;
 }
 

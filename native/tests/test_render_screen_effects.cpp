@@ -163,8 +163,8 @@ TEST_SUITE("RenderPackers") {
         CHECK(packet.refusal() == 0);
         packet.settings.divisor = 4;
         CHECK(packet.refusal() == 0);
-        packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_DISPLAY_BILLBOARDS);
-        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DISPLAY_BILLBOARDS);
+        packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_LIT_VISIBILITY);
+        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_LIT_VISIBILITY);
         packet.required.bits = 0;
         packet.settings.divisor = 3;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DISTORTION);

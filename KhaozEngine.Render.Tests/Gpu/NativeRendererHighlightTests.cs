@@ -143,11 +143,11 @@ public sealed partial class NativeRendererHighlightTests(ITestOutputHelper outpu
                 if (between && path is "dropped" or "refused")
                 {
                     stage.Draw(frame + 5, ManyHulls, ManyGroups);
-                    if (path == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     scene.PrepareFrame(Width, Height);
                     if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native)
                     {
-                        Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                         refused++;
                     }
                     scene.Begin();

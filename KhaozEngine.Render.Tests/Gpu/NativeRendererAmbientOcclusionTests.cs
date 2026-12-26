@@ -242,11 +242,11 @@ public sealed class NativeRendererAmbientOcclusionTests(ITestOutputHelper output
                     bool native = scene.LastFrameRenderer == RendererKind.Native;
                     if (outcome == "recorded") ao.RadiusMeters = .6f;
                     else ao.Enabled = false;
-                    if (outcome == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (outcome == "refused" && native) RefusedNativeView.Request(scene);
                     if (outcome == "throwing" && native) scene.ScreenTransition = new FailingTransition();
                     scene.PrepareFrame(wide, height);
                     if (outcome == "refused" && native)
-                        Refuse(device, scene, wide, height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, wide, height);
                     if (outcome == "throwing" && native)
                         Assert.Throws<InvalidOperationException>(() => RecordRepeat(device, scene, wide, height));
                     if (outcome == "recorded") repeats[scene] = RecordRepeat(device, scene, wide, height);

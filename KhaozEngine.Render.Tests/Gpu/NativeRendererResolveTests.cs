@@ -215,12 +215,12 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
                 {
                     bool native = scene.LastFrameRenderer == RendererKind.Native;
                     if (outcome == "camera") scene.CameraOverride = other;
-                    if (outcome == "refused" && native) scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (outcome == "refused" && native) RefusedNativeView.Request(scene);
                     if (outcome == "throwing" && native) scene.ScreenTransition = new FailingTransition();
                     if (native || drawn || outcome == "dropped") scene.PrepareFrame(width, height);
                     if (drawn) repeats[scene] = RecordRepeat(device, scene, width, height);
                     if (outcome == "refused" && native)
-                        Refuse(device, scene, width, height, NativeRendererFeature.DisplayBillboards);
+                        RefusedNativeView.Refuse(device, scene, RendererKind.Native, width, height);
                     if (outcome == "throwing" && native)
                         Assert.Throws<InvalidOperationException>(() => RecordRepeat(device, scene, width, height));
                     scene.CameraOverride = null;
@@ -258,7 +258,7 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
                     scene.Camera.Target = new Vector3(.6f, 0, .4f);
                     scene.Post.Temporal.Sharpness = 0;
                     draw(frame + 6);
-                    if (outcome == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (outcome == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     if (outcome == "throwing" && scene.LastFrameRenderer == RendererKind.Native)
                     {
                         scene.ScreenTransition = new FailingTransition();
@@ -268,7 +268,7 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
                     else if (scene.LastFrameRenderer == RendererKind.Native)
                     {
                         scene.PrepareFrame(Width, Height);
-                        if (outcome == "refused") Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        if (outcome == "refused") RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                     }
                     scene.Post.Temporal.Sharpness = .25f;
                     scene.Begin();

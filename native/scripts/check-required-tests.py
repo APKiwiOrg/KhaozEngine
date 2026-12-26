@@ -787,9 +787,13 @@ P7_VERTEX_FAULT_CASES |= {
     f"KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
     for cancel in ("False", "True")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedCancellationLeavesTheUploadForItsOwner"
-    f"(advance: {advance}, closeScene: {close})"
-    for advance, close in (("False", "False"), ("False", "True"), ("True", "False"))
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+    f'(call: "{call}", closeScene: {close})'
+    for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"))
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+    f"(oneMapIsNew: {new})" for new in ("False", "True")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {

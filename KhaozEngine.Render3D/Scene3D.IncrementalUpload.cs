@@ -145,6 +145,7 @@ public sealed partial class Scene3D
     /// <summary>Claim the measured aggregate lease before expansion, staging or any GPU factory.</summary>
     public SceneResourceUpload PrepareResourceUpload(SceneUploadData data, ISceneUploadReservation reservation)
     {
+        RequireUploadOwnerThread();
         ArgumentNullException.ThrowIfNull(reservation);
         var demand = MeasureResourceUpload(data);
         if (demand != reservation.Demand) throw new ArgumentException("Upload input or measured demand changed.", nameof(reservation));
@@ -156,6 +157,7 @@ public sealed partial class Scene3D
     /// <summary>Validate and claim borrowed inputs before allocating detached payloads or synthesized images.</summary>
     public SceneResourceUpload PrepareResourceUpload(SceneUploadDescription description, ISceneUploadReservation reservation)
     {
+        RequireUploadOwnerThread();
         ArgumentNullException.ThrowIfNull(reservation);
         var demand = MeasureResourceUpload(description);
         if (demand != reservation.Demand) throw new ArgumentException("Upload input or measured demand changed.", nameof(reservation));

@@ -1079,9 +1079,14 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for cancel in ("False", "True")
             ),
             *(
-                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedCancellationLeavesTheUploadForItsOwner"
-                f"(advance: {advance}, closeScene: {close})"
-                for advance, close in (("False", "False"), ("False", "True"), ("True", "False"))
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+                f'(call: "{call}", closeScene: {close})'
+                for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                                    ("prepare", "False"), ("prepare", "True"), ("describe", "False"))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+                f"(oneMapIsNew: {new})" for new in ("False", "True")
             ),
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",

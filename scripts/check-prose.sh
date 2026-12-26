@@ -359,10 +359,11 @@ case "$mode" in
   staged)
     # Unchanged by the ratchet, and deliberately so: this is the leg that stops the pile growing. It
     # never reads $BASELINE, so a baselined file still cannot ADD a semicolon in a new line.
-    files=$(git diff --cached --name-only --diff-filter=ACMR --ignore-submodules=all -- '*.md') || exit 2
-    [ -n "$files" ] || exit 0
     open_work
-    printf '%s\n' "$files" > "$work/files"
+    # -z, since git quotes a name that is not plain ASCII and the quoted name is no file.
+    git diff --cached --name-only -z --diff-filter=ACMR --ignore-submodules=all -- '*.md' > "$work/names" || exit 2
+    [ -s "$work/names" ] || exit 0
+    tr '\0' '\n' < "$work/names" > "$work/files" || exit 2
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       git --literal-pathspecs diff --cached --unified=0 -- "$f" > "$work/diff" || exit 2

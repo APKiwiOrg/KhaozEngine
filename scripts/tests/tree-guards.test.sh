@@ -206,6 +206,16 @@ settle() {
   rm -r "$TMPROOT/kept"
 }
 
+echo "== odd names in the staged mode =="
+fresh; clean kept; commit
+each "$NAMES" dirty
+git add -A
+for guard in $GUARDS; do
+  case "$guard" in prose|dashes) ;; *) continue ;; esac
+  run "$guard" staged; exits "${guard}_staged_fails" 1 "$guard"
+  if [ "$guard" = prose ]; then each "$NAMES" reports; fi
+done
+
 echo "== a file that is staged while a guard runs =="
 fresh; clean racing; commit; dirty racing
 for guard in $GUARDS; do

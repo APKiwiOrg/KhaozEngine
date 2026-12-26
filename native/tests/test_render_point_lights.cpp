@@ -45,6 +45,11 @@ struct cluster_fixture {
                                     1.73107314F, 1.78179741F, 1.8340081F,  1.8877486F,  1.94306386F};
         std::ranges::copy(splits, cluster_view.perspective_split_depths);
     }
+
+    void build(point_light_clusters& clusters, std::span<const point_light_image> lights) const {
+        point_cluster_grid grid;
+        clusters.build(lights, grid.prepare(view, cluster_view) ? &grid : nullptr);
+    }
 };
 
 } // namespace
@@ -80,7 +85,7 @@ TEST_SUITE("RenderPointLights") {
             point_light_image{.position_radius = {0, 0, 0, std::numeric_limits<float>::infinity()}},
         };
         point_light_clusters clusters;
-        clusters.build(lights, fixture.view, fixture.cluster_view);
+        fixture.build(clusters, lights);
         REQUIRE(clusters.image().size() == point_light_clusters::count + 4);
         CHECK(clusters.image()[72] == 2);
         CHECK(clusters.image()[218] == 513);
@@ -93,12 +98,12 @@ TEST_SUITE("RenderPointLights") {
         cluster_fixture fixture;
         const std::vector<point_light_image> lights(65, point_light_image{.position_radius = {0, 0, -12, 100}});
         point_light_clusters clusters;
-        clusters.build(std::span{lights}.first<64>(), fixture.view, fixture.cluster_view);
+        fixture.build(clusters, std::span{lights}.first<64>());
         REQUIRE(clusters.image().size() == point_light_clusters::count * 65);
         CHECK(clusters.image()[1] == (64U << 8U) + 64U);
         CHECK(clusters.diagnostics().overflowed_cluster_count == 0);
 
-        clusters.build(lights, fixture.view, fixture.cluster_view);
+        fixture.build(clusters, lights);
         CHECK(clusters.diagnostics().light_reference_count == point_light_clusters::count * 64);
         CHECK(clusters.diagnostics().overflowed_cluster_count == point_light_clusters::count);
         REQUIRE(clusters.image().size() == point_light_clusters::count);
@@ -110,14 +115,14 @@ TEST_SUITE("RenderPointLights") {
         fixture.cluster_view.has_inverse = 0;
         point_light_clusters clusters;
         const std::array lights{point_light_image{.position_radius = {1, 0, -1.5F, 0.25F}}};
-        clusters.build(lights, fixture.view, fixture.cluster_view);
+        fixture.build(clusters, lights);
         CHECK(clusters.depth() == point_cluster_grid::disabled_depth);
         CHECK(clusters.diagnostics().projection == KHAOZ_RENDER_POINT_CLUSTER_INVALID);
         CHECK(clusters.diagnostics().overflowed_cluster_count == point_light_clusters::count);
         REQUIRE(clusters.image().size() == point_light_clusters::count);
         CHECK(std::ranges::all_of(clusters.image(), [](uint32_t header) { return header == 255; }));
 
-        clusters.build({}, fixture.view, fixture.cluster_view);
+        fixture.build(clusters, {});
         CHECK(clusters.diagnostics().submitted_light_count == 0);
         CHECK(clusters.diagnostics().overflowed_cluster_count == 0);
         CHECK(clusters.depth() == point_cluster_grid::disabled_depth);

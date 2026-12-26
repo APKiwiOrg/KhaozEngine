@@ -171,6 +171,38 @@ khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_renderer_token 
                        [&](asset_store& assets) { assets.read_grade_atlas(look, pixels, pixel_bytes); });
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_water_optics_create(khaoz_renderer_token renderer,
+                                                         const khaoz_assets_water_optics_desc* desc,
+                                                         khaoz_render_resource_token* field,
+                                                         khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_OPTICS, desc, field, refusal, &asset_store::create_water_optics);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_water_bathymetry_create(khaoz_renderer_token renderer,
+                                                             const khaoz_assets_water_bathymetry_desc* desc,
+                                                             khaoz_render_resource_token* field,
+                                                             khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_BATHYMETRY, desc, field, refusal, &asset_store::create_water_bathymetry);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_renderer_token renderer,
+                                                           khaoz_render_resource_token field,
+                                                           khaoz_render_refusal* refusal) {
+    return with_assets({renderer, static_cast<uint32_t>(water_field_store::kind_of(field))}, refusal,
+                       [&](asset_store& assets) { assets.water_fields().unpublish(field); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token renderer, khaoz_render_resource_token field,
+                                                      void* pixels, uint32_t pixel_bytes,
+                                                      khaoz_render_refusal* refusal) {
+    return with_assets({renderer, static_cast<uint32_t>(water_field_store::kind_of(field))}, refusal,
+                       [&](asset_store& assets) { assets.water_fields().read(field, pixels, pixel_bytes); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
     return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,

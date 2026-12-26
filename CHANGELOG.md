@@ -115,12 +115,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   maps, directional key shadows (cascades and their handoff, low sun, contact shadows and fixed capture
   domains), blob shadows, ground decals, clustered point lights with point shadows, directional
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
-  motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
+  and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning (in frames without
-  temporal antialiasing or the MotionVectors view, and without a skin that casts while the scene has shadow
-  maps or shadowed point lights), water planes with procedural waves on the flat, focused and clipmap grids,
-  the starfield, solid
+  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning, their key and point
+  shadows and their motion, water planes with procedural waves on the flat, focused and clipmap grids, with
+  bound optics fields, bathymetry, column light and the refracted light on rigid and skinned receivers below
+  the surface, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -157,9 +157,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
 - A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
-  The other water parts (the ocean FFT, optics, bathymetry, column light, volumes, caustics and bounded
-  surfaces) refuse as `NativeRendererFeature.Water`. A clipmap plane whose edges are swapped raises
-  `ArgumentException` when the frame is prepared, also when the camera does not see it.
+  The ocean FFT, caustics and bounded surfaces refuse as `NativeRendererFeature.Water`. A clipmap plane whose
+  edges are swapped raises `ArgumentException` when the frame is prepared, also when the camera does not see it.
+- Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
+  and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
+  `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer
+  as on the managed renderer. A draw uses the inputs that `PrepareFrame` captured, so a water setting changed after
+  it waits for the next frame and is not refused.
 - Skinned meshes load natively on a native scene. `NativeRendererAssetKind.SkinnedMesh` with
   `NativeRendererAssetField.BoneCount`, `Source` and `Bounds` names a refused one. With CPU skinning a mesh
   whose weighted vertex names a bone outside 0 to 127 refuses the draw with `NativeRendererRefusal.SkinBoneIndex`.
@@ -200,6 +204,13 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   meshes with `khaoz_assets_skinned_mesh_create` and `khaoz_assets_skinned_mesh_set_bounds`.
   `khaoz_render_prepare_results` grows from 16 to 24 bytes and `khaoz_render_record_results` from 40 to 64,
   a breaking size change for raw callers.
+- The native render ABI adds blocks for the skins and bones of views that no record delivered (kinds 32 and 33), a
+  water bathymetry (34) and optics bindings (35), the packed image of the water bodies that dim receivers (42), and
+  diagnostics for the water column (24), the skin slots of the cascades and the point rows (25 and 26), the cascade
+  atlas (27), the last poses of skins (28 and 29), the motion target (30) and the water bodies (32). The assets ABI
+  adds `khaoz_assets_water_optics_create`, `khaoz_assets_water_bathymetry_create`, `khaoz_assets_water_field_unpublish`
+  and `khaoz_assets_water_field_read`. The water look and plane rows and the shadow, point shadow and temporal
+  diagnostics grow, a breaking size change for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -267,7 +278,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 43 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 44 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

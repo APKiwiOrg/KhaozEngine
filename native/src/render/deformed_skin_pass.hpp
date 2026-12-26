@@ -5,6 +5,8 @@
 
 namespace khaoz::render {
 
+class skin_motion_upload;
+
 // Uploads the vertices the CPU deformed and one rigid instance for each kept skin.
 class deformed_skin_upload final : public recording_pass {
   public:
@@ -17,8 +19,9 @@ class deformed_skin_upload final : public recording_pass {
     void discard() noexcept override;
     void abandon() noexcept override;
 
-    [[nodiscard]] gfx::buffer_handle vertices() const noexcept { return vertices_.buffer(); }
-    [[nodiscard]] gfx::buffer_handle instances() const noexcept { return instances_.buffer(); }
+    // Draws the skin at this index of the frame with the bound rigid program.
+    void draw(const gfx::recorder& commands, uint32_t index, const packed_skin& skin,
+              const skinned_mesh_view& mesh) const;
 
   private:
     staged_buffer vertices_{{sizeof(deformed_vertex), 4096, gfx::buffer_usage::vertex}};
@@ -28,7 +31,10 @@ class deformed_skin_upload final : public recording_pass {
 // Draws deformed skins with the rigid programs and the rigid set of each mesh's material.
 class deformed_skin_pass final : public skin_pass {
   public:
-    explicit deformed_skin_pass(const deformed_skin_upload& uploads) : skin_pass(true), uploads_(uploads) {}
+    deformed_skin_pass(const deformed_skin_upload& uploads, const skin_motion_upload& motion)
+        : skin_pass(true), uploads_(uploads), motion_(motion) {}
+
+    void bind_shared_rows(pass_context& context) override;
 
   private:
     const frame_pipeline& create_pipeline(pass_context& context, bool dissolving) const override;
@@ -36,6 +42,11 @@ class deformed_skin_pass final : public skin_pass {
               const skinned_mesh_view& mesh) const override;
 
     const deformed_skin_upload& uploads_;
+    const skin_motion_upload& motion_;
+    gfx::set_handle motion_set_; // Empty in a frame that writes no motion.
 };
+
+// The program of a deformed skin over the opaque attachments of this frame.
+[[nodiscard]] const frame_pipeline& deformed_pipeline(pass_context& context, bool dissolving);
 
 } // namespace khaoz::render

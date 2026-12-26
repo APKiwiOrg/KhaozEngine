@@ -22,7 +22,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     }
 
     (int Width, int Height) _viewport;
-    bool _hasRecordedFrame;
+    bool _hasRecordedFrame, _carriesBathymetry;
 
     internal ulong? LastPacketDigest { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
@@ -65,6 +65,7 @@ internal sealed class NativeSceneRenderer : IDisposable
             lights, in pointClusterView, effects, decals, water);
         var prepared = _renderer.Prepare(packet);
         LastPacketDigest = prepared.packet_digest;
+        _carriesBathymetry = water.HasBathymetry;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
@@ -88,6 +89,7 @@ internal sealed class NativeSceneRenderer : IDisposable
         {
             _hasRecordedFrame = true;
             Assets.CommitGradeLook(retire);
+            if (_carriesBathymetry) Assets.CommitBathymetry(retire);
             Assets.ObserveGradeFailure(retire);
         }
         return result;
@@ -102,6 +104,12 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal bool TryReadClipmapRebuilds(out uint rebuilds) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS, out rebuilds);
+
+    internal bool TryReadWaterColumn(out khaoz_render_water_column column) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN, out column);
+
+    internal bool TryReadWaterVolumes(out khaoz_render_water_volumes volumes) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES, out volumes);
 
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);

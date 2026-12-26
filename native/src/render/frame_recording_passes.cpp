@@ -1,7 +1,6 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
-#include "deformed_skin_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "p1_recording_passes.hpp"
@@ -11,11 +10,12 @@
 #include "p4_screen_effects.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
+#include "skin_motion_upload.hpp"
 #include "skinned_geometry_pass.hpp"
-#include "skinned_upload.hpp"
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
+#include "water_column_copy.hpp"
 #include "water_pass.hpp"
 
 namespace khaoz::render {
@@ -32,12 +32,14 @@ pass_list production_passes(recording_calls& calls) {
     auto upload = std::make_unique<p1_frame_upload>();
     const auto& buffers = *upload;
     passes.push_back(std::move(upload));
-    auto skins_upload = std::make_unique<skinned_upload>();
-    const auto& skins = *skins_upload;
-    passes.push_back(std::move(skins_upload));
+    auto posed_upload = std::make_unique<skinned_upload>();
     auto deformed_upload = std::make_unique<deformed_skin_upload>();
-    const auto& deformed = *deformed_upload;
+    const skin_uploads skins{*posed_upload, *deformed_upload};
+    passes.push_back(std::move(posed_upload));
     passes.push_back(std::move(deformed_upload));
+    auto motion_upload = std::make_unique<skin_motion_upload>(buffers);
+    const auto& skin_motion = *motion_upload;
+    passes.push_back(std::move(motion_upload));
     auto post_upload = std::make_unique<post_uniform_upload>();
     const auto& uniforms = *post_upload;
     passes.push_back(std::move(post_upload));
@@ -47,18 +49,18 @@ pass_list production_passes(recording_calls& calls) {
     auto decal_upload = std::make_unique<ground_decal_upload>();
     auto& decals = *decal_upload;
     passes.push_back(std::move(decal_upload));
-    auto shadow = std::make_unique<directional_shadow_pass>(buffers);
+    auto shadow = std::make_unique<directional_shadow_pass>(buffers, skins);
     const auto* shadows = calls.shadows = shadow.get();
     passes.push_back(std::move(shadow));
-    auto point = std::make_unique<point_shadow_pass>(buffers);
+    auto point = std::make_unique<point_shadow_pass>(buffers, skins);
     auto* point_shadows = calls.point_shadows = point.get();
     passes.push_back(std::move(point));
     passes.push_back(std::make_unique<point_light_pass>(point_shadows));
     passes.push_back(std::make_unique<p1_opaque>(buffers, shadows, point_shadows));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::blob_depth));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::blob_shadows, decals));
-    passes.push_back(std::make_unique<skinned_geometry_pass>(skins));
-    passes.push_back(std::make_unique<deformed_skin_pass>(deformed));
+    passes.push_back(std::make_unique<skinned_geometry_pass>(skins.posed, skin_motion));
+    passes.push_back(std::make_unique<deformed_skin_pass>(skins.deformed, skin_motion));
     auto occlusion = std::make_unique<ambient_occlusion_pass>(decals);
     calls.ambient_occlusion = occlusion.get();
     passes.push_back(std::move(occlusion));
@@ -69,6 +71,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::ordinary));
     passes.push_back(std::make_unique<ground_decal_pass>(decal_stage::ground_decals, decals));
+    passes.push_back(std::make_unique<water_column_copy>());
     passes.push_back(std::make_unique<water_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
@@ -99,6 +102,22 @@ std::optional<recorded_lut> frame_recording::atmosphere_lut(uint32_t kind) const
     if (diagnostics_.recorded && calls_.atmosphere != nullptr)
         return calls_.atmosphere->lookup_lut(kind);
     return std::nullopt;
+}
+
+std::optional<recorded_lut> frame_recording::cascade_atlas(uint32_t kind) const noexcept {
+    if (kind == KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS && calls_.shadows != nullptr)
+        return calls_.shadows->rendered_atlas();
+    return std::nullopt;
+}
+
+std::optional<recorded_lut> frame_recording::motion_target(uint32_t kind) const {
+    if (kind != KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET)
+        return std::nullopt;
+    const auto* targets = diagnostics_.recorded ? targets_.active() : nullptr;
+    if (targets == nullptr || !targets->layout().key().output.motion)
+        return recorded_lut{};
+    return recorded_lut{targets->texture(frame_target::motion),
+                        targets->layout().describe_resolved(frame_target::motion)};
 }
 
 std::optional<temporal_count_grid> frame_recording::armed_counts(uint32_t kind) const noexcept {

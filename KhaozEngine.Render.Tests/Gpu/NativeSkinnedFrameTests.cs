@@ -7,13 +7,14 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Render3D;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
 [Trait("NativeRendererGpu", "Required")]
 [Trait("GpuCandidate", "Required")]
-public sealed class NativeSkinnedFrameTests
+public sealed class NativeSkinnedFrameTests(ITestOutputHelper output)
 {
     const int Extent = 64;
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
@@ -35,12 +36,15 @@ public sealed class NativeSkinnedFrameTests
     [InlineData("dynamic light", 1)]
     [InlineData("past the light budget", 0)]
     [InlineData("motion turned on", 2)]
-    public void ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace(string scenario, int kept)
+    public void ASkinnedFrameMatchesManagedAndLeavesTheNextOneAsItWas(string scenario, int kept)
     {
         var managed = Run(RendererKind.Managed, scenario);
         var native = Run(RendererKind.Native, scenario);
         Assert.Equal(managed.Digest, native.Digest);
         Assert.Equal(managed.Counts, native.Counts);
+        Assert.Equal((managed.Stats, managed.Work), (native.Stats, native.Work));
+        PairedPixelComparison.AssertWithinBar(managed.Digest, native.Digest, managed.Pixels, native.Pixels, Extent, Extent,
+            "skinned_frame_" + scenario.Replace(' ', '_'), native.Backend, GoldenCompare.EvidenceDir(), output);
         Assert.Equal(kept * (scenario == "cpu skinning" ? 128 : 256), native.Slots.Length);
         // Managed fills only the headers its camera pass draws from.
         if (managed.Counts.Drawn != 0)
@@ -49,7 +53,8 @@ public sealed class NativeSkinnedFrameTests
     }
 
     sealed record SkinnedFrame(ulong Digest, (int Drawn, int Culled) Counts, byte[] Slots,
-        RecordingGpuCommandList.Upload[] Uploads, byte[] NextFrame);
+        RecordingGpuCommandList.Upload[] Uploads, RenderFrameStats Stats,
+        (int Casters, int Cascades, int Dynamic, int Transient, int Fallback) Work, byte[] Pixels, byte[] NextFrame, string Backend);
 
     static SkinnedFrame Run(RendererKind renderer, string scenario)
     {
@@ -70,16 +75,23 @@ public sealed class NativeSkinnedFrameTests
         if (secondView)
         {
             stage.DrawSkins();
-            Record(refused: true);
+            Record();
         }
         ulong digest = Assert.IsType<ulong>(renderer == RendererKind.Native ? scene.LastNativePacketDigest : scene.LastManagedPacketDigest);
         var counts = scene.PreparedNativeSkins ?? (scene.DrawnSkinnedInstances, scene.CulledSkinnedInstances);
         byte[] slots = renderer == RendererKind.Native ? Slots() : [];
         RecordingGpuCommandList.Upload[] uploads = [.. commands.Uploads];
+        var stats = scene.LastFrameStats;
+        var shadow = scene.LastShadowPassDiagnostics;
+        byte[] pixels = Pixels();
         Draw(skins: false);
-        byte[] pixels = GpuReadback.ToRgba(device, texture, Extent, Extent);
+        byte[] next = Pixels();
         NativeRendererAtmosphereTests.CheckValidation(device);
-        return new(digest, counts, slots, uploads, pixels);
+        return new(digest, counts, slots, uploads, stats, (shadow.SkinnedCasterCount, shadow.SkinnedDrawCalls,
+            shadow.PointDynamicSkinnedDrawCalls, shadow.PointStaticTransientSkinnedDrawCalls,
+            shadow.PointStaticFallbackSkinnedDrawCalls), pixels, next, GoldenCompare.GoldenBackendToken(device.Backend));
+
+        byte[] Pixels() => GpuReadback.ToRgba(device, texture, Extent, Extent);
 
         void Draw(bool skins)
         {
@@ -87,22 +99,15 @@ public sealed class NativeSkinnedFrameTests
             stage.DrawRigid();
             if (skins) stage.DrawSkins();
             scene.PrepareFrame(Extent, Extent);
-            Record(refused: skins);
+            Record();
         }
 
-        void Record(bool refused)
+        void Record()
         {
             commands.Clear();
             using (GpuRecording.Open(device, commands.Inner, nameof(NativeSkinnedFrameTests)))
             {
-                if (renderer == RendererKind.Managed) scene.RenderInternal(commands, Extent, Extent, target);
-                else if (!refused) scene.RenderInternal(commands.Inner, Extent, Extent, target);
-                else
-                {
-                    Assert.False(scene.TryRecordNativeFrame(commands.Inner, Extent, Extent, target, out var failure));
-                    Assert.Equal(NativeRendererFeature.Skinning, failure.ToException().Feature);
-                    Assert.Equal(default, failure.RecordResults);
-                }
+                scene.RenderInternal(renderer == RendererKind.Managed ? commands : commands.Inner, Extent, Extent, target);
             }
             device.Submit(commands.Inner);
         }

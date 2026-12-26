@@ -168,6 +168,9 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_POINT_CLUSTERS:
         bytes = std::as_bytes(point_lights.clusters.image());
         return true;
+    case KHAOZ_RENDER_IMAGE_WATER_VOLUMES:
+        bytes = std::as_bytes(lighting.volumes.image());
+        return true;
     default:
         return environment.image(kind, bytes) || filters.image(kind, bytes) || distortion.image(kind, bytes) ||
                transition.image(kind, bytes) || decals.image(kind, bytes) || ambient_occlusion.image(kind, bytes) ||

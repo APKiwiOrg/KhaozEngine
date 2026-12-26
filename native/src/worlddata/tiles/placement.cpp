@@ -4,6 +4,7 @@
 #include "ground_lattice.hpp"
 #include "worlddata/math/portable_math.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <numbers>
@@ -109,7 +110,12 @@ vec3 anchor(const fp::FpScope& scope, const product_view& view, const placement&
 
 mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                     product_outcome& outcome) {
-    const auto at = anchor(scope, product_view_of(snapshot, product_need::world), placed, outcome);
+    return placement_matrix(scope, product_view_of(snapshot, product_need::world), placed, outcome);
+}
+
+mat4 placement_matrix(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                      product_outcome& outcome) {
+    const auto at = anchor(scope, view, placed, outcome);
     return outcome.failed() ? mat4{} : rotate_then_translate(scope, yaw_of(scope, placed), at);
 }
 

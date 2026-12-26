@@ -3,7 +3,6 @@
 #include "collision_bake.hpp"
 #include "product_read.hpp"
 
-#include <array>
 #include <cstdint>
 
 namespace khaoz::worlddata::tiles {
@@ -23,10 +22,7 @@ struct quat {
     float x, y, z, w;
 };
 
-/// Rows M11 to M44 for row vectors, so the last row is the translation.
-struct mat4 {
-    std::array<std::array<float, 4>, 4> rows;
-};
+using mat4 = world_matrix;
 
 /// Metres on the ground plane.
 struct planar_point {
@@ -82,6 +78,9 @@ inline constexpr float degrees_per_rotation = 90.0F;
 
 [[nodiscard]] mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                   product_outcome& outcome);
+/// The same through a view the caller already holds.
+[[nodiscard]] mat4 placement_matrix(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                                    product_outcome& outcome);
 
 /// Everything at once, with one height read. A failed read leaves the pose clear.
 [[nodiscard]] placement_pose place(const fp::FpScope& scope, const version& snapshot, const placement& placed,

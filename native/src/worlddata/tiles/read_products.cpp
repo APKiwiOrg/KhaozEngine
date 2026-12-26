@@ -5,8 +5,10 @@
 #include "channel_cache.hpp"
 #include "channel_inputs.hpp"
 #include "common/fp_scope.hpp"
+#include "cover_channel.hpp"
 #include "ground_channel.hpp"
 #include "height_channel.hpp"
+#include "interior_volumes.hpp"
 #include "materials_channel.hpp"
 #include "objects_channel.hpp"
 #include "product_read.hpp"
@@ -29,6 +31,20 @@ using region_builder = std::shared_ptr<const Channel> (*)(const fp::FpScope&, co
                                                           region_coord, std::int32_t, product_outcome&);
 template <class Channel> using catalog_builder = std::shared_ptr<const Channel> (*)(const product_view&, std::uint64_t);
 
+/// The check has seen every value that a builder looks at, so a failed build is a fault of this library.
+void require_built(const product_outcome& outcome) {
+    if (outcome.failed())
+        throw std::logic_error("The request check admitted a world that cannot be read");
+}
+
+/// A batch belongs to a region and to no plane.
+template <bool SmoothNormals>
+std::shared_ptr<const cover_channel> build_cover(const fp::FpScope& scope, const product_view& view,
+                                                 std::uint64_t generation, region_coord region, std::int32_t,
+                                                 product_outcome& outcome) {
+    return build_cover_channel(scope, view, generation, region, SmoothNormals, outcome);
+}
+
 /// Reads the channels of one request that has passed the check, up to the first that fails.
 class region_reader {
   public:
@@ -41,8 +57,7 @@ class region_reader {
         fill(channel, into, [&](const version&, std::uint64_t generation) {
             product_outcome outcome;
             auto built = build(scope_, view_, generation, request_.region, request_.plane, outcome);
-            if (outcome.failed())
-                throw std::logic_error("The request check admitted a region that cannot be read");
+            require_built(outcome);
             return built;
         });
     }
@@ -105,6 +120,8 @@ khaoz_status read_region_products(tile_product_cache& cache, const version_lease
         reader.read(tile_channel::Materials, build_materials_channel, found.materials);
         reader.read(tile_channel::Objects, build_objects_channel, found.objects);
         reader.read(tile_channel::Archetypes, build_archetypes_channel, found.archetypes);
+        reader.read(tile_channel::Cover, build_cover<true>, found.cover);
+        reader.read(tile_channel::CoverFlat, build_cover<false>, found.cover_flat);
         return reader.status();
     });
     if (status == KHAOZ_OK)
@@ -130,6 +147,32 @@ khaoz_status read_world_description(tile_product_cache& cache, const version_lea
             cache_key(description_product), description_generation(*snapshot), *snapshot,
             [](const version& source, std::uint64_t generation) {
                 return build_world_description(product_view_of(source, product_need::world), generation);
+            },
+            result);
+    });
+}
+
+khaoz_status read_world_interiors(tile_product_cache& cache, const version_lease& snapshot, world_read_request request,
+                                  std::shared_ptr<const world_interiors>& result,
+                                  region_read_refusal& refusal) noexcept {
+    const fp::FpScope scope;
+    result.reset();
+    refusal = {};
+    return abi::guard([&]() -> khaoz_status {
+        if (const auto checked = check_interiors_request(snapshot, request, refusal); checked != KHAOZ_OK)
+            return checked;
+        auto& channels = cache.impl_->channels;
+        if (const auto entered = enter_cache(channels, *snapshot, refused_request(request), refusal);
+            entered != KHAOZ_OK)
+            return entered;
+        return channels.find_or_build<world_interiors>(
+            cache_key(interiors_product), interiors_generation(*snapshot), *snapshot,
+            [&](const version& source, std::uint64_t generation) {
+                product_outcome outcome;
+                auto built =
+                    build_world_interiors(scope, product_view_of(source, product_need::catalog), generation, outcome);
+                require_built(outcome);
+                return built;
             },
             result);
     });

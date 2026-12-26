@@ -58,18 +58,6 @@ corner_sample owned_corner(const product_view& view, const region_block& body, t
     return sample;
 }
 
-/// The tile under a point and the point itself, in tiles.
-struct bilinear_cell {
-    float tile_x, tile_z;
-    std::int32_t west, south;
-};
-
-bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
-    const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
-    const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
-    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
-}
-
 /// Southwest, southeast, northwest, northeast, in the order of the managed reads.
 std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t plane) noexcept {
     const auto east = wrap_add(cell.west, 1), north = wrap_add(cell.south, 1);
@@ -78,6 +66,12 @@ std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t pla
 }
 
 } // namespace
+
+bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
+    const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
+    const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
+    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
+}
 
 corner_result strict_corner(const fp::FpScope&, const product_view& view, tile_coord tile, product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))

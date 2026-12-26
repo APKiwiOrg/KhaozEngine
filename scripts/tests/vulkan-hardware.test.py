@@ -16,14 +16,16 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from vulkan_hardware_bundle import gpu_facts, remaining, split, write_inventories
-from vulkan_hardware_host import Bundle, Ending, environment, launch
+from vulkan_driver_reload import INSTANCES, count_reloads as probe_driver, library_stem
+from vulkan_hardware_host import KEEP_DRIVER, Bundle, Ending, environment, launch
 from vulkan_hardware_memory import LinuxTree
-from vulkan_hardware_plan import (BY_CATEGORY, GRID_URL, HARDWARE, KNOWN_RED, OTHER_MODES, REHEARSAL, STAGES, SYSTEMS,
-                                  WATCHED, WINDOWS, AdmissionRefusal, Run, admit, matrix_row, on_a_branch, open_issues,
-                                  runs, stage_minutes)
-from vulkan_hardware_run import (GRACE_SECONDS, RECHECK_SECONDS, Session, adapter_problems, recheck, run_native, run_tests,
-                                 run_window, share, stage, unrecorded)
-from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, SHARED, table, verdict
+from vulkan_hardware_plan import (BY_CATEGORY, FENCE, GRID_URL, HARDWARE, IDLE, MEMORY, OTHER_MODES, REHEARSAL, ROUTES, STAGES,
+                                  SYSTEMS, WATCHED, AdmissionRefusal, Run, admit, matrix_row, on_a_branch, open_issues,
+                                  runs, stage_minutes, windows)
+from vulkan_hardware_run import (GRACE_SECONDS, QUERY_SECONDS, RECHECK_SECONDS, WINDOW_RESERVE, Session, adapter, adapter_problems,
+                                 begin, count_reloads, keep_gpu_on, open_window, recheck, run_native, run_tests, run_window, share, stage,
+                                 unrecorded, window_seconds)
+from vulkan_hardware_verdict import ARTIFACTS, CPP, EXPECTED, OPEN, SHARED, table, verdict
 
 WORKFLOWS = ROOT / ".github/workflows"
 PAID = (WORKFLOWS / "gpu-hosted-bench.yml").read_text()
@@ -196,6 +198,10 @@ class WorkflowTests(unittest.TestCase):
             ours = ours.replace(ARTIFACTS[HARDWARE], ARTIFACTS[REHEARSAL])
             self.assertEqual(ours.replace("begin hardware", "begin"), theirs.replace("begin rehearsal", "begin"))
 
+    def test_only_the_free_window_job_may_expect_present_fences_of_every_loader(self):
+        self.assertNotIn("--fences", PAID)
+        self.assertEqual([name for name, body in jobs(FREE["rehearsal"]).items() if "--fences" in body], ["window"])
+
     def test_the_rehearsal_uses_the_paths_of_the_paid_machines(self):
         for system in SYSTEMS:
             row = matrix_row(system)
@@ -236,7 +242,8 @@ class MachineTests(unittest.TestCase):
         (self.root / "discovery/rings-render.jsonl").write_text(json.dumps(self.case) + "\n")
         self.bundle = Bundle(self.root)
         self.session = Session(self.bundle)
-        self.session.state = {"kind": HARDWARE, "deadline": 1e12, "stopped": None, "adapter": None, "validation": True}
+        self.session.state = {"kind": HARDWARE, "deadline": 1e12, "stopped": None, "adapter": None, "validation": True,
+                              "routes": ROUTES[HARDWARE, "linux"]}
         self.session.save()
 
     def results(self, outcome):
@@ -250,7 +257,7 @@ class MachineTests(unittest.TestCase):
             </TestRun>"""
 
     def run_with(self, *, provider="CppVulkanProvider", device="CppGpuDevice", digest=DIGEST, adapter=T4,
-                 outcome="Passed", log="", ending=Ending("finished", 0, 900, 9000), act=None):
+                 outcome="Passed", log="", ending=Ending("finished", 0, 900, 9000), traces=((),), seconds=None, act=None):
         output = log
 
         def launch(command, env, log, seconds, **options):
@@ -262,11 +269,13 @@ class MachineTests(unittest.TestCase):
             folder = Path(env["KE_VULKAN_SUITE_EVIDENCE"])
             (folder / "host.device.json").write_text(json.dumps(
                 {"Provider": provider, "Device": device, "NativeSha256": digest}))
-            (folder / "vulkan-1.jsonl").write_text(json.dumps({"kind": "device", **adapter}) + "\n")
+            for process, trace in enumerate(traces):
+                (folder / f"vulkan-{process}.jsonl").write_text(
+                    "".join(json.dumps(row) + "\n" for row in ({"kind": "device", **adapter}, *trace)))
             return ending
 
         with patch("vulkan_hardware_run.launch", launch):
-            return act() if act else run_tests(self.session, self.bundle.runs[0])
+            return act() if act else run_tests(self.session, self.bundle.runs[0], seconds)
 
     def test_a_run_on_the_right_provider_library_and_driver_goes_on(self):
         record = self.run_with()
@@ -296,6 +305,116 @@ class MachineTests(unittest.TestCase):
                 self.assertEqual(self.run_with(**evidence)["problems"], [problem])
                 self.assertEqual(stage(self.bundle, "rings"), 2)
 
+    def test_a_driver_that_is_gone_after_it_had_opened_stops_every_later_stage(self):
+        opened, gone, other = ({"kind": "instance"}, *({"kind": "instance_refused", "result": code} for code in (-9, -7)))
+        for name, traces, problems in (("gone", ((opened, opened, gone),), ["DRIVER_LOST"]),
+                                       ("gone in the second process", ((opened,), (opened, gone)), ["DRIVER_LOST"]),
+                                       ("never there for the first process", ((gone,), (opened, opened)), []),
+                                       ("never there for the second process", ((opened, opened), (gone,)), []),
+                                       ("there after a refusal", ((gone, opened, opened),), []),
+                                       ("refused for another reason", ((opened, opened, other),), [])):
+            with self.subTest(name=name):
+                self.setUp()
+                record = self.run_with(traces=traces)
+                self.assertEqual(record["problems"], problems)
+                self.assertEqual(record["most_instances"], max(trace.count(opened) for trace in traces))
+                if problems:
+                    self.assertEqual(stage(self.bundle, "rings"), 2)
+                else:
+                    self.assertIsNone(self.session.state["stopped"])
+
+    def test_only_long_test_processes_on_linux_keep_the_driver_loaded(self):
+        run = self.bundle.runs[0]
+        for system, kind, loader, kept in (("linux", "tests", "audit", "1"), ("linux", "tests", "fixture", "1"),
+                                           ("linux", "recheck", "audit", "1"), ("linux", "native", "fixture", None),
+                                           ("linux", "window", "audit", None), ("windows", "tests", "audit", None)):
+            with self.subTest(system=system, kind=kind, loader=loader), \
+                    patch.dict("os.environ", {"SystemRoot": "C:/Windows", KEEP_DRIVER: "x"}):
+                self.bundle.windows = system == "windows"
+                env = environment(self.bundle, replace(run, kind=kind, loader=loader), HARDWARE)
+                self.assertEqual(env.get(KEEP_DRIVER), kept)
+
+    def test_a_probe_counts_how_often_the_driver_comes_and_goes(self):
+        class Loader:
+            def __init__(self, keeps, room=INSTANCES):
+                self.keeps, self.room, self.loaded = keeps, room, False
+
+            def vkCreateInstance(self, info, allocator, instance):
+                if not self.loaded and not self.room:
+                    return -9
+                self.room -= not self.loaded
+                self.loaded = True
+                return 0
+
+            def vkDestroyInstance(self, instance, allocator):
+                self.loaded = self.keeps
+
+        driver, layer, always = "libGLX_nvidia.so.580.126.20", "libVkLayer.so", {"libc.so.6"}
+        for loader, name, seen in (
+                (Loader(True, 1), driver, (INSTANCES, 1, 0, None, {})),
+                (Loader(False), driver, (INSTANCES, INSTANCES, INSTANCES, None, {driver: INSTANCES})),
+                (Loader(False), layer, (INSTANCES, 0, 0, None, {layer: INSTANCES})),
+                (Loader(False, 27), driver, (27, 27, 27, -9, {driver: 27}))):
+            with self.subTest(seen=seen):
+                counted = probe_driver(loader, "libGLX_nvidia.so", lambda: always | ({name} if loader.loaded else set()))
+                self.assertEqual(tuple(counted.values()), seen)
+        for name in ("libGLX_nvidia.so.0", "/usr/lib/x86_64-linux-gnu/libGLX_nvidia.so.0"):
+            manifest = self.root / "icd.json"
+            manifest.write_text(json.dumps({"ICD": {"library_path": name}}))
+            self.assertEqual(library_stem(manifest), "libGLX_nvidia.so")
+
+    def test_a_driver_that_does_not_stay_loaded_ends_the_run_in_the_adapter_stage(self):
+        good = {"opened": 40, "loads": 1, "unloads": 0, "refused": None, "unloaded": {}}
+        run, seen = replace(self.bundle.runs[0], stage="adapter"), []
+        for kept, stopped in ((good, False), ({**good, "unloads": 1}, True), ({**good, "loads": 2}, True),
+                              ({**good, "opened": 27, "refused": -9}, True), ({**good, "unloaded": {"libX11.so.6": 40}}, False),
+                              (None, True)):
+            def probe(command, env, **options):
+                seen.append(env.get(KEEP_DRIVER))
+                return subprocess.CompletedProcess(command, 0, json.dumps(kept if env.get(KEEP_DRIVER) else good) if kept else "")
+
+            with self.subTest(kept=kept), patch.dict("os.environ", {"VK_DRIVER_FILES": "icd.json"}), \
+                    patch("vulkan_hardware_run.subprocess.run", probe):
+                self.setUp()
+                self.run_with(act=lambda: adapter(self.session, run))
+                self.assertEqual("DRIVER_NOT_KEPT" in (self.session.state["stopped"] or ""), stopped)
+                self.assertEqual(seen, ["1", None])
+                seen.clear()
+
+    def test_a_rehearsal_probes_a_driver_that_can_leave_beside_lavapipe(self):
+        drivers = [self.root / name for name in ("lvp_icd.x86_64.json", "virtio_icd.x86_64.json")]
+        for path in drivers:
+            path.touch()
+        (self.root / "evidence/adapter").mkdir()
+        for kind, expected in ((REHEARSAL, drivers), (HARDWARE, drivers[:1])):
+            seen = []
+
+            def probe(command, env, **options):
+                seen.append((env["VK_DRIVER_FILES"], command[-1]))
+                return subprocess.CompletedProcess(command, 0, "{}")
+
+            self.session.state["kind"] = kind
+            with self.subTest(kind=kind), patch.dict("os.environ", {"VK_DRIVER_FILES": str(drivers[0])}), \
+                    patch("vulkan_hardware_run.subprocess.run", probe):
+                count_reloads(self.session, replace(self.bundle.runs[0], stage="adapter"))
+                self.assertEqual(seen, [(os.pathsep.join(map(str, expected)), str(drivers[0]))] * 2)
+
+    def test_the_memory_figures_come_from_a_process_of_their_own_on_both_backends(self):
+        planned = runs("")
+        self.assertEqual([(run.provider, run.stage) for run in planned if run.selection.startswith(f"(FullyQualifiedName~{MEMORY})")],
+                         [("candidate", "passes"), ("control", "passes")])
+        self.assertIn(f"FullyQualifiedName!~{MEMORY}", next(run.selection for run in planned if run.stage == "temporal"))
+
+    def test_a_gpu_that_cannot_be_kept_on_costs_time_and_ends_nothing(self):
+        for answer, kept in (([sys.executable, "-c", ""], True), ([sys.executable, "-c", "raise SystemExit(1)"], False),
+                             (["/nowhere/sudo"], False)):
+            def run(command, start=subprocess.run, answer=answer, **options):
+                self.assertEqual(command, ["sudo", "-n", "nvidia-smi", "-pm", "1"])
+                return start(answer, **options)
+
+            with self.subTest(answer=answer), patch("vulkan_hardware_run.subprocess.run", run):
+                self.assertEqual(keep_gpu_on(), kept)
+
     def test_a_killed_process_is_no_failed_test_and_the_next_stage_starts(self):
         record = self.run_with(ending=Ending("killed", -9, 13000, 1200))
         self.assertEqual((record["ended"], record["failed"], record["not_run"]), ("killed", [], [self.case[2]]))
@@ -308,11 +427,15 @@ class MachineTests(unittest.TestCase):
                 ("teardown", {"ending": Ending("finished", 1, 900, 9000)}, "crashed"),
                 ("teardown signal", {"ending": Ending("finished", 134, 900, 9000)}, "crashed"),
                 ("a red test", {"outcome": "Failed", "ending": Ending("finished", 1, 900, 9000)}, "finished"),
+                ("the time limit after the last test",
+                 {"log": aborted, "ending": Ending("finished", 1, 900, 9000), "seconds": 20}, "limit"),
                 ("teardown after a red test",
                  {"outcome": "Failed", "log": aborted, "ending": Ending("finished", 1, 900, 9000)}, "crashed")):
             with self.subTest(name=name):
                 self.setUp()
-                self.assertEqual(self.run_with(**evidence)["ended"], ended)
+                late = iter((0, 21))
+                with patch("vulkan_hardware_run.time.monotonic", lambda: next(late) if "seconds" in evidence else 0):
+                    self.assertEqual(self.run_with(**evidence)["ended"], ended)
 
     def test_a_native_case_reports_its_adapter_unless_it_brings_its_own_loader(self):
         fixture = {"KHAOZ_NATIVE_VULKAN_LOADER": "./libkhaoz_gpu_wait_fixture.so"}
@@ -407,7 +530,7 @@ class MachineTests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "passes/others selects no test", write_inventories, self.bundle)
                 else:
                     self.assertEqual(write_inventories(self.bundle)[1], {
-                        "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": len(WINDOWS)})
+                        "rings/render": 1, "passes/others": 1, "rings/native": 3, "window/smoke": 4})
 
     def test_the_motion_and_camera_passes_run_before_the_long_ones(self):
         names = [run.name for run in runs("") if run.stage == "passes"]
@@ -426,6 +549,13 @@ class MachineTests(unittest.TestCase):
         self.assertLessEqual(share(self.session, last, {}) + GRACE_SECONDS, 300)
         self.assertGreater(share(self.session, last, {}), 200)
         self.assertLessEqual(share(self.session, rings, {}) + GRACE_SECONDS, 300 - 155)
+
+    def test_every_process_of_a_split_run_gets_time_for_a_test_on_software(self):
+        self.session.state["kind"] = REHEARSAL
+        part = replace(self.bundle.runs[0], minutes=9, group="others")
+        self.bundle.runs = [replace(part, name=f"others-{number}") for number in range(3)]
+        self.assertEqual(share(self.session, part, {}), 90)
+        self.assertEqual(share(self.session, replace(part, minutes=30), {}), 200)
 
     def test_red_tests_are_repeated_for_a_short_time_after_the_clock(self):
         self.session.state["deadline"] = time.time()
@@ -449,20 +579,77 @@ class MachineTests(unittest.TestCase):
             self.assertEqual({row[1].rpartition(".")[0] for row in dealt},
                              set(re.findall(r"FullyQualifiedName~(Tests\.C\d)\.", part.selection)))
 
-    def test_a_window_refused_over_a_missing_extension_is_no_cpp_fault(self):
-        refused = {"window": "", "failures": ["exit:1", "error:open"], "opened": False, "peak_mb": 1}
-        crashed = {**refused, "failures": ["killed", "error:no receipt"]}
-        managed = {"window": "", "failures": [], "opened": True, "peak_mb": 1}
+    def test_a_window_names_the_route_that_the_opened_device_reports(self):
+        fence, seen = "VK_EXT_swapchain_maintenance1", {}
         window = replace(self.bundle.runs[0], stage="window", name="smoke", kind="window")
-        for offered, cpp, ended in ((False, refused, "unsupported"), (True, refused, "failed"), (None, refused, "failed"),
-                                    (False, crashed, "failed")):
-            with self.subTest(offered=offered, ended=ended):
+        for loader, features, route, failure in (
+                ("archive", {"presentFence": fence, "presentQueueIdle": False}, FENCE, []),
+                ("machine", {"presentFence": None, "presentQueueIdle": True}, IDLE, []),
+                ("archive", {"presentFence": None, "presentQueueIdle": True}, IDLE, ["route:queue idle"]),
+                ("machine", {"presentFence": fence, "presentQueueIdle": False}, FENCE, ["route:present fence"]),
+                ("machine", {"presentFence": None, "presentQueueIdle": False}, None, ["route:unknown"])):
+            def launch(command, env, log, seconds, **options):
+                seen.update(env)
+                Path(command[-1]).write_text(json.dumps({"deviceFeatures": features}))
+                return Ending("finished", 0, 1, 9000)
+
+            with self.subTest(loader=loader, features=features), patch("vulkan_hardware_run.launch", launch):
+                row = open_window(self.session, window, f"cpp-sdl-{loader}", self.root, 30)
+                self.assertEqual((row["route"], row["expected"]), (route, ROUTES[HARDWARE, "linux"][loader]))
+                self.assertEqual([entry for entry in row["failures"] if entry.startswith("route:")], failure)
+                self.assertEqual(seen["KHAOZ_NATIVE_VULKAN_LOADER"], str(self.bundle.loaders[loader]))
+                self.assertEqual("LD_LIBRARY_PATH" in seen, loader == "archive")
+                seen.clear()
+
+    def test_only_a_machine_on_which_no_backend_opens_a_window_leaves_it_untested(self):
+        managed, ours = {"failures": [], "opened": True}, {"failures": [], "opened": True}
+        closed = {"failures": ["exit:1", "error:open"], "opened": False}
+        astray = {"failures": ["route:queue idle"], "opened": True}
+        window = replace(self.bundle.runs[0], stage="window", name="smoke", kind="window")
+        for name, first, cpp, ended, red in (("all open", managed, ours, "passed", 0), ("only ours open", closed, ours, "passed", 0),
+                                             ("ours closed", managed, closed, "failed", 4),
+                                             ("another route", managed, astray, "failed", 4),
+                                             ("none opens", closed, closed, "unavailable", 0)):
+            opened = []
+
+            def open_one(session, run, window, folder, seconds):
+                opened.append(window)
+                return {**(first if window.startswith("managed") else cpp), "window": window, "peak_mb": 1, "route": None}
+
+            with self.subTest(name=name):
                 self.setUp()
-                with patch("vulkan_hardware_run.surface_maintenance", lambda *_: offered), \
-                        patch("vulkan_hardware_run.open_window", lambda session, run, provider, host, folder:
-                              {**(managed if provider == "managed" else cpp), "window": f"{provider}-{host}"}):
+                with patch("vulkan_hardware_run.surface_maintenance", lambda *_: False), \
+                        patch("vulkan_hardware_run.open_window", open_one):
                     record = run_window(self.session, window)
-                self.assertEqual((record["ended"], len(record["failed"])), (ended, 0 if ended == "unsupported" else 2))
+                self.assertEqual((record["ended"], len(record["failed"])), (ended, red))
+                self.assertEqual(record["not_run"], list(windows("linux")) if ended == "unavailable" else [])
+                self.assertEqual(opened, ["managed-silk-archive", "cpp-silk-archive", "cpp-sdl-archive", "cpp-silk-machine",
+                                          "cpp-sdl-machine"])
+
+    def test_windows_opens_one_round_because_it_has_one_loader(self):
+        self.assertEqual(windows("windows"), ("cpp-silk-machine", "cpp-sdl-machine"))
+
+    def test_every_round_of_windows_fits_what_the_other_stages_leave(self):
+        for system in SYSTEMS:
+            with self.subTest(system=system):
+                count = len(windows(system)) + 1
+                self.assertGreaterEqual(window_seconds(count), 30)
+                self.assertLess(count * window_seconds(count) + 2 * QUERY_SECONDS, WINDOW_RESERVE)
+
+    def test_a_machine_expects_the_routes_it_stands_for(self):
+        self.bundle.facts.update(images=[], source={"commit": "a" * 40},
+                                 qualification={"sha256": DIGEST, "producer": {"run": 1}})
+        kept = patch("vulkan_hardware_run.keep_gpu_on", lambda: True)
+        kept.start()
+        self.addCleanup(kept.stop)
+        for kind, fences, routes in ((HARDWARE, False, {"archive": FENCE, "machine": IDLE}),
+                                     (REHEARSAL, False, {"archive": IDLE, "machine": IDLE}),
+                                     (REHEARSAL, True, {"archive": FENCE, "machine": FENCE})):
+            with self.subTest(kind=kind, fences=fences):
+                shutil.rmtree(self.root / "evidence")
+                begin(self.bundle, kind, 15, fences=fences)
+                self.assertEqual(Session(self.bundle).state["routes"], routes)
+                self.assertEqual(Session(self.bundle).state["gpu_kept_on"], True if kind == HARDWARE else None)
 
     def test_a_picture_without_a_reference_is_not_compared(self):
         reference = self.root / "evidence/goldens/reference-2/run.json"
@@ -514,19 +701,23 @@ class VerdictTests(unittest.TestCase):
 
     def evidence(self, kind, *, system="linux", failed=(), not_run=(), repeat=None,
                  provider="candidate", watched=None, validation=(), ended="finished", passed=1,
-                 open_issues=(), reason="differs", skipped=(), unproven=0, window=False):
-        folder = self.folder / f"{ARTIFACTS[kind]}{system}"
+                 open_issues=(), reason="differs", skipped=(), unproven=0, window=False, windows_seen=(), alone=False,
+                 stopped=None, most_instances=0, reloads=None):
+        folder = self.folder if alone else self.folder / f"{ARTIFACTS[kind]}{system}"
         run = {"stage": "rings", "name": "render", "kind": "tests", "provider": provider}
         self.write(folder / "bundle.json", {
-            "system": system, "left_out": {}, "selected": {"rings/render": 2, "window/smoke": len(WINDOWS)},
+            "system": system, "left_out": {}, "selected": {"rings/render": 2, "window/smoke": len(windows(system))},
             "runs": [run, {"stage": "window", "name": "smoke", "kind": "window", "provider": "candidate"}][:1 + window],
             "open_issues": list(open_issues),
             "source": {"commit": "a" * 40}, "qualification": {"sha256": DIGEST, "producer": {"run": 1}}})
-        self.write(folder / "session.json", {"kind": kind, "stopped": None, "validation": True, "adapter": T4})
+        self.write(folder / "session.json", {"kind": kind, "stopped": stopped, "validation": True, "adapter": T4,
+                                             "driver_reloads": reloads})
         rows = [{"test": test, "method": test, "reason": reason} for test in failed]
         self.write(folder / "rings/render/run.json", {
             "stage": "rings", "run": "render", "provider": provider, "ended": ended, "selected": 2,
-            "outcomes": {"Passed": passed}, "unproven": unproven,
+            "outcomes": {"Passed": passed}, "unproven": unproven, "windows": list(windows_seen),
+            "most_instances": most_instances,
+            "surface_maintenance": {"machine": False, "archive": True} if windows_seen else None,
             "skipped": [{"test": test, "reason": "needs a flag"} for test in skipped],
             "failed": rows, "not_run": list(not_run), "watched": watched or {},
             "validation_errors": [{"vuid": vuid, "method": "Tests.Ring"} for vuid in validation]})
@@ -563,6 +754,27 @@ class VerdictTests(unittest.TestCase):
         self.assertTrue(self.judge(HARDWARE)["good"])
         self.assertFalse(self.judge(HARDWARE, ("linux", "windows"))["good"])
 
+    def test_the_only_artifact_of_a_run_is_found_without_a_folder_of_its_own(self):
+        self.evidence(HARDWARE, alone=True)
+        self.assertTrue(self.judge(HARDWARE)["good"])
+        self.assertFalse(self.judge(REHEARSAL)["good"])
+        self.assertEqual([seen["conclusion"] for seen in self.judge(HARDWARE, ("windows", "linux"))["systems"]],
+                         ["no evidence", "clean"])
+
+    def test_the_summary_says_why_a_run_stopped_and_how_many_instances_a_process_opened(self):
+        held = {"opened": 40, "loads": 1, "unloads": 0, "refused": None, "unloaded": {}}
+        self.evidence(HARDWARE, stopped="rings/render reported DRIVER_LOST", most_instances=26, reloads={
+            "kept": held, "unloading": {"opened": 27, "loads": 27, "unloads": 27, "refused": -9,
+                                        "unloaded": {"libGLX_nvidia.so.580": 27}}})
+        receipt = self.judge(HARDWARE)
+        self.assertFalse(receipt["good"])
+        text = "\n".join(table(receipt["systems"][0], HARDWARE))
+        self.assertIn("Conclusion: **stopped**, rings/render reported DRIVER_LOST", text)
+        self.assertIn("One process opened up to 26 Vulkan instances, in rings/render.", text)
+        self.assertIn("With the loader's switch: 40 instances, 1 loads and 0 unloads of the driver, unloaded libraries: none. "
+                      "Without it: 27 instances, 27 loads and 27 unloads of the driver, then no more (-9), "
+                      "unloaded libraries: libGLX_nvidia.so.580 27 times.", text)
+
     def test_a_dropped_test_is_no_pass(self):
         self.evidence(HARDWARE, not_run=["Tests.Ring"])
         self.assertFalse(self.judge(HARDWARE)["good"])
@@ -581,7 +793,9 @@ class VerdictTests(unittest.TestCase):
                 self.assertFalse(receipt["good"])
                 self.assertEqual(receipt["systems"][0]["conclusion"], conclusion)
         self.evidence(HARDWARE, window=True)
-        self.assertEqual(self.judge(HARDWARE)["systems"][0]["runs"][1]["not_run"], len(WINDOWS))
+        self.assertEqual(self.judge(HARDWARE)["systems"][0]["runs"][1]["not_run"], 4)
+        self.evidence(REHEARSAL, passed=0)
+        self.assertFalse(self.judge(REHEARSAL)["good"])
 
     def test_the_summary_names_skipped_tests_and_runs_without_a_device_report(self):
         self.evidence(HARDWARE, skipped=["Tests.Late"], unproven=2)
@@ -589,20 +803,30 @@ class VerdictTests(unittest.TestCase):
         self.assertIn("| Tests.Late | rings/render | needs a flag |", text)
         self.assertIn("2 of 2 in rings/render", text)
 
-    def test_a_window_the_driver_cannot_offer_fails_a_hardware_run_only(self):
-        for kind, ended, good in ((HARDWARE, "unsupported", False), (REHEARSAL, "unsupported", True),
-                                  (REHEARSAL, "unavailable", False)):
-            with self.subTest(kind=kind, ended=ended):
-                self.evidence(kind, ended=ended, passed=0, not_run=["cpp-silk"])
-                self.assertEqual(self.judge(kind)["good"], good)
+    def test_a_window_that_is_closed_or_on_another_route_fails_every_kind_of_run(self):
+        row = {"window": "cpp-sdl-machine", "route": IDLE, "expected": IDLE, "fence": None, "failures": []}
+        astray = {**row, "route": FENCE, "fence": "VK_KHR_swapchain_maintenance1", "failures": ["route:present fence"]}
+        for kind in (HARDWARE, REHEARSAL):
+            for name, evidence, good in (
+                    ("open", {"ended": "passed", "windows_seen": [row]}, True),
+                    ("another route", {"ended": "failed", "windows_seen": [row, astray], "failed": [astray["window"]]}, False),
+                    ("no backend opens one", {"ended": "unavailable", "passed": 0, "not_run": [row["window"]],
+                                              "windows_seen": [{**row, "route": None, "failures": ["error:open"]}]}, False)):
+                with self.subTest(kind=kind, name=name):
+                    self.evidence(kind, **evidence)
+                    self.assertEqual(self.judge(kind)["good"], good)
+        self.evidence(HARDWARE, ended="failed", windows_seen=[row, astray], failed=[astray["window"]])
+        text = "\n".join(table(self.judge(HARDWARE)["systems"][0], HARDWARE))
+        self.assertIn("| cpp-sdl-machine | queue idle | queue idle | ok |", text)
+        self.assertIn("| cpp-sdl-machine | present fence, VK_KHR_swapchain_maintenance1 | queue idle | route:present fence |", text)
+        self.assertIn("machine offers no present fences, archive offers present fences", text)
 
-    def test_a_red_test_that_software_shows_too_is_no_finding_about_the_driver(self):
-        (system, test), reason = next(iter(KNOWN_RED.items()))
-        for failed, seen, good in (([test], reason, True), ([test, "Tests.Ring"], reason, False),
-                                   ([test], "finished, exit 3221225477", False), ([test], "hung, exit 1", False)):
-            with self.subTest(failed=failed, reason=seen):
-                self.evidence(HARDWARE, system=system, failed=failed, reason=seen)
-                self.assertEqual(self.judge(HARDWARE, (system,))["good"], good)
+    def test_nothing_excuses_a_red_native_case(self):
+        self.evidence(HARDWARE, system="windows", failed=["gpu.Device.LegacyRoutesRefuseDestroyedAndWrongKindOwners"],
+                      reason="finished, exit 1")
+        receipt = self.judge(HARDWARE, ("windows",))
+        self.assertFalse(receipt["good"])
+        self.assertEqual(receipt["systems"][0]["runs"][0]["failed"][0]["cause"], OPEN)
 
     def test_a_validation_error_of_the_cpp_backend_alone_is_its_fault(self):
         for managed, conclusion in (([], CPP), (["VUID-1"], SHARED)):

@@ -1,5 +1,6 @@
 #include "buffer_copy_dependencies.hpp"
 #include "device.hpp"
+#include "resource_set.hpp"
 #include "swapchain_generation.hpp"
 
 #include <algorithm>
@@ -45,6 +46,8 @@ recording::recording(device& owner) : owner_(owner), layouts_(owner.api) {
     pool_ = pool;
 }
 
+recording::recording(device& owner, dropped) : owner_(owner), layouts_(owner.api) {}
+
 recording::~recording() {
     if (has_host_completion())
         owner_.api.vkDestroyFence(owner_.handle, host_completion_, nullptr);
@@ -67,6 +70,24 @@ VkResult recording::wait_host_completion(uint64_t timeout_ns) const {
 }
 
 void recording::retain(std::shared_ptr<const void> resource) { retained_resources_.insert(std::move(resource)); }
+
+// The set keeps its buffers alive, so a set that is retained already has them in the submission's list.
+void recording::retain_set(const std::shared_ptr<const resource_set>& set) {
+    if (retained_resources_.contains(set))
+        return;
+    for (const auto& resource : set->resources) {
+        if (const auto* buffer = std::get_if<bound_buffer>(&resource))
+            list_buffer(buffer->target);
+    }
+    retain(set);
+}
+
+void recording::list_buffer(const std::shared_ptr<buffer>& resource) {
+    if (resource->listed_by.load(std::memory_order_relaxed) == id_)
+        return;
+    buffers.push_back(resource);
+    resource->listed_by.store(id_, std::memory_order_relaxed);
+}
 
 void recording::end() {
     prepare_end();
@@ -108,7 +129,8 @@ void recording::copy(const std::shared_ptr<buffer>& source, uint32_t source_offs
 void recording::copy_region(const std::shared_ptr<buffer>& source, const std::shared_ptr<buffer>& target,
                             const VkBufferCopy& range) {
     finish_rendering();
-    buffers.insert({source, target});
+    list_buffer(source);
+    list_buffer(target);
     order_shaders_before_copy(owner_.api, commands, *source, *target, range);
     owner_.api.vkCmdCopyBuffer(commands, source->handle, target->handle, 1, &range);
 
@@ -140,7 +162,7 @@ std::shared_ptr<buffer> device::acquire_upload(uint32_t length) {
         if (free_upload_count_ != 0)
             return std::move(free_uploads_[--free_upload_count_]);
     }
-    return std::make_shared<buffer>(allocator, buffer_allocation{std::max(chunk_bytes, length), 0, true});
+    return std::make_shared<buffer>(allocator, memory(), buffer_allocation{std::max(chunk_bytes, length), 0, true});
 }
 
 void device::recycle_upload(std::shared_ptr<buffer>& chunk) noexcept {

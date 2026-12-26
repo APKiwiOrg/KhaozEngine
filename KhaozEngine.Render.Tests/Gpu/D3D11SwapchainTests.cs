@@ -15,8 +15,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <c>docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md</c>).
     /// <para>
     /// Every test here is a plain <c>[Fact]</c> that runs on macOS and Linux, which is the whole reason
-    /// <see cref="ID3D11SwapchainSurface"/> exists: the swapchain is the one area of this backend with no
-    /// automated coverage anywhere on the real path (the goldens are headless, the WARP leg never presents), so
+    /// <see cref="ID3D11SwapchainSurface"/> exists: only one hosted Windows test presents on the real path, so
     /// everything that CAN be checked without a window has to be, and it has to be checked against the shipped
     /// logic rather than a copy of it.
     /// </para>
@@ -416,7 +415,9 @@ namespace KhaozEngine.Tests.Gpu
             var surface = new FakeD3D11SwapchainSurface(1280, 720) { PresentResult = DeviceRemoved };
             using var swapchain = new D3D11Swapchain(surface, new object(), 1280, 720, syncToVerticalBlank: true);
 
+            Assert.Null(swapchain.LastPresentResult);
             Assert.Equal(DeviceRemoved, swapchain.Present());
+            Assert.Equal(DeviceRemoved, swapchain.LastPresentResult);
         }
 
         /// <summary>

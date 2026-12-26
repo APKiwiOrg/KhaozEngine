@@ -88,7 +88,7 @@ khaoz_status khaoz::vulkan::legacy::texture_create(khaoz_gpu_handle owner, const
 khaoz_status khaoz::vulkan::legacy::texture_update(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                    const khaoz_gpu_texture_region* region, const void* data,
                                                    uint32_t length, khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto& device, auto& lock) {
+    return with_work(owner, refusal, [&](auto& device, auto& lock) {
         const auto& request = descriptor(region);
         auto target = texture_for(owner, id);
         const texture_plane plane{request.mip_level, request.array_layer};
@@ -109,6 +109,7 @@ khaoz_status khaoz::vulkan::legacy::texture_update(khaoz_gpu_handle owner, khaoz
                    "Texture uploads require a single-sample image", id);
         require_data(data, length);
         require_texture_unmapped(*target, id);
+        device.require_live();
 
         if (target->staging == nullptr) {
             try {
@@ -123,6 +124,7 @@ khaoz_status khaoz::vulkan::legacy::texture_update(khaoz_gpu_handle owner, khaoz
                     device.release_child(lock, std::move(target));
                 throw;
             }
+            device.require_live();
             return;
         }
 
@@ -148,7 +150,7 @@ khaoz_status khaoz::vulkan::legacy::commands_copy_texture(khaoz_gpu_handle owner
                                                           khaoz_gpu_refusal* refusal) {
     // NOLINTEND(bugprone-easily-swappable-parameters)
     return with_commands({owner, commands}, refusal, [&](auto& device, auto& lock) {
-        auto work = require_recording(owner, commands);
+        auto work = require_live_recording({owner, commands});
         auto source = texture_for(owner, source_id);
         auto target = texture_for(owner, target_id);
         const auto* request = region == nullptr ? nullptr : &descriptor(region);
@@ -219,7 +221,7 @@ khaoz_status khaoz::vulkan::legacy::texture_try_map(khaoz_gpu_handle owner, khao
         if (device != nullptr)
             delivery.emplace(*device, true);
         require_map_mode(mode);
-        require_readable_device(owner);
+        require_unfaulted(owner);
         const auto resource = registry().inspect(owner, id, KHAOZ_GPU_KIND_TEXTURE);
         if (fence_id != 0) {
             registry().inspect(owner, fence_id, KHAOZ_GPU_KIND_FENCE);
@@ -265,7 +267,7 @@ khaoz_status khaoz::vulkan::legacy::texture_try_map(khaoz_gpu_handle owner, khao
 
 khaoz_status khaoz::vulkan::legacy::texture_unmap(khaoz_gpu_handle owner, khaoz_gpu_handle id,
                                                   khaoz_gpu_refusal* refusal) {
-    return with_device(owner, refusal, [&](auto&, auto&) {
+    return with_work(owner, refusal, [&](auto&, auto&) {
         const auto target = texture_for(owner, id);
         const auto& staging = staging_for(*target, id);
         if (!staging->has_mapping())

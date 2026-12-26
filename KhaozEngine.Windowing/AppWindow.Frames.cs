@@ -73,6 +73,7 @@ namespace KhaozEngine.Windowing
                 try
                 {
                     ApplyPointerCapture();
+                    FollowSilkEvents();
                     var drawable = SilkWindow.FramebufferSize;
                     var size = SilkWindow.Size;
                     var scale = WindowContentScale();
@@ -84,8 +85,13 @@ namespace KhaozEngine.Windowing
 
             var render = CreateSilkFrameHandler(Render);
             SilkWindow.Render += render;
+            WatchSilkWindow(true);
             try { RunSilkLoop(() => frameFailure); }
-            finally { SilkWindow.Render -= render; }
+            finally
+            {
+                WatchSilkWindow(false);
+                SilkWindow.Render -= render;
+            }
         }
 
         Action<Frame> FrameRecorder(Action<Frame> onFrame) =>

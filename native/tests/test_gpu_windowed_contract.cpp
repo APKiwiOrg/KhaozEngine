@@ -154,6 +154,10 @@ struct foreign_surface_driver {
         // NOLINTEND(bugprone-bitwise-pointer-cast)
         return nullptr;
     }
+
+    static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL load_without_create(VkInstance object, const char* name) {
+        return std::string_view(name) == "vkCreateXlibSurfaceKHR" ? nullptr : load(object, name);
+    }
 };
 
 struct instance_scope {
@@ -839,6 +843,14 @@ TEST_SUITE("GpuWindowedContract") {
         CHECK(refusal.driver_result == VK_ERROR_SURFACE_LOST_KHR);
         CHECK(refusal.driver_call == std::string_view{"vkCreateXlibSurfaceKHR"});
         CHECK(driver.destroyed == VK_NULL_HANDLE);
+
+        CHECK(call(&refusal, [&] {
+                  const vulkan_surface absent{lease, foreign_surface_driver::load_without_create, instance(),
+                                              &allocator};
+              }) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE);
+        REQUIRE(refusal.driver_call != nullptr);
+        CHECK(refusal.driver_call == std::string_view{"vkCreateXlibSurfaceKHR"});
     }
 
     TEST_CASE("WindowSurfaceCanUseInstanceDestroy") {
@@ -858,6 +870,17 @@ TEST_SUITE("GpuWindowedContract") {
               KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE);
         CHECK(refusal.actual_kind == host.kind);
+        REQUIRE(refusal.driver_call != nullptr);
+        CHECK(refusal.driver_call == std::string_view{"vkDestroySurfaceKHR"});
+        auto bare = host;
+        bare.retain = nullptr;
+        bare.release = nullptr;
+        bare.vulkan.create = nullptr;
+        const window_lease incapable{bare, bare.kind};
+        CHECK(call(&refusal, [&] { const vulkan_surface refused{incapable, loader, instance(), &allocator}; }) ==
+              KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(refusal.reason == KHAOZ_GPU_REASON_WINDOW_SURFACE_UNAVAILABLE);
+        CHECK(refusal.driver_call == nullptr);
         struct fallback {
             static VKAPI_ATTR void VKAPI_CALL destroy(VkInstance object, VkSurfaceKHR child,
                                                       const VkAllocationCallbacks* allocator) {

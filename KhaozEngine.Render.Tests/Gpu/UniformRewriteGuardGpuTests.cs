@@ -12,8 +12,8 @@ namespace KhaozEngine.Tests.Gpu
     /// <summary>
     /// THE STANDING GUARD FROM <see href="https://github.com/APKiwiOrg/KhaozEngine/issues/483">#483</see>: record
     /// frames that reach every pass with a record-time uniform write in them, and assert that no renderer rewrote
-    /// uniform bytes a draw recorded in between had already bound. That is the shape the three engine-owned native
-    /// backends collapse onto the last write, silently, and the audit's whole finding is that a code sweep of
+    /// uniform bytes a draw recorded in between had already bound. That is the shape that draws differently
+    /// on Direct3D 11 and on the C++ backends, silently, and the audit's whole finding is that a code sweep of
     /// 30-odd call sites is not a thing anyone will redo.
     ///
     /// <para><b>IT WOULD HAVE CAUGHT THE ONE HAZARD THE AUDIT FOUND.</b> A frame that queues BOTH a shadow blob in
@@ -190,9 +190,9 @@ namespace KhaozEngine.Tests.Gpu
             Assert.True(hazards.Count == 0,
                 $"[{config}] {hazards.Count} record-time uniform rewrite(s) whose changed bytes a draw in between "
                 + "had bound:" + UniformRewriteAudit.Describe(hazards)
-                + "\nOn the native Direct3D 11, Vulkan and Metal backends a record-time UpdateBuffer to a uniform "
-                + "buffer is a memcpy into that frame's ring segment and is NOT ordered against the draws, so every "
-                + "draw of the frame reads the LAST value written (RecordTimeUniformRewriteGpuTests measures it). "
+                + "\nOn Direct3D 11 a record-time UpdateBuffer to a uniform buffer is a memcpy into that frame's "
+                + "ring segment, so every draw of the frame reads the LAST value written. The C++ Vulkan and Metal "
+                + "backends keep the list order (RecordTimeUniformRewriteGpuTests measures it). "
                 + "Give each pass its own slot and select it with a dynamic offset, the way OverlayMeshRenderer, "
                 + "WaterRenderer, SpriteBatch and GroundDecalRenderer do, or re-upload a whole CPU mirror whose "
                 + "already-recorded slots keep the bytes they had.");

@@ -171,10 +171,34 @@ class ReceiptTests(unittest.TestCase):
         probes(self.root, "linux-x64", self.campaign.identity)
         collide(self.root, "unsupported-rid")
         self.assertEqual("UnsupportedRid", refusal(self.root, "unsupported-rid", self.campaign.identity)["cause"])
-        self.assertEqual("MachineUnsupported", refusal(self.root, "missing-driver", self.campaign.identity)["refusal"])
+        self.assertEqual("DriverMissing", refusal(self.root, "missing-driver", self.campaign.identity)["refusal"])
         result = self.replay_archive("gpu-packed-refusals-linux-x64", lambda d: collide(d, "missing-driver"))
         self.assertEqual("refused", result["outcome"])
         self.assertEqual("PROBE_PROCESS_REUSED", result["gaps"][key])
+
+    def test_a_missing_driver_and_a_too_old_one_keep_their_own_reasons(self):
+        adapters = dict(family="VulkanBackendCreationStateException", candidateCount=1, candidateNames=["GPU"],
+                        candidateRejections=["old"])
+        for scenario, changes, reason in (
+                ("missing-loader", dict(reason="MachineUnsupported"), "PROBE_REQUIREMENT"),
+                ("missing-driver", dict(reason="DriverTooOld"), "PROBE_REQUIREMENT"),
+                ("missing-driver-window", dict(reason="WindowInstanceExtensionMissing"), "PROBE_REQUIREMENT"),
+                ("unsupported-device", dict(reason="DriverTooOld"), "PROBE_ADAPTERS"),
+                ("d3d11-only", adapters | dict(reason="DriverTooOld"), None),
+                ("d3d11-only", dict(family=adapters["family"], reason="DriverMissing", physicalDeviceCount=0), None),
+                ("d3d11-only", dict(family=adapters["family"], reason="DriverMissing", physicalDeviceCount=1), "PROBE_COUNT")):
+            with self.subTest(scenario=scenario, changes=changes):
+                probes(self.root, "win-x64" if scenario == "d3d11-only" else "linux-x64", self.campaign.identity)
+                path, session = self.root / f"{scenario}.json", read_json(self.root / "session.json")
+                report = read_json(path)
+                report["report"]["refusal"].update(changes)
+                session["processes"][scenario]["sha256"] = sha256(write(path, report))
+                write(self.root / "session.json", session)
+                try:
+                    actual = refusal(self.root, scenario, self.campaign.identity)["refusal"]
+                except CellRefusal as error:
+                    actual = error.reason
+                self.assertEqual(reason or changes["reason"], actual)
 
     def test_missing_presentation_refusal_cannot_be_replaced_by_a_green_window_job(self):
         key = "desktop-packed/refusals/presentation-refused"
@@ -536,6 +560,74 @@ class ReceiptTests(unittest.TestCase):
                                  (packed["tier"], packed["requested_mode"], packed["observed_mode"]))
         self.assertEqual("sync", next(r.tier for r in self.rows if r.key == "product/vulkan"))
 
+    def test_every_headless_cell_needs_its_stock_receipt(self):
+        manifest = dict(abi=29, version="25.0.0")
+        for rid, provider in (("linux-x64", "CppVulkanProvider"), ("linux-arm64", "CppVulkanProvider"),
+                              ("win-x64", "CppVulkanProvider"), ("osx-arm64", "CppMetalProvider")):
+            modes = ("jit",) if rid == "win-x64" else ("jit", "aot")
+            for mode in modes:
+                self.assertEqual(provider, self.complete["rows"][f"desktop-packed/{rid}/{mode}"]["stock"]["provider"])
+            mode = modes[-1]
+            root = self.root / rid
+            identity = dict(abi=29, package=dict(version="25.0.0"), libraries={rid: dict(sha256="e" * 64)})
+            cells(self, root, manifest, identity, rid)
+            directory = root / f"gpu-packed-{rid}"
+            row = next(row for row in self.rows if row.key == f"desktop-packed/{rid}/{mode}")
+            cell(row, directory, manifest, identity)
+            evidence = directory / mode / "evidence"
+            vulkan = rid != "osx-arm64"
+            for file, reason, change in (
+                    ("stock", "STOCK_RECEIPT", None),
+                    ("cell", "STOCK_RECEIPT", lambda r: r.pop("stockExit")),
+                    ("cell", "PLAYER_EXIT", lambda r: r.update(stockExit=1)),
+                    ("cell", "PACKED_REFUSAL", lambda r: r["negative"].pop("stockManagedProvider")),
+                    ("stock", "STOCK_DEFAULT", lambda r: r.update(backend="Direct3D11Native")),
+                    ("stock", "STOCK_DEFAULT", lambda r: r["started"].update(selectionSource="EnvironmentOverride")),
+                    ("stock", "FEATURE_WITNESS", lambda r: r["packed"]["gpu"].pop("compute")),
+                    ("stock", "NATIVE_HASH", lambda r: r["started"]["nativeModule"].update(sha256="0" * 64)),
+                    *([("stock", "VALIDATION_MODE", lambda r: r["started"]["validation"].update(observedMode="Off"))] if vulkan else []),
+                    *([("stock", "LOADER_WITNESS", lambda r: r["packed"]["windowsVulkan"]["driver"].update(sha256="0" * 64))]
+                      if rid == "win-x64" else [])):
+                path = evidence / f"{file}.json"
+                original = path.read_bytes()
+                if change is None:
+                    path.unlink()
+                else:
+                    report = read_json(path)
+                    change(report)
+                    write(path, report)
+                with self.subTest(rid=rid, file=file, reason=reason), self.assertRaises(CellRefusal) as failure:
+                    cell(row, directory, manifest, identity)
+                self.assertEqual(reason, failure.exception.reason)
+                path.write_bytes(original)
+
+    def test_the_windows_native_aot_cell_names_its_missing_stock_start(self):
+        key = "desktop-packed/win-x64/aot"
+        gap = self.complete["rows"][key]["gap"]
+        self.assertNotIn("stock", self.complete["rows"][key])
+        self.assertIn(gap, self.complete["limitations"])
+        self.assertEqual([key], [name for name, row in self.complete["rows"].items() if row.get("gap") == gap])
+
+        manifest = dict(abi=29, version="25.0.0")
+        identity = dict(abi=29, package=dict(version="25.0.0"), libraries={"win-x64": dict(sha256="e" * 64)})
+        cells(self, self.root, manifest, identity, "win-x64")
+        directory = self.root / "gpu-packed-win-x64"
+        row = next(row for row in self.rows if row.key == key)
+        evidence, stocked = (directory / mode / "evidence" for mode in ("aot", "jit"))
+        saved = read_json(evidence / "cell.json")
+        negative = saved["negative"]
+        for change in (dict(stockExit=0), dict(negative=negative | dict(stockManagedProvider={}))):
+            write(evidence / "cell.json", saved | change)
+            with self.subTest(change=list(change)), self.assertRaises(CellRefusal) as failure:
+                cell(row, directory, manifest, identity)
+            self.assertEqual("STOCK_GAP", failure.exception.reason)
+        write(evidence / "cell.json", saved)
+        cell(row, directory, manifest, identity)
+        shutil.copyfile(stocked / "stock.json", evidence / "stock.json")
+        with self.assertRaises(CellRefusal) as failure:
+            cell(row, directory, manifest, identity)
+        self.assertEqual("STOCK_GAP", failure.exception.reason)
+
     def test_showcase_replays_presentation_and_checks_the_entire_raw_receipt(self):
         for stock, other in STOCK_AND_OTHER:
             with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
@@ -553,13 +645,16 @@ class ReceiptTests(unittest.TestCase):
                 return root / name
         showcase(Local(), identity)
         original = read_json(receipt)
-        for change, reason in (("fault", "WINDOW_PRESENT"), ("host", "WINDOW_HOST"), ("raw", "SHOWCASE_RECEIPT_HASH")):
+        for change, reason in (("fault", "WINDOW_PRESENT"), ("host", "WINDOW_HOST"), ("variable", "PLAYER_ENVIRONMENT"),
+                               ("raw", "SHOWCASE_RECEIPT_HASH")):
             with self.subTest(change=change):
                 report = deepcopy(original)
                 if change == "fault":
                     report["captures"][0]["observed"]["driverResult"] = -4
                 elif change == "host":
                     report.update(opened(other))
+                elif change == "variable":
+                    report["environment"]["KE_WINDOW_PROVIDER"] = "native"
                 else:
                     report["worldFrames"] += 1
                 write(receipt, report)
@@ -670,7 +765,7 @@ class ReceiptTests(unittest.TestCase):
                 folder = self.root / stock
                 write(folder / f"profile-{profile}-expected.json", expected)
                 write(folder / "profile-stage.json", stage)
-                with patch.object(PROBE.subprocess, "run", smoke):
+                with patch.object(subprocess, "run", smoke):
                     for host, provider in rows:
                         PROBE.run_provider("smoke.dll", folder, profile, "X11", host, provider, {})
                 self.assertEqual(["managed", "cpp"], vulkan_pair(row, folder, identity)["providers"])

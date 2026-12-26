@@ -27,7 +27,7 @@ void record_mipmaps(device& owner, device_state_lock& lock, mipmap_recording req
         }
     }
     const auto serial = acquire_gate();
-    auto work = require_recording(request.owner, request.commands);
+    auto work = require_live_recording({request.owner, request.commands});
     auto target = gpu::registry().get<texture>(request.owner, request.texture, KHAOZ_GPU_KIND_TEXTURE);
     if (!target->can_generate_mipmaps()) {
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_UNSUPPORTED,

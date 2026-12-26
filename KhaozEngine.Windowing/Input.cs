@@ -33,14 +33,7 @@ namespace KhaozEngine.Windowing
         public IReadOnlySet<Key> KeysDown { get; }
         public IReadOnlySet<Key> KeysPressed { get; }
         public IReadOnlySet<Key> KeysReleased { get; }
-        /// <summary>
-        /// Keys that fired an OS auto-repeat tick this frame (a held key past the OS repeat delay, recurring at the
-        /// OS repeat rate). Surfaced from GLFW's <c>REPEAT</c> key action by <see cref="AppWindow"/>; empty in
-        /// headless frames unless a test marks them. Distinct from <see cref="KeysPressed"/> (the press edge): a held
-        /// key produces one entry here per repeat tick but is never added to <see cref="KeysPressed"/> after the
-        /// initial press. Read it via <see cref="WasRepeated"/>, or <see cref="WasTyped"/> for the press-or-repeat
-        /// signal text entry wants.
-        /// </summary>
+        /// <summary>The held keys that the OS repeated this frame. The first press is only in <see cref="KeysPressed"/>.</summary>
         public IReadOnlySet<Key> KeysRepeated { get; }
         public IReadOnlySet<MouseButton> MouseDown { get; }
         public IReadOnlySet<MouseButton> MousePressed { get; }

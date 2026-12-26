@@ -11,14 +11,17 @@ See [`../KhaozEngine.Snapshot/README.md`](../KhaozEngine.Snapshot/README.md) for
 ## Requirements
 
 - .NET 10.
-- Captures need an offscreen GPU device. The included shots create their geometry and colours in code.
-  For source-built captures that load textures, set `KE_RUNTIME_IMAGE_CODEC=managed` before starting the tool
-  when running without the native image library.
+- Captures need an offscreen GPU device. A source build gets it from the gpu domain of the
+  [native library for source runs](../native/README.md#library-for-source-runs). Build that first.
+- The included shots create their geometry and colours in code. A capture that loads textures uses the image
+  domain of the same library.
 
 ## Run
 
+From the repository root, with the preset of your host:
+
 ```bash
-dotnet run --project SnapshotTool -- /tmp/ke-snapshot-demo
+dotnet run --project SnapshotTool -p:KhaozNativeLibPath="$PWD/native/out/build/macos-arm64" -- /tmp/ke-snapshot-demo
 ```
 
 The argument is the output directory. With no argument it writes to `<temp>/ke-snapshots`. Each shot
@@ -38,7 +41,7 @@ needs more exits `2` with the reader's typed size refusal, which no capture or g
 dotnet run --project SnapshotTool -- diff a.png b.png --tolerance 0.06 --grid 32x18 --out heat.png
 
 # Score a rendered PNG against a committed golden grid txt (dimensions read from its header).
-dotnet run --project SnapshotTool -- score render.png ../KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal.txt
+dotnet run --project SnapshotTool -- score render.png KhaozEngine.Render.Tests/Gpu/goldens/scene3d.metal-native.txt
 ```
 
 `diff` requires equal dimensions; `score` reads the golden's `WxH` header and downsamples to match. The

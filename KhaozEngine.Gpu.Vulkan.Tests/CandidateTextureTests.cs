@@ -138,7 +138,7 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public void DeviceStateIsRefusedAheadOfTextureUsageAndPayload()
+    public void ALostDeviceRefusesMapsAheadOfUsageAndTakesUploadsQuietly()
     {
         using var fixture = new CandidateFixture();
         using var device = Open();
@@ -148,30 +148,24 @@ public sealed partial class CandidateTests
         commands.Begin();
         commands.End();
         fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost,
-            Assert.Throws<VulkanResultException>(() => device.Submit(commands)).Reason);
+        device.Submit(commands);
 
         var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
-        var calls = new (string Call, Action Act)[]
-        {
-            (nameof(IGpuDevice.Map), () => device.Map(sampled, GpuMapMode.Read)),
-            (nameof(IGpuFencedReadback.MapForRead), () => readback.MapForRead(sampled, completion)),
-            (nameof(IGpuDevice.Unmap), () => device.Unmap(sampled)),
-            (nameof(IGpuDevice.UpdateTexture), () => device.UpdateTexture(sampled, [], 0, 0, sampled.Width, sampled.Height)),
-        };
-        Assert.All(calls, row =>
-        {
-            var loss = Assert.Throws<VulkanResultException>(row.Act);
-            Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, loss.Reason);
-            Assert.Equal(row.Call, loss.Call);
-            Assert.Equal(-4, loss.ResultCode);
-        });
+        Action map = () => device.Map(sampled, GpuMapMode.Read);
+        Action mapForRead = () => readback.MapForRead(sampled, completion);
+        Action unmap = () => device.Unmap(sampled);
+        Action emptyUpload = () => device.UpdateTexture(sampled, [], 0, 0, sampled.Width, sampled.Height);
+        Assert.All(new[] { map, mapForRead }, call => Assert.Equal(VulkanDeviceMapRefusal.LossLatched,
+            Assert.Throws<VulkanDeviceMapException>(call).Reason));
+        Assert.Equal(GpuStagingMapRefusal.StagingUsageRequired, Assert.Throws<GpuStagingMapArgumentException>(unmap).Reason);
+        Assert.Throws<ArgumentException>(emptyUpload);
+        device.UpdateTexture(sampled, [1, 2, 3, 4], 0, 0, sampled.Width, sampled.Height);
 
         commands.Dispose();
         completion.Dispose();
         sampled.Dispose();
         device.Dispose();
-        Assert.All(calls, row => Assert.Throws<ObjectDisposedException>(row.Act));
+        Assert.All(new[] { map, mapForRead, unmap, emptyUpload }, call => Assert.Throws<ObjectDisposedException>(call));
         Assert.Throws<ObjectDisposedException>(() => device.Map((IGpuTexture)null!, GpuMapMode.Read));
         Assert.Throws<ObjectDisposedException>(() => device.UpdateTexture(null!, [], 0, 0, 1, 1));
     }

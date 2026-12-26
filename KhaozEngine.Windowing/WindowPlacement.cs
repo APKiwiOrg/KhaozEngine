@@ -3,9 +3,7 @@ using System.Collections.Generic;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>A connected monitor's identity and bounds in virtual-desktop (window) coordinates.
-    /// Silk-free plain data so placement math is headless-testable; <see cref="AppWindow"/> builds
-    /// these from Silk's monitor enumeration.</summary>
+    /// <summary>A connected monitor's identity and bounds in virtual-desktop (window) coordinates.</summary>
     public readonly record struct MonitorInfo(int Index, string Name, int X, int Y, int Width, int Height)
     {
         /// <summary>X of the monitor centre.</summary>
@@ -14,17 +12,15 @@ namespace KhaozEngine.Windowing
         public int CenterY => Y + Height / 2;
     }
 
-    /// <summary>
-    /// Pure window-placement policy: which monitor a window rect belongs to, where to centre a window
-    /// on a monitor, and how to clamp a window back on-screen. No Silk / GPU access (mirrors
-    /// <see cref="WindowModePlanner"/>), so it is fully headless-testable. <see cref="AppWindow"/>
-    /// builds the <see cref="MonitorInfo"/> list from Silk and delegates all geometry here.
-    /// </summary>
+    /// <summary>The placement math for a window: which monitor it is on, where its centre goes and how it stays on a screen.</summary>
     public static class WindowPlacement
     {
         /// <summary>A window must keep at least this many points visible on both axes (or its whole
         /// extent, when smaller) to count as adequately on-screen.</summary>
         const int MinVisible = 48;
+
+        // More than a title bar needs, because X11 gives its real height only for a window that is shown.
+        const int TitleBarPoints = 40;
 
         /// <summary>The monitor a window rect belongs to: the one containing the window centre, else
         /// the one it overlaps most, else the nearest by centre distance. Returns -1 when
@@ -81,6 +77,14 @@ namespace KhaozEngine.Windowing
         public static (int X, int Y) CenterOn(MonitorInfo m, int ww, int wh)
             => (m.X + (m.Width - ww) / 2, m.Y + (m.Height - wh) / 2);
 
+        /// <summary>The client top-left that centres a new window in <paramref name="area"/> and leaves room for its title bar.</summary>
+        internal static (int X, int Y) OpenIn(MonitorInfo area, int ww, int wh, float coordinatesPerPoint)
+        {
+            float scale = DisplayScale.IsUsable(coordinatesPerPoint) ? coordinatesPerPoint : 1f;
+            var (x, y) = CenterOn(area, ww, wh);
+            return (Math.Max(x, area.X), Math.Max(y, area.Y + (int)MathF.Ceiling(TitleBarPoints * scale)));
+        }
+
         /// <summary>Clamp a window rect back on-screen. When the window already keeps at least
         /// <see cref="MinVisible"/> points visible on both axes it is returned unchanged; otherwise it
         /// is relocated onto its best monitor (greatest overlap, else nearest centre) with the top-left
@@ -100,6 +104,14 @@ namespace KhaozEngine.Windowing
                 return (wx, wy);
 
             return (ClampAxis(wx, ww, m.X, m.Width), ClampAxis(wy, wh, m.Y, m.Height));
+        }
+
+        /// <summary>Whether a monitor shows any part of a window rect.</summary>
+        internal static bool IsShown(int wx, int wy, int ww, int wh, IReadOnlyList<MonitorInfo> monitors)
+        {
+            foreach (var m in monitors)
+                if (OverlapArea(wx, wy, ww, wh, m) > 0) return true;
+            return false;
         }
 
         static long OverlapArea(int wx, int wy, int ww, int wh, MonitorInfo m)

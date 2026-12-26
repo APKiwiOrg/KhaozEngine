@@ -98,6 +98,17 @@ class wait_control {
         return observe<gpu_fixture_setup_lifetime>("gpu_fixture_setup_texture_state");
     }
 
+    template <class Record> uint32_t recorded_commands(Record record) const {
+        // POSIX defines the function pointer conversion for dlsym.
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+        const auto read = reinterpret_cast<uint32_t (*)()>(dlsym(module_, "gpu_fixture_recorded_commands"));
+        REQUIRE(read != nullptr);
+        invoke(gpu_fixture_command::observe_recorded_commands);
+        record();
+        constexpr uint32_t commands = 0xffff;
+        return read() & commands;
+    }
+
     uint32_t upload_target_state() const { return observe<uint32_t>("gpu_fixture_upload_target_state"); }
 
     gpu_fixture_geometry_lifetime geometry_lifetime() const {

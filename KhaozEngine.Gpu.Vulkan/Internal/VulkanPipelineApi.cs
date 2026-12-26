@@ -22,10 +22,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
     /// render pass would have carried and is why nothing in this backend caches a pass or invalidates one on a
     /// resize.</para>
     ///
-    /// <para><b>THE CACHE PATH NEVER THROWS AND THAT IS THE CONTRACT RATHER THAN LENIENCY (V-S7).</b>
-    /// <see cref="CreateCache"/> answers 0 and <see cref="ReadCacheData"/> answers an empty array on any failure,
-    /// so a driver that refuses a blob, a device out of host memory and a cache nothing was compiled into all
-    /// reach the same place: a cold start. Pipeline CREATION is the opposite and throws, because a pipeline that
+    /// <para><b>A FAILED CACHE CALL COSTS A COLD START AND NOTHING ELSE (V-S7).</b> <see cref="CreateCache"/>
+    /// answers 0, and what <see cref="ReadCacheData"/> throws becomes one warning in
+    /// <see cref="VulkanPipelineCacheSave"/>. Pipeline CREATION throws to its caller, because a pipeline that
     /// failed to compile has no fallback and a null handle would surface at the first draw.</para>
     /// </summary>
     internal sealed unsafe class VulkanPipelineApi : IVulkanPipelineApi, IVulkanPipelineDiagnosticsSource
@@ -85,31 +84,24 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         /// <inheritdoc/>
-        public byte[] ReadCacheData(ulong cache)
+        public VulkanPipelineCacheRead? ReadCacheData(ulong cache, Span<byte> target)
         {
-            if (cache == 0 || _liveness.IsDead) return [];
-
-            var handle = new PipelineCache(cache);
+            if (_liveness.IsDead) return null;
 
             const string call = "vkGetPipelineCacheData";
-            nuint size = 0;
-            Result sized = _vk.GetPipelineCacheData(_device, handle, ref size, null);
-            if (_loss.Check(sized, call) || sized != Result.Success || size == 0 || size > (nuint)Array.MaxLength)
-                return [];
-
-            var blob = new byte[(int)size];
-            fixed (byte* target = blob)
+            nuint size = (nuint)target.Length;
+            fixed (byte* bytes = target)
             {
-                nuint filled = size;
-                Result read = _vk.GetPipelineCacheData(_device, handle, ref filled, target);
-
-                // VK_INCOMPLETE means the cache grew between the two calls, which hands back a buffer with a tail
-                // nothing wrote. Answering an empty array there costs one launch's worth of warm start and is the
-                // alternative to persisting a blob that is a header plus garbage.
-                if (_loss.Check(read, call) || read != Result.Success || filled != size) return [];
+                Result read = _vk.GetPipelineCacheData(_device, new PipelineCache(cache), ref size, bytes);
+                if (_loss.Check(read, call)) return null;
+                // VK_INCOMPLETE is no failure code, but it means that the cache grew and does not fit.
+                if (read != Result.Success)
+                    throw new VulkanResultException(VulkanResultRefusal.NativeCallFailed,
+                        $"{call} answered {VulkanResultCodes.Describe(read)}")
+                    { Call = call, ResultCode = (int)read, ResultToken = VulkanResultCodes.Token(read) };
             }
 
-            return blob;
+            return target.IsEmpty ? new(size, 0) : new((ulong)target.Length, size);
         }
 
         /// <inheritdoc/>

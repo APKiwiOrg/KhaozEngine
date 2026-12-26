@@ -43,6 +43,10 @@ uint32_t resource_layout::declared_dynamic_count() const noexcept {
     return static_cast<uint32_t>(std::ranges::count_if(bindings, &layout_binding::caller_offset));
 }
 
+bool resource_layout::writes_storage() const noexcept {
+    return counts[5] != 0 || std::ranges::any_of(bindings, &layout_binding::writable);
+}
+
 std::shared_ptr<resource_layout> resource_layout_cache::get_or_create(std::vector<layout_binding> bindings) {
     std::lock_guard lock(mutex_);
     auto [entry, inserted] = layouts_.try_emplace(bindings);

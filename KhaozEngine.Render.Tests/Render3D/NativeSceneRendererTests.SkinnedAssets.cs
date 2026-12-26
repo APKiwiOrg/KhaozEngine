@@ -4,7 +4,7 @@ using System.Numerics;
 using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
-using KhaozEngine.Gpu.Vulkan;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
@@ -18,7 +18,7 @@ public sealed partial class NativeSceneRendererTests
     [NativeFact]
     public void VulkanSceneMirrorsSkinnedMeshesAndTheirViews()
     {
-        using var device = KhaozEngineVulkan.CreateCandidate().CreateHeadless().Device;
+        using var device = new CppVulkanProvider().CreateHeadless().Device;
         AssertSkinnedMirroring(device);
     }
 

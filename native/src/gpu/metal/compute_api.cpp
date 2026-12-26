@@ -8,8 +8,7 @@ template <class Body> auto active_compute(device& device, khaoz_gpu_handle owner
     const device_activity::lease active(device.activity());
     if (!active)
         refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
-    const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    device.route().require_live();
+    const autorelease_scope pool;
     return body();
 }
 
@@ -18,7 +17,6 @@ template <class Body> auto active_compute(device& device, khaoz_gpu_handle owner
 khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const gpu::compute_pipeline_request& request) {
     return active_compute(*this, owner, [&] {
         auto pipeline = std::make_shared<compute_pipeline>(adapter(), owner, request);
-        route().require_live();
         return registry().add(owner, KHAOZ_GPU_KIND_COMPUTE_PIPELINE, std::move(pipeline));
     });
 }
@@ -28,7 +26,7 @@ khaoz_gpu_handle device::create_compute_pipeline(khaoz_gpu_handle owner, const g
 void device::set_compute_pipeline(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_handle pipeline) {
     active_compute(*this, owner, [&] {
         const auto list = list_for(owner, commands);
-        auto& work = list->require_recording(commands);
+        auto& work = require_live_recording(*this, *list, commands);
         work.compute.bind_pipeline(registry().get<compute_pipeline>(owner, pipeline, KHAOZ_GPU_KIND_COMPUTE_PIPELINE));
     });
 }
@@ -37,7 +35,7 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
                                       const gpu::resource_set_binding& binding) {
     active_compute(*this, owner, [&] {
         const auto list = list_for(owner, commands);
-        auto& work = list->require_recording(commands);
+        auto& work = require_live_recording(*this, *list, commands);
         work.compute.bind_set(binding.slot,
                               {binding.set == 0 ? nullptr : set_for(owner, binding.set), binding.dynamic_offset});
     });
@@ -46,7 +44,7 @@ void device::set_compute_resource_set(khaoz_gpu_handle owner, khaoz_gpu_handle c
 gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, khaoz_gpu_handle commands) {
     return active_compute(*this, owner, [&] {
         const auto list = list_for(owner, commands);
-        list->require_recording(commands).compute.require_pipeline();
+        require_live_recording(*this, *list, commands).compute.require_pipeline();
         return dispatch_groups{UINT32_MAX, UINT32_MAX, UINT32_MAX};
     });
 }
@@ -54,7 +52,7 @@ gpu::dispatch_groups device::compute_dispatch_limits(khaoz_gpu_handle owner, kha
 void device::dispatch_compute(khaoz_gpu_handle owner, khaoz_gpu_handle commands, const gpu::dispatch_groups& groups) {
     active_compute(*this, owner, [&] {
         const auto list = list_for(owner, commands);
-        auto& work = list->require_recording(commands);
+        auto& work = require_live_recording(*this, *list, commands);
         work.compute.dispatch(*this, work, groups);
     });
 }

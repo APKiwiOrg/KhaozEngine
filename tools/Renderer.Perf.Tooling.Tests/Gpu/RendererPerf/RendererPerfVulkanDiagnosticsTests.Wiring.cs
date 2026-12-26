@@ -123,7 +123,7 @@ public sealed partial class RendererPerfVulkanDiagnosticsTests
         readonly FakeVulkanPipelineApi _inner = new();
         public VulkanPipelineDiagnostics Diagnostics => diagnostics;
         public ulong CreateCache(ReadOnlySpan<byte> seed) => _inner.CreateCache(seed);
-        public byte[] ReadCacheData(ulong cache) => _inner.ReadCacheData(cache);
+        public VulkanPipelineCacheRead? ReadCacheData(ulong cache, Span<byte> target) => _inner.ReadCacheData(cache, target);
         public void DestroyCache(ulong cache) => _inner.DestroyCache(cache);
         public void DestroyPipeline(ulong pipeline) => _inner.DestroyPipeline(pipeline);
         public ulong CreateGraphicsPipeline(ulong cache, VulkanGraphicsPipelineSpec spec)

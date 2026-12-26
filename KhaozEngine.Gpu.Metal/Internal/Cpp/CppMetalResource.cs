@@ -15,11 +15,17 @@ internal abstract class CppMetalResource(CppMetalDevice owner, ulong handle, str
     protected ulong HandleOrZero => Volatile.Read(ref _handle);
     internal bool IsDisposed => HandleOrZero == 0;
 
+    protected void Check(int status, in khaoz_gpu_refusal refusal, string command, string? parameter = null,
+        string kind = "device") => Owner.Check(status, in refusal, command, parameter, kind);
+
     internal ulong RequireHandle(string command)
     {
         ulong value = HandleOrZero;
         return value != 0 ? value : throw Released(command, kind, "The Metal resource has been released.");
     }
+
+    /// <summary>The live handle of a resource that belongs to the device, otherwise zero.</summary>
+    internal ulong HandleOn(CppMetalDevice device) => ReferenceEquals(Owner, device) ? HandleOrZero : 0;
 
     internal ulong RequireOwner(CppMetalDevice expected, string command, string parameter, string? context = null)
     {

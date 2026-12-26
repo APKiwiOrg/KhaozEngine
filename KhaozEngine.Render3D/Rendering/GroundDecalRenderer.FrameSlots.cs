@@ -12,10 +12,10 @@ namespace KhaozEngine.Render3D.Rendering
     /// WHAT WAS WRONG. A frame runs this renderer TWICE and the two runs disagree about one lane. The blob-shadow
     /// pass draws early, before the skinned draws and before the normal target is resolved, and must NOT reject
     /// dynamic-tagged pixels. The main pass draws after that resolve and must. Both used to write the SAME 80
-    /// bytes at offset 0 of one uniform buffer, with the blob pass's draws recorded between the two writes. That
-    /// is exactly the shape the engine's three native backends collapse: a record-time <c>UpdateBuffer</c> to a
-    /// uniform buffer there is a memcpy into the frame's own ring segment and is not ordered against the draws, so
-    /// the LAST write in the frame decides every byte and both passes rendered with the main pass's reject on.
+    /// bytes at offset 0 of one uniform buffer, with the blob pass's draws recorded between the two writes. On
+    /// Direct3D 11 a record-time <c>UpdateBuffer</c> to a uniform buffer is a memcpy into the frame's own ring
+    /// segment and is not ordered against the draws, so the LAST write in the frame decides every byte and both
+    /// passes rendered with the main pass's reject on.
     /// <c>RecordTimeUniformRewriteGpuTests</c> is the measurement, taken on a real device rather than reasoned
     /// from the ring's doc comments.
     /// </para>

@@ -28,7 +28,7 @@ internal sealed unsafe class VulkanPipelineExecutableApi : IVulkanPipelineExecut
     internal static VulkanPipelineDiagnostics Discover(Vk vk, PhysicalDevice device, VulkanInstanceValidation validation, bool? compilerMetadata = null)
     {
         string configuration = validation.DiagnosticConfiguration;
-        bool requested = compilerMetadata ?? Environment.GetEnvironmentVariable("KE_VULKAN_PIPELINE_DIAGNOSTICS") == "1";
+        bool requested = compilerMetadata ?? Environment.GetEnvironmentVariable(VulkanPipelineDiagnostics.EnvVarName) == "1";
         if (compilerMetadata is null && !requested) return new(false, false, false, null, configuration);
         try
         {

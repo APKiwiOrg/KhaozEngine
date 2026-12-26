@@ -8,7 +8,8 @@ using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
-internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false)
+internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, string? adapterKey, bool windowed = false,
+    bool quiet = false)
 {
     static readonly ILogger LogSink = Log.For<CppAdapterSelection>();
     VulkanPhysicalDeviceInfo[] _candidates = [];
@@ -33,7 +34,8 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
         if (_error is not null) ExceptionDispatchInfo.Throw(_error);
         if (reason == VulkanBackendCreationRefusal.WindowAdapterSelectionDeclined && adapterKey is not null)
             VulkanBackendCreationChecks.RequirePinnedAdapterForTests(-1, adapterKey);
-        throw new VulkanBackendCreationStateException(reason, message)
+        throw new VulkanBackendCreationStateException(VulkanBackendCreationChecks.AdapterRule(_candidates, reason),
+            VulkanDriverRemedy.Append(message))
         {
             WindowKind = kind,
             AdapterKey = adapterKey,
@@ -75,7 +77,7 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             // The callback software flag identifies llvmpipe. The adapter_class field identifies CPU devices.
             _candidates[i] = new(Marshal.PtrToStringUTF8((nint)device.name) ?? string.Empty,
                 (VulkanPhysicalDeviceClass)device.adapter_class, device.software_adapter != 0,
-                rejection is null, rejection);
+                rejection is null, rejection, device.api_version);
         }
 
         if (adapterKey is not null)
@@ -90,7 +92,8 @@ internal sealed unsafe class CppAdapterSelection(VulkanDeviceRequest request, st
             return -1;
         }
 
-        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, out string? warning);
+        int chosen = VulkanPhysicalDeviceSelection.Choose(request, _candidates, OperatingSystem.IsWindows(), out string? warning);
+        if (quiet) return chosen;
         if (warning != null) LogSink.Warn(warning);
         if (chosen >= 0) LogSink.Info(VulkanPhysicalDeviceSelection.Describe(chosen, request, _candidates));
         return chosen;

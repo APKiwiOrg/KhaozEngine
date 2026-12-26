@@ -27,7 +27,7 @@ internal sealed unsafe partial class CppGpuFactory
             };
             ulong handle;
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_resource_layout_create(device.Handle, &desc, &handle, &refusal),
+            device.Check(khaoz_gpu_resource_layout_create(device.Handle, &desc, &handle, &refusal),
                 in refusal, nameof(CreateResourceLayout), nameof(d));
             return new CppGpuResourceLayout(device, handle, elements);
         }
@@ -77,7 +77,7 @@ internal sealed unsafe partial class CppGpuFactory
             khaoz_gpu_refusal refusal;
             int status = khaoz_gpu_resource_set_create(device.Handle, &desc, &handle, &refusal);
             CheckSetBinding(in refusal, elements, native);
-            Check(status, in refusal, nameof(CreateResourceSet), refusal.subject == desc.layout ? "layout" : "resource");
+            device.Check(status, in refusal, nameof(CreateResourceSet), refusal.subject == desc.layout ? "layout" : "resource");
             return new CppGpuResourceSet(device, handle);
         }
     }

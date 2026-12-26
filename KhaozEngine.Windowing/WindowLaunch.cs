@@ -3,32 +3,10 @@ using System.Globalization;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>
-    /// The two GLFW focus hints a window is CREATED with. <see cref="Focused"/> is <c>GLFW_FOCUSED</c> (the window
-    /// takes input focus when it is created visible) and <see cref="FocusOnShow"/> is <c>GLFW_FOCUS_ON_SHOW</c> (it
-    /// takes input focus when it is later shown). Both are needed: the engine's window is born hidden and revealed by
-    /// <see cref="AppWindow.Show"/>, so the second hint is the one that decides the common path, and the first covers
-    /// a host that creates a visible window.
-    /// <para>Pure data, computed by <see cref="WindowLaunch.Resolve"/> and written to GLFW by
-    /// <see cref="AppWindow"/>, which stays the only class that touches the GLFW statics.</para>
-    /// </summary>
+    /// <summary>Whether a new window takes the input focus when it is created visible, and when it is shown later.</summary>
     public readonly record struct WindowCreationHints(bool Focused, bool FocusOnShow);
 
-    /// <summary>
-    /// The resolved launch placement for one window: the GLFW focus hints to create it with, which monitor to put it
-    /// on, whether a dev environment override supplied that placement, and any environment value that was set and
-    /// understood as nothing.
-    /// </summary>
-    /// <param name="Monitor">The effective monitor request (the environment override when there is one, else the
-    /// consumer's option).</param>
-    /// <param name="Hints">The GLFW focus hints to create the window with.</param>
-    /// <param name="PlacementOverridden">True when <c>KE_WINDOW_MONITOR</c> supplied the placement, which is what a
-    /// game reads through <see cref="AppWindow.PlacementOverridden"/> to skip writing the window position back to its
-    /// settings for this run.</param>
-    /// <param name="UnrecognizedMonitorValue">The <c>KE_WINDOW_MONITOR</c> value verbatim when it was set and matched
-    /// nothing, else null.</param>
-    /// <param name="UnrecognizedFocusValue">The <c>KE_WINDOW_FOCUS</c> value verbatim when it was set and matched
-    /// nothing, else null.</param>
+    /// <summary>The monitor and focus for a new window, whether KE_WINDOW_MONITOR chose the monitor, and the environment values that name nothing.</summary>
     public readonly record struct LaunchPlacement(
         InitialMonitor Monitor,
         WindowCreationHints Hints,
@@ -36,19 +14,7 @@ namespace KhaozEngine.Windowing
         string? UnrecognizedMonitorValue = null,
         string? UnrecognizedFocusValue = null);
 
-    /// <summary>
-    /// The pure launch-placement policy: how a consumer's launch options plus the two dev environment overrides
-    /// (<see cref="MonitorVar"/>, <see cref="FocusVar"/>) become a <see cref="LaunchPlacement"/>. No Silk and no GLFW
-    /// access, so every rule below is headless-testable. <see cref="AppWindow"/> reads the environment once at
-    /// construction, beside <c>KE_MAX_FRAMES</c>, and applies the result.
-    /// <para><b>Precedence, highest first:</b> the environment override, then the consumer's option, then the engine
-    /// default (focus on launch, and no monitor of the engine's choosing). An environment override beats the game's
-    /// SAVED position too, because the engine applies the placement after the game's boot restore has run.</para>
-    /// <para>A value that is set and matches nothing is IGNORED rather than fatal, and comes back through the
-    /// <see cref="LaunchPlacement"/> so the caller can log one line naming what was typed. A mistyped dev lever that
-    /// silently does nothing is indistinguishable from an unset one, which is how a whole session gets spent proving
-    /// nothing (same reasoning as the GPU env levers).</para>
-    /// </summary>
+    /// <summary>Resolves the launch options and their KE_WINDOW_MONITOR and KE_WINDOW_FOCUS overrides, without a window.</summary>
     public static class WindowLaunch
     {
         /// <summary>The dev override for which monitor the window launches on: <c>rightmost</c>, <c>leftmost</c>,
@@ -59,8 +25,7 @@ namespace KhaozEngine.Windowing
         /// the window without keyboard focus.</summary>
         public const string FocusVar = "KE_WINDOW_FOCUS";
 
-        /// <summary>The GLFW focus hints for a given launch-focus decision. Both hints carry the same value: one
-        /// covers a window created visible, the other a window revealed later by <see cref="AppWindow.Show"/>.</summary>
+        /// <summary>The focus hints for a launch with or without focus.</summary>
         public static WindowCreationHints HintsFor(bool focusOnLaunch) => new(focusOnLaunch, focusOnLaunch);
 
         /// <summary>

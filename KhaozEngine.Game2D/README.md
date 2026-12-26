@@ -5,7 +5,7 @@ loop. This code-free metapackage bundles the runtime with the shared `KhaozEngin
 
 Pulls in:
 
-- `KhaozEngine.Windowing` - `AppWindow` (Silk.NET/GLFW window + `Run` loop), the immutable
+- `KhaozEngine.Windowing` - `AppWindow` (SDL3 or GLFW window + `Run` loop), the immutable
   `InputState` snapshot, `InputManager`/`Pointer`, and `GpuBackends`, the one boot registration.
 - `KhaozEngine.Gpu.Metal`, `KhaozEngine.Gpu.D3D11`, `KhaozEngine.Gpu.Vulkan` - the three
   engine-owned graphics backends. All three ship so the bundle restores on every supported desktop platform.

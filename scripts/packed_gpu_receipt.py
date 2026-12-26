@@ -7,6 +7,9 @@ import shutil
 from packed_gpu_assets import CellRefusal, LIBRARIES, NOTICE_FILE, check_hash, contained_file, read_json, require
 
 APP = "KhaozEngine.Gpu.Qualification"
+# Headless cells built without the stock scenario, with the reason the gate reports for them.
+STOCK_GAPS = {("win-x64", "aot"): "The stock start is unqualified under NativeAOT on Windows. Direct3D 11 is reachable there and six "
+                                  "Vortice generics are not trim safe, until Task 11 removes the package."}
 
 
 def provider_for(rid):
@@ -42,13 +45,15 @@ def check_managed_publish(publish, resolved):
                 check_hash(path, asset["sha256"], "MANAGED_HASH")
 
 
-def check_provider(report, rid, *, window=False):
+def check_provider(report, rid, *, window=False, stock=False):
+    """A pinned start names its variable. A stock one has none and shows what the engine picks and registers itself."""
     pin, backend, api, provider, device = provider_for(rid)
     if window:
         device = {"Metal": "CppMetalWindowDevice", "Vulkan": "CppGpuWindowDevice"}[api]
     started = report.get("started") or {}
     expected = {
-        "pin": pin, "backend": backend, "selectionSource": "EnvironmentOverride",
+        "pin": None if stock else pin, "backend": backend,
+        "selectionSource": "OsProbe" if stock else "EnvironmentOverride",
         "provider": f"KhaozEngine.Gpu.{api}.Internal.Cpp.{provider}",
         "device": f"KhaozEngine.Gpu.{api}.Internal.Cpp.{device}",
     }
@@ -56,12 +61,12 @@ def check_provider(report, rid, *, window=False):
         "pin": report.get("pin"), "backend": report.get("backend"), "selectionSource": started.get("selectionSource"),
         "provider": (started.get("provider") or {}).get("type"), "device": (started.get("device") or {}).get("type"),
     }
-    require(actual == expected, "WRONG_PROVIDER", expected=expected, actual=actual)
+    require(actual == expected, "STOCK_DEFAULT" if stock else "WRONG_PROVIDER", expected=expected, actual=actual)
     return started
 
 
-def check_success(report, exit_code, rid, mode, version, abi, image, digest, validation_requested):
-    started = check_startup(report, exit_code, rid)
+def check_success(report, exit_code, rid, mode, version, abi, image, digest, validation_requested, *, stock=False):
+    started = check_startup(report, exit_code, rid, stock=stock)
     require(report.get("refusal") is None and started["windowKind"] is None and started["windowingAssembly"] is None,
             "STARTUP_PROFILE", rid=rid)
     runtime = check_runtime(report, rid, mode, version)
@@ -69,10 +74,10 @@ def check_success(report, exit_code, rid, mode, version, abi, image, digest, val
     check_features(started, runtime.get("gpu"), rid, validation_requested)
 
 
-def check_startup(report, exit_code, rid, *, window=False):
+def check_startup(report, exit_code, rid, *, window=False, stock=False):
     require(exit_code == 0, "PLAYER_EXIT", actual=exit_code, refusal=report.get("refusal"))
     require(report.get("schema") == 1, "RECEIPT_SCHEMA", actual=report.get("schema"))
-    return check_provider(report, rid, window=window)
+    return check_provider(report, rid, window=window, stock=stock)
 
 
 def check_runtime(report, rid, mode, version):
@@ -182,6 +187,26 @@ def missing_witness(report, verify):
     modified = deepcopy(report)
     del modified["packed"]["gpu"]["compute"]
     return expect_refusal(lambda: verify(modified), "FEATURE_WITNESS", feature="compute")
+
+
+def wrong_stock_defaults(report, verify, rid):
+    """The accepted stock receipt has to be refused for each default the engine must not give a game."""
+    _, _, api, _, _ = provider_for(rid)
+    changes = {
+        "stockManagedProvider": (("started", "provider", "type"), f"KhaozEngine.Gpu.{api}.Internal.{api}BackendProvider"),
+        "stockEnvironmentPin": (("started", "selectionSource"), "EnvironmentOverride"),
+    }
+    if rid == "win-x64":
+        changes["stockDirect3D11"] = (("backend",), "Direct3D11Native")
+    refusals = {}
+    for name, (path, value) in changes.items():
+        modified = deepcopy(report)
+        target = modified
+        for key in path[:-1]:
+            target = target[key]
+        target[path[-1]] = value
+        refusals[name] = expect_refusal(lambda: verify(modified), "STOCK_DEFAULT")
+    return refusals
 
 
 def wrong_provider(report, exit_code, rid):

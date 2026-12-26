@@ -16,5 +16,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="KhaozEngine.Render.Tests" />
     <InternalsVisibleTo Include="KhaozEngine.TestSupport.Gpu" />
+    <InternalsVisibleTo Include="Renderer.Perf.Tooling.Tests" />
   </ItemGroup>
 </Project>

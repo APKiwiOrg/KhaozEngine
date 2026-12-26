@@ -154,8 +154,8 @@ internal static class RendererPerfArtifactVerification
         }
         public void Dispose()
         {
-            foreach (var stream in _leases) stream.Dispose();
             _files.Dispose();
+            foreach (var stream in _leases) stream.Dispose();
         }
     }
 }

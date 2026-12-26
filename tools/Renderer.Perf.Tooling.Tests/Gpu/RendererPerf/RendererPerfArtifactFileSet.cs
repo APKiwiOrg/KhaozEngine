@@ -73,5 +73,12 @@ internal sealed class RendererPerfArtifactFileSet : IDisposable
         // file's retained handle stand in for a newly named subtree at certification.
         foreach (var directory in _directories.Values) Validate(directory);
     }
-    public void Dispose() { foreach (var lease in _leases) lease.Handle.Dispose(); }
+    public void Dispose()
+    {
+        foreach (var lease in _leases)
+        {
+            if (!lease.Status.Directory && !lease.Handle.IsClosed) _identity.AdmitWriters(lease.Handle);
+            lease.Handle.Dispose();
+        }
+    }
 }

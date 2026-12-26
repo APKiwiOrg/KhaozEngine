@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 using Xunit;
 
@@ -71,6 +72,42 @@ public sealed partial class RendererPerfCompilerPublicationTests
                 : new IOException("Injected exclusion facility unavailable.", new System.ComponentModel.Win32Exception(OperatingSystem.IsWindows() ? 50 : OperatingSystem.IsMacOS() ? 45 : 95));
             throw Error;
         }
+        public void AdmitWriters(SafeFileHandle handle) => RendererPerfArtifactIdentity.Platform.AdmitWriters(handle);
+    }
+    [Fact]
+    public void Exclusion_ends_with_the_reader_while_a_starting_process_still_holds_its_descriptors()
+    {
+        using var f = new RendererPerfCompilerPublicationFixture();
+        Assert.Empty(f.Publish(RendererPerfPublicationWriter.Files(f.Directory)).Failures);
+        using var identity = new InheritedDescriptors();
+        _ = RendererPerfArtifactVerification.Verify(f.Directory, f.Report.Manifest.UnitId + ".json", identity: identity);
+        Assert.NotEmpty(identity.Files);
+        Assert.All(identity.Files, path => { using var writer = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.None); });
+    }
+    // Holds a copy of every excluded descriptor, as a child process does between its fork and its exec.
+    sealed class InheritedDescriptors : IRendererPerfArtifactIdentity, IDisposable
+    {
+        internal readonly List<string> Files = [];
+        readonly List<SafeFileHandle> _copies = [];
+        public SafeFileHandle Open(SafeFileHandle? parent, string path, bool directory)
+        {
+            if (!directory) Files.Add(path);
+            return RendererPerfArtifactIdentity.Platform.Open(parent, path, directory);
+        }
+        public RendererPerfFileStatus Handle(SafeFileHandle handle) => RendererPerfArtifactIdentity.Platform.Handle(handle);
+        public RendererPerfFileStatus Entry(SafeFileHandle? parent, string path) => RendererPerfArtifactIdentity.Platform.Entry(parent, path);
+        public void ExcludeWriters(SafeFileHandle handle)
+        {
+            RendererPerfArtifactIdentity.Platform.ExcludeWriters(handle);
+            if (OperatingSystem.IsWindows()) return;
+            var copy = new SafeFileHandle(Duplicate(handle), true);
+            Assert.False(copy.IsInvalid);
+            _copies.Add(copy);
+        }
+        public void AdmitWriters(SafeFileHandle handle) => RendererPerfArtifactIdentity.Platform.AdmitWriters(handle);
+        public void Dispose() => _copies.ForEach(copy => copy.Dispose());
+        [DllImport("libc", EntryPoint = "dup", SetLastError = true)]
+        static extern int Duplicate(SafeFileHandle handle);
     }
     [Theory]
     [InlineData("renderer.verify.file.open.after", false)]

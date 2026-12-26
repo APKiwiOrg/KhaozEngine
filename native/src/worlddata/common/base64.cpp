@@ -92,32 +92,71 @@ bool decode_base64(std::string_view text, std::vector<std::byte>& bytes, base64_
     return true;
 }
 
-void append_base64(std::string& text, byte_span bytes) {
-    const auto groups = bytes.size() / 3 + (bytes.size() % 3 != 0);
-    const auto offset = text.size();
-    if (groups > (text.max_size() - offset) / 4)
-        throw std::length_error("Base64 output exceeds the string size limit");
-    text.resize(offset + groups * 4);
+namespace {
 
-    char* output = text.data() + offset;
+using base64_quartet = std::array<char, 4>;
+
+std::size_t base64_length(const std::string& text, byte_span bytes) {
+    const auto groups = bytes.size() / 3 + (bytes.size() % 3 != 0);
+    if (groups > (text.max_size() - text.size()) / 4)
+        throw std::length_error("Base64 output exceeds the string size limit");
+    return groups * 4;
+}
+
+template <typename Emit> void encode_groups(byte_span bytes, Emit emit) {
     const auto tail = bytes.size() % 3;
-    for (std::size_t i = 0; i < bytes.size() - tail; i += 3, output += 4) {
+    for (std::size_t i = 0; i < bytes.size() - tail; i += 3) {
         const auto first = std::to_integer<unsigned>(bytes[i]);
         const auto second = std::to_integer<unsigned>(bytes[i + 1]);
         const auto third = std::to_integer<unsigned>(bytes[i + 2]);
-        output[0] = alphabet[first >> 2U];
-        output[1] = alphabet[((first & 0x03U) << 4U) | (second >> 4U)];
-        output[2] = alphabet[((second & 0x0fU) << 2U) | (third >> 6U)];
-        output[3] = alphabet[third & 0x3fU];
+        emit(base64_quartet{alphabet[first >> 2U], alphabet[((first & 0x03U) << 4U) | (second >> 4U)],
+                            alphabet[((second & 0x0fU) << 2U) | (third >> 6U)], alphabet[third & 0x3fU]});
     }
     if (tail != 0) {
         const auto first = std::to_integer<unsigned>(bytes[bytes.size() - tail]);
         const auto second = tail == 2 ? std::to_integer<unsigned>(bytes.back()) : 0;
-        output[0] = alphabet[first >> 2U];
-        output[1] = alphabet[((first & 0x03U) << 4U) | (second >> 4U)];
-        output[2] = tail == 2 ? alphabet[(second & 0x0fU) << 2U] : '=';
-        output[3] = '=';
+        emit(base64_quartet{alphabet[first >> 2U], alphabet[((first & 0x03U) << 4U) | (second >> 4U)],
+                            tail == 2 ? alphabet[(second & 0x0fU) << 2U] : '=', '='});
     }
+}
+
+} // namespace
+
+void append_base64(std::string& text, byte_span bytes) {
+    const auto offset = text.size();
+    text.resize(offset + base64_length(text, bytes));
+    auto* output = text.data() + offset;
+    encode_groups(bytes, [&](const base64_quartet& group) { output = std::ranges::copy(group, output).out; });
+}
+
+void append_base64_escaped_plus(std::string& text, byte_span bytes) {
+    constexpr std::string_view escaped_plus = "\\u002B";
+    std::size_t offset = text.size();
+    text.resize(offset + base64_length(text, bytes));
+    encode_groups(bytes, [&](const base64_quartet& group) {
+        const auto pluses = static_cast<std::size_t>(std::ranges::count(group, '+'));
+        const auto width = group.size() + pluses * (escaped_plus.size() - 1);
+        if (const auto available = text.size() - offset; width > available) {
+            if (width > text.max_size() - offset)
+                throw std::length_error("Escaped Base64 output exceeds the string size limit");
+            const auto growth = std::min(text.max_size() - text.size(), std::max(width - available, std::size_t{256}));
+            text.resize(text.size() + growth);
+        }
+
+        auto* output = text.data() + offset;
+        if (pluses == 0) {
+            std::ranges::copy(group, output);
+        } else {
+            for (const auto digit : group) {
+                if (digit == '+')
+                    output = std::ranges::copy(escaped_plus, output).out;
+                else
+                    *output++ = digit;
+            }
+        }
+        offset += width;
+    });
+    text.resize(offset);
 }
 
 std::string encode_base64(byte_span bytes) {

@@ -107,10 +107,13 @@ void writer::value(std::string_view input) {
     quoted(input);
 }
 
-void writer::base64_value(byte_span bytes) {
+void writer::base64_value(byte_span bytes, base64_form form) {
     before_value();
     text_.push_back('"');
-    append_base64(text_, bytes);
+    if (form == base64_form::string)
+        append_base64_escaped_plus(text_, bytes);
+    else
+        append_base64(text_, bytes);
     text_.push_back('"');
 }
 

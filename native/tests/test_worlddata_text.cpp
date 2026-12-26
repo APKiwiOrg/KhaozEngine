@@ -315,17 +315,27 @@ TEST_SUITE("worlddata_json") {
             CAPTURE(bytes.size());
             const auto expected = reference::encode_base64(bytes);
             CHECK(encode_base64(bytes) == expected);
+            std::string escaped;
+            append_escaped(escaped, expected);
             const auto json = writer::write({}, [bytes](writer& output) {
                 output.begin_array();
                 output.value(true);
                 output.base64_value(bytes);
+                output.base64_value(bytes, base64_form::string);
                 output.end_array();
             });
-            CHECK(json == "[true,\"" + expected + "\"]");
+            std::string expected_json = "[true,\"";
+            expected_json += expected;
+            expected_json += "\",\"";
+            expected_json += escaped;
+            expected_json += "\"]";
+            CHECK(json == expected_json);
         };
-        for (std::size_t length = 0; length <= 70; ++length)
+        for (std::size_t length = 0; length <= 200; ++length)
             check(byte_span(sample).first(length));
         check(sample);
+        constexpr std::array pluses{std::byte{0xfb}, std::byte{0xef}, std::byte{0xbe}};
+        check(pluses);
         for (unsigned byte = 0; byte <= 255U; ++byte)
             sample[byte] = static_cast<std::byte>(byte);
         check(byte_span(sample).first(256));

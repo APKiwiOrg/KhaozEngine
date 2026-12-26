@@ -2053,8 +2053,9 @@ exception types and rethrows any other. The native replay uses
 [tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
 
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
-and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
-implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+and the whole ordered sequence, excluding file headers. World data uses ARMv8 SHA-2 on macOS arm64 and
+supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
+The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
 

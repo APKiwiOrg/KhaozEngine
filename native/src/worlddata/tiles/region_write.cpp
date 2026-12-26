@@ -1,6 +1,5 @@
 #include "region_write.hpp"
 
-#include "../common/base64.hpp"
 #include "layer_list.hpp"
 #include "tile_math.hpp"
 
@@ -144,8 +143,10 @@ void write_plane(json::writer& out, const plane_bytes& layers) {
     }
     out.begin_object();
     for (std::size_t i = 0; i < layers.size(); ++i)
-        if (const auto& bytes = layers[i])
-            write_member(out, layer_names[i], encode_base64(*bytes));
+        if (const auto& bytes = layers[i]) {
+            out.name(layer_names[i]);
+            out.base64_value(*bytes, json::base64_form::string);
+        }
     out.end_object();
 }
 

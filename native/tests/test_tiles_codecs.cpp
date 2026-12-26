@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
+#include <iostream>
 #include <ostream>
 #include <stdexcept>
 #include <string_view>
@@ -15,6 +17,16 @@
 #include <vector>
 
 #include <doctest/doctest.h>
+
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#elif defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+#include <sys/auxv.h>
+#elif defined(_WIN32) && defined(_M_X64)
+#include <intrin.h>
+#elif defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+#include <cpuid.h>
+#endif
 
 namespace {
 
@@ -45,11 +57,79 @@ void check_digest(byte_span bytes, std::string_view expected_hex) {
     CHECK(std::equal(block_digest.begin(), block_digest.end(), expected.begin(), expected.end()));
 }
 
+detail::sha256_backend expected_sha256_backend() {
+    using enum detail::sha256_backend;
+#if defined(__APPLE__) && TARGET_OS_OSX && defined(__aarch64__)
+    return arm_sha2;
+#elif defined(__linux__) && defined(__aarch64__) && !defined(__ANDROID__)
+    const auto features = getauxval(AT_HWCAP);
+    if (std::endian::native == std::endian::little && (features & HWCAP_SHA2) && (features & HWCAP_ASIMD))
+        return arm_sha2;
+#elif defined(_WIN32) && defined(_M_X64)
+    std::array<int, 4> cpu{};
+    __cpuid(cpu.data(), 0);
+    if (cpu[0] >= 7) {
+        __cpuid(cpu.data(), 1);
+        const auto features = static_cast<unsigned>(cpu[2]);
+        __cpuidex(cpu.data(), 7, 0);
+        if ((features & (1U << 9U)) && (features & (1U << 19U)) && (static_cast<unsigned>(cpu[1]) & (1U << 29U)))
+            return x86_sha;
+    }
+#elif defined(__linux__) && defined(__x86_64__) && !defined(__ANDROID__)
+    unsigned eax{}, ebx{}, ecx{}, edx{};
+    if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) && (ecx & bit_SSSE3) && (ecx & bit_SSE4_1) &&
+        __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & bit_SHA))
+        return x86_sha;
+#endif
+    return portable;
+}
+
 TEST_CASE("SHA-256 preserves the raw digest bytes" * doctest::test_suite("tiles_codecs")) {
     check_digest({}, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
     check_digest(hex_bytes("616263"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     check_digest(hex_bytes("610062"), "59b271ae1bbcb1d31d41929817f4b16fb439eb4f31520b5ad1d5ce98920a7138");
     check_digest(hex_bytes("00017f80feff"), "a1d8748d0dbe0c9f4f6769346e7b14f8c57cbd636ef40dd40a21b96d7e78aa39");
+    constexpr std::string_view two_blocks = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
+    check_digest(std::as_bytes(std::span(two_blocks)),
+                 "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1");
+}
+
+TEST_CASE("SHA-256 selects the backend supported by this processor" * doctest::test_suite("tiles_codecs")) {
+    using enum detail::sha256_backend;
+    const auto expected = expected_sha256_backend();
+    const auto selected = detail::selected_sha256_backend();
+    const char* name = selected == arm_sha2  ? "ARMv8 SHA-2"
+                       : selected == x86_sha ? "x86 SHA extensions"
+                                             : "portable HACL*";
+    std::cout << "SHA-256 selected " << name << '\n';
+    if (expected != arm_sha2)
+        std::cout << "SHA-256 skipped ARMv8 SHA-2 (unavailable)\n";
+    if (expected != x86_sha)
+        std::cout << "SHA-256 skipped x86 SHA extensions (unavailable)\n";
+    CHECK(selected == expected);
+}
+
+TEST_CASE("SHA-256 agrees with HACL for arbitrary alignment and message length" * doctest::test_suite("tiles_codecs")) {
+    constexpr auto large = std::size_t{1024} * 1024;
+    std::vector<std::byte> input(large + 15);
+    std::uint32_t random = 977;
+    for (auto& byte : input) {
+        random = random * 1664525U + 1013904223U;
+        byte = static_cast<std::byte>(random >> 24U);
+    }
+    const auto check = [&](std::size_t offset, std::size_t length) {
+        CAPTURE(offset);
+        CAPTURE(length);
+        const auto bytes = byte_span(input).subspan(offset, length);
+        digest256 portable{};
+        khaoz_hacl_sha256(bytes.data(), bytes.size(), portable.data(), false);
+        REQUIRE(sha256(bytes) == portable);
+    };
+    for (std::size_t alignment = 0; alignment < 16; ++alignment) {
+        for (std::size_t length = 0; length <= 300; ++length)
+            check(alignment, length);
+        check(alignment, large);
+    }
 }
 
 TEST_CASE("SHA-256 finalizes across block and padding boundaries" * doctest::test_suite("tiles_codecs")) {

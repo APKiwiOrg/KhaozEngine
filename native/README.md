@@ -1077,8 +1077,8 @@ shipping binary, native test binaries from the qualified Linux build and managed
 tests from the product build. The tests run with the Khronos validation layer armed and check
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
-The screen effects fault tests list them the same way, and the job uploads every render TRX, so a
-hosted failure keeps its messages. The timeout fixture holds work behind a real timeline semaphore
+The screen effects fault tests list them the same way. The render jobs upload their TRX files to
+keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
@@ -1092,7 +1092,13 @@ in `Gpu/`, and Render.Tests is the only selected native test or project. The gat
 the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
 `vulkan-textured-results`.
 
-When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
+When the run also builds native code, `Test: native-gpu-faults-linux-x64` runs the renderer fault
+suite beside it in three parallel parts. Each part uses the staged library and the wait fixture
+under lavapipe with sync validation. Each validates its exact required rows and uploads
+`vulkan-render-faults-<part>`. `CI passed` requires a successful matrix and checks the TRX from all
+three parts. Candidate runs that reuse a native stage skip this matrix.
+
+`Test: native-gpu-sanitized-linux-x64` also runs when native code is built. It builds its
 own ASan and UBSan library, repeats the C++ backend test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient

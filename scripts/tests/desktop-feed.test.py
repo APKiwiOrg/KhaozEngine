@@ -52,6 +52,7 @@ PACKAGE_ARTIFACT = "khaoz-native-package"
 PARTS = {f"Build: native-{rid}": f"khaoz-native-stage-{rid}" for rid in LIBRARIES}
 TEST_JOBS = ("Scope", "Linux x64 product", "macOS ARM64 water", "Test: native-lint",
              "Test: native-gpu-linux-x64", "Test: native-gpu-sanitized-linux-x64", "Test: native-gpu-osx-arm64",
+             *(f"Test: native-gpu-faults-linux-x64 ({part})" for part in (1, 2, 3)),
              "Test: native-smoke-unsupported", "CI passed",
              *(f"Test: native-smoke-{rid}" for rid in LIBRARIES))
 TARGET_RID = "linux-arm64"
@@ -201,8 +202,9 @@ class ProductFixture:
                 continue
             if fault == "missing-test-job" and name == "Test: native-gpu-sanitized-linux-x64":
                 continue
+            conclusion = "cancelled" if fault == "cancelled-fault-part" and name == "Test: native-gpu-faults-linux-x64 (2)" else "success"
             job = {"name": name, "id": job_id, "run_id": RUN, "run_attempt": ATTEMPT,
-                   "head_sha": commit, "status": "completed", "conclusion": "success", "steps": []}
+                   "head_sha": commit, "status": "completed", "conclusion": conclusion, "steps": []}
             jobs.append(job)
             artifact = PARTS.get(name, PACKAGE_ARTIFACT if name == PACKAGE_JOB else None)
             if artifact is None:
@@ -312,6 +314,7 @@ class DesktopFeedTests(unittest.TestCase):
             "wrong-branch": ("WRONG_BRANCH", {"artifact": 110, "expected_branch": BRANCH, "actual_branch": "other-branch"}),
             "partial-stage": ("PARTIAL_STAGE", {"missing": ["Build: native-linux-arm64"]}),
             "missing-test-job": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-sanitized-linux-x64"]}),
+            "cancelled-fault-part": ("PRODUCT_RUN", {"missing": ["Test: native-gpu-faults-linux-x64 (2)"]}),
             "wrong-rid": ("WRONG_RID", {"expected": [TARGET_RID], "actual": ["linux-x64"]}),
             "stale-tree": ("STALE_TREE", {"rid": TARGET_RID, "actual": {"tree": "d" * 40}}),
             "extra-assets": ("EXTRA_ASSETS", {"extra": ["tools/extra.dll"]}),

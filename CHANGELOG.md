@@ -70,7 +70,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
   - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
     the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
-  - Reading one tile value takes up to 1 ns longer and the ground build of a region about 7 to 15%. A bake without a
+  - Reading one tile value takes up to 1 ns longer and the ground build of a region 2 to 5%. A bake without a
     ground rule of its own takes about a third of the time.
   - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
   - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.

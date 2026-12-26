@@ -24,10 +24,11 @@ internal sealed record PlantCase(FoliageFixture World, RectArea Area, string Lay
     internal MapQueryLimits? Limits { get; init; }
     internal MapPatchKey[] Unloaded { get; init; } = [];
 
-    internal MapFoliageGenerationContext Capture()
+    internal MapFoliageGenerationContext Capture(IMapSurfaceSource? source = null)
     {
-        MapEffectiveResources? resources = Unloaded.Length == 0 ? null : MapPrefabResolver.Expand(World.Document, World.Assets, new(), null,
-            new FilteredSurfaceSource(MapDocumentSurfaceSource.Capture(World.Document), Unloaded));
+        if (source is null && Unloaded.Length != 0)
+            source = new FilteredSurfaceSource(MapDocumentSurfaceSource.Capture(World.Document), Unloaded);
+        MapEffectiveResources? resources = source is null ? null : MapPrefabResolver.Expand(World.Document, World.Assets, new(), null, source);
         MapFoliageContextResult result = resources is null
             ? MapFoliageGenerationContext.Capture(World.Document, World.Assets, null, Limits)
             : MapFoliageGenerationContext.CaptureEffective(World.Document, World.Assets, resources, queryLimits: Limits);

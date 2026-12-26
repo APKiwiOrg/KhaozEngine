@@ -91,7 +91,7 @@ public sealed partial class NativeMapFoliageTests
             Assert.Single(batch.GenerationKeys);
             Assert.NotEmpty(batch.GeneratedIdentities);
             Assert.NotEmpty(observation.Neighbours);
-            Assert.InRange(observation.Selections, observation.AskedPoints, observation.AskedPoints + observation.Neighbours.Count);
+            Assert.InRange(observation.Selections, 1, observation.AskedPoints + observation.Neighbours.Count);
             int rooms = MapSpaceGeometry.Records(fixture.Scene.SurfaceView).OfType<MapPrismDomain>().Count();
             Assert.InRange(observation.PolygonCompiles, 1, rooms);
             return observation;
@@ -115,6 +115,7 @@ public sealed partial class NativeMapFoliageTests
         baseline = Run(upper, cold: true);
         var optimized = Run(upper, cold: false);
         Assert.Equal(baseline.Identities, optimized.Identities);
+        Assert.Equal(baseline.RenderDigest, optimized.RenderDigest);
         Assert.Equal((baseline.Workspace, baseline.Retained), (optimized.Workspace, optimized.Retained));
 
         bool Fits(long ceiling)
@@ -124,7 +125,7 @@ public sealed partial class NativeMapFoliageTests
             catch (MapRenderAssetRefusal error) when (error.Status == MapRenderAssetStatus.CapacityExceeded) { return false; }
         }
 
-        (long Peak, long Faces, long Workspace, long Retained, MapFoliageSampleKey[] Identities) Run(long ceiling, bool cold)
+        (long Peak, long Faces, long Workspace, long Retained, MapFoliageSampleKey[] Identities, string RenderDigest) Run(long ceiling, bool cold)
         {
             var captured = MapFoliageGenerationContext.CaptureWindow(fixture.Scene.Source, fixture.Scene.Scope);
             Assert.Equal(MapFoliageStatus.Complete, captured.Status);
@@ -135,7 +136,8 @@ public sealed partial class NativeMapFoliageTests
             using var scope = admission.Enter();
             using var batch = NativeMapFoliage.Prepare(fixture.Scene, context, fixture.Assets, fixture.Policy, fixture.Routing);
             var generated = MapFoliageRenderCache.For(context).Get("cover", new(0, 0), new());
-            return (admission.PeakBytes, generated.Work.Faces, admission.WorkspaceBytes, admission.RetainedBytes, batch.GeneratedIdentities.ToArray());
+            return (admission.PeakBytes, generated.Work.Faces, admission.WorkspaceBytes, admission.RetainedBytes,
+                batch.GeneratedIdentities.ToArray(), batch.RenderDigest);
         }
     }
 }

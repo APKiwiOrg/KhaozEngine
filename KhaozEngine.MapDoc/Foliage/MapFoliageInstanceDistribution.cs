@@ -8,11 +8,14 @@ namespace KhaozEngine.MapDoc.Foliage;
 public static partial class MapFoliageDistribution
 {
     internal static MapFoliageInstanceBatch GenerateInstances(MapFoliageGenerationContext context, string layerId,
-        MapFoliageChunkKey chunk, MapFoliageLimits? limits = null) => GenerateInstances((IMapFoliageInputs)context, layerId, chunk, limits);
+        MapFoliageChunkKey chunk, MapFoliageLimits? limits = null, RectArea? clipForTests = null,
+        Action<MapFoliageDecision>? observeForTests = null) =>
+        GenerateInstances((IMapFoliageInputs)context, layerId, chunk, limits, clipForTests, observeForTests);
     internal static MapFoliageInstanceBatch GenerateInstances(MapWindowFoliageContext context, string layerId,
         MapFoliageChunkKey chunk, MapFoliageLimits? limits = null) => GenerateInstances((IMapFoliageInputs)context, layerId, chunk, limits);
 
-    static MapFoliageInstanceBatch GenerateInstances(IMapFoliageInputs context, string layerId, MapFoliageChunkKey chunk, MapFoliageLimits? limits)
+    static MapFoliageInstanceBatch GenerateInstances(IMapFoliageInputs context, string layerId, MapFoliageChunkKey chunk,
+        MapFoliageLimits? limits, RectArea? clipForTests = null, Action<MapFoliageDecision>? observeForTests = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         var admitted = Limits(limits);
@@ -21,15 +24,16 @@ public static partial class MapFoliageDistribution
         try
         {
             var layer = Layer(context, layerId);
-            var area = Rectangle(layer, chunk);
+            var rectangle = Rectangle(layer, chunk);
+            var area = clipForTests ?? rectangle;
             context.RequireChunk(layer, chunk);
             var range = MapFoliageLatticeRange.Of(area.MinX, area.MinZ, area.MaxX, area.MaxZ, layer.Spacing);
             if (DemandDiagnostics.Check(context, "MapFoliageInstanceDistribution.MaxCandidates.1", "MaxCandidates", 0, (decimal)range.Count, admitted.MaxCandidates, range.Count > admitted.MaxCandidates, CapacityDemandLifetime.Cumulative, allowanceSource: admitted)) throw Refuse(MapFoliageStatus.CapacityExceeded, "chunk candidates");
             instances = new(layer.Id, layer.Policy, chunk, admitted);
             using var membership = Spaces.MapPreparedFoliageMembership.Begin();
             var evaluation = new Evaluation(context, layer, admitted, meter, membership: membership);
-            Scan(evaluation, range, area, static _ => true, null, instances);
-            string digest = KnownOffRaster(layer, area) ? MapFoliageDependencies.OffRaster(layer, chunk) : evaluation.Digest(chunk);
+            Scan(evaluation, range, area, static _ => true, observeForTests, instances);
+            string digest = KnownOffRaster(layer, rectangle) ? MapFoliageDependencies.OffRaster(layer, chunk) : evaluation.Digest(chunk);
             return instances.Freeze(digest, meter.Work());
         }
         catch (MapFoliageRefusal refusal)

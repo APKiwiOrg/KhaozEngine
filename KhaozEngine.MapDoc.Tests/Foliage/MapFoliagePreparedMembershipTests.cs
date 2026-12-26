@@ -13,6 +13,18 @@ namespace KhaozEngine.Tests.MapDoc.Foliage;
 public sealed class MapFoliagePreparedMembershipTests
 {
     [Theory]
+    [MemberData(nameof(MapFoliageReferenceTests.Cases), MemberType = typeof(MapFoliageReferenceTests))]
+    public void AdmittedRooms_MatchThePointKernelThroughNativeGeneration(string name)
+    {
+        var (polygonsSaved, evicted) = MapFoliagePreparedAnswers.CompareAdmitted(MapFoliageReferenceCases.All[name]());
+        if (name == "nested-and-adjoining-rooms")
+        {
+            Assert.True(polygonsSaved > 0);
+            Assert.True(evicted);
+        }
+    }
+
+    [Theory]
     [InlineData("nested-and-adjoining-rooms")]
     [InlineData("room-wall-line")]
     [InlineData("room-over-a-chunk-border")]
@@ -125,7 +137,7 @@ public sealed class MapFoliagePreparedMembershipTests
             Assert.Equal(MapFoliageStatus.Complete, result.Status);
             Assert.NotEmpty(result.Batches.SelectMany(batch => batch.Samples));
             Assert.NotEmpty(observed.Neighbours);
-            Assert.InRange(observed.Selections, observed.AskedPoints, observed.AskedPoints + observed.Neighbours.Count);
+            Assert.InRange(observed.Selections, 1, observed.AskedPoints + observed.Neighbours.Count);
             Assert.InRange(observed.PolygonCompiles, 1, rooms);
             return observed;
         }

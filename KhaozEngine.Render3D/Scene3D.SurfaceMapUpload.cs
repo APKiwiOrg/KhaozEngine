@@ -37,6 +37,7 @@ public sealed partial class Scene3D
     public void UnloadSurfaceMaps(in SurfaceMaps maps)
     {
         if (_disposalComplete) return;
+        RequireUploadOwnerThread();
         Release(maps.Albedo, default, default, default);
         Release(maps.Normal, maps.Albedo, default, default);
         Release(maps.Roughness, maps.Albedo, maps.Normal, default);

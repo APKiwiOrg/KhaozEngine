@@ -159,12 +159,17 @@ public sealed partial class Scene3D
     internal bool ReleaseMaterialTexture(TextureHandle handle)
     {
         if (!handle.IsValid || !_residentByList.TryGetValue(handle.ListIndex, out ResidentTexture? entry)) return false;
-        if (--entry.References > 0) return true;
+        RequireUploadOwnerThread();
+        if (entry.References > 1)
+        {
+            entry.References--;
+            return true;
+        }
+        RetireTexture(handle, entry.Lease);
         _residentByList.Remove(handle.ListIndex);
         if (entry.Identity is not null) _residentByIdentity.Remove(entry.Identity);
         _residentMaterialBytes -= entry.Bytes;
         entry.Fill = null;
-        RetireTexture(handle, entry.Lease);
         return true;
     }
 

@@ -1,4 +1,6 @@
+using System;
 using System.Numerics;
+using System.Threading;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -50,6 +52,47 @@ public sealed partial class NativeResidencyFaultTests
 
             void DrawFloor() => scene.Draw(floor, Matrix4x4.CreateTranslation(0f, -1f, 0f), Color.White);
         }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    [NativeRendererFaultTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void RefusedCancellationLeavesTheUploadForItsOwner(bool advance, bool closeScene)
+    {
+        using var faulty = new FaultyDevice();
+        using var uploads = new Uploads(faulty, RendererKind.Native);
+        var scene = uploads.Scene;
+        var idle = faulty.Live();
+        using var upload = uploads.Begin(UploadStage.ModelData);
+        var reservation = uploads.Reservation;
+        var staged = faulty.Live();
+        Assert.True(staged.Images > idle.Images);
+
+        Exception? failure = null;
+        var worker = new Thread(() => failure = Record.Exception(() =>
+        {
+            if (advance) upload.Advance(long.MaxValue);
+            else upload.Dispose();
+        }));
+        worker.Start();
+        worker.Join();
+        var refusal = Assert.IsType<NativeRendererException>(failure);
+        Assert.Equal(NativeRendererRefusal.WrongThread, refusal.Reason);
+        Assert.Equal(scene.NativeRendererTokenForTests, refusal.RendererToken);
+        Assert.Equal(0, reservation.ReleaseCount);
+        Assert.Equal(staged, faulty.Live());
+
+        if (closeScene) scene.Dispose();
+        else
+        {
+            upload.Dispose();
+            uploads.Settle();
+            Assert.Equal(idle, faulty.Live());
+        }
+        upload.Dispose();
+        Assert.Equal((1, 1), (reservation.ReleaseCount, reservation.DisposeCount));
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }
 }

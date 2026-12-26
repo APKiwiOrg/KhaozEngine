@@ -151,6 +151,10 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_DEPTH_LINES,
         .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.depth_lines.empty(); },
         .producer = "effects.line"},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_DISPLAY_FILLS,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.display_fills.empty(); },
+        .producer = "effects.line"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

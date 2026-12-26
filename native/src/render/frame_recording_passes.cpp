@@ -96,7 +96,7 @@ pass_list production_passes(recording_calls& calls) {
     const auto& ocean = *(calls.ocean = evolution.get());
     passes.push_back(std::move(evolution));
     passes.push_back(std::make_unique<water_pass>(ocean));
-    passes.push_back(std::make_unique<debug_vertex_pass>());
+    passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::depth_lines));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
@@ -113,6 +113,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<temporal_debug_view>(resolved));
     passes.push_back(std::make_unique<outline_pass>());
+    passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::display_fills));
     passes.push_back(std::make_unique<p1_lines>());
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;

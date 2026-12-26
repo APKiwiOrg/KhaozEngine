@@ -1583,7 +1583,8 @@ map when it has ocean water, and black one-texel textures for the parts that are
 
 Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
 model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
-the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. A frame looks the set up
+once for each mesh, because that search passes every set of the renderer, however many surfaces show the mesh. The set leaves with
 the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
 not drawn, and the ones behind it keep their slots.
 

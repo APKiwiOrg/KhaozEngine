@@ -4,24 +4,40 @@
 #include "renderer_state.hpp"
 #include "water_images.hpp"
 
+#include <algorithm>
 #include <array>
+#include <numeric>
+#include <utility>
 
 namespace khaoz::render {
 
 void bounded_water_draws::bind(pass_context& context, gfx::layout_handle layout) {
-    surfaces_.clear();
-    for (uint32_t slot = 0; const auto key : queued(context).meshes) {
-        const auto index = slot++;
-        const auto mesh = context.renderer.assets.mesh_for_packet(key);
-        if (!mesh || mesh->water_domain.resource == 0)
-            continue;
-        const std::array rows{gfx::resource_binding{transforms_.buffer().id(), 0, bounded_water_uniform_bytes},
-                              mesh->water_domain};
-        // A domain keeps the slot of its mesh, so its set outlives changes to the queue.
-        const auto domain = context.targets.passes().resource_set("water.bounded-domain", layout, rows,
-                                                                  static_cast<uint32_t>(mesh->token));
-        surfaces_.push_back({index, domain, mesh->vertices, mesh->indices, mesh->index_count, mesh->index_format});
+    const auto& meshes = queued(context).meshes;
+    by_mesh_.resize(meshes.size());
+    std::iota(by_mesh_.begin(), by_mesh_.end(), 0U);
+    std::ranges::sort(by_mesh_, {}, [&](uint32_t slot) { return std::pair{meshes[slot], slot}; });
+    surfaces_.assign(meshes.size(), {});
+    const surface* same = nullptr;
+    for (const auto slot : by_mesh_) {
+        auto& found = surfaces_[slot];
+        found = same != nullptr && meshes[same->slot] == meshes[slot] ? *same : find(context, layout, meshes[slot]);
+        found.slot = slot;
+        same = &found;
     }
+    std::erase_if(surfaces_, [](const surface& item) { return item.domain.id() == 0; });
+}
+
+bounded_water_draws::surface bounded_water_draws::find(pass_context& context, gfx::layout_handle layout,
+                                                       uint64_t key) const {
+    const auto mesh = context.renderer.assets.mesh_for_packet(key);
+    if (!mesh || mesh->water_domain.resource == 0)
+        return {};
+    const std::array rows{gfx::resource_binding{transforms_.buffer().id(), 0, bounded_water_uniform_bytes},
+                          mesh->water_domain};
+    // A domain keeps the slot of its mesh, so its set outlives changes to the queue.
+    const auto domain =
+        context.targets.passes().resource_set("water.bounded-domain", layout, rows, static_cast<uint32_t>(mesh->token));
+    return {0, domain, mesh->vertices, mesh->indices, mesh->index_count, mesh->index_format};
 }
 
 void bounded_water_draws::upload_transforms(const pass_context& context) const {

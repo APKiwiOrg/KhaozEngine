@@ -19,19 +19,22 @@ class bounded_water_draws {
 
   private:
     struct surface {
-        uint32_t slot;
-        gfx::set_handle domain;
+        uint32_t slot{};
+        gfx::set_handle domain; // Empty for a mesh that holds none or is gone.
         gfx::buffer_handle vertices;
         gfx::buffer_handle indices;
-        uint32_t index_count;
-        gfx::index_format index_format;
+        uint32_t index_count{};
+        gfx::index_format index_format{};
     };
+
+    [[nodiscard]] surface find(pass_context& context, gfx::layout_handle layout, uint64_t key) const;
 
     [[nodiscard]] static const bounded_water_images& queued(const pass_context& context) noexcept {
         return context.frame.images.water.bounded;
     }
 
     staged_buffer transforms_{{sizeof(bounded_water_slot), 4, gfx::buffer_usage::uniform}};
+    std::vector<uint32_t> by_mesh_; // The queued surfaces, those of one mesh together.
     std::vector<surface> surfaces_;
 };
 

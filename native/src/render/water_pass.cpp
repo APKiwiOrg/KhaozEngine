@@ -6,6 +6,9 @@
 #include "renderer_state.hpp"
 #include "water_column_copy.hpp"
 
+#include <algorithm>
+#include <iterator>
+
 namespace khaoz::render {
 namespace {
 
@@ -175,10 +178,12 @@ void water_pass::read_fields(pass_context& context) {
     if (sea.id() != 0)
         fields_.push_back(sea.id());
 
+    std::ranges::sort(fields_);
+    const auto repeated = std::ranges::unique(fields_);
+    fields_.erase(repeated.begin(), repeated.end());
+
     std::vector<uint64_t> unread;
-    for (const auto field : recorded_fields_)
-        if (std::ranges::find(fields_, field) == fields_.end())
-            unread.push_back(field);
+    std::ranges::set_difference(recorded_fields_, fields_, std::back_inserter(unread));
     if (!unread.empty())
         context.targets.passes().release_sets_naming(unread);
 }

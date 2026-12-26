@@ -1242,7 +1242,9 @@ a `Render3DPreview` drawn by the 2D pass, scenes disposed unused or with their l
 with a live scene. Each frame that is read has to have a drawable on `layer` and none in a hidden window. The game rows
 run `GameApp3D` through `AppWindow.Run` for 120 frames with a HUD, a preview and a resize, and compare three frames that
 a capture tap reads. The first frame after a resize still goes into the old extent on both renderers, because Metal
-applies a new extent with the next present.
+applies a new extent with the next present. The resize scenario requires that order of extents. Its HUD stands on eighths
+of the frame and its sizes in points divide by eight, so the HUD fills whole pixels of the old extent too, both on the
+hosted Mac with one pixel per point and on a Retina display with two.
 
 The visible rows show a window for a few seconds and can take the focus, so they need
 `KE_METAL_VISIBLE_WINDOW_DIR`, the absolute path of a folder. They write their captures and a `result.<host>.json`

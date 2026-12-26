@@ -19,6 +19,7 @@
     <ProjectReference Include="../KhaozEngine.Terrain/KhaozEngine.Terrain.csproj" />
     <ProjectReference Include="../KhaozEngine.MapDoc/KhaozEngine.MapDoc.csproj" />
     <ProjectReference Include="../KhaozEngine.TileWorld/KhaozEngine.TileWorld.csproj" />
+    <ProjectReference Include="../KhaozEngine.TileWorld.Editing/KhaozEngine.TileWorld.Editing.csproj" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

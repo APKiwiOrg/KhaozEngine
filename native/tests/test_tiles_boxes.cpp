@@ -171,9 +171,9 @@ struct raised_corner {
 region_block level(region_coord coord, std::int16_t height_cm, const std::vector<raised_corner>& corners = {},
                    std::size_t planes = 1) {
     auto body = test::empty_region(coord, planes);
-    auto& heights = body.planes.front().heights.emplace(tiles_per_region, height_cm);
+    body.planes.front().heights.emplace(tiles_per_region, height_cm);
     for (const auto& corner : corners)
-        heights.at(corner.z * 64 + corner.x) = corner.height_cm;
+        test::set_tile(body.planes.front().heights, corner.z * 64 + corner.x, corner.height_cm);
     return body;
 }
 

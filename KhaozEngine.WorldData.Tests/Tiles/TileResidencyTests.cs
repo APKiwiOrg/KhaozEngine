@@ -508,7 +508,7 @@ public sealed class TileResidencyTests
         var doc = source.Document;
         var body = source.EnsureLoaded(A)!;
         var other = doc.GetOrCreateRegion(new(2, 0));
-        other.Planes[0].Heights = new short[TileRegion.TileCount];
+        other.Planes[0].Heights = new(TileRegion.TileCount);
         other.Planes[0].Heights![0] = 7;
         TileWorldFile.Save(doc, files.Directory);
         var journal = doc.StartTileTracking();

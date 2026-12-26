@@ -12,6 +12,11 @@ namespace KhaozEngine.Tests.WorldData;
 /// <summary>Fresh worlds for product reads, the managed twins of native/tests/tiles_product_fixture.hpp, and the comparison of every product of two worlds.</summary>
 internal static class TileProductFixture
 {
+    internal static void Fill<T>(this TileLayer<T> layer, T value) where T : unmanaged, IEquatable<T>
+    {
+        for (int i = 0; i < layer.Length; i++) layer[i] = value;
+    }
+
     /// <summary>Soil on key 9, water on key 4 and a two by one archetype "oak" with a deck behind a null surface slot.</summary>
     internal static TileWorldCatalogs Catalogs()
     {
@@ -38,9 +43,9 @@ internal static class TileProductFixture
         {
             var region = document.GetOrCreateRegion(new(rx, 0));
             var ground = region.Planes[0];
-            Array.Fill(ground.Heights = new short[TileRegion.TileCount], (short)25);
-            Array.Fill(ground.Underlay = new ushort[TileRegion.TileCount], (ushort)9);
-            ground.Settings = new byte[TileRegion.TileCount];
+            (ground.Heights = new(TileRegion.TileCount)).Fill((short)25);
+            (ground.Underlay = new(TileRegion.TileCount)).Fill((ushort)9);
+            ground.Settings = new(TileRegion.TileCount);
             ground.Heights[marked] = -40;
             ground.Underlay[marked] = 4;
             ground.Settings[marked] = (byte)TileSettings.Blocked;
@@ -55,7 +60,7 @@ internal static class TileProductFixture
         var document = new TileWorldDocument { PlaneCount = 1 };
         var plane = document.GetOrCreateRegion(default).Planes[0];
         plane.Heights = [1];
-        plane.Settings = new byte[TileRegion.TileCount + 1];
+        plane.Settings = new(TileRegion.TileCount + 1);
         plane.OverlayShape = [];
         return document;
     }
@@ -65,7 +70,7 @@ internal static class TileProductFixture
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
         var region = document.GetOrCreateRegion(default);
-        Array.Fill(region.Planes[0].Heights = new short[TileRegion.TileCount], (short)12);
+        (region.Planes[0].Heights = new(TileRegion.TileCount)).Fill((short)12);
         region.Objects.Add(null!);
         region.Markers.Add(null!);
         return document;

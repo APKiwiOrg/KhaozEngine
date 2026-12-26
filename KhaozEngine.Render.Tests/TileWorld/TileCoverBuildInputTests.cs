@@ -38,12 +38,12 @@ public sealed class TileCoverBuildInputTests
         foreach (TileRegion region in document.Regions.Values)
             foreach (TilePlaneData plane in region.Planes)
             {
-                if (plane.Heights is { } heights) Array.Fill(heights, (short)900);
-                if (plane.Underlay is { } underlay) Array.Fill(underlay, (ushort)2);
-                if (plane.Overlay is { } overlay) Array.Fill(overlay, (ushort)1);
-                if (plane.OverlayShape is { } shape) Array.Fill(shape, (byte)TileOverlayShape.Full);
-                if (plane.OverlayRotation is { } rotation) Array.Fill(rotation, (byte)3);
-                if (plane.Settings is { } settings) Array.Fill(settings, (byte)TileSettings.Indoors);
+                if (plane.Heights is { } heights) Fill(heights, (short)900);
+                if (plane.Underlay is { } underlay) Fill(underlay, (ushort)2);
+                if (plane.Overlay is { } overlay) Fill(overlay, (ushort)1);
+                if (plane.OverlayShape is { } shape) Fill(shape, (byte)TileOverlayShape.Full);
+                if (plane.OverlayRotation is { } rotation) Fill(rotation, (byte)3);
+                if (plane.Settings is { } settings) Fill(settings, (byte)TileSettings.Indoors);
             }
         foreach (TileObject obj in document.AllObjects())
         {
@@ -69,6 +69,11 @@ public sealed class TileCoverBuildInputTests
         document.SetFoliageLayer(layer.WithDensity(new byte[layer.Width * layer.Height]));
         document.RemoveFoliageLayer("upper");
         Assert.Equal(expectedAtCapture, input.Build());
+
+        static void Fill<T>(TileLayer<T> layer, T value) where T : unmanaged, IEquatable<T>
+        {
+            for (int i = 0; i < layer.Length; i++) layer[i] = value;
+        }
     }
 
     [Fact]
@@ -168,8 +173,8 @@ internal static class TileCoverTestWorld
                 for (int plane = 0; plane < 2; plane++)
                 {
                     TilePlaneData data = region.Planes[plane];
-                    data.Underlay = Enumerable.Repeat((ushort)1, TileRegion.TileCount).ToArray();
-                    data.Heights = new short[TileRegion.TileCount];
+                    data.Underlay = new(Enumerable.Repeat((ushort)1, TileRegion.TileCount).ToArray());
+                    data.Heights = new(TileRegion.TileCount);
                     for (int z = 0; z < TileRegion.Size; z++)
                         for (int x = 0; x < TileRegion.Size; x++)
                             data.Heights[TilePlaneData.Index(x, z)] = (short)(plane * 300 +

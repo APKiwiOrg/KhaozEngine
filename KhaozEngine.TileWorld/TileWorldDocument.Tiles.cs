@@ -1,3 +1,5 @@
+using System;
+
 namespace KhaozEngine.TileWorld;
 
 public sealed partial class TileWorldDocument
@@ -8,12 +10,17 @@ public sealed partial class TileWorldDocument
         return RegionAt(x, z)?.Plane(plane);
     }
 
-    TilePlaneData WritablePlaneAt(int x, int z, int plane)
+    TileRegion WritableRegionAt(int x, int z, int plane)
     {
         RequirePlane(plane);
-        TileRegion r = RequireRegion(x, z);
-        r.Dirty = true;
-        return r.Plane(plane);
+        return RequireRegion(x, z);
+    }
+
+    // The mark comes last, so a write that fails leaves none.
+    static void Write<T>(TileRegion region, TileLayer<T> layer, int x, int z, T value) where T : unmanaged, IEquatable<T>
+    {
+        layer[LocalIndex(x, z)] = value;
+        region.Dirty = true;
     }
 
     static int LocalIndex(int x, int z) =>
@@ -22,29 +29,46 @@ public sealed partial class TileWorldDocument
     /// <summary>Ground material id at this tile, 0 outside any loaded region.</summary>
     public ushort GetUnderlay(int x, int z, int plane) => PlaneAt(x, z, plane)?.Underlay?[LocalIndex(x, z)] ?? 0;
     /// <summary>Sets the ground material id, allocating the layer on first write.</summary>
-    public void SetUnderlay(int x, int z, int plane, ushort id) => WritablePlaneAt(x, z, plane).UnderlayOrAlloc()[LocalIndex(x, z)] = id;
+    public void SetUnderlay(int x, int z, int plane, ushort id)
+    {
+        TileRegion r = WritableRegionAt(x, z, plane);
+        Write(r, r.Plane(plane).UnderlayOrAlloc(), x, z, id);
+    }
 
     /// <summary>Overlay material id at this tile, 0 for none.</summary>
     public ushort GetOverlay(int x, int z, int plane) => PlaneAt(x, z, plane)?.Overlay?[LocalIndex(x, z)] ?? 0;
     /// <summary>Sets the overlay material id, allocating the layer on first write.</summary>
-    public void SetOverlay(int x, int z, int plane, ushort id) => WritablePlaneAt(x, z, plane).OverlayOrAlloc()[LocalIndex(x, z)] = id;
+    public void SetOverlay(int x, int z, int plane, ushort id)
+    {
+        TileRegion r = WritableRegionAt(x, z, plane);
+        Write(r, r.Plane(plane).OverlayOrAlloc(), x, z, id);
+    }
 
     /// <summary>How the overlay cuts this tile, Full outside any loaded region.</summary>
     public TileOverlayShape GetOverlayShape(int x, int z, int plane) =>
         (TileOverlayShape)(PlaneAt(x, z, plane)?.OverlayShape?[LocalIndex(x, z)] ?? 0);
     /// <summary>Sets the overlay cut shape, allocating the layer on first write.</summary>
-    public void SetOverlayShape(int x, int z, int plane, TileOverlayShape shape) =>
-        WritablePlaneAt(x, z, plane).OverlayShapeOrAlloc()[LocalIndex(x, z)] = (byte)shape;
+    public void SetOverlayShape(int x, int z, int plane, TileOverlayShape shape)
+    {
+        TileRegion r = WritableRegionAt(x, z, plane);
+        Write(r, r.Plane(plane).OverlayShapeOrAlloc(), x, z, (byte)shape);
+    }
 
     /// <summary>Quarter turns applied to the overlay shape, 0..3.</summary>
     public int GetOverlayRotation(int x, int z, int plane) => PlaneAt(x, z, plane)?.OverlayRotation?[LocalIndex(x, z)] ?? 0;
     /// <summary>Sets the overlay quarter turns, masked into 0..3.</summary>
-    public void SetOverlayRotation(int x, int z, int plane, int rotation) =>
-        WritablePlaneAt(x, z, plane).OverlayRotationOrAlloc()[LocalIndex(x, z)] = (byte)(rotation & 3);
+    public void SetOverlayRotation(int x, int z, int plane, int rotation)
+    {
+        TileRegion r = WritableRegionAt(x, z, plane);
+        Write(r, r.Plane(plane).OverlayRotationOrAlloc(), x, z, (byte)(rotation & 3));
+    }
 
     /// <summary>Authored flags on this tile, None outside any loaded region.</summary>
     public TileSettings GetSettings(int x, int z, int plane) => (TileSettings)(PlaneAt(x, z, plane)?.Settings?[LocalIndex(x, z)] ?? 0);
     /// <summary>Sets the authored flags, allocating the layer on first write.</summary>
-    public void SetSettings(int x, int z, int plane, TileSettings settings) =>
-        WritablePlaneAt(x, z, plane).SettingsOrAlloc()[LocalIndex(x, z)] = (byte)settings;
+    public void SetSettings(int x, int z, int plane, TileSettings settings)
+    {
+        TileRegion r = WritableRegionAt(x, z, plane);
+        Write(r, r.Plane(plane).SettingsOrAlloc(), x, z, (byte)settings);
+    }
 }

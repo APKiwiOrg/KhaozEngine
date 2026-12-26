@@ -118,7 +118,7 @@ TEST_CASE("TrustedRowsMatchFrozenInputs" * doctest::test_suite("tiles_live")) {
 TEST_CASE("LiveCoverageOwnsBytesAndRejectsIncompatibleBodies" * doctest::test_suite("tiles_live")) {
     const khaoz::fp::FpScope scope;
     region_block body;
-    body.planes.emplace_back().heights = {42};
+    body.planes.emplace_back().heights.emplace(1, std::int16_t{42});
     auto raw = encode_region_rows(body);
     constexpr std::string_view expected_canonical =
         R"({"rx":0,"rz":0,"planes":[{"heights":"KgA="}],"objects":[],"markers":[]})";

@@ -15,6 +15,8 @@ namespace KhaozEngine.TileWorld.Editing;
 public sealed class CompositeCommand : ITileCommand
 {
     readonly IReadOnlyList<ITileCommand> _commands;
+    // How many children, from the back, are taken back since the last apply. Not every command can be reverted twice.
+    int _reverted;
 
     /// <summary>Creates the composite from the children, in the order they should apply.</summary>
     public CompositeCommand(string label, IReadOnlyList<ITileCommand> commands)
@@ -46,6 +48,7 @@ public sealed class CompositeCommand : ITileCommand
     public void Apply(TileWorldDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
+        _reverted = 0;
         for (int i = 0; i < _commands.Count; i++)
         {
             try
@@ -64,12 +67,11 @@ public sealed class CompositeCommand : ITileCommand
         }
     }
 
-    /// <summary>Reverts the children in reverse order, so a later child's undo runs before the earlier one it
-    /// was built on top of.</summary>
+    /// <summary>Reverts the children in reverse order. After a child that threw, the next call goes on at that child.</summary>
     public void Revert(TileWorldDocument doc)
     {
         ArgumentNullException.ThrowIfNull(doc);
-        for (int i = _commands.Count - 1; i >= 0; i--) _commands[i].Revert(doc);
+        for (; _reverted < _commands.Count; _reverted++) _commands[_commands.Count - 1 - _reverted].Revert(doc);
     }
 
     /// <summary>Never merges. A composite is already a whole authored operation, so coalescing two of them

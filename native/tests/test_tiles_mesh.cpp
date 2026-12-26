@@ -70,9 +70,9 @@ constexpr float metres_per_tile = 1.3F;
 /// Soil on the listed tiles, void elsewhere and no other layer.
 region_block soil_at(region_coord coord, const std::vector<std::size_t>& tiles) {
     auto body = test::empty_region(coord);
-    auto& underlay = body.planes.front().underlay.emplace(tile_count, std::uint16_t{0});
+    body.planes.front().underlay.emplace(tile_count);
     for (const auto tile : tiles)
-        underlay.at(tile) = 9;
+        test::set_tile(body.planes.front().underlay, tile, 9);
     return body;
 }
 
@@ -198,8 +198,8 @@ TEST_SUITE("tiles_mesh") {
                 coord, {tile_index(0, 0), tile_index(5, 0), tile_index(9, 0), tile_index(3, 2), tile_index(63, 63)});
             auto& plane = body.planes.front();
             plane.heights.emplace(tile_count, std::int16_t{25});
-            plane.settings.emplace(tile_count, std::uint8_t{0})[tile_index(5, 0)] = tile_setting::NoDraw;
-            plane.overlay.emplace(tile_count, std::uint16_t{0})[tile_index(9, 0)] = 6;
+            test::set_tile(plane.settings, tile_index(5, 0), tile_setting::NoDraw);
+            test::set_tile(plane.overlay, tile_index(9, 0), 6);
             plane.overlay_shape.emplace(tile_count, tile_cut::CornerQuarter);
             return body;
         };

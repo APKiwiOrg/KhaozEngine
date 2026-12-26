@@ -1,11 +1,27 @@
 using System;
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
 namespace KhaozEngine.TileWorld;
 
 /// <summary>Base64 of little-endian element bytes, the on-disk form of every dense layer.</summary>
 internal static class TileLayerCodec
 {
+    // The native library has no big-endian build, so the bytes of a layer are the bytes of the file.
+    /// <summary>Encodes a layer of a region, null for one that is not authored.</summary>
+    public static string? Encode<T>(TileLayer<T>? layer) where T : unmanaged, IEquatable<T>
+    {
+        if (layer is null) return null;
+        using var read = layer.Read();
+        return Convert.ToBase64String(MemoryMarshal.AsBytes(read.Values));
+    }
+
+    /// <summary>Decodes a layer of a region, carrying its layer, source and plane on a refusal.</summary>
+    public static TileLayer<T> Decode<T>(string b64, int expectedCount, string layerName, string? sourceName, int? plane)
+        where T : unmanaged, IEquatable<T> =>
+        new(MemoryMarshal.Cast<byte, T>(Bytes(b64, expectedCount * Unsafe.SizeOf<T>(), layerName, sourceName, plane)));
+
     /// <summary>Encodes a height layer.</summary>
     public static string Encode(ReadOnlySpan<short> values)
     {

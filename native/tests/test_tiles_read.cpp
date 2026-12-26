@@ -129,7 +129,7 @@ TEST_SUITE("tiles_read") {
         // The worlds go on. The leases stay on the versions that they were taken for. The catalog stays selected, so
         // the newer version would admit the same request.
         world.same_catalog = true;
-        channels::set_tile(channels::resident(world, home).planes.at(1).heights, 5, std::int16_t{900});
+        test::set_tile(channels::resident(world, home).planes.at(1).heights, 5, std::int16_t{900});
         const auto second = tile_owner->publish(world);
         CHECK(second.context.expected_lineage == first.context.expected_lineage);
         CHECK(second.context.expected_binding == first.context.expected_binding);

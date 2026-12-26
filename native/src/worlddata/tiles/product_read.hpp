@@ -124,7 +124,7 @@ void fail_argument(product_outcome& outcome, khaoz_tiles_outcome_parameter param
 
 /// A layer with a plain getter. Heights, the only signed layer, need the corner's owner and the plane lift.
 template <std::unsigned_integral T> struct tile_layer {
-    std::optional<std::vector<T>> region_plane::* values;
+    std::optional<layer<T>> region_plane::* values;
     khaoz_tiles_outcome_field field;
 };
 

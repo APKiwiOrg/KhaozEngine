@@ -15,6 +15,8 @@ public sealed class TileEditingDocument
     const int Unreachable = -1;
 
     int _savedMarker;
+    // An undo or redo that threw can leave a part of its step anywhere in the document. No depth names one state after that.
+    bool _depthsLost;
     readonly List<TileDirtyRect> _pending = new();
 
     /// <summary>Opens a document for editing against the catalogs its content is authored with, baking the
@@ -43,7 +45,8 @@ public sealed class TileEditingDocument
 
     /// <summary>True after any un-undone command since the last <see cref="MarkSaved"/>. Tracked by history
     /// position, so undoing back to the saved point clears it. If a fresh edit discards the history branch that
-    /// held the saved point, the saved state becomes unreachable and this stays true until the next save.</summary>
+    /// held the saved point, the saved state becomes unreachable and this stays true until the next save. An undo or
+    /// redo that throws counts as a change, and after one every later change stays dirty until the next save.</summary>
     public bool IsDirty => History.UndoDepth != _savedMarker;
 
     /// <summary>The tile rects, per plane, that changed since the last <see cref="AcknowledgeRebuilds"/>, in the
@@ -88,9 +91,19 @@ public sealed class TileEditingDocument
     {
         ITileCommand? command = History.PeekUndo();
         if (command is not null) RequireKnownPlanes(command);
-        if (!History.Undo(Document)) return false;
+        try
+        {
+            if (!History.Undo(Document)) return false;
+        }
+        catch when (command is not null)
+        {
+            StoppedHalfWay(command);
+            throw;
+        }
         if (command is not null)
         {
+            // Every way back to a depth that was left goes through an undo, so this one place is enough.
+            if (_depthsLost) _savedMarker = Unreachable;
             RefreshCollision(command);
             CommandUndone?.Invoke(command);
         }
@@ -103,7 +116,15 @@ public sealed class TileEditingDocument
     {
         ITileCommand? command = History.PeekRedo();
         if (command is not null) RequireKnownPlanes(command);
-        if (!History.Redo(Document)) return false;
+        try
+        {
+            if (!History.Redo(Document)) return false;
+        }
+        catch when (command is not null)
+        {
+            StoppedHalfWay(command);
+            throw;
+        }
         if (command is not null)
         {
             RefreshCollision(command);
@@ -127,6 +148,20 @@ public sealed class TileEditingDocument
 
     /// <summary>Clears the accumulated <see cref="PendingRebuilds"/> once the renderer has consumed them.</summary>
     public void AcknowledgeRebuilds() => _pending.Clear();
+
+    void StoppedHalfWay(ITileCommand command)
+    {
+        _depthsLost = true;
+        _savedMarker = Unreachable;
+        try
+        {
+            RefreshCollision(command);
+        }
+        catch (Exception)
+        {
+            // The caller gets the failure of the step, which explains this one too.
+        }
+    }
 
     // Rebakes one rect per plane the command reports and records the same rects for the renderer. Called AFTER
     // the history call, so the document already holds the post-edit state the rebake re-derives from. The plane

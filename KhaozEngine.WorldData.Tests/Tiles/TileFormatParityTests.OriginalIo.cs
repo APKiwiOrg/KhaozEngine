@@ -1,10 +1,8 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
 using System.Text.Json.Nodes;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
@@ -263,23 +261,6 @@ public sealed partial class TileFormatParityTests
         }, gate.GetProperty("managedOnly").EnumerateArray().Select(name => name.GetString()));
     }
 
-    [Fact]
-    public Task OrdinaryCornerHeightNeedsNoNativeLibrary() =>
-        NativeTestProcess.RunWithoutLibrary(typeof(TileFormatParityTests).Assembly, "tile-managed-height");
-
-    internal static void ReadManagedHeight()
-    {
-        Assert.False(NativeLibrary.TryLoad("khaoz_native", typeof(TileWorldDocument).Assembly,
-            DllImportSearchPath.SafeDirectories | DllImportSearchPath.AssemblyDirectory, out _));
-        var doc = new TileWorldDocument { PlaneCount = 2 };
-        var plane = doc.GetOrCreateRegion(default).Planes[0];
-        plane.Heights = new short[TileRegion.TileCount];
-        plane.Heights[0] = -123;
-        Assert.Equal(-123, doc.CornerHeightCm(0, 0, 0));
-        plane.Heights[0] = 51;
-        Assert.Equal(51, doc.CornerHeightCm(0, 0, 0));
-    }
-
     private static string FormatFile(string name) => Path.Combine(TileOracleRunner.FixtureRoot, "format1", name);
 
     private static void CopyCatalogs(string directory)
@@ -301,7 +282,7 @@ public sealed partial class TileFormatParityTests
         doc.SetOverlayShape(11, 11, 0, TileOverlayShape.DiagonalHalf);
         doc.SetOverlayRotation(11, 11, 0, 3);
         doc.SetSettings(12, 12, 0, TileSettings.Indoors);
-        doc.GetRegion(default)!.Planes[2].Heights = new short[TileRegion.TileCount];
+        doc.GetRegion(default)!.Planes[2].Heights = new(TileRegion.TileCount);
         doc.SetUnderlay(70, 5, 1, 2);
         doc.AddObject("A", 3, 4, 0, 1, ["z", "a", "z"]);
         doc.AddObject("B", 65, 4, 0, 2);
@@ -545,11 +526,11 @@ public sealed partial class TileFormatParityTests
         Check(CanonicalIdentity);
         Assert.Null(actual.Planes[1].Heights);
         Assert.Equal(new short[TileRegion.TileCount], actual.Planes[2].Heights);
-        static ushort[] Edit(TileRegion region)
+        static TileLayer<ushort> Edit(TileRegion region)
         {
             region.Planes[0].Heights![0] = -5;
             Assert.Single(region.Objects).Tags!.Add("direct");
-            return region.Planes[1].Overlay = new ushort[TileRegion.TileCount];
+            return region.Planes[1].Overlay = new(TileRegion.TileCount);
         }
         var heldControl = Edit(expected);
         var held = Edit(actual);
@@ -645,11 +626,11 @@ public sealed partial class TileFormatParityTests
         Assert.Equal("dock", reopened.FindMarker("dock")!.Name);
         Assert.Equal((ushort)9, reopened.GetUnderlay(70, 6, 0));
 
-        reloaded.Planes[1].Settings = new byte[TileRegion.TileCount];
+        reloaded.Planes[1].Settings = new(TileRegion.TileCount);
         Assert.NotNull(reloaded.Planes[1].Settings);
         _ = TileWorldHash.OfRegion(reloaded);
         Assert.Null(reloaded.Planes[1].Settings);
-        reloaded.Planes[1].Underlay = new ushort[TileRegion.TileCount];
+        reloaded.Planes[1].Underlay = new(TileRegion.TileCount);
         _ = TileWorldHash.OfWorld(doc);
         Assert.Null(reloaded.Planes[1].Underlay);
         Assert.NotNull(reloaded.Planes[2].Heights);

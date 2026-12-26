@@ -186,6 +186,8 @@ TEST_SUITE("RenderPackers") {
         CHECK(packet.refusal() == 0);
         packet.required.bits |= feature_bit(KHAOZ_RENDER_FEATURE_RESERVED_1);
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_RESERVED_1);
+        packet.required.bits = feature_bit(KHAOZ_RENDER_FEATURE_PARTICLES);
+        CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_PARTICLES);
         packet.required.bits = 0;
         packet.transition.style = 2;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TRANSITION);

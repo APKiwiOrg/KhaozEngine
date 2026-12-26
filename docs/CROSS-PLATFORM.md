@@ -764,6 +764,10 @@ and particles have pairs of their own outside this matrix. Particle pairs check 
 uploads and the atlas-pair runs on every frame. The direct fixtures also exercise particles in temporal debug
 views and at a far render origin. A frame is still refused for lit visibility and for a live mesh or skin
 whose material maps name a texture the scene does not hold.
+`NativeRendererCombinedSceneTests` draws every effect over water in fog on each output, and a village that
+mixes ground, foliage, water, an interior cut, highlights and effects while its camera moves, its render size
+changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
+clock runs the sea at the frame's own time.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
 `TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
 without starting a native tile read or its edit journal.
@@ -1191,11 +1195,11 @@ scenes use the committed grids with either renderer. Paired billboard, beam and 
 the packet digest, expanded vertices and pixels, including fogged and temporal frames. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
 both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
-and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
-`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
-`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
-candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
-snapshot's two-frame minimum. Golden bakes use
+and must differ from it when the render origin is switched off. `NativeRendererRosterTests` holds that
+every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
+which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
+and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
+the final-frame snapshot's two-frame minimum. Golden bakes use
 `renderer=managed`. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 

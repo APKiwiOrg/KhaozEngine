@@ -32,7 +32,8 @@ public sealed class TemporalFixture : IDisposable
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
     internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device,
-        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false, RendererKind? renderer = null)
+        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false, RendererKind? renderer = null,
+        bool keepNativeUploads = false)
     {
         Device = device ?? (_ownedGpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
         if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: recordProgramSets);
@@ -42,7 +43,7 @@ public sealed class TemporalFixture : IDisposable
         _commands = f.CreateCommandList();
         DisplayWidth = displayWidth;
         DisplayHeight = displayHeight;
-        Scene = new Scene3D(Device, Target.Outputs, renderer: renderer, keepNativeUploads: SkinnedFixturePreview.Traces);
+        Scene = new Scene3D(Device, Target.Outputs, renderer: renderer, keepNativeUploads: keepNativeUploads || SkinnedFixturePreview.Traces);
         ApplyDefaults(Scene);
         setup?.Invoke(Scene);
     }

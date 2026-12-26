@@ -77,7 +77,7 @@ public sealed class NativeRendererOverlayMeshTests(ITestOutputHelper output)
         return new GltfMesh(extended, box.Indices32.Select(index => index + first).ToArray());
     }
 
-    static void CompareSlots(Scene3D native, RecordingGpuCommandList trace, int count)
+    internal static void CompareSlots(Scene3D native, RecordingGpuCommandList trace, int count)
     {
         var actual = new byte[count * SlotBytes];
         Assert.Equal(actual.Length, native.CopyNativePackedImage(KHAOZ_RENDER_IMAGE_OVERLAY_MESHES, actual));

@@ -11,6 +11,7 @@ public sealed partial class Scene3D
     /// <remarks>Unload meshes before releasing their maps with UnloadSurfaceMaps, or retain the maps until scene disposal.</remarks>
     public SurfaceMaps LoadSurfaceMaps(GltfMaterialMaps maps)
     {
+        RequireUploadOwnerThread();
         TextureHandle albedo = default, normal = default, roughness = default, emissive = default;
         TextureHandle Acquire(DecodedImage? image) => image is { } value ? AcquireMaterialTexture(value) : default;
         try

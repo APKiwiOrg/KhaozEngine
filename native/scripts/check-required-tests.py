@@ -788,9 +788,17 @@ P7_VERTEX_FAULT_CASES |= {
     f"KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
     for cancel in ("False", "True")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedCancellationLeavesTheUploadForItsOwner"
-    f"(advance: {advance}, closeScene: {close})"
-    for advance, close in (("False", "False"), ("False", "True"), ("True", "False"))
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+    f'(call: "{call}", closeScene: {close})'
+    for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                        ("release", "False"), ("release", "True"))
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+    f"(oneMapIsNew: {new})" for new in ("False", "True")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
+    for load in ("texture", "ground")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -2005,6 +2013,20 @@ P9_RENDERER_CASES = {
       for shadows in (False, True)),
 }
 
+READBACK_FIXTURE_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererReadbackFixtureTests.ReadbackFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("cascade store intent", "frustum culled caster", "hlod crossfade shadows", "prop crossfade shadows",
+                    "early culled casters", "compacted refit", "temporal counts", "cut shimmer", "cascade cut")
+}
+
+COMBINED_SCENE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCombinedSceneTests."
+COMBINED_SCENE_CASES = {
+    COMBINED_SCENE_CLASS + f'EveryEffectOverWaterInFogMatchesManaged(route: "{route}")'
+    for route in ("ldr", "hdr", "msaa", "temporal", "far origin", "switching")
+} | {
+    COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
+    for route in ("temporal", "msaa")
+}
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
@@ -2012,7 +2034,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
-                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",

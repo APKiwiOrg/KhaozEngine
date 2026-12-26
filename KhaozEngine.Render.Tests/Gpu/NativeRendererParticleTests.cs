@@ -270,7 +270,7 @@ public sealed class NativeRendererParticleTests(ITestOutputHelper output)
         }
     }
 
-    static void CompareParticles(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareParticles(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         int count = managed.ParticleSpriteCount;
         byte[] instances = Read(native, KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES);

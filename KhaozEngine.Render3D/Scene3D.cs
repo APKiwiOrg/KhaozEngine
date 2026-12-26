@@ -416,6 +416,12 @@ namespace KhaozEngine.Render3D
         /// per-frame path. Mirrors <see cref="DebugReadSplatAlbedoMip"/>.</summary>
         internal float[] DebugReadShadowMap(out int width, out int height)
         {
+            if (_nativeRenderer is not null)
+            {
+                RefuseNestedUpload("Scene3D.DebugReadShadowMap");
+                (width, height) = (_nativeShadowLayout.Resolution * _nativeShadowLayout.CascadeCount, _nativeShadowLayout.Resolution);
+                return ReadNativeShadowMap();
+            }
             var tex = _model.ShadowMap.ShadowTexture;
             width = (int)tex.Width; height = (int)tex.Height;
             var f = _gd.Factory;

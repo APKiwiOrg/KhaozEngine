@@ -115,7 +115,7 @@ namespace KhaozEngine.Render3D
         /// <summary>Unload the texture cached under <paramref name="key"/> (via <see cref="UnloadTexture"/>) and
         /// forget the key. <c>false</c> when nothing was cached under it. A texture can still be bound by a mesh
         /// loaded against it, exactly as with the plain <see cref="UnloadTexture"/>: unload those meshes first or
-        /// stop drawing them.</summary>
+        /// stop drawing them. A refusal leaves the key cached for a retry.</summary>
         public bool UnloadSharedTexture(string key)
         {
             ArgumentNullException.ThrowIfNull(key);

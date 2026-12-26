@@ -286,7 +286,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
         });
     }
 
-    static void CompareVertices(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareVertices(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         foreach (var image in Images)
         {

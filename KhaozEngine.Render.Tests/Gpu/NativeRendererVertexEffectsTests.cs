@@ -70,6 +70,8 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
         {
             var stage = NativeRendererDebugEffectsTests.SetUp(scene, origin, water: false);
             var post = scene.Post;
+            var sprite = scene.LoadTexture([200, 50, 190, 230], 1, 1, TextureMipPolicy.None);
+            var overlay = scene.LoadMesh(NativeRendererOverlayMeshTests.ColoredBox(new(.2f, .65f, .95f, .55f), wide: false));
             post.Hdr.Enabled = route != "ldr";
             post.Bloom.Enabled = post.Hdr.Enabled;
             post.AmbientOcclusion.Enabled = route is "hdr and ambient occlusion" or "combined";
@@ -84,10 +86,16 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
                 stage(frame, frame != 2, frame >= 4);
                 if (frame == 2) return;
                 DrawVertexEffects(scene, origin, frame >= 4 ? 46 : 1);
+                scene.DrawBillboard(sprite, origin + new Vector3(-.8f, .7f, .9f), .55f, Color.White);
+                scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(origin + new Vector3(.65f, .5f, 0)));
                 if (route == "combined")
                     scene.DrawBeam(Vector3.Zero, new Vector3(.001f, 0, 0), .3f, Color.White);
             };
-        }, output, compareGolden: false, frames: 6, compareEveryFrame: true, compareBeforePixels: CompareVertices,
+        }, output, compareGolden: false, frames: 6, compareEveryFrame: true, compareBeforePixels: (managed, native, trace) =>
+            {
+                CompareVertices(managed, native, trace);
+                NativeRendererTextureEffectsTests.CompareRuns(native, trace);
+            },
             verifyFrame: scene =>
             {
                 Assert.Equal(route == "msaa" ? 4 : 1, scene.RenderTargetSampleCount);
@@ -112,12 +120,14 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             var stage = NativeRendererDebugEffectsTests.SetUp(scene, Vector3.Zero, water: false);
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.Atmosphere.Enabled = true;
+            var sprite = scene.LoadTexture([200, 50, 190, 230], 1, 1, TextureMipPolicy.None);
+            var overlay = scene.LoadMesh(NativeRendererOverlayMeshTests.ColoredBox(new(.2f, .65f, .95f, .55f), wide: false));
             return frame =>
             {
                 scene.Camera.Azimuth = .75f;
                 if (second && frame == 1) scene.Begin();
                 stage(frame, true, false);
-                Draw(scene, Vector3.Zero);
+                Draw(scene, Vector3.Zero, sprite, overlay);
                 scene.Camera.Azimuth = .45f;
                 if (frame != 1) return;
                 if (path == "refused") RefusedNativeView.Request(scene);
@@ -128,7 +138,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
                     byte[][] vertices = Array.ConvertAll(Images, image => CopyVertices(scene, image));
                     firstViews[scene] = (shot, vertices);
                     scene.Camera.Azimuth = 1.1f;
-                    Draw(scene, Vector3.UnitZ);
+                    Draw(scene, Vector3.UnitZ, sprite, overlay);
                     return;
                 }
 
@@ -140,6 +150,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             compareBeforePixels: (managed, native, trace) =>
             {
                 CompareVertices(managed, native, trace);
+                NativeRendererTextureEffectsTests.CompareRuns(native, trace);
                 if (!firstViews.Remove(managed, out var expected)) return;
                 Assert.True(firstViews.Remove(native, out var actual));
                 PairedPixelComparison.RequireMatchingPackets(expected.Shot.Digest, actual.Shot.Digest);
@@ -150,12 +161,16 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             });
         CheckValidation(device);
 
-        void Draw(Scene3D scene, Vector3 origin)
+        void Draw(Scene3D scene, Vector3 origin, Scene3D.TextureHandle sprite, MeshHandle overlay)
         {
             if (path == "alpha basis")
                 scene.DrawBillboard(origin + new Vector3(.6f, .6f, 1.1f), .7f, new Color(.05f, .8f, .8f, .55f));
             else
+            {
                 DrawVertexEffects(scene, origin);
+                scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(origin + new Vector3(.65f, .5f, 0)));
+                scene.DrawBillboard(sprite, origin + new Vector3(-.8f, .7f, .9f), .55f, Color.White, BillboardBlend.Additive);
+            }
         }
     }
 
@@ -164,6 +179,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
     [InlineData("additive fog")]
     [InlineData("trail fog")]
     [InlineData("trail rendering")]
+    [InlineData("textured fog")]
     [InlineData("fog horizon")]
     [InlineData("beam over temporal sky")]
     public void EffectFixturesHoldOnNative(string fixture)
@@ -197,7 +213,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             var fog = new AtmosphereFogGoldenTests(scene);
             if (fixture == "display fog") fog.Golden_DisplayBillboardFogUsesTonemappedHorizon();
             else if (fixture == "additive fog") fog.VerifyAdditiveEffectFog(includeParticle: false);
-            else fog.VerifyAtmosphericBlendModes(["trail"]);
+            else fog.VerifyAtmosphericBlendModes([fixture == "textured fog" ? "textured" : "trail"]);
             CheckValidation(scene.GpuDevice);
         }
         finally

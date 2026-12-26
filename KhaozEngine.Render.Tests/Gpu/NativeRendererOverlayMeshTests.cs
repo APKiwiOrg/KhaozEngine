@@ -66,7 +66,7 @@ public sealed class NativeRendererOverlayMeshTests(ITestOutputHelper output)
         CheckValidation(gpu.GpuDevice);
     }
 
-    static GltfMesh ColoredBox(Vector4 color, bool wide)
+    internal static GltfMesh ColoredBox(Vector4 color, bool wide)
     {
         var box = MeshPrimitives.Box(1.4f);
         var vertices = box.Vertices.Select(v => new ModelVertex(v.Position, v.Normal, color, v.Uv, v.Tangent)).ToArray();

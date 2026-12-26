@@ -23,6 +23,7 @@
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
+#include "textured_billboard_pass.hpp"
 #include "water_caustic_pass.hpp"
 #include "water_column_copy.hpp"
 #include "water_ocean_pass.hpp"
@@ -88,6 +89,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<temporal_opaque_copy>());
+    passes.push_back(std::make_unique<textured_billboard_pass>());
     passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::beam));
     passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::trail));
     passes.push_back(std::make_unique<overlay_mesh_pass>());

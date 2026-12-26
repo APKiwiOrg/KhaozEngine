@@ -1253,9 +1253,7 @@ namespace KhaozEngine.Render3D
             public MeshRun(int meshIndex, uint start, uint count) : this(new MeshHandle(meshIndex), start, count) { }
         }
 
-        /// <summary>One queued colour-only alpha billboard (world centre + half-size + RGBA tint). Stored in
-        /// submission order, then sorted back-to-front by view depth before the vertex stream is built. Additive
-        /// billboards are not stored here (they bypass the sort - see <see cref="_billboardAdditive"/>).</summary>
+        /// <summary>One queued colour-only billboard, with world centre, half-size and RGBA tint.</summary>
         internal struct BillboardItem
         {
             public Vector3 Center;

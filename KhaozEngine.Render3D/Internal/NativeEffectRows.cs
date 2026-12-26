@@ -54,6 +54,25 @@ internal static class NativeEffectRows
         }
     }
 
+    internal static void WriteTexturedBillboards(Span<byte> bytes, ReadOnlySpan<Scene3D.TexturedBillboardItem> items)
+    {
+        var rows = MemoryMarshal.Cast<byte, khaoz_render_textured_billboard>(bytes);
+        for (int i = 0; i < items.Length; i++)
+        {
+            ref readonly var item = ref items[i];
+            var row = new khaoz_render_textured_billboard
+            {
+                texture_key = NativeSceneAssets.TextureKey(item.TexIndex),
+                additive = (uint)item.Blend,
+                size = item.Size,
+            };
+            WriteLanes(row.center, in item.Center);
+            WriteLanes(row.source_uv, in item.SourceUv);
+            WriteLanes(row.color, in item.Color);
+            rows[i] = row;
+        }
+    }
+
     internal static void WriteOverlays(Span<byte> bytes, ReadOnlySpan<(MeshHandle Mesh, Matrix4x4 World)> items)
     {
         var rows = MemoryMarshal.Cast<byte, khaoz_render_overlay_mesh>(bytes);

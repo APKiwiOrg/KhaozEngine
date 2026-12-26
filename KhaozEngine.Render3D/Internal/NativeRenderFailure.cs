@@ -35,7 +35,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             _ => null,
         };
         var nativeReason = (khaoz_render_reason)Details.reason;
-        bool effectRow = nativeReason is >= KHAOZ_RENDER_REASON_EFFECT_BLEND and <= KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT;
+        bool effectRow = nativeReason is >= KHAOZ_RENDER_REASON_EFFECT_BLEND and <= KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY;
         NativeRendererRefusal reason = asset ?? (effectRow ? NativeRendererRefusal.PacketMalformed : nativeReason switch
         {
             KHAOZ_RENDER_REASON_FEATURE_UNPORTED => NativeRendererRefusal.FeatureUnported,

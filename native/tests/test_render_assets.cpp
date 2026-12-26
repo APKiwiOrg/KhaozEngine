@@ -552,44 +552,63 @@ TEST_SUITE("RenderAssets") {
                 CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION);
                 CHECK(refusal.actual == desc.version);
             }
-            if (desc.size == sizeof(desc) && desc.version == KHAOZ_ASSETS_DESCRIPTOR_VERSION) {
+            SUBCASE("invalid descriptor field") {
                 uint32_t field{};
+                uint64_t expected{}, actual{};
                 SUBCASE("width") {
                     desc.width = 0;
                     field = KHAOZ_ASSETS_WIDTH;
+                    expected = 1;
+                    actual = desc.width;
                 }
                 SUBCASE("height") {
                     desc.height = 0;
                     field = KHAOZ_ASSETS_HEIGHT;
+                    expected = 1;
+                    actual = desc.height;
                 }
                 SUBCASE("format") {
                     desc.format = KHAOZ_GPU_FORMAT_R32_FLOAT;
                     field = KHAOZ_ASSETS_FORMAT;
+                    expected = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+                    actual = desc.format;
                 }
                 SUBCASE("zero levels") {
                     desc.level_count = 0;
                     field = KHAOZ_ASSETS_LEVEL_COUNT;
+                    expected = 1;
+                    actual = desc.level_count;
                 }
                 SUBCASE("levels beyond the chain") {
                     ++desc.level_count;
                     field = KHAOZ_ASSETS_LEVEL_COUNT;
+                    expected = desc.level_count - 1;
+                    actual = desc.level_count;
                 }
                 SUBCASE("zero caller key") {
                     desc.caller_key = 0;
                     field = KHAOZ_ASSETS_CALLER_KEY;
+                    expected = 1;
+                    actual = desc.caller_key;
                 }
                 SUBCASE("pixels") {
                     desc.pixels = nullptr;
                     field = KHAOZ_ASSETS_PIXELS;
+                    expected = 1;
+                    actual = 0;
                 }
                 SUBCASE("bytes") {
                     --desc.pixel_bytes;
                     field = KHAOZ_ASSETS_PIXEL_BYTES;
+                    expected = sizeof(rgba);
+                    actual = desc.pixel_bytes;
                 }
                 REQUIRE(field != 0);
                 CHECK(create() == KHAOZ_ERROR_INVALID_ARGUMENT);
                 CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
                 CHECK(refusal.block_index == field);
+                CHECK(refusal.expected == expected);
+                CHECK(refusal.actual == actual);
             }
             CHECK(token == 0);
             CHECK(refusal.block_kind == KHAOZ_ASSETS_TEXTURE);

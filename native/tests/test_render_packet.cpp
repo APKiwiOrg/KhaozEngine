@@ -81,8 +81,8 @@ struct post_packet {
 };
 
 template <uint32_t Styles = 2, uint32_t Samples = 2> struct effect_packet {
-    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(effect_packet), 5};
-    std::array<khaoz_render_packet_block, 5> blocks{{
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(effect_packet), 6};
+    std::array<khaoz_render_packet_block, 6> blocks{{
         {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(effect_packet, view), sizeof(khaoz_render_frame_view), 1,
          sizeof(khaoz_render_frame_view), 0},
         {KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS, offsetof(effect_packet, settings), sizeof(khaoz_render_effect_settings), 1,
@@ -93,6 +93,8 @@ template <uint32_t Styles = 2, uint32_t Samples = 2> struct effect_packet {
          Styles, sizeof(khaoz_render_trail_style), 0},
         {KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES, offsetof(effect_packet, samples),
          Samples * sizeof(khaoz_render_trail_sample), Samples, sizeof(khaoz_render_trail_sample), 0},
+        {KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS, offsetof(effect_packet, textured),
+         2 * sizeof(khaoz_render_textured_billboard), 2, sizeof(khaoz_render_textured_billboard), 0},
     }};
     alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_frame_view view{};
     alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_effect_settings settings{};
@@ -100,7 +102,11 @@ template <uint32_t Styles = 2, uint32_t Samples = 2> struct effect_packet {
     alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_trail_style, Styles> styles{};
     alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_trail_sample, Samples> samples{};
 
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_textured_billboard, 2> textured{};
+
     effect_packet() {
+        for (auto& row : textured)
+            row.texture_key = 1;
         for (auto& style : styles)
             style.sample_count = Samples;
     }
@@ -218,6 +224,38 @@ TEST_SUITE("RenderPacket") {
                                  {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
                                   .index = 2,
                                   .kind = KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 2,
+                                  .row = 1});
+        }
+
+        SUBCASE("textured billboard row with the wrong stride") {
+            --packet.blocks[5].stride;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_STRIDE,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+                                  .expected = sizeof(khaoz_render_textured_billboard),
+                                  .actual = packet.blocks[5].stride});
+        }
+
+        SUBCASE("textured billboard without a caller key") {
+            packet.textured[1].texture_key = 0;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 0,
+                                  .row = 1});
+        }
+
+        SUBCASE("textured billboard blend outside its enum") {
+            packet.textured[1].additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 5,
+                                  .kind = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS,
                                   .expected = 1,
                                   .actual = 2,
                                   .row = 1});
@@ -772,7 +810,8 @@ TEST_SUITE("RenderPacket") {
                      row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS) ||
                     ((subject.kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS ||
                       subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES ||
-                      subject.kind == KHAOZ_RENDER_BLOCK_OVERLAY_MESHES) &&
+                      subject.kind == KHAOZ_RENDER_BLOCK_OVERLAY_MESHES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS) &&
                      row.kind == KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) ||
                     (subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES && row.kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES);
                 if ((row.required || named) && &row != &subject)
@@ -831,6 +870,9 @@ TEST_SUITE("RenderPacket") {
                                     sizeof(uint32_t));
                     if (row->kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_display_billboard, additive), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_textured_billboard, additive), 0,
                                     sizeof(uint32_t));
                     if (row->kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) {
                         khaoz_render_trail_style style{};

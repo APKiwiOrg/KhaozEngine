@@ -20,7 +20,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_TexturedBillboard_DepthInterleaved)] = Feature.TexturedBillboards,
     };
 
     public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
@@ -39,6 +38,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererDebugEffectsTests.FillFixture)
                 .Concat(NativeRendererVertexEffectsTests.Goldens)
+                .Append(NativeRendererTextureEffectsTests.TexturedGolden)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeRendererWaterTests.SnapshotFixture)

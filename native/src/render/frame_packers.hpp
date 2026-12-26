@@ -21,6 +21,7 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "textured_billboard_images.hpp"
 #include "trail_images.hpp"
 #include "water_caustic_images.hpp"
 #include "water_images.hpp"
@@ -115,6 +116,7 @@ struct packed_frame_images {
     beam_images beams;
     trail_images trails;
     overlay_mesh_images overlays;
+    textured_billboard_images textured_billboards;
     bool has_tone{};
     bool has_starfield{};
 

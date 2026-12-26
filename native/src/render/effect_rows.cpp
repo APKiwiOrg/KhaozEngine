@@ -13,7 +13,7 @@ namespace khaoz::render {
 
 std::optional<effect_row_error> check_effect_rows(const frame_packet& packet, bool settings_present) noexcept {
     if ((!packet.display_billboards.empty() || !packet.beams.empty() || !packet.trail_styles.empty() ||
-         !packet.overlay_meshes.empty()) &&
+         !packet.overlay_meshes.empty() || !packet.textured_billboards.empty()) &&
         !settings_present)
         return effect_row_error{KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS, KHAOZ_RENDER_REASON_BLOCK_MISSING, 0, 1, 0};
 
@@ -23,6 +23,16 @@ std::optional<effect_row_error> check_effect_rows(const frame_packet& packet, bo
         if (row.additive > 1)
             return effect_row_error{KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS, KHAOZ_RENDER_REASON_EFFECT_BLEND,
                                     static_cast<uint32_t>(i), 1, row.additive};
+    }
+    const auto textured = packet_row_count<khaoz_render_textured_billboard>(packet.textured_billboards);
+    for (std::size_t i = 0; i < textured; ++i) {
+        const auto row = packet_row<khaoz_render_textured_billboard>(packet.textured_billboards, i);
+        const auto index = static_cast<uint32_t>(i);
+        constexpr auto block = KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS;
+        if (row.texture_key == 0)
+            return effect_row_error{block, KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY, index, 1, 0};
+        if (row.additive > 1)
+            return effect_row_error{block, KHAOZ_RENDER_REASON_EFFECT_BLEND, index, 1, row.additive};
     }
     const auto trails = packet_row_count<khaoz_render_trail_style>(packet.trail_styles);
     const auto samples = packet_row_count<khaoz_render_trail_sample>(packet.trail_samples);

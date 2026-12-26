@@ -1384,7 +1384,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
+3. Textured billboards, beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1426,7 +1426,7 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
+Display and textured billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
 raw camera forward of the current view. Supply the saved display billboard right and up with
 the valid flag once the first additive submission or the first recorded billboard view sets
 that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
@@ -1438,6 +1438,15 @@ views after its first use in a Begin, including when an additive submission capt
 Native expands the sorted rows after rebasing. Prepared image 62 contains the resulting 36-byte
 vertices in draw order. The draws use the host target and the unjittered display matrix after
 display lines, with fog evaluated per blend.
+
+Textured billboards (feature 23) use 64-byte rows in block 48. The absolute centre, half-size,
+UV rectangle, tint and keyed texture describe one sprite. Native sorts both blends by depth,
+then groups consecutive equal texture and blend pairs. Prepared images 66 and 67 hold the
+36-byte vertices and the runs. Each live run samples its texture with the linear sampler and
+uses the current view's fog and billboard basis. The draws use the model target after the
+opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
+A cached set that names an unloaded texture leaves at the next successful record, including
+a view with no billboards.
 
 Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
 in world units, colours, shape and animation. The shape lanes carry core fraction of the

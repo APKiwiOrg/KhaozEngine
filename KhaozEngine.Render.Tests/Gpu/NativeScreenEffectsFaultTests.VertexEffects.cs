@@ -32,6 +32,21 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData("trail", "motion", DelayPipelineFailure, 1)]
     [InlineData("trail", "motion", DelayPipelineFailure, 2)]
     [InlineData("trail", "growth", DelayBufferFailure, 1)]
+    [InlineData("overlay mesh", "first", DelayBufferFailure, 1)]
+    [InlineData("overlay mesh", "first", DelayPipelineFailure, 1)]
+    [InlineData("overlay mesh", "first", DelayDescriptorFailure, 1)]
+    [InlineData("overlay mesh", "motion", DelayPipelineFailure, 1)]
+    [InlineData("overlay mesh", "growth", DelayBufferFailure, 1)]
+    [InlineData("overlay mesh", "growth", DelayDescriptorFailure, 1)]
+    [InlineData("textured billboard", "first", DelayBufferFailure, 1)]
+    [InlineData("textured billboard", "first", DelayBufferFailure, 2)]
+    [InlineData("textured billboard", "first", DelayPipelineFailure, 1)]
+    [InlineData("textured billboard", "first", DelayPipelineFailure, 2)]
+    [InlineData("textured billboard", "first", DelayDescriptorFailure, 1)]
+    [InlineData("textured billboard", "first", DelayDescriptorFailure, 2)]
+    [InlineData("textured billboard", "motion", DelayPipelineFailure, 1)]
+    [InlineData("textured billboard", "motion", DelayPipelineFailure, 2)]
+    [InlineData("textured billboard", "growth", DelayBufferFailure, 1)]
     public void RefusedVertexEffectPreservesTheLastFrameAndRetries(string effect, string route, byte fault, int creation)
     {
         using var gpu = OpenForOneRenderer();
@@ -46,6 +61,12 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
         bool growth = route == "growth";
         var floor = scene.LoadMesh(MeshPrimitives.Tile(20f, .1f));
+        var overlay = effect == "overlay mesh"
+            ? scene.LoadMesh(NativeRendererOverlayMeshTests.ColoredBox(new(.1f, .8f, 1f, .6f), wide: false)) : default;
+        var texture = effect == "textured billboard"
+            ? scene.LoadTexture([220, 170, 50, 195], 1, 1, TextureMipPolicy.None) : default;
+        var secondTexture = effect == "textured billboard"
+            ? scene.LoadTexture([50, 210, 220, 195], 1, 1, TextureMipPolicy.None) : default;
         rig.Record(DrawBackdrop);
         if (growth) rig.Record(target => Draw(target, 1));
         var previous = rig.Pixels();
@@ -77,7 +98,19 @@ public sealed partial class NativeScreenEffectsFaultTests
             DrawBackdrop(target);
             if (effect == "billboard") NativeRendererVertexEffectsTests.DrawBillboards(target, Vector3.Zero, copies);
             else if (effect == "beam") NativeRendererVertexEffectsTests.DrawBeams(target, Vector3.Zero, copies);
-            else NativeRendererVertexEffectsTests.DrawTrails(target, Vector3.Zero, copies);
+            else if (effect == "trail") NativeRendererVertexEffectsTests.DrawTrails(target, Vector3.Zero, copies);
+            else
+                for (int i = 0; i < copies; i++)
+                {
+                    var position = new Vector3((i % 7) * .25f, .7f, (i / 7) * .27f);
+                    if (effect == "overlay mesh") target.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(position));
+                    else
+                    {
+                        target.DrawBillboard(texture, position, .45f, Color.White);
+                        target.DrawBillboard(secondTexture, position + Vector3.UnitZ * .1f, .45f, Color.White,
+                            BillboardBlend.Additive);
+                    }
+                }
         }
     }
 }

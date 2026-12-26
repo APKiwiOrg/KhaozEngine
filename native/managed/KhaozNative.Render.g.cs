@@ -61,6 +61,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
     KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
     KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
+    KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
@@ -168,6 +169,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
     KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
+    KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -3023,6 +3025,68 @@ internal partial struct khaoz_render_trail_sample
     }
 }
 
+internal partial struct khaoz_render_textured_billboard
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[4]")]
+    public _source_uv_e__FixedBuffer source_uv;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("uint32_t")]
+    public uint texture_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t[2]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _source_uv_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_textured_billboard_run
+{
+    [NativeTypeName("uint32_t")]
+    public uint texture_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_vertex;
+
+    [NativeTypeName("uint32_t")]
+    public uint vertex_count;
+}
+
 internal partial struct khaoz_render_overlay_mesh
 {
     [NativeTypeName("uint64_t")]
@@ -3117,6 +3181,8 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_BEAMS = 63,
     KHAOZ_RENDER_IMAGE_TRAILS = 64,
     KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }

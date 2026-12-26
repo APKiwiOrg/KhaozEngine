@@ -25,7 +25,7 @@ public sealed partial class Scene3D
     NativeDebugEffects CaptureNativeEffects()
     {
         var settings = new khaoz_render_effect_settings();
-        if (_billboardAlphaItems.Count > 0 || _beamItems.Count > 0 || _trailItems.Count > 0 || _overlayMeshDraws.Count > 0)
+        if (_billboardAlphaItems.Count > 0 || _beamItems.Count > 0 || _trailItems.Count > 0 || _overlayMeshDraws.Count > 0 || _texBillboardItems.Count > 0)
             NativeEffectRows.WriteLanes(settings.camera_forward, in _packetForward);
         if (_billboardBasisValid && (_billboardAlphaItems.Count > 0 || _billboardAdditiveItems.Count > 0))
         {
@@ -40,7 +40,8 @@ public sealed partial class Scene3D
         return new NativeDebugEffects(CollectionsMarshal.AsSpan(_fillVerts), CollectionsMarshal.AsSpan(_depthLineVerts),
             new NativeBillboards(CollectionsMarshal.AsSpan(_billboardAdditiveItems), CollectionsMarshal.AsSpan(_billboardAlphaItems)),
             CollectionsMarshal.AsSpan(_beamItems), CollectionsMarshal.AsSpan(_trailItems),
-            CollectionsMarshal.AsSpan(_trailSamples), settings, overlays: CollectionsMarshal.AsSpan(_overlayMeshDraws));
+            CollectionsMarshal.AsSpan(_trailSamples), settings, overlays: CollectionsMarshal.AsSpan(_overlayMeshDraws),
+            texturedBillboards: CollectionsMarshal.AsSpan(_texBillboardItems));
     }
 
     void PublishNativeBillboardBasis()

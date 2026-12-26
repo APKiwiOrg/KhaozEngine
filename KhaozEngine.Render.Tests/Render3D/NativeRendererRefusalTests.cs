@@ -50,6 +50,7 @@ public sealed class NativeRendererRefusalTests
     [InlineData((uint)KHAOZ_RENDER_REASON_EFFECT_BLEND, 43u)]
     [InlineData((uint)KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE, 45u)]
     [InlineData((uint)KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT, 45u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY, 48u)]
     public void MalformedEffectRowsKeepTheirPacketIdentifiers(uint reason, uint kind)
     {
         var details = new khaoz_render_refusal

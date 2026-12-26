@@ -33,7 +33,7 @@ public sealed partial class MapRenderPlan : IDisposable
     internal MapWindowFoliageContext FoliageContext { get; }
     internal MapRenderContextLease? RetainContext() => (_payload ?? this)._contextOwner?.Retain();
     internal IReadOnlyList<MapPreparedResource> Resources =>
-        _binding is not null && _bindingCharge is null ? _binding : _resources;
+        _binding is not null && _resources.Length == 0 ? _binding : _resources;
     MapRenderPlan(MapResourceStamp key, MapScopedScene scene, MapPreparedInputLease input, MapPlacementRouting routing,
         MapRenderInventory inventory, MapWindowFoliageContext context, long bytes, MapPreparedResource[] resources, MapDrawRecord[] lights, MapPresentationGeometry geometry, MapRoofEvaluationBuffer roofs, IReadOnlyDictionary<string, int> roofIndices)
     { Key = key; Scene = scene; Input = input; Routing = routing; Inventory = inventory; FoliageContext = context; PreparationBytes = bytes; _resources = resources; _lights = lights; PresentationGeometry = geometry; RoofEvaluation = roofs; RoofIndices = roofIndices; PresentationPicker = new(this); }
@@ -169,6 +169,7 @@ public sealed partial class MapRenderPlan : IDisposable
         {
             ReleaseBindingRows();
             _binding = null; _payload = null;
+            _bindingCharge?.Dispose(); _bindingCharge = null;
         }
         _arena = null;
         arena.Release(payload);

@@ -1,5 +1,6 @@
 using System.Linq;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Tests.MapDoc.Scene;
 using Xunit;
 
@@ -52,22 +53,53 @@ public sealed class NativeMembershipResidencySettlementTests
     }
 
     [Fact]
-    public void RecenterWindow_SettlesTheNewUniqueUnion()
+    public void RecenterWindow_KeepsTheOriginalFootprintThroughSuccessiveBorrowers()
     {
         using var native = MembershipAdmissionFixtures.Create();
         using var fixture = new ResidencyFixture(native.Document, native.Assets);
         var a = NativePresentationFixtures.Scope;
-        var state = fixture.State(a, a with { MotionPaddingMetres = 1 });
+        var b = a with { MotionPaddingMetres = 1 };
+        var c = a with { DrawBounds = a.DrawBounds with { MinX = -15, MaxX = 17 } };
+        var d = a with { DrawBounds = a.DrawBounds with { MinX = -14, MaxX = 18 } };
+        var state = fixture.State(a, b);
         var scheduler = new ResidencyScheduler();
         using var residency = new MapRenderResidency(state, new ResidencyDevice(), new(MaxPlanBytes: 67108864), scheduler);
         ResidencyFixture.Complete(residency, scheduler);
-        residency.SetWindows([a, a with { DrawBounds = a.DrawBounds with { MinX = -15, MaxX = 17 } }]);
+        Audit();
+        residency.SetWindows([b, c]);
         ResidencyFixture.Complete(residency, scheduler);
-        Assert.Equal(2, residency.AcceptedPlans.Count);
+        Audit();
         Assert.Equal(ActiveCpu(state, residency, imported: 1), residency.Lifetime.CpuBytes);
+        var accepted = residency.AcceptedPlans.ToArray();
+        var witness = residency.CurrentTransition.AcceptedWitness;
+        long before = residency.Lifetime.CpuBytes;
+        var refusedD = d with { Surfaces = d.Surfaces with { Limits = d.Surfaces.Limits with { MaxCandidatePatches = 0 } } };
+        residency.SetWindows([c, refusedD]);
+        scheduler.RunAll();
+        var refused = residency.Update();
+        Assert.Equal(MapSceneStatus.CapacityExceeded, refused.Transition.Status);
+        Assert.Equal("MaxCandidatePatches", refused.Transition.Capacity?.LimitName);
+        Assert.Equal(witness, refused.Transition.AcceptedWitness);
+        Assert.Equal(accepted, residency.AcceptedPlans);
+        Assert.Equal(before, residency.Lifetime.CpuBytes);
+        Audit();
+
+        residency.SetWindows([c, d]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Equal(c.Digest, residency.AcceptedPlans[0].Key.ScopeDigest);
+        Assert.Equal(d.Digest, residency.AcceptedPlans[1].Key.ScopeDigest);
+        Assert.Equal(1, residency.LastBuildReceipt!.KeptAreas);
+        // Two borrowing caches remain. The original cache's control has retired.
+        Assert.Equal(ActiveCpu(state, residency, imported: 2) - 256, residency.Lifetime.CpuBytes);
+        Audit();
+
         residency.SetWindows([]);
         ResidencyFixture.Complete(residency, scheduler);
+        Audit();
         Assert.Equal(SourceCpu(state), residency.Lifetime.CpuBytes);
+
+        void Audit() => Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans),
+            residency.Lifetime.CpuBytes);
     }
 
     static long SourceCpu(MapRenderSourceState state) => state.Source.Data.CaptureWork.RetainedBytes +

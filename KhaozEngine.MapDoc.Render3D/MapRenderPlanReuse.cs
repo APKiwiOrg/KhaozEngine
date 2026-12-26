@@ -25,7 +25,7 @@ internal static class MapRenderPlanReuse
         accepted.Source.SourceGeneration == proposed.Source.SourceGeneration &&
         ReferenceEquals(accepted.Closure, proposed.Closure) &&
         ReferenceEquals(accepted.Extents, proposed.Extents) &&
-        accepted.Policy.Digest == proposed.Policy.Digest &&
+        ReferenceEquals(accepted.Policy, proposed.Policy) &&
         accepted.DecodeLimits == proposed.DecodeLimits &&
         accepted.AssetLimits == proposed.AssetLimits &&
         proposed.Source.Data is { Directory: null, Surfaces: MapDocumentSurfaceSource } &&

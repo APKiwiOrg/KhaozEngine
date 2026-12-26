@@ -13,7 +13,6 @@ public sealed class MapRenderAdmission
     readonly MapRenderBudgets _budgets;
     long _inFlightCpu, _inFlightStaging, _retiringUploads;
     internal bool HasRetiringUploads { get { lock (_gate) return _retiringUploads != 0; } }
-    internal long InFlightUploadCpuBytes { get { lock (_gate) return _inFlightCpu; } }
     internal MapRenderLifetime Lifetime { get; }
     public long CpuBytes => Lifetime.CpuBytes;
     public long GpuBytes => Lifetime.GpuBytes;
@@ -22,7 +21,11 @@ public sealed class MapRenderAdmission
     internal MapRenderAdmission(MapRenderBudgets budgets, MapRenderLifetime lifetime)
     { ArgumentNullException.ThrowIfNull(budgets); budgets.Validate(); _budgets = budgets; Lifetime = lifetime; }
     public MapUploadReservation? TryReserve(SceneUploadDemand demand) => TryReserve(demand, out _);
-    public MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity)
+    public MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity) =>
+        TryReserve(demand, out capacity, null);
+
+    internal MapUploadReservation? TryReserve(SceneUploadDemand demand, out MapSceneCapacity? capacity,
+        MapRenderBuildProgress? progress)
     {
         using var demandScope = DemandDiagnostics.Enter(this, "MapRenderAdmission.TryReserve");
         ArgumentNullException.ThrowIfNull(demand);
@@ -45,6 +48,7 @@ public sealed class MapRenderAdmission
             if (capacity is not null) return null;
             long gpu = demand.OwnedGpuBytes + demand.PeakStagingGpuBytes;
             _inFlightCpu += demand.PeakCpuBytes; _inFlightStaging += demand.PeakStagingGpuBytes;
+            progress?.Upload(_inFlightCpu);
             Lifetime.Gpu(gpu); Lifetime.Cpu(demand.PeakCpuBytes);
             return new(this, demand, gpu);
         }

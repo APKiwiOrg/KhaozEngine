@@ -8,6 +8,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 internal sealed class MapRenderPlanBinding(MapResourceStamp stamp, IReadOnlyList<MapPreparedResource> payload) :
     IMapDrawSink, IReadOnlyList<MapPreparedResource>
 {
+    internal const long ViewBytes = 1024;
     internal IMapDrawSink? Target { get; set; }
 
     internal MapResourceReference Reference(MapResourceReference resource) => resource with { Stamp = stamp };
@@ -29,11 +30,15 @@ internal sealed class MapRenderPlanBinding(MapResourceStamp stamp, IReadOnlyList
 
     internal static long Bytes(MapRenderPlan plan)
     {
-        long bytes = checked(1024L + 128L * plan.Resources.Count);
-        foreach (var resource in plan.Resources)
+        var resources = plan.PayloadResources;
+        long bytes = checked(ViewBytes + 128L * resources.Count);
+        for (int i = 0; i < resources.Count; i++)
+        {
+            var resource = resources[i];
             if (resource.Payload is MapFoliageResource foliage)
-                foreach (var model in foliage.Models)
-                    bytes = checked(bytes + 192L + 64L * model.Parts.Count);
+                for (int j = 0; j < foliage.Models.Count; j++)
+                    bytes = checked(bytes + 192L + 64L * foliage.Models[j].Parts.Count);
+        }
         return bytes;
     }
 
@@ -47,7 +52,7 @@ public sealed partial class MapRenderPlan
     MapRenderPlan? _payload;
     MapRenderPlanBinding? _binding;
     MapRenderAdmission.CpuLease? _bindingCharge;
-    internal long BindingBytes => _bindingCharge?.Bytes ?? 0;
+    internal IReadOnlyList<MapPreparedResource>? BindingRowsForTests => _binding is null ? null : _resources;
     internal long FoliageCacheRevision { get; private set; }
     internal void AttachArena(MapRenderPlanArena arena) => _arena = arena;
 
@@ -72,11 +77,11 @@ public sealed partial class MapRenderPlan
 
     internal void ReleaseBindingRows()
     {
-        if (_bindingCharge is null) return;
+        if (_bindingCharge is null || _resources.Length == 0) return;
         foreach (var resource in _resources)
             if (resource.Payload is MapFoliageResource foliage) foliage.ReleaseResident();
         _resources = [];
-        _bindingCharge.Dispose(); _bindingCharge = null;
+        _bindingCharge.ReduceTo(MapRenderPlanBinding.ViewBytes);
     }
 
     internal void AcceptClusters()

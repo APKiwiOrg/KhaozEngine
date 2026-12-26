@@ -45,7 +45,17 @@ internal static class MapRenderInventoryAudit
             long owned = plan.PreparationOwnership!.RootInventoryBytes(seen) + plan.Scene.PreparationOwnership!.RootInventoryBytes(seen);
             foreach (var cell in plan.Inventory.Water.Cells)
                 if (seen.Add(cell)) owned += MapScopedWaterResult.CellInventoryBytes(cell);
-            return owned + plan.BindingBytes;
+            return owned + BindingBytes(plan);
         }
+    }
+
+    internal static long BindingBytes(MapRenderPlan plan)
+    {
+        if (plan.BindingRowsForTests is not { } rows) return 0;
+        long bytes = 1024 + 128L * rows.Count;
+        foreach (var resource in rows)
+            if (resource.Payload is MapFoliageResource foliage)
+                bytes += foliage.Models.Sum(model => 192L + 64L * model.Parts.Count);
+        return bytes;
     }
 }

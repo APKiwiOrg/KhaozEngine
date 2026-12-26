@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.MapDoc;
 
 [Collection("NativeDeviceLifecycle")]
 [Trait("Issue", "1650")]
-public sealed class NativeMapPlanReuseTests(ITestOutputHelper output)
+public sealed partial class NativeMapPlanReuseTests(ITestOutputHelper output)
 {
     [Fact]
     public void SlidingWindows_SharePayloadAndPublishTheFullBuildsBindingsInOrder()
@@ -185,36 +185,67 @@ public sealed class NativeMapPlanReuseTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void PublishingAKeptArea_PreservesTheNextBuildsExactResidentFit()
+    public void RebindingAKeptArea_ChargesOnlyTheLiveViewAndPreservesAnExactFit()
     {
         using var fixture = ResidencyFixture.Placement();
-        var b = ResidencyFixture.Window(20, 24);
-        var c = ResidencyFixture.Window();
+        for (int i = 2; i <= 5; i++)
+            fixture.Document.Placements.Add(new MapPlacement { Id = $"next-{i}", AssetId = "prop-a",
+                Kind = "cosmetic", NumericId = i, X = 20, Z = i - 2, Y = 0 });
+        var b = ResidencyFixture.Window();
+        var c = ResidencyFixture.Window(18, 24);
         var state = fixture.State(b);
         var scheduler = new ResidencyScheduler();
         long required = 0;
         using (var reference = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 }, null, scheduler))
         {
             ResidencyFixture.Complete(reference, scheduler);
-            reference.RequestReplacement(state with { DecodeLimits = new() });
-            ResidencyFixture.Complete(reference, scheduler);
-            Assert.Equal(0, reference.LastBuildReceipt!.KeptAreas);
+            RepeatBinding(reference);
             reference.ObserveBuildChargeForTests = (live, held) =>
                 required = Math.Max(required, reference.Lifetime.CpuBytes - held + live);
-            reference.SetWindows([c]);
-            ResidencyFixture.Complete(reference, scheduler);
+            reference.SetWindows([b, c]);
+            scheduler.RunAll();
             required = Math.Max(required, reference.Lifetime.CpuBytes);
+            reference.Lifetime.ObserveCpuForTests = bytes => required = Math.Max(required, bytes);
+            ResidencyFixture.Complete(reference, scheduler);
         }
         var budgets = new MapRenderBudgets(MaxResidentCpuBytes: required);
         using var exact = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 }, budgets, scheduler);
         ResidencyFixture.Complete(exact, scheduler);
-        long settled = exact.Lifetime.CpuBytes;
-        exact.SetWindows([b]);
+        RepeatBinding(exact);
+        exact.SetWindows([b, c]);
         ResidencyFixture.Complete(exact, scheduler);
         Assert.Equal(1, exact.LastBuildReceipt!.KeptAreas);
-        Assert.Equal(settled, exact.Lifetime.CpuBytes);
-        exact.SetWindows([c]);
-        ResidencyFixture.Complete(exact, scheduler);
+        Assert.Equal(MapRenderInventoryAudit.ResidentBytes(exact, [state], exact.AcceptedPlans), exact.Lifetime.CpuBytes);
+
+        using var shortByOne = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 },
+            budgets with { MaxResidentCpuBytes = required - 1 }, scheduler);
+        ResidencyFixture.Complete(shortByOne, scheduler);
+        RepeatBinding(shortByOne);
+        var accepted = shortByOne.CurrentTransition.AcceptedWitness;
+        shortByOne.SetWindows([b, c]);
+        scheduler.RunAll();
+        for (int i = 0; i < 16 && shortByOne.CurrentTransition.Status == MapSceneStatus.Incomplete; i++)
+            shortByOne.Update();
+        var refused = shortByOne.CurrentTransition;
+        Assert.Equal(MapSceneStatus.CapacityExceeded, refused.Status);
+        Assert.Equal(nameof(MapRenderBudgets.MaxResidentCpuBytes), refused.Capacity?.LimitName);
+        Assert.Equal(required, refused.Capacity!.Requested);
+        Assert.Equal(required - 1, refused.Capacity.Allowance);
+        Assert.Equal(accepted, refused.AcceptedWitness);
+
+        void RepeatBinding(MapRenderResidency residency)
+        {
+            Assert.NotEmpty(Assert.Single(residency.AcceptedPlans).PayloadResources);
+            long payload = residency.Lifetime.CpuBytes;
+            for (int i = 0; i < 10; i++)
+            {
+                residency.SetWindows([b]);
+                ResidencyFixture.Complete(residency, scheduler);
+                Assert.Equal(1, residency.LastBuildReceipt!.KeptAreas);
+                Assert.Equal(payload + 1024, residency.Lifetime.CpuBytes);
+                Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans), residency.Lifetime.CpuBytes);
+            }
+        }
     }
 
     [Fact]

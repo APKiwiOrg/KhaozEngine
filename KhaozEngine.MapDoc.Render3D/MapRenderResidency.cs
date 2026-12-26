@@ -358,9 +358,8 @@ public sealed partial class MapRenderResidency : IDisposable
             Fence(pending);
             if (Device is IMapRenderUploadDependencies dependencies && !dependencies.CanBeginUpload(resource)) continue;
             var demand = Device.MeasureUpload(resource);
-            using var reservation = _admission.TryReserve(demand, out var capacity);
+            using var reservation = _admission.TryReserve(demand, out var capacity, pending.Progress);
             if (reservation is null) { PendingCapacity(capacity!); break; }
-            pending.Progress.Upload(_admission.InFlightUploadCpuBytes);
             // The upload may retain CPU inputs after cancellation until its renderer destruction callback.
             var borrow = pending.Batch!.Plans.First(p => p.Resources.Any(r => r.Reference == resource.Reference)).Input.Retain();
             reservation.OnRelease(borrow.Dispose);
@@ -461,6 +460,8 @@ public sealed partial class MapRenderResidency : IDisposable
             if (pending.Job is { } job)
             {
                 if (!job.Completion.IsCompleted) continue;
+                if (LastBuildReceipt is { } last && last.Epoch == pending.Epoch)
+                    LastBuildReceipt = pending.Progress.Finish(last.End);
                 if (job.Completion.IsCompletedSuccessfully) foreach (var plan in job.Completion.Result) plan.Dispose();
                 else { _ = job.Completion.Exception; job.Charge.Dispose(); }
                 _queue.Remove(job);

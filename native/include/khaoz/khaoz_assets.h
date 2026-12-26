@@ -380,8 +380,7 @@ enum khaoz_assets_stream {
 typedef struct khaoz_assets_staged_desc {
     uint32_t size;    /* sizeof(khaoz_assets_staged_desc), in bytes. */
     uint32_t version; /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    uint32_t
-        kind; /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH, TEXTURE_ARRAY, GROUND_MATERIAL, FOLIAGE_BATCH or TRANSFER. */
+    uint32_t kind;    /* TEXTURE, MATERIAL, MESH, TEXTURE_ARRAY, GROUND_MATERIAL, FOLIAGE_BATCH or TRANSFER. */
     uint32_t water_domain_bytes; /* The size of the water domain of a mesh, or zero. */
     const khaoz_assets_texture_desc* texture;
     const khaoz_assets_material_desc* material;
@@ -581,8 +580,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_ready(khaoz_renderer_token
                                                             khaoz_render_resource_token transfer, uint32_t* ready,
                                                             khaoz_render_refusal* refusal);
 
-/* Turn a written asset with a publication into an ordinary one under the same token. A refused call leaves it staged.
- */
+/* Turn a written asset with a publication into an ordinary one under the same token. A refused one stays staged. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_publish(khaoz_renderer_token renderer,
                                                               khaoz_render_resource_token asset,
                                                               const khaoz_assets_publish_desc* desc,

@@ -48,15 +48,9 @@ token begin_ground(const staged_scene& stage, const khaoz_assets_ground_material
     return stage.begin(staged);
 }
 
-khaoz_assets_publish_desc ground_publication(uint64_t key, token albedo, token surface = 0) {
-    auto desc = publication(key, albedo);
-    desc.references[1] = surface;
-    return desc;
-}
-
-khaoz_assets_mesh_desc ground_mesh(token material, uint32_t program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE) {
+khaoz_assets_mesh_desc ground_mesh(token material) {
     auto desc = mesh_request(material);
-    desc.program = program;
+    desc.program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE;
     return desc;
 }
 
@@ -82,7 +76,7 @@ void check_staged_ground(const staged_scene& stage) {
         const auto request = ground_request(ground_key, array);
         const auto material = begin_ground(stage, request);
         stage.write_all(material, KHAOZ_ASSETS_STREAM_PARAMS, params, 1000);
-        ok(stage.publish(material, ground_publication(ground_key, array)));
+        ok(stage.publish(material, publication(ground_key, array)));
         CHECK(std::ranges::equal(read_ground(stage, material, params.size()), params));
 
         const auto shape = ground_mesh(material);
@@ -146,18 +140,17 @@ TEST_SUITE("RenderStagedGround") {
             incomplete(khaoz_assets_ground_material_create(renderer, &request, &made, &refusal));
             incomplete(khaoz_assets_ground_read(renderer, array, bytes.data(), size, &refusal));
             incomplete(khaoz_assets_texture_array_read_level(renderer, array, 0, 0, bytes.data(), 32, &refusal));
-            incomplete(stage.publish(material, ground_publication(ground_key, array), &refusal));
+            incomplete(stage.publish(material, publication(ground_key, array), &refusal));
 
             // The refused publication left the params with their asset, and the key free.
             ok(stage.write(array, KHAOZ_ASSETS_STREAM_TEXELS, texels.size() - 4, std::span{texels}.last(4)));
             const auto holder = create_array(renderer, {.layers = 1});
             const auto taken = ground_request(ground_key, holder);
             ok(khaoz_assets_ground_material_create(renderer, &taken, &made, nullptr));
-            CHECK(stage.publish(material, ground_publication(ground_key, array), &refusal) ==
-                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(stage.publish(material, publication(ground_key, array), &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
             stage.release({made});
-            ok(stage.publish(material, ground_publication(ground_key, array)));
+            ok(stage.publish(material, publication(ground_key, array)));
             CHECK(std::ranges::equal(read_ground(stage, material, params.size()), params));
             stage.release({material, holder, array});
         });
@@ -219,12 +212,14 @@ TEST_SUITE("RenderStagedGround") {
             const auto refuses = [&](token asset, const khaoz_assets_publish_desc& desc, khaoz_status status) {
                 CHECK(stage.publish(asset, desc, &refusal) == status);
             };
-            refuses(material, ground_publication(0, albedo), KHAOZ_ERROR_INVALID_ARGUMENT);
+            refuses(material, publication(0, albedo), KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(field_refused(refusal, KHAOZ_ASSETS_CALLER_KEY) == values{1, 0});
-            refuses(material, ground_publication(ground_key, surface), KHAOZ_ERROR_WRONG_KIND);
-            refuses(material, ground_publication(ground_key, albedo, albedo), KHAOZ_ERROR_INVALID_ARGUMENT);
+            refuses(material, publication(ground_key, surface), KHAOZ_ERROR_WRONG_KIND);
+            auto surfaced = publication(ground_key, albedo);
+            surfaced.references[1] = albedo;
+            refuses(material, surfaced, KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(field_refused(refusal, KHAOZ_ASSETS_SURFACE) == values{0, albedo});
-            auto crowded = ground_publication(ground_key, albedo);
+            auto crowded = publication(ground_key, albedo);
             crowded.references[2] = albedo;
             refuses(material, crowded, KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(field_refused(refusal, KHAOZ_ASSETS_REFERENCE) == values{0, albedo});

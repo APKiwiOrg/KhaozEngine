@@ -36,7 +36,7 @@ struct meadow {
             patch.mesh_key = first_mesh_key;
             patch.first_instance = first;
             patch.instance_count = counts.at(index);
-            patch.flags = index == 1 ? 0 : KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS;
+            patch.flags = index == 1 ? 0U : uint32_t{KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS};
             first += patch.instance_count;
         }
     }

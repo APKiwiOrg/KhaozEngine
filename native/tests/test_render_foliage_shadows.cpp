@@ -247,7 +247,8 @@ class foliage_views {
                                               1,
                                               KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS,
                                               0};
-        recording_.emplace(desc, std::move(passes), std::span{recorded_diagnostics_readers});
+        recording_ =
+            std::make_unique<frame_recording>(desc, std::move(passes), std::span{recorded_diagnostics_readers});
     }
 
     // Whether the view found plants to upload.
@@ -295,7 +296,7 @@ class foliage_views {
     renderer_state& renderer_;
     gfx::owned_handle<gfx::object_kind::commands> list_;
     foliage_probe* probe_{};
-    std::optional<frame_recording> recording_;
+    std::unique_ptr<frame_recording> recording_;
 };
 
 std::vector<std::byte> blocks(std::initializer_list<anchor_position> anchors, float origin = 0) {

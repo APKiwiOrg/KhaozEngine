@@ -1341,9 +1341,8 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS = 72,
     /* A khaoz_render_foliage_call per draw into the cascades, one cascade after the other. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS = 73,
-    /* The 128-byte rigid instances of the casting plants that this record wrote, batch after batch. An anchored batch
-     */
-    /* has none, because a lamp draws its own instances. */
+    /* The 128-byte rigid instances of the casting plants that this record wrote, batch after batch. */
+    /* An anchored batch has none, because a lamp draws its own instances. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES = 74,
     /* A khaoz_render_foliage_point_run per run, each drawn once into every face of its row. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75,

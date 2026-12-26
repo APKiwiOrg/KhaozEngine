@@ -54,6 +54,9 @@ class ManagedBuild(Step):
                 raise StepFailed(f"{project} reads world data and has no native library beside it")
 
 
+OUTSIDE_SCRIPT = "scripts/outside-solution-projects.py"
+
+
 class Compile(Step):
     """Compile projects that no chosen test project builds. Those outside the solution go through their own script."""
 
@@ -68,6 +71,7 @@ class Compile(Step):
     def read(self):
         gate = self.gate
         inputs = self.base_inputs(gate.tools.dotnet(), gate.tools.python(), environment=self._library)
+        inputs.files("script", {OUTSIDE_SCRIPT: gate.tree.files[OUTSIDE_SCRIPT]})
         return inputs.value("projects", {project: gate.outputs.inputs(project).key for project in self.details["projects"]})
 
     def reads(self, path):
@@ -82,8 +86,10 @@ class Compile(Step):
         lists = {name: log.with_suffix(f".{name}") for name in ("changed", "affected")}
         lists["changed"].write_text("".join(f"{project}\n" for project in projects), encoding="utf-8")
         lists["affected"].write_text("", encoding="utf-8")
-        self.call(log, *python("scripts/outside-solution-projects.py", "build", "--changed", lists["changed"],
-                               "--affected", lists["affected"]), environment={**gate.tree.environment, **self._library})
+        self.call(log, *python(OUTSIDE_SCRIPT, "build", "--changed", lists["changed"], "--affected", lists["affected"]),
+                  environment={**gate.tree.environment, **self._library})
+        if f"outside-solution: {len(projects)} projects compiled" not in log.read_text(encoding="utf-8", errors="replace"):
+            raise StepFailed(f"{OUTSIDE_SCRIPT} did not compile {', '.join(projects)}")
         return {}
 
 

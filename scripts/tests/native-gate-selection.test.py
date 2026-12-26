@@ -34,7 +34,7 @@ class Selection(GateCase):
             "native build", "native tests", "format", "doc versions", "whitespace", "managed build", "compile", "Physics.Tests native",
             "scripts/tests/example.test.sh", *NATIVE_CHECKS, *every, *ORDINARY, *RENDERERS, *CANDIDATES, *ROSTERS})
         self.assertRegex(self.first.output, r"every step was chosen \(1\)\n  unknown\.dat\n")
-        self.assertRegex(self.first.output, r"left to --final \(1\)\n  1 projects outside the solution")
+        self.assertRegex(self.first.output, r"left to --final \(2\)\n  1 projects outside the solution.*\n  guards over the whole tree")
         self.assertEqual(self.selected(base="base", final=True) & COMPILED, COMPILED)
 
     def test_a_comment_in_native_code_keeps_every_test_receipt(self):
@@ -44,6 +44,11 @@ class Selection(GateCase):
     def test_a_changed_header_reruns_what_reads_it(self):
         self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
         self.assertEqual(self.chosen(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build"})
+
+    def test_a_native_source_selects_all_that_its_code_can_change(self):
+        self.fixture.append("native/src/physics/world.cpp", "int more = 1;\n")
+        self.assertEqual(self.selected(), {*lint("src/physics/world.cpp"), "native tests", "managed build", "format", "whitespace", "Physics.Tests native",
+                                           "Physics.Tests ordinary", *(NATIVE_CHECKS - {"generated bindings"})})
 
     def test_a_final_run_lints_every_reader_of_a_header(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
@@ -84,7 +89,7 @@ class Selection(GateCase):
         self.addCleanup(write_json, timings, read_json(timings))
         write_json(timings, {**read_json(timings), "scripts/tests/example.test.sh": 200})
         run = self.fixture.gate("--list", "--base", "HEAD")
-        self.assertRegex(run.output, r"left to --final \(1\)\n  scripts/tests/example\.test\.sh, which took 200 s")
+        self.assertRegex(run.output, r"left to --final \(2\)\n  scripts/tests/example\.test\.sh, which took 200 s")
         self.assertIn("scripts/tests/example.test.sh", {step.name for part in self.fixture.plan(final=True).parts for step in part.steps})
 
     def test_a_script_reaches_the_suites_that_use_it(self):

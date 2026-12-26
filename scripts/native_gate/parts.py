@@ -51,7 +51,8 @@ def run_part(gate, name, part, make_step):
                               head=receipt["head"], data=receipt["data"])
                 return
             result["why"] = gate.receipts.explain(step.name, inputs)
-            log.write_text(f"# {step.name}: {result['why']}\n", encoding="utf-8")
+            with open(log, "a", encoding="utf-8") as file:
+                file.write(f"# {step.name}: {result['why']}\n")
             data = step.perform(log)
             result.update(state="passed", data=data)
             passed.append((step, inputs, result))

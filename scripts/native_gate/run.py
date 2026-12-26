@@ -27,7 +27,7 @@ class Summary:
 
     def __init__(self, gate):
         self.gate = gate
-        self.head = gate.tree.commit("HEAD")
+        self.head = gate.tree.head
         self.rows = []
         self.plan = Plan()
 
@@ -50,7 +50,7 @@ class Summary:
 
     def notes(self):
         notes = self.plan.notes
-        return {"left out of this run": notes.partial, "left to --final": notes.later, "run elsewhere": notes.hosted,
+        return {"left out of this run": notes.partial, "left to --final": notes.later, "not covered on this host": notes.hosted,
                 "placed by no rule or step, so every step was chosen": self.plan.unknown}
 
     def show(self, elapsed):
@@ -65,6 +65,8 @@ class Summary:
             _show(title, lines)
         kind = "final" if gate.options.final else "working"
         verdict = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence"}[self.code]
+        if tolerated := sum(len((row.get("data") or {}).get("known failures", ())) for row in self.rows):
+            verdict += f", {tolerated} known failures"
         print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
               f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
 
@@ -148,6 +150,7 @@ def _run(gate, runner, summary):
             return
         gate.trust_build()
         plan = Planner(gate).make()
+    built = native_part(gate).steps[0].stamps() if gate.built else None
     summary.plan = plan
     for step, receipt in plan.unchanged:
         summary.unchanged("", step, receipt)
@@ -160,8 +163,10 @@ def _run(gate, runner, summary):
     _judge_suites(gate, plan.suites, summary)
     if moved := sorted(gate.tree.moved()):
         summary.fail("", "the working tree", f"{', '.join(moved[:3])} changed while the gate ran, so run it again")
-    elif gate.tree.commit("HEAD") != summary.head:
-        summary.fail("", "the working tree", "HEAD moved while the gate ran, so run it again")
+    if gate.tree.commit("HEAD") != summary.head:
+        summary.fail("", "HEAD", "it moved while the gate ran, so run it again")
+    if built and native_part(gate).steps[0].stamps() != built:
+        summary.fail("", "the native build folder", "something else built in it while the gate ran, so run it again")
     _remember(gate, summary)
 
 

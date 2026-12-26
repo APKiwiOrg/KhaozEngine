@@ -354,7 +354,7 @@ New files count before `git add`, file modes count, and of your own Git settings
 | Exit code | Meaning |
 |---|---|
 | 0 | Every step the change reaches passed, now or before on the same inputs. The verdict names what a working run leaves to `--final` |
-| 1 | A step failed or did not run, or the tree changed during the run |
+| 1 | A step failed or did not run, or the tree, `HEAD` or the native build folder changed during the run |
 | 2 | The gate could not run |
 | 3 | `passed in part`. The change reaches steps that this run left out, and the verdict names them. No evidence, also with `--final` |
 
@@ -387,8 +387,10 @@ New files count before `git add`, file modes count, and of your own Git settings
   with managed or GPU suites waits for any other full suite of the engine on the machine. One of native tests and lint
   alone does not.
 
-The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,
-windowed tests and the renderer cost measurements.
+The gate leaves these to hosted CI: the builds of other hosts, GCC and MSVC, sanitizers, packing and packed players,
+windowed tests, tests of the categories `LiveSocket` and `Diagnostic` that no GPU suite takes, and the renderer cost
+measurements. The verdict names a changed native source that this host does not compile, and a Mac's Metal suites on
+any other host.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

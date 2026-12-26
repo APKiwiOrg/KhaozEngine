@@ -98,7 +98,7 @@ class Receipts:
         write_json(path, {
             "format": FORMAT, "step": step, "key": inputs.key, "inputs": inputs.summary(),
             "passed": datetime.now(timezone.utc).isoformat(timespec="seconds"), "epoch": time.time(),
-            "head": self.tree.commit("HEAD"), "seconds": round(seconds, 1), "log": str(log), "data": data,
+            "head": self.tree.head, "seconds": round(seconds, 1), "log": str(log), "data": data,
         })
         for old in self._history(step)[KEPT:]:
             old.unlink(missing_ok=True)

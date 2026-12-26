@@ -49,7 +49,6 @@ class Gate:
         self.tools = Tools(self.root)
         self.areas = Areas(self.root)
         self.fork = self.tree.fork(options.base)
-        self.changed = self.tree.changed_since(self.fork)
         self.receipts = Receipts(self.state, self.tree, enabled=options.receipts and not self.ci,
                                  base=self.fork if options.final else None)
         self.preset = self._preset()
@@ -90,6 +89,10 @@ class Gate:
         """Read again what lies outside Git and what the user added to it."""
         self.outputs = ManagedOutputs(self)
         self.tree = Tree(self.root, self.state, refresh=False)
+
+    @functools.cached_property
+    def changed(self):
+        return self.tree.changed_since(self.fork)
 
     @functools.cached_property
     def scripts(self):

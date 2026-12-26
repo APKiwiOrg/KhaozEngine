@@ -9,7 +9,7 @@ import time
 from .native_build import native_only
 from .receipts import read_json, write_json
 from .rosters import ROSTER
-from .steps import Step, StepFailed, python
+from .steps import Step, StepFailed, Unfinished, python
 from .tools import COMPILE_VARIABLES, cache_folder, result_environment
 from .tree import GateError, digest, is_compiled, matches
 
@@ -54,7 +54,9 @@ class NativeCompile(Step):
         started = time.monotonic()
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         self._configure(log)
-        left = max(20, budget - (time.monotonic() - started)) if budget else None
+        left = budget - (time.monotonic() - started) if budget else None
+        if budget and left < budget / 3:
+            raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
         jobs = min(gate.options.jobs, os.cpu_count() or 1)
         self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
         self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", gate.unchecked_build.folder,
@@ -80,9 +82,9 @@ class NativeCompile(Step):
         if cached and known == wanted:
             return
         probes = self._probes(wanted)
-        seed = ["-C", probes] if not cached and probes and probes.exists() else []
         # Objects of another compiler look current to ninja, and CMake keeps the flags of the first configuration.
         fresh = ["--fresh"] if cached and known.get("compiler") != wanted["compiler"] else []
+        seed = ["-C", probes] if (fresh or not cached) and probes and probes.exists() else []
         self.call(log, "cmake", "--preset", gate.preset, *seed, *fresh,
                   f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
         if fresh:
@@ -177,13 +179,17 @@ class NativeCheck(Step):
             inputs.value("compile commands", hashlib.sha256(database).hexdigest())
         if self.name == "library interface":
             inputs.value("library", gate.build.identities[gate.build.library])
-        return inputs.files("native files", gate.tree.select(self.reads))
+        return inputs.files("native files", gate.tree.select(self._holds))
 
-    def reads(self, path):
+    def _holds(self, path):
         code = path.startswith(("native/src/", "native/tests/", "native/third_party/"))
         if code and self.name in ("build flags", "library interface", "generated bindings"):
             return False
         return native_sources(path) or path.startswith("native/managed/") or path == ".config/dotnet-tools.json"
+
+    def reads(self, path):
+        """The library and its compile commands stand in the key for the code they come from."""
+        return self._holds(path) or self.name in ("build flags", "library interface") and native_sources(path)
 
     def perform(self, log):
         (self.gate.root / "local-feed").mkdir(exist_ok=True)

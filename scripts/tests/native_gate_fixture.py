@@ -312,6 +312,10 @@ class Run:
         return {name for name, row in self.steps.items() if row["state"] == state}
 
 
+def without(*groups):
+    return "--skip", ",".join(group for group in GROUPS if group not in groups)
+
+
 def lint(*sources):
     return {f"{step} native/{source}" for step in ("tidy", "signed enums") for source in sources}
 
@@ -326,6 +330,7 @@ NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "lib
 ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
 WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
                 "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
+HERE = ("--base", "HEAD")
 COMPILED = {"compile", f"compile {OUTSIDE}"}
 READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
                        "native interface"}

@@ -1,18 +1,9 @@
 """Break one thing after another in a small repository, and check that the native gate fails and names the step."""
 
-import shutil
 import unittest
-from unittest import mock
 
-from native_gate_fixture import (CANDIDATES, GROUPS, GUARDS, METAL, NATIVE_CHECKS, OUTSIDE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS,
-                                 GateCase, lint)
-from native_gate.locks import run_lock
-
-HERE = ("--base", "HEAD")
-
-
-def without(*groups):
-    return "--skip", ",".join(group for group in GROUPS if group not in groups)
+from native_gate_fixture import (CANDIDATES, GUARDS, HERE, METAL, NATIVE_CHECKS, OUTSIDE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS,
+                                 GateCase, lint, without)
 
 
 class Failures(GateCase):
@@ -20,7 +11,7 @@ class Failures(GateCase):
         fixture = self.fixture
         for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi --source", "check-native-abi --binary",
                      "bindings"):
-            fixture.append("native/CMakeLists.txt", f"# FAULT {name}\n")
+            fixture.append("native/include/khaoz/khaoz_render.h", f"// FAULT {name}\n")
         fixture.append("native/tests/test_render.cpp", "int TEST_FAULT = 1;\n")
         fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT NARROWS_WHEN_SIGNED\n")
         fixture.append("docs/notes.md", "trailing \nFAULT doc-versions\n")
@@ -50,6 +41,7 @@ class Failures(GateCase):
         for name, reason in {"Tests ordinary": "found no test", "Physics.Tests native": "stopped before the run was complete",
                              "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "1 of 2 tests failed"}.items():
             self.assertIn(reason, run.steps[name]["reason"])
+        self.assertIn("FAILED, 3 known failures", run.output)
         for name in failed:
             self.assertIn(name, run.output)
         self.assertEqual(self.listed(*HERE, "--known-failures", str(known)).keys(), failed - {"Vulkan renderer roster"},
@@ -133,8 +125,10 @@ class Failures(GateCase):
     def test_tests_that_write_into_the_tree_fail(self):
         self.fixture.append("KhaozEngine.Plain.Tests/Tests.cs", "WRITES_ITS_OUTPUT\n")
         self.fixture.append("KhaozEngine.Physics.Tests/Tests.cs", "CHANGES_THE_TREE\n")
-        run = self.fixture.gate(*HERE, *without("managed"))
-        self.assertEqual((run.code, run.states("failed")), (1, {"Plain.Tests ordinary", "the working tree"}), run.output)
+        self.fixture.write("scripts/example.sh", "touch native/out/build/*-dev/khaoz_native_tests\ngit commit -q --allow-empty -m moved\n")
+        run = self.fixture.gate(*HERE, *without("managed", "scripts"))
+        self.assertEqual((run.code, run.states("failed")), (
+            1, {"Plain.Tests ordinary", "the working tree", "the native build folder", "HEAD"}), run.output)
 
     def test_an_input_that_moved_while_its_step_ran_leaves_no_receipt(self):
         self.fixture.write("scripts/example.sh", "echo '# more' >> scripts/example.sh\n")
@@ -151,52 +145,6 @@ class Failures(GateCase):
         self.fixture.write("scripts/example.sh", "kill -9 $(ps -o ppid= -p $PPID)\n")
         run = self.fixture.gate(*HERE, process=True)
         self.assertEqual((run.code, run.states("not run")), (1, {"scripts/tests/example.test.sh"}), run.output)
-
-
-class InPart(GateCase):
-    def setUp(self):
-        super().setUp()
-        shutil.rmtree(self.fixture.root / "native/out", ignore_errors=True)
-
-    def test_a_change_of_prose_needs_no_build(self):
-        self.fixture.append("docs/notes.md", "More\n")
-        run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("passed")), (0, {"whitespace", "doc versions"}), run.output)
-        self.assertEqual(self.fixture.called("cmake"), [])
-
-    def test_a_new_file_is_checked_before_git_holds_it(self):
-        self.fixture.write("docs/not-added.md", "trailing \nFAULT doc-versions\n")
-        run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("failed")), (1, {"whitespace", "doc versions"}), run.output)
-
-    def test_a_run_that_leaves_steps_out_is_no_evidence(self):
-        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
-        run = self.fixture.gate(*HERE, "--skip", "managed")
-        self.assertEqual((run.code, run.states("passed")), (3, {"whitespace"}), run.output)
-        self.assertIn("managed: 1 steps, because of --skip managed", run.output)
-        self.assertIn("passed in part, which is not evidence", run.output)
-
-    def test_domains_that_were_not_built_are_named(self):
-        self.fixture.append("native/src/gpu/gpu.cpp", "int more = 1;\n")
-        self.fixture.append("KhaozEngine.Physics/World.cs", "class More { }\n")
-        run = self.fixture.gate(*HERE, "--domains", "gpu", "--skip", "lint,checks")
-        self.assertEqual((run.code, run.states("passed")), (3, {"native build", "native tests", "compile"}), run.output)
-        self.assertIn("native domains physics, render, because of --domains", run.output)
-        self.assertIn("KhaozEngine.Physics.Tests.csproj: --domains left out physics", run.output)
-
-    def test_a_host_without_vulkan_gives_a_verdict_in_part(self):
-        self.fixture.append(RENDER_TESTS, "class More { }\n")
-        with mock.patch("native_gate.gate.find_vulkan", return_value=None):
-            run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, {name for name in run.steps if name.startswith("Vulkan")}), (3, set()), run.output)
-        self.assertIn("this host has no Vulkan loader, driver and validation layer", run.output)
-
-    def test_a_second_run_waits_for_the_first(self):
-        self.fixture.append("docs/notes.md", "More\n")
-        with run_lock(self.fixture.root / "native/out/gate", "first"):
-            run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.steps), (2, {}), run.output)
-        self.assertIn("Another run of the gate works in this worktree", run.output)
 
 
 if __name__ == "__main__":

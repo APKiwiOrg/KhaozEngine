@@ -66,15 +66,13 @@ class Tree:
         self._index = state / "index"
         objects = state / "objects"
         objects.mkdir(parents=True, exist_ok=True)
+        paths = self.git("rev-parse", "--git-path", "index", "--git-path", "objects", own=False).decode().splitlines()
+        self._user_index, user_objects = (os.path.normpath(self.root / path) for path in paths)
         self.environment = {"GIT_INDEX_FILE": str(self._index), "GIT_OBJECT_DIRECTORY": str(objects),
-                            "GIT_ALTERNATE_OBJECT_DIRECTORIES": self._path("objects")}
+                            "GIT_ALTERNATE_OBJECT_DIRECTORIES": user_objects}
         if refresh:
             self._refresh()
         self.files = _entries(self._names("ls-files", "-s", "-z"))
-
-    def _path(self, name):
-        found = self.git("rev-parse", "--git-path", name, own=False).decode().strip()
-        return os.path.normpath(self.root / found)
 
     def git(self, *arguments, data=None, passes=(0,), own=True, literal=True):
         """The output of a Git command, or an error when it exits with another code than these."""
@@ -92,23 +90,30 @@ class Tree:
     @cached_property
     def tracked(self):
         """The paths in the user's own index."""
-        return set(self._names("ls-files", "-z", own=False))
+        paths = set()
+        for record in self._names("ls-files", "-s", "-z", own=False):
+            details, _, path = record.partition("\t")
+            if not details.endswith(" 0"):
+                raise GateError(f"{path} has an unresolved merge")
+            paths.add(path)
+        return paths
 
     def _refresh(self):
         """Bring the gate's index up to the working tree."""
-        if unmerged := self._names("ls-files", "-u", "-z", own=False):
-            raise GateError(f"{unmerged[0].partition(chr(9))[2]} has an unresolved merge")
+        tracked = self.tracked
         if not self._index.exists():
             # The user's index knows size and time of every file, so Git need not read them all again.
-            shutil.copyfile(self._path("index"), self._index)
-        hidden = [record[2:] for record in self._names("ls-files", "-v", "-z") if record[0].islower() or record[0] == "S"]
-        for flag in ("--no-assume-unchanged", "--no-skip-worktree") if hidden else ():
+            shutil.copyfile(self._user_index, self._index)
+        flags = {record[2:]: record[0] for record in self._names("ls-files", "-v", "-z")}
+        hidden = [path for path, flag in flags.items() if flag.islower() or flag == "S"]
+        for flag in ("--no-assume-unchanged", "--no-skip-worktree"):
             self._feed(hidden, "update-index", flag, "-z", "--stdin")
-        mine = set(self._names("ls-files", "-z"))
-        forced = [path for path in self.tracked - mine if os.path.lexists(self.root / path)]
+        mine = flags.keys()
+        forced = [path for path in tracked - mine if os.path.lexists(self.root / path)]
         self._feed(forced, "add", "--force", "--pathspec-from-file=-", "--pathspec-file-nul")
-        ignored = self._names("check-ignore", "--no-index", "-z", "--stdin", data=_joined(mine - self.tracked), literal=False,
-                              passes=(0, 1))
+        extra = mine - tracked
+        ignored = self._names("check-ignore", "--no-index", "-z", "--stdin", data=_joined(extra), literal=False,
+                              passes=(0, 1)) if extra else []
         self._feed(ignored, "update-index", "--force-remove", "-z", "--stdin")
         self._feed(self.moved(), "add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul")
 
@@ -132,9 +137,13 @@ class Tree:
     def commit(self, ref):
         return self.git("rev-parse", "--verify", f"{ref}^{{commit}}").decode().strip()
 
+    @cached_property
+    def head(self):
+        return self.commit("HEAD")
+
     def fork(self, ref):
         """The commit this branch left ref at."""
-        return self.git("merge-base", self.commit(ref), "HEAD").decode().strip()
+        return self.git("merge-base", ref, "HEAD").decode().strip()
 
     def contains(self, ancestor, commit):
         """Tell whether a commit builds on another. One that Git no longer has does not."""

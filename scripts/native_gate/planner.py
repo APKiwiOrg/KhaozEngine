@@ -102,6 +102,8 @@ class Planner:
         chosen["compile"] = suites.compile(tested)
         chosen["scripts"] = self._scripts(wide)
         chosen["guards"] = [native_steps.RepositoryCheck(self.gate, name) for name in TREE_GUARDS] if self.gate.options.final else []
+        if not chosen["guards"]:
+            self.plan.notes.later.append(f"guards over the whole tree: {', '.join(TREE_GUARDS)}")
         self.plan.suites = suites.sharded
         if self.gate.built and (absent := set(self.gate.areas.optional) - set(self.gate.build.domains)):
             self.plan.notes.partial.append(f"native domains {', '.join(sorted(absent))}, because of --domains")

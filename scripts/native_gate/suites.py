@@ -128,6 +128,8 @@ class Suites:
                 # The window classes open real windows on this desktop.
                 steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
                                          {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
+        elif plain or chosen["metal-native-renderer"]:
+            self.notes.hosted.append("Metal suites: they need a Mac")
         if not gate.vulkan:
             if plain or any(suite != "metal-native-renderer" for suite, wanted in chosen.items() if wanted):
                 self.notes.partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")

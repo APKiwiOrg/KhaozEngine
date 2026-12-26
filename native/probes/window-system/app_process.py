@@ -13,7 +13,7 @@ def application_env(window_provider, **values):
     return dict(env, **values)
 
 
-def run_app(binary, path, arguments, env, provenance):
+def run_app(binary, path, arguments, env, provenance, *, timeout=45):
     """Run `binary` with a provider, a window kind and any flags, and complete the receipt it leaves at `path`."""
     provider, kind, *flags = arguments
     log = path.with_name(f"{path.stem}-app.txt")
@@ -22,7 +22,7 @@ def run_app(binary, path, arguments, env, provenance):
     with log.open("wb") as stream:
         try:
             status = subprocess.run(["dotnet", str(binary), provider, kind, str(path), *flags], env=env, stdout=stream,
-                                    stderr=subprocess.STDOUT, check=False, timeout=45).returncode
+                                    stderr=subprocess.STDOUT, check=False, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             pass
         except OSError as error:

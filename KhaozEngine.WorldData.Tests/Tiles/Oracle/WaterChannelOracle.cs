@@ -137,16 +137,7 @@ internal static class WaterChannelOracle
     internal static WaterOracle.Scene[] ReadScenes(in TileCommand input, out int queries)
     {
         int at = 1;
-        var scenes = new WaterOracle.Scene[Next(input, ref at)];
-        for (int i = 0; i < scenes.Length; i++)
-        {
-            Cells world = ReadWorld(input, ref at);
-            var materials = new WaterOracle.Material[Next(input, ref at)];
-            for (int row = 0; row < materials.Length; row++) materials[row] = new(Next(input, ref at), Next(input, ref at), Next(input, ref at));
-            var unloaded = new Key[Next(input, ref at)];
-            for (int key = 0; key < unloaded.Length; key++) unloaded[key] = Coord(input, ref at);
-            scenes[i] = new(world, materials, unloaded);
-        }
+        WaterOracle.Scene[] scenes = WaterOracle.Scenes(input, ref at);
         queries = at;
         return scenes;
     }

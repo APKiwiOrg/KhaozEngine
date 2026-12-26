@@ -1,6 +1,7 @@
 #pragma once
 
 #include "khaoz/khaoz_render.h"
+#include "motion_poses.hpp"
 
 #include <array>
 #include <cstddef>
@@ -13,6 +14,7 @@ namespace khaoz::render {
 
 struct frame_packet;
 struct prepared_frame;
+class packed_skins;
 
 struct temporal_latch {
     khaoz_render_frame_view view{};
@@ -37,9 +39,17 @@ struct motion_images {
     std::array<float, 36> frame{};
     std::vector<float> slots;
     std::vector<std::array<float, 16>> transforms;
+    // The last pose of each kept skin, moved to this render origin. A skin without one keeps this frame's.
+    std::vector<std::optional<skin_pose>> skins;
+    std::vector<khaoz_render_bone_matrix> bones;
+
+    void clear() noexcept;
+    // Makes room for what these draws can read, so that packing it cannot fail.
+    void reserve(std::size_t rigid_rows, const packed_skins& kept);
+    // Of the block and the rigid rows. The bytes of a skin count with its pose.
     [[nodiscard]] uint32_t bytes() const noexcept;
     [[nodiscard]] bool reads_history() const noexcept { return frame[32] != 0.0F; }
-    // Zero motion for every row, as managed uploads when the record found no history to read.
+    // Zero motion for every row and skin, as managed uploads when the record found no history to read.
     [[nodiscard]] motion_images without_history() const;
 };
 
@@ -56,34 +66,10 @@ class motion_submissions {
     void note_recorded() noexcept;
 
   private:
-    struct pose {
-        uint64_t key;
-        std::array<float, 16> world;
-        std::array<int64_t, 3> anchor;
-        bool anchored;
-    };
-    class generation {
-      public:
-        uint32_t reserve(std::span<const std::byte> rows);
-        void collect(std::span<const std::byte> rows, uint32_t count) noexcept;
-        [[nodiscard]] const pose* find(uint64_t key) const noexcept;
-        [[nodiscard]] uint32_t size() const noexcept { return used_; }
-
-      private:
-        [[nodiscard]] std::size_t bucket(uint64_t key) const noexcept;
-        std::vector<uint32_t> buckets_;
-        std::vector<pose> entries_;
-        std::size_t mask_{};
-        uint32_t used_{};
-    };
-
     std::optional<int64_t> index_;
     std::optional<int64_t> prepared_index_;
-    bool carry_{};
-    generation previous_;
-    generation current_;
-    generation pending_;
-    generation replay_;
+    motion_generations<rigid_poses> rigid_;
+    motion_generations<skin_poses> skins_;
 };
 
 } // namespace khaoz::render

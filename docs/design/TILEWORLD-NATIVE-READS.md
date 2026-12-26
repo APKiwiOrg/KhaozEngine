@@ -14,9 +14,9 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 |---|---|---|
 | Queries of one tile, one step, one path, one ray | Yes | Comparison tests |
 | Ground mesh, water, bake, rebake, clearance check | Yes | Comparison tests |
-| Eight tables of a region and the world description (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
+| Ten tables of a region, the world description, the interiors of the world and an indoor fill (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
 | Storage of the document | No. Regions and layers are C# arrays | |
-| Load, save and edit | C#. Native readers and writers of the files exist | Comparison tests call the native ones |
+| Load, save and edit | C#. Native readers of the files exist, native writers do not | Comparison tests call the readers |
 
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
 in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-products), for example a rebake that is refused.
@@ -65,7 +65,8 @@ copy after the edit, and for the clearance check the first copy of a fresh docum
 collision map, which is cheap to open.
 
 All numbers in this document are of one generated world with 30 regions, taken once on 25 December 2026 at `1b1ab6486`
-on a busy Apple M2 Max. They show the size of a cost and are no limit.
+on a busy Apple M2 Max, those of cover, interiors and the fill at `eaef38de3`. They show the size of a cost and are no
+limit.
 
 ## Region tables
 
@@ -83,20 +84,31 @@ A renderer asks for the tables of one region and plane by a bit mask.
   the bound, and every object in its own region. Otherwise they follow all regions, and any change of a region then means
   a new build. One large archetype in the catalog is enough for that, whether it is placed or not. An object that stands
   outside its region does it to Reach everywhere, and to Walk and Objects only in the region that stores it.
+- **Ground cover is one batch for a region and all its planes.** Layers of different planes can alternate in the
+  document, and the C# view draws them as one batch in that order. So the plane of a request does not matter. There are
+  two tables, with smooth and with flat normals, because a view chooses.
+- **An edit of any foliage layer makes every batch new,** because the settings are one block. The new generations cost
+  next to nothing. The batches cost what their plants cost.
+- **The interiors are one product for the whole world.** A room can go over regions, and the height encoding of the
+  renderer needs all rooms. So any edit of a region gives a new product, and a reader compares its tables before it
+  builds more from them.
+- **One bad foliage layer refuses the batches of the whole world.** C# throws at the first bad layer and then has no
+  cover either. All other tables still answer, as long as the same request does not ask for cover.
 - **Reads share a build when they ask one cache for the same table of the same version.** The second one waits, and no
   lock is held during the build. It gets the same table or the status of the failed build. A failure is not kept, so the
   next read builds again. Reads of two versions do not wait for each other. Both can build a table of the same
   generation, and the cache keeps one of them.
 - **`retire` lets go of the named tables of one region and plane.** Handles keep their rows. A build that is under way
   when it is retired returns its result and does not store it, but the same read can still build its next table and store
-  that one. So a renderer first lets the reads of a region end and then retires it, on each plane. Materials and
-  Archetypes belong to all regions, so it keeps those bits until the world goes. The world description has no bit.
+  that one. So a renderer first lets the reads of a region end and then retires it, on each plane. Cover needs one call
+  for the region. Materials and Archetypes belong to all regions, so it keeps those bits until the world goes. The world
+  description and the interiors have no bit.
 - **A value that C# would throw on refuses the whole read.** An array that is too short or an empty object slot can only
   come from code that writes into the document directly. The refusal names the region, and C# may still answer there.
 
-What the tables cost, in one region and plane. Materials, Archetypes and the description belong to the whole world.
-"Built" is the builder alone. The first read of a version also proves it once, and it stores the table. "Read again" is a
-whole call for a table in the cache.
+What the tables cost, in one region and plane. Materials, Archetypes, the description and the interiors belong to the
+whole world. "Built" is the builder alone. The first read of a version also proves it once, and it stores the table.
+"Read again" is a whole call for a table in the cache.
 
 | Table | Built | Read again |
 |---|---|---|
@@ -108,6 +120,10 @@ whole call for a table in the cache.
 | Reach | 36 us | 584 ns |
 | Objects | 52 us | 541 ns |
 | Archetypes | 36 us | 417 ns |
+| Ground cover, smooth, 3,598 plants | 2.1 ms | 0.7 us |
+| Ground cover, flat | 1.5 ms | 0.6 us |
+| Interiors of the world, 394 roofs and no room | 0.7 ms | 0.4 us |
+| Indoor fill of 4,096 tiles | 0.3 ms | not kept |
 | World description | 333 ns | |
 
 ## Memory

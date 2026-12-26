@@ -4,6 +4,12 @@
 
 namespace khaoz::render {
 
+void count_skin_draw(khaoz_render_record_results& result, const skinned_mesh_view& mesh) noexcept {
+    ++result.scene_draw_count;
+    ++result.drawn_skinned_instance_count;
+    result.skinned_triangle_count += mesh.index_count / 3U;
+}
+
 pass_access skin_pass::access(const pass_context& context) const {
     // The opaque pass runs in every frame and already requires the maps the programs of both arms sample.
     const auto attachments = opaque_attachments(context);
@@ -39,9 +45,7 @@ void skin_pass::record(pass_context& context) {
         bound = pipeline;
         draw(commands, index, skin, *mesh);
         ++result.recorded_draw_count;
-        ++result.scene_draw_count;
-        ++result.drawn_skinned_instance_count;
-        result.skinned_triangle_count += mesh->index_count / 3U;
+        count_skin_draw(result, *mesh);
     }
     ++result.recorded_pass_count;
 }

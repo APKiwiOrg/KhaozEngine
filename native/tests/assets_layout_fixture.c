@@ -61,6 +61,22 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_assets_abi_layout(uint32_t member) {
         offsetof(khaoz_assets_grade_look_desc, caller_key),
         offsetof(khaoz_assets_grade_look_desc, pixels),
         offsetof(khaoz_assets_grade_look_desc, pixel_bytes),
+        sizeof(khaoz_assets_water_optics_desc),
+        offsetof(khaoz_assets_water_optics_desc, size),
+        offsetof(khaoz_assets_water_optics_desc, version),
+        offsetof(khaoz_assets_water_optics_desc, caller_key),
+        offsetof(khaoz_assets_water_optics_desc, pixels),
+        offsetof(khaoz_assets_water_optics_desc, pixel_bytes),
+        offsetof(khaoz_assets_water_optics_desc, width),
+        offsetof(khaoz_assets_water_optics_desc, height),
+        offsetof(khaoz_assets_water_optics_desc, mode),
+        sizeof(khaoz_assets_water_bathymetry_desc),
+        offsetof(khaoz_assets_water_bathymetry_desc, size),
+        offsetof(khaoz_assets_water_bathymetry_desc, version),
+        offsetof(khaoz_assets_water_bathymetry_desc, caller_key),
+        offsetof(khaoz_assets_water_bathymetry_desc, pixels),
+        offsetof(khaoz_assets_water_bathymetry_desc, pixel_bytes),
+        offsetof(khaoz_assets_water_bathymetry_desc, resolution),
     };
     return member < sizeof(layout) / sizeof(layout[0]) ? layout[member] : UINT32_MAX;
 }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gfx/device.hpp"
+#include "recording_pass.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,12 +19,17 @@ class staged_buffer {
   public:
     explicit staged_buffer(const staged_buffer_desc& desc) noexcept : desc_(desc) {}
 
-    void reserve(gfx::device gpu, std::size_t items);
+    // Drops every target set that names a buffer it replaces, whatever pass or output variant made the set.
+    void reserve(pass_context& context, std::size_t items);
+    // Gives the recorded buffer up once the record publishes.
+    void withdraw() noexcept { withdrawn_ = true; }
     void publish() noexcept;
-    void discard() noexcept { pending_.reset(); }
+    void discard() noexcept;
     void abandon() noexcept;
 
-    [[nodiscard]] gfx::buffer_handle buffer() const noexcept { return (pending_ ? pending_ : live_)->buffer.borrow(); }
+    [[nodiscard]] bool held() const noexcept { return live_ != nullptr; }
+    [[nodiscard]] std::size_t capacity() const noexcept { return active().items; }
+    [[nodiscard]] gfx::buffer_handle buffer() const noexcept { return active().buffer.borrow(); }
 
   private:
     struct storage {
@@ -32,9 +37,12 @@ class staged_buffer {
         std::size_t items;
     };
 
+    [[nodiscard]] const storage& active() const noexcept { return *(pending_ ? pending_ : live_); }
+
     staged_buffer_desc desc_;
     std::unique_ptr<storage> live_;
     std::unique_ptr<storage> pending_;
+    bool withdrawn_{};
 };
 
 } // namespace khaoz::render

@@ -3,6 +3,7 @@
 #include "frame_math.hpp"
 #include "khaoz/khaoz_render.h"
 #include "water_clipmap.hpp"
+#include "water_field_lookup.hpp"
 
 #include <vector>
 
@@ -31,6 +32,7 @@ struct water_slot {
 static_assert(sizeof(water_uniform) == 1136);
 static_assert(sizeof(water_slot) == KHAOZ_RENDER_WATER_PLANE_SLOT_BYTES);
 
+inline constexpr int64_t water_column_noise_phases = 64;
 inline constexpr uint32_t water_quad_vertices = 4;
 inline constexpr uint32_t water_grid_vertices = KHAOZ_RENDER_WATER_GRID_RESOLUTION * KHAOZ_RENDER_WATER_GRID_RESOLUTION;
 
@@ -42,6 +44,9 @@ struct water_draw {
     uint32_t plane;
     water_route route;
     uint32_t slice;
+    // The optics field the plane reads, or zero for the scene depth.
+    uint64_t optics_key{};
+    bool triangles{};
 
     bool operator==(const water_draw&) const = default;
 };
@@ -50,6 +55,8 @@ struct water_view {
     std::span<const float, 16> raster;
     std::span<const float, 4> light_color;
     bool atmosphere;
+    // The phase of the noise the column samples with. It moves only on a frame that resolves over time.
+    float column_noise{};
 };
 
 struct water_images {
@@ -60,6 +67,11 @@ struct water_images {
     // Room for the largest grid any queued plane needs, seen or not. Empty without a clipmap plane in view.
     water_clipmap_extent clipmap_extent;
     std::vector<water_draw> draws;
+    // The live bathymetry the slots describe, or zero, and the live optics fields of all queued planes, seen or not.
+    uint64_t bathymetry_key{};
+    std::vector<uint64_t> optics_keys;
+    // Queued planes whose look lights the column, seen or not.
+    uint32_t column_planes{};
     bool queued{};
     bool supported{};
 

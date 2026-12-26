@@ -3,9 +3,15 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tiles_product_reads.hpp"
+#include "worlddata/terrain/cover.hpp"
 #include "worlddata/tiles/archetypes_channel.hpp"
+#include "worlddata/tiles/cover_channel.hpp"
+#include "worlddata/tiles/cover_objects.hpp"
+#include "worlddata/tiles/cover_settings.hpp"
+#include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/ground_channel.hpp"
 #include "worlddata/tiles/height_channel.hpp"
+#include "worlddata/tiles/interior_volumes.hpp"
 #include "worlddata/tiles/materials_channel.hpp"
 #include "worlddata/tiles/objects_channel.hpp"
 #include "worlddata/tiles/product_read.hpp"
@@ -34,7 +40,9 @@ namespace khaoz::test::channels {
 namespace tiles = khaoz::worlddata::tiles;
 
 /// Not a mask bit. The world description has no region, so it goes under region (0, 0) and plane zero.
-inline constexpr std::uint32_t description = 256;
+inline constexpr std::uint32_t description = 1U << 31U;
+/// The interiors go under the same region and plane.
+inline constexpr std::uint32_t interiors = 0x10000;
 
 /// The rows of one channel for one request.
 struct channel_at {
@@ -220,11 +228,95 @@ inline void add_rows(row_digest& rows, const tiles::reach_channel& channel) {
         rows.add(source.region.rx, source.region.rz, source.plane, source.object_slot, source.surface_slot);
 }
 
+inline void add_rows(row_digest& rows, const tiles::cover_channel& channel) {
+    for (const auto& row : channel.instances)
+        rows.add(row.position.x, row.position.y, row.position.z, row.normal.x, row.normal.y, row.normal.z, row.scale,
+                 row.yaw_radians, row.thinning_rank, row.layer, row.model);
+    for (const auto& row : channel.layers)
+        rows.add(row.model_offset, row.model_count, row.instance_offset, row.instance_count);
+    for (const auto& key : channel.models)
+        rows.add(key.offset_bytes, key.length_bytes, key.present);
+    for (const auto byte : channel.text_utf16le)
+        rows.add(byte);
+}
+
+/// A layer and the address of a plant in it.
+struct plant_place {
+    std::uint32_t layer;
+    float x, z;
+    bool operator==(const plant_place&) const = default;
+};
+
+/// The plants over one region without their root offset. It looks at every stored body, so a list that names too few
+/// regions cannot hide one.
+inline std::vector<plant_place> plants_over(const row_source& from, tiles::region_coord region) {
+    namespace terrain = worlddata::terrain;
+    constexpr std::uint32_t density_channel = 2;
+    std::vector<plant_place> found;
+    tiles::product_outcome outcome;
+    const auto& layers = tiles::foliage_of(from.snapshot);
+    const auto objects = tiles::collect_cover_objects(from.scope, from.view, layers, region, from.view.order, outcome);
+    const auto area = tiles::area_of(from.scope, from.view, region);
+    std::uint32_t index = 0;
+    for (const auto& row : layers) {
+        const auto& layer = tiles::required_row(row);
+        const auto scan = tiles::required_row(tiles::lattice_over(from.scope, area, layer.spacing));
+        for (auto z = scan.first_z; z <= scan.last_z; ++z)
+            for (auto x = scan.first_x; x <= scan.last_x; ++x) {
+                const terrain::cover_address address{x, z, layer.seed};
+                const auto candidate = terrain::make_cover_candidate(from.scope, address, layer.spacing);
+                const tiles::planar_point at{candidate.world_x, candidate.world_z};
+                if (area.holds(at) &&
+                    terrain::cover_channel(from.scope, address, density_channel) <
+                        sample_cover(from.scope, from.view, {layer, objects.on(layer.plane), true}, at, outcome)
+                            .density)
+                    found.push_back({index, at.x, at.z});
+            }
+        ++index;
+    }
+    REQUIRE_FALSE(outcome.failed());
+    return found;
+}
+
 inline void add_rows(row_digest& rows, const tiles::world_description& described) {
     rows.add(described.plane_count, described.metres_per_tile, described.resident.size());
     for (const auto& regions : {described.resident, described.known_unloaded})
         for (const auto region : regions)
             rows.add(region.rx, region.rz);
+}
+
+inline void add_rows(row_digest& rows, const tiles::world_interiors& built) {
+    const auto add_sides = [&](const tiles::tile_sides& sides) {
+        rows.add(sides.west_x, sides.east_x, sides.north_z, sides.south_z);
+    };
+    const auto add_range = [&](const tiles::text_range& text) {
+        rows.add(text.offset_bytes, text.length_bytes, text.present);
+    };
+    rows.add(built.cell_metres, built.volumes.size(), built.roofs.size(), built.unsafe_walls.size());
+    for (const auto& row : built.volumes) {
+        rows.add(row.tiles.x, row.tiles.z, row.tiles.width, row.tiles.height, row.lowest_plane, row.top_plane,
+                 row.floor_y_metres, row.ceiling_y_metres, row.roof_offset, row.roof_count);
+        add_sides(row.sides);
+    }
+    for (const auto roof : built.roof_references)
+        rows.add(roof);
+    for (const auto& row : built.roofs) {
+        rows.add(row.object_id, row.anchor_tile.x, row.anchor_tile.z, row.anchor_tile.plane, row.rotated_size_x,
+                 row.rotated_size_z);
+        for (const auto& text : {row.archetype_key, row.archetype_id, row.mesh})
+            add_range(text);
+        add_sides(row.sides);
+        for (const auto& axis : row.local_to_world.rows)
+            for (const float value : axis)
+                rows.add(value);
+    }
+    for (const auto& row : built.unsafe_walls) {
+        rows.add(row.object_id, row.tile.x, row.tile.z, row.tile.plane, row.reason);
+        add_range(row.archetype_key);
+        add_sides(row.sides);
+    }
+    for (const auto byte : built.text_utf16le)
+        rows.add(byte);
 }
 
 /// The rows of a finished channel or description, without its generation.
@@ -245,6 +337,19 @@ template <class Build> auto built_channel(const row_source& from, const channel_
     auto channel = build(from.scope, from.view, 0, at.region, at.plane, outcome);
     REQUIRE_FALSE(outcome.failed());
     return channel;
+}
+
+/// A batch belongs to a region and to no plane. The layers of these worlds have no root offset.
+[[nodiscard]] inline std::uint64_t cover_rows_of(const row_source& from, const channel_at& at) {
+    tiles::product_outcome outcome;
+    const auto channel = tiles::build_cover_channel(from.scope, from.view, 0, at.region,
+                                                    at.channel == tiles::tile_channel::Cover, outcome);
+    REQUIRE_FALSE(outcome.failed());
+    std::vector<plant_place> planted;
+    for (const auto& row : channel->instances)
+        planted.push_back({row.layer, row.position.x, row.position.z});
+    CHECK((planted == plants_over(from, at.region)));
+    return digest_of(*channel);
 }
 
 [[nodiscard]] inline std::uint64_t rows_of(const row_source& from, const channel_at& at) {
@@ -268,8 +373,17 @@ template <class Build> auto built_channel(const row_source& from, const channel_
         return digest_of(*built_channel(from, at, tiles::build_objects_channel));
     case tiles::tile_channel::Archetypes:
         return digest_of(*tiles::build_archetypes_channel(from.view, 0));
+    case tiles::tile_channel::Cover:
+    case tiles::tile_channel::CoverFlat:
+        return cover_rows_of(from, at);
     case description:
         return digest_of(*tiles::build_world_description(from.view, 0));
+    case interiors: {
+        tiles::product_outcome outcome;
+        const auto built = tiles::build_world_interiors(from.scope, from.view, 0, outcome);
+        REQUIRE_FALSE(outcome.failed());
+        return digest_of(*built);
+    }
     default:
         FAIL("No such channel");
         return 0;

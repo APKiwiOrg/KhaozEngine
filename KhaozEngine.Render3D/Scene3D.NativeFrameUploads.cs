@@ -15,6 +15,10 @@ public sealed partial class Scene3D
     internal (IGpuBuffer? Vertices, IGpuBuffer? Indices) ManagedClipmapUploadBuffers =>
         (_water.ClipmapVertexBuffer, _water.ClipmapIndexBuffer);
 
+    internal IGpuTexture ManagedBathymetry => _water.BathymetryTexture;
+
+    internal IGpuTexture ManagedWaterOptics(WaterOpticsHandle field) => _water.Optics.Resolve(field).Texture;
+
     internal IGpuBuffer? ManagedFrameUploadBuffer(khaoz_render_image_kind kind) => kind switch
     {
         KHAOZ_RENDER_IMAGE_MODEL_FRAME => _model.SharedFrameUniforms,
@@ -47,6 +51,7 @@ public sealed partial class Scene3D
         KHAOZ_RENDER_IMAGE_WATER_SLOTS => _water.SlotBuffer,
         KHAOZ_RENDER_IMAGE_WATER_QUADS => _water.QuadVertexBuffer,
         KHAOZ_RENDER_IMAGE_WATER_GRIDS => _water.GridVertexBuffer,
+        KHAOZ_RENDER_IMAGE_WATER_VOLUMES => _model.WaterVolumeUploadBuffer,
         _ => null,
     };
 }

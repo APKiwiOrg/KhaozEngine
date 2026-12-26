@@ -527,6 +527,7 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(anchored(1, {1, 2}) == near_by);
             CHECK(anchored(1, {1, 2, 49}) == near_by);
             CHECK(anchored(2, {0, 1}) != near_by);
+            CHECK(anchored(2, {1, 2}) != near_by);
             CHECK(anchored(1, {1, next_up(2)}) != near_by);
             CHECK(anchored(50, {1, 2}) == light.signature(scene, {}));
         }

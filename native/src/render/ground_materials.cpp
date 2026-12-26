@@ -111,9 +111,9 @@ gfx::sampler_handle ground_material_store::sampler(const khaoz_assets_ground_mat
     return samplers_.emplace(wanted, std::move(created)).first->second.borrow();
 }
 
-ground_material_store::set_owner ground_material_store::create_set(const entry& material, const shadow_rows& rows,
-                                                                   ground_set shape) {
-    std::vector<gfx::resource_binding> bindings{{material.params.borrow().id(), 0, material.params_bytes},
+ground_material_store::set_owner ground_material_store::create_set(const entry& material, gfx::buffer_handle params,
+                                                                   const shadow_rows& rows, ground_set shape) {
+    std::vector<gfx::resource_binding> bindings{{params.id(), 0, material.params_bytes},
                                                 {arrays_.image(material.arrays[0]).id()}};
     bindings.reserve(paired_kinds.size());
     if (shape != ground_set::tile)
@@ -123,11 +123,11 @@ ground_material_store::set_owner ground_material_store::create_set(const entry& 
     return gpu_.create_set(layout(shape), bindings);
 }
 
-ground_material_store::material_sets ground_material_store::create_sets(const entry& material,
-                                                                        const shadow_rows& rows) {
+ground_material_store::material_sets
+ground_material_store::create_sets(const entry& material, gfx::buffer_handle params, const shadow_rows& rows) {
     material_sets sets;
     for (const auto shape : family_of(material.family).shapes)
-        sets.at(place(shape)) = create_set(material, rows, shape);
+        sets.at(place(shape)) = create_set(material, params, rows, shape);
     return sets;
 }
 
@@ -179,13 +179,11 @@ void ground_material_store::publish(resource_token token, const khaoz_assets_gro
     material.arrays = {desc.albedo, desc.surface};
     material.rows = shadow_rows_of(bindings);
     material.params_bytes = desc.params_bytes;
-    material.params = std::move(params);
     try {
         material.sampler = sampler(desc);
-        material.sets = create_sets(material, material.rows);
-        materials_.emplace(token, std::move(material));
+        material.sets = create_sets(material, params.borrow(), material.rows);
+        materials_.emplace(token, std::move(material)).first->second.params = std::move(params);
     } catch (...) {
-        params = std::move(material.params);
         names_.erase(name);
         throw;
     }
@@ -232,7 +230,7 @@ ground_material_store::rebinding ground_material_store::rebind(const rigid_bindi
     rebinding next{.rows = shadow_rows_of(bindings), .sets = {}};
     for (const auto& [token, material] : materials_)
         if (material.rows != next.rows)
-            next.sets.emplace_back(token, create_sets(material, next.rows));
+            next.sets.emplace_back(token, create_sets(material, material.params.borrow(), next.rows));
     return next;
 }
 

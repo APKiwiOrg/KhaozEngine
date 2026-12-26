@@ -25,7 +25,7 @@ internal sealed class MapUploadStage : IDisposable
     readonly Scene3D _scene;
     readonly SceneResourceAccess _access;
     readonly RenderAnchor _anchor = new((long)FarOrigin.X + 3, 1, (long)FarOrigin.Z - 2);
-    readonly RenderAnchor _hedgeAnchor = new((long)FarOrigin.X - 2, 0, (long)FarOrigin.Z + 1);
+    readonly RenderAnchor _hedgeAnchor = new((long)FarOrigin.X - 2, 2, (long)FarOrigin.Z + 1);
     readonly MeshHandle _floor, _bush;
     readonly FoliageBatch _weeds;
     readonly List<Upload> _uploads = [];

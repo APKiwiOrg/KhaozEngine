@@ -87,7 +87,13 @@ void check_staged_batch(const staged_scene& stage) {
             stage.write_all(batch, KHAOZ_ASSETS_STREAM_INSTANCES, instances, piece);
             CHECK(assets.foliage_for_packet(batch_key).token == 0);
             CHECK(store.batch(batch).token == 0);
+            const auto packed = khaoz::render::newest_asset();
             ok(stage.publish(batch, publication(batch_key, 0)));
+            {
+                // The patches of a frame packed before the publication were never held against this batch.
+                const khaoz::render::asset_store::packet_hold hold{assets, packed};
+                CHECK(assets.foliage_for_packet(batch_key).token == 0);
+            }
 
             const auto expected = store.batch(plain);
             const auto actual = assets.foliage_for_packet(batch_key);

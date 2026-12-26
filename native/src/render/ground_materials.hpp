@@ -95,8 +95,9 @@ class ground_material_store {
 
     [[nodiscard]] gfx::layout_handle layout(ground_set shape);
     [[nodiscard]] gfx::sampler_handle sampler(const khaoz_assets_ground_material_desc& desc);
-    [[nodiscard]] material_sets create_sets(const entry& material, const shadow_rows& rows);
-    [[nodiscard]] set_owner create_set(const entry& material, const shadow_rows& rows, ground_set shape);
+    [[nodiscard]] material_sets create_sets(const entry& material, gfx::buffer_handle params, const shadow_rows& rows);
+    [[nodiscard]] set_owner create_set(const entry& material, gfx::buffer_handle params, const shadow_rows& rows,
+                                       ground_set shape);
     void forget_name(const entry& material, resource_token token);
 
     gfx::device gpu_;

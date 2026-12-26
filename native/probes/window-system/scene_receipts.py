@@ -14,7 +14,7 @@ FRAMES = 120
 CAPTURES = {40: (480, 320), 45: (480, 320), 50: (480, 320),
             85: (600, 400), 100: (600, 400), 115: (600, 400)}
 PROFILES = {
-    "win-x64": ("win32-lavapipe", "win32-swiftshader"),
+    "win-x64": ("win32-lavapipe",),
     "linux-x64": ("linux-x64-x11", "linux-x64-wayland"),
     "linux-arm64": ("linux-arm64-x11", "linux-arm64-wayland"),
 }

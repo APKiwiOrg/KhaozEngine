@@ -162,15 +162,20 @@ class SceneReceiptTests(unittest.TestCase):
                 expected = [] if succeeds else ["sdl/managed:sdl/native:pixels:40", "silk/native:sdl/native:pixels:40"]
                 self.assertEqual(self.check()["failures"], expected)
 
-    def test_every_win32_driver_profile_is_required(self):
+    def test_every_scene_profile_of_the_system_is_required(self):
+        def write(profile, **change):
+            path = self.root / f"profile-scene-{profile}-comparison.json"
+            path.write_text(json.dumps(dict(report, profile=profile) | change), encoding="utf-8")
+
         report = self.check()
-        path = self.root / f"profile-scene-{PROFILE}-comparison.json"
-        path.write_text(json.dumps(report), encoding="utf-8")
-        self.assertEqual(check_profiles(self.root, "win-x64"), ["win32-swiftshader:missing-profile"])
-        second = self.root / "profile-scene-win32-swiftshader-comparison.json"
-        second.write_text(json.dumps(dict(report, profile="win32-swiftshader")), encoding="utf-8")
+        self.assertEqual(check_profiles(self.root, "win-x64"), ["win32-lavapipe:missing-profile"])
+        write(PROFILE)
         self.assertEqual(check_profiles(self.root, "win-x64"), [])
+        write("linux-x64-x11")
+        self.assertEqual(check_profiles(self.root, "linux-x64"), ["linux-x64-wayland:missing-profile"])
+        write("linux-x64-wayland")
+        self.assertEqual(check_profiles(self.root, "linux-x64"), [])
         for change, reason in ((dict(failures=["unverified-stage"]), "failed"),
                                (dict(comparisons=report["comparisons"][1:]), "incomplete-profile")):
-            second.write_text(json.dumps(dict(report, profile="win32-swiftshader") | change), encoding="utf-8")
-            self.assertEqual(check_profiles(self.root, "win-x64"), [f"win32-swiftshader:{reason}"])
+            write("linux-x64-wayland", **change)
+            self.assertEqual(check_profiles(self.root, "linux-x64"), [f"linux-x64-wayland:{reason}"])

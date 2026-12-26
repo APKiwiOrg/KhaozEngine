@@ -597,8 +597,8 @@ Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixt
 maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
 synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
 that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
-Profile qualification requires both native probes, the application comparison and the scene comparison against the
-verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
+Profile qualification requires both native probes, the application comparison and on lavapipe the scene comparison
+against the verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
 log of each AppWindow process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then

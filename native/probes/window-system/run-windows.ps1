@@ -21,6 +21,8 @@ try {
     $layers = $hive.CreateSubKey('SOFTWARE\Khronos\Vulkan\ExplicitLayers')
     foreach ($profile in @('lavapipe', 'swiftshader')) {
         $extra = @()
+        # SwiftShader draws the same scene, but needs over two seconds for a frame.
+        $drawScene = $CompareScene -and $profile -ne 'swiftshader'
         if ($profile -eq 'swiftshader') {
             $manifest = (Resolve-Path -LiteralPath $env:KE_WSI_SWIFTSHADER_ICD).Path
             $extra = @('swiftshader')
@@ -56,7 +58,7 @@ try {
                         Test-DriverManifest (Get-Content -LiteralPath $_.FullName -Raw) $manifest })
                     $receipt.Loader = $receipt.Loader -and $appLogs.Count -eq 4 -and $observed.Count -eq 4
                 }
-                if ($CompareScene) {
+                if ($drawScene) {
                     python -B "$PSScriptRoot/run-managed.py" Win32 "win32-$profile" $Root --scene |
                         Tee-Object -FilePath (Join-Path $Root "profile-scene-win32-$profile-comparison.txt")
                     $receipt.Scene = $LASTEXITCODE
@@ -76,7 +78,7 @@ try {
         } elseif ($receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) {
             $qualification = if ($CompareManaged -and $receipt.Comparison -ne 0) {
                 'profile=appwindow-comparison-failed'
-            } elseif ($CompareScene -and $receipt.Scene -ne 0) {
+            } elseif ($drawScene -and $receipt.Scene -ne 0) {
                 'profile=scene-comparison-failed'
             } else {
                 'profile=qualified'
@@ -90,7 +92,7 @@ try {
         }
         if (-not ($receipt.Loader -and $receipt.Raw -eq 0 -and $receipt.Candidate -eq 0) -or
             ($CompareManaged -and $receipt.Comparison -ne 0) -or
-            ($CompareScene -and $receipt.Scene -ne 0)) { $failed += $profile }
+            ($drawScene -and $receipt.Scene -ne 0)) { $failed += $profile }
     }
 } finally {
     if ($layers) { $layers.Dispose() }

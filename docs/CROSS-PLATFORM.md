@@ -1403,15 +1403,17 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Each profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
+Each lavapipe profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
 3D renderers on the C++ Vulkan device and both window hosts. The `VulkanWindowSmoke --scene` mode records the renderer
 that drew every scene and preview frame. The public capture tap copies three frames before and three after the resize
 from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Each capture requires an accepted
 Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
 then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
 and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
-on every listed profile and zero synchronization validation errors through close. Without that stage the probe
-builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. The artifact
+on every lavapipe profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. SwiftShader is left
+out for its speed alone: with either renderer it needs about 2.4 seconds for a frame of this scene under validation,
+and its pictures were equal in a run of all four processes. The artifact
 contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
 
 Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.

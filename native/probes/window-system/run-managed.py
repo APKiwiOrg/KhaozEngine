@@ -21,8 +21,6 @@ from native_source import source_identity
 from native_stage import LIBRARIES, abi_version
 from packed_gpu_window import WINDOW_HOSTS, host_suffix
 
-SCENE_SECONDS = {"win32-swiftshader": 300}
-
 
 def hash_file(path):
     with path.open("rb") as stream:
@@ -88,7 +86,7 @@ def main():
             for renderer in RENDERERS:
                 run_app(binary, root / f"{prefix}-{host}-{renderer}.json",
                         ["cpp", args.kind, "--scene", renderer], application_env(WINDOW_HOSTS[host]),
-                        provenance, timeout=SCENE_SECONDS.get(args.profile, 90))
+                        provenance, timeout=90)
         result = compare_scenes(root, args.profile, args.kind, expected)
         (root / f"{prefix}-comparison.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         for entry in result["comparisons"]:

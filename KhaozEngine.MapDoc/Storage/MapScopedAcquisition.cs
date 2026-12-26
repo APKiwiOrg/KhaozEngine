@@ -259,7 +259,7 @@ internal sealed class MapScopedAcquisition
     }
     MapPatchKey[] ReservationSnapshot()
     {
-        MapPatchKey[] snapshot = MapAcquisitionReservations.Copy(_session, _work);
+        MapPatchKey[] snapshot = MapAcquisitionReservations.Copy(_session);
         foreach (MapPatchKey key in snapshot) MapAcquiredFacts.ValidateKey(key);
         if (ReservationCapacityExceeded(snapshot.Length) || !snapshot.SequenceEqual(snapshot.Distinct().OrderBy(k => k)))
             throw new MapDocumentException(snapshot.Length > _scope.Limits.MaxCandidatePatches

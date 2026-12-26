@@ -1467,6 +1467,8 @@ limits. A window context retains its admitted inputs and never reconstructs a pa
 
 Prepared foliage clearance shares each cardinal cell centre's eligibility across candidates within a chunk and its
 rim, including refusals. Concurrent evaluations use the same prepared outcomes and still test doors at the exact point.
+Candidate support, bounds, portal source and indoor faces share one compiled context per chunk. A point without
+support inside the bound space's membership column reports `MissingSupport`. Outside the column it produces no sample.
 Surface occupancy and simple space bindings reuse the first successful selection over a proven unit support cell.
 The proof requires full physical coverage, a constant set of applicable bounds and no other support intersection.
 Cells touching a room and scopes with openings, portals, links or indoor spans use point selection. Space bindings

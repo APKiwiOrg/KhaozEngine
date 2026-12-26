@@ -25,7 +25,7 @@ internal sealed class MapPreparedFoliageMembership : IDisposable
 
     internal MapPreparedPointMembership? Get(MapScopedSurfaces view, MapTopologyRecord[] records)
     {
-        if (_membership is not null) return _membership;
+        if (_membership is not null) return _membership.IsFor(view) ? _membership : null;
         if (_workspace is not { Active: true }) return null;
         long controls = 1024 + 128L * records.Length + 1536L * records.Count(r => r is MapPrismDomain);
         return _workspace.TryReserve(controls) ? _membership = new(view, records, this) : null;

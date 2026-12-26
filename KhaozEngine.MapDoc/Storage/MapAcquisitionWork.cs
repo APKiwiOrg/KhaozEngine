@@ -6,7 +6,6 @@ internal sealed class MapAcquisitionWork
     internal long LargestBoundSlotRange;
     internal long BoundSlotVisits;
     internal long FootprintCellVisits;
-    internal long ReservationKeysCopied;
     internal bool FullReservationChecksForTests { get; init; }
     /// <summary>Walks every footprint cell, the reference answer for the near range.</summary>
     internal bool EveryFootprintCellForTests { get; init; }

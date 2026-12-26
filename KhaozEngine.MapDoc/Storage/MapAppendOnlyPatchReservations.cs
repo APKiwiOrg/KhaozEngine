@@ -23,10 +23,9 @@ internal static class MapAcquisitionReservations
         return true;
     }
 
-    internal static MapPatchKey[] Copy(IMapSurfaceAcquisitionSession session, MapAcquisitionWork? work)
+    internal static MapPatchKey[] Copy(IMapSurfaceAcquisitionSession session)
     {
         var keys = session.ReservedPatchKeys.ToArray();
-        if (work is not null) work.ReservationKeysCopied += keys.Length;
         if (Scene.MapSceneAdmission.Current?.AcquisitionDiagnostics is { } diagnostics)
             diagnostics.ReservationKeysCopied += keys.Length;
         return keys;

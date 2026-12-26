@@ -6,13 +6,15 @@ namespace KhaozEngine.MapDoc.Scene;
 
 internal sealed partial class MapPreparationLedger
 {
+    long RequiredBytes => checked(_workspaceBytes + RetainedBytes + _external);
+
     internal void ReportRetained() => CapacityDemandDiagnostics.Check(this, "MapPreparationLedger.FinalRetained",
         limitName, RetainedBytes, 0, allowance, false, CapacityDemandLifetime.FinalInventory, allowanceSource: source);
 
     /// <summary>The originating fields of <see cref="Remaining"/>: the root allowance's origins and every open window.</summary>
     internal CapacityDemandOrigin[] RemainingOrigins()
     {
-        var origins = new List<CapacityDemandOrigin>(CapacityDemandDiagnostics.Origins(source, limitName, allowance, LiveBytes - (_optional?.Bytes ?? 0)));
+        var origins = new List<CapacityDemandOrigin>(CapacityDemandDiagnostics.Origins(source, limitName, allowance, RequiredBytes));
         for (var window = _window; window is not null; window = window.Parent)
             origins.Add(new(window.LimitName, window.RequiredTotal, window.Allowance, window));
         return origins.ToArray();
@@ -31,8 +33,9 @@ internal sealed partial class MapPreparationLedger
         if (!CapacityDemandDiagnostics.IsObserved) return;
         try
         {
-            CapacityDemandDiagnostics.Check(this, "MapPreparationLedger." + site, limitName, LiveBytes,
-                rootIncrement, allowance, rootIncrement < 0 || rootIncrement > allowance - LiveBytes,
+            long required = RequiredBytes;
+            CapacityDemandDiagnostics.Check(this, "MapPreparationLedger." + site, limitName, required,
+                rootIncrement, allowance, rootIncrement < 0 || rootIncrement > allowance - required,
                 CapacityDemandLifetime.Transient, allowanceSource: source);
             for (var window = _window; window is not null; window = window.Parent)
             {
@@ -40,7 +43,7 @@ internal sealed partial class MapPreparationLedger
                 for (var charged = start; charged != stop; charged = charged!.Parent)
                     if (charged == window && covered?.Contains(window) != true) { increment = windowIncrement; break; }
                 CapacityDemandDiagnostics.Check(this, "MapPreparationLedger.Window." + site, window.LimitName,
-                    window.Total, increment, window.Allowance, increment < 0 || increment > window.Remaining,
+                    window.RequiredTotal, increment, window.Allowance, increment < 0 || increment > window.Remaining,
                     CapacityDemandLifetime.Transient, window);
             }
         }

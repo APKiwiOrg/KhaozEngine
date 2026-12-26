@@ -14,13 +14,7 @@ namespace KhaozEngine.MapDoc.Foliage;
 internal readonly record struct MapFoliageCandidateOutcome(MapFoliageStatus Status, MapFoliageSupportGrid? Grid, MapFoliageSupportCell? Cell,
     long CellX, long CellZ, string? OwnerId, string? SpaceId);
 
-/// <summary>Decides support and occupied space per candidate over one prepared chunk context, with no context prepared
-/// per candidate and no copied selection rule. Every support, bound, portal source and indoor face a candidate in the
-/// chunk can demand is compiled once into a shared <see cref="MapBoundFaceContext"/>. Candidates without a proven cell
-/// outcome use the released selection kernel over that context with the point's own budgets, so
-/// membership, parent clipping, portal bands, missing bounds, ambiguity, legacy fallback and every refusal are the released
-/// ones at that exact point. A Space NoSupport is MissingSupport inside the bound space's released membership column and
-/// has no sample outside it.</summary>
+/// <summary>Decides candidate support and occupied space within a shared chunk context.</summary>
 internal sealed class MapFoliageCandidateSupport
 {
     readonly MapScopedSurfaces _view;

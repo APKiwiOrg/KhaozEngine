@@ -86,8 +86,7 @@ public sealed class AcquisitionReservationWorkTests
             using var preparation = admission.BeginPreparation();
             var work = new MapAcquisitionWork { FullReservationChecksForTests = full };
             var view = MapScopedSurfaces.Acquire(source, scope, [], work);
-            Assert.Equal(work.ReservationKeysCopied, counts.ReservationKeysCopied);
-            return (view, work.ReservationKeysCopied);
+            return (view, counts.ReservationKeysCopied);
         }
     }
 }

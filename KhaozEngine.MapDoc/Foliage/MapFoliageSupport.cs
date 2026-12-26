@@ -47,9 +47,7 @@ public sealed class MapFoliageRefusal : Exception
     public MapFoliageWork Work { get; }
 }
 
-/// <summary>Prepares one density chunk's support surfaces once from a captured context: one bounded acquisition of the
-/// chunk with its normal halo, logical ground triangles, smoothed corner normals and visible paint. Sampling uses
-/// shared cell decisions where support is proven constant and exact point selection elsewhere.</summary>
+/// <summary>Prepares a density chunk's support surfaces, smoothed normals and visible paint from a captured context.</summary>
 public static class MapFoliageSupport
 {
     internal static readonly MapFoliageWork NoWork = new(0, 0, 0, 0, 0, 0, 0, 0);

@@ -219,10 +219,8 @@ public static partial class MapFoliageDistribution
                 var key = new MapFoliageChunkKey(ChunkIndex(layer, c.WorldX, true), ChunkIndex(layer, c.WorldZ, false));
                 Prepared prepared = Get(key);
                 var observed = MapFoliageEvaluationWork.Current;
-                int decided = observed?.DecidedPoints ?? 0;
                 if (observed is not null) observed.AskedPoints++;
                 var sampled = prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ);
-                if (observed is not null && observed.DecidedPoints != decided) observed.DecidedCandidates++;
                 point = prepared.Clearance.Evaluate(sampled, c.WorldX, c.WorldZ);
                 if (point.Status != MapFoliageStatus.Complete) throw Refuse(point.Status, "candidate support or clearance");
                 return point.Reason == MapFoliageReason.OutsideDomain ? new(null) : new(new GroundCoverSample(point.Height, point.Normal, point.Density));

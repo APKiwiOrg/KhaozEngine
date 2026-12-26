@@ -43,7 +43,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     {
         get
         {
-            long remaining = allowance - _workspaceBytes - RetainedBytes - _external;
+            long remaining = allowance - RequiredBytes;
             for (var view = _window; view is not null; view = view.Parent)
                 remaining = Math.Min(remaining, view.Remaining);
             return remaining;
@@ -149,10 +149,10 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     internal MapSceneCapacity Capacity(decimal additional)
     {
         Window? binding = null;
-        long remaining = allowance - _workspaceBytes - RetainedBytes - _external;
+        long remaining = allowance - RequiredBytes;
         for (var view = _window; view is not null; view = view.Parent)
             if (view.Remaining <= remaining) { remaining = view.Remaining; binding = view; }
-        return binding is null ? new(limitName, (decimal)_workspaceBytes + RetainedBytes + _external + additional, allowance)
+        return binding is null ? new(limitName, RequiredBytes + additional, allowance)
             : binding.Capacity(additional);
     }
     internal MapPreparationReservation Workspace(MapSceneAdmission admission) => new(this, _window, false, admission);

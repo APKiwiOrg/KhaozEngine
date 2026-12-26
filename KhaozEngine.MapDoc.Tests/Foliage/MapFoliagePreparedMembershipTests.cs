@@ -144,6 +144,19 @@ public sealed class MapFoliagePreparedMembershipTests
     }
 
     [Fact]
+    public void ChargedRoomStore_OnlyServesTheViewThatOwnsItsMembership()
+    {
+        var (view, support, _) = Prepare(MapFoliageReferenceCases.All["nested-and-adjoining-rooms"]());
+        var (other, otherSupport, _) = Prepare(MapFoliageReferenceCases.All["room-wall-line"]());
+        using var active = new MapSceneAdmission(new()).Enter();
+        using var store = MapPreparedFoliageMembership.Begin();
+        var membership = store!.Get(view, support.Records);
+        Assert.NotNull(membership);
+        Assert.Null(store.Get(other, otherSupport.Records));
+        Assert.Same(membership, store.Get(view, support.Records));
+    }
+
+    [Fact]
     public void RequiredWorkspace_ReclaimsChargedRoomGeometry()
     {
         var (view, _, bounds) = Prepare(MapFoliageReferenceCases.All["nested-and-adjoining-rooms"]());

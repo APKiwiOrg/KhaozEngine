@@ -25,6 +25,7 @@ internal sealed class MapPreparedPointMembership
     }
 
     internal MapMembershipPointRecords Records { get; }
+    internal bool IsFor(MapScopedSurfaces view) => ReferenceEquals(_view, view);
     internal bool IsAttached => Volatile.Read(ref _rooms) is not null;
     internal (int Slots, int Initialized) RoomStateForTests => Volatile.Read(ref _rooms) is { } rooms
         ? (rooms.Length, rooms.Count(room => room is not null)) : default;

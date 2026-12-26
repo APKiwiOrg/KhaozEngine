@@ -59,7 +59,8 @@ before the build you measure. The engine's derived allowances are:
 - Remaining preparation bytes report the root ledger's origins and every open window, such as
   `MaxPlanBytes`. A residency build's root reports both `MaxPreparedBytes` and `MaxQueuedBytes`.
   Its share of `MaxPlanBytes` per window never binds first, because the build charges only inside windows
-  and each window reports `MaxPlanBytes` itself.
+  and each window reports `MaxPlanBytes` itself. Root and window demand events count required bytes,
+  while live peak counters include reclaimable workspace for as long as it is held.
 - A native decode peak reports the remaining preparation bytes, `MaxResidentCpuBytes` with the residency
   bytes already held, and a declared `MaxPeakBytes`, at decoder, scratch and bounded image gates.
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and

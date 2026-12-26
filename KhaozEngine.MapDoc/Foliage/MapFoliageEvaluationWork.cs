@@ -15,8 +15,6 @@ internal sealed class MapFoliageEvaluationWork
     internal int Selections;
     internal int PolygonCompiles;
     internal int CellHits;
-    internal int DecidedPoints;
-    internal int DecidedCandidates;
     internal Dictionary<MapFoliageCellCheck, int> CellChecks { get; } = new();
     internal HashSet<(MapFoliageSupportGrid Grid, long X, long Z)> Neighbours { get; } = new();
 

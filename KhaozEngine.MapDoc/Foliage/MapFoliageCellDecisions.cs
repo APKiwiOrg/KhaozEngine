@@ -42,10 +42,7 @@ internal sealed class MapFoliageCellDecisions(MapFoliageSupportGrid grid, MapFol
         if (!grid.Cells.TryGetValue((x, z), out var cell)) return default;
         _decisions.TryGetValue(cell, out var decision);
         if (decision.Check == MapFoliageCellCheck.Constant && observed is not null)
-        {
             observed.CellHits++;
-            observed.DecidedPoints++;
-        }
         return new(grid, x, z, cell, decision);
     }
 
@@ -62,9 +59,6 @@ internal sealed class MapFoliageCellDecisions(MapFoliageSupportGrid grid, MapFol
         }
         if (!_decisions.TryAdd(cell, new(check, check == MapFoliageCellCheck.Constant ? result.SpaceId : null))) return;
         if (MapFoliageEvaluationWork.Current is { } observed)
-        {
             observed.CellChecks[check] = observed.CellChecks.GetValueOrDefault(check) + 1;
-            if (check == MapFoliageCellCheck.Constant) observed.DecidedPoints++;
-        }
     }
 }

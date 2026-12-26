@@ -145,13 +145,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
   the surface and its caustics, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
-  distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
+  distortion field, display and textured billboards, beams, trails, overlay meshes, procedural and flipbook
+  particles with their motion sheets, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
   after MSAA and as the fallback where MSAA is unsupported), the edge pass, the final blit, display
-  debug lines and solid or frozen crossfade screen transitions natively, matching the managed
+  and depth-tested debug lines, display fills and solid or frozen crossfade screen transitions natively, matching the managed
   renderer's output on both candidates.
-  Textures, meshes and color grade looks loaded while it is selected also live natively. A frame that
-  needs any other feature raises `NativeRendererException` with
+  Everything a scene loads while it is selected lives in the native renderer alone, and the scene creates no
+  GPU object of the managed renderer beside it. A frame is refused only for lit visibility and for a live mesh or skin whose
+  material maps name a texture the scene does not hold. It raises `NativeRendererException` with
   `NativeRendererRefusal.FeatureUnported` and the `NativeRendererFeature` it needs, before any command
   reaches the list. `Scene3D.LastFrameRenderer` identifies the most recent recording attempt.
   `Scene3D.ColorGradeFailure` reports native grade look failures, `NativeRendererAssetKind.GradeLook`
@@ -217,8 +219,22 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Skinned meshes load natively on a native scene. `NativeRendererAssetKind.SkinnedMesh` with
   `NativeRendererAssetField.BoneCount`, `Source` and `Bounds` names a refused one. With CPU skinning a mesh
   whose weighted vertex names a bone outside 0 to 127 refuses the draw with `NativeRendererRefusal.SkinBoneIndex`.
-- On a native scene `Scene3D.PassTimingsMs` stays zero, also with `EnableTiming` on, and a `Scene3D.PassObserver`
-  sees only the scene begin.
+- With `Scene3D.EnableTiming` a native scene fills `Scene3D.PassTimingsMs` with the CPU time each group of passes takes
+  to prepare and record. `WaterSyncMs` is zero there, because the native ocean never waits. A `Scene3D.PassObserver`
+  sees only the scene begin on a native scene.
+- `KE_RENDERER` also takes `managed`, an empty value counts as unset, and an unknown one is logged once and ignored.
+  `Render3DPreview` has a constructor with a `RendererKind`, and `GameApp3D.CreatePreview` makes a preview with the
+  renderer of the app.
+- `NativeRendererException.Message` names the feature, the asset, the program and the native reason after its text. The
+  crash report of a `GameApp3D` names the renderer of its scene.
+- `Render3DSnapshot.CaptureWithGpuTime`, `Render3DSnapshot.CaptureSequenceWithGpuTime` and
+  `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime` fill `Render3DCapture.GpuTimeMs` with the GPU time of the scene,
+  or null where the device cannot tell it. `Render3DCapture.Renderer` names the renderer of every capture.
+- On a native scene equipment coverage answers with `CoverageFailureCode.UnsupportedAdapter`, and
+  `Scene3D.DebugReadSplatAlbedoMip` refuses with `NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged`. A textured
+  billboard whose texture was unloaded before the draw is skipped, where the managed renderer throws.
+- Calls that prepare, advance, cancel or release an upload, and `UnloadSurfaceMaps` and `UnloadSharedTexture`, refuse off
+  the thread of a native scene before they change anything, so its owner can repeat them.
 - A refused point shadow growth on a native scene keeps its diagnostics when the host logger or its clock
   throws. [#2228](https://github.com/APKiwiOrg/KhaozEngine/issues/2228)
 - The native render ABI adds point light, point cluster view, point shadow settings, environment and
@@ -285,6 +301,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   texture, a rigid mesh or the plants of a foliage batch back. Reasons 57 and 58 are
   `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, nine values of
   `NativeRendererAssetField` from `Kind` to `Anchor` and `NativeRendererException.AssetStream` name what was refused.
+- The native render ABI adds blocks for display fills, depth-tested lines, effect settings, billboards, beams, trails and
+  their samples, overlay meshes, textured billboards and particles (40 to 49), packed images for them (60 to 70) and six
+  refusal reasons (80 to 85). `khaoz_render_record` takes `khaoz_render_record_flags`, and its results carry
+  `khaoz_render_pass_timings` when they ask for it. The texture description of the assets ABI names its level count and the
+  texture slot of the scene in place of the mip policy, and `khaoz_assets_texture_unpublish` ends the lookup of a texture.
+  The parameter and both descriptions are breaking changes for raw callers.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -352,7 +374,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   creation paths release their loader binding. This fixes invalid lookups with null or destroyed devices.
   [Vulkan instance](KhaozEngine.Gpu.Vulkan/README.md#the-instance-the-device-and-the-queue)
 - The opt-in headless C++ Vulkan candidate renders the bundled textured-scene golden on lavapipe.
-  The new `KhaozEngine.Native` package supplies ABI 50 binaries for Linux x64 and arm64, macOS arm64
+  The new `KhaozEngine.Native` package supplies ABI 52 binaries for Linux x64 and arm64, macOS arm64
   and Windows x64, with GPU, audio, image, platform, physics, world data and render areas.
   Public GPU refusals identify unavailable native assets, candidate feature and draw-state limits,
   invalid compiled shader requests, driver results and validation sink reentry. [Native package](native/README.md)

@@ -5,6 +5,7 @@
 #include "khaoz/worlddata/tiles_read.hpp"
 #include "tile_math.hpp"
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -30,13 +31,41 @@ struct product_check {
 [[nodiscard]] product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context,
                                           product_need need);
 
+/// The part of the check that depends on the version alone: its family, and from its scope to the coverage of each
+/// resident.
+[[nodiscard]] product_check check_complete(const version& snapshot);
+
 struct tile_geometry {
     float tile_size;
     std::int32_t plane_count;
     float plane_height;
 };
 
-/// Borrows one admitted version, which must outlive the view.
+/// The lookups of one call. A region and its eight neighbours never share a slot. Regions that do displace each other.
+class region_memo {
+  public:
+    struct entry {
+        region_coord region;
+        /// Holds null for a region without a body.
+        std::optional<const region_block*> body;
+        std::optional<std::uint32_t> membership;
+    };
+
+    [[nodiscard]] entry& at(region_coord region) noexcept {
+        const auto column = static_cast<std::uint32_t>(region.rx) % side;
+        const auto row = static_cast<std::uint32_t>(region.rz) % side;
+        auto& slot = slots_[row * side + column];
+        if (slot.region != region)
+            slot = {region, std::nullopt, std::nullopt};
+        return slot;
+    }
+
+  private:
+    static constexpr std::uint32_t side = 4;
+    std::array<entry, std::size_t{side} * side> slots_{};
+};
+
+/// Borrows one admitted version, which must outlive the view. A view belongs to one call on one thread.
 struct product_view {
     const version* snapshot;
     const admission* state;
@@ -46,6 +75,7 @@ struct product_view {
     const catalog_data* catalog;
     /// Null when the settings are cleared or the need leaves them out.
     const manifest_clearance* clearance;
+    mutable region_memo seen;
 
     [[nodiscard]] const region_block* resident(region_coord coord) const;
     /// KHAOZ_TILES_RESIDENT, KHAOZ_TILES_UNLOADED or KHAOZ_TILES_ABSENT.

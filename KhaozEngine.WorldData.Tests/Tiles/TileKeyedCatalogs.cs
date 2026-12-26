@@ -6,13 +6,14 @@ using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Live catalogs for the steps whose archetype keys are one UTF-16 unit, empty or null.</summary>
+/// <summary>Live catalogs for the steps whose archetype keys are one code point, empty or null.</summary>
 internal static class TileKeyedCatalogs
 {
     internal static string? Id(int key) => key switch
     {
         BakeOracle.NullKey => null,
         BakeOracle.EmptyKey => "",
+        > char.MaxValue => char.ConvertFromUtf32(key),
         _ => ((char)key).ToString(),
     };
 

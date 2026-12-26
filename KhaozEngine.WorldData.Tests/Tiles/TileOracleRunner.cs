@@ -50,6 +50,10 @@ internal static class TileOracleRunner
         TileOpcode.Clearance when input.Step >= ProbeOracle.First => ProbeOracle.Evaluate(input),
         TileOpcode.Clearance when input.Step >= SolidOracle.First => SolidOracle.Evaluate(input),
         TileOpcode.Clearance => GeometryOracle.Evaluate(input),
+        TileOpcode.Channels when input.Step >= ObjectChannelOracle.First => ObjectChannelOracle.Evaluate(input),
+        TileOpcode.Channels when input.Step >= ReachChannelOracle.First => ReachChannelOracle.Evaluate(input),
+        TileOpcode.Channels when input.Step >= WaterChannelOracle.First => WaterChannelOracle.Evaluate(input),
+        TileOpcode.Channels => GroundChannelOracle.Evaluate(input),
         TileOpcode.Region => RegionOracle.Evaluate(input),
         TileOpcode.Protocol => Protocol(input.Payload[0]),
         TileOpcode.W0c => TileOracleWitness.Evaluate(input),
@@ -115,6 +119,10 @@ internal static class TileOracleRunner
         .. PlanOracle.Cases(),
         .. ClearanceRulesOracle.Cases(),
         .. ClearanceOracle.Cases(),
+        .. GroundChannelOracle.Cases(),
+        .. WaterChannelOracle.Cases(),
+        .. ReachChannelOracle.Cases(),
+        .. ObjectChannelOracle.Cases(),
     ];
 
     internal static TileRow[] Portable(TileCommand command)
@@ -131,7 +139,7 @@ internal static class TileOracleRunner
         TileOpcode.Catalog, TileOpcode.Live, TileOpcode.Identity, TileOpcode.Edit, TileOpcode.Unload,
         TileOpcode.Delete, TileOpcode.Reload, TileOpcode.Coordinates, TileOpcode.Ground,
         TileOpcode.Collision, TileOpcode.Pathfinder, TileOpcode.Placement, TileOpcode.Walk,
-        TileOpcode.Boxes, TileOpcode.Water, TileOpcode.Clearance,
+        TileOpcode.Boxes, TileOpcode.Water, TileOpcode.Clearance, TileOpcode.Channels,
     ];
 
     internal static int SourceVersion(TileCommand command)

@@ -28,6 +28,10 @@ struct height_result {
 [[nodiscard]] corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
                                           product_outcome& outcome);
 
+/// The strict half of the corner through a view the caller already holds. The legacy sample stays default.
+[[nodiscard]] corner_result strict_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                                          product_outcome& outcome);
+
 /// The legacy sample of every corner on a plane that no resident region supplies.
 [[nodiscard]] corner_sample unsupplied_corner(const fp::FpScope& scope, const product_view& view, std::int32_t plane,
                                               product_outcome& outcome) noexcept;
@@ -35,6 +39,13 @@ struct height_result {
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                                             product_outcome& outcome);
+
+/// The same through a view the caller already holds.
+[[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                                            product_outcome& outcome);
+
+/// The southwest tile of a region, wrapped as the managed arithmetic does, with the tile size of the document.
+[[nodiscard]] tile_origin region_origin(const product_view& view, region_coord region) noexcept;
 
 /// Appends every region that this height looks in, resident or not. A corner stops at its first resident region.
 void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,

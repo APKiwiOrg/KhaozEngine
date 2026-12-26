@@ -524,7 +524,7 @@ public sealed partial class TileFormatParityTests
         var selected = Assert.IsType<TileWorldCatalogs>(selection);
         var doc = subject.Document;
         var actual = Assert.IsType<TileRegion>(doc.GetRegion(first));
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
 
         void Check(TileFormatIdentity pin, RegionCoord? absent = null)
         {

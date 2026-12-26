@@ -77,8 +77,8 @@ inline constexpr float degrees_per_rotation = 90.0F;
 [[nodiscard]] planar_point local_anchor(const fp::FpScope& scope, const placement& placed, tile_origin origin) noexcept;
 
 /// The world anchor at the bilinear ground height under it.
-[[nodiscard]] vec3 anchor(const fp::FpScope& scope, const version& snapshot, const catalog_archetype& archetype,
-                          const region_object& object, product_outcome& outcome);
+[[nodiscard]] vec3 anchor(const fp::FpScope& scope, const product_view& view, const placement& placed,
+                          product_outcome& outcome);
 
 [[nodiscard]] mat4 local_to_world(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                   product_outcome& outcome);
@@ -86,6 +86,12 @@ inline constexpr float degrees_per_rotation = 90.0F;
 /// Everything at once, with one height read. A failed read leaves the pose clear.
 [[nodiscard]] placement_pose place(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                    tile_origin origin, product_outcome& outcome);
+
+/// The row of place_object for a key that resolves, through a view the caller already holds. A failed read leaves it
+/// clear.
+[[nodiscard]] object_placement resolved_placement(const fp::FpScope& scope, const product_view& view,
+                                                  const placement& placed, tile_origin origin,
+                                                  product_outcome& outcome);
 
 /// The view needs its catalog. An empty slot, or one past the end of a resident region, records a failure.
 [[nodiscard]] attached_object find_attached(const product_view& view, region_coord region, std::uint32_t slot,

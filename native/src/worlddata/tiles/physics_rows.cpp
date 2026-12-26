@@ -49,7 +49,7 @@ class deck_pass {
     void add(const placement& placed, surface_source source, row_tally<sourced_deck>& decks,
              product_outcome& outcome) const {
         const auto& [archetype, object] = placed;
-        const auto at = anchor(scope_, *view_.snapshot, archetype, object, outcome);
+        const auto at = anchor(scope_, view_, placed, outcome);
         if (outcome.failed())
             return;
         const auto turn = planar_basis(scope_, placed);
@@ -123,8 +123,8 @@ void list_physics_rows(const fp::FpScope& scope, const version& snapshot, region
     const loaded_corners loaded(view);
     for (const auto& [slot, object, archetype] : listed) {
         if (collides_by_boxes(*archetype))
-            add_placed_boxes(scope, snapshot, loaded, {*archetype, *object}, {region, plane, slot, 0, object->id},
-                             boxes, outcome);
+            add_placed_boxes(scope, view, loaded, {*archetype, *object}, {region, plane, slot, 0, object->id}, boxes,
+                             outcome);
         if (outcome.failed() || boxes.overflowed())
             return;
     }

@@ -28,6 +28,7 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         ];
         device.WaitForIdle();
         var start = Read(device, out ulong peak, out ulong committed);
+        ulong? allocations = Allocations(device);
         var rows = new List<GpuMemoryTotals>();
         var owned = new Stack<IDisposable>();
         ulong grown = 0;
@@ -41,6 +42,8 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         // Metal's number covers every device of the process, so only the live buffer itself is certain there.
         ulong before = device.Backend == GpuBackendKind.MetalNative ? 0 : committed;
         Assert.True(grown >= before + LargeBuffer);
+        // The large buffer alone needs an allocation that was not there before.
+        if (allocations is not null) Assert.True(Allocations(device) > allocations);
 
         while (owned.TryPop(out var resource)) resource.Dispose();
         device.WaitForIdle();
@@ -49,14 +52,22 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         Assert.Equal(peak, kept);
         // The Metal driver keeps memory of its own, so its number never falls to the payload.
         if (device.Backend == GpuBackendKind.MetalNative) Assert.True(left > start.Buffers + start.Textures);
+
+        // Two small buffers share an allocation, so the second one is a resource more and no allocation more.
+        using IDisposable first = creations[0](device.Factory);
+        allocations = Allocations(device);
+        using IDisposable second = creations[0](device.Factory);
+        Assert.Equal(allocations, Allocations(device));
         return [.. rows];
     }
 
     internal static void AssertInvalid(IGpuDevice device)
     {
         var snapshot = Report(device);
-        Assert.All([snapshot.LogicalBufferBytes, snapshot.LogicalTextureBytes, snapshot.StagingCapacityBytes,
-            snapshot.PeakLogicalPayloadBytes, snapshot.LiveResourceCount, snapshot.CommittedBytes], metric =>
+        GpuDiagnosticMetric[] counted = [snapshot.LogicalBufferBytes, snapshot.LogicalTextureBytes,
+            snapshot.StagingCapacityBytes, snapshot.PeakLogicalPayloadBytes, snapshot.LiveResourceCount, snapshot.CommittedBytes];
+        if (device.Backend == GpuBackendKind.VulkanNative) counted = [.. counted, snapshot.LiveAllocationCount];
+        Assert.All(counted, metric =>
         {
             Assert.Null(metric.Value);
             Assert.Equal(GpuDiagnosticStatus.Invalid, metric.Status);
@@ -71,6 +82,17 @@ internal readonly record struct GpuMemoryTotals(ulong Buffers, ulong Textures, u
         committed = Value(snapshot.CommittedBytes);
         return new(Value(snapshot.LogicalBufferBytes), Value(snapshot.LogicalTextureBytes),
             Value(snapshot.StagingCapacityBytes), Value(snapshot.LiveResourceCount));
+    }
+
+    /// <summary>The live native allocations, or null where the device says that it has no such count.</summary>
+    internal static ulong? Allocations(IGpuDevice device)
+    {
+        var metric = Report(device).LiveAllocationCount;
+        if (device.Backend == GpuBackendKind.VulkanNative) return Value(metric);
+        Assert.Null(metric.Value);
+        Assert.Equal(GpuDiagnosticStatus.Unsupported, metric.Status);
+        Assert.False(string.IsNullOrEmpty(metric.Reason));
+        return null;
     }
 
     static GpuResourceMemorySnapshot Report(IGpuDevice device)

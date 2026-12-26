@@ -47,14 +47,10 @@ internal sealed partial class MapWaterDependencyStore : IDisposable
     internal MapPayloadReadStamps? CapturePayloads() =>
         _stampPayloads && _workspace is { Active: true } workspace ? MapPayloadReadStamps.Begin(_admission, workspace) : null;
 
-    internal MapScopedSurfaces? BorrowNative(MapPatchKey key, MapQueryLimits limits, MapPreparationScope preparation)
+    internal (MapScopedSurfaces View, long Bytes)? FindNative(MapPatchKey key, MapQueryLimits limits)
     {
         var (view, bytes) = FindVerifiedNative(key, limits);
-        if (view is null || bytes > _admission.RemainingPreparedBytes) return null;
-        // A required reservation can revoke the store while the query is in use.
-        preparation.Reserve(bytes);
-        RecordQuery(key);
-        return view;
+        return view is null || bytes > _admission.RemainingPreparedBytes ? null : (view, bytes);
     }
 
     (MapScopedSurfaces? View, long Bytes) FindVerifiedNative(MapPatchKey key, MapQueryLimits limits)

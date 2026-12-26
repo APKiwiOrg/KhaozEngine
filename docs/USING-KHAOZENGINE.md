@@ -4879,6 +4879,9 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
 Canonical water cells keep identical payloads across windows and separate requested/acquired witnesses.
+Neighbouring cells of one water compile share native reads and resolved inputs while `MaxPreparedBytes` has room.
+Shared work adds nothing to `MaxPatchScopes` or `MaxPreparedFaces`. A compile that stays within both goes on to
+completion or to a later refusal, which can name another limit.
 Hidden roofs keep shadows and sky blocking while colour and camera blocking are disabled.
 
 A host supplies `IMapNativeRenderHost`, closure/source/proofs, policy and lighting. Native JSON transports

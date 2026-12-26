@@ -74,6 +74,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
+  A map can now fit `MaxPatchScopes` or `MaxPreparedFaces` and continue to completion or reach a later refusal.
 - Water footprint preparation skips cell enumeration for a single full-slot footprint and preserves the footprint cell allowance.
 - Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
   such as `MaxPlanBytes` and continue to completion or reach a later refusal.

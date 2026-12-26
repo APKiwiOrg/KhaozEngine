@@ -349,11 +349,16 @@ Scoped water compilation results are disposable owners. Dispose a `MapScopedWate
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
 During one compile, neighboring cells can reuse complete native patch queries against the same captured
-scene. Tiled queries check the file stamps of every payload they read and repeat acquisition if a stamp
-differs. The preparation allowance can reclaim these saved queries. Each canonical cell acquires its
-own effective surface view and records its own witness.
+scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
+write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
+the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
+time, or a read permission lost between two cells. The compile then finishes with the content it verified at
+the first read. Each canonical cell acquires its own effective surface view and records its own witness.
 Cells can share a resolved product when the owners, native queries, declarations and query limits
 match. The product also checks any tiled payloads read during resolution before reuse.
+A shared query or product adds nothing to `MaxPatchScopes` or `MaxPreparedFaces`. The preparation allowance can
+reclaim what is shared, and later cells then acquire and count again. A compile that stays within the two limits goes on
+to completion or to a later refusal, which can name another limit.
 
 ## Frame-local compiled geometry
 

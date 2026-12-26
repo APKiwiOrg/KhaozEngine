@@ -771,7 +771,8 @@ TEST_SUITE("RenderPacket") {
                       subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
                      row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS) ||
                     ((subject.kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS ||
-                      subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) &&
+                      subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_OVERLAY_MESHES) &&
                      row.kind == KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) ||
                     (subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES && row.kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES);
                 if ((row.required || named) && &row != &subject)

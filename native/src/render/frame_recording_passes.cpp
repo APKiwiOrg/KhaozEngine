@@ -9,6 +9,7 @@
 #include "ground_pass.hpp"
 #include "interior_cut_pass.hpp"
 #include "outline_pass.hpp"
+#include "overlay_mesh_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
@@ -89,6 +90,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<temporal_opaque_copy>());
     passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::beam));
     passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::trail));
+    passes.push_back(std::make_unique<overlay_mesh_pass>());
     passes.push_back(std::make_unique<silhouette_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));

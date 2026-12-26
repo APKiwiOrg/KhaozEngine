@@ -139,18 +139,16 @@ public sealed partial class Scene3D
         features.AddWhen(_texBillboardItems.Count > 0, TexturedBillboards);
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
-        features.AddWhen(HasLiveOverlayMeshes(), OverlayMeshes);
+        foreach (var draw in _overlayMeshDraws)
+        {
+            if (!HasLiveMesh(draw.Mesh)) continue;
+            features.Add(OverlayMeshes);
+            features.AddResourceGap(NativeResource(draw.Mesh).Gap);
+        }
         AddHighlightFeatures(ref features);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
         features.AddWhen(_packetTransition is { active: not 0 }, NativeRendererFeature.Transition);
-    }
-
-    bool HasLiveOverlayMeshes()
-    {
-        foreach (var draw in _overlayMeshDraws)
-            if (HasLiveMesh(draw.Mesh)) return true;
-        return false;
     }
 
     void AddHighlightFeatures(ref NativeFrameFeatures features)

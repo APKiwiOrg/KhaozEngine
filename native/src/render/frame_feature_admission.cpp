@@ -70,6 +70,8 @@ bool has_beams(const prepared_frame& frame) noexcept { return frame.images.beams
 
 bool has_trails(const prepared_frame& frame) noexcept { return !frame.images.trails.vertices.empty(); }
 
+bool has_overlay_meshes(const prepared_frame& frame) noexcept { return !frame.images.overlays.slots.empty(); }
+
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -173,6 +175,10 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_trails,
                        .producer = "effects.trail and effects.trail-motion",
                        .available_for = has_trails},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_OVERLAY_MESHES,
+                       .implied_by = has_overlay_meshes,
+                       .producer = "effects.overlay-mesh and effects.overlay-mesh-motion",
+                       .available_for = has_overlay_meshes},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

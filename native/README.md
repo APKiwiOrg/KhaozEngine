@@ -1384,7 +1384,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Beams, trails and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
+3. Beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1426,7 +1426,7 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display billboards, beams and trails require the 48-byte effect settings in block 42. Supply the
+Display billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
 raw camera forward of the current view. Supply the saved display billboard right and up with
 the valid flag once the first additive submission or the first recorded billboard view sets
 that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
@@ -1453,6 +1453,13 @@ names a contiguous range of at least two samples and a blend (0 alpha, 1 additiv
 carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
 and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
 The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+
+Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
+world transform. They sort by absolute view depth, far to near, with submission order for
+ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 bytes carry the
+clip-corrected raster matrix and the world matrix with render-relative translation. A stale
+mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
+with the same depth and attachment rules, including the motion variant.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

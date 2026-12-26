@@ -61,6 +61,7 @@ struct frame_packet {
     std::span<const std::byte> beams;
     std::span<const std::byte> trail_styles;
     std::span<const std::byte> trail_samples;
+    std::span<const std::byte> overlay_meshes;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     std::span<const std::byte> distortion_sprites;

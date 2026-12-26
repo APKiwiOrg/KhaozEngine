@@ -58,6 +58,8 @@ add_library(khaoz_render_objects OBJECT
     outline_pose_buffers.cpp
     outline_poses.cpp
     outline_rows.cpp
+    overlay_mesh_images.cpp
+    overlay_mesh_pass.cpp
     pass_resources.cpp
     p1_display_lines.cpp
     p1_post_passes.cpp
@@ -141,7 +143,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
-    beam_images.cpp billboard_images.cpp trail_images.cpp
+    beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -195,6 +195,7 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_BEAMS = 44,
     KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
     KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
+    KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1199,7 +1200,7 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
-/* Required for display billboards, beams and trails. The caller retains the cached display basis. */
+/* Required for display billboards, beams, trails and overlay meshes. The caller retains the cached display basis. */
 typedef struct khaoz_render_effect_settings {
     float camera_forward[3];        /* Raw forward of this view. */
     uint32_t billboard_basis_valid; /* 1 after the first additive billboard or first recorded billboard view. */
@@ -1242,6 +1243,11 @@ typedef struct khaoz_render_trail_sample {
     float facing[3];
     float alpha;
 } khaoz_render_trail_sample;
+
+typedef struct khaoz_render_overlay_mesh {
+    uint64_t mesh_key;
+    float world[16]; /* Absolute world transform. */
+} khaoz_render_overlay_mesh;
 
 /* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
@@ -1317,6 +1323,7 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_BEAMS = 63,
     /* 40-byte position, UV including soft edge, and color vertices, in additive then alpha draw order. */
     KHAOZ_RENDER_IMAGE_TRAILS = 64,
+    KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65, /* A 256-byte slot in sorted order with 128 bytes used per draw. */
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

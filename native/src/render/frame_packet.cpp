@@ -245,6 +245,9 @@ PIN_FIELD(foliage_draw, uniform_slot, 16);
 PIN_FIELD(foliage_draw, bounds_min, 24);
 PIN_FIELD(foliage_draw, cull_radius, 48);
 
+PIN_SIZE(overlay_mesh, 72);
+PIN_FIELD(overlay_mesh, world, 8);
+
 PIN_SIZE(silhouette, 96);
 PIN_FIELD(silhouette, transform, 8);
 PIN_FIELD(silhouette, color, 72);
@@ -740,6 +743,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.billboards.pack(display_billboards, effect_settings, view);
     frame.images.beams.pack(beams, effect_settings, view);
     frame.images.trails.pack({.styles = trail_styles, .samples = trail_samples}, effect_settings, view);
+    frame.images.overlays.pack(overlay_meshes, effect_settings, view, std::span{frame.images.model}.first<16>());
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

@@ -2009,6 +2009,14 @@ P9_RENDERER_CASES = {
       for shadows in (False, True)),
 }
 
+COMBINED_SCENE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCombinedSceneTests."
+COMBINED_SCENE_CASES = {
+    COMBINED_SCENE_CLASS + f'EveryEffectOverWaterInFogMatchesManaged(route: "{route}")'
+    for route in ("ldr", "hdr", "msaa", "temporal", "far origin")
+} | {
+    COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
+    for route in ("temporal", "msaa")
+}
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
@@ -2016,7 +2024,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
-                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",

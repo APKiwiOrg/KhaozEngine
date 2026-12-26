@@ -233,7 +233,7 @@ public sealed class NativeRendererDebugEffectsTests(ITestOutputHelper output)
         return bytes;
     }
 
-    static void CompareVertices(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareVertices(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         Compare(KHAOZ_RENDER_BLOCK_DISPLAY_FILLS, KHAOZ_RENDER_IMAGE_DISPLAY_FILLS, Feature.DisplayFills, managed.FillVertexCount);
         Compare(KHAOZ_RENDER_BLOCK_DEPTH_LINES, KHAOZ_RENDER_IMAGE_DEPTH_LINES, Feature.DepthLines, managed.DepthLineVertexCount);

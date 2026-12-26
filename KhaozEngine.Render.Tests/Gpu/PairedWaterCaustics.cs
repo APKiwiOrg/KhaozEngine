@@ -26,6 +26,9 @@ internal sealed class PairedWaterCaustics(IGpuDevice device, ITestOutputHelper o
     /// <summary>Managed sizes its atlases in the preparation, so a view that is never recorded can leave it with larger ones.</summary>
     internal bool ManagedHoldsMore { get; set; }
 
+    /// <summary>With shadowed lamps the slots of the lamps are only recorded, so the prepared lamps are left to another comparison.</summary>
+    internal bool ShadowedLamps { get; set; }
+
     /// <summary>The layers of the native atlases after the last frame, zero before one drew them.</summary>
     internal int Layers { get; private set; }
 
@@ -49,7 +52,7 @@ internal sealed class PairedWaterCaustics(IGpuDevice device, ITestOutputHelper o
         Assert.Equal(window.Length != 0, received[3] > 0f);
         if (ManagedHoldsMore && received[3] > 0f) Assert.True(received[3] < expected[3]);
         Assert.Equal(expected[..(ManagedHoldsMore ? 3 : 4)], received[..(ManagedHoldsMore ? 3 : 4)]);
-        PairedPointLightUploads.CompareWithWater(managed, native, trace);
+        PairedPointLightUploads.CompareWithWater(managed, native, trace, comparePreparedLights: !ShadowedLamps);
 
         byte[] field = Recorded(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD), map = Recorded(KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP);
         Layers = map.Length / (MapSide * MapSide * TexelBytes);

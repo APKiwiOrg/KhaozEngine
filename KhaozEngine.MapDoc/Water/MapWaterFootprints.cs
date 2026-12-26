@@ -76,7 +76,7 @@ internal static class MapWaterFootprints
             group.Rows.Add(footprint);
         }
         patchesRead = Array.AsReadOnly(read.ToArray());
-        return Array.AsReadOnly(groups.SelectMany(g => Merge(spaceId, g)).ToArray());
+        return Array.AsReadOnly(groups.SelectMany(g => Merge(spaceId, g.Frame, g.Lower, g.Upper, g.Rows)).ToArray());
 
         string? Owner(MapRecordRef space)
         {
@@ -99,9 +99,11 @@ internal static class MapWaterFootprints
         internal MapWaterFootprintRows Rows { get; } = new();
     }
 
-    static IEnumerable<MapWaterFootprintRect> Merge(string spaceId, Group group)
+    internal static IEnumerable<MapWaterFootprintRect> Merge(string spaceId, MapLatticeFrame frame,
+        MapBoundRef lower, MapBoundRef upper, MapWaterFootprintRows rows)
     {
-        if (group.Rows.FullSlot is { } full)
+        // The row merge starts a separate rectangle after the long.MinValue sentinel row.
+        if (rows.FullSlot is { } full && full.Lattice.SlotZ != long.MinValue / MapPatchKey.SlotCells)
         {
             long x = checked(full.Lattice.SlotX * MapPatchKey.SlotCells);
             long z = checked(full.Lattice.SlotZ * MapPatchKey.SlotCells);
@@ -112,7 +114,7 @@ internal static class MapWaterFootprints
         var open = new List<int>();
         var next = new List<int>();
         long row = long.MinValue;
-        var cells = group.Rows.Ordered();
+        var cells = rows.Ordered();
         for (int i = 0; i < cells.Length;)
         {
             long z = cells[i].Key.Z;
@@ -148,8 +150,8 @@ internal static class MapWaterFootprints
 
         MapWaterFootprintRect Rectangle(MapSpaceFootprint footprint, long minX, long minZ, long maxX, long maxZ)
         {
-            var (min, max) = World(group.Frame, minX, minZ, maxX, maxZ);
-            return new(spaceId, footprint, group.Frame, minX, minZ, maxX, maxZ, min, max, group.Lower, group.Upper);
+            var (min, max) = World(frame, minX, minZ, maxX, maxZ);
+            return new(spaceId, footprint, frame, minX, minZ, maxX, maxZ, min, max, lower, upper);
         }
     }
 

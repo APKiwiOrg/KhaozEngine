@@ -378,6 +378,35 @@ public class MapWaterContainmentTests
         Assert.Equal(new MapSceneCapacity(nameof(MapWaterCompileLimits.MaxFootprintCells), slotCells, slotCells - 1), error.Capacity);
     }
 
+    [Fact]
+    public void FullFootprintSlot_AtLowestRowPreservesTheSplitAfterTheFirstRow()
+    {
+        var rects = LowestSlotRectangles(new(1, 1)).ToArray();
+
+        Assert.Collection(rects,
+            first => Assert.Equal((long.MinValue, long.MinValue + 1), (first.CellMinZ, first.CellMaxZ)),
+            rest => Assert.Equal((long.MinValue + 1, long.MinValue + MapPatchKey.SlotCells), (rest.CellMinZ, rest.CellMaxZ)));
+    }
+
+    [Fact]
+    public void FullFootprintSlot_AtLowestRowRefusesAnUnrepresentableInternalBound()
+    {
+        // Both slot edges reduce by four. The internal edge after the first row cannot reduce.
+        Assert.Throws<MapExactOverflowException>(() => LowestSlotRectangles(new(3, 4)).ToArray());
+    }
+
+    static IEnumerable<MapWaterFootprintRect> LowestSlotRectangles(MapRational unit)
+    {
+        var frame = MapLatticeFrame.ImportedMetreCentimetre with { CellUnitMetres = unit, RowDirection = MapRowDirection.PositiveZ };
+        var key = new MapPatchKey("floor", 0, long.MinValue / MapPatchKey.SlotCells);
+        var footprint = new MapSpaceFootprint("footprint", new("sea", key), key,
+            Enumerable.Range(0, MapPatchKey.SlotCells * MapPatchKey.SlotCells).ToArray(),
+            new(MapBoundKind.SupportFloor, key.SurfaceId, null), new(MapBoundKind.OpenTop, null, null));
+        var rows = new MapWaterFootprintRows();
+        rows.Add(footprint);
+        return MapWaterFootprints.Merge("sea", frame, footprint.Lower, footprint.Upper, rows);
+    }
+
     // The greedy row-run merge of TileWaterBodies.Rectangles, stated by its expected rectangles: rows in ascending Z,
     // each maximal X run extends the rectangle of the row before when its span is identical.
     [Fact]

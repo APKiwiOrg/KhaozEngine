@@ -149,7 +149,7 @@ public sealed class MapFoliageRenderCache
         bool resize = needed > capacity || 2L * needed < capacity;
         if (!resize) return;
         long oldArrays = capacity == 0 ? 0 : StorageArrays(capacity);
-        long controls = _owners is null ? 248 : 0;
+        long controls = _owners is null ? 256 : 0;
         long upper = StorageArrays(Math.Max(3, checked(needed * 2)));
         long before = _storage.Bytes;
         check(checked(controls + upper)); _storage.Grow(checked(controls + upper), admission, retain);

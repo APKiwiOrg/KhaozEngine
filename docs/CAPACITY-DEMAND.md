@@ -223,7 +223,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc.Render3D/MapFoliageGenerationAdmission.cs | `"MapFoliageGenerationAdmission.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.1"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
-| KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.BuildCpu"` | `"MaxResidentCpuBytes"` |
+| KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.BuildCpu"` | `nameof(MapRenderBudgets.MaxResidentCpuBytes)` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadCpuBytes.1"` | `"MaxInFlightUploadCpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadStagingGpuBytes.1"` | `"MaxInFlightUploadStagingGpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxResidentCpuBytes.1"` | `"MaxResidentCpuBytes"` |

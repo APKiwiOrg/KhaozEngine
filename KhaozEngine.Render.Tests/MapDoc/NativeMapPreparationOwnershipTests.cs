@@ -24,10 +24,10 @@ public sealed class NativeMapPreparationOwnershipTests
         Assert.Equal(0, cache.Count);
         Assert.True(samples > held);
         // Both accepted groups still own their columns. Only the three-slot cache index retires here.
-        // Cache controls 248, two array headers 48, three 32-byte entries and three 4-byte buckets.
-        Assert.Equal(before - 404, residency.Lifetime.CpuBytes);
+        // Cache controls 256, two array headers 48, three 32-byte entries and three 4-byte buckets.
+        Assert.Equal(before - 412, residency.Lifetime.CpuBytes);
         reader.Dispose(); reader.Dispose();
-        Assert.Equal(before - 404, residency.Lifetime.CpuBytes);
+        Assert.Equal(before - 412, residency.Lifetime.CpuBytes);
     }
 
     [Fact]

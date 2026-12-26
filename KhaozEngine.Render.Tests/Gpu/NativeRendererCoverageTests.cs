@@ -42,8 +42,11 @@ public sealed class NativeRendererCoverageTests
         using var binding = new HostCoverageBinding(adapter, data.Skeleton, hosts, data.Actor, data.Table);
         Assert.False(binding.TrySetEquipment([data.Equipment()], out var equipment));
         Assert.Equal(CoverageFailureCode.UnsupportedAdapter, equipment.Code);
-        Assert.False(data.Prepare(binding, out var coverage, out var preparation));
-        Assert.Equal(CoverageFailureCode.UnsupportedAdapter, preparation.Code);
+        Assert.True(binding.TrySetEquipment([], out var empty));
+        Assert.Equal(default, empty);
+        Assert.True(data.Prepare(binding, out var coverage, out var preparation));
+        Assert.Equal(default, coverage);
+        Assert.Equal(default, preparation);
         Assert.Empty(binding.PreparedEquipmentDraws.ToArray());
         Assert.False(adapter.TryStageCoverageEquipment(data.Actor, 17, [], [], [], out var staging));
         Assert.Equal(CoverageFailureCode.UnsupportedAdapter, staging.Code);

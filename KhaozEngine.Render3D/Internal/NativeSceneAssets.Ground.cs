@@ -43,6 +43,8 @@ internal sealed partial class NativeSceneAssets
         internal ulong Material { get; set; }
         internal ulong Albedo { get; set; }
         internal ulong Surface { get; set; }
+        internal (int Width, int Height) AlbedoSize { get; init; }
+        internal TileGroundProgram[]? LayerPrograms { get; init; }
 
         public void Dispose()
         {
@@ -52,10 +54,15 @@ internal sealed partial class NativeSceneAssets
         }
     }
 
-    internal void LoadGround(GroundSlot slot, in GroundSource source, GpuRetireQueue retired)
+    internal void LoadGround(GroundSlot slot, in GroundSource source, GpuRetireQueue retired,
+        TileGroundProgram[]? layerPrograms = null)
     {
         _grounds.EnsureCapacity(_grounds.Count + 1);
-        var ground = new GroundAsset(renderer);
+        var ground = new GroundAsset(renderer)
+        {
+            AlbedoSize = (source.Albedo.Width, source.Albedo.Height),
+            LayerPrograms = layerPrograms,
+        };
         try
         {
             ground.Albedo = CreateArray(source.Albedo);
@@ -91,6 +98,14 @@ internal sealed partial class NativeSceneAssets
         _grounds.Remove(slot);
         retire.Retire(ground);
     }
+
+    internal int GroundCount(bool splat) => _grounds.Keys.Count(slot => slot.Splat == splat);
+
+    internal TileGroundProgram[]? GroundLayerPrograms(GroundSlot slot) =>
+        _grounds.GetValueOrDefault(slot)?.LayerPrograms;
+
+    internal (int Width, int Height)? GroundAlbedoSize(GroundSlot slot) =>
+        _grounds.GetValueOrDefault(slot)?.AlbedoSize;
 
     internal void ReadGroundAlbedo(GroundSlot slot, int level, int layer, Span<byte> destination) =>
         renderer.ReadTextureArrayLevel(_grounds[slot].Albedo, level, layer, destination);

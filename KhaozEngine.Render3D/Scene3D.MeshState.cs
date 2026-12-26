@@ -24,16 +24,16 @@ public sealed partial class Scene3D
         // The tile-ground program this mesh's slots need, chosen once at load. Plain for every other mesh.
         public readonly TileGroundProgram TileGroundProgram;
 
-        public Mesh(IGpuBuffer vb, IGpuBuffer outlineNormalVb, IGpuBuffer ib, int indexCount,
+        public Mesh(IGpuBuffer? vb, IGpuBuffer? outlineNormalVb, IGpuBuffer? ib, int indexCount,
             GpuIndexFormat indexFormat, in MeshBounds bounds, IGpuResourceSet? materialSet = null,
             IGpuResourceSet? outlineMaterialSet = null, int splatMaterial = -1, float alphaCutoff = 0f,
             int tileGroundMaterial = -1, IGpuResourceSet? shadowCutoutSet = null, bool opaqueFoliage = false,
             TileGroundProgram tileGroundProgram = TileGroundProgram.Plain, bool extendedMaterial = false)
         {
             TileGroundProgram = tileGroundProgram;
-            Vb = vb;
-            OutlineNormalVb = outlineNormalVb;
-            Ib = ib;
+            Vb = vb!;
+            OutlineNormalVb = outlineNormalVb!;
+            Ib = ib!;
             IndexCount = indexCount;
             IndexFormat = indexFormat;
             Bounds = bounds;

@@ -57,8 +57,6 @@ internal sealed partial class ModelRenderer
     /// <summary>The sampler a real map slot binds. Borrowed for observation: never dispose it.</summary>
     internal IGpuSampler MaterialSamplerForTests => _materialSampler;
 
-    internal AtmosphereBindings Atmosphere => _atmosphere;
-
     internal static int ClampMaterialAnisotropy(int requested) => Math.Clamp(requested, 1, MaxMaterialAnisotropy);
 
     void CreateMaterialSampling(IGpuResourceFactory factory, int anisotropy)

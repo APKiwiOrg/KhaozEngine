@@ -735,7 +735,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
+native provider requirements, supported features and refusal details. A native scene uploads GPU assets to
+the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
 `FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
 does, and so does one with ground of its own and foliage that was published with a resource. See the

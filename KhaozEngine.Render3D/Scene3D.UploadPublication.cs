@@ -45,7 +45,7 @@ public sealed partial class Scene3D
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
-    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
@@ -53,13 +53,14 @@ public sealed partial class Scene3D
         => PublishMesh(SceneUploadPublication.From(source), vertices, normals, indices, material, outline,
             splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram, nativeUpload);
 
-    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
         NativeSceneAssets.MeshUpload nativeUpload = default)
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
+        int previousSlotCount = _slots.SlotCount;
         int index = _slots.Alloc(out int generation, meshOrder);
         bool extended = _nativeRenderer is null
             ? _model.UsesExtendedMaterial(material)
@@ -82,16 +83,12 @@ public sealed partial class Scene3D
         {
             _coverageUploads.Remove((index, generation));
             if (index < _meshes.Count) _meshes[index] = null;
-            _slots.Free(index, generation);
+            if (_nativeRenderer is null) _slots.Free(index, generation);
+            else _slots.CancelUnpublished(index, previousSlotCount);
             throw;
         }
     }
-    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip)
-    {
-        _managedWaterDomains.EnsureCapacity(_managedWaterDomains.Count + 1);
-        _water.RegisterPublishedDomain(mesh, clip);
-        _managedWaterDomains.Add(mesh);
-    }
+    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip) => _water.RegisterPublishedDomain(mesh, clip);
     internal void DetachUploadedResource(MeshHandle mesh, FoliageBatch? foliage)
     {
         if (mesh.Generation > 0 && _slots.IsValid(mesh.Index, mesh.Generation))
@@ -128,15 +125,15 @@ public sealed partial class Scene3D
     // list, or the public load's list of what it has not yet published.
     TileGroundMaterialHandle LoadTileGroundMaterial(IGpuTexture albedo, IGpuBuffer ubo,
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
-        TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
+        TileGroundProgram[]? layerPrograms = null)
     {
-        IGpuSampler? selected = sampler.HasValue ? LoadModel.CreateTerrainSampler(sampler.Value) : null;
+        IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
-        var set = selected is null ? LoadModel.CreateTileGroundMaterialSet(ubo, albedo)
-            : LoadModel.CreateTileGroundMaterialSet(ubo, albedo, selected);
+        var set = selected is null ? _model.CreateTileGroundMaterialSet(ubo, albedo)
+            : _model.CreateTileGroundMaterialSet(ubo, albedo, selected);
         owner.Add(set);
         IGpuResourceSet? reliefSet = surface is null ? null
-            : LoadModel.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
+            : _model.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
         if (reliefSet is not null) owner.Add(reliefSet);
         var entry = new TileGroundMaterialEntry(albedo, ubo, set, selected, surface, reliefSet, layerPrograms);
         // Only upload-owned slots are reusable. Legacy handles keep their historical indices, including
@@ -148,8 +145,6 @@ public sealed partial class Scene3D
         }
         int slot = _tileGroundMaterials.Count;
         _tileGroundMaterials.EnsureCapacity(slot + 1);
-        // Last, so that a refusal leaves only what this load retires itself.
-        if (native is { } source) _nativeRenderer?.Assets.LoadGround(new(slot, Splat: false), in source, _retired);
         _tileGroundMaterials.Add(entry);
         return new(slot);
     }

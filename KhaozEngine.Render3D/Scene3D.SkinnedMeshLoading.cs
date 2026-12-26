@@ -19,7 +19,7 @@ public sealed partial class Scene3D
     /// (<c>texRgb * vColor * vTint</c>). An invalid handle falls back to untextured.</summary>
     public SkinnedMeshHandle LoadSkinnedMesh(SkinnedGltfMesh mesh, TextureHandle texture)
     {
-        IGpuTexture? albedo = texture.IsValid ? _textures[texture.ListIndex] : null;
+        IGpuTexture? albedo = TextureOrNull(texture);
         return LoadSkinnedInternal(mesh, albedo, null, null, null, null, new SurfaceMaps(texture));
     }
 
@@ -69,20 +69,23 @@ public sealed partial class Scene3D
         IGpuResourceSet? outlineMaterial = null;
         try
         {
-            vertexBuffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(
-                (uint)(mesh.Vertices.Length * SkinnedVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
-            _gd.UpdateBuffer(vertexBuffer, 0, mesh.Vertices);
-            indexBuffer = CreateIndexBuffer(mesh.Indices32, mesh.IndexFormat);
+            if (_nativeRenderer is null)
+            {
+                vertexBuffer = _gd.Factory.CreateBuffer(new GpuBufferDescription(
+                    (uint)(mesh.Vertices.Length * SkinnedVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
+                _gd.UpdateBuffer(vertexBuffer, 0, mesh.Vertices);
+                indexBuffer = CreateIndexBuffer(mesh.Indices32, mesh.IndexFormat);
 
-            // Both sets share one params buffer: the CPU-skinned path binds the model-layout set and the GPU path
-            // the skinned fragment set, and either way the material glows the same.
-            bool hasMaterial = albedo is not null || normal is not null || roughness is not null || emissive is not null
-                || materialParams is not null;
-            material = hasMaterial ? LoadModel.CreateMaterialSet(albedo, normal, roughness, emissive, materialParams) : null;
-            skinnedMaterial = hasMaterial
-                ? LoadModel.CreateSkinnedMaterialSet(albedo, normal, roughness, emissive, materialParams)
-                : null;
-            outlineMaterial = albedo is null ? null : LoadTargetOutlines.CreateMaterialSet(albedo);
+                // Both sets share one params buffer: the CPU-skinned path binds the model-layout set and the GPU path
+                // the skinned fragment set, and either way the material glows the same.
+                bool hasMaterial = albedo is not null || normal is not null || roughness is not null || emissive is not null
+                    || materialParams is not null;
+                material = hasMaterial ? _model.CreateMaterialSet(albedo, normal, roughness, emissive, materialParams) : null;
+                skinnedMaterial = hasMaterial
+                    ? _model.CreateSkinnedMaterialSet(albedo, normal, roughness, emissive, materialParams)
+                    : null;
+                outlineMaterial = albedo is null ? null : _targetOutlines.CreateMaterialSet(albedo);
+            }
 
             bool extended = _nativeRenderer is null
                 ? _model.UsesExtendedMaterial(material)
@@ -91,7 +94,7 @@ public sealed partial class Scene3D
             var entry = new SkinnedMeshEntry(
                 vertexBuffer, indexBuffer, mesh.Indices32.Length, mesh.IndexFormat,
                 material, skinnedMaterial, outlineMaterial, maps.AlphaCutoff, mesh, in bounds, extendedMaterial: extended);
-            return PublishNativeSkin(StoreSkinnedEntry(entry, mesh.Vertices), in maps);
+            return PublishNativeSkin(_skinnedSlots.SlotCount, StoreSkinnedEntry(entry, mesh.Vertices), in maps);
         }
         catch
         {
@@ -183,8 +186,8 @@ public sealed partial class Scene3D
         public IGpuBuffer? OwnedViewVertexBuffer => ViewDisplacement.HasValue ? Vb : null;
 
         public SkinnedMeshEntry(
-            IGpuBuffer vb,
-            IGpuBuffer ib,
+            IGpuBuffer? vb,
+            IGpuBuffer? ib,
             int indexCount,
             GpuIndexFormat indexFormat,
             IGpuResourceSet? materialSet,
@@ -197,8 +200,8 @@ public sealed partial class Scene3D
             double? viewDisplacement = null,
             bool extendedMaterial = false)
         {
-            Vb = vb;
-            Ib = ib;
+            Vb = vb!;
+            Ib = ib!;
             IndexCount = indexCount;
             IndexFormat = indexFormat;
             MaterialSet = materialSet;

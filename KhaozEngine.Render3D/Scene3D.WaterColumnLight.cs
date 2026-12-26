@@ -77,9 +77,9 @@ public sealed partial class Scene3D
             RenderWater(cl, vp, displayVp, eye, ref waterSyncMs);
     }
 
-    Rendering.WaterRenderer CreateWaterRenderer(IGpuDevice device, GpuOutputDescription outputs, ModelRenderer model) =>
-        new(device, outputs, _retired, model.Atmosphere,
-            (model.ShadowMap.ShadowTexture, model.ShadowMap.ShadowSampler, model.SharedFrameUniforms));
+    Rendering.WaterRenderer CreateWaterRenderer(IGpuDevice device) => new(device,
+        _res.ColorDepthFB.Outputs, _retired, _atmosphere.Bindings,
+        (_model.ShadowMap.ShadowTexture, _model.ShadowMap.ShadowSampler, _model.SharedFrameUniforms));
 
     void BindWaterColumnShadows(Rendering.WaterRenderer water) => water.ColumnShadows.SetShadows(
         _model.ShadowMap.ShadowTexture, _model.ShadowMap.ShadowSampler, _model.SharedFrameUniforms);

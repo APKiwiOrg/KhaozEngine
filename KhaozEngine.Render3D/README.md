@@ -30,18 +30,19 @@ another provider with `Native` selected raises `NativeRendererException` with
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
 
-A native scene starts with its native renderer, CPU scene state and a retirement queue. It leaves managed
-scene targets and draw renderers unallocated. Legacy convenience loads still upload their managed copies and
-create the material owners they need on first use. A preview still owns its output texture, framebuffer and
-command list.
+A native scene owns its native renderer, CPU scene state and a host retirement queue. Meshes, skins,
+images, ground materials, water domains and plants use native GPU resources, including assets published
+by admitted uploads. Shared images and ground materials are uploaded once for their dependent meshes.
+The retirement queue acquires a fence and an empty command list when it first seals a standalone batch.
+A preview owns its output texture, framebuffer and command list.
 
 The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
 Overlays, silhouettes, outlines and foliage require live meshes to contribute feature bits.
-Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter` on native scenes. Submit the ordinary
-host draw with an empty coverage token. The attachment and tile world bindings return the same failure.
+Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter` on native scenes. An attachment binding
+accepts empty equipment and prepares an empty coverage token for the ordinary host draw.
 Rigid and skinned draws take clustered point lights and point shadows natively through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
@@ -151,8 +152,8 @@ command list, framebuffer and submission. If managed draws follow on the same li
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
-With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
+or `TextureMipPolicy.None` to the native renderer. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
 `GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
 A replacement allocation failure keeps the previous sets and logs once. Check
 `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
@@ -168,13 +169,13 @@ if the file changes while the texture is resident.
 A mesh loaded from decoded maps owns its references. A mesh
 loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing that bundle.
 The last reference retires the native texture through the host-aware queue.
-A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
+A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire, and with it
 the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
 
-`LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
-views share its vertices and material as they do in the managed renderer. A load that native refuses
+`LoadSkinnedMesh` uploads a native skin with its maps. Both `CreateSkinnedMeshView` overloads share
+the source material. A plain view shares its vertices too. A load that native refuses
 leaves nothing behind, so it can be tried again.
 Native draws skinned meshes through GPU skinning and, with `UseGpuSkinning` false, through CPU skinning, in HDR,
 LDR, 4x MSAA, supersampling, temporal anti-aliasing at every preset and ambient occlusion. They receive key and point shadows and cast into both, a fading
@@ -202,20 +203,18 @@ scene skins. CPU skinning also keeps the deformed vertices of the last two prepa
 each skin drawn or outlined. With GPU skinning an outlined skin keeps 8192 bytes in each of them. In frames that
 write motion it also keeps the submitted bones of every keyed skin until the next frame has read them.
 
-`LoadProp` and `LoadPropMeshes` mirror every part as a rigid mesh with its own maps, its index width and the outline
+`LoadProp` and `LoadPropMeshes` upload every part as a rigid mesh with its own maps, its index width and the outline
 normals joined across the parts. The parts draw, cast, dissolve and take silhouettes and target outlines as in the
 managed renderer. When native refuses a part, the parts before it are unloaded and the call throws, so it can be tried again.
 
-`LoadTileGroundMaterial` mirrors the layers, the surface maps and the packed params. The GPU makes the smaller levels, as it
-does for the managed arrays. A mesh loaded with the material draws with the program its slots need, plain, relief or
-hex-tiled. When native refuses the material, the managed half is freed too and the call throws. A mesh whose material was
-unloaded keeps casting and draws nothing on either renderer.
+`LoadTileGroundMaterial` uploads the layers, surface maps and packed params. The GPU generates the smaller levels.
+A mesh draws with the program its slots need, plain, relief or hex-tiled. A mesh whose material was unloaded
+keeps casting and draws nothing on either renderer.
 
-`LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
-caller gave or the shared one.
+`LoadSplatMaterial` uploads its five albedo and normal layers and packed params with the supplied sampler
+or the shared one.
 
-Textures with other mip policies still load through their existing path. The native asset lookup records them as
-unsupported for the frame recording path.
+Other mip policies reserve a texture handle on a native scene and are reported as unsupported when a frame uses them.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
@@ -510,8 +509,8 @@ golden bake requires the managed renderer.
   it was built for ([#690](https://github.com/APKiwiOrg/KhaozEngine/issues/690)). Existing producers still
   use their own lists, which cannot be opened inside the frame's recording. Dependent buffer dispatches
   themselves can now share one list without a drain. The calls that refuse mid-frame
-  are a mipped `LoadTexture`, `LoadSplatMaterial`, `LoadTileGroundMaterial`, `DebugReadShadowMap`,
-  `DebugReadSplatAlbedoMip`,
+  are a mipped `LoadTexture`, `LoadSplatMaterial`, a mipped `LoadTileGroundMaterial`, `DebugReadShadowMap`,
+  `DebugReadSplatAlbedoMip` on the managed renderer,
   `Render3DPreview.Capture`, `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion
   fences (its retire barrier submits). Every one of them frees whatever it had already built before it was
   refused, so catching the exception and moving the call costs nothing. **`Scene3D.Begin`'s refusal is

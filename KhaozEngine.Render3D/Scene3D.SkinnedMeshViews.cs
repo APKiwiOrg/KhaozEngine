@@ -43,7 +43,7 @@ public sealed partial class Scene3D
         // The view's own mesh shares the source's vertex, bind and pose arrays and carries no coverage, so the
         // coverage paths treat a view as an unannotated mesh and never as a host.
         var viewMesh = new SkinnedGltfMesh(mesh.Vertices, indices.ToArray(), mesh.InverseBind, mesh.RestPose, mesh.Skeleton);
-        IGpuBuffer indexBuffer = CreateIndexBuffer(viewMesh.Indices32, viewMesh.IndexFormat);
+        IGpuBuffer? indexBuffer = _nativeRenderer is null ? CreateIndexBuffer(viewMesh.Indices32, viewMesh.IndexFormat) : null;
         try { return StoreSkinnedView(source, entry, viewMesh, entry.Vb, indexBuffer, in entry.Bounds); }
         catch { _retired.Retire(indexBuffer); throw; }
     }
@@ -80,12 +80,12 @@ public sealed partial class Scene3D
     }
 
     SkinnedMeshHandle StoreSkinnedView(SkinnedMeshHandle source, SkinnedMeshEntry entry, SkinnedGltfMesh viewMesh,
-        IGpuBuffer vertexBuffer, IGpuBuffer indexBuffer, in MeshBounds bounds, double? viewDisplacement = null)
+        IGpuBuffer? vertexBuffer, IGpuBuffer? indexBuffer, in MeshBounds bounds, double? viewDisplacement = null)
     {
         var view = new SkinnedMeshEntry(vertexBuffer, indexBuffer, viewMesh.Indices32.Length, viewMesh.IndexFormat,
             entry.MaterialSet, entry.SkinnedMaterialSet, entry.OutlineMaterialSet, entry.AlphaCutoff, viewMesh,
             in bounds, viewOf: source.Index, viewDisplacement: viewDisplacement, extendedMaterial: entry.ExtendedMaterial);
-        SkinnedMeshHandle handle = PublishNativeSkinView(StoreSkinnedEntry(view, viewMesh.Vertices), source);
+        SkinnedMeshHandle handle = PublishNativeSkinView(_skinnedSlots.SlotCount, StoreSkinnedEntry(view, viewMesh.Vertices), source);
         _skinnedLiveViews[source.Index] = _skinnedLiveViews.GetValueOrDefault(source.Index) + 1;
         return handle;
     }

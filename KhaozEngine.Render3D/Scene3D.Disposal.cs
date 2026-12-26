@@ -71,13 +71,13 @@ namespace KhaozEngine.Render3D
             foreach (var m in _skinnedMeshes)
                 if (m is { IsView: true } view)
                 {
-                    Release("viewIb", view.Ib.Dispose);
+                    Release("viewIb", () => view.Ib?.Dispose());
                     if (view.OwnedViewVertexBuffer is { } buffer) Release("viewVb", buffer.Dispose);
                 }
                 else if (m is { } e)
                 {
-                    Release("eVb", e.Vb.Dispose);
-                    Release("eIb", e.Ib.Dispose);
+                    Release("eVb", () => e.Vb?.Dispose());
+                    Release("eIb", () => e.Ib?.Dispose());
                     shadowReceiversReleased &= Release("eMaterialSet", () => e.MaterialSet?.Dispose());
                     shadowReceiversReleased &= Release("eSkinnedMaterialSet", () => e.SkinnedMaterialSet?.Dispose());
                     Release("eOutlineMaterialSet", () => e.OutlineMaterialSet?.Dispose());

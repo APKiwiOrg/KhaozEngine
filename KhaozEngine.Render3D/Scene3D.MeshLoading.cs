@@ -22,18 +22,22 @@ namespace KhaozEngine.Render3D
             try
             {
                 if (alphaCutoff > 0f && cutoutAlbedo is not null)
-                    shadowCutout = LoadModel.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
+                    shadowCutout = _model.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
                 outlineNormals ??= OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32);
                 GroundUploadStreams upload = tileGroundMaterial >= 0
                     ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)
                     : new(mesh.Vertices, outlineNormals, mesh.Indices32);
-                vb = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(upload.Vertices.Length * ModelVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
-                _gd.UpdateBuffer(vb, 0, upload.Vertices);
-                outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
-                _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
-                ib = CreateIndexBuffer(upload.Indices, mesh.IndexFormat, out ushort[]? narrowed);
+                var narrowed = NarrowIndices(upload.Indices, mesh.IndexFormat);
+                if (_nativeRenderer is null)
+                {
+                    vb = f.CreateBuffer(new GpuBufferDescription(
+                        (uint)(upload.Vertices.Length * ModelVertex.SizeInBytes), GpuBufferUsage.VertexBuffer));
+                    _gd.UpdateBuffer(vb, 0, upload.Vertices);
+                    outlineNormalVb = f.CreateBuffer(new GpuBufferDescription(
+                        (uint)(upload.OutlineNormals.Length * sizeof(float) * 3), GpuBufferUsage.VertexBuffer));
+                    _gd.UpdateBuffer(outlineNormalVb, 0, upload.OutlineNormals);
+                    ib = CreateIndexBuffer(upload.Indices, narrowed);
+                }
                 GroundSlot? ground = splatMaterial >= 0 ? new(splatMaterial, Splat: true)
                     : tileGroundMaterial >= 0 ? new(tileGroundMaterial, Splat: false) : null;
                 var nativeUpload = new NativeSceneAssets.MeshUpload(upload, narrowed, mesh.IndexFormat, nativeMaps,
@@ -55,28 +59,26 @@ namespace KhaozEngine.Render3D
             }
         }
 
-        /// <summary>Create and fill a GPU index buffer at the mesh's chosen index width.</summary>
-        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format) =>
-            CreateIndexBuffer(indices32, format, out _);
+        static ushort[]? NarrowIndices(uint[] indices, GpuIndexFormat format) =>
+            format == GpuIndexFormat.UInt32 ? null : MeshIndices.Narrow(indices);
 
-        IGpuBuffer CreateIndexBuffer(uint[] indices32, GpuIndexFormat format, out ushort[]? narrowed)
+        IGpuBuffer CreateIndexBuffer(uint[] indices, GpuIndexFormat format) =>
+            CreateIndexBuffer(indices, NarrowIndices(indices, format));
+
+        IGpuBuffer CreateIndexBuffer(uint[] indices, ushort[]? narrowed)
         {
-            narrowed = null;
             var f = _gd.Factory;
-            if (format == GpuIndexFormat.UInt32)
+            if (narrowed is not null)
             {
                 var ib = f.CreateBuffer(new GpuBufferDescription(
-                    (uint)(indices32.Length * sizeof(uint)), GpuBufferUsage.IndexBuffer));
-                _gd.UpdateBuffer(ib, 0, indices32);
+                    (uint)(narrowed.Length * sizeof(ushort)), GpuBufferUsage.IndexBuffer));
+                _gd.UpdateBuffer(ib, 0, narrowed);
                 return ib;
             }
-            var i16 = new ushort[indices32.Length];
-            for (int i = 0; i < i16.Length; i++) i16[i] = (ushort)indices32[i];
-            var ib16 = f.CreateBuffer(new GpuBufferDescription(
-                (uint)(i16.Length * sizeof(ushort)), GpuBufferUsage.IndexBuffer));
-            _gd.UpdateBuffer(ib16, 0, i16);
-            narrowed = i16;
-            return ib16;
+            var wide = f.CreateBuffer(new GpuBufferDescription(
+                (uint)(indices.Length * sizeof(uint)), GpuBufferUsage.IndexBuffer));
+            _gd.UpdateBuffer(wide, 0, indices);
+            return wide;
         }
     }
 }

@@ -67,12 +67,12 @@ namespace KhaozEngine.Render3D
         {
             IGpuResourceSet? material = null;
             IGpuResourceSet? outlineMaterial = null;
-            if (texture.IsValid && !IsNativeOnly(texture))
+            if (_nativeRenderer is null && texture.IsValid)
             {
-                material = LoadModel.CreateMaterialSet(_textures[texture.ListIndex]!);
+                material = _model.CreateMaterialSet(_textures[texture.ListIndex]!);
                 try
                 {
-                    outlineMaterial = LoadTargetOutlines.CreateMaterialSet(_textures[texture.ListIndex]!);
+                    outlineMaterial = _targetOutlines.CreateMaterialSet(_textures[texture.ListIndex]!);
                 }
                 catch
                 {
@@ -105,9 +105,9 @@ namespace KhaozEngine.Render3D
             try
             {
                 material = (a != null || n != null || r != null || e != null || materialParams != null)
-                    ? LoadModel.CreateMaterialSet(a, n, r, e, materialParams)
+                    ? _model.CreateMaterialSet(a, n, r, e, materialParams)
                     : null;
-                outlineMaterial = a != null ? LoadTargetOutlines.CreateMaterialSet(a) : null;
+                outlineMaterial = a != null ? _targetOutlines.CreateMaterialSet(a) : null;
             }
             catch
             {
@@ -158,15 +158,19 @@ namespace KhaozEngine.Render3D
         /// regions must not average into each other.</param>
         public TextureHandle LoadTexture(byte[] rgba, int width, int height, TextureMipPolicy policy = default)
         {
-            // Create, upload and mip in one place that also owns the failure path: the mid-frame refusal throws
-            // after the texture exists and before the scene has taken it, so TextureUploads frees it rather than
-            // leaking one per attempt (#424).
-            _textures.Add(TextureUploads.CreateMipped(
-                _gd, rgba, (uint)width, (uint)height, policy.LevelsFor(width, height), "Scene3D.LoadTexture"));
-            var handle = new TextureHandle(_textures.Count - 1);
-            try { _nativeRenderer?.Assets.LoadTexture(handle.ListIndex, rgba, width, height, policy); }
-            catch { RetireTexture(handle); throw; }
-            return handle;
+            const string owner = "Scene3D.LoadTexture";
+            uint levels = policy.LevelsFor(width, height);
+            if (levels > 1) RefuseNestedUpload(owner);
+            int slot = _textures.Count;
+            _textures.EnsureCapacity(slot + 1);
+            if (_nativeRenderer is { } native)
+            {
+                native.Assets.LoadTexture(slot, rgba, width, height, policy);
+                _textures.Add(null);
+            }
+            else
+                _textures.Add(TextureUploads.CreateMipped(_gd, rgba, (uint)width, (uint)height, levels, owner));
+            return new TextureHandle(slot);
         }
 
         /// <summary>Opt-in convenience: upload a mesh and bind a glTF material's auto-read
@@ -281,12 +285,12 @@ namespace KhaozEngine.Render3D
             foreach (MeshHandle part in prop.Parts) Draw(new RigidInstanceDraw(part, world) { Tint = tint });
         }
 
-        IGpuTexture? TextureOrNull(TextureHandle handle) => handle.IsValid ? _textures[handle.ListIndex] : null;
+        IGpuTexture? TextureOrNull(TextureHandle handle) => _nativeRenderer is null && handle.IsValid ? _textures[handle.ListIndex] : null;
 
         // A material with no emissive colour binds the renderer's shared zero block, so only a glowing material pays
         // for a buffer of its own.
         IGpuBuffer? CreateEmissiveParams(Vector3 emissive) =>
-            emissive == Vector3.Zero ? null : LoadModel.CreateMaterialParams(emissive);
+            _nativeRenderer is not null || emissive == Vector3.Zero ? null : _model.CreateMaterialParams(emissive);
 
         // The references a bundle acquired, one per valid slot, which a mesh takes over to release on unload.
         static TextureHandle[] OwnedTextures(in SurfaceMaps maps)

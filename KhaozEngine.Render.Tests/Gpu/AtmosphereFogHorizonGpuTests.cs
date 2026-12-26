@@ -20,12 +20,13 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
     [GpuFact]
     public void FogColour_ApproachesTheDownwardColourWithZeroSlope()
     {
-        _fixture.CaptureEffects(scene =>
+        using var fixture = new AtmosphereGoldenScene { Renderer = RendererKind.Managed };
+        fixture.CaptureEffects(scene =>
         {
-            _fixture.TimeOfDay = .747f;
+            fixture.TimeOfDay = .747f;
             ((FlyCamera3D)scene.CameraOverride!).Position = Vector3.Zero;
         }, _ => { });
-        var device = _fixture.GpuDevice;
+        var device = fixture.GpuDevice;
         var factory = device.Factory;
         using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(4, 1,
             GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.RenderTarget));
@@ -37,7 +38,7 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
         using var shaders = factory.CreateShaders(program);
         using var layout = factory.CreateResourceLayout(new GpuResourceLayoutDescription(AtmosphereBindings.AppendLayout()));
         using var set = factory.CreateResourceSet(new GpuResourceSetDescription(layout,
-            _fixture.Scene.AtmosphereForTests.Bindings.AppendResources()));
+            fixture.Scene.AtmosphereForTests.Bindings.AppendResources()));
         using var pipeline = factory.CreateGraphicsPipeline(new GpuPipelineDescription
         {
             BlendAttachments = new[] { GpuBlendAttachment.OverrideBlend },
@@ -53,7 +54,7 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
         using var commands = factory.CreateCommandList();
         using (GpuRecording.Open(device, commands, nameof(AtmosphereFogHorizonGpuTests)))
         {
-            var scene = _fixture.Scene;
+            var scene = fixture.Scene;
             var post = scene.Post;
             var model = post.ResolveAtmosphereModel();
             var frame = AtmosphereRenderer.ResolveFrame(post, model);
@@ -81,7 +82,7 @@ public sealed class AtmosphereFogHorizonGpuTests : IClassFixture<AtmosphereGolde
         var slope = Rgb(0);
         Console.WriteLine($"FOG_HORIZON_GPU_SLOPE relativeSlopePerRadian={slope}");
         Assert.True(slope.Length() < .01f, $"The upward GPU fog colour slope {slope} must meet the downward colour.");
-        var sceneAfterDraw = _fixture.Scene;
+        var sceneAfterDraw = fixture.Scene;
         float height = sceneAfterDraw.CameraOverride!.Eye.Y;
         var expectedTransmission = AtmosphereFog.Transmittance(sceneAfterDraw.Post.Atmosphere, 100000, height, height);
         Assert.NotEqual(Vector3.One, expectedTransmission);

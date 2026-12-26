@@ -12,9 +12,6 @@ public sealed partial class Scene3D
     internal NativeMeshResource NativeResource(SkinnedMeshHandle mesh) =>
         _nativeRenderer?.Assets.SkinResource(mesh) ?? new(0, NativeResourceGap.ManagedRenderer);
 
-    // An admitted upload can have made this texture, and then only the native renderer holds it.
-    bool IsNativeOnly(TextureHandle texture) => _textures[texture.ListIndex] is null && NativeTextureToken(texture) != 0;
-
     internal ulong NativeTextureToken(TextureHandle texture) =>
         texture.IsValid ? _nativeRenderer?.Assets.TextureToken(texture.ListIndex) ?? 0 : 0;
 }

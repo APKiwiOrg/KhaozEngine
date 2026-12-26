@@ -211,12 +211,12 @@ internal sealed class MapScopedAcquisition
         if (!_reserved.Contains(key) && DemandDiagnostics.Check(this, "MapScopedAcquisition.MaxCandidatePatches.1", "MaxCandidatePatches", _reserved.Count, 1, _scope.Limits.MaxCandidatePatches, _reserved.Count >= _scope.Limits.MaxCandidatePatches, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxCandidatePatches), (long)_reserved.Count + 1, _scope.Limits.MaxCandidatePatches);
         if (recordAnchor && DemandDiagnostics.Check(this, "MapScopedAcquisition.MaxRecordReads.1", "MaxRecordReads", _recordReads, 1, _scope.Limits.MaxRecordReads, _recordReads >= _scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: _scope.Limits)) throw new MapSurfaceCapacityException(nameof(MapQueryLimits.MaxRecordReads), (long)_recordReads + 1, _scope.Limits.MaxRecordReads);
         Surface(key.SurfaceId);
-        _reserved.Add(key);
+        MapPatchKey? added = _reserved.Add(key) ? key : null;
         int before = _session.PagesRead;
         if (recordAnchor) _recordReads++;
         MapPatchRead read = _session.ReadPatch(key);
         CheckPages(before, read.PagesRead);
-        ReconcileReservations();
+        ReconcileReservations(added);
         if (read.Key != key) throw new MapDocumentException(MapDocumentRefusal.AcquisitionContractMismatch, "acquisition returned a different patch key")
         { Patch = read.Key, ExpectedPatch = key, FieldPath = "ReadPatch.Key" };
         _facts.AddRead(read, ownsPayload: true);
@@ -259,9 +259,9 @@ internal sealed class MapScopedAcquisition
     }
     MapPatchKey[] ReservationSnapshot()
     {
-        MapPatchKey[] snapshot = _session.ReservedPatchKeys.ToArray();
+        MapPatchKey[] snapshot = MapAcquisitionReservations.Copy(_session, _work);
         foreach (MapPatchKey key in snapshot) MapAcquiredFacts.ValidateKey(key);
-        if (DemandDiagnostics.Check(this, "MapScopedAcquisition.MaxCandidatePatches.2", "MaxCandidatePatches", 0, snapshot.Length, _scope.Limits.MaxCandidatePatches, snapshot.Length > _scope.Limits.MaxCandidatePatches, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits) || !snapshot.SequenceEqual(snapshot.Distinct().OrderBy(k => k)))
+        if (ReservationCapacityExceeded(snapshot.Length) || !snapshot.SequenceEqual(snapshot.Distinct().OrderBy(k => k)))
             throw new MapDocumentException(snapshot.Length > _scope.Limits.MaxCandidatePatches
                 ? MapDocumentRefusal.WorkCapacityExceeded : MapDocumentRefusal.OrderInvalid, "incoherent acquisition reservations")
             {
@@ -272,14 +272,26 @@ internal sealed class MapScopedAcquisition
             };
         return snapshot;
     }
-    void ReconcileReservations()
+    bool ReservationCapacityExceeded(int count) =>
+        DemandDiagnostics.Check(this, "MapScopedAcquisition.MaxCandidatePatches.2", "MaxCandidatePatches", 0, count,
+            _scope.Limits.MaxCandidatePatches, count > _scope.Limits.MaxCandidatePatches, CapacityDemandLifetime.Inventory, allowanceSource: _scope.Limits);
+
+    bool ReservationsMatch(MapPatchKey? added)
+    {
+        int count = _reserved.Count;
+        if (count <= _scope.Limits.MaxCandidatePatches && MapAcquisitionReservations.MatchesDelta(_session, count, added, _work))
+            return !ReservationCapacityExceeded(count);
+        return ReservationSnapshot().SequenceEqual(_reserved);
+    }
+
+    void ReconcileReservations(MapPatchKey? added = null)
     {
         // Each producer value is read once, so the refusal describes the comparison that failed.
         string snapshot = _session.SnapshotId;
         bool snapshotDiffers = snapshot != _snapshot;
         string? root = snapshotDiffers ? null : _session.RootSha256;
         bool rootDiffers = !snapshotDiffers && root != _root;
-        if (snapshotDiffers || rootDiffers || !ReservationSnapshot().SequenceEqual(_reserved))
+        if (snapshotDiffers || rootDiffers || !ReservationsMatch(added))
             throw new MapDocumentException(MapDocumentRefusal.AcquisitionSnapshotChanged, "acquisition changed its pinned facts or reservations")
             {
                 FieldPath = snapshotDiffers ? "SnapshotId" : rootDiffers ? "RootSha256" : "ReservedPatchKeys",

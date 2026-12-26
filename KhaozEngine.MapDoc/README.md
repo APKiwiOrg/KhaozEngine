@@ -221,6 +221,8 @@ keys. Discovery payloads must have reservations, and extra reservations must hav
 known-empty coverage. Later reservations must exactly match the coordinator's requested keys. Reads must
 return the requested key, present payloads must match their semantic digests, and surface lookups must
 return the requested declared surface. Violations refuse instead of publishing incoherent facts.
+Engine-owned sessions reconcile their append-only reservations by count and the newly requested key
+after the initial snapshot. Custom producers retain full snapshot validation.
 
 Acquired fact admission uses `SchemaValueRequired` for missing surface metadata, frame, patch, key
 identity or empty range, and `SchemaEnumUnsupported` for undefined role, presence or patch status.

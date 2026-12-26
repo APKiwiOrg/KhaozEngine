@@ -63,6 +63,10 @@ internal sealed class MapSurfaceSessionState
         RequireAlive();
         return Array.AsReadOnly(_reserved.ToArray());
     }
+    internal IReadOnlySet<MapPatchKey> Reservations
+    {
+        get { RequireAlive(); return _reserved; }
+    }
 
     internal bool TryGetSurface(IReadOnlyDictionary<string, MapSurfaceRef> lookup, string surfaceId, out MapSurfaceRef? surface)
     {

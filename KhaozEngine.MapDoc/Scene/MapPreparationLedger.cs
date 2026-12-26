@@ -133,6 +133,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
                 if (ReferenceEquals(ancestor, view)) return Bytes;
             return 0;
         }
+        internal bool OwnedBy(Window view) => ReferenceEquals(window, view);
 
         public void Dispose()
         {
@@ -291,7 +292,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         {
             if (_disposed) return;
             if (_owner._window != this) throw new InvalidOperationException("Preparation windows must close in nesting order.");
-            if (_owner._optional is { } store && store.Credit(this) != 0) store.Dispose();
+            if (_owner._optional is { } store && store.OwnedBy(this)) store.Dispose();
             _disposed = true; _owner._window = Parent;
             _owner._external -= _external; Adjust(this, -_external);
         }

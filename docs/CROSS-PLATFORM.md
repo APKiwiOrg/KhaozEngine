@@ -2286,7 +2286,8 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
-reads, and the receipt refuses every device that reports another version or compiler. The window-system
+reads, and the suite receipt of a full-suite shard refuses every device that reports another version or compiler. A
+[native renderer part](#native-3d-renderer-checks) refuses another compiler and records the version. The window-system
 probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -2313,8 +2314,9 @@ backend under `strict` every week. Under `strict` the 19 methods of the driver c
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
-and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
+legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
+when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 

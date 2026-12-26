@@ -57,6 +57,7 @@ internal sealed class MapPreparedFoliageMembership : IDisposable
 
     void Drop()
     {
+        _membership?.Detach();
         _membership = null;
         _boundaries = null;
         _polygons = null;

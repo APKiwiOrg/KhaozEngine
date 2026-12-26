@@ -13,7 +13,7 @@ internal sealed class MapPreparedPointMembership
 {
     readonly MapScopedSurfaces _view;
     readonly MapPreparedFoliageMembership? _store;
-    readonly Prism?[] _rooms;
+    Prism?[]? _rooms;
     ConcurrentDictionary<(string Owner, string Role), MapOccupiedBoundary>? _boundaries;
 
     internal MapPreparedPointMembership(MapScopedSurfaces view, MapTopologyRecord[] records, MapPreparedFoliageMembership? store = null)
@@ -25,28 +25,43 @@ internal sealed class MapPreparedPointMembership
     }
 
     internal MapMembershipPointRecords Records { get; }
-    internal string Owner(int index) => Room(index).Owner.Value;
-    internal string Parent(int index) => Room(index).Parent.Value;
-    internal void Validate(int index) => _ = Room(index).Validated.Value;
-    internal MapSpaceDoc Child(int index) => Room(index).Child.Value;
-    internal (MapExactValue Lower, MapExactValue Upper) Heights(int index) => Room(index).Heights.Value;
+    internal bool IsAttached => Volatile.Read(ref _rooms) is not null;
+    internal (int Slots, int Initialized) RoomStateForTests => Volatile.Read(ref _rooms) is { } rooms
+        ? (rooms.Length, rooms.Count(room => room is not null)) : default;
+
+    internal void Detach() => Volatile.Write(ref _rooms, null);
+
+    internal string Owner(int index) => Room(index)?.Owner.Value ?? SpaceOwner(_view, Records.Prisms[index].Space);
+    internal string Parent(int index) => Room(index)?.Parent.Value ?? SpaceOwner(_view, Records.Prisms[index].Parent);
+    internal void Validate(int index) => _ = Room(index)?.Validated.Value ?? MapMembershipColdInput.RequirePrism(_view, Records.Prisms[index]);
+    internal MapSpaceDoc Child(int index, string owner) => Room(index)?.Child.Value ?? FindChild(_view, owner);
+    internal (MapExactValue Lower, MapExactValue Upper) Heights(int index) =>
+        Room(index)?.Heights.Value ?? MapPrismGeometry.Heights(_view, Records.Prisms[index]);
 
     internal bool Contains(int index, MapExactXz point)
     {
-        MapPrismGeometry.CheckPointBudget(_view, Records.Prisms[index]);
-        return (_store?.Polygon(_view, Records.Prisms[index]) ?? Room(index).Polygon.Value).Contains(point);
+        var prism = Records.Prisms[index];
+        MapPrismGeometry.CheckPointBudget(_view, prism);
+        var polygon = _store is { } store && IsAttached
+            ? store.Polygon(_view, prism)
+            : Room(index)?.Polygon.Value ?? MapPrismGeometry.CompilePolygon(_view, prism);
+        return polygon.Contains(point);
     }
 
-    internal MapOccupiedBoundary Boundary(string owner, string role) => _store?.Boundary(_view, owner, role) ??
-        LazyInitializer.EnsureInitialized(ref _boundaries).GetOrAdd((owner, role),
+    internal MapOccupiedBoundary Boundary(string owner, string role)
+    {
+        if (!IsAttached) return MapOccupiedPartitions.Boundary(_view, owner, role);
+        return _store?.Boundary(_view, owner, role) ?? LazyInitializer.EnsureInitialized(ref _boundaries).GetOrAdd((owner, role),
             static (key, view) => MapOccupiedPartitions.Boundary(view, key.Owner, key.Role), _view);
+    }
 
-    Prism Room(int index) => Volatile.Read(ref _rooms[index]) ?? CreateRoom(index);
+    Prism? Room(int index) => Volatile.Read(ref _rooms) is { } rooms
+        ? Volatile.Read(ref rooms[index]) ?? CreateRoom(rooms, index) : null;
 
-    Prism CreateRoom(int index)
+    Prism CreateRoom(Prism?[] rooms, int index)
     {
         var room = new Prism(_view, Records.Prisms[index]);
-        return Interlocked.CompareExchange(ref _rooms[index], room, null) ?? room;
+        return Interlocked.CompareExchange(ref rooms[index], room, null) ?? room;
     }
 
     sealed class Prism(MapScopedSurfaces view, MapPrismDomain prism)
@@ -57,10 +72,10 @@ internal sealed class MapPreparedPointMembership
         internal readonly Lazy<MapWaterDomain> Polygon = new(() => MapPrismGeometry.CompilePolygon(view, prism));
         internal readonly Lazy<(MapExactValue Lower, MapExactValue Upper)> Heights = new(() => MapPrismGeometry.Heights(view, prism));
         internal readonly Lazy<MapSpaceDoc> Child = new(() => FindChild(view, SpaceOwner(view, prism.Space)));
-
-        static string SpaceOwner(MapScopedSurfaces view, MapRecordRef space) =>
-            MapSpaceGeometry.Owner(view, MapSpaceGeometry.Record<MapSpaceDoc>(view, space));
     }
+
+    static string SpaceOwner(MapScopedSurfaces view, MapRecordRef space) =>
+        MapSpaceGeometry.Owner(view, MapSpaceGeometry.Record<MapSpaceDoc>(view, space));
 
     internal static MapSpaceDoc FindChild(MapScopedSurfaces view, string owner) =>
         MapSpaceGeometry.Records(view).OfType<MapSpaceDoc>().First(space => space.Id == owner);

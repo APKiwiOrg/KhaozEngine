@@ -159,6 +159,54 @@ public sealed class MapFoliagePreparedMembershipTests
         Assert.Equal(0, admission.WorkspaceBytes);
     }
 
+    [Fact]
+    public void BoundaryHash_ReclaimsRoomStoreDuringTheQuery()
+    {
+        var (view, _, bounds) = Prepare(MapFoliageReferenceCases.WorkCase(0.5f, roomBound: false));
+        var point = Point(2.5f, 2, 2.5f);
+        var cold = Query(false);
+        var warm = Query(true);
+        Assert.Equal((MapMembershipStatus.Resolved, "room"), (cold.Result.Status, cold.Result.SpaceId));
+        Assert.Equal((cold.Result.Status, cold.Result.SpaceId, cold.Result.ExactPoint, cold.Result.Fragment),
+            (warm.Result.Status, warm.Result.SpaceId, warm.Result.ExactPoint, warm.Result.Fragment));
+        Assert.Equal(cold.Result.ParentSpaceIds, warm.Result.ParentSpaceIds);
+        Assert.Equal(cold.Result.DomainKeys, warm.Result.DomainKeys);
+        Assert.Equal(0, warm.Rooms.Initialized);
+        Assert.Equal(0, warm.Rooms.Slots);
+        Assert.Equal((cold.Demand, cold.AtHash, cold.After), (warm.Demand, warm.AtHash, warm.After));
+        Assert.Equal((8192L, 128 * 1024L, 0L), (warm.Demand, warm.AtHash, warm.After));
+
+        (MapMembershipResult Result, (int Slots, int Initialized) Rooms, long Demand, long AtHash, long After) Query(bool reuse)
+        {
+            const long limit = 128 * 1024, hashBytes = 8192;
+            var admission = new MapSceneAdmission(new(MaxPreparedBytes: limit));
+            using var active = admission.Enter();
+            using var scratch = admission.Workspace();
+            scratch.Reserve(limit - hashBytes);
+            using var store = reuse ? MapPreparedFoliageMembership.Begin() : null;
+            var support = new MapPreparedSupport(view, reuseMembership: reuse, store: store);
+            var membership = store?.Get(view, support.Records);
+            if (reuse)
+            {
+                Assert.NotNull(membership);
+                Assert.Equal((1, 0), membership.RoomStateForTests);
+                Assert.True(admission.WorkspaceBytes > scratch.Bytes);
+            }
+
+            long demand = 0, atHash = 0;
+            admission.AllocationAdmitted = bytes =>
+            {
+                demand = bytes;
+                atHash = admission.WorkspaceBytes;
+                admission.AllocationAdmitted = null;
+                scratch.Dispose();
+            };
+            MapMembershipResult result = support.Membership.QueryExact(point, bounds, [], out _);
+            if (reuse) Assert.Null(store!.Get(view, support.Records));
+            return (result, membership?.RoomStateForTests ?? default, demand, atHash, admission.WorkspaceBytes);
+        }
+    }
+
     static (MapScopedSurfaces View, MapPreparedSupport Support, MapBoundFaceContext Bounds) Prepare(
         PlantCase plants, Action<MapScopedSurfaces>? beforePreparation = null)
     {

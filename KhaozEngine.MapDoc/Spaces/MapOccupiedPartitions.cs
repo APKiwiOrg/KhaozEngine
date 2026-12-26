@@ -63,7 +63,7 @@ internal static class MapOccupiedPartitions
     {
         var lower = part.LowerBoundary ?? ReadBoundary(part.LowerBoundaryId, "canonical-floor");
         var upper = part.UpperBoundary ?? ReadBoundary(part.UpperBoundaryId, part.Upper is null ? "open-top" : "canonical-ceiling");
-        bool eager = prepared is null || requireFragment || !CanDeferFragment(part, lower, upper);
+        bool eager = prepared is not { IsAttached: true } || requireFragment || !CanDeferFragment(part, lower, upper);
         return part with { LowerBoundary = lower, UpperBoundary = upper,
             Fragment = eager ? Fragment(part.SpaceId, lower, upper, part.Path) : null };
 

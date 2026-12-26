@@ -62,7 +62,7 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
             Path = Array.AsReadOnly(prior.Path.Concat(new[] { prism.Parent.Id, prior.LowerBoundary!.OwnerId,
                 prior.LowerBoundary.Role, prior.UpperBoundary!.OwnerId, prior.UpperBoundary.Role }).ToArray())
         };
-        return new(prepared?.Child(index) ?? MapPreparedPointMembership.FindChild(view, owner), owner, lower, upper,
+        return new(prepared?.Child(index, owner) ?? MapPreparedPointMembership.FindChild(view, owner), owner, lower, upper,
             MapOccupiedPartitions.Identify(view, part, prepared), Parent: parentIndex, Prism: index);
     }
     MapOccupiedBoundary Boundary(string owner, string role) =>

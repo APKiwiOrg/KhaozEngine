@@ -288,7 +288,6 @@ asset gaps above. A mesh, ground or foliage from an admitted upload is no such g
 Display fills, depth-tested debug lines, both kinds of billboards, beams, trails, overlay meshes,
 ground telegraphs and screen-space distortion draw natively. A textured billboard whose texture is
 unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
-A frame drawing a live texture without a native token reports the `Texture` feature gap.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

@@ -137,11 +137,6 @@ public sealed partial class Scene3D
         features.AddWhen(_distortionSprites.Count > 0, Distortion);
         features.AddWhen(_billboardAdditiveItems.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
         features.AddWhen(_texBillboardItems.Count > 0, TexturedBillboards);
-        if (_nativeRenderer is { } native)
-            foreach (var billboard in _texBillboardItems)
-                if ((uint)billboard.TexIndex < (uint)_textures.Count && _textures[billboard.TexIndex] is not null &&
-                    native.Assets.TextureToken(billboard.TexIndex) == 0)
-                    features.AddResourceGap(NativeResourceGap.Texture);
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
         foreach (var draw in _overlayMeshDraws)

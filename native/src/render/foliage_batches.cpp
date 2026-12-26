@@ -79,9 +79,10 @@ foliage_plants foliage_batch_store::begin(const khaoz_assets_foliage_batch_desc&
     foliage_plants plants{{patches.begin(), patches.end()}, foliage_rest_pose{patches}, nullptr};
     if ((desc.flags & KHAOZ_ASSETS_FOLIAGE_ANCHORED) == 0)
         return plants;
+    // The reflection of every program names both stages for a binding.
     if (anchor_layout_.borrow().id() == 0)
-        anchor_layout_ = gpu_.create_layout(
-            std::array{gfx::layout_element{gfx::resource_kind::uniform_buffer, gfx::shader_stage::vertex, false}});
+        anchor_layout_ = gpu_.create_layout(std::array{gfx::layout_element{
+            gfx::resource_kind::uniform_buffer, gfx::shader_stage::vertex | gfx::shader_stage::fragment}});
     plants.anchor = std::make_unique<foliage_anchor>();
     auto& anchor = *plants.anchor;
     std::ranges::copy(desc.anchor, anchor.position.begin());

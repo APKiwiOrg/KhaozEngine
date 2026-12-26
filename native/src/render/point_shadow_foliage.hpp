@@ -13,7 +13,8 @@
 
 namespace khaoz::render {
 
-// The casting plants of a frame as rigid casters in their rest pose. Each batch keeps one buffer of them for its life.
+// The casting plants of a frame as rigid casters in their rest pose. Each batch in the world keeps one buffer of them
+// for its life. Anchored plants are drawn from the instances of their batch, whose slots are the plants themselves.
 class point_shadow_foliage {
   public:
     struct row {
@@ -23,8 +24,9 @@ class point_shadow_foliage {
 
     // All that the map of a light knows of a plant.
     struct caster {
-        resource_token mesh; // Not its key, which can move to another mesh between two records.
-        const plant_transform& transform;
+        resource_token mesh;              // Not its key, which can move to another mesh between two records.
+        const plant_transform& transform; // From the anchor, if there is one.
+        const anchor_position* anchor{};
     };
 
     void forget_released(const foliage_batch_store& batches);
@@ -39,7 +41,7 @@ class point_shadow_foliage {
     // Joins the plants a light sees to runs of neighbours with one mesh. The light is its row of the packet.
     [[nodiscard]] row add_row(std::span<const uint32_t> numbers, uint32_t light);
     [[nodiscard]] const khaoz_render_foliage_point_run& call(std::size_t run) const noexcept { return runs_[run].call; }
-    void prepare(pass_context& context);
+    void prepare(pass_context& context, const point_shadow_pipelines& pipelines);
     // Writes the batches that are not on the device yet, or stand there relative to another origin.
     void upload_plants(pass_context& context);
     [[nodiscard]] uint32_t draw(const pass_context& context, row runs, const point_shadow_pipelines& pipelines,
@@ -103,6 +105,7 @@ class point_shadow_foliage {
     std::vector<prefix> prefixes_;
     std::vector<plant> plants_;
     uint32_t first_number_{};
+    const frame_pipeline* anchored_{}; // Only while an anchored batch casts.
     std::vector<run> runs_;
     std::vector<rigid_image> images_;
     std::vector<khaoz_render_foliage_point_run> calls_;

@@ -133,6 +133,9 @@ void point_shadow_casters::classify(point_shadow_request& request) {
     for (const auto number : plants) {
         const auto& plant = foliage_.at(number);
         mix(signature, plant.mesh);
+        if (plant.anchor != nullptr)
+            for (const auto axis : *plant.anchor)
+                mix(signature, static_cast<uint64_t>(axis));
         mix_matrix(signature, plant.transform);
     }
 

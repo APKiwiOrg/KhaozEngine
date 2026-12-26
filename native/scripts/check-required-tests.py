@@ -516,14 +516,12 @@ FOLIAGE_CASES = {
     for path in ("submissions", "dropped", "refused", "later view", "released", "late motion", "resized", "first sight", "disposed",
                  "unloaded", "handed back")
 } | {
-    FOLIAGE_CLASS + f"FoliageThatComesPreparedStillRefusesTheFrame(casts: {casts})" for casts in ("False", "True")
-} | {
     FOLIAGE_CLASS + f'FoliageFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("repeated frames", "still against rigid", "wind", "interactor", "separate submissions",
                     "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
                     "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
                     "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion",
-                    "crowded lamps")
+                    "prepared motion", "prepared cutout motion", "crowded lamps")
 }
 FOLIAGE_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageShadowTests."
 FOLIAGE_SHADOW_CASES = {
@@ -532,11 +530,12 @@ FOLIAGE_SHADOW_CASES = {
 } | {
     FOLIAGE_SHADOW_CLASS + f'CastingPlantsRedrawTheMapsInTheFramesOfManaged(path: "{path}")'
     for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded",
-                 "resource released")
+                 "resource released", "anchored shade then light", "anchored released", "anchored part released")
 } | {
     FOLIAGE_SHADOW_CLASS + f'FoliageShadowFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("displaced", "camera wind fade", "without casters", "cutout", "off camera and removed", "ground cover",
-                    "lamp at rest", "aged scene")
+    for fixture in ("displaced", "camera wind fade", "prepared camera wind fade", "prepared cutout wind fade", "without casters",
+                    "cutout", "prepared cutout", "prepared lamp at rest", "prepared lamp with a box", "off camera and removed",
+                    "ground cover", "lamp at rest", "aged scene")
 }
 UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
 UPLOAD_CASES = {
@@ -544,10 +543,10 @@ UPLOAD_CASES = {
     for plain_first in ("True", "False")
 } | {
     UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(payload: "{payload}", end: "{end}", expected: "{expected}")'
-    for payload, ends in (("model", (("read by a list", "0 1"), ("the same twice", "00 00 11"), ("first owner cancelled", "00 00 11"))),
-                          ("ground", (("read by a list", "0 1"),)), ("plants", (("a part is gone", "0 1"),)))
+    for payload, ends in (("model", (("the same twice", "00 00 11"), ("first owner cancelled", "00 00 11"))), ("ground", ()),
+                          ("plants", (("a part is gone", "0 1"),)))
     for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
-                          ("scene closed", "0000 1111"), *ends)
+                          ("read by a list", "0 1"), ("scene closed", "0000 1111"), *ends)
 } | {
     UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
     for close in ("False", "True")
@@ -1618,10 +1617,12 @@ REQUIRED = {
         "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
-            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
-            for motion, held, wanted, buffers, sets, pipelines in (
-                ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
-                ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, "
+            f"anchored: {anchored})"
+            for motion, held, wanted, buffers, sets, pipelines, anchored in (
+                ("False", 0, 2, 1, 3, 2, "False"), ("True", 0, 2, 1, 5, 2, "False"), ("False", 0, 513, 2, 3, 2, "False"),
+                ("False", 4, 5, 1, 2, 0, "False"), ("True", 4, 5, 1, 2, 0, "False"), ("True", 0, 2, 1, 5, 2, "True"),
+                ("False", 0, 513, 2, 3, 2, "True"))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -1630,8 +1631,9 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingBatchIsTriedOnceInAFrame(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingPlantLeavesTheMapsForTheRetry"
-            f"(lamp: {lamp}, buffers: 1, sets: {sets}, pipelines: {pipelines})"
-            for lamp, sets, pipelines in (("False", 5, 2), ("True", 0, 0))
+            f"(lamp: {lamp}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, anchored: {anchored})"
+            for lamp, buffers, sets, pipelines, anchored in (
+                ("False", 1, 5, 2, "False"), ("True", 1, 0, 0, "False"), ("False", 1, 5, 2, "True"), ("True", 0, 0, 1, "True"))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
@@ -1743,7 +1745,7 @@ REQUIRED = {
             for unloaded in ("skin", "texture", "upload", "burst")
         ),
         "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-        "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 4)",
+        "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 5)",
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"

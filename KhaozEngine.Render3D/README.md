@@ -79,7 +79,7 @@ Skinned draws and their shadows dissolve natively on these outputs too.
 silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
 loaded with its window.
 A `FoliageBatch` draws and casts natively on these outputs, motion included, and `LastFoliageStats` reports the same
-workload as managed. Foliage from a published resource still refuses the frame. A
+workload as managed. `DrawPreparedFoliage` does the same with foliage from a published resource. A
 batch that the GPU has no room for is logged and left out of the frame, and the next `PrepareFrame` tries it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
@@ -2841,8 +2841,7 @@ buffers of a mesh, its glow, its water domain and the maps it creates exist in t
 same bytes in the same updates, and publication gives them their packet key, bounds and material as a load does. The
 upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground
 brings its layers with every level, its params and its sampler the same way, and its slot in the scene stays empty. Foliage
-brings its plants, its patches and its anchor, and the renderer fills the block of the anchor itself. A native frame that
-draws such foliage is refused with `Foliage`.
+brings its plants, its patches and its anchor, and the renderer fills the block of the anchor itself.
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.

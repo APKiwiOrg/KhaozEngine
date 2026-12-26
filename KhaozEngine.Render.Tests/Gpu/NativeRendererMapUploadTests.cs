@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.MapDoc;
@@ -22,10 +23,11 @@ public sealed class NativeRendererMapUploadTests(ITestOutputHelper output)
     [InlineData("combined")]
     public void AMapThatArrivesInSmallUpdatesMatchesManaged(string row)
     {
-        const int frames = 18;
+        const int frames = 20;
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         var stages = new List<MapUploadStage>();
+        var fields = new List<(int Anchors, int Shown, int Casting, int Lit)>();
         int observed = 0, drawn = 0;
         PairedRendererParity.Run(device, "map_upload_" + row, MapUploadStage.Width, MapUploadStage.Height, scene =>
             {
@@ -44,7 +46,9 @@ public sealed class NativeRendererMapUploadTests(ITestOutputHelper output)
                 Assert.Equal(expected.Uploads.Select(Publication), actual.Uploads.Select(Publication));
                 Assert.Equal((managed.ResidentMaterialTextureBytes, managed.LiveMeshCount), (native.ResidentMaterialTextureBytes, native.LiveMeshCount));
                 NativeRendererMaterialTests.CompareInstances(managed, native, trace);
-                PairedPointShadowUploads.Compare(managed, native, trace, compareAtlas: frame > 0);
+                var calls = PairedFoliage.Compare(managed, native, trace);
+                var (_, casts, runs) = PairedFoliageShadows.Compare(managed, native, trace, output);
+                fields.Add((PairedFoliage.CompareAnchors(managed, native, trace), Batches(calls), Batches(casts), runs.Select(run => run.batch_key).Distinct().Count()));
                 if (native.TemporalActive)
                     PairedSkinMotion.RequireSameBits(managed.ReadMotionTargetForTests(), native.ReadNativeMotionTarget());
                 if (!actual.Of("ground").Drawn) return;
@@ -55,9 +59,15 @@ public sealed class NativeRendererMapUploadTests(ITestOutputHelper output)
         var stage = stages[1];
         Assert.Equal((frames, true), (observed, stage.Released));
         Assert.Equal(stage.LastPublished + MapUploadStage.DrawnFrames - stage.Of("ground").PublishedAt, drawn);
-        Assert.True(stage.Uploads.Select(upload => upload.PublishedAt).Distinct().Count() > 1);
+        Assert.True(stage.Uploads.Select(upload => upload.PublishedAt).Distinct().Count() > 2);
+        // The weeds alone, then the plants and the hedge with them. The hedge once only casts and once only shows.
+        Assert.Equal((0, 1, 1, 1), fields[stage.Of("plants").PublishedAt - 1]);
+        int all = stage.LastPublished;
+        Assert.Equal([(2, 3, 3, 3), (2, 2, 3, 3), (2, 3, 2, 2), (2, 3, 3, 3)], [fields[all], .. fields.Skip(all + MapUploadStage.OriginMoves + 1).Take(3)]);
         Assert.All(stages.SelectMany(both => both.Uploads), upload => Assert.Equal((1, 1), (upload.Reservation.ReleaseCount, upload.Reservation.DisposeCount)));
         CheckValidation(device);
+
+        static int Batches(khaoz_render_foliage_call[] calls) => calls.Select(call => call.batch_key).Distinct().Count();
 
         // One scene can meet the fence of a release a frame before the other.
         static (string, int, long) Publication(MapUploadStage.Upload upload) =>

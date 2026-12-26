@@ -74,7 +74,7 @@ void point_shadow_pass::prepare_draws(pass_context& context) {
         draw_rows_.push_back({first, spans_.size(), plants.add_row(seen, light),
                               row.skins ? skins_.add_row(context, light) : point_shadow_skins::row{}});
     }
-    plants.prepare(context);
+    plants.prepare(context, atlases_.pipelines());
     skins_.prepare(context);
 }
 

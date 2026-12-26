@@ -918,16 +918,17 @@ and the view, other render sizes, a batch first seen late, a batch disposed and 
 and a camera that changes the culling while the view is captured. The colour, profile and motion fixtures of the
 managed suite run on each renderer. Of those, the splat and tile ground row reads a normal target that native
 does not hand out, so the motion of ground is compared in its own pairs, and the pixel identity of the opaque material
-cut waits for the visibility target.
+cut waits for the visibility target. The motion fixture of prepared foliage runs there too.
 The foliage shadow pairs draw that stage with a casting thicket and casting sprigs among blades that cast nothing. The rows
 cover two and three cascades, two still lamps beside a moving one, one of them with a clearance and one with a box it
 spares, a render origin 73 km out that moves while the plants stand, an interior cut, a skin and a prop that cast into the
 same maps in both skinning arms, and a temporal preset with everything the other outputs add. Every frame first compares
 the slot bytes and the draws of each cascade, the bytes of the resting plants, the runs of each lamp row, and every texel
-of both maps, then the statistics and the pixels. Plants behind the camera cast in all of them. Eight more rows hold which
+of both maps, then the statistics and the pixels. Plants behind the camera cast in all of them. More rows hold which
 frames draw the maps again: plants that come, sway and go, that thin out, or that are disposed after their submission,
 with a view dropped, refused or added in between, and with the batch or its mesh gone between the preparation and the
-record. The shadow fixtures of the managed suite run on each renderer, except those of prepared foliage.
+record. The last two do so with prepared plants, and another lets such plants cast without being seen and then the other
+way round. The shadow fixtures of the managed suite run on each renderer, those of prepared foliage included.
 The skinned outline pairs draw posed bodies on the same stage for eight frames in both skinning arms, under outlines
 of one skin, of a skin and a rigid part in either order, of a body that stands in another pose, of no body at all, of
 a cutout, of a view that shares the vertices of its source and one with its own, and of a dissolving skin beside its
@@ -945,10 +946,13 @@ dissolving copy, a silhouette, an outline and the water of the pool, its native 
 its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
 comes back on either renderer. The bounded water fixture of the admitted uploads and the hidden roof of a native map run on
 each renderer. The other map scenes lay foliage and wait for that payload.
-The map pairs bring ground with four layers of noise, a mesh with four maps and a pool to both renderers the same way. Each
-part is published in the frame that finds it ready, under two lamps, and the render origin moves once all of them are drawn.
-Every level of every ground layer, the params, the ground runs, the instances and the point maps are compared beside the
-pixels, and one row adds the ambient and motion outputs of a resolved image.
+The map pairs bring ground with four layers of noise, a mesh with four maps, a pool and two fields of prepared plants to
+both renderers the same way. The plants wait for the mesh, each field has an anchor of its own, and a placed batch is drawn
+between them. Each part is published in the frame that finds it ready, under two lamps, and the render origin moves once all
+of them are drawn. One field then casts without being seen, is seen without casting, and takes a time and a seed of its own.
+Every level of every ground layer, the params, the ground runs, the instances, the anchors, the slots and draws of the plants
+and every texel of both shadow maps are compared beside the pixels, and one row adds the ambient and motion outputs of a
+resolved image.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
@@ -1010,6 +1014,7 @@ buffer holds and of a slot upload with a buffer of its own. The frame before dra
 equals the managed renderer with its statistics. It also refuses both buffers of a batch upload, which leaves the batch out
 of one frame. It refuses the slots, each set and each pipeline of the first plants that cast into the cascades, and the
 buffer of the first that a lamp sees. The maps before stand and are not drawn again, and the retry equals the managed one.
+Prepared plants repeat these rows with their own programs, and a later view of their first frame equals that frame.
 It refuses each image, buffer, set and pipeline of the first ocean and of another shape. The map and the foam of the last
 recorded sea stand and it draws again, and the retry equals the managed renderer. It refuses both buffers of a spectrum
 upload, and finds the spectrum of a changed sea alive until the frames that read it are done. A record that is refused after the

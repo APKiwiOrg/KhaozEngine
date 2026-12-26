@@ -1754,11 +1754,11 @@ holds the 288 bytes of one submission: its fades, wind and interactors, the pixe
 Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
 (kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
 with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, a count of zero or past its patch with
-`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose
-batch is gone, which can happen after the submission.
+`FOLIAGE_COUNT`, a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and a row whose anchored flag says otherwise
+than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose batch is gone, which can happen after the
+submission.
 
-Foliage (36) is refused while the packet holds a row with the anchored flag of a prepared batch, because that has no
-producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
@@ -1771,6 +1771,13 @@ material out, and any other takes `foliage.lit`. Both have a form that writes mo
 set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
 inside a cut in both renderers.
 
+The plants of a batch with an anchor are relative to it and draw with `foliage.prepared-opaque` and
+`foliage.prepared-lit`, which take the block of the anchor behind the sets of the plain ones. Batches of both kinds can
+follow each other in any order. The block holds the anchor from the render origin, subtracted in double and rounded once,
+and then the anchor itself. A record writes it once for each batch it draws or casts, before the first pass that reads it.
+Every record writes its own, a later view of the same frame included, because a uniform buffer has a segment for each
+submission in flight and a second one would read an old one. Diagnostic 76 holds the blocks a record wrote.
+
 Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
 submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
 renderer uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and
@@ -1782,6 +1789,8 @@ The near plane does not count, because a caster in front of it is clamped onto i
 `foliage.cascade-cutout` culls nothing and takes the albedo of a mesh that cuts out its shadow. Both read the submission,
 so a blade casts with the wind, lean and thinning it is drawn with, and a slot per cascade with 144 bytes: the light, the
 camera and the render origin. The camera is in there because it decides how small a blade has to be for its wind to stop.
+Anchored plants cast with `foliage.prepared-cascade` and its cutout form, with the anchor at set 3. The solid form has no
+binding at set 2, and the pass empties that slot for it.
 
 Wind changes plants without a trace in the caster signature. The atlas is therefore drawn again in every view with a
 casting patch, and once more in the view after the last one left. As with skins, only a successful record moves that state.
@@ -1797,12 +1806,14 @@ They never count as movers, so a transient row holds none.
 The plants of a batch take 128 bytes each in one buffer of their own, relative to the render origin. It is made and
 written in the first record that draws a point row while the batch casts, and dropped with the batch. It is written again
 when the origin moved, when a mesh came after its batch and its plants take their room, and after a record that wrote it
-was refused. A plant whose mesh is not there yet takes no room. Refusing the buffer, like any other resource of the casting
+was refused. A plant whose mesh is not there yet takes no room. Anchored plants need none of this. `foliage.prepared-point` draws them
+from the buffer of their batch, with the anchor at set 1, so their runs count plants of the batch. Their still rows are
+keyed by the transform from the anchor and the anchor, never by the sum, and a render origin that moves changes neither. Refusing the buffer, like any other resource of the casting
 plants, refuses the record as the managed renderer does, and the maps and what is known about them stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
 they stand in, in one pass over all of them, and a light only looks into the columns it reaches.
 
 Recorded diagnostic 71 counts what cast. 72 and 73 hold the cascade slots and one row a draw, 74 the plants written for
-the lamps and 75 the runs they drew.
+the lamps and 75 the runs they drew. A batch with an anchor adds nothing to 74.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
@@ -1841,7 +1852,7 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
 them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
-(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks
+(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 76). Render3D asks
 for its paired tests only, so a frame of a game copies none of them. The other values have a fixed size, and a record
 allocates nothing for them.
 Before any successful record the call reports `FRAME_NOT_RECORDED`.

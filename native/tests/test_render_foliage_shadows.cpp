@@ -1,4 +1,5 @@
 #include "render/asset_checks.hpp"
+#include "render/foliage_anchor.hpp"
 #include "render/foliage_pass.hpp"
 #include "render/frame_recording.hpp"
 #include "render/frustum_planes.hpp"
@@ -16,6 +17,7 @@
 #include <initializer_list>
 #include <limits>
 #include <map>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -95,21 +97,26 @@ class grove {
         grow(key, KHAOZ_ASSETS_PROGRAM_MODEL, {0.5F, -0.5F, 0});
     }
 
-    khaoz_render_resource_token plant(const planting& plants) {
-        const khaoz_assets_foliage_batch_desc desc{sizeof(desc),
-                                                   KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-                                                   ++key_,
-                                                   plants.instances.data(),
-                                                   plants.patches.data(),
-                                                   static_cast<uint32_t>(plants.instances.size()),
-                                                   static_cast<uint32_t>(std::span{plants.instances}.size_bytes()),
-                                                   static_cast<uint32_t>(plants.patches.size()),
-                                                   static_cast<uint32_t>(std::span{plants.patches}.size_bytes()),
-                                                   0,
-                                                   0,
-                                                   {}};
+    khaoz_render_resource_token plant(const planting& plants, const std::optional<anchor_position>& anchor = {}) {
+        khaoz_assets_foliage_batch_desc desc{sizeof(desc),
+                                             KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                             ++key_,
+                                             plants.instances.data(),
+                                             plants.patches.data(),
+                                             static_cast<uint32_t>(plants.instances.size()),
+                                             static_cast<uint32_t>(std::span{plants.instances}.size_bytes()),
+                                             static_cast<uint32_t>(plants.patches.size()),
+                                             static_cast<uint32_t>(std::span{plants.patches}.size_bytes()),
+                                             0,
+                                             0,
+                                             {}};
+        if (anchor) {
+            desc.flags = KHAOZ_ASSETS_FOLIAGE_ANCHORED;
+            std::ranges::copy(*anchor, desc.anchor);
+        }
         khaoz_render_resource_token token{};
         ok(khaoz_assets_foliage_batch_create(scene_.renderer, &desc, &token, nullptr));
+        keys_[token] = key_;
         return token;
     }
 
@@ -121,12 +128,12 @@ class grove {
     [[nodiscard]] casting_patch submit(khaoz_render_resource_token token, shown plants) const {
         const auto batch = assets().foliage().batch(token);
         khaoz_render_foliage_draw row{};
+        row.batch_key = keys_.at(token);
         row.patch = plants.patch;
         row.instance_count = plants.count;
         return {row, batch, present(assets().plant_mesh(batch.patches[plants.patch].mesh_key))};
     }
 
-    [[nodiscard]] uint64_t newest_key() const { return key_; }
     [[nodiscard]] renderer_state& renderer() const { return resolve(scene_.renderer); }
     [[nodiscard]] asset_store& assets() const { return renderer().assets; }
 
@@ -134,6 +141,7 @@ class grove {
     assets_fixture scene_;
     khaoz_render_resource_token material_{};
     std::map<uint64_t, khaoz_render_resource_token> meshes_;
+    std::map<khaoz_render_resource_token, uint64_t> keys_;
     uint64_t key_{};
 };
 
@@ -195,21 +203,110 @@ class lamp {
     point_shadow_history history_;
 };
 
-// Notes whether a frame has plants to upload.
+// Notes whether a view has plants to upload, and can refuse its record behind their upload.
 class foliage_probe final : public recording_pass {
   public:
-    foliage_probe() : recording_pass(recording_slot::after_opaque) {}
+    explicit foliage_probe(const foliage_upload& uploads)
+        : recording_pass(recording_slot::after_opaque), uploads_(uploads) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override { found = uploads_.access(context).active; }
-    void record(pass_context&) override {}
+    void record(pass_context& context) override {
+        if (refuses)
+            context.commands.set_framebuffer({});
+    }
     void abandon() noexcept override {}
 
     bool found{};
+    bool refuses{};
 
   private:
-    foliage_upload uploads_;
+    const foliage_upload& uploads_;
 };
+
+// Records views that upload the plants they show or cast, and draws none of them.
+class foliage_views {
+  public:
+    using rows = std::vector<khaoz_render_foliage_draw>;
+
+    foliage_views(khaoz_gpu_handle device, renderer_state& renderer)
+        : renderer_(renderer), list_(renderer.gpu.create_commands()) {
+        auto passes = pass_list{};
+        auto uploads = std::make_unique<foliage_upload>();
+        auto probe = std::make_unique<foliage_probe>(*uploads);
+        probe_ = probe.get();
+        passes.push_back(std::move(uploads));
+        passes.push_back(std::move(probe));
+        const khaoz_render_renderer_desc desc{sizeof(desc),
+                                              KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                              device,
+                                              KHAOZ_GPU_BACKEND_VULKAN,
+                                              1,
+                                              {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                              KHAOZ_RENDER_NO_DEPTH,
+                                              1,
+                                              KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS,
+                                              0};
+        recording_.emplace(desc, std::move(passes), std::span{recorded_diagnostics_readers});
+    }
+
+    // Whether the view found plants to upload.
+    bool record(rows draws, rows casters = {}, float origin = 0) {
+        prepared_frame frame;
+        frame.newest_asset = newest_asset();
+        frame.view.internal_width = frame.view.internal_height = 4;
+        frame.view.render_origin[0] = origin;
+        frame.images.foliage.slots.resize(1);
+        frame.images.foliage.draws = std::move(draws);
+        frame.images.foliage.casters = std::move(casters);
+        const gfx::recorder commands{renderer_.gpu.borrow(), list_.borrow()};
+        commands.begin();
+        if (probe_->refuses)
+            CHECK_THROWS(static_cast<void>(recording_->record(renderer_, frame, list_.borrow(), {})));
+        else
+            static_cast<void>(recording_->record(renderer_, frame, list_.borrow(), {}));
+        commands.end();
+        renderer_.gpu.submit(list_.borrow());
+        REQUIRE(renderer_.gpu.drain());
+        return probe_->found;
+    }
+
+    void refuse(rows draws) {
+        probe_->refuses = true;
+        record(std::move(draws));
+        probe_->refuses = false;
+    }
+
+    // The anchors that the last view with a whole record wrote.
+    [[nodiscard]] std::vector<std::byte> anchors() const {
+        uint32_t size{};
+        khaoz_render_refusal refusal{};
+        std::vector<std::byte> bytes(sizeof(foliage_anchor_block) * 4);
+        REQUIRE(recording_->copy_diagnostics({.destination = bytes.data(),
+                                              .capacity = static_cast<uint32_t>(bytes.size()),
+                                              .kind = KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS,
+                                              .size = size},
+                                             refusal) == KHAOZ_OK);
+        bytes.resize(size);
+        return bytes;
+    }
+
+  private:
+    renderer_state& renderer_;
+    gfx::owned_handle<gfx::object_kind::commands> list_;
+    foliage_probe* probe_{};
+    std::optional<frame_recording> recording_;
+};
+
+std::vector<std::byte> blocks(std::initializer_list<anchor_position> anchors, float origin = 0) {
+    std::vector<std::byte> bytes;
+    for (const auto& anchor : anchors) {
+        const auto block = anchor_block(anchor, {origin, 0, 0});
+        const auto row = std::as_bytes(std::span{&block, 1});
+        bytes.insert(bytes.end(), row.begin(), row.end());
+    }
+    return bytes;
+}
 
 } // namespace
 
@@ -336,6 +433,14 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(light.row(scene, plants, {.center = {2, 0, 0}, .radius = 20, .near_radius = 1}) == row{6, 4});
             CHECK(light.row(scene, plants, {.center = {50, 0, 0}, .radius = 20}) == row{0, 0});
             CHECK(light.row(scene, {}, wide) == row{0, 0});
+
+            // A lamp draws anchored plants from their batch, where the silent one stands between the shrubs.
+            const auto anchored = scene.plant(mixed, anchor_position{3, 0, 0});
+            const std::array apart{scene.submit(anchored, {3, 1}), scene.submit(anchored, {2, 2}),
+                                   scene.submit(anchored, {0, 3})};
+            REQUIRE(light.row(scene, apart, wide) == row{6, 3});
+            CHECK(light.starts(3) == std::vector<uint32_t>{0, 4, 6});
+            CHECK(light.row(scene, apart, {.center = {-1, 0, 0}, .radius = 5.5F}) == row{3, 1});
         }
         device.verify_and_close();
     }
@@ -347,6 +452,7 @@ TEST_SUITE("RenderPointCasterIndex") {
             planting mixed;
             mixed.casting(shrub, {0, 1}).casting(turf, {2}).casting(moss, {3}).casting(shrub, {4});
             const auto batch = scene.plant(mixed);
+            const auto anchored = scene.plant(mixed, anchor_position{});
             lamp light;
             const point_shadow_shape wide{.center = {2, 1, 0}, .radius = 20};
             using row = std::array<std::size_t, 2>;
@@ -359,39 +465,17 @@ TEST_SUITE("RenderPointCasterIndex") {
             const std::array plants{shrubs[0], scene.submit(batch, {2, 1}), shrubs[1]};
             REQUIRE(light.row(scene, plants, wide) == row{4, 3});
             CHECK(light.starts(3) == places{0, 2, 3});
+            // The place of an anchored plant is its own in the batch, whichever meshes are there.
+            const std::array apart{scene.submit(anchored, {0, 2}), scene.submit(anchored, {2, 1}),
+                                   scene.submit(anchored, {3, 1})};
+            REQUIRE(light.row(scene, apart, wide) == row{4, 3});
+            CHECK(light.starts(3) == places{0, 3, 4});
 
-            auto passes = pass_list{};
-            passes.push_back(std::make_unique<foliage_probe>());
-            const auto& probe = static_cast<const foliage_probe&>(*passes.back());
-            const khaoz_render_renderer_desc desc{sizeof(desc),
-                                                  KHAOZ_RENDER_DESCRIPTOR_VERSION,
-                                                  device.id,
-                                                  KHAOZ_GPU_BACKEND_VULKAN,
-                                                  1,
-                                                  {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
-                                                  KHAOZ_RENDER_NO_DEPTH,
-                                                  1,
-                                                  0,
-                                                  0};
-            frame_recording recording{desc, std::move(passes), {}};
-            const auto list = scene.renderer().gpu.create_commands();
-            const gfx::recorder commands{scene.renderer().gpu.borrow(), list.borrow()};
-            const auto draws = [&](uint32_t patch) {
-                prepared_frame frame;
-                frame.newest_asset = newest_asset();
-                frame.view.internal_width = frame.view.internal_height = 4;
-                frame.images.foliage.draws.push_back(shrubs[0].row);
-                frame.images.foliage.draws[0].batch_key = scene.newest_key();
-                frame.images.foliage.draws[0].patch = patch;
-                commands.begin();
-                static_cast<void>(recording.record(scene.renderer(), frame, list.borrow(), {}));
-                commands.end();
-                scene.renderer().gpu.submit(list.borrow());
-                REQUIRE(scene.renderer().gpu.drain());
-                return probe.found;
-            };
-            CHECK(draws(0));
-            CHECK_FALSE(draws(1));
+            foliage_views views{device.id, scene.renderer()};
+            auto ground = shrubs[0].row;
+            ground.patch = 1;
+            CHECK(views.record({shrubs[0].row}));
+            CHECK_FALSE(views.record({ground}));
         }
         device.verify_and_close();
     }
@@ -433,6 +517,45 @@ TEST_SUITE("RenderPointCasterIndex") {
             scene.reshape(shrub);
             CHECK(redrawn() == 1);
             CHECK(redrawn() == 0);
+
+            // The same places in the world from two anchors.
+            const auto anchored = [&](int64_t at, std::initializer_list<float> places) {
+                return known(scene.plant(planting{}.casting(shrub, places), anchor_position{at, 0, 0}),
+                             static_cast<uint32_t>(places.size()));
+            };
+            const auto near_by = anchored(1, {1, 2});
+            CHECK(anchored(1, {1, 2}) == near_by);
+            CHECK(anchored(1, {1, 2, 49}) == near_by);
+            CHECK(anchored(2, {0, 1}) != near_by);
+            CHECK(anchored(1, {1, next_up(2)}) != near_by);
+            CHECK(anchored(50, {1, 2}) == light.signature(scene, {}));
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("AnAnchorIsWrittenOnceInEveryRecord") {
+        khaoz::gpu::test::headless device;
+        {
+            grove scene{device.id};
+            const auto plants = planting{}.casting(shrub, {0, 1});
+            const anchor_position here{3, 0, -2};
+            const anchor_position distant{65539, 1, -32770};
+            const auto row = [&](khaoz_render_resource_token batch) { return scene.submit(batch, {0, 2}).row; };
+            const auto near_row = row(scene.plant(plants, here));
+            const auto plain_row = row(scene.plant(plants));
+            const auto distant_row = row(scene.plant(plants, distant));
+            foliage_views views{device.id, scene.renderer()};
+
+            CHECK(views.record({distant_row, plain_row}, {near_row, plain_row, distant_row}));
+            CHECK(views.anchors() == blocks({distant, here}));
+            // A later view of the same frame.
+            CHECK(views.record({near_row, plain_row}, {near_row}, 64));
+            CHECK(views.anchors() == blocks({here}, 64));
+            views.refuse({near_row, distant_row});
+            CHECK(views.record({distant_row}));
+            CHECK(views.anchors() == blocks({distant}));
+            CHECK(views.record({plain_row}, {plain_row}));
+            CHECK(views.anchors().empty());
         }
         device.verify_and_close();
     }

@@ -548,6 +548,9 @@ bool validate_foliage(const frame_packet& frame, const block_ranges& ranges, fol
             const auto batch = batches(row.batch_key);
             if (batch.token == 0)
                 continue;
+            const uint32_t stands = batch.anchor == nullptr ? 0U : KHAOZ_RENDER_FOLIAGE_ANCHORED;
+            if (const auto said = row.flags & KHAOZ_RENDER_FOLIAGE_ANCHORED; said != stands)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR, stands, said);
             if (row.patch >= batch.patches.size())
                 return refuse(KHAOZ_RENDER_REASON_FOLIAGE_PATCH, batch.patches.size(), row.patch);
             if (const auto held = batch.patches[row.patch].instance_count; row.instance_count > held)

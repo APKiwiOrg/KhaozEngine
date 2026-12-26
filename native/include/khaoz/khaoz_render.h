@@ -87,7 +87,10 @@ enum khaoz_render_reason {
     /* A row draws at least one instance. expected is what the patch holds, or one for a row that asks for none. */
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
     /* A casting row names a patch that casts none. expected is KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS, actual its flags. */
-    KHAOZ_RENDER_REASON_FOLIAGE_CASTER = 101
+    KHAOZ_RENDER_REASON_FOLIAGE_CASTER = 101,
+    /* A row says otherwise than its live batch whether the plants stand at an anchor. expected and actual are the */
+    /* ANCHORED flag of the batch and of the row. */
+    KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR = 102
 };
 
 enum khaoz_render_feature {
@@ -1338,10 +1341,15 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_SLOTS = 72,
     /* A khaoz_render_foliage_call per draw into the cascades, one cascade after the other. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS = 73,
-    /* The 128-byte rigid instances of the casting plants that this record wrote, batch after batch. */
+    /* The 128-byte rigid instances of the casting plants that this record wrote, batch after batch. An anchored batch
+     */
+    /* has none, because a lamp draws its own instances. */
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES = 74,
     /* A khaoz_render_foliage_point_run per run, each drawn once into every face of its row. */
-    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75,
+    /* The 256-byte anchor block of each batch that this record wrote one for, in the order of their first row. Needs */
+    /* KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS = 76
 };
 
 /* A run of ground as the record bound it. */
@@ -1387,7 +1395,7 @@ typedef struct khaoz_render_foliage_point_run {
     uint64_t batch_key;
     uint64_t mesh_key;
     uint32_t light;          /* Its row of the packet. */
-    uint32_t first_instance; /* Among the casting plants of the batch. */
+    uint32_t first_instance; /* Among the casting plants of the batch, or among all plants of an anchored one. */
     uint32_t instance_count;
     uint32_t reserved;
 } khaoz_render_foliage_point_run;
@@ -1631,7 +1639,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* group, expected what still fits and actual what it asks for. */
 /* A foliage row past the uniforms of the packet is refused with FOLIAGE_SLOT, one past the patches of its live batch */
 /* with FOLIAGE_PATCH, one without instances, or with more than its patch holds, with FOLIAGE_COUNT, and a */
-/* casting row whose patch casts none with FOLIAGE_CASTER. */
+/* casting row whose patch casts none with FOLIAGE_CASTER. A row whose ANCHORED flag its live batch does not share is */
+/* refused with FOLIAGE_ANCHOR. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */

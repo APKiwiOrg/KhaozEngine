@@ -124,6 +124,7 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
     [InlineData("plants", "midway", "0 1")]
     [InlineData("plants", "submitted", "0 1")]
     [InlineData("plants", "published", "0 1")]
+    [InlineData("plants", "read by a list", "0 1")]
     [InlineData("plants", "a part is gone", "0 1")]
     [InlineData("plants", "scene closed", "0000 1111")]
     public void AnUploadComesBackOnceWhereverItEnds(string payload, string end, string expected)
@@ -168,9 +169,11 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
                 case "read by a list":
                     var read = Publish(upload);
                     scene.Begin();
-                    scene.Draw(scene.ResourceMesh(read), Matrix4x4.Identity);
+                    if (parts.Length == 0) scene.Draw(scene.ResourceMesh(read), Matrix4x4.Identity);
+                    else Assert.NotEqual(0, scene.DrawPreparedFoliage(read, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 30f }, default));
                     scene.PrepareFrame(Extent, Extent);
                     using (GpuRecording.Open(device, commands, end)) scene.RenderInternal(commands, Extent, Extent, target);
+                    Assert.Equal(parts.Length != 0, scene.LastFoliageStats.SubmittedPatches != 0);
                     scene.ReleaseResource(read);
                     device.Submit(commands);
                     Settle();

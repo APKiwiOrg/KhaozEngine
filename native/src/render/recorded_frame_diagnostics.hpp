@@ -171,6 +171,7 @@ inline constexpr std::initializer_list<recorded_diagnostic_reader> recorded_diag
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES,
      read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES>},
     {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS>},
+    {KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS, read_kept_upload<KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS>},
 };
 
 } // namespace khaoz::render

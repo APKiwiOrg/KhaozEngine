@@ -26,7 +26,7 @@ A prop is a rigid mesh per material part in both renderers, and a silhouette use
 An interior cut reaches the same draws in both: rigid colour and motion, both shadow maps, silhouettes and rigid outlines.
 Foliage batches draw natively after the ground, one draw for each visible patch in the managed order. What casts of them
 draws into both shadow maps as in the managed renderer: swaying into the cascades, and at rest into the lamps. Prepared
-foliage is managed only.
+foliage of an admitted upload does the same from its anchor, in any order with the batches of the scene.
 
 ## The flow
 

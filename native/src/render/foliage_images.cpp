@@ -16,13 +16,11 @@ void foliage_images::pack(const frame_packet& packet) {
     draws.clear();
     casters.clear();
     queued = !packet.foliage_draws.empty() || !packet.foliage_casters.empty();
-    supported = true;
     const frustum_planes camera{packet.view.absolute_view_projection};
     const auto collect = [&](std::span<const std::byte> rows, auto& patches, const auto& wanted) {
         const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);
         for (std::size_t index = 0; index < count; ++index) {
             const auto row = packet_row<khaoz_render_foliage_draw>(rows, index);
-            supported &= (row.flags & KHAOZ_RENDER_FOLIAGE_ANCHORED) == 0;
             if (packet.foliage_batches(row.batch_key).token != 0 && wanted(row))
                 patches.push_back(row);
         }

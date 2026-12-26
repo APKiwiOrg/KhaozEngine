@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -70,7 +71,8 @@ public sealed unsafe class NativeResidencyFaultTests
         (MeshHandle Bush, MeshHandle Card)? _parts;
 
         internal Scene3D Scene => _scene ??= new(faulty.Device, (_target = faulty.Device.Factory.CreateFramebuffer(null, _texture)).Outputs, renderer: renderer);
-        internal NativeUploadReservation Reservation { get; private set; } = null!;
+        internal List<NativeUploadReservation> Reservations { get; } = [];
+        internal NativeUploadReservation Reservation => Reservations[^1];
 
         /// <summary>The meshes that the plants of an input stand on, which stay loaded.</summary>
         (MeshHandle Bush, MeshHandle Card) Parts => _parts ??= (Scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7)), Scene.LoadMesh(MeshPrimitives.Box(.3f)));
@@ -89,7 +91,7 @@ public sealed unsafe class NativeResidencyFaultTests
 
         internal SceneResourceUpload Begin(SceneUploadData data)
         {
-            Reservation = new(Scene.MeasureResourceUpload(data));
+            Reservations.Add(new(Scene.MeasureResourceUpload(data)));
             return Scene.PrepareResourceUpload(data, Reservation);
         }
 
@@ -228,6 +230,9 @@ public sealed unsafe class NativeResidencyFaultTests
         {
             var data = uploads.Input(input);
             uploads.Scene.ReleaseResource(uploads.Load(data));
+            // The other kind stays half written beside it.
+            using var beside = uploads.Begin(uploads.Input(input == "ground" ? "plants" : "ground"));
+            beside.Advance(step);
             uploads.Settle();
             var idle = faulty.Live();
             bool whole = false;
@@ -281,9 +286,9 @@ public sealed unsafe class NativeResidencyFaultTests
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }
 
-    // No view follows the release, so nothing that only a later record drops may hold an image whose bytes are given back.
+    // No view follows the release, so nothing that only a later record drops may hold what the reservations give back.
     [NativeRendererFaultTheory]
-    [InlineData(4)]
+    [InlineData(5)]
     public void PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(uint images)
     {
         using var faulty = new FaultyDevice();
@@ -292,27 +297,44 @@ public sealed unsafe class NativeResidencyFaultTests
         {
             var scene = uploads.Scene;
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
-            var box = scene.LoadMesh(MeshPrimitives.Box());
-            // The first frame makes what every frame needs.
-            Submit(() => { });
-            uint idle = faulty.Live().Images;
+            var settings = new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f };
+            var bush = scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7));
+            // The first map makes what every frame needs.
+            Visit();
+            var idle = faulty.Live();
+            Assert.Equal(idle.Images + images, Visit());
+            Assert.Equal(idle, faulty.Live());
+            Assert.All(uploads.Reservations, reservation => Assert.Equal((1, 1), (reservation.ReleaseCount, reservation.DisposeCount)));
 
-            var resource = uploads.Load(UploadStage.ModelData);
-            var plants = scene.CreateFoliageBatch([new(scene.ResourceMesh(resource), Matrix4x4.Identity, 0f, CastsShadows: true)]);
-            Submit(() => scene.DrawFoliage(plants, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f }));
-            Assert.True(scene.FoliageShadowDrawCalls > 0);
-            Assert.Equal(idle + images, faulty.Live().Images);
-
-            plants.Dispose();
-            scene.ReleaseResource(resource);
-            uploads.Settle();
-            Assert.Equal((1, idle), (uploads.Reservation.ReleaseCount, faulty.Live().Images));
-
-            void Submit(Action draw)
+            // Draws ground, placed plants and anchored ones, releases them all and returns the images that stood.
+            uint Visit()
             {
-                using var finished = faulty.Device.Factory.CreateFence();
-                uploads.Submit(commands, finished, () => { scene.Draw(box, Matrix4x4.CreateTranslation(0f, -1f, 0f)); draw(); });
+                var (part, ground) = (uploads.Load(UploadStage.ModelData), uploads.Load(MapUploadStage.Ground));
+                var mesh = scene.ResourceMesh(part);
+                var anchored = uploads.Load(MapUploadStage.Plants(bush, mesh, default));
+                var placed = scene.CreateFoliageBatch([new(mesh, Matrix4x4.Identity, 0f, CastsShadows: true)]);
+                // The first of these only asks for the atlas of the lamp.
+                int cast = 0;
+                for (int view = 0; view < 2; view++)
+                {
+                    using var finished = faulty.Device.Factory.CreateFence();
+                    uploads.Submit(commands, finished, () =>
+                    {
+                        scene.Draw(scene.ResourceMesh(ground), Matrix4x4.CreateTranslation(0f, -1f, 0f));
+                        scene.AddLight(new Vector3(.4f, 1.6f, .8f), Color.White, 8f, 1.4f, LightShadow.Static(1));
+                        scene.DrawFoliage(placed, Vector3.Zero, settings);
+                        scene.DrawPreparedFoliage(anchored, Vector3.Zero, settings, default);
+                    });
+                    Assert.True(scene.FoliageShadowDrawCalls > 0);
+                    cast += scene.FoliagePointShadowDrawCalls;
+                    uploads.Settle();
+                }
+                Assert.True(cast > 0);
+                uint stood = faulty.Live().Images;
+                placed.Dispose();
+                foreach (var resource in new[] { anchored, ground, part }) scene.ReleaseResource(resource);
                 uploads.Settle();
+                return stood;
             }
         }
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);

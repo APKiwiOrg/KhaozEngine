@@ -14,10 +14,14 @@
 namespace khaoz::render {
 namespace {
 
-constexpr std::array program_names{std::string_view{"foliage.cascade"}, std::string_view{"foliage.cascade-cutout"}};
+constexpr std::array program_names{std::string_view{"foliage.cascade"}, std::string_view{"foliage.cascade-cutout"},
+                                   std::string_view{"foliage.prepared-cascade"},
+                                   std::string_view{"foliage.prepared-cascade-cutout"}};
 constexpr std::array dynamic_slots{dynamic_uniform{0, 0}, dynamic_uniform{1, 0}};
 
-std::size_t place(const mesh_view& mesh) noexcept { return mesh.cuts_out_shadow() ? 1 : 0; }
+std::size_t place(const casting_patch& item) noexcept {
+    return (item.batch.anchor == nullptr ? 0U : 2U) + (item.mesh.cuts_out_shadow() ? 1U : 0U);
+}
 
 } // namespace
 
@@ -41,13 +45,13 @@ void cascade_foliage::prepare(pass_context& context, const cascade_fits& fits, c
     }
     buffer_.reserve(context, image_.size());
     for (const auto& item : patches)
-        use_program(context, item.mesh);
+        use_program(context, item);
 }
 
-void cascade_foliage::use_program(pass_context& context, const mesh_view& mesh) {
-    const auto index = place(mesh);
+void cascade_foliage::use_program(pass_context& context, const casting_patch& item) {
+    const auto index = place(item);
     auto& used = programs_.at(index);
-    const bool cuts = index != 0;
+    const bool cuts = item.mesh.cuts_out_shadow();
     if (used.pipeline == nullptr) {
         const auto name = program_names.at(index);
         used.pipeline = &context.pipeline({name, {}, dynamic_slots},
@@ -58,7 +62,7 @@ void cascade_foliage::use_program(pass_context& context, const mesh_view& mesh) 
             std::array{gfx::resource_binding{buffer_.buffer().id(), 0, sizeof(foliage_cascade_slot)}});
         used.slots = context.targets.resource_set(name, used.pipeline->layout(1), std::array{uploads_.slot_binding()});
     }
-    const auto albedo = mesh.albedo.id();
+    const auto albedo = item.mesh.albedo.id();
     if (cuts && !context.foliage_cutouts.contains(albedo))
         context.foliage_cutouts.emplace(
             albedo, context.renderer.gpu.create_set(
@@ -89,17 +93,20 @@ void cascade_foliage::draw(pass_context& context, uint32_t cascade) {
         if (!within_capture(minimum, maximum, context.frame.shadow_capture) ||
             !volumes_.at(cascade).intersects_box(minimum - origin, maximum - origin))
             continue;
-        const auto index = place(mesh);
-        const auto& used = programs_.at(index);
+        const bool cuts = mesh.cuts_out_shadow();
+        const auto& used = programs_.at(place(item));
         const auto offset = row.uniform_slot * static_cast<uint32_t>(sizeof(foliage_slot));
         const auto first = item.patch().first_instance;
+        // The solid program of anchored plants leaves the set of the cutouts empty.
         if (used.pipeline != bound)
-            commands.set_pipeline(used.pipeline->pipeline());
+            used.pipeline->bind(commands, {});
         bound = used.pipeline;
         commands.set_resource_set(0, used.cascades, cascade * cascade_depth_slot_bytes);
         commands.set_resource_set(1, used.slots, offset);
-        if (index != 0)
+        if (cuts)
             commands.set_resource_set(2, context.foliage_cutouts.at(mesh.albedo.id()).borrow());
+        if (batch.anchor != nullptr)
+            commands.set_resource_set(3, batch.anchor->set.borrow());
         commands.set_vertex_buffer(0, mesh.vertices);
         commands.set_vertex_buffer(1, batch.instances);
         commands.set_index_buffer(mesh.indices, mesh.index_format);
@@ -114,7 +121,7 @@ void cascade_foliage::draw(pass_context& context, uint32_t cascade) {
                           .instance_count = row.instance_count,
                           .index_count = mesh.index_count,
                           .slot_offset = offset,
-                          .opaque = index == 0 ? 1U : 0U});
+                          .opaque = cuts ? 0U : 1U});
     }
 }
 

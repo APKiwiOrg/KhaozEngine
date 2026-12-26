@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 
 namespace khaoz::render {
 
@@ -33,16 +32,10 @@ static_assert(sizeof(foliage_anchor_block) == 256);
 
 // Where the plants of a batch stand, with the block that tells their programs. It leaves with the batch.
 struct foliage_anchor {
-    struct view {
-        int64_t frame;
-        frame_vec3 origin;
-        bool operator==(const view&) const = default;
-    };
-
     anchor_position position{};
     gfx::owned_handle<gfx::object_kind::buffer> block;
     gfx::owned_handle<gfx::object_kind::resource_set> set;
-    std::optional<view> written; // The view that the block was last recorded for.
+    bool written{}; // By the record that is running.
 };
 
 } // namespace khaoz::render

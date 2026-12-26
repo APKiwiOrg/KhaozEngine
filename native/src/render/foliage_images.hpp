@@ -27,7 +27,6 @@ struct foliage_images {
     std::vector<khaoz_render_foliage_draw> draws;
     std::vector<khaoz_render_foliage_draw> casters;
     bool queued{};
-    bool supported{};
 
     void pack(const frame_packet& packet);
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;

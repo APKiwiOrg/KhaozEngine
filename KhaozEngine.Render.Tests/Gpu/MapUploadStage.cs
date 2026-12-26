@@ -10,12 +10,14 @@ using KhaozEngine.Tests.MapDoc;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>The parts of a map, 73 km out, that arrive in small updates and are drawn from the frame that publishes each of them.</summary>
+/// <summary>The parts of a map, 73 km out, that arrive in small updates and are drawn from the frame that publishes each of them. Two fields of
+/// plants stand at an anchor each and wait for one of their meshes, and a plain batch stands between them.</summary>
 internal sealed class MapUploadStage : IDisposable
 {
     internal const int Width = 208, Height = 144, DrawnFrames = 7;
     /// <summary>The origin moves this many frames after the last publication.</summary>
-    const int OriginMoves = 2;
+    internal const int OriginMoves = 2;
+    const int MeshUploads = 3;
     // Neither divides a row, a level or an instance, and the last one ends inside a vertex.
     static readonly long[] Allowances = [1337, 298, 710];
     static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
@@ -23,7 +25,9 @@ internal sealed class MapUploadStage : IDisposable
     readonly Scene3D _scene;
     readonly SceneResourceAccess _access;
     readonly RenderAnchor _anchor = new((long)FarOrigin.X + 3, 1, (long)FarOrigin.Z - 2);
-    readonly MeshHandle _floor;
+    readonly RenderAnchor _hedgeAnchor = new((long)FarOrigin.X - 2, 0, (long)FarOrigin.Z + 1);
+    readonly MeshHandle _floor, _bush;
+    readonly FoliageBatch _weeds;
     readonly List<Upload> _uploads = [];
 
     internal sealed record Upload(string Name, SceneResourceUpload Work, NativeUploadReservation Reservation)
@@ -51,6 +55,9 @@ internal sealed class MapUploadStage : IDisposable
         scene.RenderOrigin = FarOrigin;
         scene.Camera.Azimuth = .55f;
         _floor = scene.LoadMesh(MeshPrimitives.Tile(30f, .1f));
+        _bush = scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7));
+        _weeds = scene.CreateFoliageBatch([.. Enumerable.Range(0, 12).Select(plant => new FoliageInstance(_bush,
+            World(-2.4f + .45f * plant, -.2f, .9f + .3f * (plant % 3)), plant / 12f, Stiff, plant % 2 == 0))]);
         Begin("ground", Ground);
         Begin("part", UploadStage.ModelData);
         Begin("pool", UploadStage.PoolData);
@@ -58,6 +65,7 @@ internal sealed class MapUploadStage : IDisposable
 
     /// <summary>Of an odd shape, so that a level in the place of another one shows.</summary>
     internal const int Across = 20, Down = 12;
+    static readonly FoliageMotionProfile Stiff = new(.3f, .15f, .4f, .035f);
 
     internal static SceneUploadData Ground { get; } = new(TileGroundSamples.Patch(new(0, 1, 2, 3), overlay: 2, rise: .3f), null, null, default,
         new SceneGroundMaterialData(Across, Down, Layers(), .3f, new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, 1, 0)));
@@ -73,15 +81,15 @@ internal sealed class MapUploadStage : IDisposable
         })];
     }
 
-    /// <summary>Two kinds that cast around one that does not, on the meshes that the scene gives them.</summary>
+    /// <summary>A kind that casts beside two that do not, one of them in two parts, on the meshes that the scene gives them.</summary>
     internal static SceneUploadData Plants(MeshHandle bush, MeshHandle card, RenderAnchor anchor)
     {
         const int plants = 36, row = 9;
-        var stiff = new FoliageMotionProfile(.3f, .15f, .4f, .035f);
         return new(null, null, new SceneFoliageSource(anchor, Enumerable.Range(0, plants).Select(plant => Matrix4x4.CreateScale(.9f + .4f * Rank(plant)) * Matrix4x4.CreateRotationY(2.4f * plant)
                 * Matrix4x4.CreateTranslation(-3.9f + .85f * (plant % row) + .3f * Rank(plant), -1.2f, .4f + 1.1f * (plant / row))).ToArray(),
             Enumerable.Range(0, plants).Select(Rank).ToArray(), Enumerable.Range(0, plants).Select(plant => plant % 3).ToArray(),
-            [new("bush", [bush], stiff, true), new("tuft", [bush], FoliageMotionProfile.Blade, false), new("card", [card, bush], stiff, true)],
+            // On Vulkan managed refuses a solid anchored caster behind any cut out one, so only the cards cast.
+            [new("bush", [bush], Stiff, false), new("tuft", [bush, card], FoliageMotionProfile.Blade, false), new("card", [card], Stiff, true)],
             SceneFoliageTransformSpace.AnchorLocal), default);
 
         static float Rank(int plant) => plant * .618034f % 1f;
@@ -113,8 +121,23 @@ internal sealed class MapUploadStage : IDisposable
         }
         if (Of("part") is { Drawn: true } part)
             Place(part, Matrix4x4.CreateRotationY(.7f + .05f * frame) * Matrix4x4.CreateTranslation(-3f, -.5f, 3.1f), 3);
+        Sow("plants", _anchor, frame);
+        _scene.DrawFoliage(_weeds, FarOrigin, Breeze);
+        Sow("hedge", _hedgeAnchor, frame);
         if (Of("pool") is { Drawn: true } pool)
             _scene.DrawWater(new WaterSurfaceMesh(_access.MeshOf(pool.Resource), _anchor, Matrix4x4.CreateTranslation(-1.6f, -1f, 3.9f), new WaterLook()));
+    }
+
+    static FoliageRenderSettings Breeze => new() { DrawRadius = 30f, DistantDensity = 1f, WindStrength = .5f, WindDirection = new(1f, .4f) };
+
+    /// <summary>The hedge once shows without a shadow, once casts without showing, and once has a time and a seed of its own.</summary>
+    void Sow(string name, RenderAnchor anchor, int frame)
+    {
+        if (_uploads.Find(upload => upload.Name == name) is not { Drawn: true } field) return;
+        int own = name == "hedge" && LastPublished >= 0 ? frame - LastPublished : 0;
+        _scene.DrawPreparedFoliage(field.Resource, new Vector3(-.5f, 0f, 1f), Breeze, anchor,
+            [new FoliageInteractor(new Vector3(-1f + .1f * frame, -1f, 1.2f), 1.4f, .4f, .5f)], colour: own != OriginMoves + 1, shadows: own != OriginMoves + 2,
+            timeSeconds: own == OriginMoves + 3 ? 7.25 : null, windSeed: own == OriginMoves + 3 ? 40961 : 0);
     }
 
     void Place(Upload upload, in Matrix4x4 at, ulong key) =>
@@ -128,11 +151,15 @@ internal sealed class MapUploadStage : IDisposable
         _scene.CompleteResourceUploads();
         foreach (var upload in _uploads.Where(upload => !upload.Drawn && upload.Work.Ready))
             (upload.Resource, upload.PublishedAt) = (upload.Work.Publish(), frame);
+        // Their patches name the mesh of the part.
+        if (_uploads.Count > MeshUploads || Of("part") is not { Drawn: true } part) return;
+        Begin("plants", Plants(_bush, _access.MeshOf(part.Resource), _anchor));
+        Begin("hedge", Plants(_bush, _access.MeshOf(part.Resource), _hedgeAnchor));
     }
 
     void Release()
     {
-        foreach (var upload in _uploads)
+        foreach (var upload in Enumerable.Reverse(_uploads))
         {
             _scene.ReleaseResource(upload.Resource);
             upload.Resource = default;
@@ -151,5 +178,6 @@ internal sealed class MapUploadStage : IDisposable
     public void Dispose()
     {
         foreach (var upload in _uploads) upload.Work.Dispose();
+        _weeds.Dispose();
     }
 }

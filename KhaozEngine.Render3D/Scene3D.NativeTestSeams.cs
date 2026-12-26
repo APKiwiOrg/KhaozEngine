@@ -31,28 +31,35 @@ public sealed partial class Scene3D
     /// <summary>The foliage patches managed drew in the last view, in their order.</summary>
     internal IReadOnlyList<(ulong Batch, uint Patch, bool Opaque)> FoliageDrawsForTests() => Array.AsReadOnly(_foliageDraws
         .Select(draw => (draw.Batch.PacketKey, (uint)draw.Index, _meshes[draw.Patch.Mesh.Index] is { OpaqueFoliage: true })).ToArray());
-    /// <summary>The foliage patch that managed draws from these buffers and this instance on, or null for any other draw.</summary>
-    internal (ulong Batch, uint Patch, bool Solid)? FoliagePatchForTests(IGpuBuffer vertices, IGpuBuffer instances, uint first)
+    /// <summary>The foliage patch that managed draws from these buffers, this set at slot 1 and this instance on, or null for any other draw.</summary>
+    internal (ulong Batch, uint Patch, bool Solid)? FoliagePatchForTests(IGpuBuffer vertices, IGpuBuffer instances, IGpuResourceSet? second, uint first)
     {
+        // A lamp draws anchored plants from the same buffer, with their anchor where a view binds its submission.
         foreach (var draw in _foliageDraws.Concat(_foliageShadowDraws))
-            if (ReferenceEquals(draw.Batch.Buffer, instances) && draw.Patch.Start == first
+            if (ReferenceEquals(draw.Batch.Buffer, instances) && draw.Patch.Start == first && !AnchorIn(draw.Batch, second)
                 && _meshes[draw.Patch.Mesh.Index] is { } mesh && ReferenceEquals(mesh.Vb, vertices))
                 return (draw.Batch.PacketKey, (uint)draw.Index, !mesh.CutsOutShadow);
         return null;
     }
 
     /// <summary>The batch and the mesh of the resting plant that managed draws into a point face, or null for any other draw.</summary>
-    internal (ulong Batch, ulong Mesh)? FoliageProxyForTests(IGpuBuffer vertices, IGpuBuffer instances, uint first)
+    internal (ulong Batch, ulong Mesh)? FoliageProxyForTests(IGpuBuffer vertices, IGpuBuffer instances, IGpuResourceSet? second, uint first)
     {
         foreach (var (batch, stream) in _foliagePointStreams)
-            if (ReferenceEquals(stream.Buffer, instances) && first < stream.Casters.Length && stream.Casters[(int)first].Mesh is var plant
-                && _meshes[plant.Index] is { } mesh && ReferenceEquals(mesh.Vb, vertices))
-                return (batch.PacketKey, NativeSceneAssets.MeshKey(plant));
+        {
+            if (!ReferenceEquals(stream.Buffer, instances) || (batch.AnchorSet is not null && !AnchorIn(batch, second))) continue;
+            foreach (ref readonly var plant in stream.Casters)
+                if (plant.Slot == first && _meshes[plant.Mesh.Index] is { } mesh && ReferenceEquals(mesh.Vb, vertices))
+                    return (batch.PacketKey, NativeSceneAssets.MeshKey(plant.Mesh));
+        }
         return null;
     }
 
+    static bool AnchorIn(FoliageBatch batch, IGpuResourceSet? set) => batch.AnchorSet is { } anchor && ReferenceEquals(anchor, set);
+
     internal bool HoldsFoliageProxiesForTests(IGpuBuffer buffer) =>
         _foliagePointStreams.Values.Any(stream => ReferenceEquals(stream.Buffer, buffer));
+    internal bool HoldsFoliageAnchorForTests(IGpuBuffer buffer) => _foliageBatches.Any(batch => ReferenceEquals(batch.AnchorBuffer, buffer));
 
     internal IReadOnlyList<int> FoliageCacheCountsForTests => Array.AsReadOnly(new[]
     {

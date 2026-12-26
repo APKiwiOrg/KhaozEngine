@@ -89,8 +89,9 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
         // The later view keeps what the frame before it showed.
         "later view" => [new("none", true, 0), new("none", false, 1), new("none", true, 1, "all"), new("all", true, 1),
             new("none", true, 1, "all"), new("none", false, 0)],
+        "anchored shade then light" => [new("none", true, 0), new("none", false, 1), new("shaded", true, 1), new("shaded", true, 0), new("lit", true, 1)],
         // The plants leave between the packet of a view and its record. Only the first view of a frame has that gap.
-        "released" or "unloaded" or "resource released" => [new("none", true, 0), new("all", true, 1), new("none", false, 0, Leaving), new("none", false, 0)],
+        "released" or "unloaded" or "resource released" or "anchored released" or "anchored part released" => [new("none", true, 0), new("all", true, 1), new("none", false, 0, Leaving), new("none", false, 0)],
         _ => throw new ArgumentOutOfRangeException(nameof(path)),
     };
 
@@ -104,6 +105,9 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
     [InlineData("released")]
     [InlineData("unloaded")]
     [InlineData("resource released")]
+    [InlineData("anchored shade then light")]
+    [InlineData("anchored released")]
+    [InlineData("anchored part released")]
     public void CastingPlantsRedrawTheMapsInTheFramesOfManaged(string path)
     {
         using var gpu = OpenCandidate();
@@ -116,7 +120,7 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
         PairedRendererParity.Run(device, "foliage_shadow_path_" + path.Replace(' ', '_'), Width, Height, scene =>
         {
             var renderer = scenes++ == 0 ? RendererKind.Managed : RendererKind.Native;
-            var clearing = new Clearing(scene, admitted: path == "resource released");
+            var clearing = new Clearing(scene, device, path);
             return frame =>
             {
                 if (visits[frame].Before is { } before)
@@ -145,6 +149,7 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             {
                 if (CompareRepeats(device, $"foliage_shadow_path_view_{observed}", repeats, managed, native, width, height, output)) repeated++;
                 PairedFoliageShadows.Compare(managed, native, trace, output);
+                PairedFoliage.CompareAnchors(managed, native, trace);
                 var visit = visits[observed++];
                 var shadow = native.LastShadowPassDiagnostics;
                 Assert.Equal((visit.Atlas, visit.Rows), (shadow.Rendered, shadow.PointStaticRebuilds));
@@ -158,8 +163,13 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("displaced")]
     [InlineData("camera wind fade")]
+    [InlineData("prepared camera wind fade")]
+    [InlineData("prepared cutout wind fade")]
     [InlineData("without casters")]
     [InlineData("cutout")]
+    [InlineData("prepared cutout")]
+    [InlineData("prepared lamp at rest")]
+    [InlineData("prepared lamp with a box")]
     [InlineData("off camera and removed")]
     [InlineData("ground cover")]
     [InlineData("lamp at rest")]
@@ -173,8 +183,13 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             {
                 case "displaced": tests.AnimatedCascadeShadowMatchesDisplacedRigidReference(); break;
                 case "camera wind fade": tests.CameraWindFadeAlsoControlsTheDepthPass(prepared: false, cutout: false); break;
+                case "prepared camera wind fade": tests.CameraWindFadeAlsoControlsTheDepthPass(prepared: true, cutout: false); break;
+                case "prepared cutout wind fade": tests.CameraWindFadeAlsoControlsTheDepthPass(prepared: true, cutout: true); break;
                 case "without casters": tests.NonCastingGrassAddsNoDepthDraws(); break;
                 case "cutout": tests.CutoutFoliageCastsItsAlphaSilhouette(prepared: false); break;
+                case "prepared cutout": tests.CutoutFoliageCastsItsAlphaSilhouette(prepared: true); break;
+                case "prepared lamp at rest": tests.PreparedPointCasterMatchesRigidAtRestAndHonoursLightClearance(exclusionBox: false); break;
+                case "prepared lamp with a box": tests.PreparedPointCasterMatchesRigidAtRestAndHonoursLightClearance(exclusionBox: true); break;
                 case "off camera and removed": tests.OffCameraCasterUploadsAndItsRemovalClearsTheAtlasOnce(); break;
                 case "ground cover": tests.GlobalCastingCoverStillCastsAfterRetention(); break;
                 case "lamp at rest": tests.PointShadowStaysAtRestWhileCascadeMoves(); break;
@@ -188,12 +203,13 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
     {
         readonly Scene3D _scene;
         readonly MeshHandle _floor, _box, _bush;
-        readonly FoliageBatch _plants;
+        readonly PlantedField _plants;
         readonly SceneResourceHandle _resource;
 
-        internal Clearing(Scene3D scene, bool admitted)
+        internal Clearing(Scene3D scene, IGpuDevice device, string path)
         {
             _scene = scene;
+            bool anchored = path.StartsWith("anchored", StringComparison.Ordinal);
             var post = scene.Post;
             post.UseSmoothPreset();
             post.RenderScale = RenderScale.MatchViewport;
@@ -204,14 +220,14 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             _floor = scene.LoadMesh(MeshPrimitives.Tile(24f, .1f));
             _box = scene.LoadMesh(MeshPrimitives.Box());
             var bush = MeshPrimitives.Cone(.3f, .9f, 7);
-            if (admitted)
+            if (anchored || path == "resource released")
             {
                 _resource = Admit(new(bush, null, null, default));
                 _bush = new SceneResourceAccess(scene).MeshOf(_resource);
             }
             else _bush = scene.LoadMesh(bush);
-            _plants = scene.CreateFoliageBatch([.. Enumerable.Range(0, 4).Select(plant => new FoliageInstance(_bush,
-                Matrix4x4.CreateTranslation(.7f * plant - 1.2f, 0f, .3f * (plant % 2)), .2f * plant + .1f, new(.3f, .15f, .4f, .035f), true))]);
+            _plants = new(scene, anchored ? device : null, [.. Enumerable.Range(0, 4).Select(plant => new FoliageInstance(_bush,
+                Matrix4x4.CreateTranslation(.7f * plant - 1.2f, 0f, .3f * (plant % 2)), .2f * plant + .1f, new(.3f, .15f, .4f, .035f), true))], patchSize: 8f);
         }
 
         internal void Draw(string plants, int frame)
@@ -221,10 +237,10 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             _scene.Draw(_box, Matrix4x4.CreateTranslation(1.9f, .5f, -1.1f), new Color(.8f, .6f, .4f));
             _scene.AddLight(new Vector3(.2f, 1.6f, 1.4f), new Color(1f, .8f, .5f), 6f, 1.6f, LightShadow.Static(1));
             if (plants == "none") return;
-            _scene.DrawFoliage(_plants, Vector3.Zero, new FoliageRenderSettings
+            _plants.Draw(new FoliageRenderSettings
             {
                 DrawRadius = 30f, DistantDensity = 1f, QualityDensity = plants == "few" ? .6f : 1f, WindStrength = .6f,
-            });
+            }, colour: plants != "shaded", shadows: plants != "lit");
             if (plants == "felled") _plants.Dispose();
         }
 
@@ -233,7 +249,7 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             switch (path)
             {
                 case "unloaded": _scene.UnloadMesh(_bush); break;
-                case "resource released": _scene.ReleaseResource(_resource); break;
+                case "resource released" or "anchored part released": _scene.ReleaseResource(_resource); break;
                 default: _plants.Dispose(); break;
             }
         }

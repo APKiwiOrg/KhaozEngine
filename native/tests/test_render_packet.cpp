@@ -247,7 +247,8 @@ TEST_SUITE("RenderPacket") {
         packet.required.bits = UINT64_C(1) << (KHAOZ_RENDER_FEATURE_POINT_LIGHTS - 1U);
         verify(KHAOZ_RENDER_FEATURE_POINT_LIGHTS);
 
-        packet.required.bits = 0;
+        packet.required.bits = (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_FOLIAGE - 1U)) |
+                               (UINT64_C(1) << (KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD - 1U));
         khaoz_render_prepare_results prepared{};
         REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
         khaoz_render_record_results record{};

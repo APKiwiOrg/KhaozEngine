@@ -109,23 +109,36 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
 
     /// <summary>How often each reservation came back after each step, in one digit per upload.</summary>
     [NativeRendererCandidateTheory]
-    [InlineData("untouched", "0 1")]
-    [InlineData("midway", "0 1")]
-    [InlineData("submitted", "0 1")]
-    [InlineData("published", "0 1")]
-    [InlineData("read by a list", "0 1")]
-    [InlineData("the same twice", "00 00 11")]
-    [InlineData("first owner cancelled", "00 00 11")]
-    [InlineData("scene closed", "0000 1111")]
-    public void AnUploadComesBackOnceWhereverItEnds(string end, string expected)
+    [InlineData("model", "untouched", "0 1")]
+    [InlineData("model", "midway", "0 1")]
+    [InlineData("model", "submitted", "0 1")]
+    [InlineData("model", "published", "0 1")]
+    [InlineData("model", "read by a list", "0 1")]
+    [InlineData("model", "the same twice", "00 00 11")]
+    [InlineData("model", "first owner cancelled", "00 00 11")]
+    [InlineData("model", "scene closed", "0000 1111")]
+    [InlineData("ground", "untouched", "0 1")]
+    [InlineData("ground", "midway", "0 1")]
+    [InlineData("ground", "submitted", "0 1")]
+    [InlineData("ground", "published", "0 1")]
+    [InlineData("ground", "read by a list", "0 1")]
+    [InlineData("ground", "scene closed", "0000 1111")]
+    [InlineData("plants", "untouched", "0 1")]
+    [InlineData("plants", "midway", "0 1")]
+    [InlineData("plants", "submitted", "0 1")]
+    [InlineData("plants", "published", "0 1")]
+    [InlineData("plants", "read by a list", "0 1")]
+    [InlineData("plants", "a part is gone", "0 1")]
+    [InlineData("plants", "scene closed", "0000 1111")]
+    public void AnUploadComesBackOnceWhereverItEnds(string payload, string end, string expected)
     {
         using var gpu = OpenCandidate();
         foreach (var renderer in new[] { RendererKind.Managed, RendererKind.Native })
-            Assert.Equal((renderer, expected), (renderer, string.Join(' ', EndUploads(gpu.GpuDevice, renderer, end))));
+            Assert.Equal((renderer, expected), (renderer, string.Join(' ', EndUploads(gpu.GpuDevice, renderer, payload, end))));
         CheckValidation(gpu.GpuDevice);
     }
 
-    static List<string> EndUploads(IGpuDevice device, RendererKind renderer, string end)
+    static List<string> EndUploads(IGpuDevice device, RendererKind renderer, string payload, string end)
     {
         var description = GpuTextureDescription.Texture2D(Extent, Extent, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled);
         using var texture = device.Factory.CreateTexture(description);
@@ -134,10 +147,11 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
         var scene = new Scene3D(device, target.Outputs, renderer: renderer);
         var reservations = new List<NativeUploadReservation>();
         var steps = new List<string>();
+        MeshHandle[] parts = payload == "plants" ? [scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7)), scene.LoadMesh(MeshPrimitives.Box(.3f))] : [];
         try
         {
-            // The mesh ends here, and the first map is half written.
-            const int half = 2500;
+            // The mesh ends here, and the first map is half written, or the layers of the ground or the plants are.
+            int half = payload == "ground" ? 9000 : 2500;
             var upload = Begin();
             switch (end)
             {
@@ -158,12 +172,24 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
                 case "read by a list":
                     var read = Publish(upload);
                     scene.Begin();
-                    scene.Draw(scene.ResourceMesh(read), Matrix4x4.Identity);
+                    if (parts.Length == 0) scene.Draw(scene.ResourceMesh(read), Matrix4x4.Identity);
+                    else Assert.NotEqual(0, scene.DrawPreparedFoliage(read, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 30f }, default));
                     scene.PrepareFrame(Extent, Extent);
                     using (GpuRecording.Open(device, commands, end)) scene.RenderInternal(commands, Extent, Extent, target);
+                    Assert.Equal(parts.Length != 0, scene.LastFoliageStats.SubmittedPatches != 0);
                     scene.ReleaseResource(read);
                     device.Submit(commands);
                     Settle();
+                    break;
+                case "a part is gone":
+                    upload.Advance(long.MaxValue);
+                    device.WaitForIdle();
+                    scene.UnloadMesh(parts[1]);
+                    Assert.True(upload.Ready);
+                    Note();
+                    Assert.Throws<ArgumentException>(() => upload.Publish());
+                    Settle();
+                    parts = [parts[0]];
                     break;
                 case "the same twice":
                     var other = Begin();
@@ -189,14 +215,19 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
                     Note();
                     return steps;
             }
-            Assert.Equal((0, 0, 0), (scene.ResidentMaterialTextureCount, scene.LiveMeshCount, scene.RetiredResourceCount));
+            Assert.Equal((0, parts.Length, 0), (scene.ResidentMaterialTextureCount, scene.LiveMeshCount, scene.RetiredResourceCount));
             return steps;
         }
         finally { scene.Dispose(); }
 
         SceneResourceUpload Begin()
         {
-            var data = UploadStage.ModelData;
+            var data = payload switch
+            {
+                "model" => UploadStage.ModelData,
+                "ground" => MapUploadStage.Ground,
+                _ => MapUploadStage.Plants(parts[0], parts[1], default),
+            };
             reservations.Add(new(scene.MeasureResourceUpload(data)));
             return scene.PrepareResourceUpload(data, reservations[^1]);
         }
@@ -280,10 +311,18 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("water")]
     [InlineData("hidden roof")]
+    [InlineData("focus moved")]
+    [InlineData("handles")]
+    [InlineData("foliage focus")]
+    [InlineData("foliage wind")]
     public void UploadFixturesHoldOnNative(string fixture) => SkinnedFixturePreview.HoldOnNative("upload_" + fixture.Replace(' ', '_'), fixture switch
     {
         "water" => new NativeResourceUploadGpuTests().PublishedWater_OnlyWaterChangesPixelsAndPreservesLookAndDomain,
         "hidden roof" => new NativeMapReadinessTests().HiddenRoof_RealSinkSubmitsShadowWithoutAColourDraw,
+        "focus moved" => new NativeMapReadinessTests().NativeSink_FocusSequenceReusesItsPublishedBatch,
+        "handles" => new NativeResourceUploadGpuTests().PublishedHandles_DrawRigidMidpointAndFoliageWithoutResourceUpload,
+        "foliage focus" => new NativeResourceUploadGpuTests().PublishedFoliage_FocusUniformsChangeWithoutPreparationOrUpload,
+        "foliage wind" => new NativeResourceUploadGpuTests().PublishedFoliage_WindChangesWithoutFocusOrTimeChanges,
         _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
     }, output);
 }

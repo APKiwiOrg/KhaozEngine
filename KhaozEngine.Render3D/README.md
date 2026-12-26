@@ -79,8 +79,9 @@ Skinned draws and their shadows dissolve natively on these outputs too.
 silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
 loaded with its window.
 A `FoliageBatch` draws and casts natively on these outputs, motion included, and `LastFoliageStats` reports the same
-workload as managed. Foliage from a published resource still refuses the frame. A
-batch that the GPU has no room for is logged and left out of the frame, and the next `PrepareFrame` tries it again.
+workload as managed. A batch that the GPU has no room for is logged and left out of the frame, and the next
+`PrepareFrame` tries it again. `DrawPreparedFoliage` does the same with foliage from a published resource, which went up
+with the updates of its upload. An upload that the GPU refuses throws, and the host prepares it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on
@@ -203,9 +204,8 @@ unloaded keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
 caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
 
-Textures with other mip policies and admitted uploads of ground or prepared foliage
-still load through their existing paths.
-The native asset lookup records their unsupported resource kinds for the frame recording path.
+Textures with other mip policies still load through their existing path. The native asset lookup records them as
+unsupported for the frame recording path.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
@@ -263,8 +263,8 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: coverage, published foliage, particles, billboards, beams, trails,
-overlay meshes, display fills, depth-tested lines, and the asset gaps above.
+a frame contains still can be: coverage, particles, billboards, beams, trails, overlay meshes, display
+fills, depth-tested lines, and the asset gaps above. A mesh, ground or foliage from an admitted upload is no such gap.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.
@@ -2840,9 +2840,9 @@ emissive map and that block, so an admitted prop glows as the convenience upload
 `SceneUploadGpu` decides once, when the scene is made, what an admitted upload is made of. With the native renderer the
 buffers of a mesh, its glow, its water domain and the maps it creates exist in the native renderer alone. They take the
 same bytes in the same updates, and publication gives them their packet key, bounds and material as a load does. The
-upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground and
-foliage payloads still go to the managed renderer. A native frame that draws such ground is refused with
-`ProgressiveUpload`, and one that draws such foliage with `Foliage`.
+upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground
+brings its layers with every level, its params and its sampler the same way, and its slot in the scene stays empty. Foliage
+brings its plants, its patches and its anchor, and the renderer fills the block of the anchor itself.
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.

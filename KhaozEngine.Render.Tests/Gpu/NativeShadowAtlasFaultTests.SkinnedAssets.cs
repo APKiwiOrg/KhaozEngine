@@ -47,6 +47,7 @@ public sealed partial class NativeShadowAtlasFaultTests
             var count = (delegate* unmanaged[Cdecl]<FixtureCreations*, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_creations");
             var countObjects = (delegate* unmanaged[Cdecl]<FixtureLiveObjects*, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_live_objects");
             var countBuffers = (delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_live_buffers");
+            var countSamplers = (delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(fixture, "gpu_fixture_count_live_samplers");
             using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
             var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
             var positions = tube.Vertices.Select(vertex => vertex.Position * 1.1f).ToArray();
@@ -151,7 +152,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                 Assert.Equal(idle, LiveObjects());
                 Unload(LoadSplat(sampling));
                 Drain();
-                Assert.Equal(idle, LiveObjects());
+                Assert.Equal(idle with { Samplers = idle.Samplers + 1 }, LiveObjects());
             }
 
             void Unload(object loaded)
@@ -185,11 +186,11 @@ public sealed partial class NativeShadowAtlasFaultTests
 
             int LiveMeshes() => scene.LiveSkinnedMeshCount + scene.LiveMeshCount;
 
-            (int Images, int DescriptorSets, int Buffers) LiveObjects()
+            (int Images, int DescriptorSets, int Buffers, int Samplers) LiveObjects()
             {
                 FixtureLiveObjects objects = default;
                 countObjects(&objects);
-                return ((int)objects.Images, (int)objects.DescriptorSets, (int)countBuffers());
+                return ((int)objects.Images, (int)objects.DescriptorSets, (int)countBuffers(), (int)countSamplers());
             }
 
             void Drain()

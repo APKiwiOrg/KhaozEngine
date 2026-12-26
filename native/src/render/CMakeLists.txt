@@ -19,6 +19,7 @@ add_library(khaoz_render_objects OBJECT
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
     environment_images.cpp
+    foliage_anchors.cpp
     foliage_batches.cpp
     foliage_images.cpp
     foliage_pass.cpp
@@ -134,7 +135,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
-    silhouette_images.cpp outline_images.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
+    silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -175,6 +176,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_packer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_staged_assets.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_staged_foliage.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_staged_ground.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp"
@@ -217,7 +220,7 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.TargetPipelines 12 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 3 ${portable} --test-suite=RenderMaterialGenerations)
         khaoz_add_doctest(render.Device.RecordingPass 6 ${portable} --test-suite=RenderRecordingPass)
-        khaoz_add_doctest(render.Device.PointCasterIndex 5 ${portable} --test-suite=RenderPointCasterIndex)
+        khaoz_add_doctest(render.Device.PointCasterIndex 6 ${portable} --test-suite=RenderPointCasterIndex)
         khaoz_add_doctest(render.Device.PointFaceRing 1 ${portable} --test-suite=RenderPointFaceRing)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
@@ -226,8 +229,10 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.SkinnedAssets 5 ${portable} --test-suite=RenderSkinnedAssets)
         khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
         khaoz_add_doctest(render.Device.StagedAssets 7 ${portable} --test-suite=RenderStagedAssets)
+        khaoz_add_doctest(render.Device.StagedFoliage 4 ${portable} --test-suite=RenderStagedFoliage)
+        khaoz_add_doctest(render.Device.StagedGround 4 ${portable} --test-suite=RenderStagedGround)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
-            render.Device.StagedAssets PROPERTIES LABELS gpu-driver)
+            render.Device.StagedAssets render.Device.StagedFoliage render.Device.StagedGround PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
@@ -240,7 +245,7 @@ if(BUILD_TESTING)
         if(UNIX)
             khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
             khaoz_add_doctest(render.Device.Destroy 1 ${portable} --test-suite=RenderDeviceDestroy)
-            khaoz_add_doctest(render.Device.Limits 1 ${portable} --test-suite=RenderDeviceLimits)
+            khaoz_add_doctest(render.Device.Limits 2 ${portable} --test-suite=RenderDeviceLimits)
             set_tests_properties(render.Device.Loss render.Device.Destroy render.Device.Limits PROPERTIES LABELS gpu-driver
                 ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
             if(portable)
@@ -249,7 +254,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
-            khaoz_add_doctest(render.Metal.Assets 4 --test-suite=RenderAssetsMetal)
+            khaoz_add_doctest(render.Metal.Assets 6 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
             khaoz_add_doctest(render.Metal.Gfx 7 --test-suite=RenderGfxMetal)

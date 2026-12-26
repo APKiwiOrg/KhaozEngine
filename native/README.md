@@ -1080,8 +1080,8 @@ shipping binary, native test binaries from the qualified Linux build and managed
 tests from the product build. The tests run with the Khronos validation layer armed and check
 for zero validation errors. The pump's lines would otherwise be discarded, so an armed candidate test
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
-The screen effects fault tests list them the same way, and the job uploads every render TRX, so a
-hosted failure keeps its messages. The timeout fixture holds work behind a real timeline semaphore
+The screen effects fault tests list them the same way. The render jobs upload their TRX files to
+keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
 so the first wait is inconclusive regardless of driver speed.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
@@ -1095,7 +1095,13 @@ in `Gpu/`, and Render.Tests is the only selected native test or project. The gat
 the current managed scene and trace tests. `Test: native-gpu-linux-x64` keeps both TRX results in
 `vulkan-textured-results`.
 
-When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` runs beside it. It builds its
+When the run also builds native code, `Test: native-gpu-faults-linux-x64` runs the renderer fault
+suite beside it in three parallel parts. Each part uses the staged library and the wait fixture
+under lavapipe with sync validation. Each validates its exact required rows and uploads
+`vulkan-render-faults-<part>`. `CI passed` requires a successful matrix and checks the TRX from all
+three parts. Candidate runs that reuse a native stage skip this matrix.
+
+`Test: native-gpu-sanitized-linux-x64` also runs when native code is built. It builds its
 own ASan and UBSan library, repeats the C++ backend test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
@@ -1588,18 +1594,20 @@ and depth writes off, and reads the resolved scene depth. `water.clipmap` does t
 vertex. Both read the scene depth or a bilinear optics field. `water.triangle` and `water.clipmap-triangle`
 have the same vertices and read a triangle field. Each program is created for the first frame that draws a
 plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
-each program and optics field. A field's set leaves with the first record in which no queued plane names the
-field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
-rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
-map when it has ocean water, and black one-texel textures for the parts that are off.
+each program and optics field. A field's set leaves with the release of the field, or before that with the first
+record in which no queued plane names it, and all sets are replaced when a row they share changes. The sets take the
+frame, cascade and atmosphere rows of the rigid set once every pass has published them. They bind the bathymetry when
+the view has one, the ocean map when it has ocean water, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
 
 Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
 model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
-the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
-the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
-not drawn, and the ones behind it keep their slots.
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. A frame looks the set up
+once for each mesh, because that search passes every set of the renderer, however many surfaces show the mesh. The set
+leaves with the release of the mesh, or before that with the first record in which no surface names it. So a pool that
+was drawn gives its domain back with its reservation, also when no view follows. A surface whose key has no live mesh or
+whose mesh has no domain is not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
 Directly before the water pass, a frame with such a plane or bounded surface copies the scene color, whether or not
@@ -1768,11 +1776,11 @@ holds the 288 bytes of one submission: its fades, wind and interactors, the pixe
 Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
 (kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
 with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, a count of zero or past its patch with
-`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose
-batch is gone, which can happen after the submission.
+`FOLIAGE_COUNT`, a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and a row whose anchored flag says otherwise
+than its batch with `FOLIAGE_ANCHOR`, and names the row. It skips a row whose batch is gone, which can happen after the
+submission.
 
-Foliage (36) is refused while the packet holds a row with the anchored flag of a prepared batch, because that has no
-producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
 under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
 offsets in 256.
 
@@ -1785,9 +1793,17 @@ material out, and any other takes `foliage.lit`. Both have a form that writes mo
 set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
 inside a cut in both renderers.
 
-Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
-submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
-renderer uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and
+The plants of a batch with an anchor are relative to it and draw with `foliage.prepared-opaque` and
+`foliage.prepared-lit`, which take the block of the anchor behind the sets of the plain ones. Batches of both kinds can
+follow each other in any order. The block holds the anchor from the render origin, subtracted in double and rounded once,
+and then the anchor itself. A record writes it once for each batch it draws or casts, before the first pass that reads it.
+Every record writes its own, a later view of the same frame included, because a uniform buffer has a segment for each
+submission in flight and a second one would read an old one. Diagnostic 76 holds the blocks a record wrote.
+
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch placed in the scene goes up while
+the first view that submits it is prepared, and the first record with a row of it in view or casting names its bytes,
+because the managed renderer uploads it there. A refused record leaves them to the next one. A staged batch counts none
+there, because its host counted the bytes of every write. Diagnostics 69 and 70 hold the uploaded slots and
 one row a draw.
 
 The casting patches draw into the cascades after the rigid casters of all cascades and before the skins the vertex shader
@@ -1796,6 +1812,8 @@ The near plane does not count, because a caster in front of it is clamped onto i
 `foliage.cascade-cutout` culls nothing and takes the albedo of a mesh that cuts out its shadow. Both read the submission,
 so a blade casts with the wind, lean and thinning it is drawn with, and a slot per cascade with 144 bytes: the light, the
 camera and the render origin. The camera is in there because it decides how small a blade has to be for its wind to stop.
+Anchored plants cast with `foliage.prepared-cascade` and its cutout form, with the anchor at set 3. The solid form has no
+binding at set 2, and the pass empties that slot for it.
 
 Wind changes plants without a trace in the caster signature. The atlas is therefore drawn again in every view with a
 casting patch, and once more in the view after the last one left. As with skins, only a successful record moves that state.
@@ -1811,12 +1829,14 @@ They never count as movers, so a transient row holds none.
 The plants of a batch take 128 bytes each in one buffer of their own, relative to the render origin. It is made and
 written in the first record that draws a point row while the batch casts, and dropped with the batch. It is written again
 when the origin moved, when a mesh came after its batch and its plants take their room, and after a record that wrote it
-was refused. A plant whose mesh is not there yet takes no room. Refusing the buffer, like any other resource of the casting
+was refused. A plant whose mesh is not there yet takes no room. Anchored plants need none of this. `foliage.prepared-point` draws them
+from the buffer of their batch, with the anchor at set 1, so their runs count plants of the batch. Their still rows are
+keyed by the transform from the anchor and the anchor, never by the sum, and a render origin that moves changes neither. Refusing the buffer, like any other resource of the casting
 plants, refuses the record as the managed renderer does, and the maps and what is known about them stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
 they stand in, in one pass over all of them, and a light only looks into the columns it reaches.
 
 Recorded diagnostic 71 counts what cast. 72 and 73 hold the cascade slots and one row a draw, 74 the plants written for
-the lamps and 75 the runs they drew.
+the lamps and 75 the runs they drew. A batch with an anchor adds nothing to 74.
 
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
@@ -1855,7 +1875,7 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
 in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
 them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
-(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks
+(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 76). Render3D asks
 for its paired tests only, so a frame of a game copies none of them. The other values have a fixed size, and a record
 allocates nothing for them.
 Before any successful record the call reports `FRAME_NOT_RECORDED`.
@@ -2018,30 +2038,39 @@ range of plants, their bounds, the range of their roots, the heights their motio
 call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
 past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
 The key is a number the scene gives its batches in turn.
-Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
+A batch can stand at an anchor of three whole coordinates in metres. A flag says so, its plants are then relative to the
+anchor, and a batch without the flag that states one is refused. The block of 256 bytes that tells the anchor to the
+shaders and the set that binds it leave with the batch.
+Render3D creates a placed batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
-their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
+their rows for the lamps come from those transforms in a later record, once their meshes are there. A placed batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
-in between draws nothing. A staged mesh stands from its publication, however long ago it was begun.
+in between draws nothing. What was staged stands from its publication, however long ago it was begun, and draws as what a
+create call made, so features 36 (foliage) and 47 (progressive upload) refuse no frame.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
 and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
 the device refuses leaves the mesh as it was.
 
-A texture, a material that glows and a rigid mesh can also be made over many frames. `khaoz_assets_staged_begin` takes the
+A texture, a texture array, a material that glows, a ground material, a rigid mesh of any program and a foliage batch can
+also be made over many frames. `khaoz_assets_staged_begin` takes the
 descriptor of the create call with null streams and makes every buffer and image at once, so a device without room refuses
 there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to back, and refuses a range that starts
 anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
 one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
 list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
-`khaoz_assets_staged_publish` gives a mesh its key and its material, and a material its textures. A stream that is not finished is
+A texture array takes its layers in turn, each with every level from the base down, and is an ordinary one after its last texel.
+`khaoz_assets_staged_publish` gives a mesh its key and its material, a material its textures, a ground material its key
+and its arrays, and a foliage batch its key. What is refused there keeps its written bytes for the next try. A foliage batch
+hands over its patches at the start, takes its plants as they come, each held to finite values, and counts no instance
+upload in a frame, because the host already counted the bytes of each update. A stream that is not finished is
 refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
 vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
 ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a
-rigid mesh or the levels of a texture back, whichever way it was made.
+rigid mesh, the plants of a published foliage batch or the levels of a texture back, whichever way it was made.
 
 A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
 every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the

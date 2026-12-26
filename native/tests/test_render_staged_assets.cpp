@@ -1,6 +1,6 @@
 #include "khaoz/khaoz_assets.h"
 #include "render/renderer_state.hpp"
-#include "render_assets_fixture.hpp"
+#include "render_staged_assets_fixture.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,10 +14,6 @@
 namespace {
 using khaoz::gpu::test::ok;
 using namespace khaoz::render::test;
-
-using token = khaoz_render_resource_token;
-using byte_view = std::span<const std::byte>;
-using values = std::array<uint64_t, 2>;
 
 constexpr uint64_t staged_key = (uint64_t{4} << 32u) | 9u;
 constexpr std::size_t vertex_lanes = 16;
@@ -58,136 +54,6 @@ template <class Lanes> khaoz_assets_mesh_desc mesh_of(const Lanes& lanes, token 
     desc.vertices = lanes.data();
     desc.vertex_bytes = sizeof(lanes);
     return desc;
-}
-
-khaoz_assets_staged_desc request(uint32_t kind) {
-    khaoz_assets_staged_desc desc{};
-    desc.size = sizeof(desc);
-    desc.version = KHAOZ_ASSETS_DESCRIPTOR_VERSION;
-    desc.kind = kind;
-    return desc;
-}
-
-khaoz_assets_publish_desc publication(uint64_t key, token first) {
-    return {sizeof(khaoz_assets_publish_desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, key, {first}};
-}
-
-class staged_scene {
-  public:
-    staged_scene(khaoz_gpu_handle device, bool metal)
-        : scene(device, metal ? KHAOZ_GPU_BACKEND_METAL : KHAOZ_GPU_BACKEND_VULKAN) {
-        register_rigid(scene.renderer, metal, rigid_reflection());
-    }
-
-    [[nodiscard]] khaoz::render::renderer_state& state() const { return resolve(scene.renderer); }
-
-    [[nodiscard]] token begin(const khaoz_assets_staged_desc& desc) const {
-        token result{};
-        ok(khaoz_assets_staged_begin(scene.renderer, &desc, &result, nullptr));
-        return result;
-    }
-
-    [[nodiscard]] token begin_texture(khaoz_assets_texture_desc desc) const {
-        desc.pixels = nullptr;
-        auto staged = request(KHAOZ_ASSETS_TEXTURE);
-        staged.texture = &desc;
-        return begin(staged);
-    }
-
-    [[nodiscard]] token begin_material(const khaoz_assets_material_desc& desc) const {
-        auto staged = request(KHAOZ_ASSETS_MATERIAL);
-        staged.material = &desc;
-        return begin(staged);
-    }
-
-    [[nodiscard]] token begin_mesh(const khaoz_assets_mesh_desc& plain, uint32_t water_bytes = 0) const {
-        const auto desc = without_streams(plain);
-        auto staged = request(KHAOZ_ASSETS_MESH);
-        staged.mesh = &desc;
-        staged.water_domain_bytes = water_bytes;
-        return begin(staged);
-    }
-
-    [[nodiscard]] khaoz_status write(token asset, khaoz_assets_stream stream, uint64_t offset, byte_view bytes,
-                                     khaoz_render_refusal* refusal = nullptr) const {
-        const khaoz_assets_write_desc range{sizeof(range),
-                                            KHAOZ_ASSETS_DESCRIPTOR_VERSION,
-                                            static_cast<uint32_t>(stream),
-                                            static_cast<uint32_t>(bytes.size()),
-                                            offset,
-                                            bytes.data()};
-        return khaoz_assets_staged_write(scene.renderer, asset, &range, refusal);
-    }
-
-    void write_all(token asset, khaoz_assets_stream stream, byte_view bytes, std::size_t piece) const {
-        for (std::size_t offset = 0; offset < bytes.size(); offset += piece)
-            ok(write(asset, stream, offset, bytes.subspan(offset, std::min(piece, bytes.size() - offset))));
-    }
-
-    void write_mesh(token mesh, const khaoz_assets_mesh_desc& desc, std::size_t piece) const {
-        const auto bytes = [](const void* data, uint32_t size) {
-            return byte_view{static_cast<const std::byte*>(data), size};
-        };
-        write_all(mesh, KHAOZ_ASSETS_STREAM_INDICES, bytes(desc.indices, desc.index_bytes), piece);
-        write_all(mesh, KHAOZ_ASSETS_STREAM_VERTICES, bytes(desc.vertices, desc.vertex_bytes), piece);
-        write_all(mesh, KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, bytes(desc.outline_normals, desc.outline_bytes), piece);
-    }
-
-    [[nodiscard]] khaoz_status publish(token asset, const khaoz_assets_publish_desc& desc,
-                                       khaoz_render_refusal* refusal = nullptr) const {
-        return khaoz_assets_staged_publish(scene.renderer, asset, &desc, refusal);
-    }
-
-    [[nodiscard]] khaoz_status submit(token transfer, std::span<const token> textures,
-                                      khaoz_render_refusal* refusal = nullptr) const {
-        return khaoz_assets_staged_submit(scene.renderer, transfer, textures.data(),
-                                          static_cast<uint32_t>(textures.size()), refusal);
-    }
-
-    [[nodiscard]] bool ready(token transfer) const {
-        uint32_t result = 2;
-        ok(khaoz_assets_staged_ready(scene.renderer, transfer, &result, nullptr));
-        return result == 1;
-    }
-
-    [[nodiscard]] token create_material(const khaoz_assets_material_desc& desc = material_request()) const {
-        token result{};
-        ok(khaoz_assets_material_create(scene.renderer, &desc, &result, nullptr));
-        return result;
-    }
-
-    [[nodiscard]] std::vector<std::byte> read(token asset, uint32_t stream, std::size_t size) const {
-        std::vector<std::byte> bytes(size);
-        ok(khaoz_assets_stream_read(scene.renderer, asset, stream, bytes.data(), static_cast<uint32_t>(size), nullptr));
-        return bytes;
-    }
-
-    void release(std::initializer_list<token> assets) const {
-        REQUIRE(state().gpu.drain());
-        for (const auto asset : assets)
-            ok(khaoz_assets_release(scene.renderer, asset, nullptr));
-    }
-
-    const assets_fixture scene;
-};
-
-template <class Test> void on_vulkan(Test test) {
-    khaoz::gpu::test::headless device;
-    {
-        const staged_scene scene(device.id, false);
-        test(scene);
-    }
-    device.verify_and_close();
-}
-
-values refused(const khaoz_render_refusal& refusal, khaoz_assets_reason reason, uint32_t field) {
-    CHECK(refusal.reason == reason);
-    CHECK(refusal.block_index == field);
-    return {refusal.expected, refusal.actual};
-}
-
-values field_refused(const khaoz_render_refusal& refusal, khaoz_assets_field field) {
-    return refused(refusal, KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD, static_cast<uint32_t>(field));
 }
 
 auto bits(const khaoz::render::mesh_shadow_bounds& bounds) {
@@ -247,7 +113,7 @@ void check_staged_material(const staged_scene& stage) {
     ok(khaoz_assets_texture_create(renderer, &image, &plain, nullptr));
     const auto staged = stage.begin_texture(image);
     const auto single = stage.begin_texture(texture_request(KHAOZ_ASSETS_MIPS_NONE));
-    const auto transfer = stage.begin(request(KHAOZ_ASSETS_TRANSFER));
+    const auto transfer = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
     const auto pixels = std::as_bytes(std::span{texels});
     stage.write_all(staged, KHAOZ_ASSETS_STREAM_TEXELS, pixels, 12);
     stage.write_all(single, KHAOZ_ASSETS_STREAM_TEXELS, pixels, pixels.size());
@@ -293,12 +159,12 @@ void check_staged_material(const staged_scene& stage) {
 }
 
 TEST_SUITE("RenderStagedAssets") {
-    TEST_CASE("AStagedMeshEqualsItsPlainLoad") { on_vulkan(check_staged_equals_plain); }
+    TEST_CASE("AStagedMeshEqualsItsPlainLoad") { with_staged_scene(check_staged_equals_plain); }
 
-    TEST_CASE("StagedTexturesAndGlowMakeAnOrdinaryMaterial") { on_vulkan(check_staged_material); }
+    TEST_CASE("StagedTexturesAndGlowMakeAnOrdinaryMaterial") { with_staged_scene(check_staged_material); }
 
     TEST_CASE("AStreamTakesOnlyItsNextBytesAndARefusalLeavesIt") {
-        on_vulkan([](const staged_scene& stage) {
+        with_staged_scene([](const staged_scene& stage) {
             const auto lanes = model_vertices(1);
             const auto bytes = std::as_bytes(std::span{lanes});
             const auto material = stage.create_material();
@@ -340,7 +206,7 @@ TEST_SUITE("RenderStagedAssets") {
     }
 
     TEST_CASE("AnnouncedContentsAreHeldToTheirBytes") {
-        on_vulkan([](const staged_scene& stage) {
+        with_staged_scene([](const staged_scene& stage) {
             const auto lanes = model_vertices(0);
             const auto mesh = stage.begin_mesh(mesh_of(lanes, 0), sizeof(water_triangle));
             khaoz_render_refusal refusal{};
@@ -376,7 +242,7 @@ TEST_SUITE("RenderStagedAssets") {
     }
 
     TEST_CASE("NothingFinishesBeforeItsLastByteAndItsSmallerLevels") {
-        on_vulkan([](const staged_scene& stage) {
+        with_staged_scene([](const staged_scene& stage) {
             const auto renderer = stage.scene.renderer;
             const auto lanes = model_vertices(0);
             const auto material = stage.create_material();
@@ -395,7 +261,7 @@ TEST_SUITE("RenderStagedAssets") {
             ok(stage.publish(mesh, publication(staged_key, material)));
 
             const auto texture = stage.begin_texture(texture_request());
-            const auto transfer = stage.begin(request(KHAOZ_ASSETS_TRANSFER));
+            const auto transfer = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
             const auto pixels = std::as_bytes(std::span{texels});
             const auto surface = material_request(texture);
             const auto incomplete = [&](khaoz_status status, uint64_t written) {
@@ -423,7 +289,7 @@ TEST_SUITE("RenderStagedAssets") {
     }
 
     TEST_CASE("ARefusedBeginOrPublicationNamesItsField") {
-        on_vulkan([](const staged_scene& stage) {
+        with_staged_scene([](const staged_scene& stage) {
             const auto renderer = stage.scene.renderer;
             const auto lanes = model_vertices(0);
             const auto material = stage.create_material();
@@ -438,7 +304,7 @@ TEST_SUITE("RenderStagedAssets") {
             };
             const auto mesh_refuses = [&](auto edit, khaoz_assets_field field) {
                 auto desc = without_streams(plain_desc);
-                auto staged = request(KHAOZ_ASSETS_MESH);
+                auto staged = staged_request(KHAOZ_ASSETS_MESH);
                 staged.mesh = &desc;
                 edit(desc, staged);
                 return begin_refuses(staged, field);
@@ -451,24 +317,25 @@ TEST_SUITE("RenderStagedAssets") {
                   values{0, 5});
             CHECK(mesh_refuses([&](auto& desc, auto&) { desc.material = material; }, KHAOZ_ASSETS_REFERENCE) ==
                   values{0, material});
-            CHECK(mesh_refuses([](auto& desc, auto&) { desc.program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE; },
-                               KHAOZ_ASSETS_PROGRAM) == values{0, KHAOZ_ASSETS_PROGRAM_GROUND_TILE});
+            constexpr uint32_t no_program = KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT + 1;
+            CHECK(mesh_refuses([](auto& desc, auto&) { desc.program = no_program; }, KHAOZ_ASSETS_PROGRAM) ==
+                  values{KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT, no_program});
             CHECK(mesh_refuses([](auto&, auto& staged) { staged.water_domain_bytes = 60; },
                                KHAOZ_ASSETS_WATER_DOMAIN_BYTES) == values{64, 60});
-            auto wet = request(KHAOZ_ASSETS_TRANSFER);
+            auto wet = staged_request(KHAOZ_ASSETS_TRANSFER);
             wet.water_domain_bytes = 64;
             CHECK(begin_refuses(wet, KHAOZ_ASSETS_WATER_DOMAIN_BYTES) == values{0, 64});
             auto surface = material_request();
-            auto staged = request(KHAOZ_ASSETS_MATERIAL);
+            auto staged = staged_request(KHAOZ_ASSETS_MATERIAL);
             staged.material = &surface;
             surface.roughness = 7;
             CHECK(begin_refuses(staged, KHAOZ_ASSETS_REFERENCE) == values{0, 7});
             surface.roughness = 0;
             surface.alpha_cutoff = std::numeric_limits<float>::infinity();
             begin_refuses(staged, KHAOZ_ASSETS_ALPHA_CUTOFF);
-            CHECK(begin_refuses(request(KHAOZ_ASSETS_SKINNED_MESH), KHAOZ_ASSETS_KIND) ==
+            CHECK(begin_refuses(staged_request(KHAOZ_ASSETS_SKINNED_MESH), KHAOZ_ASSETS_KIND) ==
                   values{KHAOZ_ASSETS_TRANSFER, KHAOZ_ASSETS_SKINNED_MESH});
-            const auto bare = request(KHAOZ_ASSETS_MESH);
+            const auto bare = staged_request(KHAOZ_ASSETS_MESH);
             CHECK(khaoz_assets_staged_begin(renderer, &bare, &begun, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE);
             CHECK(refusal.expected == sizeof(khaoz_assets_mesh_desc));
@@ -508,7 +375,7 @@ TEST_SUITE("RenderStagedAssets") {
     }
 
     TEST_CASE("ACancelledAssetGoesAtEveryPoint") {
-        on_vulkan([](const staged_scene& stage) {
+        with_staged_scene([](const staged_scene& stage) {
             const auto lanes = model_vertices(0);
             const auto desc = mesh_of(lanes, 0);
             const auto pixels = std::as_bytes(std::span{texels});
@@ -519,8 +386,8 @@ TEST_SUITE("RenderStagedAssets") {
             ok(stage.write(texture, KHAOZ_ASSETS_STREAM_TEXELS, 0, pixels.first(20)));
             const auto levels = stage.begin_texture(texture_request());
             ok(stage.write(levels, KHAOZ_ASSETS_STREAM_TEXELS, 0, pixels));
-            const auto submitted = stage.begin(request(KHAOZ_ASSETS_TRANSFER));
-            const auto idle = stage.begin(request(KHAOZ_ASSETS_TRANSFER));
+            const auto submitted = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
+            const auto idle = stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER));
             ok(stage.submit(submitted, std::array{levels}));
             stage.release({untouched, half, texture, idle, submitted, levels});
             for (const auto& [kind, asset] :
@@ -534,7 +401,7 @@ TEST_SUITE("RenderStagedAssets") {
                            std::as_bytes(std::span{indices16}).first(4)));
             const auto open = stage.begin_texture(texture_request());
             ok(stage.write(open, KHAOZ_ASSETS_STREAM_TEXELS, 0, pixels));
-            ok(stage.submit(stage.begin(request(KHAOZ_ASSETS_TRANSFER)), std::array{open}));
+            ok(stage.submit(stage.begin(staged_request(KHAOZ_ASSETS_TRANSFER)), std::array{open}));
         });
     }
 }

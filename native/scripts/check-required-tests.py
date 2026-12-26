@@ -12,8 +12,11 @@ import xml.etree.ElementTree as ET
 
 # Callers load this file with runpy, which leaves this folder off the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_gpu_fault_parts import FAULT_PARTS, required_rows_by_part
 from native_source import NATIVE
 from native_stage import domain_set
+
+RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
@@ -311,9 +314,8 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
 } | {
-    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
-    for feature, drawn_as in (("Texture", "model"), ("Texture", "bounded water"), ("Texture", "silhouette"),
-                              ("Texture", "outline"), ("Texture", "skinned outline"), ("ProgressiveUpload", "ground"))
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(drawnAs: "{drawn_as}")'
+    for drawn_as in ("model", "bounded water", "silhouette", "outline", "skinned outline")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -532,14 +534,12 @@ FOLIAGE_CASES = {
     for path in ("submissions", "dropped", "refused", "later view", "released", "late motion", "resized", "first sight", "disposed",
                  "unloaded", "handed back")
 } | {
-    FOLIAGE_CLASS + f"FoliageThatComesPreparedStillRefusesTheFrame(casts: {casts})" for casts in ("False", "True")
-} | {
     FOLIAGE_CLASS + f'FoliageFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("repeated frames", "still against rigid", "wind", "interactor", "separate submissions",
                     "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
                     "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
                     "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion",
-                    "crowded lamps")
+                    "prepared motion", "prepared cutout motion", "crowded lamps")
 }
 FOLIAGE_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageShadowTests."
 FOLIAGE_SHADOW_CASES = {
@@ -548,27 +548,45 @@ FOLIAGE_SHADOW_CASES = {
 } | {
     FOLIAGE_SHADOW_CLASS + f'CastingPlantsRedrawTheMapsInTheFramesOfManaged(path: "{path}")'
     for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded",
-                 "resource released")
+                 "resource released", "anchored shade then light", "anchored released", "anchored part released")
 } | {
     FOLIAGE_SHADOW_CLASS + f'FoliageShadowFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("displaced", "camera wind fade", "without casters", "cutout", "off camera and removed", "ground cover",
-                    "lamp at rest", "aged scene")
+    for fixture in ("displaced", "camera wind fade", "prepared camera wind fade", "prepared cutout wind fade", "without casters",
+                    "cutout", "prepared cutout", "prepared lamp at rest", "prepared lamp with a box", "off camera and removed",
+                    "ground cover", "lamp at rest", "aged scene")
 }
 UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
 UPLOAD_CASES = {
     UPLOAD_CLASS + f"AMeshStagedOverManyUpdatesMatchesManaged(plainFirst: {plain_first})"
     for plain_first in ("True", "False")
 } | {
-    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(end: "{end}", expected: "{expected}")'
+    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(payload: "{payload}", end: "{end}", expected: "{expected}")'
+    for payload, ends in (("model", (("the same twice", "00 00 11"), ("first owner cancelled", "00 00 11"))), ("ground", ()),
+                          ("plants", (("a part is gone", "0 1"),)))
     for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
-                          ("read by a list", "0 1"), ("the same twice", "00 00 11"),
-                          ("first owner cancelled", "00 00 11"), ("scene closed", "0000 1111"))
+                          ("read by a list", "0 1"), ("scene closed", "0000 1111"), *ends)
 } | {
     UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
     for close in ("False", "True")
 } | {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("water", "hidden roof")
+    for fixture in ("water", "hidden roof", "focus moved", "handles", "foliage focus", "foliage wind")
+}
+MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
+MAP_UPLOAD_CASES = {
+    MAP_UPLOAD_CLASS + f'AMapThatArrivesInSmallUpdatesMatchesManaged(row: "{row}")' for row in ("plain", "combined")
+} | {
+    MAP_UPLOAD_CLASS + f'MapFamiliesHoldOnNative(variant: "{variant}", aged: {aged})'
+    for variant in ("paint", "props", "roofs", "water", "foliage", "origin")
+    for aged in ("False", "True")
+} | {
+    MAP_UPLOAD_CLASS + f'MapFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("two origins", "a lost patch", "a water notch", "roofs beside a proxy", "two focuses", "closed water",
+                    "textured paint", "a roof proxy without its shadow", "aged roof proxies")
+} | {
+    MAP_UPLOAD_CLASS + f'RoofProxiesHoldOnNative(state: "{state}", mode: {mode}, distance: {distance})'
+    for state, mode, distance in (("visible", "AlwaysVisible", 40), ("hidden", "AlwaysHidden", 40), ("mixed", "Auto", 40),
+                                  ("midpoint", "AlwaysVisible", 30))
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
@@ -1629,10 +1647,12 @@ REQUIRED = {
         "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
-            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
-            for motion, held, wanted, buffers, sets, pipelines in (
-                ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
-                ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, "
+            f"anchored: {anchored})"
+            for motion, held, wanted, buffers, sets, pipelines, anchored in (
+                ("False", 0, 2, 1, 3, 2, "False"), ("True", 0, 2, 1, 5, 2, "False"), ("False", 0, 513, 2, 3, 2, "False"),
+                ("False", 4, 5, 1, 2, 0, "False"), ("True", 4, 5, 1, 2, 0, "False"), ("True", 0, 2, 1, 5, 2, "True"),
+                ("False", 0, 513, 2, 3, 2, "True"))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
@@ -1641,8 +1661,9 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingBatchIsTriedOnceInAFrame(extent: 48)",
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingPlantLeavesTheMapsForTheRetry"
-            f"(lamp: {lamp}, buffers: 1, sets: {sets}, pipelines: {pipelines})"
-            for lamp, sets, pipelines in (("False", 5, 2), ("True", 0, 0))
+            f"(lamp: {lamp}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines}, anchored: {anchored})"
+            for lamp, buffers, sets, pipelines, anchored in (
+                ("False", 1, 5, 2, "False"), ("True", 1, 0, 0, "False"), ("False", 1, 5, 2, "True"), ("True", 0, 0, 1, "True"))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
@@ -1732,14 +1753,21 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-            f"managedSets: {managed})"
-            for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+            f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+            f"sets: {sets}, managedSets: {managed}, managedSamplers: {samplers})"
+            for name, images, buffers, sets, managed, samplers in (
+                ("model", 4, 4, 1, 3, 0), ("pool", 0, 4, 1, 0, 0), ("ground", 1, 4, 1, 1, 1), ("plants", 0, 2, 1, 1, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
-            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+            f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
+            for name, kinds in (("model", (0, 1, 2, 3)), ("ground", (0, 1, 2, 3)), ("plants", (1, 2, 3)))
+            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122)) if kind in kinds
+        ),
+        "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.AMapUploadLeavesNothingWhereverItIsCancelled(input: "{name}", step: {step})'
+            for name, step in (("ground", 1511), ("plants", 487))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -1747,7 +1775,8 @@ REQUIRED = {
             for unloaded in ("skin", "texture", "upload", "burst")
         ),
         "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-        "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 4)",
+        "WhatAFrameDrewGivesItsMemoryBackWithItsReservation(images: 5)",
+        "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALargeArrayTakesTheSecondPlaceAndIsRefusedWithoutOne(side: 1024)",
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
@@ -1860,7 +1889,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
-                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES
+                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
@@ -2142,7 +2171,7 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2158,6 +2187,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         raise ValueError("No native test cases executed")
 
     required = set(REQUIRED[suite])
+    if fault_part is not None:
+        required = required_rows_by_part(required)[fault_part]
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
@@ -2181,6 +2212,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
+    unexpected = sorted(counts.keys() - required) if fault_part is not None else []
+    if unexpected:
+        raise ValueError(f"Unexpected cases in renderer fault part {fault_part}: {unexpected}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:
@@ -2190,6 +2224,14 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     return len(results)
 
 
+def check_fault_artifacts(directory):
+    return sum(
+        check_results(ET.parse(Path(directory) / f"vulkan-render-faults-{part}" / "render-faults.trx").getroot(),
+                      RENDER_FAULT_SUITE, fault_part=part)
+        for part in FAULT_PARTS
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
@@ -2197,7 +2239,11 @@ def main():
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
+    parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
+                        help="renderer fault part, or all when results is the artifact directory")
     args = parser.parse_args()
+    if args.fault_part and args.suite != RENDER_FAULT_SUITE:
+        parser.error(f"--fault-part requires the {RENDER_FAULT_SUITE} suite")
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
@@ -2205,8 +2251,11 @@ def main():
     if args.require_cocoa and args.suite != "ctest":
         parser.error("--require-cocoa requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
-                              rid=args.rid, require_cocoa=args.require_cocoa)
+        if args.fault_part == "all":
+            count = check_fault_artifacts(args.results)
+        else:
+            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
+                                  rid=args.rid, require_cocoa=args.require_cocoa, fault_part=args.fault_part)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

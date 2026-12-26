@@ -112,9 +112,9 @@ class asset_store {
     resource_token create_texture_array(const khaoz_assets_texture_array_desc& desc) {
         return ground_.arrays().create(desc);
     }
-    resource_token create_ground_material(const khaoz_assets_ground_material_desc& desc) {
-        return ground_.create(desc, rigid_.bindings());
-    }
+    resource_token create_ground_material(const khaoz_assets_ground_material_desc& desc);
+    void read_ground(resource_token token, void* bytes, uint32_t byte_count) const;
+    void read_array_level(resource_token token, array_level source, void* pixels, uint32_t pixel_bytes) const;
     [[nodiscard]] ground_material_store& ground() noexcept { return ground_; }
     resource_token create_foliage_batch(const khaoz_assets_foliage_batch_desc& desc) { return foliage_.create(desc); }
     [[nodiscard]] foliage_batch_store& foliage() noexcept { return foliage_; }
@@ -130,6 +130,8 @@ class asset_store {
     void unpublish_mesh(resource_token token);
     void attach_water_domain(resource_token mesh, const void* domain, uint32_t bytes);
     void release(resource_token token);
+    // What the water sets of a recording can name of an asset: the domain of a mesh, a field or nothing.
+    [[nodiscard]] uint64_t water_resource(resource_token token) const noexcept;
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
     // Ground has no material a plant could draw with.
     [[nodiscard]] std::optional<mesh_view> plant_mesh(uint64_t caller_key) const;
@@ -247,12 +249,19 @@ class asset_store {
     [[nodiscard]] material_entry describe_material(const khaoz_assets_material_desc& desc) const;
     static void require_mesh_streams(const khaoz_assets_mesh_desc& desc, stream_source source);
     [[nodiscard]] static held_stream stream_of(const mesh_entry& mesh, uint32_t stream) noexcept;
+    [[nodiscard]] held_stream instances_of(resource_token batch, uint32_t stream) const;
     void keep_material(resource_token token, material_entry& material);
+    void require_ground_arrays(const khaoz_assets_ground_material_desc& desc) const;
     [[nodiscard]] std::map<uint64_t, mesh_name>::iterator claim_mesh_key(uint64_t key, resource_token token);
     resource_token begin_texture(const khaoz_assets_texture_desc& desc);
     resource_token begin_material(const khaoz_assets_material_desc& desc);
     resource_token begin_mesh(const khaoz_assets_mesh_desc& desc, uint32_t water_domain_bytes);
+    resource_token begin_texture_array(const khaoz_assets_texture_array_desc& desc);
+    resource_token begin_ground_material(const khaoz_assets_ground_material_desc& desc);
+    resource_token begin_foliage_batch(const khaoz_assets_foliage_batch_desc& desc);
     void publish_material(resource_token token, const khaoz_assets_publish_desc& desc);
+    void publish_ground_material(resource_token token, const khaoz_assets_publish_desc& desc);
+    void publish_foliage_batch(resource_token token, const khaoz_assets_publish_desc& desc);
     void publish_mesh(resource_token token, const khaoz_assets_publish_desc& desc);
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
     [[nodiscard]] rigid_material_bindings material_bindings(const material_entry& material) const;

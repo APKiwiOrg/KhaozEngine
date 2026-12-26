@@ -15,13 +15,16 @@ public sealed partial class NativeScreenEffectsFaultTests
     // The counts are every creation of the first frame that draws the wanted submissions, and each is refused once. Both
     // programs draw, each with a set for its slots and one for its motion, and the opaque one has a frame set of its own.
     // Five submissions outgrow the first buffer, and the slots of 513 need an upload buffer while the frame is recorded.
+    // Anchored plants brought their set and buffers with them, and 513 submissions are refused behind their anchor.
     [NativeRendererFaultTheory]
-    [InlineData(false, 0, 2, 1, 3, 2)]
-    [InlineData(true, 0, 2, 1, 5, 2)]
-    [InlineData(false, 0, 513, 2, 3, 2)]
-    [InlineData(false, 4, 5, 1, 2, 0)]
-    [InlineData(true, 4, 5, 1, 2, 0)]
-    public void ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry(bool motion, int held, int wanted, int buffers, int sets, int pipelines)
+    [InlineData(false, 0, 2, 1, 3, 2, false)]
+    [InlineData(true, 0, 2, 1, 5, 2, false)]
+    [InlineData(false, 0, 513, 2, 3, 2, false)]
+    [InlineData(false, 4, 5, 1, 2, 0, false)]
+    [InlineData(true, 4, 5, 1, 2, 0, false)]
+    [InlineData(true, 0, 2, 1, 5, 2, true)]
+    [InlineData(false, 0, 513, 2, 3, 2, true)]
+    public void ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry(bool motion, int held, int wanted, int buffers, int sets, int pipelines, bool anchored)
     {
         var (managed, native) = (Draw(RendererKind.Managed), Draw(RendererKind.Native));
         Assert.Equal(managed.Select(shot => (shot.Foliage, shot.Frame.State)), native.Select(shot => (shot.Foliage, shot.Frame.State)));
@@ -39,7 +42,7 @@ public sealed partial class NativeScreenEffectsFaultTests
             bool isNative = renderer == RendererKind.Native;
             scene.Post.Hdr.Enabled = true;
             scene.ForceTemporalForTests = motion;
-            var plot = new FoliagePlot(scene, clock: .3f);
+            var plot = new FoliagePlot(scene, clock: .3f, anchored ? gpu.GpuDevice : null);
             var shots = new List<(FoliageFrameStats, SkinMotionShot)>();
             SettleOn(rig, () => plot.Draw(held));
             // A dropped view leaves the plants on the device, and the first recorded one still counts their upload.
@@ -69,10 +72,21 @@ public sealed partial class NativeScreenEffectsFaultTests
             // The packet of a refused record is recorded again as it is.
             scene.Begin();
             plot.Draw(wanted);
-            if (isNative) Assert.False(rig.TryRecordView(DelayBufferFailure));
+            if (isNative)
+            {
+                Assert.False(rig.TryRecordView(DelayBufferFailure, buffers));
+                if (buffers == 2) live--;
+            }
             var made = rig.Created(() => rig.RecordView());
             shots.Add(Shot());
-            Assert.Equal(held == 0 ? FoliagePlot.Bytes : 0, scene.LastFoliageStats.InstanceUploadBytes);
+            Assert.Equal(held == 0 && !anchored ? FoliagePlot.Bytes : 0, scene.LastFoliageStats.InstanceUploadBytes);
+            if (isNative && !motion)
+            {
+                // A later view of the frame finds the same slots and anchors.
+                var first = rig.Pixels();
+                rig.RecordView();
+                Assert.Equal(first, rig.Pixels());
+            }
             for (int i = 0; i < 3; i++)
             {
                 rig.Record(_ => plot.Draw(wanted));
@@ -194,11 +208,11 @@ public sealed partial class NativeScreenEffectsFaultTests
 
         readonly Scene3D _scene;
         readonly MeshHandle _block;
-        readonly FoliageBatch[] _batches;
+        readonly PlantedField[] _fields;
         readonly float _clock;
         int _step;
 
-        internal FoliagePlot(Scene3D scene, float clock)
+        internal FoliagePlot(Scene3D scene, float clock, IGpuDevice? anchoredOn = null)
         {
             (_scene, _clock) = (scene, clock);
             scene.Camera.Frame(new Vector3(0f, .3f, 0f), new Vector3(3f, 1.5f, 3f));
@@ -206,20 +220,20 @@ public sealed partial class NativeScreenEffectsFaultTests
             var mesh = MeshPrimitives.Tile(.12f, 1f);
             Blade = scene.LoadMesh(mesh);
             var glowing = scene.LoadMesh(mesh, new Scene3D.SurfaceMaps(default, default, default, 0f, default, new Vector3(.7f, .3f, .1f)));
-            _batches = [Planted(Blade, 0f), Planted(glowing, .3f)];
+            _fields = [Planted(Blade, 0f), Planted(glowing, .3f)];
+
+            PlantedField Planted(MeshHandle mesh, float along) => new(scene, anchoredOn, [.. Enumerable.Range(0, Plants).Select(plant =>
+                new FoliageInstance(mesh, Matrix4x4.CreateTranslation(.6f * plant - 1.2f + along, 0f, along - .2f * plant), .2f * plant))]);
         }
 
         internal MeshHandle Blade { get; }
-
-        FoliageBatch Planted(MeshHandle mesh, float along) => _scene.CreateFoliageBatch([.. Enumerable.Range(0, Plants).Select(plant =>
-            new FoliageInstance(mesh, Matrix4x4.CreateTranslation(.6f * plant - 1.2f + along, 0f, along - .2f * plant), .2f * plant))], patchSize: 100f);
 
         internal void Draw(int submissions)
         {
             _scene.EffectTimeSeconds = _clock * _step++;
             _scene.Draw(_block, Matrix4x4.CreateTranslation(0f, .3f, .8f), new Color(.6f, .5f, .4f));
             for (int i = 0; i < submissions; i++)
-                _scene.DrawFoliage(_batches[i % 2], Vector3.Zero, new FoliageRenderSettings
+                _fields[i % 2].Draw(new FoliageRenderSettings
                 {
                     DrawRadius = 20f, DistantDensity = 1f, WindStrength = .2f * (i % 5) + .1f, WindDirection = new(1f, i % 3),
                 });

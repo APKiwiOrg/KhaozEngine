@@ -1,6 +1,11 @@
+#include "render/foliage_anchor.hpp"
 #include "render/foliage_images.hpp"
 #include "render/frame_packet.hpp"
 #include "render_assets_fixture.hpp"
+
+#if defined(__unix__) || defined(__APPLE__)
+#include "gpu_wait_control.hpp"
+#endif
 
 #include <doctest/doctest.h>
 
@@ -51,15 +56,24 @@ struct batch_request {
                 static_cast<uint32_t>(instances.size()),
                 sizeof(instances),
                 static_cast<uint32_t>(patches.size()),
-                sizeof(patches)};
+                sizeof(patches),
+                0,
+                0,
+                {}};
     }
 };
 
 // A batch without a buffer, for what the packet reads of it.
-foliage_batch_lookup one_batch(const batch_request& request) {
+template <bool Anchored = false> foliage_batch_lookup one_batch(const batch_request& request) {
     return {&request, [](const void* context, uint64_t key) noexcept {
-                return key == batch_key ? foliage_batch_view{7, {}, static_cast<const batch_request*>(context)->patches}
-                                        : foliage_batch_view{};
+                static foliage_anchor somewhere;
+                foliage_batch_view batch;
+                if (key != batch_key)
+                    return batch;
+                batch.token = 7;
+                batch.patches = static_cast<const batch_request*>(context)->patches;
+                batch.anchor = Anchored ? &somewhere : nullptr;
+                return batch;
             }};
 }
 
@@ -152,6 +166,25 @@ TEST_SUITE("RenderFoliage") {
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_COUNT, casters, 0, {1, 0}});
         CHECK(refusal([](auto& packet) { packet.casters = foliage_packet::whole_patch(0); }) ==
               refused_row{KHAOZ_RENDER_REASON_FOLIAGE_CASTER, casters, 0, {KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS, 0}});
+        // A row and its batch agree on where the plants stand.
+        constexpr uint64_t anchored = KHAOZ_RENDER_FOLIAGE_ANCHORED;
+        const auto stand = [](foliage_packet& packet) {
+            packet.casters.flags |= KHAOZ_RENDER_FOLIAGE_ANCHORED;
+            for (auto& row : packet.draws)
+                row.flags |= KHAOZ_RENDER_FOLIAGE_ANCHORED;
+        };
+        CHECK(refusal([](auto& packet) { packet.draws[2].flags = KHAOZ_RENDER_FOLIAGE_ANCHORED; }) ==
+              refused_row{KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR, draws, 2, {0, anchored}});
+        {
+            foliage_packet packet;
+            stand(packet);
+            packet.casters.flags = KHAOZ_RENDER_FOLIAGE_UNCULLED;
+            frame_packet frame;
+            CHECK(read(packet, one_batch<true>(batch), frame) ==
+                  refused_row{KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR, casters, 0, {anchored, 0}});
+            stand(packet);
+            CHECK(read(packet, one_batch<true>(batch), frame) == refused_row{});
+        }
         // Nobody knows the patches of a batch that is gone, and nothing draws them.
         CHECK(refusal([](auto& packet) {
                   packet.draws[1].batch_key = batch_key + 1;
@@ -216,26 +249,24 @@ TEST_SUITE("RenderFoliage") {
               }) == rows{0, 1, 2, 3});
     }
 
-    TEST_CASE("NativeDrawsFoliageThatStandsAtNoAnchor") {
+    TEST_CASE("NativeDrawsFoliageWithAndWithoutAnAnchor") {
         const batch_request batch;
-        const auto unported = [&](auto edit) {
+        const auto unported = [&](foliage_batch_lookup batches, uint32_t flags) {
             foliage_packet packet;
-            edit(packet);
+            packet.casters.flags = flags;
+            for (auto& row : packet.draws)
+                row.flags = flags;
             frame_packet frame;
-            REQUIRE(read(packet, one_batch(batch), frame) == refused_row{});
+            REQUIRE(read(packet, batches, frame) == refused_row{});
             frame.post.flags = KHAOZ_RENDER_POST_HDR;
-            frame.foliage_batches = one_batch(batch);
+            frame.foliage_batches = batches;
             prepared_frame prepared;
             frame.pack(prepared, KHAOZ_GPU_BACKEND_VULKAN);
+            CHECK(prepared.images.foliage.queued);
             return prepared.first_unported_feature();
         };
-        CHECK(unported([](auto&) {}) == 0);
-        CHECK(unported([](auto& packet) { packet.casters.flags = KHAOZ_RENDER_FOLIAGE_ANCHORED; }) ==
-              KHAOZ_RENDER_FEATURE_FOLIAGE);
-        CHECK(unported([](auto& packet) {
-                  packet.draws[3].batch_key = 0;
-                  packet.draws[3].flags = KHAOZ_RENDER_FOLIAGE_ANCHORED;
-              }) == KHAOZ_RENDER_FEATURE_FOLIAGE);
+        CHECK(unported(one_batch(batch), 0) == 0);
+        CHECK(unported(one_batch<true>(batch), KHAOZ_RENDER_FOLIAGE_ANCHORED) == 0);
     }
 }
 
@@ -298,6 +329,9 @@ TEST_SUITE("RenderAssets") {
                           KHAOZ_ASSETS_PATCH_VALUE) == bounds{0, bits(infinite)});
             CHECK(refuses([](auto& request, auto&) { request.patches[1].flags = 4; }, KHAOZ_ASSETS_PATCH_FLAGS) ==
                   bounds{3, 4});
+            CHECK(refuses([](auto&, auto& desc) { desc.flags = 2; }, KHAOZ_ASSETS_FLAGS) == bounds{1, 2});
+            CHECK(refuses([](auto&, auto& desc) { desc.reserved = 7; }, KHAOZ_ASSETS_RESERVED) == bounds{0, 7});
+            CHECK(refuses([](auto&, auto& desc) { desc.anchor[2] = 9; }, KHAOZ_ASSETS_ANCHOR) == bounds{0, 9});
             CHECK(lookup(batch_key).token == 0);
 
             const batch_request request;
@@ -376,3 +410,39 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST_SUITE("RenderDeviceLimits") {
+    TEST_CASE("AMistakeInABatchIsNamedBeforeTheDeviceCanRefuse") {
+        const khaoz::gpu::test::wait_control control;
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            batch_request request;
+            khaoz_render_resource_token batch{};
+            const auto refuses = [&](const khaoz_assets_foliage_batch_desc& desc) {
+                khaoz_render_refusal refusal{};
+                CHECK(khaoz_assets_foliage_batch_create(scene.renderer, &desc, &batch, &refusal) != KHAOZ_OK);
+                return refusal;
+            };
+            const auto standing = request.desc();
+            ok(khaoz_assets_foliage_batch_create(scene.renderer, &standing, &batch, nullptr));
+
+            for (const uint32_t flags : {0U, uint32_t{KHAOZ_ASSETS_FOLIAGE_ANCHORED}}) {
+                control.invoke(gpu_fixture_command::fail_next_buffer_creation);
+                auto desc = request.desc();
+                desc.flags = flags;
+                CHECK(refuses(desc).reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+                desc.caller_key = 0;
+                CHECK(refuses(desc).block_index == KHAOZ_ASSETS_CALLER_KEY);
+                desc.caller_key = batch_key + 1;
+                request.instances[2][23] = infinite;
+                CHECK(refuses(desc).block_index == KHAOZ_ASSETS_INSTANCES);
+                request.instances[2][23] = 1;
+                CHECK(refuses(desc).reason == KHAOZ_ASSETS_REASON_GPU_FAILURE);
+            }
+        }
+        device.verify_and_close();
+    }
+}
+#endif

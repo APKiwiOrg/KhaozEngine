@@ -7,6 +7,30 @@ using static KhaozEngine.Native.Interop.khaoz_assets_foliage_patch_flags;
 
 namespace KhaozEngine.Render3D.Internal;
 
+/// <summary>The native batch of an admitted upload until the scene publishes it, or zero for foliage without a plant.</summary>
+internal sealed class NativeStagedFoliage(NativeRendererHandle renderer, ulong batch) : IDisposable
+{
+    internal ulong Batch { get; private set; } = batch;
+
+    internal SceneUploadTarget Open() => new NativeStreamTarget(renderer, Batch, khaoz_assets_stream.KHAOZ_ASSETS_STREAM_INSTANCES);
+
+    /// <summary>The scene owns the batch from here on.</summary>
+    internal ulong Take()
+    {
+        ulong taken = Batch;
+        Batch = 0;
+        return taken;
+    }
+
+    public void Dispose() => renderer.ReleaseAsset(Take());
+}
+
+/// <summary>Counts the bytes of a block that the native renderer fills itself.</summary>
+internal sealed class RendererFilledTarget : SceneUploadTarget
+{
+    internal override void Write(byte[] bytes, int offset, int count) { }
+}
+
 internal sealed partial class NativeSceneAssets
 {
     /// <summary>Hands a batch its native instances once. A batch the GPU has no room for keeps its packed copy, and the next view tries again.</summary>
@@ -25,9 +49,25 @@ internal sealed partial class NativeSceneAssets
         }
     }
 
+    internal NativeStagedFoliage StageFoliage(ScenePreparedFoliage prepared)
+    {
+        var layout = prepared.Layout!;
+        return new(renderer, layout.Instances.Length == 0 ? 0
+            : renderer.BeginFoliageBatch(layout.Instances.Length, PackPatches(layout.Patches), prepared.Anchor));
+    }
+
+    /// <summary>Takes over the written plants of an admitted upload. A batch without a plant never reaches a packet.</summary>
+    internal void PublishFoliage(FoliageBatch batch, NativeStagedFoliage staged)
+    {
+        if (staged.Batch == 0) return;
+        renderer.PublishFoliageBatch(staged.Batch, batch.PacketKey);
+        batch.NativeToken = staged.Take();
+    }
+
     internal void RetireFoliage(FoliageBatch batch, GpuRetireQueue retire)
     {
-        if (batch.NativeToken == 0) return;
+        // The batches of a closed renderer left with it.
+        if (batch.NativeToken == 0 || renderer.IsClosed) return;
         renderer.UnpublishFoliageBatch(batch.NativeToken);
         retire.Retire(new AssetRetirement(renderer, batch.NativeToken));
         batch.NativeToken = 0;

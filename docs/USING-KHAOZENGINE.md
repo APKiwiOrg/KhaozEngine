@@ -747,7 +747,9 @@ After native 3D recording, bind the window framebuffer again before recording su
 A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
-`FoliageBatch` with the shadows it casts. It also draws colour-only display billboards, beams and trails.
+`FoliageBatch` with the shadows it casts. It also draws display and textured billboards, beams, trails, overlays,
+procedural and flipbook particles, ground telegraphs and distortion. A frame is still refused for lit
+visibility and for a live mesh or skin whose material maps name a texture the scene does not hold.
 A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
 does, and so does one with ground of its own and foliage that was published with a resource. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.

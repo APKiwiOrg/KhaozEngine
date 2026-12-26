@@ -724,8 +724,11 @@ with the managed uploads. Two more pairs draw other blobs and decals in a second
 size in the same open command list.
 A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
 directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
-Each row compares two frames against Managed on the same backend. Billboards, beams, trails and overlay meshes have
-pairs of their own outside this matrix. Particles are still refused.
+Each row compares two frames against Managed on the same backend. Billboards, beams, trails, overlay meshes
+and particles have pairs of their own outside this matrix. Particle pairs check the instance and uniform
+uploads and the atlas-pair runs on every frame. The direct fixtures also exercise particles in temporal debug
+views and at a far render origin. A frame is still refused for lit visibility and for a live mesh or skin
+whose material maps name a texture the scene does not hold.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
 `TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
 without starting a native tile read or its edit journal.

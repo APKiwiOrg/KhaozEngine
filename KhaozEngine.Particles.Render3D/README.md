@@ -21,7 +21,8 @@ Both live in the `KhaozEngine.Particles` namespace on purpose, so the `using` yo
   `ParticleEffectPlayer`, one `ParticleLook` per phase. `looks.Length` must equal `player.PhaseCount`.
   The one `lightBudget` is shared across the whole effect and spent phase by phase.
 
-Immediate-mode: call once per frame inside the 3D pass.
+Immediate-mode: call once per frame inside the 3D pass. Both Render3D renderers draw the same procedural
+and flipbook sprites, including optional motion sheets, from these queues.
 
 ## `ParticleLook`
 

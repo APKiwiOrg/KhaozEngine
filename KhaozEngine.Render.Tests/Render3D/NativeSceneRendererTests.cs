@@ -202,6 +202,14 @@ public sealed partial class NativeSceneRendererTests
             NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
             scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
             scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
+            NativeRendererParticleTests.DrawShapes(scene, Vector3.Zero, 68);
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = Vector3.UnitY,
+                Size = .35f,
+                Color = Color.White,
+                Flipbook = new ParticleFlipbook(billboardTexture, 1, 1),
+            });
             scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
@@ -237,6 +245,14 @@ public sealed partial class NativeSceneRendererTests
             NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
             scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
             scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
+            NativeRendererParticleTests.DrawShapes(scene, Vector3.Zero, 68);
+            scene.DrawParticle(new ParticleSprite
+            {
+                Position = Vector3.UnitY,
+                Size = .35f,
+                Color = Color.White,
+                Flipbook = new ParticleFlipbook(billboardTexture, 1, 1),
+            });
             scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();

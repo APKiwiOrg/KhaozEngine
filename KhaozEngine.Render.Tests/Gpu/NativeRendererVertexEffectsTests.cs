@@ -231,7 +231,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             }
             var fog = new AtmosphereFogGoldenTests(scene);
             if (fixture == "display fog") fog.Golden_DisplayBillboardFogUsesTonemappedHorizon();
-            else if (fixture == "additive fog") fog.VerifyAdditiveEffectFog(includeParticle: false);
+            else if (fixture == "additive fog") fog.VerifyAdditiveEffectFog(includeParticle: true);
             else fog.VerifyAtmosphericBlendModes([fixture == "textured fog" ? "textured" : "trail"]);
             CheckValidation(scene.GpuDevice);
         }

@@ -298,6 +298,9 @@ not held to that value. They compare two code paths that legitimately differ by 
 The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decoding, statistics,
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
+Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
+renderer in code, so a change of the engine default does not change what either measures.
+
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
@@ -629,7 +632,7 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
+  those within the usual 0.01, and both draw with the managed renderer. A red golden is a difference between the backends on one GPU. A fault of the renderer
   cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
   grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
   scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of

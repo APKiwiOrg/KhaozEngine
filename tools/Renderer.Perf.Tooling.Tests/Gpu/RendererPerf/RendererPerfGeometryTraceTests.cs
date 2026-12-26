@@ -280,7 +280,7 @@ public sealed class RendererPerfGeometryTraceTests
             var shadows = new ShadowSettings { Mode = ShadowMode.ShadowMap, ShadowCascadeCount = 4, ShadowMapResolution = 64 };
             shadows.PointShadows.MaxStaticRebuildsPerFrame = 1;
             shadows.PointShadows.MaxDynamicLightsPerFrame = 1;
-            Scene = new Scene3D(_device, _target.Outputs, shadows) { UseGpuSkinning = gpu, FrustumCulling = false };
+            Scene = new Scene3D(_device, _target.Outputs, shadows, renderer: RendererKind.Managed) { UseGpuSkinning = gpu, FrustumCulling = false };
             Scene.Post.Atmosphere = AtmosphereSettings.Earth(); Scene.Post.Atmosphere.Enabled = true;
             Scene.Post.Background = BackgroundMode.Sky;
             // Keep the recorded geometry trace on the display-grid workload.

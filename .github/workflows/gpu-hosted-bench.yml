@@ -224,6 +224,7 @@ jobs:
       KE_GPU_TESTS: '1'
       KE_COVERAGE_COST_UNIT: ${{ inputs.coverage-cost-unit }}
       KE_GRAPHICS_BACKEND: ${{ matrix.backend }}
+      KE_RENDERER: managed
       KE_D3D11_ADAPTER: NVIDIA
       KE_VULKAN_DEVICE: discrete
       KE_VULKAN_REQUIRED: ${{ matrix.backend == 'vulkan-native' && '1' || '' }}

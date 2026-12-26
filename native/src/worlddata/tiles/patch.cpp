@@ -4,6 +4,7 @@
 #include "manifest_rows.hpp"
 #include "region_read.hpp"
 #include "region_rows.hpp"
+#include "version_facts.hpp"
 #include "wire.hpp"
 
 #include <algorithm>
@@ -169,6 +170,35 @@ void stage_body(transaction& tx, const version& previous, region_block& body, st
                                  sha256(std::as_bytes(std::span(*canonical)))},
                cause);
     else
+        tx.remove(key, cause);
+}
+
+/// Keeps the block of the stray objects in step with the bodies that the patch leaves in the world.
+void stage_strays(transaction& tx, const version& previous, const khaoz_tiles_patch_desc& d,
+                  const std::vector<live_region>& regions) {
+    std::set<block_key> replaced;
+    bool held = false, lost = false;
+    auto cause = change_cause::residency;
+    for (size_t i = 0; i < regions.size(); ++i) {
+        const auto& delta = d.regions[i];
+        // A kept row can still name a region whose body stays.
+        if (delta.action == KHAOZ_TILES_KEEP)
+            continue;
+        const auto& row = regions[i];
+        const auto* old = find_region(previous, row.coord);
+        const bool before = old && holds_stray(*old);
+        const bool after = row.body && holds_stray(*row.body);
+        if (before != after && delta.cause == KHAOZ_WORLDSTORE_EDIT)
+            cause = change_cause::edit;
+        held = held || after;
+        lost = lost || (before && !after);
+        replaced.insert(tile_key(region_kind, row.coord));
+    }
+    const auto key = tile_key(strays_kind);
+    // The base already has the right answer unless one of its strays went away.
+    if (held)
+        tx.set(key, stray_objects{}, cause);
+    else if (lost && !stores_stray(previous, replaced))
         tx.remove(key, cause);
 }
 
@@ -428,6 +458,7 @@ khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_
         tx.replace(tile_key(catalog_kind), std::move(*image.catalog), change_cause::edit);
     } else
         tx.remove(tile_key(catalog_kind), change_cause::edit);
+    stage_strays(tx, *snapshot, d, image.regions);
     if (!stage_rows(tx, *snapshot, d, image, next, refusal))
         return refusal.admission_reason ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
     khaoz_tiles_publication_info info{next.lineage, 0, next.binding, next.selection, 0};

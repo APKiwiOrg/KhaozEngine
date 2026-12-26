@@ -2,7 +2,10 @@ render.Abi.Descriptors
 render.Cpu.Packers
 render.Cpu.SkinnedPacker
 render.Cpu.SkinDeform
+render.Cpu.SkinMotion
 render.Cpu.GroundDecals
+render.Cpu.Highlights
+render.Cpu.OutlinePoses
 render.Cpu.AmbientOcclusion
 render.Cpu.DirectionalCascades
 render.Cpu.PointLights
@@ -15,9 +18,11 @@ render.Device.Gfx
 render.Device.Programs
 render.Device.Resources
 render.Device.SkinnedAssets
+render.Device.GroundMaterials
 render.Device.Destroy
 render.Device.Limits
 render.Device.Assets
+render.Device.StagedAssets
 render.Cpu.RecordingSlots
 render.Cpu.OutputLayout
 render.Device.TargetPipelines
@@ -27,3 +32,6 @@ render.Device.RecordingPass
 render.Device.PointCasterIndex
 render.Device.PointFaceRing
 render.Cpu.Water
+render.Cpu.InteriorCut
+render.Cpu.Foliage
+render.Cpu.FoliageShadows

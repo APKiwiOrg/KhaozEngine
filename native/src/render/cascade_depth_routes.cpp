@@ -1,6 +1,7 @@
 #include "cascade_depth_routes.hpp"
 
 #include "directional_cascade_images.hpp"
+#include "interior_cut_pass.hpp"
 #include "renderer_state.hpp"
 #include "shadow_caster_streams.hpp"
 
@@ -32,29 +33,34 @@ cascade_route route_for(shadow_cast_kind kind, bool masked) noexcept {
     return kind == shadow_cast_kind::dissolving ? cascade_route::dissolve : cascade_route::opaque;
 }
 
+gfx::pipeline_desc cascade_caster_pipeline(std::span<const gfx::vertex_stream> streams,
+                                           std::span<const gfx::vertex_attribute> attributes,
+                                           gfx::cull_mode cull) noexcept {
+    return {.streams = streams, .attributes = attributes, .colors = atlas_colors, .depth = atlas_depth, .cull = cull};
+}
+
 void cascade_depth_routes::ensure(pass_context& context, cascade_route route, gfx::buffer_handle cascades) {
     const auto gpu = context.renderer.gpu;
     auto& entry = entries_.at(index(route));
     const bool solid = route == cascade_route::opaque;
     if (entry.cascades.borrow().id() == 0) {
-        const gfx::pipeline_desc description{
-            .streams = caster_streams,
-            .attributes = solid ? std::span<const gfx::vertex_attribute>{solid_caster_attributes}
-                                : std::span<const gfx::vertex_attribute>{dissolving_caster_attributes},
-            .colors = atlas_colors,
-            .depth = atlas_depth,
-            .cull = cuts_out(route) ? gfx::cull_mode::none : gfx::cull_mode::front};
+        const auto description =
+            cascade_caster_pipeline(caster_streams,
+                                    solid ? std::span<const gfx::vertex_attribute>{solid_caster_attributes}
+                                          : std::span<const gfx::vertex_attribute>{dissolving_caster_attributes},
+                                    cuts_out(route) ? gfx::cull_mode::none : gfx::cull_mode::front);
         entry.pipeline = &context.pipeline({programs.at(index(route)), {}, cascade_window}, description);
         entry.cascades =
             gpu.create_set(entry.pipeline->layout(0),
                            std::array{gfx::resource_binding{cascades.id(), 0, solid ? 64 : cascade_depth_slot_bytes}});
     }
-    if (!solid && interior_.borrow().id() == 0) {
-        const auto& rigid = context.renderer.rigid;
-        interior_ = gpu.create_set(entry.pipeline->layout(interior_slot(route)),
-                                   std::array{gfx::resource_binding{rigid.placeholder(14).id()},
-                                              gfx::resource_binding{rigid.point_sampler().id()}});
-    }
+    if (!solid && interior_layout_.id() == 0)
+        interior_layout_ = entry.pipeline->layout(interior_slot(route));
+}
+
+void cascade_depth_routes::bind_interior(pass_context& context) {
+    if (interior_layout_.id() != 0)
+        interior_set_ = interior_cut_set(context, "shadow.cascade-interior", interior_layout_);
 }
 
 void cascade_depth_routes::bind(const gfx::recorder& commands, cascade_route route, uint32_t cascade) const {
@@ -62,7 +68,7 @@ void cascade_depth_routes::bind(const gfx::recorder& commands, cascade_route rou
     entry.pipeline->bind(commands, std::array{gfx::graphics_set_binding{0, entry.cascades.borrow(),
                                                                         cascade * cascade_depth_slot_bytes}});
     if (route != cascade_route::opaque)
-        commands.set_resource_set(interior_slot(route), interior_.borrow());
+        commands.set_resource_set(interior_slot(route), interior_set_);
 }
 
 gfx::owned_handle<gfx::object_kind::resource_set>
@@ -75,7 +81,6 @@ cascade_depth_routes::create_albedo_set(const pass_context& context, cascade_rou
 }
 
 void cascade_depth_routes::abandon() noexcept {
-    interior_.abandon();
     for (auto& entry : entries_)
         entry.cascades.abandon();
 }

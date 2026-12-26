@@ -184,6 +184,9 @@ namespace KhaozEngine.Game
         /// </summary>
         public bool SuppressCrashReportFile;
 
+        /// <summary>Turns off the error box that tells the player why the window or the graphics can't start (default false). <see cref="StartupFailureStrings"/> has its texts.</summary>
+        public bool SuppressStartupFailureMessage;
+
         /// <summary>
         /// Opt OUT of the built-in diagnostics HUD (default <c>false</c>, i.e. the HUD is ON). By default
         /// <see cref="GameApp"/> wires a <see cref="KhaozEngine.Gui.DiagnosticsHud"/> (FPS / frame-ms / heap,

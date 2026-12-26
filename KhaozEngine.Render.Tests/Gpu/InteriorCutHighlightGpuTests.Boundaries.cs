@@ -100,7 +100,7 @@ public sealed partial class InteriorCutHighlightGpuTests
             Scene.InteriorCut = field;
             Scene.ForceTemporalForTests = mode == BoundaryMode.SilhouetteTemporal;
             Scene.CameraCut();
-            byte[] pixels = Fixture.Frame((s, _) =>
+            byte[] pixels = Capture((s, _) =>
             {
                 if (!draw) return;
                 Matrix4x4 world = (vertical ? new Matrix4x4(0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1) : Matrix4x4.Identity)

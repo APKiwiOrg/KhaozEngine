@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 
 namespace KhaozEngine.Tests.WorldData.Tiles.Oracle;
 
@@ -213,6 +214,56 @@ internal static class SourceInventory
             "2dc0d52a09ed10b455a0bda6d921772b202e51d026c71e6104d33c8146195878"),
     ];
 
+    internal static readonly Pin[] CoverSources =
+    [
+        new("KhaozEngine.TileWorld.Render3D/TileFoliageSurface.cs", "06ad3fd3c1e1a2b738bc2f8a60a13babc31bbab2",
+            "ed09eb0f4e39b7c0450e877d56d0ca3017b115f2fadbad543b071dffb032d2c5"),
+        new("KhaozEngine.TileWorld.Render3D/TileCoverObjectIndex.cs", "7cae991f6ce634a4ba6fc4dbae29855f1c1b84c7",
+            "a32156f68d08e15788b8f20f9160c07e36d197dfe0e76a3ab858f54744cdcd35"),
+        new("KhaozEngine.TileWorld.Render3D/TileFoliageDecision.cs", "79e4a6e2ad5838c436c805859f513b13eebcca0f",
+            "e466c79700f27f59ac25fc9a5a1298cc5293ddd03dd839cb4a73fb944d39e64e"),
+        new("KhaozEngine.TileWorld.Render3D/TileGroundMesher.cs", "6e384ff12c70e1108fad50281ca5bb35c55a528b",
+            "09cbd1f96616a8ec64fb8d81f1940cd553df04aa1d0fe42862d54d4224ee6456"),
+    ];
+
+    internal static readonly Pin[] CoverChannelSources =
+    [
+        new("KhaozEngine.TileWorld.Render3D/TileCoverBuildInput.cs", "00efb15c329cc8b93b8bf6a25f83f4e3db2e2e36",
+            "69425c2a76099196fdd26b5f20db506836ee6dd3a225699708ced39e771275ad"),
+        new("KhaozEngine.Terrain/GroundCoverDistribution.cs", "cdbf58145933b41ceeb4f04cb796772d82bb2ddb",
+            "ac7ea1bb3b35a6212a696ea3763efee5795e2f8d0d0f7e6186c132ef55387481"),
+        new("KhaozEngine.Terrain/GroundCoverCandidateEvaluator.cs", "3aed2ac8fbc248a9934282c80b2a27039562815c",
+            "65ae8bd09d46bf42e377e8e469f6c895739c9459b8a8fc939b0154fd8f207bce"),
+        new("KhaozEngine.Terrain/GroundCoverTrace.cs", "156455b60ff32b805f36ac7c0d3fd7ed56ace742",
+            "c30d2e17bb900f7f4c0b021b63c4ad5f0a18d81622ce68cff6dfc4aa2119ee01"),
+        new("native/src/worlddata/terrain/cover.cpp", "3ed544b6ba8ed3262aa8d5ea95e83602a41073d8",
+            "c2b946d89040fa61a7a80dad92b0889f5515d6ac9255c4d39f35cb5e8730d994"),
+    ];
+
+    internal static readonly Pin[] InteriorSources =
+    [
+        new("KhaozEngine.TileWorld/TileWorldInteriors.cs", "3c742e62324c4a49a9215a71c01a39e8f851ce9f",
+            "bc15fe1af12c3411568bf3c86cff63010e8eaa548a2c0d26666a7f81404f1ec5"),
+        new("KhaozEngine.TileWorld/TileInteriorRoofSamples.cs", "ef6a72ecdaadeb38c7756a3f8e1fd1e1e85ccb64",
+            "b9b55b3a5807147f317164c2df9cbf5ea27a3d36e9c112c818cfb146f86b5f5b"),
+        new("KhaozEngine.TileWorld/TileInteriorInputs.cs", "26e02642754a149f7b6232cac7efce165800d536",
+            "5c43e12f2d46f9cedbf2981e5c16624830db386aef1276c6c37bf11fbf1e9c03"),
+        new("KhaozEngine.TileWorld/ITileMeshGeometry.cs", "831eace4bcc8e87ef7eb90db0c740d99f8929748",
+            "dd953d120f1949bae630b0783b5f0b82a75627a4112563b90093ee36c0d8a20b"),
+        new("KhaozEngine.TileWorld/TileWorldValidator.cs", "6a4e6ac883e1bcc305069eb830d33f4739d3c2f3",
+            "c906b6e4a3c93c7abbe2848baa30e88805ccb37f6bb5e986edfd90d15089cec0"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorWindow.cs", "fcdba8150369ecbc2fd48eb8bc1ad0166965d0b3",
+            "9fd98d1ab19aef225c27e9b8806192a2c6d26cc7aeda52c7f6c7fa45f78273a4"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorLattice.cs", "c9d8726cb5aa26b6246bb1b0d2c14407f1c7a19b",
+            "36219cb9bb7496322d9772d535c339dde3c9bc6b93ac6f629c9170226c1753c3"),
+        new("KhaozEngine.Primitives/InteriorCut/IInteriorSource.cs", "1390514386d7510d8ff80eda8f69c9d6b55bdecc",
+            "a634c635a080e3ba576f7f48d612b6daf43b70a18a23f22dcce0ae0ada6254b6"),
+        new("KhaozEngine.Primitives/InteriorCut/InteriorVolume.cs", "dd9a0bcd49db7bdcd7f681f6a48ffd127362ef13",
+            "25152f109bac89ccfc4a0daac25cbe5b7409e9d89be3e2579613b654522c5c1f"),
+        new("KhaozEngine.TileWorld.Render3D/TileInteriorFill.cs", "8f85a0452ac430ce9ce4ad224caf769ee1d7d88b",
+            "322452308d64a3a337c603ef29d38854744a9af9a46cf419d37f66f3dbc4cd9c"),
+    ];
+
     internal static readonly Pin[] Sources =
     [
         new("KhaozEngine.TileWorld/TileObjectPlacement.cs", "fb00c06019e4bc1f1be246c1ce94db6e53234e59",
@@ -260,7 +311,63 @@ internal static class SourceInventory
         .. SolidSources,
         .. ProbeSources,
         .. PlanSources,
+        .. CoverSources,
+        .. CoverChannelSources,
+        .. InteriorSources,
     ];
+
+    /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>
+    internal static readonly Pin[] CollectorSources = [.. InteriorSources, .. Sources.Where(pin =>
+        ClearanceSources.Contains(pin) || pin.Path is
+            "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
+            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileCollisionBaker.cs" or
+            "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs" or "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs" or
+            "KhaozEngine.TileWorld/TileRegion.cs" or "KhaozEngine.TileWorld/TileLayers.cs" or
+            "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
+            "native/src/worlddata/math/portable_math.cpp")];
+
+    /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
+    internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);
+
+    /// <summary>What the interior oracle runs of TileWorldDocument.cs and TileWorldCatalogs.cs: the order of the objects, the footprints and the lookup.</summary>
+    internal static readonly Excerpt[] CollectorExcerpts =
+    [
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    readonly Dictionary<RegionCoord, TileRegion> _regions = new();", 1,
+            "76aaddcc50976a8184d342f694d3ceead8d518a75188b0d95837819434304e8b"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IReadOnlyDictionary<RegionCoord, TileRegion> Regions => _regions;", 1,
+            "754fe92b1a56d64dea9e4901ac053d9153d21fbb8583104015a7d581b93104d1"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion? GetRegion(RegionCoord c) => _regions.TryGetValue(c, out TileRegion? r) ? r : null;", 1,
+            "f3e5f4f9d1e472fa496e0a4ae1ee95a5a329f9e584f2b5bd5879c18d4f145ffe"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public TileRegion GetOrCreateRegion(RegionCoord c)", 10,
+            "958f7b0b52b3864891190b1e464d8a2a80e14ec4d51f68dddadb822bef6259b1", Newer: true),
+        new("KhaozEngine.TileWorld/TileWorldDocument.cs", "    public IEnumerable<TileObject> AllObjects() => _regions.Values.SelectMany(r => r.Objects);", 1,
+            "a7e669d7df22d64f3b1d27b7de8d495bf55241a66298066451573f75c22fe36d"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static (int SizeX, int SizeZ) Rotated(TileObjectArchetype a, int rotation) =>", 2,
+            "220175ca680f997623b205bf74a2365a6b2d4a5fed92d151f89679b64c040b9c"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public static TileRect Of(TileObjectArchetype a, int x, int z, int rotation)", 5,
+            "ecac37a7b193e966e75ccbed52aeb29578824779e777c25edcab80cbce173aa9"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    readonly Dictionary<string, TileObjectArchetype> _archetypes = new(StringComparer.Ordinal);", 1,
+            "d8db99d6764247d26965e5f8e6497ef13970415394768b52b08d59111ecff3e4"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    public TileObjectArchetype? Archetype(string? id) =>", 2,
+            "fdd516cc1262a1f6da21c21cf667ceb2c3dd4f2252bf2f79258ce5a527ba3378"),
+        new("KhaozEngine.TileWorld/TileWorldCatalogs.cs", "    internal static TileWorldCatalogs FromRows(TileCatalogRows rows)", 15,
+            "4495a3d3a3fd414ae333ff8714d3baa8cf2fa0f06ed91ea63bc994394630e456", Newer: true),
+    ];
+
+    internal static void VerifyCollector(IReadOnlyList<string[]> source, string root)
+    {
+        foreach (Excerpt excerpt in CollectorExcerpts)
+        {
+            string[] live = File.ReadAllText(Path.Combine(root, excerpt.Path)).ReplaceLineEndings("\n").Split('\n');
+            string[] frozen = excerpt.Newer ? live : source[Array.FindIndex(Sources, pin => pin.Path == excerpt.Path)];
+            foreach (string[] file in new[] { live, frozen })
+            {
+                int from = Array.IndexOf(file, excerpt.First);
+                if (from < 0 || TileOracleRunner.Hash(Encoding.UTF8.GetBytes(string.Join('\n', file.Skip(from).Take(excerpt.Lines)))) != excerpt.Sha256)
+                    throw new InvalidDataException($"{excerpt.Path} has other lines from \"{excerpt.First.Trim()}\" on.");
+            }
+        }
+    }
 
     internal static void VerifyExcerpts(IReadOnlyList<string[]> source, string witness)
     {

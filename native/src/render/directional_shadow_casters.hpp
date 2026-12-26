@@ -15,7 +15,8 @@ struct directional_caster_span {
 
 class directional_shadow_casters {
   public:
-    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused_transforms);
+    void collect(const packed_rigid_instances& rigid, const asset_store& assets,
+                 const khaoz_render_shadow_settings& settings);
     [[nodiscard]] bool changed() const noexcept { return current_ != previous_; }
     [[nodiscard]] uint32_t candidates() const noexcept { return static_cast<uint32_t>(current_.size()); }
     [[nodiscard]] std::span<const directional_caster_span> for_cascade(uint32_t cascade) const noexcept {

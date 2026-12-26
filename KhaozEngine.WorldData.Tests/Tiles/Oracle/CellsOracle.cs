@@ -326,11 +326,11 @@ internal static class CellsOracle
 
     internal static int GetUnderlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Underlay, x, z);
 
-    private static int GetOverlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Overlay, x, z);
+    internal static int GetOverlay(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Overlay, x, z);
 
-    private static int GetOverlayShape(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Shape, x, z);
+    internal static int GetOverlayShape(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Shape, x, z);
 
-    private static int GetOverlayRotation(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Rotation, x, z);
+    internal static int GetOverlayRotation(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Rotation, x, z);
 
     internal static int GetSettings(Cells world, int x, int z, int plane) => ValueAt(PlaneAt(world, x, z, plane).Settings, x, z);
 

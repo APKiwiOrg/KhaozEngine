@@ -31,7 +31,11 @@ public sealed partial class NativeScreenEffectsFaultTests
     [InlineData(DelayPipelineFailure, 2, "first view")]
     [InlineData(DelayPipelineFailure, 3, "first view")]
     [InlineData(DelayPipelineFailure, 4, "first view")]
-    // Without motion the occlusion asks for the programs of both skinning arms, whether a skin is queued or not.
+    [InlineData(DelayPipelineFailure, 5, "first view")]
+    [InlineData(DelayPipelineFailure, 6, "first view")]
+    [InlineData(DelayPipelineFailure, 7, "first view")]
+    [InlineData(DelayPipelineFailure, 8, "first view")]
+    // The occlusion asks for the programs of both skinning arms, whether a skin is queued or not.
     [InlineData(DelayPipelineFailure, 4, "still view")]
     [InlineData(DelayPipelineFailure, 5, "still view")]
     [InlineData(DelayPipelineFailure, 6, "still view")]

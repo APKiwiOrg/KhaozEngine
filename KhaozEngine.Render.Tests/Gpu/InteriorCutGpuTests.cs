@@ -92,7 +92,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
 
     static void AssertPixels(Stage stage, byte[] background, byte[] solid, byte[] cut, bool temporal)
     {
-        MotionTargetReadback motion = temporal ? stage.Scene.ReadMotionTargetForTests() : default;
+        MotionTargetReadback motion = temporal ? SkinnedFixturePreview.ReadMotion(stage.Scene) : default;
         int inside = 0, outside = 0;
         // Probe pixel centres away from the box edges and cut boundaries. A side view leaves x and y
         // constant along every ray, and the interior spans the box's complete depth.
@@ -111,7 +111,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
                 bool gpuBackgroundAtProbe = cut.AsSpan(at, 4).SequenceEqual(background.AsSpan(at, 4));
                 Assert.Equal(cpuInside, gpuBackgroundAtProbe);
                 if (!cpuInside) Assert.Equal(solid.AsSpan(at, 4).ToArray(), cut.AsSpan(at, 4).ToArray());
-                if (temporal) Assert.Equal(cpuInside, motion.IsBackground(x, y));
+                if (temporal) Assert.Equal(cpuInside && !stage.HasBackdrop, motion.IsBackground(x, y));
                 if (cpuInside) inside++; else outside++;
             }
         Assert.True(inside > 300 && outside > 300, $"inside {inside}, outside {outside}");
@@ -137,10 +137,12 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
             CeilingY = .4025f,
         }], new InteriorWindow(new Vector2(9998f), .25f, 16), InteriorEncoding.For(0f, 1f));
         TemporalFixture? _fixture;
+        FixtureBackdrop? _backdrop;
         MeshHandle _box;
         MeshHandle _boundaryPlane;
         bool _boundaryPlaneLoaded;
         internal Scene3D Scene => Fixture.Scene;
+        internal bool HasBackdrop => _backdrop?.Stands == true;
         TemporalFixture Fixture => _fixture ??= Create();
 
         TemporalFixture Create()
@@ -156,6 +158,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
                 s.Camera.Target = Vector3.Zero;
                 _box = s.LoadMesh(MeshPrimitives.Box(1));
             });
+            _backdrop = new FixtureBackdrop(fixture);
             return fixture;
         }
 
@@ -166,7 +169,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
             Scene.Camera.Elevation = 0f;
             Scene.InteriorCut = field;
             Scene.ForceTemporalForTests = temporal;
-            return Fixture.Frame((s, _) =>
+            return Capture((s, _) =>
             {
                 if (draw) s.Draw(new RigidInstanceDraw(_box, Matrix4x4.CreateScale(2, 4, 2))
                 {
@@ -188,7 +191,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
             Scene.Camera.Elevation = MathF.PI * .45f;
             Scene.InteriorCut = field;
             Scene.ForceTemporalForTests = false;
-            return Fixture.Frame((s, _) =>
+            return Capture((s, _) =>
             {
                 if (draw) s.Draw(new RigidInstanceDraw(_boundaryPlane,
                     Matrix4x4.CreateTranslation(10000f, height, 10000f))
@@ -198,6 +201,13 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
                 });
             });
         }
+
+        byte[] Capture(Action<Scene3D, int> draw) =>
+            SkinnedFixturePreview.Observe(Fixture.Device, Scene, W, H, () => Fixture.Frame((s, n) =>
+            {
+                _backdrop!.Draw();
+                draw(s, n);
+            }));
 
         public void Dispose() => _fixture?.Dispose();
     }

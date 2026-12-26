@@ -140,7 +140,7 @@ namespace KhaozEngine.Tests.Render3D
         static byte[] Capture(Func<Scene3D, MeshHandle> setup)
         {
             MeshHandle h = default;
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     h = setup(scene);
@@ -151,7 +151,7 @@ namespace KhaozEngine.Tests.Render3D
                     scene.Camera.Zoom = 1f;
                     scene.Camera.OrthoSize = 5f;   // the quad is 4 units across, so it fills 80% of the viewport
                 },
-                drawFrame: scene => scene.Draw(h, Matrix4x4.Identity));
+                drawFrame: scene => scene.Draw(h, Matrix4x4.Identity), frames: 1);
         }
 
         // Jitter multiplies brightness, so the default for these quads is a neutral 1.

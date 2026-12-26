@@ -38,7 +38,7 @@ namespace KhaozEngine.Tests.Gpu
             var chunk = TerrainChunkBuilder.Build(field, region, lod: 0);
 
             MeshHandle h = default;
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     var mat = scene.LoadTerrainMaterial(TerrainMaterialPresets.Procedural(32));
@@ -65,7 +65,7 @@ namespace KhaozEngine.Tests.Gpu
                     regions.Add(new TerrainChunkRegion { OriginX = cx * size, OriginZ = cz * size, Size = size });
 
             var handles = new List<MeshHandle>();
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     // Baked with outline on; pinned explicit when the engine default flipped to off.

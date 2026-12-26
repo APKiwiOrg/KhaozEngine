@@ -45,17 +45,17 @@ struct sourced_box {
 
 /// Places any box, whatever its archetype collides by. Bounds out of order and a yaw that is not finite give nothing
 /// without a read, and so does a box that a float cannot hold, after its reads.
-[[nodiscard]] std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot,
+[[nodiscard]] std::optional<placed_box> place_box(const fp::FpScope& scope, const product_view& view,
                                                   const loaded_corners& loaded, const placement& placed,
                                                   const catalog_box& box, product_outcome& outcome);
-/// The same for a single box, which takes the loaded corners itself.
+/// The same for a single box, which takes the view and the loaded corners itself.
 [[nodiscard]] std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot,
                                                   const placement& placed, const catalog_box& box,
                                                   product_outcome& outcome);
 
 /// Adds the boxes that one object places, ascending by box slot. The source names the object, and its box slot is where
 /// the count starts. It stops at the first failure or overflow.
-void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
+void add_placed_boxes(const fp::FpScope& scope, const product_view& view, const loaded_corners& loaded,
                       const placement& placed, box_source source, row_tally<sourced_box>& boxes,
                       product_outcome& outcome);
 

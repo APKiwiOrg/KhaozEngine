@@ -96,11 +96,13 @@ TEST_SUITE("RenderPackers") {
         packet.settings.aa_mode = 4;
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_TEMPORAL);
         packet.settings.aa_mode = 0;
-        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_FOLIAGE, KHAOZ_RENDER_FEATURE_TERRAIN,
-                              KHAOZ_RENDER_FEATURE_PARTICLES}) {
+        for (const auto id : {KHAOZ_RENDER_FEATURE_SKINNING, KHAOZ_RENDER_FEATURE_PARTICLES}) {
             packet.required.bits = feature(id);
             CHECK(packet.refusal() == id);
         }
+        packet.required.bits = feature(KHAOZ_RENDER_FEATURE_TILE_GROUND) | feature(KHAOZ_RENDER_FEATURE_SPLAT) |
+                               feature(KHAOZ_RENDER_FEATURE_TERRAIN);
+        CHECK(packet.refusal() == 0);
         --packet.header.block_count;
         packet.required.bits = feature(KHAOZ_RENDER_FEATURE_DEBUG_VIEW);
         CHECK(packet.refusal() == KHAOZ_RENDER_FEATURE_DEBUG_VIEW);

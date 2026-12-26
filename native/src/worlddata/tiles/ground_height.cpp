@@ -13,15 +13,6 @@
 namespace khaoz::worlddata::tiles {
 namespace {
 
-/// East and north of a tile's southwest corner, in tiles.
-struct plan_point {
-    float x, z;
-};
-
-/// Indexed by lattice_point.
-constexpr std::array<plan_point, 8> lattice_plan{
-    {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {0.5F, 0.0F}, {1.0F, 0.5F}, {0.5F, 1.0F}, {0.0F, 0.5F}}};
-
 struct vertex_weights {
     float a, b, c;
 };

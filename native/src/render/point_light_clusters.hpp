@@ -1,6 +1,6 @@
 #pragma once
 
-#include "point_cluster_ranges.hpp"
+#include "point_cluster_sweep.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -19,12 +19,11 @@ static_assert(sizeof(point_light_image) == 48);
 
 class point_light_clusters {
   public:
-    static constexpr uint32_t count =
-        point_cluster_grid::columns * point_cluster_grid::rows * point_cluster_grid::slices;
+    static constexpr uint32_t count = point_cluster_grid::cluster_count;
     static constexpr uint32_t buffer_bytes = count * 17U * 4U * static_cast<uint32_t>(sizeof(uint32_t));
 
-    void build(std::span<const point_light_image> lights, const khaoz_render_frame_view& view,
-               const khaoz_render_point_cluster_view& cluster_view);
+    // Without a grid every cluster falls back to the full light list.
+    void build(std::span<const point_light_image> lights, const point_cluster_grid* grid);
 
     [[nodiscard]] std::span<const uint32_t> image() const noexcept { return std::span{image_}.first(used_); }
     [[nodiscard]] const auto& diagnostics() const noexcept { return diagnostics_; }
@@ -39,13 +38,12 @@ class point_light_clusters {
 
     void mark_invalid();
     [[nodiscard]] bool assign(const point_cluster_grid& grid, std::span<const point_light_image> lights);
-    [[nodiscard]] bool pack_cluster(const point_cluster_grid& grid, std::span<const point_light_image> lights, int x,
-                                    int y, int z);
+    [[nodiscard]] bool pack_cluster(const point_cluster_grid& grid, std::span<const point_light_image> lights,
+                                    point_cluster_cell cell, std::span<const uint32_t> row);
 
     std::vector<uint32_t> image_;
     std::vector<candidate> candidates_;
-    std::vector<std::size_t> slice_candidates_;
-    std::vector<std::size_t> row_candidates_;
+    point_cluster_sweep sweep_;
     std::size_t used_{};
     uint32_t index_cursor_{};
     khaoz_render_point_cluster_diagnostics diagnostics_{};

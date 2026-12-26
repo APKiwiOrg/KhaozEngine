@@ -11,7 +11,6 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
-using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -71,27 +70,31 @@ public sealed partial class NativeSceneRendererTests
             scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Gap);
         var maps = new GltfMaterialMaps(new DecodedImage(pixels, 1, 1), null, null);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, maps)).Token);
-        var prop = Assert.Single(scene.LoadPropMeshes([new(box, maps)]));
-        Assert.Equal(NativeResourceGap.Prop, scene.NativeResource(prop).Gap);
+        var prop = scene.LoadProp([new(box, maps), new(MeshPrimitives.Tile(), default)]);
+        Assert.All(prop.Parts, part => Assert.NotEqual(0ul, scene.NativeResource(part).Token));
+        scene.UnloadProp(prop);
+        Assert.All(prop.Parts, part => Assert.Equal(NativeResourceGap.StaleMesh, scene.NativeResource(part).Gap));
         byte[] splatPixels = [.. pixels, .. pixels, .. pixels, .. pixels];
         var splat = scene.LoadSplatMaterial(2, 2, Enumerable.Repeat(
             new SplatLayerImage { AlbedoRgba = splatPixels, NormalRgba = splatPixels }, SplatMaterialConfig.LayerCount).ToList());
-        Assert.Equal(NativeResourceGap.Splat, scene.NativeResource(scene.LoadMesh(box, splat)).Gap);
+        var chunk = scene.LoadMesh(box, splat);
+        Assert.NotEqual(0ul, scene.NativeResource(chunk).Token);
+        scene.UnloadSplatMaterial(splat);
+        Assert.NotEqual(0ul, scene.NativeResource(chunk).Token);
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, splat)).Token);
         var skin = SkinnedMeshBuilder.BuildTube(.5f, 4f, 6, 6, 4, Axis.Z);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadSkinnedMesh(skin)).Token);
         var tile = scene.LoadTileGroundMaterial(1, 1, [new TileGroundLayerImage { AlbedoRgba = pixels }]);
-        Assert.Equal(NativeResourceGap.TileGround, scene.NativeResource(scene.LoadMesh(box, tile)).Gap);
+        var ground = scene.LoadMesh(box, tile);
+        Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
+        scene.UnloadTileGroundMaterial(tile);
+        Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, tile)).Token);
 
-        var uploadData = new SceneUploadData(box, null, null, default);
-        using (var upload = scene.PrepareResourceUpload(uploadData, new NativeUploadReservation(scene.MeasureResourceUpload(uploadData))))
-        {
-            upload.Advance(long.MaxValue);
-            device.WaitForIdle();
-            var published = upload.Publish();
-            Assert.Equal(NativeResourceGap.ProgressiveUpload, scene.NativeResource(scene.ResourceMesh(published)).Gap);
-            scene.ReleaseResource(published);
-        }
+        Assert.Equal(NativeResourceGap.ProgressiveUpload, scene.NativeResource(NativeRendererRosterTests.LoadStagedGround(scene, pixels)).Gap);
 
+        FoliageBatch[] plants = [.. Enumerable.Range(0, 2).Select(_ => scene.CreateFoliageBatch([new FoliageInstance(untextured, Matrix4x4.Identity, .5f)]))];
+        ulong[] plantTokens;
         scene.Post.Quality.MaterialAnisotropy = 1;
         scene.Begin();
         Assert.Equal(meshToken, scene.NativeResource(textured).Token);
@@ -103,13 +106,22 @@ public sealed partial class NativeSceneRendererTests
             submission.Begin();
             scene.BeginFrame(submission);
             scene.Draw(textured, Matrix4x4.Identity);
+            foreach (var batch in plants) Assert.Equal(1, scene.DrawFoliage(batch, Vector3.Zero, new FoliageRenderSettings()));
             scene.PrepareFrame(Width, Height);
+            plantTokens = [.. plants.Select(batch => batch.NativeToken)];
+            plants[1].Dispose();
+            // The key of the drawn mesh moves to another one after the frame was prepared, so nothing draws under it.
+            Assert.Equal(0, KhaozNative.khaoz_assets_mesh_unpublish(renderer, meshToken, null));
+            ulong successor = CreatePacketKeyProbe(renderer, device.Backend, textured, box);
             using (GpuRecording.Open(device, commands, nameof(AssertAssetMirroring)))
             {
                 Assert.True(scene.TryRecordNativeFrame(commands, Width, Height, target, out var frame));
                 Assert.Equal(3u, frame.RecordResults.recorded_draw_count);
             }
+            Assert.Equal(0, KhaozNative.khaoz_assets_release(renderer, successor, null));
 
+            plants[0].Dispose();
+            foreach (ulong token in plantTokens) Assert.Equal(0, KhaozNative.khaoz_assets_foliage_batch_unpublish(renderer, token, null));
             Assert.True(scene.UnloadSharedTexture("asset-test"));
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(textured).Gap);
             Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(surface).Gap);
@@ -136,6 +148,7 @@ public sealed partial class NativeSceneRendererTests
 
         AssertStaleRelease(renderer, device.Backend, meshToken, NativeRendererAssetKind.Mesh);
         AssertStaleRelease(renderer, device.Backend, textureToken, NativeRendererAssetKind.Texture);
+        foreach (ulong token in plantTokens) AssertStaleRelease(renderer, device.Backend, token, NativeRendererAssetKind.FoliageBatch);
     }
 
     static void AssertRefusedUnloadKeepsKeys(Scene3D scene, ulong renderer, GpuBackendKind backend,

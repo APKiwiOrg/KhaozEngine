@@ -225,7 +225,7 @@ namespace KhaozEngine.Tests.Gpu
             TraceCommand("draw", _currentPipeline, instanceStart, instanceCount);
             NoteDrawStep();
             NoteGraphicsReads();
-            NoteIndexedDraw(indexCount, indexStart, vertexOffset);
+            NoteIndexedDraw(indexCount, indexStart, vertexOffset, instanceCount, instanceStart);
             _draws++;
             Inner.DrawIndexed(indexCount, instanceCount, indexStart, vertexOffset, instanceStart);
         }

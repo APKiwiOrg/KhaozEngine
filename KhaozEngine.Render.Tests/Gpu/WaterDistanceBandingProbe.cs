@@ -78,7 +78,7 @@ namespace KhaozEngine.Tests.Gpu
             };
 
             MeshHandle seabed = default;
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(SeabedTileSize, 1f));

@@ -352,8 +352,9 @@ During one compile, neighboring cells can reuse complete native patch queries ag
 scene. A tiled query keeps a stamp of every payload file it read, which is its existence, length and last
 write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
 the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
-time, or a read permission lost between two cells. The compile then finishes with the content it verified at
-the first read. Each canonical cell acquires its own effective surface view and records its own witness.
+time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
+first read, and the compile refuses only when a cell's own view reads that file again. Each canonical cell
+acquires its own effective surface view and records its own witness.
 Cells can share a resolved product when the owners, native queries, declarations and query limits
 match. The product also checks any tiled payloads read during resolution before reuse.
 A shared query or product adds nothing to `MaxPatchScopes` or `MaxPreparedFaces`. The preparation allowance can

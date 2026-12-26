@@ -44,10 +44,7 @@ public class CetCompatDefaultTests
     [Fact]
     public void PropsFile_DefaultsNativeLibsLoose_AndStaysOverridable()
     {
-        // Single-file publish (PublishSingleFile=true) defaults IncludeNativeLibrariesForSelfExtract=true,
-        // which bundles GLFW/Veldrid/OpenAL into the self-extracting exe where Silk.NET's loader can't find
-        // them ("Couldn't find a suitable window platform"). Foundation defaults it off so the natives stay
-        // loose. Same buildTransitive asset / silent-drop failure mode as the CET default, hence guarded here.
+        // A dropped asset is silent here too, and the game fails only when its natives are packed into the exe.
         string path = Path.Combine(FoundationDir(), "build", "KhaozEngine.Foundation.props");
         Assert.True(File.Exists(path), $"Missing {path}");
 

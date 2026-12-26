@@ -51,14 +51,8 @@ public sealed class NativeMapPreparationOwnershipTests
             residency.CurrentTransition.Findings.FirstOrDefault());
         ResidencyFixture.Complete(residency, scheduler);
         var plan = residency.AcceptedPlans.Single();
-        long source = state.Source.Data.CaptureWork.RetainedBytes + state.Extents.MetadataBytes +
-            state.Closure.CapturedResources.Sum(r => (long)r.ByteLength);
-        long samples = MapFoliageRenderCache.For(plan.FoliageContext).RetainedBytes;
-        long receipts = plan.PreparationOwnership!.Bytes + plan.Scene.PreparationOwnership!.Bytes +
-            plan.FoliageContext.PreparationOwnership!.Bytes + samples;
         long uploads = plan.Resources.Sum(r => device.MeasureUpload(r).PeakCpuBytes);
-        long recording = 512L + 512L * plan.Resources.Count;
-        Assert.Equal(source + residency.AssetCache.RetainedBytes + receipts + uploads + recording, residency.Lifetime.CpuBytes);
+        Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans, uploads), residency.Lifetime.CpuBytes);
         residency.Dispose();
         Assert.Equal(0, residency.Lifetime.CpuBytes);
     }

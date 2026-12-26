@@ -15,6 +15,7 @@ internal sealed class MapPreparationReservation : IDisposable
     bool _disposed;
     long _bytes;
     long _alreadyResident;
+    IDisposable? _residentOwner;
     MapPreparationDependencies? _dependencies;
     internal long OwnedBytes => _bytes;
     internal long Bytes => checked(_bytes + (_dependencies?.Bytes ?? 0));
@@ -37,8 +38,8 @@ internal sealed class MapPreparationReservation : IDisposable
     }
     internal long InventoryBytes(HashSet<object> seen, bool includeDependencies = true) =>
         checked(_bytes + (includeDependencies ? _dependencies?.UniqueBytes(seen) ?? 0 : 0));
-    internal long RootInventoryBytes(HashSet<object> seen) => seen.Add(this)
-        ? checked(_bytes + (_dependencies?.RootInventoryBytes(seen) ?? 0)) : 0;
+    internal long RootInventoryBytes(HashSet<object> seen, bool excludeResident = false) => seen.Add(this)
+        ? checked((excludeResident ? _bytes - _alreadyResident : _bytes) + (_dependencies?.RootInventoryBytes(seen, excludeResident) ?? 0)) : 0;
     internal void DependOn(MapSceneAdmission admission, object identity, long bytes) =>
         (_dependencies ??= new()).Add(admission, identity, bytes, windowOwner: this);
     internal void Share(MapSceneAdmission admission, object identity) =>
@@ -51,6 +52,8 @@ internal sealed class MapPreparationReservation : IDisposable
         bool newReceipt = _retained && _bytes == 0 && bytes > 0;
         _bytes += bytes;
         _ledger.ReceiptChanged(newReceipt ? 1 : 0);
+        if (alreadyResident) _ledger.ObserveReceipt(this);
+        _ledger.ObserveResidentAllocation();
     }
     internal void Release(long bytes)
     {
@@ -62,6 +65,7 @@ internal sealed class MapPreparationReservation : IDisposable
         bool ended = _retained && _bytes > 0 && _bytes == bytes;
         _bytes -= bytes;
         _ledger.ReceiptChanged(ended ? -1 : 0);
+        if (resident != 0) _ledger.ObserveReceipt(this);
     }
     internal MapPreparationReservation Transfer(long bytes)
     {
@@ -73,6 +77,7 @@ internal sealed class MapPreparationReservation : IDisposable
         _dependencies = null;
         _ledger.Transfer(direct); _bytes -= direct;
         _ledger.ReceiptChanged(direct > 0 ? 1 : 0);
+        if (owner._alreadyResident != 0) _ledger.ObserveReceipt(owner);
         return owner;
     }
     internal MapPreparationReservation SplitRetained(long bytes)
@@ -83,17 +88,29 @@ internal sealed class MapPreparationReservation : IDisposable
         { _bytes = bytes, _alreadyResident = TransferResident(bytes) };
         _bytes -= bytes;
         _ledger.ReceiptChanged(bytes > 0 && _bytes > 0 ? 1 : 0);
+        if (owner._alreadyResident != 0) _ledger.ObserveReceipt(owner);
         return owner;
     }
     internal void MarkAlreadyResident()
     {
         _ledger.MarkAlreadyResident(_bytes - _alreadyResident);
         _alreadyResident = _bytes;
+        _ledger.ObserveReceipt(this);
+    }
+    internal long IndependentBytes => _bytes - _alreadyResident;
+    internal long ExternallyFundedBytes => _alreadyResident;
+    internal void TransferResidentDependencies(Func<long, IDisposable> retain) => _dependencies?.TransferResidentOwnership(retain);
+    internal void TransferResidentOwnership(Func<long, IDisposable> retain)
+    {
+        if (_residentOwner is not null || IndependentBytes == 0) return;
+        _residentOwner = retain(IndependentBytes);
+        MarkAlreadyResident();
     }
     long TransferResident(long bytes)
     {
         long moved = Math.Min(bytes, _alreadyResident);
         _alreadyResident -= moved;
+        if (moved != 0) _ledger.ObserveReceipt(this);
         return moved;
     }
     internal void MoveWorkspaceTo(MapPreparationReservation destination, long bytes)
@@ -103,6 +120,7 @@ internal sealed class MapPreparationReservation : IDisposable
             throw new InvalidOperationException("Workspace can move only between live owners in the same preparation view.");
         _bytes -= bytes; destination._bytes = checked(destination._bytes + bytes);
         destination._alreadyResident += TransferResident(bytes);
+        if (destination._alreadyResident != 0) _ledger.ObserveReceipt(destination);
     }
     internal Dependency Borrow(MapPreparationReservation product) => new(this, product);
     internal void ReattributeTo(MapPreparationReservation destination)
@@ -184,6 +202,7 @@ internal sealed class MapPreparationReservation : IDisposable
         _ledger.ReturnToWorkspace(direct);
         _bytes = checked(_bytes + direct); product._bytes = 0;
         _alreadyResident += product.TransferResident(direct);
+        if (_alreadyResident != 0) _ledger.ObserveReceipt(this);
         if (retainDependencies) product._dependencies?.MoveTo(_dependencies ??= new());
         else product._dependencies?.Dispose();
         product._dependencies = null;
@@ -193,5 +212,6 @@ internal sealed class MapPreparationReservation : IDisposable
     {
         if (_disposed) return;
         Release(_bytes); _dependencies?.Dispose(); _dependencies = null; _disposed = true;
+        _residentOwner?.Dispose(); _residentOwner = null;
     }
 }

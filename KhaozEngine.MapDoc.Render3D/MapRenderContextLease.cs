@@ -23,7 +23,17 @@ internal sealed class MapRenderContextLease : IDisposable
     internal MapRenderContextLease(MapWindowFoliageContext context, MapRenderAdmission.CpuLease capture) => _shared = new(context, capture);
     MapRenderContextLease(Shared shared) => _shared = shared;
     internal MapWindowFoliageContext Context => _shared.Context ?? throw new ObjectDisposedException(nameof(MapRenderContextLease));
-    internal long CpuBytes { get { lock (_shared.Gate) return _shared.Charges.Sum(c => c.Bytes); } }
+    internal long CpuBytes
+    {
+        get
+        {
+            lock (_shared.Gate)
+            {
+                var capture = Context.PreparationOwnership!;
+                return checked(_shared.Charges.Sum(c => c.Bytes) + capture.Bytes - capture.OwnedBytes);
+            }
+        }
+    }
     internal MapRenderContextLease Retain()
     {
         lock (_shared.Gate)

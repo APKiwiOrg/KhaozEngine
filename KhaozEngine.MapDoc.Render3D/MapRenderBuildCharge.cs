@@ -30,10 +30,9 @@ internal sealed class MapRenderBuildCharge(MapRenderAdmission.CpuLease lease, Ma
         _held -= bytes;
         return retained;
     }
-    internal void Settle(long bytes)
+    internal void Settle(long bytes, long ceiling = 0)
     {
-        if (bytes > _held)
-            throw new InvalidOperationException("Retained map preparation exceeded its resident charge.");
+        if (bytes > _held) Fund(bytes, ceiling, true);
         lease.ReduceTo(bytes);
         _held = bytes;
     }

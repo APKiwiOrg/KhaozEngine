@@ -20,6 +20,10 @@ public sealed class MapRenderAssetCache : IDisposable
     bool _disposed;
     Func<string, bool>? _preparingPiece;
     public long RetainedBytes => Interlocked.Read(ref _retained);
+    internal (object Identity, long Bytes)[] InventoryForTests
+    {
+        get { lock (_gate) return _inputs.Values.Concat(_pieces.Values).SelectMany(input => input.BudgetInventory).ToArray(); }
+    }
     public MapRenderAssetCache() { }
     internal MapRenderAssetCache(MapRenderAdmission admission) => _admission = admission;
     public MapPreparedInputResult Acquire(MapAssetClosure closure, IReadOnlyList<string> assetIds,

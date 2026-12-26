@@ -36,7 +36,12 @@ internal sealed class MapPreparationDependencies : IDisposable
         _pieces.Add(identity, new(bytes, lease));
     }
     internal long UniqueBytes(HashSet<object> seen) => _pieces.Where(p => seen.Add(p.Key)).Sum(p => p.Value.Bytes);
-    internal long RootInventoryBytes(HashSet<object> seen) => _pieces.Values.Sum(p => p.Lease.RootInventoryBytes(seen));
+    internal long RootInventoryBytes(HashSet<object> seen, bool excludeResident) =>
+        _pieces.Values.Sum(p => p.Lease.RootInventoryBytes(seen, excludeResident));
+    internal void TransferResidentOwnership(Func<long, IDisposable> retain)
+    {
+        foreach (var piece in _pieces.Values) piece.Lease.TransferResidentOwnership(retain);
+    }
     internal MapPreparationDependencies Rebind(MapPreparationReservation destination, MapPreparationReservation? workspace = null)
     {
         var result = new MapPreparationDependencies();

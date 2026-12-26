@@ -9,10 +9,12 @@ namespace KhaozEngine.MapDoc.Scene;
 internal sealed class MapPreparationInventory : IDisposable
 {
     static readonly ConditionalWeakTable<MapSceneAdmission, Registry> Registries = new();
-    sealed class Shared(List<IDisposable> pieces, Func<HashSet<object>, long> rootBytes)
+    sealed class Shared(List<IDisposable> pieces, Func<HashSet<object>, bool, long> rootBytes,
+        Action<Func<long, IDisposable>>? transferResident)
     {
         internal readonly List<IDisposable> Pieces = pieces;
-        internal Func<HashSet<object>, long>? RootBytes = rootBytes;
+        internal Func<HashSet<object>, bool, long>? RootBytes = rootBytes;
+        internal Action<Func<long, IDisposable>>? TransferResident = transferResident;
         internal int Owners = 1;
         internal long Bytes;
     }
@@ -20,24 +22,32 @@ internal sealed class MapPreparationInventory : IDisposable
     bool _disposed;
     internal long Bytes => _shared.Bytes;
     /// <summary>Physical root ownership, including controls outside the borrowing view's reachable bytes.</summary>
-    internal long RootInventoryBytes(HashSet<object> seen)
+    internal long RootInventoryBytes(HashSet<object> seen) => RootInventoryBytes(seen, false);
+    internal long RootInventoryBytes(HashSet<object> seen, bool excludeResident)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
-        return seen.Add(_shared) ? _shared.RootBytes!(seen) : 0;
+        return seen.Add(_shared) ? _shared.RootBytes!(seen, excludeResident) : 0;
+    }
+    internal void TransferResidentOwnership(Func<long, IDisposable> retain)
+    {
+        if (_shared.TransferResident is not { } transfer)
+            throw new InvalidOperationException("The preparation inventory has no transferable resident owner.");
+        transfer(retain);
     }
     internal static MapPreparationInventory Own(long bytes, Func<HashSet<object>, long> rootBytes, params IDisposable?[] pieces)
     {
         var owned = new List<IDisposable>(pieces.Length);
         foreach (var piece in pieces) if (piece is not null) owned.Add(piece);
-        return new(owned, bytes, rootBytes);
+        return new(owned, bytes, (seen, _) => rootBytes(seen));
     }
     // A frozen arena has one fixed set of identities. Its registry dies with that arena's last lease,
     // keeping directory high-water storage out of the long-lived source inventory registry.
     internal static MapPreparationInventory AcquireIsolated(MapSceneAdmission admission,
         IEnumerable<(object Identity, long Bytes)> inventory, MapPreparationReservation workspace) =>
         new Registry(admission).Acquire(inventory, workspace, null, workspace, false, false);
-    MapPreparationInventory(List<IDisposable> pieces, long bytes, Func<HashSet<object>, long> rootBytes) =>
-        _shared = new(pieces, rootBytes) { Bytes = bytes };
+    MapPreparationInventory(List<IDisposable> pieces, long bytes, Func<HashSet<object>, bool, long> rootBytes,
+        Action<Func<long, IDisposable>>? transferResident = null) =>
+        _shared = new(pieces, rootBytes, transferResident) { Bytes = bytes };
     MapPreparationInventory(Shared shared) => _shared = shared;
     internal static MapPreparationInventory Acquire(MapSceneAdmission admission,
         IEnumerable<(object Identity, long Bytes)> inventory, MapPreparationReservation? workspace = null,
@@ -62,6 +72,7 @@ internal sealed class MapPreparationInventory : IDisposable
             foreach (var piece in _shared.Pieces) piece.Dispose();
             _shared.Pieces.Clear();
             _shared.RootBytes = null;
+            _shared.TransferResident = null;
         }
     }
     sealed class Registry(MapSceneAdmission admission)
@@ -82,11 +93,13 @@ internal sealed class MapPreparationInventory : IDisposable
                 if (ownership is not null && newBytes != ownership.Bytes)
                     throw new InvalidOperationException("Shared inventory must adopt exactly its precharged owned allocation.");
                 var leases = new List<IDisposable>();
+                var receipts = new MapPreparationReservation[parts.Length];
                 try
                 {
                     object window = windowOwner?.WindowIdentity ?? admission.WindowIdentity;
-                    foreach (var part in parts)
+                    for (int index = 0; index < parts.Length; index++)
                     {
+                        var part = parts[index];
                         if (!_entries.TryGetValue(part.Identity, out var entry))
                         {
                             MapPreparationReservation retained;
@@ -103,6 +116,7 @@ internal sealed class MapPreparationInventory : IDisposable
                         }
                         var reference = entry.Attribution.Acquire(entry.Reservation.Bytes, window);
                         entry.Owners++;
+                        receipts[index] = entry.Reservation;
                         leases.Add(new PieceLease(() =>
                         {
                             lock (_gate)
@@ -113,7 +127,13 @@ internal sealed class MapPreparationInventory : IDisposable
                         }));
                     }
                     return new(leases, parts.Sum(p => p.Bytes),
-                        seen => parts.Where(p => seen.Add(p.Identity)).Sum(p => p.Bytes));
+                        (seen, excludeResident) => parts.Select((part, index) => seen.Add(part.Identity)
+                            ? excludeResident ? receipts[index].IndependentBytes : part.Bytes : 0).Sum(),
+                        retain =>
+                        {
+                            lock (_gate)
+                                foreach (var receipt in receipts) receipt.TransferResidentOwnership(retain);
+                        });
                 }
                 catch { foreach (var lease in leases) lease.Dispose(); throw; }
             }

@@ -14,8 +14,8 @@ internal static class MapRenderPreparationInventory
         {
             foreach (var cell in plan.Inventory.Water.Cells)
                 if (seen.Add(cell)) bytes = checked(bytes + MapScopedWaterResult.CellInventoryBytes(cell));
-            bytes = checked(bytes + plan.PreparationOwnership!.RootInventoryBytes(seen) +
-                plan.Scene.PreparationOwnership!.RootInventoryBytes(seen));
+            bytes = checked(bytes + plan.PreparationOwnership!.RootInventoryBytes(seen, excludeResident: true) +
+                plan.Scene.PreparationOwnership!.RootInventoryBytes(seen, excludeResident: true));
         }
         return bytes;
     }

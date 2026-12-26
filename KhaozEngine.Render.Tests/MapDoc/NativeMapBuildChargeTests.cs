@@ -86,6 +86,87 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
         Assert.Equal(0, shortByOne.Lifetime.CpuBytes);
     }
 
+    [Fact]
+    public void FinishedSupersededJob_ReturnsItsInventoryBeforeTheNextProposal()
+    {
+        using var firstFixture = ResidencyFixture.Placement();
+        using var nextFixture = ResidencyFixture.Placement();
+        var first = EmptyState(firstFixture);
+        var next = EmptyState(nextFixture);
+        var scheduler = new ResidencyScheduler();
+        long needed;
+        using (var probe = new MapRenderResidency(next, new ResidencyDevice(), null, scheduler))
+        {
+            var peak = new BuildPeak(probe);
+            ResidencyFixture.Complete(probe, scheduler);
+            needed = peak.Required;
+        }
+
+        using var residency = new MapRenderResidency(first, new ResidencyDevice(), new(MaxResidentCpuBytes: needed), scheduler);
+        scheduler.RunAll();
+        Assert.Null(residency.CurrentTransition.AcceptedWitness);
+        Assert.True(residency.Lifetime.CpuBytes > 0);
+        residency.RequestReplacement(next);
+        scheduler.RunAll();
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Same(next.Source, Assert.Single(residency.AcceptedPlans).Scene.Source);
+        Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [next], residency.AcceptedPlans), residency.Lifetime.CpuBytes);
+    }
+
+    [Fact]
+    public void FinalSettlement_RequestsAdditionalRetainedBytesThroughResidentAdmission()
+    {
+        var residency = new MapRenderAdmission(new(MaxResidentCpuBytes: 100));
+        using var lease = residency.ReserveCpu(40);
+        using var assets = new MapRenderAssetCache();
+        var charge = new MapRenderBuildCharge(lease, assets, CancellationToken.None);
+        charge.Settle(100);
+        Assert.Equal(100, lease.Bytes);
+        var refusal = Assert.Throws<MapSceneCapacityException>(() => charge.Settle(101));
+        Assert.Equal(nameof(MapRenderBudgets.MaxResidentCpuBytes), refusal.LimitName);
+        Assert.Equal(101, refusal.Requested);
+        Assert.Equal(100, refusal.Allowance);
+    }
+
+    [Fact]
+    public void LegacyAdmissionEnvelope_StillPublishesBesideRetiredUploadInputs()
+    {
+        using var fixture = ResidencyFixture.Placement();
+        const long allowance = 256 * 1024;
+        var state = fixture.State(ResidencyFixture.Window()) with { DecodeLimits = new(MaxPeakBytes: 64 * 1024) };
+        var scheduler = new ResidencyScheduler();
+        var budgets = new MapRenderBudgets(MaxPlanBytes: allowance, MaxQueuedBytes: allowance, MaxAppliesPerUpdate: 32);
+        long occupied;
+        using (var reference = EmptyAcceptedSet(budgets, out var referenceDevice))
+        {
+            occupied = reference.Lifetime.CpuBytes;
+            referenceDevice.CompleteRetirements();
+        }
+        using var tight = EmptyAcceptedSet(budgets with
+        {
+            MaxResidentCpuBytes = occupied + allowance + state.DecodeLimits!.MaxPeakBytes
+        }, out var device);
+        Assert.Equal(occupied, tight.Lifetime.CpuBytes);
+        tight.SetWindows([ResidencyFixture.Window(-3, 3)]);
+        ResidencyFixture.Complete(tight, scheduler);
+        Assert.NotEmpty(ResidencyFixture.Draw(tight).Draws);
+        long beforeRelease = tight.Lifetime.CpuBytes;
+        device.CompleteRetirements();
+        Assert.True(tight.Lifetime.CpuBytes < beforeRelease);
+        device.HoldRetirement = false;
+
+        MapRenderResidency EmptyAcceptedSet(MapRenderBudgets limits, out ResidencyDevice device)
+        {
+            device = new ResidencyDevice { HoldRetirement = true };
+            var residency = new MapRenderResidency(state, device, limits, scheduler);
+            ResidencyFixture.Complete(residency, scheduler);
+            residency.SetWindows([]);
+            ResidencyFixture.Complete(residency, scheduler);
+            Assert.True(residency.Lifetime.CpuBytes > MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans));
+            return residency;
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -29,6 +29,7 @@ public sealed partial class MapRenderResidency : IDisposable
     readonly Dictionary<MapResourceReference, Owner> _acceptedReferences = new();
     internal (object Identity, int Capacity)[] RecordingStorageForTests => _recording.StorageForTests;
     internal long RecordingChargeBytesForTests => _recordingCharge?.Bytes ?? 0;
+    internal int RecordingCapacityForTests => _recordingCapacity;
     readonly CompositeSink _recording = new();
     MapRenderAdmission.CpuLease? _recordingCharge;
     int _recordingCapacity;
@@ -45,6 +46,7 @@ public sealed partial class MapRenderResidency : IDisposable
     internal MapRenderAssetCache AssetCache { get; }
     internal Action<long, long>? ObserveBuildChargeForTests { get; set; }
     internal Action<long>? ObserveBuildWorkspaceAtWindowEndForTests { get; set; }
+    internal Action<IReadOnlyList<MapRenderPlan>, long, bool>? ObserveBuildInventoryForTests { get; set; }
     internal IReadOnlyList<MapRenderPlan> AcceptedPlans => _accepted?.Plans ?? [];
     public MapRenderResidency(MapRenderSourceState initial, IMapRenderDevice device, MapRenderBudgets? budgets = null)
         : this(initial, device, budgets, TaskScheduler.Default) { }
@@ -62,6 +64,7 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             RequireLive(); long epoch = checked(_transition.Epoch + 1);
             CancelPending();
+            DrainCancelled(); AssetCache.TryTrim(); TrimRetention();
             try
             {
                 Validate(proposal);
@@ -187,8 +190,7 @@ public sealed partial class MapRenderResidency : IDisposable
             foreach (var scope in pending.State.Windows)
             {
                 token.ThrowIfCancellationRequested();
-                if (plans.Count != 0) ObserveBuildWorkspaceAtWindowEndForTests?.Invoke(admission.WorkspaceBytes);
-                charge.Settle(admission.PreparationBytesForResidency);
+                if (plans.Count != 0) SettleWindow(final: false);
                 using var demandScope = DemandDiagnostics.Enter(admission, "MapRenderResidency.Window");
                 using var window = admission.LimitPreparation(_budgets.MaxPlanBytes, nameof(MapRenderBudgets.MaxPlanBytes));
                 string scopeDigest = scope.Digest;
@@ -211,9 +213,10 @@ public sealed partial class MapRenderResidency : IDisposable
                     {
                         var captured = MapRenderPlan.CaptureFoliage(source, scope);
                         var receipt = captured.PreparationOwnership ?? throw new InvalidOperationException("Captured context has no ownership receipt.");
-                        attempt.Publish(receipt);
-                        contextOwner = new(captured, charge.Split(receipt.Bytes));
+                        receipt.TransferResidentDependencies(charge.Split);
+                        contextOwner = new(captured, charge.Split(receipt.OwnedBytes));
                         receipt.MarkAlreadyResident();
+                        attempt.Publish(receipt);
                     }
                     var context = contextOwner.Context;
                     var routing = MapPlacementRouting.Create(scene, pending.State.Policy.Placements, pending.State.Policy.AnimatedAssets).Routing
@@ -241,13 +244,21 @@ public sealed partial class MapRenderResidency : IDisposable
                 finally { contextOwner?.Dispose(); }
             }
             token.ThrowIfCancellationRequested();
-            if (plans.Count != 0) ObserveBuildWorkspaceAtWindowEndForTests?.Invoke(admission.WorkspaceBytes);
-            charge.Settle(MapRenderPreparationInventory.Bytes(plans));
+            SettleWindow(final: true);
             admission.ReportRetained();
             return plans.ToArray();
         }
         catch { foreach (var plan in plans) plan.Dispose(); throw; }
         finally { admission.ResidentAllocationObserved = null; admission.FundResident = null; }
+
+        void SettleWindow(bool final)
+        {
+            long inventory = admission.PreparationBytesForResidency;
+            charge.Settle(final ? MapRenderPreparationInventory.Bytes(plans) : inventory, bytes);
+            if (plans.Count == 0) return;
+            ObserveBuildWorkspaceAtWindowEndForTests?.Invoke(admission.WorkspaceBytes);
+            ObserveBuildInventoryForTests?.Invoke(plans, inventory, final);
+        }
     }
     void Advance(Pending pending)
     {

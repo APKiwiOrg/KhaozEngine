@@ -20,7 +20,6 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     {
         long live = checked(WorkspaceBytes + RetainedBytes + _external);
         PeakBytes = Math.Max(PeakBytes, live);
-        ResidentAllocationObserved?.Invoke(PreparationBytesForResidency);
         for (var observer = _observation; observer is not null; observer = observer.Previous)
             observer.Sample(live);
     }
@@ -107,6 +106,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             Bytes += bytes;
             Adjust(window, bytes);
             ledger.Observe();
+            ledger.ObserveResidentAllocation();
             ledger.Notify();
         }
 
@@ -291,6 +291,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             _owner._residentWorkBytes += bytes;
             _owner._external += bytes; _external += bytes; Adjust(this, bytes);
             _owner.Observe();
+            _owner.ObserveResidentAllocation();
             _owner.Notify();
         }
         public void Dispose()

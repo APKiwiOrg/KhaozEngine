@@ -7,13 +7,13 @@ internal readonly record struct VulkanMemoryPayload(ulong BufferBytes = 0, ulong
 
 /// <summary>The totals one Vulkan device reports, whichever backend counted them.</summary>
 internal readonly record struct VulkanMemoryTotals(ulong Buffers, ulong Textures, ulong Staging, ulong Peak,
-    ulong Committed, ulong Resources);
+    ulong Committed, ulong Allocations, ulong Resources);
 
 /// <summary>Separate resource-payload and native-allocation domains, under the allocator's lock.</summary>
 internal sealed class VulkanMemoryDiagnostics
 {
     readonly Dictionary<(VulkanMemoryChunk? Chunk, ulong Offset), VulkanMemoryPayload?> _payloads = new();
-    ulong _buffers, _textures, _staging, _peak, _committed;
+    ulong _buffers, _textures, _staging, _peak, _committed, _allocations;
     int _unknown;
     bool _unknownPeak;
 
@@ -45,8 +45,17 @@ internal sealed class VulkanMemoryDiagnostics
         else _unknown--;
     }
 
-    internal void Commit(ulong bytes) => _committed = checked(_committed + bytes);
-    internal void ReleaseChunk(ulong bytes) => _committed -= bytes;
+    internal void Commit(ulong bytes)
+    {
+        _committed = checked(_committed + bytes);
+        _allocations++;
+    }
+
+    internal void ReleaseChunk(ulong bytes)
+    {
+        _committed -= bytes;
+        _allocations--;
+    }
 
     internal void ClearPayload()
     {
@@ -56,7 +65,7 @@ internal sealed class VulkanMemoryDiagnostics
     }
 
     internal GpuResourceMemorySnapshot Snapshot(bool invalid = false)
-        => Report(new(_buffers, _textures, _staging, _peak, _committed, (ulong)_payloads.Count), invalid,
+        => Report(new(_buffers, _textures, _staging, _peak, _committed, _allocations, (ulong)_payloads.Count), invalid,
             _unknown != 0, _unknownPeak);
 
     internal static GpuResourceMemorySnapshot Report(VulkanMemoryTotals totals, bool invalid, bool unknown = false,
@@ -80,7 +89,12 @@ internal sealed class VulkanMemoryDiagnostics
                 : Available(totals.Committed, "bytes", "vkAllocateMemory allocationSize, includes retained and retiring chunks, excludes driver-owned memory",
                     GpuDiagnosticProvenance.BackendAllocation),
             Missing("No native residency query is enabled. Committed allocation is not residency."),
-            Missing("VK_EXT_memory_budget is not enabled. Heap size is not a memory budget."), null);
+            Missing("VK_EXT_memory_budget is not enabled. Heap size is not a memory budget."), null)
+        {
+            LiveAllocationCount = invalid ? Missing("Device disposed or lost.", "count", GpuDiagnosticStatus.Invalid)
+                : Available(totals.Allocations, "count", "Live vkAllocateMemory results, includes retained and retiring chunks",
+                    GpuDiagnosticProvenance.BackendAllocation),
+        };
     }
 
     static GpuDiagnosticMetric Available(ulong value, string unit, string source, GpuDiagnosticProvenance provenance)

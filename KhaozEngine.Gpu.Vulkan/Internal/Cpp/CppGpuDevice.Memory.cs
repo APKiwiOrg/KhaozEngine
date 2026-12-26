@@ -24,8 +24,8 @@ internal unsafe partial class CppGpuDevice : IGpuResourceMemoryDiagnostics
                 return VulkanMemoryDiagnostics.Report(default, invalid: true);
             Check(status, in refusal, nameof(ReadMemorySnapshot));
             return VulkanMemoryDiagnostics.Report(new(memory.buffer_payload_bytes, memory.texture_payload_bytes,
-                memory.staging_capacity_bytes, memory.peak_payload_bytes, memory.committed_bytes, memory.resource_count),
-                invalid: false);
+                memory.staging_capacity_bytes, memory.peak_payload_bytes, memory.committed_bytes, memory.live_allocation_count,
+                memory.resource_count), invalid: false);
         }
     }
 }

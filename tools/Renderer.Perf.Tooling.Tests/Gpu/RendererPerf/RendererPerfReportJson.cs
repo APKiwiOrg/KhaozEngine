@@ -211,6 +211,7 @@ internal static class RendererPerfReportJson
                 memory.PeakLogicalPayloadBytes }) Provenance(logical, GpuDiagnosticProvenance.LogicalPayload, "bytes");
             Provenance(memory.LiveResourceCount, GpuDiagnosticProvenance.LogicalPayload, "count");
             Provenance(memory.CommittedBytes, GpuDiagnosticProvenance.BackendAllocation, "bytes");
+            Provenance(memory.LiveAllocationCount, GpuDiagnosticProvenance.BackendAllocation, "count");
             Provenance(memory.ResidentBytes, GpuDiagnosticProvenance.Residency, "bytes");
             Provenance(memory.BudgetBytes, GpuDiagnosticProvenance.Budget, "bytes");
         }

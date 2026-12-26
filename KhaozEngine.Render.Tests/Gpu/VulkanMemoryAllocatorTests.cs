@@ -175,8 +175,10 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(2, fixture.Allocator.LiveDeviceAllocations);
             Assert.Equal(2, fixture.Allocator.LifetimeDeviceAllocations);
+            Assert.Equal(2ul, fixture.Allocator.ReadMemorySnapshot().LiveAllocationCount.Value?.UInt64);
 
             fixture.FreeAndDrain(first);
+            Assert.Equal(1ul, fixture.Allocator.ReadMemorySnapshot().LiveAllocationCount.Value?.UInt64);
             Assert.Equal(1, fixture.Allocator.LiveDeviceAllocations);
             Assert.Equal(2, fixture.Allocator.LifetimeDeviceAllocations);
 

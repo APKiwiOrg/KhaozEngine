@@ -50,6 +50,7 @@ public static class CrashReport
     static EventHandler<UnobservedTaskExceptionEventArgs>? taskHandler;
     static string? cachedDefaultDirectory;
     static long sequence;
+    static (object? Thrown, string? Path) lastUnhandled;
 
     /// <summary>
     /// The OS location crash files go to when <see cref="CrashReportOptions.Directory"/> is not set. Resolved
@@ -91,10 +92,7 @@ public static class CrashReport
         {
             UninstallCore();
             armed = options;
-            domainHandler = (_, e) => OnCrash(
-                e.IsTerminating ? "Unhandled exception (terminating)" : "Unhandled exception",
-                e.ExceptionObject as Exception,
-                e.ExceptionObject);
+            domainHandler = (_, e) => OnUnhandled(e.ExceptionObject, e.IsTerminating);
             AppDomain.CurrentDomain.UnhandledException += domainHandler;
 
             if (options.IncludeUnobservedTaskExceptions)
@@ -306,6 +304,23 @@ public static class CrashReport
         CrashReportOptions? options;
         lock (gate) { options = armed; }
         return options is null ? null : Write(options, context, exception, raw, kind);
+    }
+
+    /// <summary>Writes the crash file of an unhandled exception and returns its path, or the path of the one it already has.</summary>
+    internal static string? OnUnhandled(object thrown, bool isTerminating)
+    {
+        lock (gate)
+        {
+            if (ReferenceEquals(lastUnhandled.Thrown, thrown)) return lastUnhandled.Path;
+        }
+
+        string? path = OnCrash(isTerminating ? "Unhandled exception (terminating)" : "Unhandled exception",
+            thrown as Exception, thrown);
+        if (path is not null)
+        {
+            lock (gate) { lastUnhandled = (thrown, path); }
+        }
+        return path;
     }
 
     /// <summary>

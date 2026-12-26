@@ -862,7 +862,11 @@ nonnegative integer `registers`, `bytes`, `threads` or `count` values. Achieved 
 `GpuResourceMemorySnapshot` keeps logical buffer/texture payload, staging/ring capacity, history,
 scratch and peak payload separate from committed backing allocations, residency and budget. Categories
 may overlap as documented by their source. Do not sum payload and backing heaps, call unavailable
-residency zero, or describe unified memory as dedicated VRAM. LiveResourceCount is current at the observation. PeakLogicalPayloadBytes is the actual backend-maintained peak, not a sampled maximum or lifetime resource count.
+residency zero, or describe unified memory as dedicated VRAM. LiveAllocationCount is the number of
+native allocations behind CommittedBytes. Vulkan supplies it. Every other backend reports it as
+unsupported with a reason, never as zero. LiveResourceCount is current at the observation.
+PeakLogicalPayloadBytes is the actual backend-maintained peak, not a sampled maximum or lifetime
+resource count.
 
 ## IGpuFencedReadback
 

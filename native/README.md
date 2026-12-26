@@ -174,6 +174,14 @@ an empty read returns an operation failure. Win32 window icons and class icons
 use individually selected large and small images. The shared class owns independent icon handles so they
 remain valid if the window that set them closes. X11 applies a single size through SDL.
 
+`khaoz_platform_message_box_show` opens an error box with one button around `SDL_ShowSimpleMessageBox` and returns when it
+is closed. It needs no window and starts no platform session, so it can report that neither could be created. Call it on
+the UI owner thread, which is the main thread on macOS. The runtime mutex is free while the box is open, and other
+platform calls on that thread report `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS`. If no driver can show the box, the
+call reports `KHAOZ_PLATFORM_REASON_OPERATION_FAILED`. The offscreen and dummy drivers never can. On Linux the box is SDL's
+own X11 dialog, on a Wayland desktop through XWayland. That dialog breaks lines only at `\n` and is as wide as the longest
+one, so the caller breaks the text. SDL's Wayland driver only knows `zenity`, which the disabled process backend can't start.
+
 The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
@@ -672,6 +680,8 @@ handle and the expected and actual identifiers. Vulkan call failures carry the f
 Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
+A Metal device that cannot create its command queue puts its own name in `device_name`. The library
+owns that text. It lasts until the calling thread ends or has the next such refusal.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 A device loss ends work without a refusal. The device keeps the first Vulkan call that returned
@@ -705,13 +715,14 @@ asked for, the staging and uniform ring bytes behind them, the peak payload and 
 resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
 buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
 driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
-type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
-their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
-land in slower memory while a shared block still has room. `architecture` says whether Metal memory is
-unified and is unknown on Vulkan. A Vulkan device still answers when its window close gave up or a submit had an
-unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its close has started, also when that
-close gave up.
+Metal. Do not add the two. `live_allocation_count` is the number of those blocks on Vulkan, because drivers cap how
+many can be live. Metal has no such number and gives `KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN`. The Vulkan allocator shares
+blocks of up to 64 MiB and keeps one empty block per memory type for reuse. Render targets, depth and storage textures
+from 1 MiB, and every other resource from 16 MiB, get their own allocation, which the driver gets back with the
+resource. When device memory is full, such a target can land in slower memory while a shared block still has room.
+`architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan device still answers when its
+window close gave up or a submit had an unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its
+close has started, also when that close gave up.
 
 The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.

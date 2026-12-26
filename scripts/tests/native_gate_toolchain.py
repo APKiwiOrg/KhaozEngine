@@ -16,7 +16,8 @@ import xml.etree.ElementTree as ET
 
 NAME, ARGUMENTS = sys.argv[1], sys.argv[2:]
 SUFFIX = ".dylib" if sys.platform == "darwin" else ".so"
-SHARED = {"khaoz_native": ("abi/abi_version.cpp", "audio/audio.cpp", "gpu/gpu.cpp", "render/render.cpp", "physics/world.cpp"),
+SHARED = {"khaoz_native": ("abi/abi_version.cpp", "audio/audio.cpp", "gpu/gpu.cpp", "gpu/metal/device.cpp", "gpu/vulkan/device.cpp",
+                            "platform/host.cpp", "render/render.cpp", "physics/world.cpp"),
           "khaoz_gpu_wait_fixture": ("../tests/gpu_wait_fixture.cpp",)}
 SHARED |= {name: ("../tests/fixture.cpp",)
            for name in ("khaoz_gpu_partial_fixture", "khaoz_gpu_window_fixture", "khaoz_native_stale_abi_fixture")}
@@ -159,7 +160,7 @@ def compile_project(project, done):
 def selected(test, expression):
     """Evaluate a vstest filter over the test's name and traits."""
     name, *traits = test
-    facts = {"FullyQualifiedName": name, **dict(trait.split("=") for trait in traits)}
+    facts = {"FullyQualifiedName": name.partition("(")[0], **dict(trait.split("=") for trait in traits)}
 
     def clause(match):
         fact, operator, wanted = match.groups()
@@ -179,7 +180,9 @@ def dotnet_test(library):
     if "WRITES_ITS_OUTPUT" in built["code"]:
         (library.parent / "left-behind").write_text("x")
     if "CHANGES_THE_TREE" in built["code"]:
-        (Path.cwd() / "README.md").write_text("changed while the gate ran\n")
+        Path("README.md").write_text("changed while the gate ran\n")
+        next(Path("native/out/build").glob("*-dev/khaoz_native_tests")).touch()
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "moved"], check=True)
     (library.parent / ".scratch").mkdir(exist_ok=True)
     (library.parent / f".scratch/{os.getpid()}").touch()
     tests = [test for test in built["tests"] if selected(test, value("/TestCaseFilter:"))]

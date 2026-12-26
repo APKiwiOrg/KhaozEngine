@@ -22,7 +22,6 @@ RESULT_VARIABLES = re.compile(
 # started with, and the gate ends a server together with the command that started it.
 DOTNET_ENVIRONMENT = {"MSBUILDDISABLENODEREUSE": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
                       "SharedCompilationId": f"ke-gate-{os.getpid()}"}
-SCRIPT_TOOLS = ("bash", "clang", "cmake", "dotnet", "git", "jq", "ninja", "node", "perl")
 
 
 def host_rid():
@@ -41,7 +40,7 @@ def result_environment(variables=RESULT_VARIABLES):
 
 
 def cache_folder():
-    """What worktrees share: probe answers and step times. Neither holds a verdict."""
+    """What worktrees share: the times of steps and classes, which never decide a verdict."""
     return Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "khaozengine/native-gate"
 
 
@@ -88,10 +87,6 @@ class Tools:
                 raise GateError(f"{' '.join(command)}: {result.stderr.strip()}")
             self._versions[command] = f"{os.path.realpath(path)}: {result.stdout.strip()}"
         return self._versions[command]
-
-    def scripting(self):
-        """The version of each tool that the repository's scripts use and this machine has."""
-        return [self.describe(name, "--version") for name in SCRIPT_TOOLS if shutil.which(name)]
 
     def compiler(self):
         sdk = self.describe("xcrun", "--show-sdk-version") if sys.platform == "darwin" else ""

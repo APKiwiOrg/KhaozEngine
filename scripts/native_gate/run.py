@@ -12,6 +12,7 @@ from .parts import read_results, receipt_path, run_part
 from .planner import Plan, Planner, make_step, native_part
 from .receipts import read_json, write_json
 from .steps import StepFailed
+from .suites import measured
 from .tools import cache_folder
 from .tree import GateError
 
@@ -48,7 +49,9 @@ class Summary:
 
     def notes(self):
         notes = self.plan.notes
-        return {"left out of this run": notes.partial, "left to --final": notes.later, "not covered by the gate": notes.hosted}
+        return {"known failures that did not fail": [test for row in self.rows for test in (row.get("data") or {}).get("fixed", ())],
+                "left out of this run": notes.partial, "left to --final": notes.later, "left to Product CI": notes.hosted,
+                "to start by hand, one after the other because a new run on a branch cancels the last": notes.by_hand}
 
     def show(self, elapsed):
         gate = self.gate
@@ -58,16 +61,21 @@ class Summary:
             _show(state, [f"{row['step']}{self._detail(row)}" for row in shown], len(rows))
             if len(shown) < len(rows):
                 print(f"  and {len(rows) - len(shown)} more, all in {gate.run.relative_to(gate.root)}/summary.json")
-        for title, lines in self.notes().items():
-            _show(title, lines)
+        self.show_notes()
         kind = "final" if gate.options.final else "working"
         verdict = {PASSED: "passed", FAILED: "FAILED", IN_PART: "passed in part, which is not evidence"}[self.code]
         if tolerated := sum((row.get("data") or {}).get("known failures", 0) for row in self.rows):
             verdict += f", {tolerated} known failures"
+        if self.plan.notes.by_hand and self.code != FAILED:
+            verdict += ", but the change still needs a full hosted GPU run"
         print(f"\nnative-gate: {verdict}. {kind.capitalize()} run of {len(self.rows)} steps at {self.head[:12]} against "
               f"{gate.fork[:12]} on preset {gate.preset} in {elapsed:.0f}s")
         if not gate.options.final:
             print("A working run chooses its steps by folders and names, so it can miss a test. --final decides")
+
+    def show_notes(self):
+        for title, lines in self.notes().items():
+            _show(title, lines)
 
     @staticmethod
     def _detail(row):
@@ -118,12 +126,12 @@ def list_steps(root, options):
             return PASSED
         summary.plan = plan
         for part in plan.parts:
-            print(f"{part.name} ({part.kind}{', after ' + ', '.join(part.needs) if part.needs else ''})")
+            print(f"{part.name} ({part.kind}, about {part.seconds:.0f}s{', after ' + ', '.join(part.needs) if part.needs else ''})")
             for step in part.steps:
                 print(f"  {step.name}: {gate.receipts.explain(step.name, step.inputs)}")
-        print(f"unchanged: {len(plan.unchanged)} steps")
-        for title, lines in summary.notes().items():
-            _show(title, lines)
+        print(f"{sum(len(part.steps) for part in plan.parts)} steps in {len(plan.parts)} parts, about "
+              f"{sum(part.seconds for part in plan.parts):.0f}s, and {len(plan.unchanged)} steps unchanged")
+        summary.show_notes()
     return PASSED
 
 
@@ -135,7 +143,7 @@ def run_gate(root, options):
         _drop_old_runs(gate)
         summary = Summary(gate)
         _run(gate, choose_runner(gate.root, gate.ci), summary)
-        write_json(gate.run / "summary.json", {"code": summary.code, "options": options.record(), "base": gate.fork,
+        write_json(gate.run / "summary.json", {"code": summary.code, "options": vars(options), "base": gate.fork,
                                                "head": summary.head, "steps": summary.rows, **summary.notes()})
         summary.show(time.monotonic() - started)
         return summary.code
@@ -197,7 +205,7 @@ def _build_native(gate, runner, summary):
 
 def _write_plan(gate, parts):
     path = gate.run / "plan.json"
-    write_json(path, {"options": gate.options.record(), "run": gate.run.name, "base": gate.fork, "built": gate.built,
+    write_json(path, {"options": vars(gate.options), "run": gate.run.name, "base": gate.fork, "built": gate.built,
                       "parts": {part.name: part.describe() for part in parts}})
     return path
 
@@ -225,12 +233,12 @@ def _judge_suites(gate, suites, summary):
             continue
         if not any(member["data"]["tests"] for member in members):
             summary.fail("", f"{name} parts", "no test ran in any of them")
-        if not suite["suite"]:
+        if not suite["expected"]:
             continue
         cases = [case for member in members for case in member["data"]["cases"]]
         try:
-            gate.rosters.judge(suite["suite"], cases)
-            summary.add("", f"{name} roster", {"state": "passed", "seconds": 0, "data": {"tests": len(cases)}})
+            fixed = gate.rosters.judge(suite["expected"], cases)
+            summary.add("", f"{name} roster", {"state": "passed", "seconds": 0, "data": {"tests": len(cases), "fixed": fixed}})
         except StepFailed as error:
             summary.fail("", f"{name} roster", str(error))
 
@@ -246,10 +254,8 @@ def _remember(gate, summary):
             for name, seconds in (row.get("data") or {}).get("classes", {}).items():
                 suite = row["step"].rstrip("0123456789").strip()
                 classes.setdefault(suite, {})[name] = seconds
-    measured = {"timings.json": timings, **{f"classes/{suite.replace(' ', '-')}.json": found for suite, found in classes.items()}}
-    for folder in (gate.state, cache_folder()):
-        for name, found in measured.items():
-            write_json(folder / name, {**(read_json(folder / name) or {}), **found})
+    for name, found in (("timings.json", timings), *((f"classes/{suite.replace(' ', '-')}.json", found) for suite, found in classes.items())):
+        write_json(cache_folder() / name, measured(name) | found)
 
 
 def _drop_old_runs(gate, kept=10):

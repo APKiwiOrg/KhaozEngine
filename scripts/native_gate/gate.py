@@ -1,6 +1,6 @@
 """The state all steps share: options, the tree and its areas, the native build and the project graph."""
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 import functools
 import json
 from pathlib import Path
@@ -35,11 +35,7 @@ class Options:
     final: bool = False
     skip: list = field(default_factory=list)
     receipts: bool = True
-    known_failures: str = ""
     jobs: int = 8
-
-    def record(self):
-        return asdict(self)
 
 
 class Gate:
@@ -48,6 +44,7 @@ class Gate:
         self.options = options
         self.ci = in_ci()
         self.rid = host_rid()
+        self.is_mac = self.rid.startswith("osx-")
         self.state = self.root / STATE
         self.run = self.state / "runs" / run
         self.tree = Tree(self.root, self.state, refresh)
@@ -58,7 +55,7 @@ class Gate:
         self.preset = self._preset()
         self.build_folder = NativeBuild(self.tree, self.preset)
         self.built = None
-        self.children = None
+        self.children = self.temporary = None
 
     def _preset(self):
         recipe = json.loads((self.root / "native/ci/build-recipe.json").read_text(encoding="utf-8"))
@@ -124,7 +121,7 @@ class Gate:
 
     @functools.lru_cache(maxsize=None)
     def is_tooling(self, path):
-        """Tell whether a file reaches the script tests alone."""
+        """Tell whether a file reaches the tests of the repository's scripts alone, which Product CI runs."""
         return path.startswith(SCRIPTS) or (matches(path, self._scope["tooling"], anywhere=True)
                                             and not matches(path, self._scope["full"], anywhere=True))
 
@@ -166,22 +163,3 @@ class Gate:
     def _managed_files(self):
         return {path: content for path, content in self.tree.files.items()
                 if self.projects.owner(path) or not (path.startswith("native/") or self.is_tooling(path) or self.is_prose(path))}
-
-    @functools.cached_property
-    def known_failures(self):
-        """Tests a caller expects to fail on this machine, by step or suite, each with the text its failure must hold."""
-        known = {}
-        if self.options.known_failures:
-            text = Path(self.options.known_failures).read_text(encoding="utf-8")
-            for line in filter(None, map(str.strip, text.splitlines())):
-                if not line.startswith("#"):
-                    step, _, rest = line.partition(": ")
-                    name, _, message = map(str.strip, rest.partition(" => "))
-                    if not (step and name and message):
-                        raise GateError(f"{self.options.known_failures}: a line reads 'step: test => text of the failure': {line}")
-                    known.setdefault(step.strip(), []).append([name, message])
-        return known
-
-    def expects_failure(self, step, test, message=None):
-        return any((test == name or test.endswith("." + name)) and (message is None or text in message)
-                   for name, text in self.known_failures.get(step, ()))

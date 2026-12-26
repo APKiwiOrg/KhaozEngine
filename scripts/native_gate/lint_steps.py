@@ -1,6 +1,18 @@
 """Steps that check native sources one at a time."""
 
+import re
+
 from .steps import Step
+from .tree import is_compiled
+
+# Words in the path or the text of a source that only a Mac compiles, or compiles in part.
+MAC_PATH, MAC_TEXT = re.compile(r"\.mm?$|metal|cocoa"), re.compile(r"\b(?:__APPLE__|__emutls_\w+)\b")
+
+
+def mac_sources(gate):
+    """The files of the native tree that hosted lint, which runs on Linux, does not see whole."""
+    paths = [path for path in gate.tree.files if path.startswith("native/") and is_compiled(path) and "/third_party/" not in path]
+    return {path for path, text in gate.tree.texts(paths).items() if MAC_PATH.search(path) or MAC_TEXT.search(text)}
 
 
 class Format(Step):

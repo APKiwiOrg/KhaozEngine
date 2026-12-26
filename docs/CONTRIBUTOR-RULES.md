@@ -348,11 +348,22 @@ new files included, with the commit the branch left `--base` at, `origin/main` u
 | Run | Preset | Steps | Use |
 |---|---|---|---|
 | `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
-| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Every step this host can run | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | What Product CI cannot show | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
 
-`--final` leaves out whole areas only. After a change of nothing but prose it runs the checks of the documents and the
-tree. Without a change under `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native
-checks and lint. The native build stays, because the managed tests load the library.
+`--final` takes the native build, tests and checks, every Metal and Vulkan suite of the host, the guards over the whole
+tree, and lint of the sources the branch changed and of all that only a Mac compiles. Those are Objective-C sources, and
+sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It leaves out whole areas only. After a
+change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
+`build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
+
+Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
+other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
+job. No run of the gate takes the tests of the scripts, so run those of a script you change yourself. Builds for other
+hosts, sanitizers, packing and windowed tests run in hosted CI alone.
+
+Product CI runs only a golden subset of the GPU suites on Vulkan. After a change of the native GPU or render sources, the
+shaders or the C# renderer the verdict of a final run therefore ends with the commands of the full hosted GPU run. Start
+them by hand once Product CI has built the commit, one after the other, since a new run on a branch cancels the last one.
 
 | Exit code | Meaning |
 |---|---|
@@ -371,6 +382,11 @@ checks and lint. The native build stays, because the managed tests load the libr
   `molten-vk` and `vulkan-validationlayers`. Elsewhere `KHAOZ_NATIVE_VULKAN_LOADER` names the loader. Metal suites need
   a Mac. Without either the verdict is in part when the change reaches the renderer.
 
+**MoltenVK.** [`scripts/native-gate-moltenvk.json`](../scripts/native-gate-moltenvk.json) holds what the Vulkan suites
+cannot do on a Mac, in groups with a reason each. `absent` names tests that a suite leaves out and Product CI runs.
+`failures` names tests that may fail with the given text and no other. A name that no test has fails the run. A known
+failure that passes is named in the verdict, so take it off the list.
+
 **Receipts.** A step that passed leaves a receipt and is reported as unchanged while its inputs stay the same. The key of
 a final run holds every file of the native area for a native step and every file but prose for any other, and a final run
 takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
@@ -381,18 +397,14 @@ own scripts count in both. A CI environment uses no receipts.
 
 - Logs are in `native/out/gate/runs/<run>/<part>/`, one for each step, with test results beside them. The verdict names
   the log of each failed step, `summary.json` holds the whole result, and the last ten runs are kept.
-- `--list` prints the steps a run would take and why, and runs nothing. `--no-receipts` runs every chosen step.
+- `--list` prints the steps a run would take, why and for about how long, and runs nothing. `--no-receipts` runs every
+  chosen step.
 - Delete `native/out/gate/` when a receipt or the gate's own Git index looks wrong. It also holds the record of the
   sources that were built, so the next run compiles everything again.
 - A second run in the same worktree is refused until every process of the first one has ended.
 
-`--skip gpu,scripts` leaves out groups of steps. `--known-failures FILE` names tests that fail on this machine for a known
-reason, one `step or suite: test => text of the failure` on each line, and another text still fails. With `build-slot` on
-`PATH` the parts run side by side as jobs, and a run with test suites waits for any other full suite on the machine.
-
-The gate leaves these to hosted CI: the builds of other hosts, GCC and MSVC, sanitizers, packing and packed players,
-windowed tests, tests of the categories `LiveSocket` and `Diagnostic` that no GPU suite takes, and the renderer cost
-measurements. The verdict names test projects outside the solution, which it compiles and does not run.
+`--skip gpu,lint` leaves out groups of steps. With `build-slot` on `PATH` the parts run side by side as one job, and a
+run with test suites waits for any other full suite on the machine.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

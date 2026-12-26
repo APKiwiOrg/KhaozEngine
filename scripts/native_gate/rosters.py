@@ -1,13 +1,17 @@
-"""The results of a test run, and the rosters of tests that must be among them."""
+"""The results of a test run, and the lists of what must be, cannot be and may fail among them."""
 
 from collections import namedtuple
 import functools
+import json
 import runpy
 import xml.etree.ElementTree as ET
 
 from .steps import StepFailed
+from .tree import GateError
 
 ROSTER = "native/scripts/check-required-tests.py"
+# What the Vulkan suites cannot do on a Mac, in groups with a reason each.
+MOLTENVK = "scripts/native-gate-moltenvk.json"
 NAMESPACE = "{http://microsoft.com/schemas/VisualStudio/TeamTest/2010}"
 
 Result = namedtuple("Result", "name outcome seconds message")
@@ -48,20 +52,53 @@ class Rosters:
     def required(self, suite):
         return set(self._checker["REQUIRED"][suite])
 
-    def judge(self, suite, cases):
-        """Hold a suite that ran in several parts against its roster."""
+    @functools.cached_property
+    def groups(self):
+        """The groups of tests that a Vulkan suite leaves out or may fail on this host."""
+        return json.loads((self.gate.root / MOLTENVK).read_text(encoding="utf-8")) if self.gate.is_mac else []
+
+    def expected(self, suite, roster):
+        """What to hold a suite against: its roster, the methods it leaves out and the text of each known failure."""
+        groups = [group for group in self.groups if group["suite"] == suite]
+        failures = {test: text for group in groups for test, text in group.get("failures", {}).items()}
+        if not all(failures.values()):
+            raise GateError(f"{MOLTENVK}: a known failure of {suite} has no text, so it would excuse every failure")
+        expected = {"roster": roster, "absent": [test for group in groups for test in group.get("absent", ())], "failures": failures}
+        return {label: value for label, value in expected.items() if value}
+
+    def rows(self, roster, methods):
+        """The required tests that are rows of these methods."""
+        return sorted(row for row in self.required(roster) if row.partition("(")[0] in methods)
+
+    def judge(self, expected, cases):
+        """Hold a suite that ran in several parts against its lists."""
         root = ET.Element("TestRun")
         for name, outcome in cases:
             ET.SubElement(root, "UnitTestResult", testName=name, outcome=outcome)
         ET.SubElement(root, "Counters", total=str(len(cases)))
-        self.check(suite, root)
+        return self.check(expected, root)
 
-    def check(self, suite, root):
-        """Hold results against the suite's roster with the repository's own checker. An expected failure counts as run."""
-        for case in root.findall(".//{*}UnitTestResult"):
-            if case.get("outcome") == "Failed" and self.gate.expects_failure(suite, case.get("testName")):
-                case.set("outcome", "Passed")
+    def check(self, expected, root):
+        """Hold all results of a suite against its lists. Returns the known failures that did not fail.
+
+        For the roster's own checker a known failure counts as passed, since its step has compared the text, and so
+        does each row that is left out.
+        """
+        cases = {case.get("testName"): case for case in root.findall(".//{*}UnitTestResult")}
+        known, absent, roster = (expected.get(label, ()) for label in ("failures", "absent", "roster"))
+        rows = self.rows(roster, absent) if absent else []
+        if gone := {*known} - cases.keys() | {*absent} - {row.partition("(")[0] for row in rows}:
+            raise StepFailed(f"{MOLTENVK} names tests that do not exist: {', '.join(sorted(gone))}")
+        failed = [name for name in known if cases[name].get("outcome") == "Failed"]
+        for name in failed:
+            cases[name].set("outcome", "Passed")
+        for row in rows:
+            ET.SubElement(root, "UnitTestResult", testName=row, outcome="Passed")
+        counters = root.find(".//{*}Counters")
+        counters.set("total", str(int(counters.get("total")) + len(rows)))
         try:
-            self._checker["check_results"](root, suite)
+            if roster:
+                self._checker["check_results"](root, roster)
         except (KeyError, ValueError) as error:
-            raise StepFailed(f"{suite}: {error}") from error
+            raise StepFailed(f"{roster}: {error}") from error
+        return sorted({*known}.difference(failed))

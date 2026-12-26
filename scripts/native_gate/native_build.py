@@ -24,9 +24,7 @@ class NativeBuild:
         self.folder = tree.root / "native/out/build" / preset
 
     def ninja(self, name, *arguments):
-        cache = (self.folder / "CMakeCache.txt").read_text(encoding="utf-8")
-        program = re.search(r"^CMAKE_MAKE_PROGRAM:\w+=(.*)$", cache, re.M)[1]
-        result = subprocess.run([program, "-t", name, *arguments], cwd=self.folder, capture_output=True, text=True)
+        result = subprocess.run(["ninja", "-t", name, *arguments], cwd=self.folder, capture_output=True, text=True)
         if result.returncode != 0:
             raise GateError(f"ninja -t {name} in {self.folder}: {result.stderr.strip()}")
         return result.stdout
@@ -77,12 +75,6 @@ class NativeBuild:
             elif record := DEPENDENCY_RECORD.fullmatch(line):
                 current = records.setdefault(record[1], []) if record[2] == "VALID" else None
         return {output: frozenset(files) for output, files in records.items()}
-
-    @property
-    def strangers(self):
-        """Files below the repository that an object read and Git does not hold, those of the build folder aside."""
-        return sorted(path for path in frozenset().union(*self.records.values())
-                      if not os.path.isabs(path) and not path.startswith("native/out/") and path not in self.tree.files)
 
     def files_read(self, source):
         """The content of all that a source and its headers are, as far as Git holds them, and stamps of the rest."""

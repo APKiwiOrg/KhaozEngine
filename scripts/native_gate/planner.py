@@ -6,28 +6,29 @@ import posixpath
 from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
 from .projects import INTEROP
+from .rosters import MOLTENVK
 from .suites import RENDER, VULKAN, Suites, measured
 from .tree import GateError, is_compiled, matches
 
 STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, managed_steps) for name in dir(module)
          if isinstance(getattr(module, name), type)}
-GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "scripts", "guards")
+GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
-# Script tests that need arguments or a built suite, which hosted CI gives them.
-ELSEWHERE = ("scripts/tests/ci-product-build.test.py", "scripts/tests/packed-gpu-golden-provenance.test.py",
-             "scripts/tests/packed-gpu-showcase-provenance.test.py", "scripts/tests/vulkan-suite-census.test.sh",
-             "scripts/tests/water-prism-census-build.test.py")
 # Per file allowances of the repository's guards. A changed one names a file that the branch changed as well.
 BASELINES = (".filesize-baseline", ".testhealth-baseline")
 # Almost no managed test plays a sound, and all of them take over an hour.
 AUDIO = ("KhaozEngine.Audio.Tests/", "KhaozEngine.Native.Tests/", "KhaozEngine.Showcase.Tests/")
 # A change in these folders rarely shows in the GPU suites, which take half an hour.
 WITHOUT_GPU = ("native/src/audio/", "native/src/physics/", "native/src/worlddata/")
+# Hosted CI runs a part of the GPU suites by itself. After a change here the whole of them has to be started by hand.
+HOSTED_GPU = ("native/src/gpu/", "native/src/render/", "native/include/khaoz/khaoz_assets", "native/include/khaoz/khaoz_gpu",
+              "native/include/khaoz/khaoz_render", "KhaozEngine.Gpu", "KhaozEngine.Render", "tools/KhaozEngine.ShaderBuild/")
+VULKAN_BACKEND = ("native/src/gpu/vulkan/", "KhaozEngine.Gpu.Vulkan/")
+# The jobs of Product CI that hold what the gate leaves out.
+PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
+GUESSES = {"Tidy": 13, "ManagedTests": 45, "ManagedBuild": 90, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110}
-# The most a job runner should give one part of tests.
-TEST_LIMIT = 180
 SOURCE_WORKERS = 4
 # The most projects that one part compiles from nothing.
 BATCH = 60
@@ -42,8 +43,8 @@ class Part:
     writes: list = field(default_factory=list)
     reads: list = field(default_factory=list)
     workers: int = 1
-    # Runs after all other parts, with no other one beside it.
-    alone: bool = False
+    # What its steps took before, or a guess.
+    seconds: float = 0
 
     def describe(self):
         return {"steps": [step.describe() for step in self.steps], "workers": self.workers}
@@ -55,7 +56,8 @@ class Notes:
 
     partial: list = field(default_factory=list)  # The change needs it and this run leaves it out.
     later: list = field(default_factory=list)  # A working run leaves it to --final.
-    hosted: list = field(default_factory=list)  # No run of the gate ever does it.
+    hosted: list = field(default_factory=list)  # A pull request cannot merge before Product CI passed it.
+    by_hand: list = field(default_factory=list)  # Commands for what neither the gate nor Product CI does.
 
 
 @dataclass
@@ -77,20 +79,21 @@ def native_part(gate):
 class Planner:
     """Plans everything but the native build.
 
-    A final run takes every step this host can run. It leaves out whole areas, by their folders alone. A working run
-    follows the project graph and the names of files, and can miss a test.
+    A final run takes what Product CI cannot show or shows too late: the native tests, checks and GPU suites of this
+    host, the lint of what only a Mac compiles, and the guards. It leaves out whole areas, by their folders alone. A
+    working run follows the project graph and the names of files, and can miss a test.
     """
 
     def __init__(self, gate):
         self.gate = gate
         self.final = gate.options.final
-        self.timings = measured(gate, "timings.json")
+        self.timings = measured("timings.json")
         self.plan = Plan()
         self.changed = {path for path in gate.changed if not gate.is_prose(path)}
         self.native = any(path.startswith(NATIVE) for path in self.changed)
         graph = set(gate.projects.graph) if self.changed else set()
         self.reached = graph if self.final else set().union(*map(self._reached, self.changed))
-        self.needs_build = self.native or bool(self.reached)
+        self.needs_build = self.native or bool(self.reached and self.reached.intersection([*gate.projects.tests, VULKAN]))
 
     def _reached(self, path):
         """The projects a change can affect."""
@@ -104,30 +107,47 @@ class Planner:
         return set() if path in BASELINES or gate.is_tooling(path) else set(projects.graph)
 
     def make(self):
-        suites = Suites(self.gate, self.timings)
+        suites, notes = Suites(self.gate, self.timings), self.plan.notes
         groups = {
-            "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(),
-            "managed": [step for project in self.gate.projects.tests if project in self.reached for step in suites.tests(project)],
-            "gpu": self._gpu(suites), "scripts": self._scripts(), "guards": self._guards()}
-        compiled = self.reached.difference(*(self.gate.projects.closure(project) for step in groups["managed"] + groups["gpu"]
-                                             for project in step.details["projects"]))
+            "native-tests": self._native_tests(), "checks": self._checks(), "lint": self._lint(), "managed": self._managed(suites),
+            "gpu": self._gpu(suites), "guards": self._guards()}
+        built = {project for step in groups["managed"] + groups["gpu"] for project in step.details["projects"]}
+        if others := self.reached.difference(*map(self.gate.projects.closure, built)):
+            notes.hosted.append(f"the compile of {len(others)} projects that no step here builds: {PRODUCT}")
+        if self.changed:
+            notes.hosted.append(f"the tests of the repository's scripts: {PRODUCT}, Tooling validation and {LINT}")
         for group in self.gate.options.skip:
             if groups[group]:
-                self.plan.notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
+                notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
                 groups[group] = []
-        if "managed" in self.gate.options.skip:
-            compiled = set()
+        if self.final and any(path.startswith(HOSTED_GPU) for path in self.changed):
+            notes.by_hand += self._hosted_gpu_runs()
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
-        self._add("native-tests", "test", groups["native-tests"], writes=[folder])
-        self._add("checks", "lint", groups["checks"])
+        self._add_packed("native-tests", "test", groups["native-tests"], writes=[folder])
+        self._add_packed("checks", "lint", groups["checks"])
         self._add_packed("lint", "lint", groups["lint"], workers=SOURCE_WORKERS)
-        self._add_managed(groups["managed"], groups["gpu"], compiled)
-        self._add_scripts(groups["scripts"])
+        self._add_managed(groups["managed"], groups["gpu"])
         self._add_packed("guards", "lint", groups["guards"])
         self.plan.suites = suites.divided
         check_writes(self.plan.parts)
         return self.plan
+
+    def _hosted_gpu_runs(self):
+        """A pull request and the merge queue run only the golden subset on both Vulkan legs."""
+        branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
+        legs = ["-f legs=metal-native -f renderer=native", "-f legs=vulkan-native -f renderer=both"]
+        if any(path.startswith(VULKAN_BACKEND) for path in self.changed):
+            legs.append("-f legs=windows-vulkan-native")
+        return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
+
+    def _managed(self, suites):
+        reached = [project for project in self.gate.projects.tests if project in self.reached]
+        if not self.final:
+            return [step for project in reached for step in suites.tests(project)]
+        if reached:
+            self.plan.notes.hosted.append(f"the tests of {len(reached)} managed projects, their GPU suites aside: {PRODUCT}")
+        return []
 
     def _native_tests(self):
         if self.native and not self.gate.vulkan:
@@ -150,62 +170,53 @@ class Planner:
         return []
 
     def _lint(self):
-        """Every source in a final run. A working run takes each changed one, and for a changed header one that reads it."""
+        """Each changed source, one that reads each changed header, and in a final run all that only a Mac compiles."""
         gate, notes = self.gate, self.plan.notes
         if not self.native:
             return []
-        units, chosen, readers = gate.build.units, set(), set()
-        for path in sorted(self.changed & gate.tree.files.keys()):
+        units, chosen, wanted = gate.build.units, set(), self.changed & gate.tree.files.keys()
+        if not self.final:
+            notes.later.append("lint of every source that only a Mac compiles")
+        elif gate.is_mac:
+            wanted |= lint_steps.mac_sources(gate)
+        else:
+            notes.partial.append("lint of what only a Mac compiles: this host is no Mac")
+        for path in sorted(wanted):
             if path in units:
                 chosen.add(path)
             elif path.startswith("native/") and is_compiled(path) and not path.startswith("native/third_party/"):
-                if reading := gate.build.readers(path):
-                    readers.update(reading)
-                    chosen.add(reading[0])
-                else:
-                    notes.hosted.append(f"{path}: no source that this host compiles reads it")
-        if self.final:
-            chosen = units
-        elif readers - chosen:
-            notes.later.append(f"lint of {len(readers - chosen)} more sources that read a changed header")
+                if readers := gate.build.readers(path):
+                    chosen.add(readers[0])
+                elif path in self.changed:
+                    notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
+        notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {LINT}")
         return [lint_steps.Tidy(gate, f"tidy {source}", source=source) for source in sorted(chosen)]
 
     def _gpu(self, suites):
-        steps, partial = [], self.plan.notes.partial
+        steps, notes = [], self.plan.notes
         if not {RENDER, VULKAN} & self.reached:
             return []
         if not self.final and all(path.startswith(WITHOUT_GPU) for path in self.changed if self._reached(path)):
-            self.plan.notes.later.append(f"GPU suites after a change in {', '.join(WITHOUT_GPU)} alone")
+            notes.later.append(f"GPU suites after a change in {', '.join(WITHOUT_GPU)} alone")
             return []
         if RENDER in self.reached:
-            if self.gate.rid.startswith("osx-"):
+            if self.gate.is_mac:
                 steps += suites.metal()
             else:
-                partial.append("Metal suites: this host is no Mac")
+                notes.partial.append("Metal suites: this host is no Mac")
         if self.gate.vulkan:
-            steps += [step for step in suites.vulkan() if self.reached.issuperset(step.details["projects"])]
+            vulkan = suites.vulkan()
+            steps += [step for step in vulkan if self.reached.issuperset(step.details["projects"])]
+            for group in self.gate.rosters.groups:
+                suite = next((step for step in vulkan if step.name.rstrip(" 0123456789") == group["suite"]), None)
+                if suite is None:
+                    raise GateError(f"{MOLTENVK} names {group['suite']}, which is no suite")
+                if suite in steps and "absent" in group:
+                    rows = self.gate.rosters.rows(suite.details["expected"]["roster"], group["absent"])
+                    notes.hosted.append(f"{len(rows)} rows of {len(group['absent'])} tests in {group['suite']}: {group['reason']}")
         else:
-            partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
+            notes.partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
         return steps
-
-    def _scripts(self):
-        """Every script test, or in a working run those whose text names a changed file."""
-        gate, notes = self.gate, self.plan.notes
-        tests = [path for path in sorted(gate.tree.files) if path.startswith("scripts/tests/") and path.endswith((".test.py", ".test.sh"))
-                 or path.startswith("native/scripts/test_") and path.endswith(".py")]
-        if not self.final:
-            texts = gate.tree.texts(tests)
-            names = {posixpath.basename(path).removesuffix(".py") for path in self.changed if gate.is_tooling(path)}
-            tests = [path for path in tests if path in self.changed or any(name in texts[path] for name in names)]
-        chosen = []
-        for path in tests if self.changed else ():
-            if path in ELSEWHERE:
-                notes.hosted.append(f"{path}: hosted CI gives it what it needs")
-            elif not self.final and self.timings.get(path, 0) > TEST_LIMIT:
-                notes.later.append(f"{path}, which took {self.timings[path]:.0f} s")
-            else:
-                chosen.append(native_steps.ScriptTest(gate, path))
-        return chosen
 
     def _pending(self, steps):
         pending = []
@@ -219,10 +230,6 @@ class Planner:
     def _seconds(self, step):
         return self.timings.get(step.name, GUESSES.get(type(step).__name__, 10))
 
-    def _add(self, name, kind, steps, **options):
-        if steps:
-            self.plan.parts.append(Part(name, kind, steps, **options))
-
     def _add_packed(self, name, kind, steps, workers=1, **options):
         """Fill parts up to a share of the limit, the longest steps first."""
         bins = []
@@ -233,60 +240,38 @@ class Planner:
                 bins.append(place := [0, []])
             place[0] += seconds
             place[1].append(step)
-        parts = [Part(f"{name}-{number}", kind, members, workers=workers, **options) for number, (_, members) in enumerate(bins, 1)]
+        parts = [Part(f"{name}-{number}", kind, members, workers=workers, seconds=seconds, **options)
+                 for number, (seconds, members) in enumerate(bins, 1)]
         self.plan.parts += parts
         return parts
 
-    def _add_managed(self, managed, gpu, compiled):
-        """Build what the tests need, then what is only compiled, dependencies first, and then test."""
+    def _add_managed(self, managed, gpu):
+        """Build what the tests need, dependencies first, and then test."""
         projects = self.gate.projects
         tests = {project for step in managed + gpu for project in step.details["projects"]}
+        members = sorted(set().union(*map(projects.closure, tests)), key=lambda project: (len(projects.closure(project)), project))
         builds = []
-        for name, chosen in (("build", set().union(*map(projects.closure, tests))), ("compile", compiled)):
-            members = sorted(chosen, key=lambda project: (len(projects.closure(project)), project))
-            for number, start in enumerate(range(0, len(members), BATCH), 1):
-                batch = members[start:start + BATCH]
-                builds.append(managed_steps.ManagedBuild(self.gate, f"managed {name} {number}", projects=batch,
-                                                         tests=sorted(tests.intersection(batch))))
+        for number, start in enumerate(range(0, len(members), BATCH), 1):
+            batch = members[start:start + BATCH]
+            builds.append(managed_steps.ManagedBuild(self.gate, f"managed build {number}", projects=batch, tests=sorted(tests.intersection(batch))))
         needs = []
         for step in self._pending(builds):
-            name = step.name.replace(" ", "-")
-            self._add(name, "build", [step], needs=needs, writes=self._build_folders(step.details["projects"]))
-            needs = [name]
+            name, writes = step.name.replace(" ", "-"), self._build_folders(step.details["projects"])
+            self.plan.parts.append(Part(name, "build", [step], needs=needs, writes=writes, seconds=self._seconds(step)))
+            needs = [*needs, name]
         for part in self._add_packed("managed", "test", managed, needs=needs) + self._add_packed("gpu", "test", gpu, needs=needs):
             part.reads = [f"{posixpath.dirname(project)}/bin" for step in part.steps for project in step.details["projects"]]
-        if names := [posixpath.basename(project) for project in sorted(compiled) if projects.is_test(project)]:
-            self.plan.notes.hosted.append(f"tests of projects that the gate only compiles: {', '.join(names)}")
 
     def _build_folders(self, projects):
         members = set().union(*map(self.gate.projects.closure, projects))
         return sorted(f"{posixpath.dirname(project)}/{folder}" for project in members for folder in ("bin", "obj"))
 
-    def _add_scripts(self, steps):
-        """A script test that names dotnet may build a project in place, so it runs alone."""
-        texts = self.gate.tree.texts([step.name for step in steps])
-        apart = [step for step in steps if "dotnet" in texts[step.name]]
-        self._add_packed("scripts", "test", [step for step in steps if step not in apart])
-        self._add_packed("dotnet-scripts", "test", apart, alone=True)
-
 
 def check_writes(parts):
-    """Refuse a plan in which a part could write a folder while another one reads or writes it."""
-    needs = {part.name: set(part.needs) for part in parts}
-
-    def waits_for(name):
-        found, pending = set(), list(needs[name])
-        while pending:
-            other = pending.pop()
-            if other not in found:
-                found.add(other)
-                pending.extend(needs[other])
-        return found
-
-    waits = {name: waits_for(name) for name in needs}
+    """Refuse a plan in which a part could write a folder while another one reads or writes it. A part names all it waits for."""
     for part in parts:
         for other in parts:
-            if part is other or part.alone or other.alone or part.name in waits[other.name] or other.name in waits[part.name]:
+            if part is other or part.name in other.needs or other.name in part.needs:
                 continue
             for mine in part.writes:
                 for theirs in other.writes + other.reads:

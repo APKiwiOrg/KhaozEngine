@@ -1,4 +1,4 @@
-"""Steps that build the native library, run its tests and check it, and those of the repository's own scripts."""
+"""Steps that build the native library, run its tests and check it, and the guards of the repository."""
 
 import os
 import re
@@ -7,15 +7,12 @@ import time
 from .native_build import DATABASE
 from .receipts import read_json, write_json
 from .sources import renew
-from .steps import Step, StepFailed, Unfinished, python
-from .tools import COMPILE_VARIABLES, cache_folder, result_environment
+from .steps import Step, Unfinished, python
+from .tools import COMPILE_VARIABLES, result_environment
 from .tree import digest, matches
 
-PROBE = re.compile(r"^//(?:Test|Have|CHECK|Result|sizeof|STDC).*\n([A-Za-z][A-Za-z0-9_]*):INTERNAL=(.*)$", re.M)
-# Only the vendored libraries probe the platform, with the options these files give them.
-PROBING = ("native/CMakeLists.txt", "native/CMakePresets.json", "native/src/platform/CMakeLists.txt",
-           "native/third_party/**/CMakeLists.txt", "native/third_party/**/*.cmake", "native/third_party/**/*.in")
-LISTINGS = ("native/*Presets.json", "native/**/CMakeLists.txt", "native/**/*.cmake")
+PRESETS = ("native/*Presets.json",)
+LISTINGS = (*PRESETS, "native/**/CMakeLists.txt", "native/**/*.cmake")
 FORMATTED = ("native/include/**/*.h", "native/src/**/*.h", "native/src/**/*.hpp", "native/src/**/*.c", "native/src/**/*.cpp",
              "native/tests/**/*.c", "native/tests/**/*.cpp")
 
@@ -37,7 +34,7 @@ class NativeCompile(Step):
 
     @staticmethod
     def compiler(gate):
-        """The compiler, and every variable that CMake or a probe may take up."""
+        """The compiler, and every variable that CMake may take up."""
         return [*gate.tools.compiler(), result_environment(COMPILE_VARIABLES)]
 
     def receipt(self):
@@ -60,39 +57,23 @@ class NativeCompile(Step):
         self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
         self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
         gate.trust_build()
-        if strangers := gate.build.strangers:
-            raise StepFailed(f"it read {', '.join(strangers[:3])}, which Git does not hold")
         return {"outputs": gate.built}
 
     def _configure(self, log, folder):
-        """CMake keeps what its cache holds, so other listings, presets or compilers start with an empty one."""
+        """CMake keeps what its cache holds, so other presets or compilers start with an empty one.
+
+        Ninja runs CMake again after a change of a listing. What an old listing left in the cache is gone from a final
+        run alone, since the platform's feature probes take two minutes.
+        """
         gate = self.gate
         record = gate.state / f"configured-{gate.preset}.json"
-        files = gate.tree.files
-        wanted = digest([self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, LISTINGS)}])
+        files, read = gate.tree.files, LISTINGS if gate.options.final else PRESETS
+        wanted = digest([self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}])
         cached = (folder / "CMakeCache.txt").exists()
-        if cached and read_json(record) == wanted:
-            return
-        probes = self._probes()
-        self.call(log, "cmake", "--preset", gate.preset, *(["-C", probes] if probes and probes.exists() else []),
-                  *(["--fresh"] if cached else []), f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
-        write_json(record, wanted)
-        if probes and not probes.exists():
-            text = (folder / "CMakeCache.txt").read_text(encoding="utf-8")
-            lines = [f'set({name} "{value}" CACHE INTERNAL "")\n' for name, value in PROBE.findall(text)]
-            probes.parent.mkdir(parents=True, exist_ok=True)
-            temporary = probes.with_suffix(f".{os.getpid()}")
-            temporary.write_text("".join(lines), encoding="utf-8")
-            os.replace(temporary, probes)
-
-    def _probes(self):
-        """Answers of the platform's feature probes, shared by worktrees that would ask the same compiler the same."""
-        gate = self.gate
-        if not gate.receipts.enabled:
-            return None
-        listings = {path: content for path, content in gate.tree.files.items() if matches(path, PROBING)}
-        key = digest([self.tools(), gate.domains, gate.rid, listings])
-        return cache_folder() / f"probes-{key[:32]}.cmake"
+        if not cached or read_json(record) != wanted:
+            self.call(log, "cmake", "--preset", gate.preset, *(["--fresh"] if cached else []),
+                      f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
+            write_json(record, wanted)
 
 
 class NativeTests(Step):
@@ -174,21 +155,4 @@ class RepositoryCheck(Step):
         commands = {"whitespace": ["git", "diff", "--check", self.gate.fork], "doc versions": ["bash", "scripts/check-doc-versions.sh"]}
         self.call(log, *commands.get(self.name, ["sh", f"scripts/check-{self.name}.sh", "--tree"]),
                   environment=self.gate.tree.environment)
-        return {}
-
-
-class ScriptTest(Step):
-    """One test of the repository's scripts."""
-
-    def files(self):
-        gate = self.gate
-        return {path: content for path, content in gate.tree.files.items()
-                if not gate.is_prose(path) and not gate.projects.owner(path) and not gate.reaches_managed(path)}
-
-    def tools(self):
-        return [self.gate.tools.python(), *self.gate.tools.scripting()]
-
-    def perform(self, log):
-        (self.gate.root / "local-feed").mkdir(exist_ok=True)
-        self.call(log, *(python(self.name) if self.name.endswith(".py") else ["sh", self.name]))
         return {}

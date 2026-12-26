@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, EXAMPLE, GPU, ON_NATIVE, SUITES, WIDE, GateCase, lint
+from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, GPU, ON_NATIVE, SUITES, GateCase, lint
 from native_gate.parts import read_results
 from native_gate.receipts import read_json
 from native_gate.run import run_planned_part
@@ -19,7 +19,6 @@ class Receipts(GateCase):
         cls.fixture.write("unknown.dat", "1\n")
         for source in EVERY_SOURCE:
             cls.fixture.append(source.removeprefix("tidy "), "int more = 1;\n")
-        cls.fixture.append("scripts/example.sh", "# changed\n")
         cls.fixture.commit("branch")
         cls.first = cls.fixture.gate()
 
@@ -27,10 +26,10 @@ class Receipts(GateCase):
         return self.listed(*arguments, **environment).keys()
 
     def test_a_file_that_no_project_holds_selects_every_suite(self):
-        self.assertEqual(self.first.code, WIDE, self.first.output)
+        self.assertEqual(self.first.code, 0, self.first.output)
         self.assertEqual(self.first.states("passed"), {
-            "native build", "managed build 1", "managed compile 1", EXAMPLE, "Vulkan renderer roster", *DOCUMENTS, *ON_NATIVE, *EVERY_SOURCE, *SUITES})
-        self.assertRegex(self.first.output, r"left to --final \(1\)\n  guards over the whole tree")
+            "native build", "managed build 1", "Vulkan renderer roster", *DOCUMENTS, *ON_NATIVE, *EVERY_SOURCE, *SUITES})
+        self.assertRegex(self.first.output, r"left to --final \(2\)\n  lint of every source that only a Mac compiles\n  guards over the whole tree")
 
     def test_a_working_run_says_that_it_can_miss_a_test(self):
         self.assertIn("it can miss a test. --final decides", self.first.output)
@@ -56,7 +55,7 @@ class Receipts(GateCase):
         self.assertEqual(self.chosen(), {"managed build 1", "Plain.Tests ordinary", *DOCUMENTS})
         self.fixture.restore()
         self.fixture.append("test-shared/ManagedImageCodec.runsettings", "<!-- changed -->\n")
-        self.assertEqual(self.chosen(), {"managed build 1", "managed compile 1", EXAMPLE, *DOCUMENTS, *SUITES})
+        self.assertEqual(self.chosen(), {"managed build 1", *DOCUMENTS, *SUITES})
 
     def test_another_tool_version_reruns_its_steps(self):
         self.assertEqual(self.chosen(), set())

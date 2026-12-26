@@ -75,7 +75,7 @@ class Step:
         """Run a command into the log. With a budget it is interrupted after that many seconds."""
         command = [str(word) for word in command]
         started = time.monotonic()
-        variables = {**os.environ, **STEP_ENVIRONMENT, **(environment or {})}
+        variables = {**os.environ, **STEP_ENVIRONMENT, "TMPDIR": self.gate.temporary, **(environment or {})}
         variables = {name: value for name, value in variables.items() if value is not None}
         with open(log, "ab") as output:
             output.write(f"$ {' '.join(command)}\n".encode())

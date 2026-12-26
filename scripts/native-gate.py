@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Check a branch of native work: build, native tests, managed and GPU suites, lint and script tests.
+"""Check a branch of native work: build, native tests, managed and GPU suites, lint and guards.
 
 The gate compares the working tree with the commit the branch left --base at. A working run builds with the dev
 preset and takes the steps that the change seems to reach. --final checks a commit with the ordinary preset and takes
-every step that this host can run. Only that counts as evidence.
+all that Product CI cannot show. Only that counts as evidence, together with a green Product CI.
 
 It exits with 0 when all steps passed, 1 when one failed, 2 when it could not run and 3 when it left steps out.
 """
@@ -30,11 +30,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--base", default="origin/main", help="the branch or commit this branch left, default origin/main")
     parser.add_argument("--final", action="store_true",
-                        help="every step on the ordinary preset, for a tree without uncommitted files")
+                        help="the evidence for a merge, on the ordinary preset and a tree without uncommitted files")
     parser.add_argument("--skip", type=names, default=[], metavar="GROUPS",
                         help=f"leave out groups of steps, and say so: {', '.join(GROUPS)}")
-    parser.add_argument("--known-failures", default="", metavar="FILE",
-                        help="tests expected to fail on this machine, one 'step: test => text of the failure' on each line")
     parser.add_argument("--no-receipts", action="store_true", help="run every step, as a CI environment always does")
     parser.add_argument("--list", action="store_true", help="print the steps a run would take and why, and run nothing")
     parser.add_argument("--jobs", type=int, default=8, help="compile jobs of the native build")
@@ -48,9 +46,8 @@ def main():
             # Its keeper ends what it started, so an interrupted part has nothing left to do.
             signal.signal(signal.SIGINT, lambda *_: os._exit(130))
             return run_planned_part(ROOT, args.part, args.plan)
-        known = str(Path(args.known_failures).resolve()) if args.known_failures else ""
         return (list_steps if args.list else run_gate)(ROOT, Options(
-            base=args.base, final=args.final, skip=args.skip, receipts=not args.no_receipts, known_failures=known, jobs=args.jobs))
+            base=args.base, final=args.final, skip=args.skip, receipts=not args.no_receipts, jobs=args.jobs))
     except GateError as error:
         print(f"native-gate: {error}", file=sys.stderr)
         return 2

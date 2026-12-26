@@ -1,7 +1,6 @@
 """The managed project graph, and which projects a change can affect."""
 
 import functools
-import os
 import posixpath
 import re
 import runpy
@@ -80,16 +79,3 @@ class Projects:
         if result.returncode != 0:
             raise GateError(f"gpu-test-shards.py: {result.stderr.strip() or result.stdout.strip()}")
         return result.stdout.strip()
-
-    def strangers(self, projects):
-        """Sources that MSBuild would compile into the projects or their references and that Git does not hold."""
-        found = set()
-        for member in set().union(*map(self.closure, projects)):
-            top = "native/managed" if member == INTEROP else posixpath.dirname(member)
-            for base, folders, names in os.walk(self.tree.root / top):
-                folder = os.path.relpath(base, self.tree.root)
-                folders[:] = [name for name in folders if name not in ("bin", "obj") and not name.startswith(".")
-                              and posixpath.join(folder, name) not in self._folders]
-                found.update(path for path in (posixpath.join(folder, name) for name in names if name.endswith(".cs"))
-                             if path not in self.tree.files)
-        return sorted(found)

@@ -9,7 +9,6 @@ import time
 
 from .tree import digest
 
-FORMAT = 3
 KEPT = 12
 
 
@@ -53,14 +52,12 @@ class Receipts:
     def find(self, step, inputs):
         """The receipt of an earlier pass with these inputs, or None."""
         receipt = read_json(self.path(step, inputs)) if self.enabled else None
-        if not isinstance(receipt, dict) or receipt.get("format") != FORMAT or receipt.get("step") != step:
-            return None
-        return receipt if receipt.get("inputs") == inputs and receipt["epoch"] >= self.since else None
+        return receipt if receipt and receipt["inputs"] == inputs and receipt["epoch"] >= self.since else None
 
     def write(self, step, inputs, seconds, log, data, head):
         path = self.path(step, inputs)
         write_json(path, {
-            "format": FORMAT, "step": step, "inputs": inputs, "passed": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "step": step, "inputs": inputs, "passed": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "epoch": time.time(), "head": head, "seconds": seconds, "log": log, "data": data,
         })
         for old in self._history(step)[KEPT:]:
@@ -75,7 +72,7 @@ class Receipts:
         if not self.enabled:
             return "receipts are off"
         last = next(filter(None, map(read_json, self._history(step))), None)
-        if last is None or last.get("format") != FORMAT:
+        if last is None:
             return "no earlier pass"
         changed = [label for label, value in inputs.items() if last["inputs"].get(label) != value]
         return f"changed {', '.join(changed)}" if changed else "its last output was changed, or it is older than the branch base"

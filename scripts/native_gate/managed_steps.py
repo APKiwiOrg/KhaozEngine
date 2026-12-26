@@ -67,8 +67,6 @@ class ManagedBuild(ManagedStep):
 
     def perform(self, log):
         gate, projects = self.gate, self.details["projects"]
-        if strangers := gate.projects.strangers(projects):
-            raise StepFailed(f"MSBuild would compile {', '.join(strangers[:3])}, which Git does not hold")
         owner = gate.projects.owner
         renew(gate, "managed", [path for path in gate.tree.files if owner(path) or not path.startswith(("native/", "scripts/"))],
               gate.tools.dotnet(), self._compiled(), lambda path: [owner(path)] if owner(path) else gate.projects.graph)
@@ -97,13 +95,11 @@ class ManagedTests(ManagedStep):
         return environment | {name: self.gate.build.product(fixture) for name, fixture in libraries.items()}
 
     def outside(self):
-        gate = self.gate
-        return [super().outside(), gate.vulkan.files if self.details.get("vulkan") else None,
-                sorted(gate.known_failures.get(self.details.get("suite") or self.name, ()))]
+        return [super().outside(), self.gate.vulkan.files if self.details.get("vulkan") else None]
 
     @property
     def filter(self):
-        chosen = f"({self.details['filter']})"
+        chosen = self.details["filter"]
         if classes := self.details.get("classes"):
             return f"{chosen}&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
         return "&".join([chosen, *(f"FullyQualifiedName!~{name}." for name in self.details.get("without", ()))])
@@ -134,9 +130,9 @@ class ManagedTests(ManagedStep):
     def _verdict(self, code, root, results):
         ran = [result for result in results if result.outcome != "NotExecuted"]
         failed = [result for result in ran if result.outcome != "Passed"]
-        suite = self.details.get("suite")
-        unknown = [result.name for result in failed
-                   if not self.gate.expects_failure(suite or self.name, result.name, result.message)]
+        expected = self.details["expected"]
+        known = expected.get("failures", {})
+        unknown = [result.name for result in failed if result.name not in known or known[result.name] not in result.message]
         if unknown:
             more = f" and {len(unknown) - 3} more" if len(unknown) > 3 else ""
             raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}")
@@ -151,8 +147,8 @@ class ManagedTests(ManagedStep):
             name = class_of(result.name)
             classes[name] = round(classes.get(name, 0) + result.seconds, 3)
         data = {"tests": len(ran), "skipped": len(results) - len(ran), "classes": classes, "known failures": len(failed)}
-        if suite and divided:
+        if expected and divided:
             data["cases"] = [[result.name, result.outcome] for result in results]
-        elif suite:
-            self.gate.rosters.check(suite, root)
+        elif expected:
+            data["fixed"] = self.gate.rosters.check(expected, root)
         return data

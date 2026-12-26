@@ -64,10 +64,14 @@ class Builds(GateCase):
         self.assertEqual((self.configured(), "-DSTALE" in database.read_text()), ([True], False))
 
     def test_a_build_folder_is_configured_again_for_other_settings(self):
-        for number in range(2):
-            self.fixture.append(RENDER_CPP, f"int more{number} = 1;\n")
-            self.build()
-        self.assertEqual(self.configured(), [])
+        self.build()
+        self.fixture.append("native/CMakeLists.txt", "# more\n")
+        self.build()
+        self.assertEqual(self.configured(), [], "ninja runs CMake by itself")
+        self.build(final=True)
+        self.fixture.append("native/CMakeLists.txt", "# more\n")
+        self.build(final=True)
+        self.assertEqual(self.configured(), [True])
         self.build(CXXFLAGS="-O0")
         self.assertEqual(self.configured(), [True])
 

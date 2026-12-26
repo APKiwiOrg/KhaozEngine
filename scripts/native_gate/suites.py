@@ -26,16 +26,16 @@ GOLDENS = ("FullyQualifiedName~KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3
            "|FullyQualifiedName~MaterialAnisotropyGoldenTests.Golden3D_MaterialAnisotropy")
 
 
-def measured(gate, name):
-    """Times of this worktree, and those of others for what never ran here."""
-    return {**(read_json(cache_folder() / name) or {}), **(read_json(gate.state / name) or {})}
+def measured(name):
+    """Times that any worktree of this machine took."""
+    return read_json(cache_folder() / name) or {}
 
 
 class Suites:
     def __init__(self, gate, timings):
         self.gate = gate
         self.timings = timings
-        # What runs in parts: the names of its steps and the suite whose roster names its required tests, if any.
+        # What runs in parts: the names of its steps and what to hold all their results against.
         self.divided = {}
 
     def tests(self, project):
@@ -74,14 +74,16 @@ class Suites:
 
     def _steps(self, name, project, choice, environment, suite=None, **details):
         """One step, or one for each part of a long suite. The last part takes every class no other part names."""
-        details |= {"projects": [project], "filter": choice, "environment": environment, **({"suite": suite} if suite else {})}
+        expected = self.gate.rosters.expected(name, suite)
+        choice = "&".join([f"({choice})", *(f"FullyQualifiedName!={test}" for test in expected.get("absent", ()))])
+        details |= {"projects": [project], "filter": choice, "environment": environment, "expected": expected}
         parts = self._parts(name)
         if len(parts) < 2:
             return [ManagedTests(self.gate, name, **details)]
         named = [other for part in parts[:-1] for other in part]
         steps = [ManagedTests(self.gate, f"{name} {number}", **details, classes=classes) for number, classes in enumerate(parts[:-1], 1)]
         steps.append(ManagedTests(self.gate, f"{name} {len(parts)}", **details, without=named))
-        self.divided[name] = {"suite": suite, "steps": [step.name for step in steps]}
+        self.divided[name] = {"expected": expected, "steps": [step.name for step in steps]}
         return steps
 
     def _parts(self, name):
@@ -89,7 +91,7 @@ class Suites:
         file = f"{re.sub(r'[^A-Za-z0-9.]+', '-', name)}.json"
         saved = self.gate.state / "splits" / file
         if (parts := read_json(saved)) is None:
-            weights = measured(self.gate, f"classes/{file}")
+            weights = measured(f"classes/{file}")
             total = self.timings.get(name) or sum(seconds for step, seconds in self.timings.items() if step.rstrip("0123456789") == f"{name} ")
             if total <= SPLIT_ABOVE or not weights:
                 return []

@@ -1,0 +1,60 @@
+[
+  {
+    "suite": "Vulkan candidate",
+    "reason": "the managed Vulkan backend does not enable VK_KHR_portability_enumeration, so the loader hides MoltenVK from it. Test: native-gpu-linux-x64 runs them",
+    "absent": [
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.BudgetedDiagnosticAdmissionMatchesTheControl",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ComputeCapabilityMatchesTheManagedVulkanDevice",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ControlTimestampHostWaitSurfacesLatchedStrictValidation",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CubeArrayShaderSamplesTheSecondCube",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CubeAttachmentWritesTheFirstFaceOnly",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.DepthTransfersUseTheMappedRowPitch",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.FrozenCompilerCaptureMatchesTheControlOnThePinnedAdapter",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ImplementedCapabilitiesMatchTheControlOnThePinnedAdapter",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.MappedBufferReadbackRefusesWithBothModes",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.MemoryTotalsFollowEachResourceLikeTheControl",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.PinnedAdapterResolvesCompletedFrameTimestamps",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.PinnedStartupReportsLibraryAndDriverRefusals",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.StorageAndSampledUsageCanShareATexture"
+    ]
+  },
+  {
+    "suite": "Vulkan candidate waits",
+    "reason": "the managed Vulkan backend does not enable VK_KHR_portability_enumeration, so the loader hides MoltenVK from it. Test: native-gpu-linux-x64 runs them",
+    "absent": [
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ASubmitLossIsQuietAndEveryLaterReadReportsItLikeTheControl",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.CompilerOwnerPrecedesCallerChecks",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ControlResetPendingFenceTracksOnlyReplacementSubmission",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.InstanceVersionRefusalsMatchControl",
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.TextureAdmissionRefusalsMatchControl"
+    ]
+  },
+  {
+    "suite": "Vulkan renderer",
+    "reason": "MoltenVK renders these goldens outside their tolerance, with the managed renderer as well",
+    "failures": {
+      "KhaozEngine.Tests.Gpu.NativeRendererDecalTests.DecalSnapshotMatchesManagedAndGolden(fixture: \"Golden3D_GroundDecals\", label: \"telegraph_ground\")": "golden 'telegraph_ground' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererDecalTests.DecalSnapshotMatchesManagedAndGolden(fixture: \"Golden3D_TelegraphModern\", label: \"telegraph_modern\")": "golden 'telegraph_modern' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden3D_FixedAsymmetricScene\")": "golden 'scene3d' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden3D_TexturedMesh\")": "golden 'scene3d_textured' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden_AtmosphereOffMatchesExistingScene\")": "golden 'scene3d' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererMaterialTests.GrazingGroundMatchesManaged(anisotropy: 16)": "golden 'scene3d_material_anisotropy' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererOutputTests.OutputRouteMatchesManagedPixels(fixture: \"Golden3D_HdrOff_MatchesLegacyChain\", label: \"scene3d_hdr_off\", samples: 1)": "golden 'scene3d_hdr_off' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererResolveTests.TemporalGoldensMatchBothRenderers(golden: \"temporal_mipbias_checker_performance\")": "golden 'temporal_mipbias_checker_performance' regressed"
+    }
+  },
+  {
+    "suite": "Vulkan managed goldens",
+    "reason": "MoltenVK renders these goldens outside their tolerance, with the managed renderer as well",
+    "failures": {
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_FilledOverlay": "golden 'scene3d_fill' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_FixedAsymmetricScene": "golden 'scene3d' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_GroundDecals": "golden 'telegraph_ground' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_HdrOff_MatchesLegacyChain": "golden 'scene3d_hdr_off' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TelegraphModern": "golden 'telegraph_modern' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_TexturedMesh": "golden 'scene3d_textured' regressed",
+      "KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden_AtmosphereOffMatchesExistingScene": "golden 'scene3d' regressed",
+      "KhaozEngine.Tests.Gpu.MaterialAnisotropyGoldenTests.Golden3D_MaterialAnisotropy_KeepsGrazingDetailThatTrilinearBlurs": "golden 'scene3d_material_anisotropy' regressed"
+    }
+  }
+]

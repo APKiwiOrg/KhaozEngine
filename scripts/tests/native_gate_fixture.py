@@ -69,7 +69,7 @@ if "--database-only" in sys.argv:
     sys.exit()
 """
 ROSTER = """import sys, xml.etree.ElementTree as ET
-REQUIRED = {"managed": set(), "loader": set(), "ctest": {"render.Cpu"}, "managed-gpu": {"V.One.A"}, "managed-gpu-wait": {"V.Wait.A"},
+REQUIRED = {"managed": set(), "loader": set(), "ctest": {"render.Cpu"}, "managed-gpu": {"V.One.A", "V.Absent.A(row:1)", "V.Absent.A(row:2)"}, "managed-gpu-wait": {"V.Wait.A"},
             "managed-gpu-render-faults": {"F.One.A", "F.Two.A"},
             "metal-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A"},
             "vulkan-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A", "G.Four.A", "G.Five.A"}}
@@ -88,6 +88,8 @@ def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
 SHARDS = "print('NativeRendererGpu=Required')\n"
+LISTS = [{"suite": "Vulkan candidate", "reason": "no driver here", "absent": ["V.Absent.A"]},
+         {"suite": "Vulkan renderer faults", "reason": "it draws them differently", "failures": {"F.Two.A": "golden 'one' regressed"}}]
 SCOPE = """full: build/** test-shared/** *.*proj *.props *.slnx
 tooling: scripts/** native/scripts/**
 ignore: docs/**/*.md README.md
@@ -122,6 +124,10 @@ def files():
         "native/include/khaoz/khaoz_world.h": "void khaoz_world_step();\n",
         "native/src/abi/abi_version.cpp": '#include "khaoz/khaoz_core.h"\nint version = 1;\n',
         "native/src/audio/audio.cpp": "int audio = 1;\n",
+        "native/src/gpu/metal/metal.hpp": "int metal_width = 1;\n",
+        "native/src/gpu/metal/device.cpp": '#include "metal.hpp"\nint metal = 1;\n',
+        "native/src/gpu/vulkan/device.cpp": "int vulkan = 1;\n",
+        "native/src/platform/host.cpp": "#ifdef __APPLE__\nint host = 1;\n#endif\n",
         "native/src/gpu/gpu.cpp": '#include "khaoz/khaoz_gpu.h"\nint gpu = 1;\n',
         "native/src/render/render.hpp": "int width = 4;\n",
         "native/src/render/render.cpp": '#include "render.hpp"\n#include "khaoz/khaoz_render.h"\nint render = 1;\n',
@@ -133,8 +139,7 @@ def files():
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
-        "scripts/gpu-test-shards.py": SHARDS,
-        "scripts/example.sh": "exit 0\n", "scripts/tests/example.test.sh": "sh scripts/example.sh\n",
+        "scripts/gpu-test-shards.py": SHARDS, "scripts/native-gate-moltenvk.json": json.dumps(LISTS), "scripts/example.sh": "exit 0\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),
         "KhaozEngine.Audio.Tests/Tests.cs": cases("S.One.A"),
@@ -148,8 +153,10 @@ def files():
         f"{RENDER}/Tests.cs": (
             cases("KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_One") + cases("R.One.A") + cases("X.MetalCandidate.A", Category="Diagnostic")
             + cases(*(f"G.{name}.A" for name in ("One", "Two", "Three", "Four", "Five", "New")), NativeRendererGpu="Required", Category="Diagnostic")
-            + cases("F.One.A", "F.Two.A", Category="Diagnostic")),
-        f"{VULKAN}/Tests.cs": cases("V.One.A", Category="Native") + cases("V.Wait.A", Category="Native", VulkanFixture="Required"),
+            + cases("F.One.A", Category="Diagnostic") + cases("F.Two.A", outcome="Failed", Category="Diagnostic")),
+        f"{VULKAN}/Tests.cs": (cases("V.One.A", Category="Native") + cases("V.Wait.A", Category="Native", VulkanFixture="Required")
+                               + cases("V.Absent.A(row:1)", "V.Absent.A(row:2)", outcome="Failed", Category="Native")),
+        f"{VULKAN[:-6]}/Backend.cs": "class Backend { }\n", "KhaozEngine.Render3D/Shaders/sky.slang": "float4 sky;\n",
     }
     projects = {
         "KhaozEngine.Plain": {}, "KhaozEngine.Physics": {}, "KhaozEngine.Render3D": {}, "KhaozEngine.Terrain": {},
@@ -159,7 +166,7 @@ def files():
         "KhaozEngine.Plain.Tests": {"references": ["KhaozEngine.Plain"], "test": True},
         "KhaozEngine.Physics.Tests": {"references": ["KhaozEngine.Physics"], "test": True, "stages": ["khaoz_native"]},
         RENDER: {"references": ["KhaozEngine.Render3D"], "test": True, "stages": ["khaoz_native"]},
-        VULKAN: {"test": True, "stages": ["khaoz_native"]},
+        VULKAN[:-6]: {}, VULKAN: {"references": [VULKAN[:-6]], "test": True, "stages": ["khaoz_native"]},
     }
     for name, details in projects.items():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
@@ -190,6 +197,9 @@ class Repository:
         self.calls = self.folder / "calls.jsonl"
         self.tools = self.folder / "tools"
         self.slots = self.folder / "slots"
+        self.times = self.folder / ".cache/khaozengine/native-gate"
+        # Runs inside this process take themselves for a Mac, whatever the host is.
+        self.rid = "osx-arm64"
 
     def create(self):
         for path, text in files().items():
@@ -206,8 +216,8 @@ class Repository:
         self.slots.mkdir()
         self.add_tool("build-slot", self.slots)
         # A suite that took longer than a part may is divided by the times of its classes.
-        write_json(self.root / STATE / "timings.json", {"Vulkan renderer": 250})
-        write_json(self.root / STATE / "classes/Vulkan-renderer.json", {f"G.{name}": 1 for name in ("One", "Two", "Three", "Four", "Five")})
+        write_json(self.times / "timings.json", {"Vulkan renderer": 250})
+        write_json(self.times / "classes/Vulkan-renderer.json", {f"G.{name}": 1 for name in ("One", "Two", "Three", "Four", "Five")})
         (self.tools / "libvulkan").write_text("loader\n")
         self.git("init", "-q", "-b", "main")
         self.commit("base")
@@ -276,8 +286,8 @@ class Repository:
             code, output = result.returncode, result.stdout
         else:
             code, output = self._inside(arguments, environment)
-        steps = [row for path in self._summaries() - earlier for row in json.loads(path.read_text())["steps"]]
-        return Run(code, output, {row["step"]: row for row in steps})
+        summary = next((json.loads(path.read_text()) for path in self._summaries() - earlier), {"steps": []})
+        return Run(code, output, {row["step"]: row for row in summary["steps"]}, summary)
 
     def _summaries(self):
         return set((self.root / "native/out/gate/runs").glob("*/summary.json"))
@@ -289,9 +299,12 @@ class Repository:
               contextlib.redirect_stdout(output), contextlib.redirect_stderr(output)):
             return COMMAND.main(), output.getvalue()
 
+    @contextlib.contextmanager
     def inside(self, environment=None):
-        """Give this process the environment of the fixture."""
-        return mock.patch.dict(os.environ, environment or self.environment(), clear=True)
+        """Give this process the environment and the host of the fixture."""
+        with (mock.patch.dict(os.environ, environment or self.environment(), clear=True),
+              mock.patch("native_gate.gate.host_rid", return_value=self.rid)):
+            yield
 
     def build(self, final, **environment):
         """Run the native build alone, or accept its receipt."""
@@ -321,10 +334,11 @@ class Inside(InOrder):
 
 
 class Run:
-    def __init__(self, code, output, steps):
+    def __init__(self, code, output, steps, summary):
         self.code = code
         self.output = output
         self.steps = steps
+        self.summary = summary
 
     def states(self, state):
         return {name for name, row in self.steps.items() if row["state"] == state}
@@ -341,18 +355,17 @@ def lint(*sources):
 PLAIN, FAULT = "KhaozEngine.Plain/Plain.cs", "int TEST_FAULT = 1;\n"
 RENDER_CPP, RENDER_TESTS, VULKAN_TESTS = "native/src/render/render.cpp", f"{RENDER}/Tests.cs", f"{VULKAN}/Tests.cs"
 ORDINARY = {f"{name} ordinary" for name in ("Audio.Tests", "Plain.Tests", "Physics.Tests", "Render.Tests", "Tests")}
-METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"} if sys.platform == "darwin" else set()
-# The exit code of a run that passed and reached the renderer, whose Metal suites need a Mac.
-WIDE = 0 if METAL else 3
+METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"}
 SHARDED = {f"Vulkan renderer {number}" for number in range(1, 4)}
 GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults", "Vulkan candidate", "Vulkan candidate waits"}
 SUITES = ORDINARY | GPU | {"Physics.Tests native"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
 ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
-EVERY_SOURCE = lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/physics/world.cpp", "src/render/render.cpp",
-                    "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp", "tests/test_render.cpp")
+MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")
+EVERY_SOURCE = MAC_SOURCES | lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/gpu/vulkan/device.cpp",
+                                  "src/physics/world.cpp", "src/render/render.cpp", "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp",
+                                  "tests/test_render.cpp")
 DOCUMENTS = {"doc versions", "whitespace"}
-EXAMPLE = "scripts/tests/example.test.sh"
 HERE = ("--base", "HEAD")
 
 

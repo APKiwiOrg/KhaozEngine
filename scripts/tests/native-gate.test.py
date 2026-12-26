@@ -1,9 +1,10 @@
-"""Check the parts of the native gate that need no repository to build: tree, receipts, results, probes and locks."""
+"""Check the parts of the native gate that need no repository to build: tree, receipts, results, sources and locks."""
 
 import contextlib
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,7 @@ sys.path[:0] = [str(ROOT / "scripts")]
 from native_gate.children import Children, group_exists
 from native_gate.gate import without_comments
 from native_gate.jobs import Job
+from native_gate.lint_steps import mac_sources
 from native_gate.locks import part_lock, run_lock
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
@@ -179,20 +181,50 @@ class Results(unittest.TestCase):
                 self.assertEqual(summary.code, code)
 
 
-class Probes(unittest.TestCase):
-    def test_are_shared_only_by_builds_that_ask_alike(self):
-        def path(**environment):
-            gate = mock.Mock(domains=["gpu"], rid="osx-arm64")
-            gate.tree.files = {}
-            gate.tools.describe.return_value = gate.tools.compiler.return_value = "one"
+class Compilers(unittest.TestCase):
+    def test_differ_by_every_variable_that_cmake_takes_up(self):
+        def described(**environment):
+            gate = mock.Mock()
+            gate.tools.compiler.return_value = ["one"]
             with mock.patch.dict(os.environ, environment):
-                return NativeCompile(gate, "native build")._probes()
+                return NativeCompile.compiler(gate)
 
-        plain = path()
-        self.assertEqual(plain, path(EDITOR="ed"))
+        plain = described()
+        self.assertEqual(plain, described(EDITOR="ed"))
         for name in ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS", "CMAKE_PREFIX_PATH", "CMAKE_OSX_ARCHITECTURES", "SDKROOT",
                      "MACOSX_DEPLOYMENT_TARGET", "CC", "CXX", "CPATH", "LIBRARY_PATH", "PKG_CONFIG_PATH", "DEVELOPER_DIR"):
-            self.assertNotEqual(plain, path(**{name: "other"}), name)
+            self.assertNotEqual(plain, described(**{name: "other"}), name)
+
+
+class MacSources(unittest.TestCase):
+    def test_hold_all_that_a_build_file_names_for_a_mac_alone(self):
+        """The real build files. A new one that the rule misses would be linted nowhere."""
+        listed = subprocess.run(["git", "-C", str(ROOT), "ls-files", "native"], check=True, capture_output=True, text=True).stdout.splitlines()
+        own = [path for path in listed if "/third_party/" not in path]
+        for_mac, for_all, folders = set(), set(), set()
+        for path in own:
+            if not path.endswith(("CMakeLists.txt", ".cmake")):
+                continue
+            blocks = []
+            for line in map(str.strip, (ROOT / path).read_text(encoding="utf-8").splitlines()):
+                asks = bool(re.match(r"(else)?if\s*\(.*\bAPPLE\b", line)) and "NOT APPLE" not in line
+                if re.match(r"if\s*\(", line):
+                    blocks.append(asks)
+                elif line.startswith("else"):
+                    blocks[-1] = asks
+                elif line.startswith("endif"):
+                    blocks.pop()
+                (for_mac if any(blocks) else for_all).update(re.findall(r"[\w-]+\.(?:cpp|mm?|c)\b", line))
+                if any(blocks) and (folder := re.match(r"add_subdirectory\((\w+)\)", line)):
+                    folders.add(f"{path.rpartition('/')[0]}/{folder[1]}/")
+        wanted = {path for path in own if path.rpartition("/")[2] in for_mac - for_all
+                  or path.startswith(tuple(folders)) and path.endswith((".cpp", ".mm"))}
+        self.assertGreater(len(folders), 0)
+        self.assertGreater(len(for_mac - for_all), 10)
+        gate = mock.Mock()
+        gate.tree.files = dict.fromkeys(listed)
+        gate.tree.texts = lambda paths: {path: (ROOT / path).read_text(encoding="utf-8", errors="replace") for path in paths}
+        self.assertEqual(wanted - mac_sources(gate), set())
 
 
 class Writers(unittest.TestCase):
@@ -207,7 +239,7 @@ class Writers(unittest.TestCase):
             with self.assertRaisesRegex(GateError, "could write a/bin.* while .* uses it"):
                 check_writes([Part("second", "test", [], **other), first])
         check_writes([first, Part("middle", "test", [], needs=["first"]),
-                      Part("second", "test", [], needs=["middle"], writes=["a/bin"])])
+                      Part("second", "test", [], needs=["first", "middle"], writes=["a/bin"])])
 
     def test_one_run_works_in_a_worktree_until_its_last_part_has_ended(self):
         with run_lock(self.folder, "one"):
@@ -229,29 +261,10 @@ class Writers(unittest.TestCase):
         for parts, group in (([checks, checks], {}), ([suite], full), ([checks, suite], full)):
             with mock.patch("subprocess.run") as run:
                 Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
-            self.assertEqual(run.call_args.args[0], ["build-slot", "job", "--file", str(self.folder / "job-1.json")])
-            file = read_json(self.folder / "job-1.json")
+            self.assertEqual(run.call_args.args[0], ["build-slot", "job", "--file", str(self.folder / "job.json")])
+            file = read_json(self.folder / "job.json")
             self.assertEqual((file.pop("name"), file.pop("failFast"), file.pop("parts").keys(), file),
                              ("native-gate", False, {part.name for part in parts}, group))
-
-    def test_a_plan_of_many_parts_runs_as_jobs_that_follow_each_other(self):
-        parts = [Part("build", "build", []), *(Part(f"lint-{number}", "lint", [], needs=["build"]) for number in range(120))]
-        with mock.patch("subprocess.run") as run:
-            Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
-        files = [read_json(Path(call.args[0][-1]))["parts"] for call in run.call_args_list]
-        self.assertEqual([len(file) for file in files], [100, 21])
-        self.assertEqual({name for file in files for name in file}, {part.name for part in parts})
-        self.assertEqual([file["lint-1" if number == 0 else "lint-110"].get("needs") for number, file in enumerate(files)], [["build"], None])
-
-    def test_a_part_that_runs_alone_follows_all_others_whatever_became_of_them(self):
-        parts = [Part("apart-1", "test", [], alone=True), Part("apart-2", "test", [], alone=True),
-                 Part("managed-1", "test", [], writes=["a/bin"]), Part("guards-1", "lint", [])]
-        check_writes(parts)
-        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=1)) as run, contextlib.redirect_stdout(io.StringIO()):
-            Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
-        self.assertEqual([read_json(Path(call.args[0][-1]))["parts"].keys() if "job" in call.args[0] else
-                          call.args[0][call.args[0].index("--part") + 1] for call in run.call_args_list],
-                         [{"managed-1", "guards-1"}, "apart-1", "apart-2"])
 
     def test_a_command_that_passed_leaves_nothing_running(self):
         with open(self.folder / "lock", "w", encoding="utf-8") as lock, Children(lock) as children:

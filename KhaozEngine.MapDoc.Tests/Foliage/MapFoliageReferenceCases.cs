@@ -168,6 +168,13 @@ internal static class MapFoliageReferenceCases
         return new(Cave(In("outside", 8.5f, 1, 1), spacing), new(2, 2.5f, 6, MathF.BitIncrement(3)));
     }
 
+    internal static PlantCase PortalWithRoom()
+    {
+        PlantCase portal = PortalLine();
+        AddRooms(portal.World, new("outer", 0, 0), new RoomSpec("side-room", "outside", Box(0, 0, 1, 1), 14));
+        return portal;
+    }
+
     static PlantCase RoomPortalLine()
     {
         // The door line z -2 ends the room, and only there the portal reaches the exterior floor 2 m below.

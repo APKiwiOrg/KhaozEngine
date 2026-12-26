@@ -8,7 +8,8 @@ namespace KhaozEngine.MapDoc.Spaces;
 
 /// <summary>The allocating point adapter retains released preparation and provenance materialization.</summary>
 internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz point, MapPrismDomain[] prisms,
-    int candidateCount, int portalCount, Func<int, MapMembershipPart?> candidate, Func<int, MapMembershipPart?> portal, Func<MapMembershipStatus> failure)
+    int candidateCount, int portalCount, Func<int, MapMembershipPart?> candidate, Func<int, MapMembershipPart?> portal,
+    Func<MapMembershipStatus> failure, MapPreparedPointMembership? prepared)
     : IMapMembershipPointInput
 {
     public MapPrismDomain[] Prisms => prisms;
@@ -22,19 +23,24 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
     public MapMembershipPart? Portal(int index) => portal(index);
     MapSpaceDoc Space(MapRecordRef reference) => MapSpaceGeometry.Record<MapSpaceDoc>(view, reference);
     public string Owner(MapSpaceDoc space) => MapSpaceGeometry.Owner(view, space);
-    public string PrismOwner(int index) => Owner(Space(prisms[index].Space));
-    public string PrismParent(int index) => Owner(Space(prisms[index].Parent));
+    public string PrismOwner(int index) => prepared?.Owner(index) ?? Owner(Space(prisms[index].Space));
+    public string PrismParent(int index) => prepared?.Parent(index) ?? Owner(Space(prisms[index].Parent));
     public void ValidatePrism(int index)
     {
-        var prism = prisms[index];
+        if (prepared is null) RequirePrism(view, prisms[index]);
+        else prepared.Validate(index);
+    }
+    internal static MapSpaceDoc RequirePrism(MapScopedSurfaces view, MapPrismDomain prism)
+    {
         MapPrismCoverage.RequireStorey(view, prism);
-        var space = Space(prism.Space);
-        _ = Owner(Space(prism.Parent));
+        var space = MapSpaceGeometry.Record<MapSpaceDoc>(view, prism.Space);
+        _ = MapSpaceGeometry.Owner(view, MapSpaceGeometry.Record<MapSpaceDoc>(view, prism.Parent));
         if (space.Kind != MapSpaceKind.Room || space.Parent != prism.Parent)
             throw new MapDocumentException(MapDocumentRefusal.SpacePrismParentMismatch, "missing geometry: prism parent mismatch") { RecordId = prism.Id, SpaceId = prism.Space.Id, RelatedRecordId = prism.Parent.Id };
+        return space;
     }
-    public bool PrismContains(int index) => MapPrismGeometry.Compile(view, prisms[index]).Contains(point);
-    public (MapExactValue Lower, MapExactValue Upper) PrismHeights(int index) => MapPrismGeometry.Heights(view, prisms[index]);
+    public bool PrismContains(int index) => prepared?.Contains(index, point) ?? MapPrismGeometry.Compile(view, prisms[index]).Contains(point);
+    public (MapExactValue Lower, MapExactValue Upper) PrismHeights(int index) => prepared?.Heights(index) ?? MapPrismGeometry.Heights(view, prisms[index]);
     public IReadOnlyList<MapSpaceDoc> Ancestors(MapSpaceDoc space) => MapSpaceGeometry.Ancestors(view, space);
     public bool Ancestor(string ancestor, string child) => MapOccupiedPartitions.Ancestor(view, ancestor, child);
     public int Direction(MapMembershipPart part, bool upper) => MapSpaceGeometry.Direction(
@@ -44,8 +50,8 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
     {
         var prism = prisms[index]; var prior = parent.Cold!;
         string owner = PrismOwner(index);
-        var lo = parentLow ? prior.LowerBoundary! : MapOccupiedPartitions.Boundary(view, prism.Id, "prism-lower");
-        var hi = parentHigh ? prior.UpperBoundary! : MapOccupiedPartitions.Boundary(view, prism.Id, "prism-upper");
+        var lo = parentLow ? prior.LowerBoundary! : Boundary(prism.Id, "prism-lower");
+        var hi = parentHigh ? prior.UpperBoundary! : Boundary(prism.Id, "prism-upper");
         var part = new MapSpaceBoundsPart(owner, owner, lower, upper, lo.OwnerId, hi.OwnerId, false)
         {
             LowerBoundary = lo,
@@ -56,9 +62,11 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
             Path = Array.AsReadOnly(prior.Path.Concat(new[] { prism.Parent.Id, prior.LowerBoundary!.OwnerId,
                 prior.LowerBoundary.Role, prior.UpperBoundary!.OwnerId, prior.UpperBoundary.Role }).ToArray())
         };
-        return new(MapSpaceGeometry.Records(view).OfType<MapSpaceDoc>().First(s => s.Id == owner), owner, lower, upper,
-            MapOccupiedPartitions.Identify(view, part), Parent: parentIndex, Prism: index);
+        return new(prepared?.Child(index) ?? MapPreparedPointMembership.FindChild(view, owner), owner, lower, upper,
+            MapOccupiedPartitions.Identify(view, part, prepared), Parent: parentIndex, Prism: index);
     }
+    MapOccupiedBoundary Boundary(string owner, string role) =>
+        prepared?.Boundary(owner, role) ?? MapOccupiedPartitions.Boundary(view, owner, role);
     public MapMembershipPart Carve(MapMembershipPart part, MapExactValue lower, MapExactValue? upper,
         MapMembershipPart? lowCut, MapMembershipPart? highCut)
     {
@@ -74,6 +82,6 @@ internal sealed class MapMembershipColdInput(MapScopedSurfaces view, MapExactXz 
             UpperBoundaryId = hi!.OwnerId,
             UpperBoundary = hi
         };
-        return part with { Lower = lower, Upper = upper, Cold = MapOccupiedPartitions.Identify(view, carved) };
+        return part with { Lower = lower, Upper = upper, Cold = MapOccupiedPartitions.Identify(view, carved, prepared) };
     }
 }

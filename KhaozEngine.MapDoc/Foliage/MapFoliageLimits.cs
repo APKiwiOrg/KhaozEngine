@@ -35,6 +35,7 @@ public sealed record MapFoliageLimits(int MaxCandidates = 4_000_000, int MaxSamp
     // aggregate cache, and leaves this callback unset.
     internal Action<long>? ChargePreparation { get; init; }
     internal MapFoliageCardinalWork? CardinalWork { get; init; }
+    internal Spaces.MapMembershipPreparationWork? MembershipWork { get; init; }
     internal Action<long>? AllocateInstances { get; init; }
     internal Action<long>? ReleaseInstances { get; init; }
 }

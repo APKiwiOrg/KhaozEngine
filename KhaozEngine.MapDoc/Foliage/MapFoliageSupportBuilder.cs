@@ -54,7 +54,8 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
             Part("context-reach|" + BitConverter.DoubleToInt64Bits(reach).ToString(CultureInfo.InvariantCulture));
         }
         var grids = floors.Select(s => Grid(s, min, max)).ToArray();
-        _support = MapSupportPreparation.PrepareFoliage(view);
+        _support = MapSupportPreparation.PrepareFoliage(view,
+            limits.ChargePreparation is null && limits.MembershipWork is not { EveryPrismForTests: true });
         // A Surface binding owns every present cell of its surface, a logical fallback cell through its compatibility tag.
         if (binding.Kind == MapSupportBindingKind.Surface)
             foreach (MapFoliageSupportCell cell in grids.SelectMany(g => g.Cells.Values)) cell.Select(cell.Fallback ? FallbackOwner(cell) : bound!);

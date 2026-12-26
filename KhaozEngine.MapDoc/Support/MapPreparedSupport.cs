@@ -16,11 +16,11 @@ public sealed class MapPreparedSupport
     MapSpaceFootprint[]? _footprints;
     MapSurfaceSeam[]? _seams;
 
-    internal MapPreparedSupport(MapScopedSurfaces view)
+    internal MapPreparedSupport(MapScopedSurfaces view, bool reuseMembership = true)
     {
         ArgumentNullException.ThrowIfNull(view);
         View = view;
-        Membership = new(view, () => Records);
+        Membership = new(view, () => Records, reuseMembership);
         SupportFloors = view.Surfaces.Where(s => s.Role == MapSurfaceRole.SupportFloor).OrderBy(s => s.Id, StringComparer.Ordinal).ToArray();
     }
 

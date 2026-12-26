@@ -3,8 +3,10 @@ using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Identity;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 
@@ -15,26 +17,40 @@ public enum MapMembershipStatus { Resolved, Outside, MissingGeometry, Ambiguous,
 /// <summary>Occupied-space facts tied to the same immutable acquisition as the query.</summary>
 public sealed class MapMembershipResult
 {
+    readonly MapSpaceBoundsPart? _fragmentPart;
+    MapOccupiedFragment? _fragment;
     public MapMembershipStatus Status { get; }
     public MapFramePoint Point { get; }
     public MapExactPoint ExactPoint { get; }
     public string? SpaceId { get; }
     public IReadOnlyList<string> ParentSpaceIds { get; }
-    public MapOccupiedFragment? Fragment { get; }
+    public MapOccupiedFragment? Fragment
+    {
+        get
+        {
+            var current = Volatile.Read(ref _fragment);
+            if (current is not null || _fragmentPart is not { } part) return current;
+            // The result was resolved outside scene admission, so reading its identity owns no scene workspace.
+            using var suspension = MapSceneAdmission.Current is null ? null : MapSceneAdmission.Suspend();
+            var fragment = MapOccupiedPartitions.Fragment(part.SpaceId, part.LowerBoundary!, part.UpperBoundary!, part.Path);
+            return Interlocked.CompareExchange(ref _fragment, fragment, null) ?? fragment;
+        }
+    }
     public IReadOnlyList<string> DomainKeys { get; }
     public MapLegacyCellTag? LowerCompatibility { get; }
     public string? Detail { get; }
     public MapReadWitness Witness { get; }
 
     internal MapMembershipResult(MapMembershipStatus status, MapFramePoint point, string? spaceId,
-        IEnumerable<string> domainKeys, MapLegacyCellTag? lowerCompatibility, string? detail, MapReadWitness witness, MapExactPoint? exactPoint = null, IEnumerable<string>? parentSpaceIds = null, MapOccupiedFragment? fragment = null)
+        IEnumerable<string> domainKeys, MapLegacyCellTag? lowerCompatibility, string? detail, MapReadWitness witness, MapExactPoint? exactPoint = null, IEnumerable<string>? parentSpaceIds = null, MapSpaceBoundsPart? identified = null)
     {
         Status = status;
         Point = point;
         ExactPoint = exactPoint ?? ExactOrDefault(point);
         SpaceId = spaceId;
         ParentSpaceIds = Array.AsReadOnly((parentSpaceIds ?? Array.Empty<string>()).ToArray());
-        Fragment = fragment;
+        _fragment = identified?.Fragment;
+        _fragmentPart = _fragment is null ? identified : null;
         DomainKeys = Array.AsReadOnly(domainKeys.ToArray());
         LowerCompatibility = lowerCompatibility;
         Detail = detail;
@@ -53,13 +69,18 @@ public sealed class MapSpaceMembership
 {
     readonly MapScopedSurfaces _view;
     readonly Func<MapTopologyRecord[]>? _preparedRecords;
+    readonly Lazy<MapPreparedPointMembership>? _pointMembership;
     public MapSpaceMembership(MapScopedSurfaces scoped)
     {
         ArgumentNullException.ThrowIfNull(scoped);
         _view = scoped;
     }
 
-    internal MapSpaceMembership(MapScopedSurfaces scoped, Func<MapTopologyRecord[]> records) : this(scoped) => _preparedRecords = records;
+    internal MapSpaceMembership(MapScopedSurfaces scoped, Func<MapTopologyRecord[]> records, bool reuseMembership) : this(scoped)
+    {
+        _preparedRecords = records;
+        if (reuseMembership) _pointMembership = new(() => new(scoped, records()));
+    }
 
     internal MapMembershipObservation Query(MapFramePoint point, MapSpaceMembershipScratch scratch) => scratch.Query(_view, point);
 
@@ -171,14 +192,11 @@ public sealed class MapSpaceMembership
                 : new MapRefinementLimits(MaxContextPatches: budgets.MaxCandidatePatches, MaxContextFaces: budgets.MaxInspectedFaces);
             var bounds = supplied is null ? new MapSpacePointBounds(_view, limits, work) : new(supplied, limits);
             if (DemandDiagnostics.IsObserved) DeriveContext(limits, budgets);
-            MapTopologyRecord[] records = _preparedRecords?.Invoke() ?? MapSpaceGeometry.Records(_view).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray();
-            var prisms = records.OfType<MapPrismDomain>().ToArray();
-            var roomIds = records.OfType<MapSpaceDoc>().Where(s => s.Kind == MapSpaceKind.Room).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
-            if (records.OfType<MapSpaceFootprint>().Any(f => roomIds.Contains(f.Space.Id)))
-                return Failure(MapMembershipStatus.MissingGeometry, "room occupancy requires its prism, not a second lattice domain");
-            foreach (var room in records.OfType<MapSpaceDoc>().Where(s => s.Kind == MapSpaceKind.Room && s.AliasOf is null))
-                if (prisms.Count(p => p.Space.Id == room.Id) != 1) return Failure(MapMembershipStatus.MissingGeometry, "room requires one acquired prism");
-            long prismVertices = prisms.Sum(MapPrismGeometry.Cost);
+            var invariant = supplied is not null && !column ? _pointMembership?.Value : null;
+            var records = invariant?.Records ?? new(_preparedRecords?.Invoke() ?? MapSpaceGeometry.Records(_view).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
+            if (records.Refusal is { } refusal) return Failure(MapMembershipStatus.MissingGeometry, refusal);
+            var prisms = records.Prisms;
+            long prismVertices = records.PrismVertices;
             if (DemandDiagnostics.Check(this, "MapSpaceMembership.MaxRecordReads.1", "MaxRecordReads", 0, prisms.Length, budgets.MaxRecordReads, prisms.Length > budgets.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: budgets) || DemandDiagnostics.Check(this, "MapSpaceMembership.MaxInspectedFaces.1", "MaxInspectedFaces", 0, prismVertices, budgets.MaxInspectedFaces, prismVertices > budgets.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: budgets))
                 return Failure(MapMembershipStatus.CapacityExceeded, "prism records or vertices");
             int remainingFaces = budgets.MaxInspectedFaces - (int)prismVertices;
@@ -187,7 +205,7 @@ public sealed class MapSpaceMembership
             var candidates = new List<Candidate>();
             var demands = new List<MapBoundFaceDemand>();
             var portalChains = new Dictionary<MapRecordRef, (MapBoundaryChain Chain, MapCellDemand[] Cells)>();
-            foreach (MapSpaceFootprint footprint in records.OfType<MapSpaceFootprint>())
+            foreach (MapSpaceFootprint footprint in records.Footprints)
             {
                 if (MapSpaceGeometry.FootprintCell(_view, footprint, xz) is null) continue;
                 _ = MapSpaceGeometry.Record<MapSpaceDoc>(_view, footprint.Space);
@@ -199,7 +217,7 @@ public sealed class MapSpaceMembership
                 Add(lower);
                 Add(upper);
             }
-            MapCavePortal[] incident = records.OfType<MapCavePortal>().Where(p => OnPortal(p, xz)).ToArray();
+            MapCavePortal[] incident = records.Portals.Where(p => OnPortal(p, xz)).ToArray();
             foreach (MapCavePortal portal in incident)
             {
                 if (prisms.Any(p => p.Space.Id == portal.FromSpace.Id || p.Space.Id == portal.ToSpace.Id)) continue;
@@ -232,7 +250,7 @@ public sealed class MapSpaceMembership
                 MapMembershipStatus pointFailure = MapMembershipStatus.Resolved;
                 string? pointDetail = null;
                 var input = new MapMembershipColdInput(_view, xz, prisms, candidates.Count, incident.Length,
-                    PointCandidate, PointPortal, () => pointFailure);
+                    PointCandidate, PointPortal, () => pointFailure, invariant);
                 var scratch = new MapMembershipPointScratch(Math.Max(1, candidates.Count + prisms.Length), prisms.Length, canGrow: true);
                 MapMembershipPointKernel.Query(input, y, scratch);
                 if (pointFailure != MapMembershipStatus.Resolved) return Failure(pointFailure, pointDetail);
@@ -274,7 +292,7 @@ public sealed class MapSpaceMembership
                     var part = new MapSpaceBoundsPart(Target(Target(space)).Id, MapSpaceGeometry.Owner(_view, space), lower.Value, upper,
                         BoundaryId(candidate.Footprint.Lower), BoundaryId(candidate.Footprint.Upper), false)
                     { LowerFaces = Faces(candidate.Lower), UpperFaces = Faces(candidate.Upper) };
-                    if (nested) part = MapOccupiedPartitions.Identify(_view, part);
+                    if (nested) part = MapOccupiedPartitions.Identify(_view, part, invariant);
                     return new(Target(space), part.Owner, lower.Value, upper, part, Compatibility: nested ? null : candidate.Lower.Compatibility);
                 }
             }
@@ -311,7 +329,7 @@ public sealed class MapSpaceMembership
             {
                 foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms))
                 {
-                    var space = records.OfType<MapSpaceDoc>().First(s => s.Id == occupied.SpaceId);
+                    var space = records.Spaces.First(s => s.Id == occupied.SpaceId);
                     Collect(space, occupied);
                 }
             }
@@ -388,8 +406,8 @@ public sealed class MapSpaceMembership
                         if (y.CompareTo(lo.Value) >= 0 && y.CompareTo(hi.Value) < 0) { keys.Add(span.Id); keys.AddRange(span.DomainTags); }
                     }
                 }
-                if (selected is not null) { selected = MapOccupiedPartitions.Identify(_view, selected); parts?.Add(selected); }
-                return new(MapMembershipStatus.Resolved, point, space.Id, keys.Distinct(StringComparer.Ordinal), compatibility, null, _view.ReadWitness, exactWorld, ancestry.Skip(1).Select(s => s.Id), selected?.Fragment);
+                if (selected is not null) { selected = MapOccupiedPartitions.Identify(_view, selected, invariant, parts is not null); parts?.Add(selected); }
+                return new(MapMembershipStatus.Resolved, point, space.Id, keys.Distinct(StringComparer.Ordinal), compatibility, null, _view.ReadWitness, exactWorld, ancestry.Skip(1).Select(s => s.Id), selected);
             }
         }
         catch (Exception error) when (error is MapExactOverflowException or OverflowException)

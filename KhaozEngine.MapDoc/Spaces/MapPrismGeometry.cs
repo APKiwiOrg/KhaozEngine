@@ -13,16 +13,36 @@ namespace KhaozEngine.MapDoc.Spaces;
 /// <summary>Compiles room polygons with the shared R4 world-edge ownership and R5 point-freeze policy.</summary>
 public static class MapPrismGeometry
 {
-    public static MapWaterDomain Compile(MapScopedSurfaces view, MapPrismDomain domain) => Compile(view, domain, pointBudget: true);
-    internal static MapWaterDomain Prepare(MapScopedSurfaces view, MapPrismDomain domain) => Compile(view, domain, pointBudget: false);
-    static MapWaterDomain Compile(MapScopedSurfaces view, MapPrismDomain domain, bool pointBudget)
+    [ThreadStatic] static long t_compiledPolygons;
+    internal static long ThreadCompiledPolygons => t_compiledPolygons;
+
+    public static MapWaterDomain Compile(MapScopedSurfaces view, MapPrismDomain domain)
+    {
+        ArgumentNullException.ThrowIfNull(view);
+        ArgumentNullException.ThrowIfNull(domain);
+        CheckPointBudget(view, domain);
+        return CompilePolygon(view, domain);
+    }
+
+    internal static MapWaterDomain Prepare(MapScopedSurfaces view, MapPrismDomain domain)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(domain);
         RequirePayload(domain);
-        long cost = pointBudget ? Cost(domain) : 0;
-        if (pointBudget && DemandDiagnostics.Check(domain, "MapPrismGeometry.MaxInspectedFaces.1", "MaxInspectedFaces", 0, cost, view.Scope.Limits.MaxInspectedFaces, cost > view.Scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism vertices")
+        return CompilePolygon(view, domain);
+    }
+
+    internal static void CheckPointBudget(MapScopedSurfaces view, MapPrismDomain domain)
+    {
+        RequirePayload(domain);
+        long cost = Cost(domain);
+        if (DemandDiagnostics.Check(domain, "MapPrismGeometry.MaxInspectedFaces.1", "MaxInspectedFaces", 0, cost, view.Scope.Limits.MaxInspectedFaces, cost > view.Scope.Limits.MaxInspectedFaces, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism vertices")
         { Budget = "MaxInspectedFaces", ActualCount = cost, Limit = view.Scope.Limits.MaxInspectedFaces, RecordId = domain.Id, SpaceId = domain.Space.Id };
+    }
+
+    internal static MapWaterDomain CompilePolygon(MapScopedSurfaces view, MapPrismDomain domain)
+    {
+        t_compiledPolygons++;
         var local = MapWaterDomain.Compile(domain.Footprint);
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Record, domain.Id);
         if (kernel is null) return local;

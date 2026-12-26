@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.MapDoc.Prefabs;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -58,12 +59,24 @@ internal static class MapOccupiedPartitions
         return new(owner, role, digest);
     }
 
-    internal static MapSpaceBoundsPart Identify(MapScopedSurfaces view, MapSpaceBoundsPart part)
+    internal static MapSpaceBoundsPart Identify(MapScopedSurfaces view, MapSpaceBoundsPart part,
+        MapPreparedPointMembership? prepared = null, bool requireFragment = false)
     {
-        var lower = part.LowerBoundary ?? Boundary(view, part.LowerBoundaryId, "canonical-floor");
-        var upper = part.UpperBoundary ?? Boundary(view, part.UpperBoundaryId, part.Upper is null ? "open-top" : "canonical-ceiling");
-        return part with { LowerBoundary = lower, UpperBoundary = upper, Fragment = Fragment(part.SpaceId, lower, upper, part.Path) };
+        var lower = part.LowerBoundary ?? ReadBoundary(part.LowerBoundaryId, "canonical-floor");
+        var upper = part.UpperBoundary ?? ReadBoundary(part.UpperBoundaryId, part.Upper is null ? "open-top" : "canonical-ceiling");
+        bool eager = prepared is null || requireFragment || MapSceneAdmission.Current is not null || !CanDeferFragment(part, lower, upper);
+        return part with { LowerBoundary = lower, UpperBoundary = upper,
+            Fragment = eager ? Fragment(part.SpaceId, lower, upper, part.Path) : null };
+
+        MapOccupiedBoundary ReadBoundary(string owner, string role) => prepared?.Boundary(owner, role) ?? Boundary(view, owner, role);
     }
+
+    // Only shallow string data below the JSON writer's token ceiling can bypass eager hashing.
+    static bool CanDeferFragment(MapSpaceBoundsPart part, MapOccupiedBoundary lower, MapOccupiedBoundary upper) =>
+        Small(part.SpaceId) && Small(lower.OwnerId) && Small(upper.OwnerId) && part.Path.All(Small);
+
+    static bool Small(string? text) => text is null || text.Length <= 32_768 &&
+        text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') < 0;
 
     internal static IReadOnlyList<MapSpaceBoundsPart> At(MapScopedSurfaces view, MapExactXz xz,
         IReadOnlyList<MapSpaceBoundsPart> canonical, IReadOnlyList<MapPrismDomain> prisms)

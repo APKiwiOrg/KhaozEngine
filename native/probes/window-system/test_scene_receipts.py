@@ -62,15 +62,33 @@ class SceneReceiptTests(unittest.TestCase):
             ("windowHost", "silk", "window-host"),
             ("windowRoute", "borrowed-handles", "window-route"),
             ("validation", dict(self.native["validation"], errors=1), "validation"),
+            ("processExit", 1, "run:process-exit"),
+            ("processExit", "timeout", "run:process-exit"),
+            ("error", {"operation": "scene", "type": "InvalidOperationException"}, "run:scene"),
+            ("cleanupError", {"operation": "close"}, "cleanup"),
+            ("deviceLoss", {"operation": "scene"}, "cleanup"),
+            ("closed", False, "close"),
+            ("windowGone", False, "close"),
+            ("nativeInputs", "0" * 40, "inputs"),
+            ("actualProvider", "managed", "provider"),
+            ("pinned", False, "provider"),
+            ("windowHandleTag", 0, "window"),
+            ("deviceFeatures", dict(self.native["deviceFeatures"], dynamicRendering=False), "device-features"),
         ]
         for key, value, reason in cases:
-            with self.subTest(field=key), patch.dict(self.native, {key: value}):
+            with self.subTest(field=key, value=value), patch.dict(self.native, {key: value}):
                 self.assertEqual(self.check()["failures"], [f"sdl:native:{reason}"])
+        self.runs["sdl", "native"] = {}
+        self.assertEqual(self.check()["failures"], ["sdl:native:missing-receipt"])
 
     def test_each_draw_names_the_renderer_that_recorded_it(self):
         frame = self.native["sceneFrames"][41]
-        with patch.dict(frame, renderer="managed"):
-            self.assertEqual(self.check()["failures"], ["sdl:native:frame-renderer:41"])
+        for key, value, reason in (("renderer", "managed", "frame-renderer:41"),
+                                   ("previewRenderer", "managed", "frame-renderer:41"),
+                                   ("packetDigest", None, "packet:41"), ("height", 0, "extent:41"),
+                                   ("index", 40, "frame-roster")):
+            with self.subTest(field=key), patch.dict(frame, {key: value}):
+                self.assertIn(f"sdl:native:{reason}", self.check()["failures"])
         for frame in self.native["sceneFrames"]:
             frame["renderer"] = frame["previewRenderer"] = "managed"
         self.native["renderer"] = "managed"
@@ -86,6 +104,34 @@ class SceneReceiptTests(unittest.TestCase):
         for key, value in (("drawable", False), ("presents", 0), ("presentResult", -1000001004)):
             with self.subTest(field=key), patch.dict(frame, {key: value}):
                 self.assertIn("sdl:native:capture-present:85", self.check()["failures"])
+        with patch.dict(frame, width=480):
+            self.assertIn("sdl:native:capture-extent:85", self.check()["failures"])
+        for frame in self.native["sceneFrames"]:
+            frame["generation"] = 1
+        self.assertIn("sdl:native:resize-generation", self.check()["failures"])
+
+    def test_a_capture_is_a_new_picture_in_a_known_format(self):
+        capture = self.native["captures"][1]
+        for key, value, reason in (("sourceFormat", "R16G16B16A16SFloat", "capture-format:45"),
+                                   ("file", self.native["captures"][0]["file"], "capture-file:45")):
+            with self.subTest(field=key), patch.dict(capture, {key: value}):
+                self.assertEqual(self.check()["failures"], [f"sdl:native:{reason}"])
+        original = self.pixels("sdl", "native", 45).read_bytes()
+        self.pixels("sdl", "native", 45).write_bytes(original[:-4])
+        self.assertEqual(self.check()["failures"], ["sdl:native:capture-size:45"])
+        self.pixels("sdl", "native", 45).unlink()
+        self.assertEqual(self.check()["failures"], ["sdl:native:capture-file:45"])
+        for host in HOSTS:
+            for renderer in RENDERERS:
+                self.pixels(host, renderer, 45).write_bytes(self.pixels(host, renderer, 40).read_bytes())
+        self.assertEqual(self.check()["failures"], [f"{host}:{renderer}:stale-capture:45"
+                                                   for host in HOSTS for renderer in RENDERERS])
+
+    def test_scenes_without_a_verified_stage_or_a_shared_driver_do_not_qualify(self):
+        with patch.dict(self.native, driverVersion=self.native["driverVersion"] + 1):
+            self.assertEqual(self.check()["failures"], ["sdl/managed:sdl/native:driver", "silk/native:sdl/native:driver"])
+        self.expected["stage"] = None
+        self.assertEqual(self.check()["failures"], ["unverified-stage"])
 
     def test_equal_pixels_with_different_packets_do_not_pair(self):
         self.native["sceneFrames"][85]["packetDigest"] = "1" * 16
@@ -124,3 +170,7 @@ class SceneReceiptTests(unittest.TestCase):
         second = self.root / "profile-scene-win32-swiftshader-comparison.json"
         second.write_text(json.dumps(dict(report, profile="win32-swiftshader")), encoding="utf-8")
         self.assertEqual(check_profiles(self.root, "win-x64"), [])
+        for change, reason in ((dict(failures=["unverified-stage"]), "failed"),
+                               (dict(comparisons=report["comparisons"][1:]), "incomplete-profile")):
+            second.write_text(json.dumps(dict(report, profile="win32-swiftshader") | change), encoding="utf-8")
+            self.assertEqual(check_profiles(self.root, "win-x64"), [f"win32-swiftshader:{reason}"])

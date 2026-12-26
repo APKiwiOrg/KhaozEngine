@@ -15,7 +15,7 @@ class p4_scene_resolve final : public recording_pass {
     explicit p4_scene_resolve(scene_resolve_stage stage)
         : recording_pass(stage == scene_resolve_stage::blob_depth ? recording_slot::opaque
                                                                   : recording_slot::after_opaque,
-                         timing_group::transparents),
+                         stage == scene_resolve_stage::blob_depth ? timing_group::model : timing_group::transparents),
           stage_(stage) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;

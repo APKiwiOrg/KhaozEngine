@@ -1093,7 +1093,8 @@ golden bake requires the managed renderer.
   water, effect, temporal, post and display registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
 - Per-pass timing: `Scene3D.EnableTiming` records CPU wall time for shadows, model and terrain, transparents,
   and post processing. Native timings cover each pass's preparation and command recording. Managed timings
-  follow the recorder's brackets. `PassTimingsMs` describes the last successful timed view. Refused or untimed
+  follow the recorder's brackets. Both put blob shadows and their depth resolve in the model group.
+  `PassTimingsMs` describes the last successful timed view. Refused or untimed
   views retain it. Timing is off by default and adds no clock read or allocation when off.
   `WaterSyncMs` separately reports the ocean stall from `LastWaterStats`.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.

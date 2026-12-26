@@ -21529,8 +21529,9 @@ readback completes. Warm-up frames run without timing. An unsupported device or 
 `null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
 fences.
 
-`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, and the
-model/terrain (splat) instanced draws. Enabling caustics can therefore increase this interval before any
+`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
+instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
+`TransparentsMs`. Enabling caustics can therefore increase this interval before any
 model draw is recorded.
 
 `Scene3D` (`KhaozEngine.Render3D`) has no dependency on `KhaozEngine.Diagnostics`, so it exposes the raw

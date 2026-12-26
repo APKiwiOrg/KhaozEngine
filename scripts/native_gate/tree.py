@@ -12,8 +12,9 @@ import subprocess
 COMPILED_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".inc", ".inl", ".m", ".mm")
 PLAIN = "100644"
 # The answers must not depend on how the user set up Git.
-SETTINGS = ("status.showUntrackedFiles=normal", "core.fileMode=true", "core.untrackedCache=true", "core.fsmonitor=false",
-            "core.hooksPath=/dev/null", "core.autocrlf=false", "core.safecrlf=false")
+SETTINGS = {"status.showUntrackedFiles": "normal", "core.fileMode": "true", "core.untrackedCache": "true",
+            "core.fsmonitor": "false", "core.hooksPath": "/dev/null", "core.autocrlf": "false", "core.safecrlf": "false",
+            "core.whitespace": "trailing-space,space-before-tab"}
 
 
 class GateError(Exception):
@@ -69,15 +70,16 @@ class Tree:
         paths = self.git("rev-parse", "--git-path", "index", "--git-path", "objects", own=False).decode().splitlines()
         self._user_index, user_objects = (os.path.normpath(self.root / path) for path in paths)
         self.environment = {"GIT_INDEX_FILE": str(self._index), "GIT_OBJECT_DIRECTORY": str(objects),
-                            "GIT_ALTERNATE_OBJECT_DIRECTORIES": user_objects}
+                            "GIT_ALTERNATE_OBJECT_DIRECTORIES": user_objects, "GIT_CONFIG_COUNT": str(len(SETTINGS))}
+        for number, (name, value) in enumerate(SETTINGS.items()):
+            self.environment |= {f"GIT_CONFIG_KEY_{number}": name, f"GIT_CONFIG_VALUE_{number}": value}
         if refresh:
             self._refresh()
         self.files = _entries(self._names("ls-files", "-s", "-z"))
 
     def git(self, *arguments, data=None, passes=(0,), own=True, literal=True):
         """The output of a Git command, or an error when it exits with another code than these."""
-        settings = [word for setting in SETTINGS for word in ("-c", setting)]
-        result = subprocess.run(["git", "-C", str(self.root), *settings, *arguments], input=data, capture_output=True,
+        result = subprocess.run(["git", "-C", str(self.root), *arguments], input=data, capture_output=True,
                                 env={**os.environ, "GIT_LITERAL_PATHSPECS": "1" if literal else "0",
                                      **(self.environment if own else {})})
         if result.returncode not in passes:

@@ -21,6 +21,8 @@ class Verdicts(GateCase):
 
     def test_a_new_file_is_checked_before_git_holds_it(self):
         self.fixture.write("docs/not-added.md", "trailing \nFAULT doc-versions\n")
+        self.fixture.git("config", "core.whitespace", "-trailing-space")
+        self.addCleanup(self.fixture.git, "config", "--unset", "core.whitespace")
         run = self.fixture.gate(*HERE)
         self.assertEqual((run.code, run.states("failed")), (1, {"whitespace", "doc versions"}), run.output)
 

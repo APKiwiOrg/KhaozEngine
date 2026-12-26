@@ -641,10 +641,18 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 987), ("vulkan-native-renderer", 988)):
+        settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
+                           "SettingsDrawNativelyWithinThePairedPixelBar(row: 0)")
+        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
+                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
+        for suite, expected_count in (("metal-native-renderer", 991), ("vulkan-native-renderer", 992)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
+                for contract in (settings_parity, tile_tracking):
+                    self.assertIn(contract, cases)
+                    with self.subTest(contract=contract), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)

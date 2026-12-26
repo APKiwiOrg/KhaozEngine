@@ -23,17 +23,13 @@ public sealed partial class NativeShadowAtlasFaultTests
     [StructLayout(LayoutKind.Sequential)]
     struct FixtureLiveObjects { internal uint Images, DescriptorSets; }
 
-    // Every image, buffer and descriptor set a load asks for is refused once. The last of each kind is a native one.
     [NativeRendererFaultTheory]
-    // The managed and the native copy each hold an index buffer, and vertices unless the view shares its source's.
-    [InlineData("load", 4)]
-    [InlineData("view", 2)]
-    [InlineData("displaced view", 4)]
-    // Each of the four parts takes three buffers per renderer, and the glow of one takes another two.
-    [InlineData("prop", 26)]
-    // Three per renderer for the mesh and one for the params.
-    [InlineData("ground", 8)]
-    [InlineData("splat", 8)]
+    [InlineData("load", 2)]
+    [InlineData("view", 1)]
+    [InlineData("displaced view", 2)]
+    [InlineData("prop", 13)]
+    [InlineData("ground", 4)]
+    [InlineData("splat", 4)]
     public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
@@ -53,19 +49,6 @@ public sealed partial class NativeShadowAtlasFaultTests
             var positions = tube.Vertices.Select(vertex => vertex.Position * 1.1f).ToArray();
             var source = scene.LoadSkinnedMesh(tube);
 
-            // What managed makes for a splat material stays behind when a later part of it is refused, so none of it is.
-            FixtureCreations managedHalf = default;
-            if (load == "splat")
-            {
-                using var other = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
-                SplatSamples.LoadSet(other);
-                FixtureCreations start = default, end = default;
-                count(&start);
-                SplatSamples.LoadSet(other);
-                count(&end);
-                managedHalf = new() { Images = end.Images - start.Images, Buffers = end.Buffers - start.Buffers, DescriptorSets = end.DescriptorSets - start.DescriptorSets };
-            }
-
             // The first load also creates what later ones share, so the second one is counted.
             FixtureCreations before = default, after = default;
             for (int warm = 0; warm < 2; warm++)
@@ -83,26 +66,28 @@ public sealed partial class NativeShadowAtlasFaultTests
             Unload(held);
             Drain();
             Assert.Equal(idle, LiveObjects());
-            uint images = after.Images - before.Images, sets = after.DescriptorSets - before.DescriptorSets;
-            Assert.Equal((load is "prop" or "ground" or "splat", !load.EndsWith("view", StringComparison.Ordinal)), (images != 0, sets != 0));
-            foreach (var (fault, kept, creations) in new[] { (DelayImageFailure, managedHalf.Images, images),
-                         (DelayBufferFailure, managedHalf.Buffers, after.Buffers - before.Buffers), (DelayDescriptorFailure, managedHalf.DescriptorSets, sets) })
-            {
-                NativeRendererException? last = null;
-                for (uint creation = kept + 1; creation <= creations; creation++)
+            foreach (var (fault, creations) in new[]
+                     {
+                         (DelayImageFailure, after.Images - before.Images),
+                         (DelayBufferFailure, after.Buffers - before.Buffers),
+                         (DelayDescriptorFailure, after.DescriptorSets - before.DescriptorSets),
+                     })
+                for (uint creation = 1; creation <= creations; creation++)
                 {
                     for (uint i = 0; i < creation; i++) control(fault);
-                    last = Record.Exception(() => Load()) as NativeRendererException;
+                    var refusal = Assert.Throws<NativeRendererException>(() => Load());
+                    Assert.Equal(NativeRendererRefusal.AssetGpuFailure, refusal.Reason);
                     Drain();
                     Assert.Equal((live, 0, 0), (LiveMeshes(), scene.ResidentMaterialTextureCount, scene.LiveTileGroundMaterialCount + scene.LiveSplatMaterialCount));
                     Assert.Equal(idle, LiveObjects());
                     var retried = Load();
+                    if (held is SkinnedMeshHandle previous && retried is SkinnedMeshHandle current)
+                        Assert.Equal((previous.Index, previous.Generation + 1), (current.Index, current.Generation));
+                    held = retried;
                     Assert.All(Resources(retried), resource => Assert.NotEqual(0ul, resource.Token));
                     Unload(retried);
                     Drain();
                 }
-                if (creations != 0) Assert.Equal(NativeRendererRefusal.AssetGpuFailure, last?.Reason);
-            }
             if (load == "splat") RefuseItsSampler();
             scene.UnloadSkinnedMesh(source);
             Drain();
@@ -140,11 +125,10 @@ public sealed partial class NativeShadowAtlasFaultTests
                 }
             }
 
-            // Managed makes the sampler of a material first, and native keeps one for each sampling it has seen.
             void RefuseItsSampler()
             {
                 var sampling = new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, 1, 3);
-                for (int i = 0; i < 2; i++) control(DelaySamplerFailure);
+                control(DelaySamplerFailure);
                 var refusal = Assert.IsType<NativeRendererException>(Record.Exception(() => LoadSplat(sampling)));
                 Assert.Equal(NativeRendererRefusal.AssetGpuFailure, refusal.Reason);
                 Drain();

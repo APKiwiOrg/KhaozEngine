@@ -13,8 +13,6 @@ namespace KhaozEngine.Tests.Gpu;
 
 public sealed partial class NativeShadowAtlasFaultTests
 {
-    const byte FailFourthDescriptorAllocation = 109;
-
     [NativeRendererFaultTheory]
     [InlineData(4)]
     public unsafe void RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(int requested)
@@ -40,23 +38,20 @@ public sealed partial class NativeShadowAtlasFaultTests
             var first = scene.LoadMesh(MeshPrimitives.Box(), maps);
             var second = scene.LoadMesh(MeshPrimitives.Box(), maps);
             byte[] before = Capture(16);
-            var old = scene.MeshMaterialSetForTests(first);
             Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
             var control = (delegate* unmanaged[Cdecl]<byte, void>)NativeLibrary.GetExport(fixture, "gpu_fixture_control");
             scene.Post.Quality.MaterialAnisotropy = requested;
-            // Two managed candidate sets precede the two native sets in the same transaction.
-            control(FailFourthDescriptorAllocation);
+            control(DelayDescriptorFailure);
+            control(DelayDescriptorFailure);
             Assert.Equal(before, Capture(16));
             var failure = Assert.IsType<NativeRendererException>(scene.MaterialAnisotropyFailure);
             Assert.Equal(NativeRendererRefusal.AssetGpuFailure, failure.Reason);
             Assert.Equal(NativeRendererAssetKind.SamplingRetirement, failure.AssetKind);
             Assert.Equal((uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DESCRIPTOR_ALLOCATE, failure.AssetGpuReason);
             Assert.Equal(16, scene.EffectiveMaterialAnisotropy);
-            Assert.Same(old, scene.MeshMaterialSetForTests(first));
             Assert.Single(logger.Errors);
             Assert.Equal(before, Capture(16));
             Assert.Same(failure, scene.MaterialAnisotropyFailure);
-            Assert.Same(old, scene.MeshMaterialSetForTests(first));
             Assert.Single(logger.Errors);
             scene.Post.Quality.MaterialAnisotropy = 16;
             Assert.Equal(before, Capture(16));
@@ -64,7 +59,6 @@ public sealed partial class NativeShadowAtlasFaultTests
             scene.Post.Quality.MaterialAnisotropy = requested;
             Capture(requested);
             Assert.Equal(requested, scene.EffectiveMaterialAnisotropy);
-            Assert.NotSame(old, scene.MeshMaterialSetForTests(first));
             Assert.Null(scene.MaterialAnisotropyFailure);
             Assert.Single(logger.Errors);
 
@@ -113,7 +107,7 @@ public sealed partial class NativeShadowAtlasFaultTests
             var live = (delegate* unmanaged[Cdecl]<uint, uint>)NativeLibrary.GetExport(fixture, "gpu_fixture_watch_image_uploads");
             live(1);
             var albedo = scene.LoadTexture(CenterBandAlbedo(), TexN, TexN);
-            Assert.Equal(2u, live(0));
+            Assert.Equal(1u, live(0));
             var mesh = scene.LoadMesh(MeshPrimitives.Box(), new Scene3D.SurfaceMaps(albedo, alphaCutoff: .5f));
             scene.Begin();
             scene.Draw(mesh, BoxXform);

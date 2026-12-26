@@ -82,12 +82,11 @@ def main():
     (root / f"{prefix}-expected.json").write_text(json.dumps(expected, indent=2) + "\n", encoding="utf-8")
 
     if args.scene:
-        if qualification is not None:
-            for host in HOSTS:
-                for renderer in RENDERERS:
-                    run_app(binary, root / f"{prefix}-{host}-{renderer}.json",
-                            ["cpp", args.kind, "--scene", renderer], application_env(WINDOW_HOSTS[host]),
-                            provenance, timeout=90)
+        for host in HOSTS:
+            for renderer in RENDERERS:
+                run_app(binary, root / f"{prefix}-{host}-{renderer}.json",
+                        ["cpp", args.kind, "--scene", renderer], application_env(WINDOW_HOSTS[host]),
+                        provenance, timeout=90)
         result = compare_scenes(root, args.profile, args.kind, expected)
         (root / f"{prefix}-comparison.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
         for entry in result["comparisons"]:

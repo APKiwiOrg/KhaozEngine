@@ -1410,8 +1410,9 @@ from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Eac
 Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
 then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
 and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
-on every listed profile and zero synchronization validation errors through close. The artifact contains the
-per-frame receipts, raw RGBA captures, paired statistics and process logs.
+on every listed profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. The artifact
+contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
 
 Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.
 `KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control

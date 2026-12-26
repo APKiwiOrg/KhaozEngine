@@ -6,7 +6,6 @@ import re
 
 from . import managed_steps
 from .managed_steps import ORDINARY, REGISTERED
-from .native_build import native_only
 from .receipts import read_json, write_json
 from .rosters import class_of
 from .tools import cache_folder
@@ -87,20 +86,10 @@ class Suites:
         return steps
 
     def compile(self, tested):
-        """Compile what the change reaches and no test step builds. The projects outside the solution go one by one."""
-        gate = self.gate
-        built = set().union(*(gate.projects.closure(project) for project in tested))
+        """Compile what the change reaches and no test step builds."""
+        built = set().union(*(self.gate.projects.closure(project) for project in tested))
         rest = sorted(self.reached - built)
-        inside = [project for project in rest if gate.projects.in_solution(project)]
-        outside = [project for project in rest if not gate.projects.in_solution(project)]
-        if not gate.options.final:
-            changed = {gate.projects.owner(path) for path in gate.changed if not native_only(path)}
-            later = [project for project in outside if project not in changed]
-            outside = [project for project in outside if project in changed]
-            if later:
-                self.notes.later.append(f"{len(later)} projects outside the solution use changed code")
-        steps = [managed_steps.Compile(gate, "compile", projects=inside)] if inside else []
-        return steps + [managed_steps.Compile(gate, f"compile {project}", projects=[project]) for project in outside]
+        return [managed_steps.Compile(self.gate, "compile", projects=rest)] if rest else []
 
     def gpu(self):
         gate = self.gate

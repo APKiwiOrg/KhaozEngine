@@ -13,7 +13,7 @@ STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, ma
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "compile", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "SignedEnums": 8, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40, "Compile": 60}
+GUESSES = {"Tidy": 13, "SignedEnums": 8, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40}
 FILL = {"lint": 60, "test": 110, "build": 110}
 # The most a job runner should give one part of tests.
 TEST_LIMIT = 180
@@ -245,8 +245,9 @@ class Planner:
         parts = self._add_packed("managed", "test", managed, needs=needs) + self._add_packed("gpu", "test", gpu, needs=needs)
         for part in parts:
             part.reads = [f"{posixpath.dirname(step.details['project'])}/bin" for step in part.steps]
-        self._chain(self._add_packed("compile", "build", compiles),
-                    lambda step: _build_folders(gate, step.details["projects"]))
+        if compiles:
+            self._add("compile", "build", compiles)
+            self._chain(self.plan.parts[-1:], _build_folders(gate, compiles[0].details["projects"]))
 
     def _batches(self, projects):
         """What to build for these test projects, dependencies first, in lists that each fit a part."""
@@ -263,16 +264,14 @@ class Planner:
         """A script test that names dotnet may build a project in place, so it has the build folders to itself."""
         apart = [step for step in steps if "dotnet" in self.gate.references.texts.get(step.name, "")]
         self._add_packed("scripts", "test", [step for step in steps if step not in apart])
-        everything = _build_folders(self.gate, self.gate.projects.graph)
-        self._chain(self._add_packed("dotnet-scripts", "test", apart), lambda step: everything)
+        self._chain(self._add_packed("dotnet-scripts", "test", apart), _build_folders(self.gate, self.gate.projects.graph))
 
     def _chain(self, parts, writes):
         """Let parts that write build folders wait for each other and for all that read or write such folders."""
         before = [part.name for part in self.plan.parts if part.name.startswith(("managed", "gpu", "compile"))
                   and part not in parts]
         for part in parts:
-            part.writes = sorted({folder for step in part.steps for folder in writes(step)})
-            part.needs = list(before)
+            part.writes, part.needs = writes, list(before)
             before = [part.name]
 
 

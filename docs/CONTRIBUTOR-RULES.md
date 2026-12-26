@@ -362,9 +362,9 @@ New files count before `git add`, file modes count, and of your own Git settings
   and `--skip gpu,scripts` leaves out groups. Both give a verdict in part, and so does a host without Vulkan when the
   change reaches a Vulkan suite.
 - Ninja's dependency log says which domains and sources read a native file. The project graph, the exported names and
-  the names in code say which projects a change can affect. A test project that is affected runs, and any other one is
-  compiled. A working run compiles a project outside the solution only when its own files changed. A file that no rule
-  places, or that no step reads, selects every step, and the verdict names it.
+  the names in code say which projects a change can affect. A test project that is affected runs, and any other project
+  is compiled, inside the solution or not. A file that no rule places, or that no step reads, selects every step, and
+  the verdict names it.
 - Lint covers each changed file once, and `--final` adds every source that reads a changed header. The precompiled
   headers of the dev preset can hide a missing include, which the ordinary build of `--final` finds. The guards over the
   whole tree run with `--final` only, and so does a script test that took longer than 3 minutes. As in Product CI, a

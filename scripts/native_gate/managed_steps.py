@@ -58,54 +58,35 @@ class ManagedBuild(Step):
                 raise StepFailed(f"{project} reads world data and has no native library beside it")
 
 
-OUTSIDE_SCRIPT = "scripts/outside-solution-projects.py"
-
-
 class Compile(Step):
-    """Compile projects that no chosen test project builds. Those outside the solution go through their own script."""
+    """Compile the projects that no chosen test project builds, inside the solution or not."""
 
     kind = "build"
 
     @property
     def _library(self):
-        """The environment that names this gate's library, for projects that would otherwise have to find one."""
+        """The option that names this gate's library, for projects that would otherwise have to find one."""
         closures = map(self.gate.projects.closure, self.details["projects"])
-        return {"KhaozNativeLibPath": str(self.gate.build.folder)} if any(INTEROP in closure for closure in closures) else {}
+        return [f"-p:KhaozNativeLibPath={self.gate.build.folder}"] if any(INTEROP in closure for closure in closures) else []
 
     def read(self):
         gate = self.gate
-        inputs = self.base_inputs(gate.tools.dotnet(), gate.tools.python(), environment=self._library)
-        inputs.files("script", {OUTSIDE_SCRIPT: gate.tree.files[OUTSIDE_SCRIPT]})
+        inputs = self.base_inputs(gate.tools.dotnet()).value("library", self._library)
         return inputs.value("projects", {project: gate.outputs.inputs(project).key for project in self.details["projects"]})
 
     def reads(self, path):
         return not self.gate.reached(path).isdisjoint(self.details["projects"])
 
     def perform(self, log):
-        gate, projects = self.gate, self.details["projects"]
-        if all(map(gate.projects.in_solution, projects)):
-            build_projects(self, log, projects, *(f"-p:{name}={value}" for name, value in self._library.items()))
-            return {}
-        refuse_strangers(gate, projects)
-        lists = {name: log.with_suffix(f".{name}") for name in ("changed", "affected")}
-        lists["changed"].write_text("".join(f"{project}\n" for project in projects), encoding="utf-8")
-        lists["affected"].write_text("", encoding="utf-8")
-        self.call(log, *python(OUTSIDE_SCRIPT, "build", "--changed", lists["changed"], "--affected", lists["affected"]),
-                  environment={**gate.tree.environment, **self._library})
-        if f"outside-solution: {len(projects)} projects compiled" not in log.read_text(encoding="utf-8", errors="replace"):
-            raise StepFailed(f"{OUTSIDE_SCRIPT} did not compile {', '.join(projects)}")
+        build_projects(self, log, self.details["projects"], *self._library)
         return {}
 
 
-def refuse_strangers(gate, projects):
+def build_projects(step, log, projects, *options):
+    """Build projects in one call, through a reduced copy of the solution."""
+    gate = step.gate
     if strangers := sorted({path for project in projects for path in gate.projects.strangers(project)}):
         raise StepFailed(f"MSBuild would compile {', '.join(strangers[:3])}, which Git does not hold")
-
-
-def build_projects(step, log, projects, *options):
-    """Build projects of the solution in one call, through a reduced copy of it."""
-    gate = step.gate
-    refuse_strangers(gate, projects)
     solution = gate.state / f"{step.name.replace(' ', '-')}.slnx"
     gate.projects.write_solution(solution, projects)
     (gate.root / "local-feed").mkdir(exist_ok=True)

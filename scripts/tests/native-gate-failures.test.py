@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import (CANDIDATES, GUARDS, HERE, METAL, NATIVE_CHECKS, OUTSIDE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS,
+from native_gate_fixture import (CANDIDATES, GUARDS, HERE, METAL, NATIVE_CHECKS, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS,
                                  GateCase, lint, without)
 
 
@@ -48,14 +48,12 @@ class Failures(GateCase):
                          "a failed step left a receipt")
 
     def test_a_project_that_no_test_builds_is_compiled(self):
+        # The first one is in the solution and the other one is not.
         for path in ("KhaozEngine.Updates.Tool/Tool.cs", "tools/Probe/Probe.cs"):
+            self.fixture.restore()
             self.fixture.append(path, "COMPILE_FAULT\n")
-        run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("failed") | run.states("not run")), (1, {"compile", f"compile {OUTSIDE}"}), run.output)
-        self.fixture.restore()
-        self.fixture.append("tools/Probe/Probe.cs", "COMPILE_FAULT\n")
-        run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("failed")), (1, {f"compile {OUTSIDE}"}), run.output)
+            run = self.fixture.gate(*HERE)
+            self.assertEqual((run.code, run.states("failed")), (1, {"compile"}), run.output)
 
     def test_a_source_that_git_ignores_fails_the_build_that_reads_it(self):
         exclude = self.fixture.root / ".git/info/exclude"

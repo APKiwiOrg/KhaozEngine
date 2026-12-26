@@ -3,7 +3,7 @@
 import unittest
 from unittest import mock
 
-from native_gate_fixture import (CANDIDATES, COMPILED, METAL, NATIVE_CHECKS, ORDINARY, READS_RENDER_HEADER, RENDER_CPP,
+from native_gate_fixture import (CANDIDATES, METAL, NATIVE_CHECKS, ORDINARY, READS_RENDER_HEADER, RENDER_CPP,
                                  RENDERERS, ROSTERS, WITH_LIBRARY, GateCase, lint)
 from native_gate.parts import read_results
 from native_gate.receipts import read_json, write_json
@@ -35,8 +35,7 @@ class Selection(GateCase):
             "native build", "native tests", "format", "doc versions", "whitespace", "managed build 1", "compile", "Physics.Tests native",
             "scripts/tests/example.test.sh", *NATIVE_CHECKS, *every, *ORDINARY, *RENDERERS, *CANDIDATES, *ROSTERS})
         self.assertRegex(self.first.output, r"every step was chosen \(1\)\n  unknown\.dat\n")
-        self.assertRegex(self.first.output, r"left to --final \(2\)\n  1 projects outside the solution.*\n  guards over the whole tree")
-        self.assertEqual(self.selected(base="base", final=True) & COMPILED, COMPILED)
+        self.assertRegex(self.first.output, r"left to --final \(1\)\n  guards over the whole tree")
 
     def test_a_comment_in_native_code_keeps_every_test_receipt(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")

@@ -119,10 +119,9 @@ def references(project):
     return found
 
 
-def dotnet_build(built):
-    projects = [built.resolve()] if built.suffix == ".csproj" else [
-        (built.parent / item.attrib["Path"]).resolve() for item in ET.parse(built).iter("Project")]
-    for project in projects:
+def dotnet_build(solution):
+    for item in ET.parse(solution).iter("Project"):
+        project = (solution.parent / item.attrib["Path"]).resolve()
         texts = {path: path.read_text() for member in references(project) for path in sorted(member.parent.glob("*.cs"))}
         if any("COMPILE_FAULT" in text for text in texts.values()):
             fail(f"{project.name}: error CS0000")
@@ -133,7 +132,7 @@ def dotnet_build(built):
         (output / f"{project.stem}.dll").write_text(json.dumps({"tests": tests, "code": "".join(texts.values())}))
         for name in re.findall(r"stage (\w+)", project.read_text()):
             library = f"lib{name}{SUFFIX}"
-            (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=") or os.environ["KhaozNativeLibPath"]) / library).read_bytes())
+            (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=")) / library).read_bytes())
 
 
 def selected(test, expression):

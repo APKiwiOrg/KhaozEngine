@@ -27,9 +27,8 @@ SPEC.loader.exec_module(COMMAND)
 
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
-OUTSIDE = "tools/Probe/Probe.csproj"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
-          "scripts/resolve-release-test-stage.sh", "scripts/outside-solution-projects.py", "build/WorldDataTestStage.targets")
+          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
@@ -160,7 +159,7 @@ def files():
     for name, details in projects.items():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
                                                  stages=details.get("stages", ()))
-    texts[OUTSIDE] = "<Project />\n"
+    texts["tools/Probe/Probe.csproj"] = "<Project />\n"
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
     for area, exports in (("core", ""), ("gpu", "khaoz_gpu_open\n"), ("render", "khaoz_render_draw\n"), ("world", "khaoz_world_step\n")):
@@ -331,7 +330,6 @@ ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer fau
 WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
                 "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
 HERE = ("--base", "HEAD")
-COMPILED = {"compile", f"compile {OUTSIDE}"}
 READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
                        "native interface"}
 

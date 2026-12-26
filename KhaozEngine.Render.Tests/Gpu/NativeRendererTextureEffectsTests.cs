@@ -97,11 +97,19 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
             {
                 scene.Post.Atmosphere.Enabled = frame % 2 == 0;
                 stage(frame, combined, frame >= 3);
-                scene.Draw(box, Matrix4x4.CreateTranslation(origin + new Vector3(-1.2f, .5f, .6f)), Color.White);
+                var overlayCenter = origin + new Vector3(.6f, .5f, 1.1f);
+                var boxCenter = origin + new Vector3(-1.2f, .5f, .6f);
+                if (combined && frame == 1)
+                {
+                    var view = scene.Camera.Forward;
+                    var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, view));
+                    boxCenter = overlayCenter - 2.2f * view + .64f * side;
+                }
+                scene.Draw(box, Matrix4x4.CreateTranslation(boxCenter), Color.White);
                 if (combined)
                 {
                     NativeRendererVertexEffectsTests.DrawVertexEffects(scene, origin);
-                    scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(origin + new Vector3(.6f, .5f, 1.1f)));
+                    scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(overlayCenter));
                 }
 
                 if (frame == 2)

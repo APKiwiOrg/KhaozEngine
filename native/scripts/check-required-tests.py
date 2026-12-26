@@ -1989,6 +1989,7 @@ REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
 }
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
+REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
 
 
 DRIVER_CTEST_PREFIXES = {

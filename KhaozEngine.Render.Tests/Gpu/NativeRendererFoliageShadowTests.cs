@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Gpu.FoliageStage;
@@ -75,6 +77,8 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
     /// <summary>The plants a view shows, those a view before it shows, and what both renderers draw again for the first.</summary>
     readonly record struct Visit(string Plants, bool Atlas, int Rows, string? Before = null);
 
+    const string Leaving = "all, and they leave";
+
     static Visit[] Visits(string path) => path switch
     {
         "come and go" => [new("none", true, 0), new("none", false, 1), new("all", true, 1), new("all", true, 0), new("none", true, 1), new("none", false, 0)],
@@ -85,8 +89,8 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
         // The later view keeps what the frame before it showed.
         "later view" => [new("none", true, 0), new("none", false, 1), new("none", true, 1, "all"), new("all", true, 1),
             new("none", true, 1, "all"), new("none", false, 0)],
-        // The plants leave between the packet of the later view and its record.
-        "released" or "unloaded" => [new("none", true, 0), new("all", true, 1), new("none", false, 0, "leave"), new("none", false, 0)],
+        // The plants leave between the packet of a view and its record. Only the first view of a frame has that gap.
+        "released" or "unloaded" or "resource released" => [new("none", true, 0), new("all", true, 1), new("none", false, 0, Leaving), new("none", false, 0)],
         _ => throw new ArgumentOutOfRangeException(nameof(path)),
     };
 
@@ -99,19 +103,20 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
     [InlineData("later view")]
     [InlineData("released")]
     [InlineData("unloaded")]
+    [InlineData("resource released")]
     public void CastingPlantsRedrawTheMapsInTheFramesOfManaged(string path)
     {
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
         const int width = 132, height = 90;
         var visits = Visits(path);
-        bool later = path is "later view" or "released" or "unloaded";
+        bool later = path == "later view";
         var repeats = new Dictionary<Scene3D, RepeatView>();
         int observed = 0, repeated = 0, scenes = 0;
         PairedRendererParity.Run(device, "foliage_shadow_path_" + path.Replace(' ', '_'), Width, Height, scene =>
         {
             var renderer = scenes++ == 0 ? RendererKind.Managed : RendererKind.Native;
-            var clearing = new Clearing(scene);
+            var clearing = new Clearing(scene, admitted: path == "resource released");
             return frame =>
             {
                 if (visits[frame].Before is { } before)
@@ -121,22 +126,22 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
                         scene.Begin();
                         if (path == "refused") RefusedNativeView.Request(scene);
                     }
-                    if (before != "leave") clearing.Draw(before, frame);
+                    clearing.Draw(before == Leaving ? "all" : before, frame);
                     scene.PrepareFrame(width, height);
                     if (path == "refused") RefusedNativeView.Refuse(device, scene, renderer, width, height);
-                    if (before == "leave") clearing.Leave(unload: path == "unloaded");
-                    if (later)
+                    if (before == Leaving) clearing.Leave(path);
+                    if (Recorded(visits[frame]))
                     {
                         var view = RecordRepeat(device, scene, width, height);
                         // Native wrote its packet while the plants still stood, and managed writes one as it draws.
-                        repeats[scene] = before == "leave" ? view with { Digest = 0 } : view;
+                        repeats[scene] = before == Leaving ? view with { Digest = 0 } : view;
                     }
                     scene.Begin();
                 }
                 clearing.Draw(visits[frame].Plants, frame);
             };
         }, output, compareGolden: false, frames: visits.Length, compareEveryFrame: true,
-            repeatRender: frame => later && visits[frame].Before is not null, shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
+            repeatRender: frame => Recorded(visits[frame]), shadows: Shadows(), compareBeforePixels: (managed, native, trace) =>
             {
                 if (CompareRepeats(device, $"foliage_shadow_path_view_{observed}", repeats, managed, native, width, height, output)) repeated++;
                 PairedFoliageShadows.Compare(managed, native, trace, output);
@@ -144,8 +149,10 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
                 var shadow = native.LastShadowPassDiagnostics;
                 Assert.Equal((visit.Atlas, visit.Rows), (shadow.Rendered, shadow.PointStaticRebuilds));
             });
-        Assert.Equal((visits.Length, later ? visits.Count(visit => visit.Before is not null) : 0), (observed, repeated));
+        Assert.Equal((visits.Length, visits.Count(Recorded)), (observed, repeated));
         CheckValidation(device);
+
+        bool Recorded(Visit visit) => visit.Before is not null && (later || visit.Before == Leaving);
     }
 
     [NativeRendererCandidateTheory]
@@ -182,8 +189,9 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
         readonly Scene3D _scene;
         readonly MeshHandle _floor, _box, _bush;
         readonly FoliageBatch _plants;
+        readonly SceneResourceHandle _resource;
 
-        internal Clearing(Scene3D scene)
+        internal Clearing(Scene3D scene, bool admitted)
         {
             _scene = scene;
             var post = scene.Post;
@@ -195,7 +203,13 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             scene.Camera.Frame(new Vector3(0f, .5f, 0f), new Vector3(5f, 2f, 5f));
             _floor = scene.LoadMesh(MeshPrimitives.Tile(24f, .1f));
             _box = scene.LoadMesh(MeshPrimitives.Box());
-            _bush = scene.LoadMesh(MeshPrimitives.Cone(.3f, .9f, 7));
+            var bush = MeshPrimitives.Cone(.3f, .9f, 7);
+            if (admitted)
+            {
+                _resource = Admit(new(bush, null, null, default));
+                _bush = new SceneResourceAccess(scene).MeshOf(_resource);
+            }
+            else _bush = scene.LoadMesh(bush);
             _plants = scene.CreateFoliageBatch([.. Enumerable.Range(0, 4).Select(plant => new FoliageInstance(_bush,
                 Matrix4x4.CreateTranslation(.7f * plant - 1.2f, 0f, .3f * (plant % 2)), .2f * plant + .1f, new(.3f, .15f, .4f, .035f), true))]);
         }
@@ -214,10 +228,23 @@ public sealed class NativeRendererFoliageShadowTests(ITestOutputHelper output)
             if (plants == "felled") _plants.Dispose();
         }
 
-        internal void Leave(bool unload)
+        internal void Leave(string path)
         {
-            if (unload) _scene.UnloadMesh(_bush);
-            else _plants.Dispose();
+            switch (path)
+            {
+                case "unloaded": _scene.UnloadMesh(_bush); break;
+                case "resource released": _scene.ReleaseResource(_resource); break;
+                default: _plants.Dispose(); break;
+            }
+        }
+
+        SceneResourceHandle Admit(SceneUploadData data)
+        {
+            using var upload = _scene.PrepareResourceUpload(data, new NativeUploadReservation(_scene.MeasureResourceUpload(data)));
+            while (upload.Advance(1700) > 0) { }
+            _scene.CompleteResourceUploads();
+            Assert.True(upload.Ready);
+            return upload.Publish();
         }
     }
 }

@@ -531,7 +531,8 @@ FOLIAGE_SHADOW_CASES = {
     for row in ("sun", "three cascades", "lamps", "origin", "cut", "company", "company on the cpu", "combined")
 } | {
     FOLIAGE_SHADOW_CLASS + f'CastingPlantsRedrawTheMapsInTheFramesOfManaged(path: "{path}")'
-    for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded")
+    for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded",
+                 "resource released")
 } | {
     FOLIAGE_SHADOW_CLASS + f'FoliageShadowFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("displaced", "camera wind fade", "without casters", "cutout", "off camera and removed", "ground cover",

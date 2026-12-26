@@ -626,7 +626,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 924), ("vulkan-native-renderer", 925)):
+        for suite, expected_count in (("metal-native-renderer", 925), ("vulkan-native-renderer", 926)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -691,6 +691,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
                 for unloaded in ("skin", "texture", "upload", "burst")
             ),
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 4)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."

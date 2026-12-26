@@ -246,11 +246,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   change for raw callers.
 - The native render ABI adds blocks for the interior cut (62) and foliage uniforms, draws and casters (70 to 72), packed
   images for foliage slots and draws (88 and 89), diagnostics for ground runs (64), the scene color before a temporal
-  resolve (65) and foliage (68 to 70), and three refusal reasons (98 to 100). The assets ABI adds
+  resolve (65) and foliage (68 to 75, of which 72 to 75 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and four refusal
+  reasons (98 to 101). The assets ABI adds
   `khaoz_assets_interior_field_create`, `_read` and `_unpublish`, `khaoz_assets_texture_array_create` and `_read_level`,
   `khaoz_assets_ground_material_create` and `_unpublish`, `khaoz_assets_ground_read`, and
-  `khaoz_assets_foliage_batch_create` and `_unpublish`. `khaoz_assets_mesh_desc` grows by the program of its mesh and
-  a reserved word that has to be zero, a breaking size change for raw callers.
+  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant.
+  `khaoz_assets_mesh_desc` grows by the program of its mesh and a reserved word that has to be zero, a breaking size
+  change for raw callers.
+- The assets ABI makes a texture, a material or a rigid mesh over many calls with `khaoz_assets_staged_begin`, `_write`,
+  `_submit`, `_ready` and `_publish`, and reads one back with `khaoz_assets_stream_read`. Reasons 57 and 58 are
+  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, seven values of
+  `NativeRendererAssetField` from `Kind` to `WaterDomainBytes` and `NativeRendererException.AssetStream` name what was refused.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

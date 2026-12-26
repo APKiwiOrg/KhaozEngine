@@ -3,6 +3,10 @@
 #include "render/frame_packet.hpp"
 #include "render_assets_fixture.hpp"
 
+#if defined(__unix__) || defined(__APPLE__)
+#include "gpu_wait_control.hpp"
+#endif
+
 #include <doctest/doctest.h>
 
 #include <algorithm>
@@ -406,3 +410,39 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 }
+
+#if defined(__unix__) || defined(__APPLE__)
+TEST_SUITE("RenderDeviceLimits") {
+    TEST_CASE("AMistakeInABatchIsNamedBeforeTheDeviceCanRefuse") {
+        const khaoz::gpu::test::wait_control control;
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            batch_request request;
+            khaoz_render_resource_token batch{};
+            const auto refuses = [&](const khaoz_assets_foliage_batch_desc& desc) {
+                khaoz_render_refusal refusal{};
+                CHECK(khaoz_assets_foliage_batch_create(scene.renderer, &desc, &batch, &refusal) != KHAOZ_OK);
+                return refusal;
+            };
+            const auto standing = request.desc();
+            ok(khaoz_assets_foliage_batch_create(scene.renderer, &standing, &batch, nullptr));
+
+            for (const uint32_t flags : {0U, uint32_t{KHAOZ_ASSETS_FOLIAGE_ANCHORED}}) {
+                control.invoke(gpu_fixture_command::fail_next_buffer_creation);
+                auto desc = request.desc();
+                desc.flags = flags;
+                CHECK(refuses(desc).reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+                desc.caller_key = 0;
+                CHECK(refuses(desc).block_index == KHAOZ_ASSETS_CALLER_KEY);
+                desc.caller_key = batch_key + 1;
+                request.instances[2][23] = infinite;
+                CHECK(refuses(desc).block_index == KHAOZ_ASSETS_INSTANCES);
+                request.instances[2][23] = 1;
+                CHECK(refuses(desc).reason == KHAOZ_ASSETS_REASON_GPU_FAILURE);
+            }
+        }
+        device.verify_and_close();
+    }
+}
+#endif

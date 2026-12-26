@@ -40,6 +40,31 @@ void require_patch(const khaoz_assets_foliage_patch& patch, uint32_t instance_co
             require_finite(value, KHAOZ_ASSETS_PATCH_VALUE);
 }
 
+void require_batch(const khaoz_assets_foliage_batch_desc& desc, stream_source source) {
+    require_field(desc.instance_count != 0, KHAOZ_ASSETS_INSTANCE_COUNT, 1, desc.instance_count);
+    require_stream(desc.instances, desc.instance_bytes,
+                   uint64_t{desc.instance_count} * KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES, KHAOZ_ASSETS_INSTANCES,
+                   KHAOZ_ASSETS_INSTANCE_BYTES, source);
+    require_placement(desc);
+    require_field(desc.patch_count != 0, KHAOZ_ASSETS_PATCH_COUNT, 1, desc.patch_count);
+    require_stream(desc.patches, desc.patch_bytes, uint64_t{desc.patch_count} * sizeof(khaoz_assets_foliage_patch),
+                   KHAOZ_ASSETS_PATCHES, KHAOZ_ASSETS_PATCH_BYTES);
+    const std::span patches{desc.patches, desc.patch_count};
+    uint64_t casting_end = 0;
+    for (const auto& patch : patches) {
+        require_patch(patch, desc.instance_count);
+        if (!casts_shadow(patch))
+            continue;
+        require_field(patch.first_instance >= casting_end, KHAOZ_ASSETS_PATCH_RANGE, casting_end, patch.first_instance);
+        casting_end = uint64_t{patch.first_instance} + patch.instance_count;
+    }
+}
+
+foliage_plants plants_of(const khaoz_assets_foliage_batch_desc& desc) {
+    const std::span patches{desc.patches, desc.patch_count};
+    return {{patches.begin(), patches.end()}, foliage_rest_pose{patches}, nullptr};
+}
+
 } // namespace
 
 void foliage_plants::add(uint64_t offset, std::span<const std::byte> instances) {
@@ -58,47 +83,40 @@ void foliage_plants::abandon() noexcept {
     anchor->block.abandon();
 }
 
-foliage_plants foliage_batch_store::begin(const khaoz_assets_foliage_batch_desc& desc, stream_source source) {
-    require_field(desc.instance_count != 0, KHAOZ_ASSETS_INSTANCE_COUNT, 1, desc.instance_count);
-    require_stream(desc.instances, desc.instance_bytes,
-                   uint64_t{desc.instance_count} * KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES, KHAOZ_ASSETS_INSTANCES,
-                   KHAOZ_ASSETS_INSTANCE_BYTES, source);
-    require_placement(desc);
-    require_field(desc.patch_count != 0, KHAOZ_ASSETS_PATCH_COUNT, 1, desc.patch_count);
-    require_stream(desc.patches, desc.patch_bytes, uint64_t{desc.patch_count} * sizeof(khaoz_assets_foliage_patch),
-                   KHAOZ_ASSETS_PATCHES, KHAOZ_ASSETS_PATCH_BYTES);
-    const std::span patches{desc.patches, desc.patch_count};
-    uint64_t casting_end = 0;
-    for (const auto& patch : patches) {
-        require_patch(patch, desc.instance_count);
-        if (!casts_shadow(patch))
-            continue;
-        require_field(patch.first_instance >= casting_end, KHAOZ_ASSETS_PATCH_RANGE, casting_end, patch.first_instance);
-        casting_end = uint64_t{patch.first_instance} + patch.instance_count;
-    }
-    foliage_plants plants{{patches.begin(), patches.end()}, foliage_rest_pose{patches}, nullptr};
+std::unique_ptr<foliage_anchor> foliage_batch_store::make_anchor(const khaoz_assets_foliage_batch_desc& desc) {
     if ((desc.flags & KHAOZ_ASSETS_FOLIAGE_ANCHORED) == 0)
-        return plants;
+        return nullptr;
     // The reflection of every program names both stages for a binding.
     if (anchor_layout_.borrow().id() == 0)
         anchor_layout_ = gpu_.create_layout(std::array{gfx::layout_element{
             gfx::resource_kind::uniform_buffer, gfx::shader_stage::vertex | gfx::shader_stage::fragment}});
-    plants.anchor = std::make_unique<foliage_anchor>();
-    auto& anchor = *plants.anchor;
+    auto result = std::make_unique<foliage_anchor>();
+    auto& anchor = *result;
     std::ranges::copy(desc.anchor, anchor.position.begin());
     anchor.block = gpu_.create_buffer(sizeof(foliage_anchor_block), gfx::buffer_usage::uniform);
     anchor.set =
         gpu_.create_set(anchor_layout_.borrow(),
                         std::array{gfx::resource_binding{anchor.block.borrow().id(), 0,
                                                          static_cast<uint32_t>(sizeof(foliage_anchor_block))}});
+    return result;
+}
+
+foliage_plants foliage_batch_store::begin(const khaoz_assets_foliage_batch_desc& desc) {
+    require_batch(desc, stream_source::staged);
+    auto plants = plants_of(desc);
+    plants.anchor = make_anchor(desc);
     return plants;
 }
 
 resource_token foliage_batch_store::create(const khaoz_assets_foliage_batch_desc& desc) {
-    auto plants = begin(desc, stream_source::descriptor);
+    // The device comes last, or its refusal would hide a mistake of the caller.
+    require_batch(desc, stream_source::descriptor);
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    require_free(desc.caller_key);
+    auto plants = plants_of(desc);
     const auto bytes = byte_span(desc.instances, desc.instance_bytes);
     plants.add(0, bytes);
+    plants.anchor = make_anchor(desc);
     const auto token = next_asset_token(KHAOZ_ASSETS_FOLIAGE_BATCH);
     auto instances = gpu_.create_buffer(desc.instance_bytes, gfx::buffer_usage::vertex);
     gpu_.upload_buffer(instances.borrow(), 0, bytes);
@@ -109,12 +127,8 @@ resource_token foliage_batch_store::create(const khaoz_assets_foliage_batch_desc
 
 void foliage_batch_store::publish(resource_token token, const publication& batch, buffer_owner& instances,
                                   foliage_plants& plants) {
-    const auto [held, inserted] = keys_.try_emplace(batch.caller_key, key_name{token, take_asset_generation()});
-    if (!inserted)
-        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
-                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
-                            "The caller key already names a live foliage batch",
-                            {0, batch.caller_key}};
+    require_free(batch.caller_key);
+    const auto held = keys_.try_emplace(batch.caller_key, key_name{token, take_asset_generation()}).first;
     try {
         batches_.try_emplace(token);
     } catch (...) {
@@ -123,6 +137,14 @@ void foliage_batch_store::publish(resource_token token, const publication& batch
     }
     batches_.at(token) =
         entry{std::move(instances), std::move(plants), batch.caller_key, batch.instance_bytes, batch.counted};
+}
+
+void foliage_batch_store::require_free(uint64_t caller_key) const {
+    if (keys_.contains(caller_key))
+        throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
+                            KHAOZ_ASSETS_REASON_DUPLICATE_KEY,
+                            "The caller key already names a live foliage batch",
+                            {0, caller_key}};
 }
 
 void foliage_batch_store::forget_key(const entry& batch, resource_token token) {

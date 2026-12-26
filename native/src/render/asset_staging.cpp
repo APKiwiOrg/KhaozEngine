@@ -122,7 +122,7 @@ resource_token asset_store::begin_ground_material(const khaoz_assets_ground_mate
 resource_token asset_store::begin_foliage_batch(const khaoz_assets_foliage_batch_desc& desc) {
     require_field(desc.caller_key == 0, KHAOZ_ASSETS_CALLER_KEY, 0, desc.caller_key);
     staged_asset batch;
-    batch.plants = foliage_.begin(desc, stream_source::staged);
+    batch.plants = foliage_.begin(desc);
     staged_stream instances{KHAOZ_ASSETS_STREAM_INSTANCES, desc.instance_bytes};
     instances.buffer = staged_.create(instances);
     batch.streams.push_back(std::move(instances));

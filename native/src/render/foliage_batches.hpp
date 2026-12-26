@@ -40,8 +40,8 @@ class foliage_batch_store {
     explicit foliage_batch_store(gfx::device gpu) : gpu_(gpu) {}
 
     resource_token create(const khaoz_assets_foliage_batch_desc& desc);
-    // Makes all of a batch but its instances.
-    [[nodiscard]] foliage_plants begin(const khaoz_assets_foliage_batch_desc& desc, stream_source source);
+    // Makes all of a staged batch but its instances.
+    [[nodiscard]] foliage_plants begin(const khaoz_assets_foliage_batch_desc& desc);
     // Makes the batch of a token. Both parts stay with the caller when it is refused.
     void publish(resource_token token, const publication& batch, buffer_owner& instances, foliage_plants& plants);
     void unpublish(resource_token token);
@@ -74,6 +74,10 @@ class foliage_batch_store {
         uint64_t given;
     };
 
+    // Refuses a key that names a live batch.
+    void require_free(uint64_t caller_key) const;
+    // None for a batch without an anchor.
+    [[nodiscard]] std::unique_ptr<foliage_anchor> make_anchor(const khaoz_assets_foliage_batch_desc& desc);
     void forget_key(const entry& batch, resource_token token);
     void set_claimed(resource_token token, bool claimed) noexcept;
 

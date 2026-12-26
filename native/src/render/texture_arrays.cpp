@@ -18,6 +18,19 @@ gfx::texture_region level_region(const khaoz_assets_texture_array_desc& desc, ui
         .width = std::max(desc.width >> level, 1U), .height = std::max(desc.height >> level, 1U), .mip_level = level};
 }
 
+// The layers of this size and chain whose bytes a 64-bit count holds.
+uint64_t most_layers(const khaoz_assets_texture_array_desc& desc) noexcept {
+    uint64_t layer = 0;
+    for (uint32_t level = 0; level < desc.level_count; ++level) {
+        const auto region = level_region(desc, level);
+        const auto bytes = packed_rgba8(region.width, region.height);
+        if (bytes > UINT64_MAX - layer || bytes == UINT64_MAX)
+            return 0;
+        layer += bytes;
+    }
+    return UINT64_MAX / layer;
+}
+
 void require_array(const khaoz_assets_texture_array_desc& desc, stream_source source) {
     require_field(desc.width != 0, KHAOZ_ASSETS_WIDTH, 1, desc.width);
     require_field(desc.height != 0, KHAOZ_ASSETS_HEIGHT, 1, desc.height);
@@ -31,6 +44,8 @@ void require_array(const khaoz_assets_texture_array_desc& desc, stream_source so
                   desc.level_count, desc.supplied_levels);
     require_stream(desc.images, desc.image_count, uint64_t{desc.layer_count} * desc.supplied_levels,
                    KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_IMAGE_COUNT, source);
+    const auto most = most_layers(desc);
+    require_field(desc.layer_count <= most, KHAOZ_ASSETS_LAYER_COUNT, most, desc.layer_count);
 }
 
 gfx::texture_desc describe(const khaoz_assets_texture_array_desc& desc) noexcept {

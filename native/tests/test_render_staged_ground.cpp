@@ -181,6 +181,20 @@ TEST_SUITE("RenderStagedGround") {
             // The levels that the GPU makes have no transfer to come with.
             CHECK(array_refuses([](auto& desc) { desc.supplied_levels = 1, desc.image_count = 2; },
                                 KHAOZ_ASSETS_SUPPLIED_LEVELS) == values{3, 1});
+            // The bytes of these pass 64 bits in the layers, in the one level and in the sum of two.
+            const auto huge = [](uint32_t width, uint32_t height, uint32_t levels, uint32_t layers) {
+                return [=](auto& desc) {
+                    desc.width = width;
+                    desc.height = height;
+                    desc.level_count = desc.supplied_levels = levels;
+                    desc.layer_count = layers;
+                    desc.image_count = layers * levels;
+                };
+            };
+            constexpr uint32_t side = 1U << 31U;
+            CHECK(array_refuses(huge(side / 2, side / 2, 1, 4), KHAOZ_ASSETS_LAYER_COUNT) == values{3, 4});
+            CHECK(array_refuses(huge(side, side, 1, 1), KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
+            CHECK(array_refuses(huge(side, side - 1, 2, 1), KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
 
             const auto albedo = create_array(renderer, {.layers = 2});
             const auto plain = ground_request(ground_key, albedo);

@@ -245,7 +245,7 @@ if(BUILD_TESTING)
         if(UNIX)
             khaoz_add_doctest(render.Device.Loss 1 ${portable} --test-suite=RenderDeviceLoss)
             khaoz_add_doctest(render.Device.Destroy 1 ${portable} --test-suite=RenderDeviceDestroy)
-            khaoz_add_doctest(render.Device.Limits 1 ${portable} --test-suite=RenderDeviceLimits)
+            khaoz_add_doctest(render.Device.Limits 2 ${portable} --test-suite=RenderDeviceLimits)
             set_tests_properties(render.Device.Loss render.Device.Destroy render.Device.Limits PROPERTIES LABELS gpu-driver
                 ENVIRONMENT "KHAOZ_NATIVE_VULKAN_LOADER=$<TARGET_FILE:khaoz_gpu_wait_fixture>")
             if(portable)

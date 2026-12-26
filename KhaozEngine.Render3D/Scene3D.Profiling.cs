@@ -17,6 +17,7 @@ public sealed partial class Scene3D
         set
         {
             _profiling = value is null ? null : new(value);
+            if (_nativeRenderer is not null) return;
             _atmosphere.Profiling = _profiling;
             _water.Profiling = _profiling;
             _post.Profiling = _profiling;

@@ -61,10 +61,14 @@ public sealed partial class Scene3D
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
         int index = _slots.Alloc(out int generation, meshOrder);
+        bool extended = _nativeRenderer is null
+            ? _model.UsesExtendedMaterial(material)
+            : nativeUpload.Gap == NativeResourceGap.None && nativeUpload.Ground is null &&
+              NativeSceneAssets.UsesExtendedMaterial(nativeUpload.Maps);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
             source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
-            tileGroundProgram);
+            tileGroundProgram, extended);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);
@@ -82,7 +86,12 @@ public sealed partial class Scene3D
             throw;
         }
     }
-    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip) => _water.RegisterPublishedDomain(mesh, clip);
+    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip)
+    {
+        _managedWaterDomains.EnsureCapacity(_managedWaterDomains.Count + 1);
+        _water.RegisterPublishedDomain(mesh, clip);
+        _managedWaterDomains.Add(mesh);
+    }
     internal void DetachUploadedResource(MeshHandle mesh, FoliageBatch? foliage)
     {
         if (mesh.Generation > 0 && _slots.IsValid(mesh.Index, mesh.Generation))

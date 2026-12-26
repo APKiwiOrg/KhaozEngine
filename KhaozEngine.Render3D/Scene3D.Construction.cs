@@ -32,7 +32,10 @@ namespace KhaozEngine.Render3D
             ShadowSettings shadow0 = Post.Quality.Shadows;
             _model = construction.Own(new ModelRenderer(gd, _res.ModelFB.Outputs,
                 shadow0.ShadowMapResolution, shadow0.ResolvedCascadeCount, _retired, _atmosphere.Bindings, Post.Quality.MaterialAnisotropy));
-            _nativeRenderer?.Assets.ApplyAnisotropy(_model.MaterialAnisotropy, _retired);
+            EffectiveMaterialAnisotropy = ModelRenderer.ClampMaterialAnisotropy(Post.Quality.MaterialAnisotropy);
+            _nativeRenderer?.Assets.ApplyAnisotropy(EffectiveMaterialAnisotropy, _retired);
+            _nativeShadowLayout = new(ShadowMapRenderer.NormalizeResolution(shadow0.ShadowMapResolution),
+                ShadowMapRenderer.NormalizeCascadeCount(shadow0.ResolvedCascadeCount));
             _post = construction.Own(new PixelPostProcess(gd, _res.PingAFB.Outputs, targetOutput, postShaders));
             _post.BindTargets(_res);
             _lines = construction.Own(new LineRenderer(gd, targetOutput));

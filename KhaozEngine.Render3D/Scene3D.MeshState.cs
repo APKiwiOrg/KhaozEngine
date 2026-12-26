@@ -15,7 +15,7 @@ public sealed partial class Scene3D
         public readonly int TileGroundMaterial;
         public readonly MeshBounds Bounds;
         public readonly float AlphaCutoff;
-        public readonly bool OpaqueFoliage;
+        public readonly bool OpaqueFoliage, ExtendedMaterial;
         // The albedo set the shadow depth pass alpha-tests a MASK caster against (issue #15). Built at load only for
         // a mesh with a cutoff AND an albedo texture, so it is null for every opaque mesh and for a MASK mesh with
         // no albedo, both of which keep the depth-only pipeline. Names no shadow resource, so a shadow layout
@@ -28,7 +28,7 @@ public sealed partial class Scene3D
             GpuIndexFormat indexFormat, in MeshBounds bounds, IGpuResourceSet? materialSet = null,
             IGpuResourceSet? outlineMaterialSet = null, int splatMaterial = -1, float alphaCutoff = 0f,
             int tileGroundMaterial = -1, IGpuResourceSet? shadowCutoutSet = null, bool opaqueFoliage = false,
-            TileGroundProgram tileGroundProgram = TileGroundProgram.Plain)
+            TileGroundProgram tileGroundProgram = TileGroundProgram.Plain, bool extendedMaterial = false)
         {
             TileGroundProgram = tileGroundProgram;
             Vb = vb;
@@ -44,6 +44,7 @@ public sealed partial class Scene3D
             TileGroundMaterial = tileGroundMaterial;
             ShadowCutoutSet = shadowCutoutSet;
             OpaqueFoliage = opaqueFoliage;
+            ExtendedMaterial = extendedMaterial;
         }
 
         /// <summary>Whether this mesh's shadow alpha-tests (see <see cref="ShadowDepthSelection.MeshCutsOutShadow"/>).</summary>

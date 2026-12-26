@@ -84,10 +84,13 @@ public sealed partial class Scene3D
                 : null;
             outlineMaterial = albedo is null ? null : _targetOutlines.CreateMaterialSet(albedo);
 
+            bool extended = _nativeRenderer is null
+                ? _model.UsesExtendedMaterial(material)
+                : NativeSceneAssets.UsesExtendedMaterial(in maps);
             MeshBounds bounds = MeshBounds.FromVertices(mesh.Vertices);
             var entry = new SkinnedMeshEntry(
                 vertexBuffer, indexBuffer, mesh.Indices32.Length, mesh.IndexFormat,
-                material, skinnedMaterial, outlineMaterial, maps.AlphaCutoff, mesh, in bounds);
+                material, skinnedMaterial, outlineMaterial, maps.AlphaCutoff, mesh, in bounds, extendedMaterial: extended);
             return PublishNativeSkin(StoreSkinnedEntry(entry, mesh.Vertices), in maps);
         }
         catch
@@ -174,6 +177,7 @@ public sealed partial class Scene3D
         public readonly int ViewOf;
         // Displaced views own Vb even when their displacement is zero.
         public readonly double? ViewDisplacement;
+        public readonly bool ExtendedMaterial;
 
         public bool IsView => ViewOf >= 0;
         public IGpuBuffer? OwnedViewVertexBuffer => ViewDisplacement.HasValue ? Vb : null;
@@ -190,7 +194,8 @@ public sealed partial class Scene3D
             SkinnedGltfMesh source,
             in MeshBounds bounds,
             int viewOf = -1,
-            double? viewDisplacement = null)
+            double? viewDisplacement = null,
+            bool extendedMaterial = false)
         {
             Vb = vb;
             Ib = ib;
@@ -205,11 +210,12 @@ public sealed partial class Scene3D
             Bounds = bounds;
             ViewOf = viewOf;
             ViewDisplacement = viewDisplacement;
+            ExtendedMaterial = extendedMaterial;
         }
 
         /// <summary>This view over the source's current material sets, after a replacement rebuilt them.</summary>
         public SkinnedMeshEntry WithSourceSets(SkinnedMeshEntry source) => new(Vb, Ib, IndexCount, IndexFormat,
             source.MaterialSet, source.SkinnedMaterialSet, source.OutlineMaterialSet, AlphaCutoff, Source, in Bounds,
-            ViewOf, ViewDisplacement);
+            ViewOf, ViewDisplacement, source.ExtendedMaterial);
     }
 }

@@ -27,6 +27,9 @@ The default is `Managed`. This selection is separate from the GPU backend choice
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
+`DebugReadSplatAlbedoMip` raises `NativeRendererException` with
+`SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
+
 The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.

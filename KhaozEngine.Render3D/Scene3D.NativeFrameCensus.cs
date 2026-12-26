@@ -89,7 +89,7 @@ public sealed partial class Scene3D
             features.AddWhen(mesh.SplatMaterial >= 0, Splat);
             features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
             features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
         }
     }
 
@@ -107,7 +107,7 @@ public sealed partial class Scene3D
             var resource = NativeResource(instance.Mesh);
             features.AddResourceGap(resource.Gap);
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(mesh.ExtendedMaterial, MaterialMaps);
         }
     }
 

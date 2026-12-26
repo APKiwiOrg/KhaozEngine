@@ -47,7 +47,7 @@ public sealed partial class Scene3D
 
     void ResetScreenTransition()
     {
-        _transitions.Reset();
+        if (_nativeRenderer is null) _transitions.Reset();
         _transitionResetGeneration = unchecked(_transitionResetGeneration + 1);
     }
 

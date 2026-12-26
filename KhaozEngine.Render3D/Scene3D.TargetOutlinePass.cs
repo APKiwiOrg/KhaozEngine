@@ -116,7 +116,7 @@ public sealed partial class Scene3D
 
     void BeginMeshOutlineFrame()
     {
-        _targetOutlines.BeginFrame();
+        if (_nativeRenderer is null) _targetOutlines.BeginFrame();
         _outlineFrame = _outlineFrame == int.MaxValue ? 1 : _outlineFrame + 1;
         foreach (var group in _meshOutlineGroups)
         {

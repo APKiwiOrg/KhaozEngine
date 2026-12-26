@@ -69,10 +69,10 @@ namespace KhaozEngine.Render3D
             IGpuResourceSet? outlineMaterial = null;
             if (texture.IsValid && !IsNativeOnly(texture))
             {
-                material = _model.CreateMaterialSet(_textures[texture.ListIndex]!);
+                material = LoadModel.CreateMaterialSet(_textures[texture.ListIndex]!);
                 try
                 {
-                    outlineMaterial = _targetOutlines.CreateMaterialSet(_textures[texture.ListIndex]!);
+                    outlineMaterial = LoadTargetOutlines.CreateMaterialSet(_textures[texture.ListIndex]!);
                 }
                 catch
                 {
@@ -105,9 +105,9 @@ namespace KhaozEngine.Render3D
             try
             {
                 material = (a != null || n != null || r != null || e != null || materialParams != null)
-                    ? _model.CreateMaterialSet(a, n, r, e, materialParams)
+                    ? LoadModel.CreateMaterialSet(a, n, r, e, materialParams)
                     : null;
-                outlineMaterial = a != null ? _targetOutlines.CreateMaterialSet(a) : null;
+                outlineMaterial = a != null ? LoadTargetOutlines.CreateMaterialSet(a) : null;
             }
             catch
             {
@@ -286,7 +286,7 @@ namespace KhaozEngine.Render3D
         // A material with no emissive colour binds the renderer's shared zero block, so only a glowing material pays
         // for a buffer of its own.
         IGpuBuffer? CreateEmissiveParams(Vector3 emissive) =>
-            emissive == Vector3.Zero ? null : _model.CreateMaterialParams(emissive);
+            emissive == Vector3.Zero ? null : LoadModel.CreateMaterialParams(emissive);
 
         // The references a bundle acquired, one per valid slot, which a mesh takes over to release on unload.
         static TextureHandle[] OwnedTextures(in SurfaceMaps maps)

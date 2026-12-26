@@ -208,10 +208,16 @@ namespace KhaozEngine.Gpu
         /// <param name="maxSealedBatches">Sealed batches held behind unsignaled fences before the safety valve
         /// falls back to one drain (clamped to at least 1). See <see cref="MaxSealedBatches"/>.</param>
         public static GpuRetireQueue Create(IGpuDevice device, int frameDelay = DefaultFrameDelay,
-            int maxSealedBatches = DefaultMaxSealedBatches)
+            int maxSealedBatches = DefaultMaxSealedBatches) =>
+            CreateCore(device, frameDelay, maxSealedBatches, deferCommandList: false);
+
+        internal static GpuRetireQueue CreateDeferred(IGpuDevice device, int maxSealedBatches) =>
+            CreateCore(device, DefaultFrameDelay, maxSealedBatches, deferCommandList: true);
+
+        static GpuRetireQueue CreateCore(IGpuDevice device, int frameDelay, int maxSealedBatches, bool deferCommandList)
         {
             ArgumentNullException.ThrowIfNull(device);
-            return new GpuRetireQueue(device.WaitForIdle, GpuRetireBarrier.TryCreate(device, maxSealedBatches),
+            return new GpuRetireQueue(device.WaitForIdle, GpuRetireBarrier.TryCreate(device, maxSealedBatches, deferCommandList),
                 GpuRetireFallback.DrainDevice, frameDelay, device, maxSealedBatches);
         }
 

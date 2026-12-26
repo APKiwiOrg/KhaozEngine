@@ -130,13 +130,13 @@ public sealed partial class Scene3D
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
         TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
     {
-        IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
+        IGpuSampler? selected = sampler.HasValue ? LoadModel.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
-        var set = selected is null ? _model.CreateTileGroundMaterialSet(ubo, albedo)
-            : _model.CreateTileGroundMaterialSet(ubo, albedo, selected);
+        var set = selected is null ? LoadModel.CreateTileGroundMaterialSet(ubo, albedo)
+            : LoadModel.CreateTileGroundMaterialSet(ubo, albedo, selected);
         owner.Add(set);
         IGpuResourceSet? reliefSet = surface is null ? null
-            : _model.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
+            : LoadModel.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
         if (reliefSet is not null) owner.Add(reliefSet);
         var entry = new TileGroundMaterialEntry(albedo, ubo, set, selected, surface, reliefSet, layerPrograms);
         // Only upload-owned slots are reusable. Legacy handles keep their historical indices, including

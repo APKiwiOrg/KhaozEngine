@@ -25,12 +25,16 @@ public sealed partial class Scene3D
         MaterialAnisotropyFailure = null;
         if (requested == EffectiveMaterialAnisotropy) return;
 
-        var liveSets = new List<IGpuResourceSet>();
-        CollectLiveMaterialSets(liveSets);
         try
         {
-            MaterialAnisotropyFailure = _model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets,
-                PublishMaterialSampler);
+            if (_model is { } model)
+            {
+                var liveSets = new List<IGpuResourceSet>();
+                CollectLiveMaterialSets(liveSets);
+                MaterialAnisotropyFailure = model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets,
+                    PublishMaterialSampler);
+            }
+            else PublishMaterialSampler(requested);
         }
         catch (NativeRendererException failure) when (CanRetainSampler(failure))
         {

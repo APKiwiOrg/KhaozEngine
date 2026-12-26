@@ -78,11 +78,11 @@ public sealed partial class Scene3D
             // the skinned fragment set, and either way the material glows the same.
             bool hasMaterial = albedo is not null || normal is not null || roughness is not null || emissive is not null
                 || materialParams is not null;
-            material = hasMaterial ? _model.CreateMaterialSet(albedo, normal, roughness, emissive, materialParams) : null;
+            material = hasMaterial ? LoadModel.CreateMaterialSet(albedo, normal, roughness, emissive, materialParams) : null;
             skinnedMaterial = hasMaterial
-                ? _model.CreateSkinnedMaterialSet(albedo, normal, roughness, emissive, materialParams)
+                ? LoadModel.CreateSkinnedMaterialSet(albedo, normal, roughness, emissive, materialParams)
                 : null;
-            outlineMaterial = albedo is null ? null : _targetOutlines.CreateMaterialSet(albedo);
+            outlineMaterial = albedo is null ? null : LoadTargetOutlines.CreateMaterialSet(albedo);
 
             bool extended = _nativeRenderer is null
                 ? _model.UsesExtendedMaterial(material)

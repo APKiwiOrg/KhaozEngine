@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    readonly AtmosphereRenderer _atmosphere;
+    readonly AtmosphereRenderer _atmosphere = null!;
     internal AtmosphereRenderer AtmosphereForTests => _atmosphere;
 
     /// <summary>Refreshes physical lighting at this render's absolute altitude, then records the LUT targets

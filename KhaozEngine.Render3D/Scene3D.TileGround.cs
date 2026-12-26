@@ -129,8 +129,8 @@ namespace KhaozEngine.Render3D
             TileGroundProgram[]? needs = relief ? TileGroundPrograms.ForLayers(layers) : null;
             if (needs is not null)
             {
-                if (Array.IndexOf(needs, TileGroundProgram.Relief) >= 0) _model.EnsureTileGroundRelief(hex: false);
-                if (Array.IndexOf(needs, TileGroundProgram.ReliefHex) >= 0) _model.EnsureTileGroundRelief(hex: true);
+                if (Array.IndexOf(needs, TileGroundProgram.Relief) >= 0) LoadModel.EnsureTileGroundRelief(hex: false);
+                if (Array.IndexOf(needs, TileGroundProgram.ReliefHex) >= 0) LoadModel.EnsureTileGroundRelief(hex: true);
             }
 
             uint w = (uint)width, h = (uint)height, mips = TileGroundMaterialConfig.MipLevelCount(width, height);
@@ -148,7 +148,7 @@ namespace KhaozEngine.Render3D
                 if (surface is not null) unpublished.Add(surface);
                 // The material's OWN uniform buffer, holding these params alone and written once, here. The frame
                 // uniforms are not in it: the pipeline reads those from the renderer's shared block at set 0 (#727).
-                IGpuBuffer ubo = _model.CreateTileGroundParamsUbo(tail);
+                IGpuBuffer ubo = LoadModel.CreateTileGroundParamsUbo(tail);
                 unpublished.Add(ubo);
                 GroundSource? native = _nativeRenderer is null ? null
                     : GroundSource.Tile(new(width, height, [.. layers.Select(layer => layer.AlbedoRgba)]), surfaceImages, tail,

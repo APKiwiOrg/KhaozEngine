@@ -30,6 +30,11 @@ another provider with `Native` selected raises `NativeRendererException` with
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
 
+A native scene starts with its native renderer, CPU scene state and a retirement queue. It leaves managed
+scene targets and draw renderers unallocated. Legacy convenience loads still upload their managed copies and
+create the material owners they need on first use. A preview still owns its output texture, framebuffer and
+command list.
+
 The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
@@ -205,7 +210,7 @@ hex-tiled. When native refuses the material, the managed half is freed too and t
 unloaded keeps casting and draws nothing on either renderer.
 
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
-caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
+caller gave or the shared one.
 
 Textures with other mip policies still load through their existing path. The native asset lookup records them as
 unsupported for the frame recording path.

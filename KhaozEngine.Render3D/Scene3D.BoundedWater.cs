@@ -32,7 +32,7 @@ public sealed partial class Scene3D
             throw new ArgumentException("Water requires a planar mesh.", nameof(mesh));
         if (_nativeRenderer?.Assets.TryLoadWaterDomain(mesh, clipData.Span) == true) return;
         _managedWaterDomains.EnsureCapacity(_managedWaterDomains.Count + 1);
-        _water.RegisterBoundedDomain(mesh, clipData.Span);
+        LoadWater.RegisterBoundedDomain(mesh, clipData.Span);
         _managedWaterDomains.Add(mesh);
     }
     // The managed domain of a mesh the native renderer does not hold keeps its surface queued, and the frame refuses it.

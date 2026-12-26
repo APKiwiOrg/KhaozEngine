@@ -25,6 +25,8 @@ using read_signature = khaoz_status(tile_product_cache&, const version_lease&, r
                                     tile_region_products&, region_read_refusal&) noexcept;
 using generations_signature = khaoz_status(const version_lease&, region_read_request, region_generations&,
                                            region_read_refusal&) noexcept;
+using description_signature = khaoz_status(tile_product_cache&, const version_lease&, uint64_t,
+                                           std::shared_ptr<const world_description>&, region_read_refusal&) noexcept;
 using retire_signature = void (tile_product_cache::*)(region_coord, int32_t, uint32_t) noexcept;
 using split_signature = bool(corner_heights_cm, cell_cut) noexcept;
 using triangulate_signature = uint32_t(cell_cut, bool, std::span<lattice_triangle, 4>) noexcept;
@@ -33,13 +35,15 @@ using placement_signature = object_placement(const khaoz::fp::FpScope&, const ve
                                              int32_t, tile_origin);
 static_assert(std::is_same_v<decltype(read_region_products), read_signature>);
 static_assert(std::is_same_v<decltype(read_region_generations), generations_signature>);
+static_assert(std::is_same_v<decltype(read_world_description), description_signature>);
 static_assert(std::is_same_v<decltype(&tile_product_cache::retire), retire_signature>);
 static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
 static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);
 static_assert(std::is_same_v<decltype(lattice_position), position_signature>);
 static_assert(std::is_same_v<decltype(place_object), placement_signature>);
 static_assert(tile_channel::Height == 1 && tile_channel::Ground == 2 && tile_channel::Walk == 4 &&
-              tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32);
+              tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32 &&
+              tile_channel::Objects == 64 && tile_channel::Archetypes == 128);
 static_assert(tile_setting::Blocked == 1 && tile_setting::Indoors == 2 && tile_setting::Bridge == 4 &&
               tile_setting::NoDraw == 8 && tile_setting::FeatherOverlay == 16);
 static_assert(tile_cut::Full == 0 && tile_cut::DiagonalHalf == 1 && tile_cut::CornerQuarter == 2 &&
@@ -49,7 +53,7 @@ template <typename T> constexpr bool plain = std::is_standard_layout_v<T> && std
 static_assert(plain<corner_result> && plain<cell_desc> && plain<ground_triangle> && plain<material_row> &&
               plain<walk_descriptor> && plain<surface_source> && plain<water_body> && plain<water_rectangle> &&
               plain<region_generations> && plain<corner_heights_cm> && plain<cell_cut> && plain<lattice_triangle> &&
-              plain<object_placement>);
+              plain<object_placement> && plain<object_row> && plain<archetype_row>);
 
 template <typename Product> size_t halo_offset(int32_t x, int32_t z) {
     return static_cast<size_t>(z + Product::halo) * Product::stride + static_cast<size_t>(x + Product::halo);
@@ -111,6 +115,73 @@ std::u16string read_text(std::span<const uint8_t> bytes, text_range field) {
     return text;
 }
 
+const archetype_row* find_archetype_row(const archetypes_channel& channel, std::u16string_view key) {
+    const auto key_of = [&](const archetype_row& row) { return read_text(channel.text_utf16le, row.key); };
+    const auto found = std::ranges::lower_bound(channel.archetypes, key, {}, key_of);
+    return found != channel.archetypes.end() && key_of(*found) == key ? &*found : nullptr;
+}
+
+void check_object_rows(tile_origin origin) {
+    // A surrogate pair sorts before U+E000 by code units and after it by code points.
+    constexpr std::array<uint8_t, 10> catalog_text{'k', 0, 0x3D, 0xD8, 0x00, 0xDE, 0x00, 0xE0, 'A', 0};
+    constexpr text_range pair{2, 4, true}, letter{8, 2, true};
+    constexpr std::array<text_range, 3> tags{letter, pair, letter};
+    std::array<archetype_row, 3> kinds{};
+    kinds[0].key = {0, 2, true};
+    kinds[0].size_x = kinds[0].size_z = 1;
+    kinds[1].key = pair;
+    kinds[1].tag_offset = 1;
+    kinds[1].tag_count = 2;
+    kinds[2].key = {6, 2, true};
+    kinds[2].tag_count = 1;
+    const archetypes_channel archetypes{3, kinds, tags, catalog_text};
+    const auto* tagged = find_archetype_row(archetypes, u"\U0001F600");
+    REQUIRE(tagged != nullptr);
+    REQUIRE(tagged->tag_count == 2);
+    const auto own = archetypes.tags.subspan(tagged->tag_offset, tagged->tag_count);
+    CHECK((read_text(archetypes.text_utf16le, own[0]) == u"\U0001F600"));
+    CHECK((read_text(archetypes.text_utf16le, own[1]) == u"A"));
+    CHECK(find_archetype_row(archetypes, u"\uE000") != nullptr);
+
+    constexpr std::array<uint8_t, 4> object_text{'k', 0, 'x', 0};
+    const object_placement placed{true, false, 1, 1, 9.0F, -5.0F, 3.0F, 0.0F};
+    const std::array<object_row, 3> rows{{{2, 4294967301LL, {0, 2, true}, {origin.x + 4, origin.z + 2, 1}, 0, placed},
+                                          {5, 4294967302LL, {2, 2, true}, {origin.x + 7, origin.z + 3, 1}, -1, {}},
+                                          {9, 4294967303LL, {0, 2, true}, {origin.x + 4, origin.z + 2, 1}, 0, placed}}};
+    const objects_channel objects{4, origin, rows, object_text};
+    for (const auto& row : objects.objects) {
+        const auto key = read_text(objects.text_utf16le, row.archetype_key);
+        const auto* kind = find_archetype_row(archetypes, key);
+        REQUIRE(row.placement.resolved == (kind != nullptr));
+        if (!kind)
+            continue;
+        const auto centre =
+            static_cast<float>(row.anchor_tile.x - objects.origin.x) + static_cast<float>(kind->size_x) / 2.0F;
+        CHECK(row.placement.anchor_local_x == centre * objects.origin.metres_per_tile);
+    }
+    const auto found = std::ranges::lower_bound(objects.objects, 5U, {}, &object_row::object_slot);
+    REQUIRE(found != objects.objects.end());
+    REQUIRE(found->object_slot == 5);
+    CHECK_FALSE(found->placement.resolved);
+    CHECK(found->object_id == 4294967302LL);
+    CHECK(found->anchor_tile.x - objects.origin.x == 7);
+    CHECK(found->raw_rotation == -1);
+}
+
+void check_world_description() {
+    constexpr std::array<region_coord, 3> resident{{{-1, 2}, {0, 2}, {-2, 3}}};
+    constexpr std::array<region_coord, 1> unloaded{{{-1, 3}}};
+    const world_description world{6, 4, 2.0F, resident, unloaded};
+    const auto by_z_then_x = [](region_coord region) { return std::tuple(region.rz, region.rx); };
+    const auto lists = [&](std::span<const region_coord> regions, region_coord region) {
+        return std::ranges::binary_search(regions, by_z_then_x(region), {}, by_z_then_x);
+    };
+    CHECK(lists(world.resident, {-2, 3}));
+    CHECK_FALSE(lists(world.known_unloaded, {-2, 3}));
+    CHECK(lists(world.known_unloaded, {-1, 3}));
+    CHECK_FALSE(lists(world.resident, {-1, 3}));
+}
+
 TEST_CASE("RegionRowsKeepTileUnitsAndSourceSlots" * doctest::test_suite("tiles_contract")) {
     const khaoz::fp::FpScope scope;
     check_region_rows({-64, 128, 2.0F}, 6.0F);
@@ -132,6 +203,8 @@ TEST_CASE("RegionRowsKeepTileUnitsAndSourceSlots" * doctest::test_suite("tiles_c
     CHECK_FALSE(valid_range(text, {4, 1, true}));
     CHECK_FALSE(valid_range(text, {4, 4, true}));
     CHECK_FALSE(valid_range(text, {std::numeric_limits<uint32_t>::max() - 1, 4, true}));
+    check_object_rows({-64, 128, 2.0F});
+    check_world_description();
 }
 
 TEST_CASE("UnitScaleRegionControl" * doctest::test_suite("tiles_contract")) {
@@ -449,6 +522,8 @@ TEST_CASE("WaterRimUnloadLeavesRetainedBodyIntact" * doctest::test_suite("tiles_
     CHECK(result.walk == nullptr);
     CHECK(result.reach == nullptr);
     CHECK(result.materials == nullptr);
+    CHECK(result.objects == nullptr);
+    CHECK(result.archetypes == nullptr);
 }
 
 } // namespace

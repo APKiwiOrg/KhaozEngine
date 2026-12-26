@@ -142,6 +142,10 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_WATER_LOOKS = 29,
     KHAOZ_RENDER_BLOCK_WATER_PLANES = 30,
     KHAOZ_RENDER_BLOCK_WATER_FOCUS_AXES = 31,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
+    KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
+    KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
 }
 
 internal enum khaoz_render_rigid_flags
@@ -345,6 +349,8 @@ internal enum khaoz_render_shadow_pass_flags
     KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED = ((int)(1U << 2)),
     KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED = ((int)(1U << 3)),
     KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED = ((int)(1U << 4)),
+    KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER = ((int)(1U << 5)),
+    KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED = ((int)(1U << 6)),
 }
 
 internal partial struct khaoz_render_shadow_diagnostics
@@ -372,6 +378,12 @@ internal partial struct khaoz_render_shadow_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint has_held_light;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_caster_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint skinned_draw_calls;
 
     [InlineArray(4)]
     public partial struct _rigid_span_counts_e__FixedBuffer
@@ -615,6 +627,18 @@ internal partial struct khaoz_render_point_shadow_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint slots_in_use;
+
+    [NativeTypeName("uint32_t")]
+    public uint dynamic_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint transient_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint fallback_skinned_draws;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_point_cluster_projection
@@ -1958,6 +1982,20 @@ internal partial struct khaoz_render_water_look
     [NativeTypeName("uint32_t")]
     public uint wave_source;
 
+    [NativeTypeName("float[4]")]
+    public _column_extinction_e__FixedBuffer column_extinction;
+
+    [NativeTypeName("float[4]")]
+    public _column_scattering_e__FixedBuffer column_scattering;
+
+    [NativeTypeName("float[4]")]
+    public _column_albedo_e__FixedBuffer column_albedo;
+
+    [NativeTypeName("uint32_t")]
+    public uint underwater_sunlight;
+
+    public float underwater_penumbra_per_metre;
+
     [InlineArray(4)]
     public partial struct _deep_color_e__FixedBuffer
     {
@@ -1987,6 +2025,24 @@ internal partial struct khaoz_render_water_look
     {
         public float e0;
     }
+
+    [InlineArray(4)]
+    public partial struct _column_extinction_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _column_scattering_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _column_albedo_e__FixedBuffer
+    {
+        public float e0;
+    }
 }
 
 internal partial struct khaoz_render_water_plane
@@ -2005,6 +2061,17 @@ internal partial struct khaoz_render_water_plane
 
     [NativeTypeName("uint32_t")]
     public uint clipmap_levels;
+
+    [NativeTypeName("uint32_t")]
+    public uint optics;
+
+    public float floor_y;
+
+    [NativeTypeName("uint32_t")]
+    public uint has_floor;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 
     [InlineArray(3)]
     public partial struct _center_e__FixedBuffer
@@ -2035,6 +2102,57 @@ internal partial struct khaoz_render_water_focus_axes
 
     [InlineArray(97)]
     public partial struct _z_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_bathymetry
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[2]")]
+    public _center_e__FixedBuffer center;
+
+    [NativeTypeName("float[2]")]
+    public _half_extents_e__FixedBuffer half_extents;
+
+    [InlineArray(2)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _half_extents_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_water_optics
+{
+    [NativeTypeName("uint64_t")]
+    public ulong field_key;
+
+    [NativeTypeName("float[3]")]
+    public _origin_e__FixedBuffer origin;
+
+    [NativeTypeName("float[2]")]
+    public _size_e__FixedBuffer size;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [InlineArray(3)]
+    public partial struct _origin_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _size_e__FixedBuffer
     {
         public float e0;
     }
@@ -2224,6 +2342,12 @@ internal partial struct khaoz_render_temporal_diagnostics
 
     [NativeTypeName("uint32_t")]
     public uint lit_visibility;
+
+    [NativeTypeName("uint32_t")]
+    public uint keyed_skinned;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
 }
 
 internal enum khaoz_render_temporal_entry
@@ -2371,6 +2495,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39,
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
 }
 
 internal enum khaoz_render_diagnostic_kind
@@ -2398,6 +2523,44 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
+    KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
+    KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
+}
+
+internal enum khaoz_render_water_column_path
+{
+    KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE = 1,
+    KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY = 2,
+}
+
+internal partial struct khaoz_render_water_column
+{
+    [NativeTypeName("uint32_t")]
+    public uint planes;
+
+    [NativeTypeName("uint32_t")]
+    public uint path;
+}
+
+internal partial struct khaoz_render_water_volumes
+{
+    [NativeTypeName("uint32_t")]
+    public uint record_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint dropped_record_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint reference_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint overflowed_cluster_count;
 }
 
 internal partial struct khaoz_render_atmosphere_counts
@@ -2742,6 +2905,9 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu")]
     public const uint KHAOZ_RENDER_WATER_NO_FOCUS = 0xffffffffU;
+
+    [NativeTypeName("#define KHAOZ_RENDER_WATER_NO_OPTICS 0xffffffffu")]
+    public const uint KHAOZ_RENDER_WATER_NO_OPTICS = 0xffffffffU;
 
     [NativeTypeName("#define KHAOZ_RENDER_WATER_GRID_RESOLUTION 97u")]
     public const uint KHAOZ_RENDER_WATER_GRID_RESOLUTION = 97U;

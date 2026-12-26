@@ -113,7 +113,8 @@ PIN_FIELD(ambient_occlusion, has_inverse_projection, 72);
 PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
-PIN_SIZE(temporal_diagnostics, 112);
+PIN_SIZE(temporal_diagnostics, 120);
+PIN_FIELD(temporal_diagnostics, keyed_skinned, 112);
 PIN_SIZE(temporal_resolve_settings, 32);
 PIN_FIELD(temporal_resolve_settings, sharpness, 4);
 PIN_FIELD(temporal_resolve_settings, mip_bias, 8);
@@ -162,7 +163,9 @@ PIN_SIZE(point_shadow_layout, 32);
 PIN_FIELD(point_shadow_layout, failure, 12);
 PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
 PIN_FIELD(point_shadow_layout, log_refusal, 28);
-PIN_SIZE(point_shadow_diagnostics, 40);
+PIN_SIZE(point_shadow_diagnostics, 56);
+PIN_FIELD(point_shadow_diagnostics, dynamic_skinned_draws, 40);
+PIN_FIELD(point_shadow_diagnostics, fallback_skinned_draws, 48);
 PIN_SIZE(environment_settings, 792);
 PIN_FIELD(environment_settings, flags, 0);
 PIN_FIELD(environment_settings, disc_count, 4);
@@ -180,19 +183,29 @@ PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
 PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
-PIN_SIZE(water_look, 248);
+PIN_SIZE(water_look, 304);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
 PIN_FIELD(water_look, swell_components, 164);
 PIN_FIELD(water_look, ripple_components, 188);
 PIN_FIELD(water_look, wave_source, 244);
-PIN_SIZE(water_plane, 32);
+PIN_FIELD(water_look, column_extinction, 248);
+PIN_FIELD(water_look, column_albedo, 280);
+PIN_FIELD(water_look, underwater_sunlight, 296);
+PIN_SIZE(water_plane, 48);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
 PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
+PIN_FIELD(water_plane, optics, 32);
+PIN_FIELD(water_plane, floor_y, 36);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
+PIN_SIZE(water_bathymetry, 24);
+PIN_FIELD(water_bathymetry, half_extents, 16);
+PIN_SIZE(water_optics, 32);
+PIN_FIELD(water_optics, origin, 8);
+PIN_FIELD(water_optics, size, 20);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -338,16 +351,21 @@ uint32_t table_index(const block_ranges& ranges, khaoz_render_block_kind kind) n
 
 bool validate_skins(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
                     khaoz_render_refusal& refusal) noexcept {
-    const auto failure =
-        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
-    if (!failure)
-        return true;
-    refusal.descriptor_value = failure->row;
-    return invalid(refusal, {.reason = failure->reason,
-                             .expected = failure->expected,
-                             .actual = failure->actual,
-                             .index = table_index(ranges, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES),
-                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+    const auto valid = [&](khaoz_render_block_kind kind, const skin_rows& skins, skinned_mesh_lookup lookup) {
+        const auto failure =
+            check_skinned_rows(skins.rows, skins.bones.size() / sizeof(khaoz_render_bone_matrix), lookup);
+        if (!failure)
+            return true;
+        refusal.descriptor_value = failure->row;
+        return invalid(refusal, {.reason = failure->reason,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, kind),
+                                 .kind = static_cast<uint32_t>(kind)});
+    };
+    // The meshes of a replay can be gone, and nothing draws them.
+    return valid(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES, {frame.skins, frame.bone_palette}, meshes) &&
+           valid(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS, {frame.previous_skins, frame.previous_bones}, {});
 }
 
 bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
@@ -367,6 +385,7 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
     };
     const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
     const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    const auto optics = frame.water_optics.size() / sizeof(khaoz_render_water_optics);
     const water_clipmap_shape shape{frame.water};
     water_clipmap_extent rings{.planes =
                                    static_cast<uint32_t>(frame.water_planes.size() / sizeof(khaoz_render_water_plane))};
@@ -374,7 +393,8 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
         khaoz_render_water_plane plane{};
         std::memcpy(&plane, rows.data(), sizeof(plane));
         if (!names_a_row(plane.look, looks) ||
-            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
+            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)) ||
+            (plane.optics != KHAOZ_RENDER_WATER_NO_OPTICS && !names_a_row(plane.optics, optics)))
             return false;
         if (plane.clipmap_levels > KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS)
             return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,
@@ -531,11 +551,14 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
+    const auto noise_phase = frame.temporal.resolve() ? view.frame_index % water_column_noise_phases : 0;
     frame.images.water.pack(*this, {.raster = std::span{frame.images.model}.first<16>(),
                                     .light_color = frame.post.key_color,
-                                    .atmosphere = frame.images.environment.has_atmosphere});
+                                    .atmosphere = frame.images.environment.has_atmosphere,
+                                    .column_noise = static_cast<float>(noise_phase)});
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
+    frame.images.lighting.pack(*this, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

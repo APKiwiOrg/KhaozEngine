@@ -46,17 +46,25 @@ bool is_water(const version& snapshot, tile_coord tile, product_outcome& outcome
 
 water_product collect_water(const fp::FpScope& scope, const version& snapshot, region_coord region, std::int32_t plane,
                             product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::catalog);
+    return region_water(scope, product_view_of(snapshot, product_need::catalog), region, plane, outcome);
+}
+
+water_product region_water(const fp::FpScope& scope, const product_view& view, region_coord region, std::int32_t plane,
+                           product_outcome& outcome) {
     const tile_coord origin{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), plane};
     std::array<std::uint8_t, std::size_t{region_edge} * region_edge> cells{};
     std::size_t next = 0;
+    bool any = false;
     for (std::int32_t z = 0; z < region_edge; ++z)
         for (std::int32_t x = 0; x < region_edge; ++x) {
             const bool water = holds_water(view, {origin.x + x, origin.z + z, plane}, outcome);
             cells.at(next++) = static_cast<std::uint8_t>(water ? 1 : 0);
+            any = any || water;
             if (outcome.failed())
                 return {};
         }
+    if (!any)
+        return {};
 
     auto product = cover_water_mask({cells, region_edge, region_edge}, mask_mode::components);
     for (auto& body : product.bodies) {

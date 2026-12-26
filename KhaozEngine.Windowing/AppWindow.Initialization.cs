@@ -26,8 +26,7 @@ public sealed partial class AppWindow
         _requestedCap = frameCap;
         _presentMode = presentMode;
         _bounds.Follow(new(width, height), default, WindowClock());
-        _maxFrames = int.TryParse(Environment.GetEnvironmentVariable("KE_MAX_FRAMES"), out int limit) && limit > 0
-            ? limit : 0;
+        _maxFrames = FrameLimit.Read();
         ResolveLaunchPlacement(focusOnLaunch);
         try
         {

@@ -638,6 +638,79 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object GroundChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.LatticeSources.Contains(pin) || SourceInventory.CellSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the cell steps with the known unloaded regions of the lattice steps before their regions, then region x, z and plane queries that every world answers",
+            "CornerHeightCm and TryReadCornerHeight -> the frozen copies in latticeOracle, asked for each corner in both modes",
+            "TryDescribe, LatticePosition, GetUnderlay and GetSettings -> the frozen copies in cellsOracle, asked for each cell",
+            "GetOverlay, GetOverlayShape and GetOverlayRotation of a cell that draws nothing -> a lookup in the same layers",
+            "RegionCoord.OriginX and OriginZ -> key times 64, a halo cell outside the signed 32-bit range -> a clear row",
+        },
+    };
+
+    internal static object WaterChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WaterSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialAntiTiling.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-materials -> u32 operation, then counted catalogs of counted materials, each optional text and scalar behind a u32 flag",
+            "Command payload of build-water -> the one of waterOracle, under an operation of this family",
+            "GroundMaterial, GroundMaterialFeather and GroundMaterialSteep -> Material, a missing record -> a clear flag and no values",
+            "TileWorldCatalogs.Materials -> its entries, taken by ascending key, with the source and the file flag of each",
+            "Collect -> the frozen copy in waterOracle, each answer behind its origin, with the surface before the rectangle range",
+            "RegionCoord.OriginX and OriginZ -> key times 64",
+        },
+    };
+
+    internal static object WalkChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WalkSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the walk row steps, then region x, z and plane queries that every world answers",
+            "Walk rows -> the rows of walkRowsOracle, asked for one region at a time, with the fields in the order of the channel and an absent one as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps, local anchor -> not in O, the exact tile difference from that origin",
+            "Reach -> not in O, the valid rows of every resident region whose box meets the region, by region x, then z",
+            "Box -> not in O, the extents and the yaw axes that Covers undoes, added up from the nearer and the farther end of each mesh axis in doubles",
+        },
+    };
+
+    internal static object ObjectChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-objects -> u32 operation, the worlds of the placement steps, then region x, z and plane queries that every world answers. A key above 65535 is a code point of two units",
+            "Command payload of build-archetypes -> u32 operation, then counted catalogs of counted archetypes, each text and tag list behind a u32 flag",
+            "Command payload of describe-world -> u32 operation, then counted worlds: plane count, tile size, plane height, the residents and the unloaded regions",
+            "TileObjectPlacement -> the frozen placement of placementOracle, asked for one slot at a time with the origin of its region, and an absent field as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps",
+            "TileWorldCatalogs.Archetypes -> its entries by ordinal comparison of the lookup key, without the empty key that Archetype refuses, with the source and the file flag of each",
+            "TileWorldDocument.Regions and UnloadedRegionHashes -> their keys by z, then x",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

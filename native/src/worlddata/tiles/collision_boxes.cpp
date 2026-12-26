@@ -71,7 +71,7 @@ void list_placed_boxes(const fp::FpScope& scope, const version& snapshot, region
         const auto* archetype =
             object && object->plane == plane ? find_archetype(*view.catalog, object->archetype_id) : nullptr;
         if (archetype && collides_by_boxes(*archetype))
-            add_placed_boxes(scope, snapshot, loaded, {*archetype, *object},
+            add_placed_boxes(scope, view, loaded, {*archetype, *object},
                              {region, plane, static_cast<std::uint32_t>(slot), 0, object->id}, boxes, outcome);
     }
 }
@@ -106,11 +106,11 @@ bool collides_by_boxes(const catalog_archetype& archetype) noexcept {
            (archetype.collision == collision_kind::solid || archetype.collision == collision_kind::diagonal);
 }
 
-std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
+std::optional<placed_box> place_box(const fp::FpScope& scope, const product_view& view, const loaded_corners& loaded,
                                     const placement& placed, const catalog_box& box, product_outcome& outcome) {
     if (!ordered(box) || !std::isfinite(box.yaw_degrees))
         return std::nullopt;
-    const auto at = anchor(scope, snapshot, placed.archetype, placed.object, outcome);
+    const auto at = anchor(scope, view, placed, outcome);
     if (outcome.failed())
         return std::nullopt;
 
@@ -127,7 +127,7 @@ std::optional<placed_box> place_box(const fp::FpScope& scope, const version& sna
         const double along = std::abs(double{turn.axes.cos}), across = std::abs(double{turn.axes.sin});
         const double span_x = along * half_x + across * half_z, span_z = across * half_x + along * half_z;
         const plan_extents extents{centre_x - span_x, centre_x + span_x, centre_z - span_z, centre_z + span_z};
-        const auto lowest = lowest_corner(scope, snapshot, loaded.under(scope, extents, placed.object.plane), outcome);
+        const auto lowest = lowest_corner(scope, view, loaded.under(scope, extents, placed.object.plane), outcome);
         if (outcome.failed())
             return std::nullopt;
         // The ground is never NaN or a negative zero, so this keeps the bottom where Math.Min does.
@@ -148,15 +148,15 @@ std::optional<placed_box> place_box(const fp::FpScope& scope, const version& sna
 
 std::optional<placed_box> place_box(const fp::FpScope& scope, const version& snapshot, const placement& placed,
                                     const catalog_box& box, product_outcome& outcome) {
-    const loaded_corners loaded(product_view_of(snapshot, product_need::world));
-    return place_box(scope, snapshot, loaded, placed, box, outcome);
+    const auto view = product_view_of(snapshot, product_need::world);
+    return place_box(scope, view, loaded_corners(view), placed, box, outcome);
 }
 
-void add_placed_boxes(const fp::FpScope& scope, const version& snapshot, const loaded_corners& loaded,
+void add_placed_boxes(const fp::FpScope& scope, const product_view& view, const loaded_corners& loaded,
                       const placement& placed, box_source source, row_tally<sourced_box>& boxes,
                       product_outcome& outcome) {
     for (const auto& box : slots_of(placed.archetype)) {
-        const auto found = box ? place_box(scope, snapshot, loaded, placed, *box, outcome) : std::nullopt;
+        const auto found = box ? place_box(scope, view, loaded, placed, *box, outcome) : std::nullopt;
         if (outcome.failed())
             return;
         if (found)

@@ -42,13 +42,15 @@ namespace KhaozEngine.Tests.Gpu
         };
         static readonly Vector3 LitRef = new(-6f, 0f, -2f);
 
-        static byte[] Render(bool gpuSkinning, Action<Scene3D, SkinnedMeshHandle, Matrix4x4[]> drawTube)
+        internal ShadowFixtureCapture Capture { get; init; } = ShadowFixtureSnapshots.Capture;
+
+        byte[] Render(bool gpuSkinning, Action<Scene3D, SkinnedMeshHandle, Matrix4x4[]> drawTube)
         {
             MeshHandle floor = default;
             SkinnedMeshHandle tube = default;
             SkinnedGltfMesh mesh = SkinnedMeshBuilder.BuildTube(0.7f, 2.2f, 8, 16, 4, Axis.Y);
-            return Render3DSnapshot.Capture(W, H,
-                setup: scene =>
+            return Capture("skinned_caster_policy", W, H,
+                scene =>
                 {
                     scene.UseGpuSkinning = gpuSkinning;
                     floor = scene.LoadMesh(MeshPrimitives.Tile(60f, 0.1f));
@@ -62,7 +64,7 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Camera.Elevation = CamEl;
                     scene.Camera.Frame(CamTarget, CamExtent);
                 },
-                drawFrame: scene =>
+                scene =>
                 {
                     scene.Draw(floor, Matrix4x4.Identity, new Color(0.60f, 0.61f, 0.63f, 1f));
                     drawTube(scene, tube, mesh.RestPose);

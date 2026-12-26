@@ -120,6 +120,44 @@ public sealed class NativeSkinPacketTests
         Assert.Empty(Block<khaoz_render_skinning_settings>(scene, KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS));
     }
 
+    [Fact]
+    public void ThePacketAfterAFrameThatWasNeverDrawnCarriesTheSkinsOfThatFrame()
+    {
+        using var harness = new MotionTestScene();
+        Scene3D scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.ForceTemporalForTests = true;
+        SkinnedMeshHandle tube = harness.LoadTube(out SkinnedGltfMesh mesh), stale = scene.LoadSkinnedMesh(mesh);
+        Matrix4x4[] bent = MotionTestScene.Bent(mesh, .3f);
+        var skin = new SkinnedInstanceDraw(tube, Matrix4x4.CreateTranslation(1f, 0f, 0f)) { Motion = MotionKey.From(1) };
+
+        scene.Begin();
+        scene.DrawSkinned(skin with { Motion = MotionKey.None }, mesh.RestPose);
+        scene.DrawSkinned(skin with { Motion = MotionKey.From(3), ShadowOnly = true }, mesh.RestPose);
+        scene.DrawSkinned(skin with { Mesh = stale, Motion = MotionKey.From(2) }, mesh.RestPose);
+        scene.UnloadSkinnedMesh(stale);
+        scene.DrawSkinned(skin, bent);
+        Latch();
+        // The pose of a keyed skin outlives its mesh.
+        Assert.Equal([0ul, 3ul, 2ul, 1ul], Rows(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES).Select(row => row.motion_key));
+        Assert.Empty(Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS));
+
+        scene.Begin();
+        Latch();
+        var missed = Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS);
+        Assert.Equal([(2ul, 0u, 3u), (1ul, 3u, 3u)], missed.Select(row => (row.motion_key, row.first_bone, row.bone_count)));
+        Assert.Equal([.. Composed(mesh, mesh.RestPose), .. Composed(mesh, bent)], Block<Matrix4x4>(scene, KHAOZ_RENDER_BLOCK_PREVIOUS_BONES));
+
+        // The frame in between submitted nothing, so there is nothing left to carry.
+        scene.Begin();
+        Latch();
+        Assert.Empty(Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS));
+
+        void Latch() => scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+
+        khaoz_render_skinned_instance[] Rows(khaoz_render_block_kind kind) => Block<khaoz_render_skinned_instance>(scene, kind);
+    }
+
     static Matrix4x4[] Composed(SkinnedGltfMesh mesh, Matrix4x4[] pose) =>
         [.. pose.Select((joint, bone) => SkinningMath.Compose(joint, mesh.InverseBind[bone]))];
 

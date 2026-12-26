@@ -223,16 +223,34 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.surf_crest_bias),
                  nameof(khaoz_render_water_look.surf_trail_width),
                  nameof(khaoz_render_water_look.surf_amplitude_collapse),
-                 nameof(khaoz_render_water_look.wave_source)]);
+                 nameof(khaoz_render_water_look.wave_source),
+                 nameof(khaoz_render_water_look.column_extinction),
+                 nameof(khaoz_render_water_look.column_scattering),
+                 nameof(khaoz_render_water_look.column_albedo),
+                 nameof(khaoz_render_water_look.underwater_sunlight),
+                 nameof(khaoz_render_water_look.underwater_penumbra_per_metre)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),
                  nameof(khaoz_render_water_plane.look),
                  nameof(khaoz_render_water_plane.focus_axes),
-                 nameof(khaoz_render_water_plane.clipmap_levels)]);
+                 nameof(khaoz_render_water_plane.clipmap_levels),
+                 nameof(khaoz_render_water_plane.optics),
+                 nameof(khaoz_render_water_plane.floor_y),
+                 nameof(khaoz_render_water_plane.has_floor),
+                 nameof(khaoz_render_water_plane.reserved)]);
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
                  nameof(khaoz_render_water_focus_axes.z)]);
+            CheckNativeLayout<khaoz_render_water_bathymetry>(native, ref member,
+                [nameof(khaoz_render_water_bathymetry.field_key),
+                 nameof(khaoz_render_water_bathymetry.center),
+                 nameof(khaoz_render_water_bathymetry.half_extents)]);
+            CheckNativeLayout<khaoz_render_water_optics>(native, ref member,
+                [nameof(khaoz_render_water_optics.field_key),
+                 nameof(khaoz_render_water_optics.origin),
+                 nameof(khaoz_render_water_optics.size),
+                 nameof(khaoz_render_water_optics.reserved)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),
@@ -290,7 +308,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_diagnostics.generation),
                  nameof(khaoz_render_temporal_diagnostics.allocated),
                  nameof(khaoz_render_temporal_diagnostics.motion_upload_bytes),
-                 nameof(khaoz_render_temporal_diagnostics.lit_visibility)]);
+                 nameof(khaoz_render_temporal_diagnostics.lit_visibility),
+                 nameof(khaoz_render_temporal_diagnostics.keyed_skinned)]);
             CheckNativeLayout<khaoz_render_temporal_resolve_settings>(native, ref member,
                 [nameof(khaoz_render_temporal_resolve_settings.entry),
                  nameof(khaoz_render_temporal_resolve_settings.sharpness),
@@ -319,6 +338,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_counts.reactive_samples),
                  nameof(khaoz_render_temporal_counts.clipped_samples),
                  nameof(khaoz_render_temporal_counts.reserved)]);
+            CheckNativeLayout<khaoz_render_water_column>(native, ref member,
+                [nameof(khaoz_render_water_column.planes),
+                 nameof(khaoz_render_water_column.path)]);
+            CheckNativeLayout<khaoz_render_water_volumes>(native, ref member,
+                [nameof(khaoz_render_water_volumes.record_count),
+                 nameof(khaoz_render_water_volumes.dropped_record_count),
+                 nameof(khaoz_render_water_volumes.reference_count),
+                 nameof(khaoz_render_water_volumes.overflowed_cluster_count)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

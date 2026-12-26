@@ -110,7 +110,7 @@ public sealed unsafe class TileClearanceParityTests
             Loaded("dot", [new(0f, 0.5f, 0f)], 0, 0, 0), new("\u3042", ClearanceRulesOracle.Missing, [], []),
         ];
         TileStoreHandle held;
-        using (document.NativeMirror) held = Check(document, catalogs, sources, Arithmetic.OfRuntime);
+        using (document.StartNativeMirror()) held = Check(document, catalogs, sources, Arithmetic.OfRuntime);
         using var result = held;
 
         // One array at a time is one short. Its own canaries and those of the arrays with room stay as they are.
@@ -158,7 +158,7 @@ public sealed unsafe class TileClearanceParityTests
         foreach (var (x, z) in places)
         {
             var document = new TileWorldDocument { PlaneCount = 1 };
-            using var mirror = document.NativeMirror;
+            using var mirror = document.StartNativeMirror();
             var listed = document.GetOrCreateRegion(RegionCoord.Of(x, z)).Objects;
             for (int i = 0; i < obstacles; i++)
             {

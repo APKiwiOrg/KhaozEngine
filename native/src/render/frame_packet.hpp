@@ -46,6 +46,8 @@ struct frame_packet {
     }();
     khaoz_render_temporal_resolve_settings temporal_resolve{};
     std::span<const std::byte> previous_rigid;
+    std::span<const std::byte> previous_skins;
+    std::span<const std::byte> previous_bones;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
     std::span<const std::byte> palette;
@@ -65,6 +67,10 @@ struct frame_packet {
     std::span<const std::byte> water_looks;
     std::span<const std::byte> water_planes;
     std::span<const std::byte> water_focus_axes;
+    khaoz_render_water_bathymetry water_bathymetry{};
+    std::span<const std::byte> water_optics;
+    // The reader of the packet sets it before it packs a frame.
+    water_field_lookup water_fields{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,

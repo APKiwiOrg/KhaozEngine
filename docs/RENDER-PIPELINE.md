@@ -15,7 +15,9 @@ order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
 waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
-resolve, and refuses a frame that uses any other water input described here.
+resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy and
+dims the lit receivers under water. It refuses a frame that uses the FFT ocean, caustics or bounded water.
+Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
 
 ## The flow
 
@@ -266,10 +268,10 @@ rendering at most once per frame. Their row counters and caster draws remain vis
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
 
-The native point-shadow pass follows this lifecycle for rigid geometry, dissolving casters included. A frame
-with a skinned caster and a point shadow request is refused as `Skinning` before it records. The pass
-commits the row cache and the next frame's atlas demand with the successful recording. Its point depth
-work runs after directional shadows and before the point light and cluster uploads.
+The native point-shadow pass follows this lifecycle for rigid and skinned casters, dissolving ones included, with
+skins deformed on the GPU or the CPU. The pass commits the row cache and the next frame's atlas demand with the
+successful recording. Its point depth work runs after directional shadows and before the point light and cluster
+uploads.
 
 ## Terrain splat pipeline (second model-pass pipeline)
 

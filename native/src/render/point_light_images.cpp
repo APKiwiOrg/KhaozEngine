@@ -45,10 +45,6 @@ void point_light_images::pack(std::span<const std::byte> input, const khaoz_rend
         std::ranges::copy(records[i].position_radius, model.subspan(44 + i * 4, 4).begin());
         std::ranges::copy(records[i].color_intensity, model.subspan(108 + i * 4, 4).begin());
     }
-
-    clusters.build(records, view, cluster_view);
-    std::ranges::copy(clusters.depth(), model.subspan<328, 4>().begin());
-    std::ranges::copy(clusters.camera(), model.subspan<332, 4>().begin());
 }
 
 } // namespace khaoz::render

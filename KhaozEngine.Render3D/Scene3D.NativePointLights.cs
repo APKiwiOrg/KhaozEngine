@@ -11,9 +11,9 @@ public sealed partial class Scene3D
 {
     ClusterFrameGrid? _nativePointClusterGrid;
 
-    khaoz_render_point_cluster_view CaptureNativePointClusterView()
+    khaoz_render_point_cluster_view CaptureNativePointClusterView(bool dimsReceivers)
     {
-        if (_lights.Count == 0) return default;
+        if (_lights.Count == 0 && !dimsReceivers) return default;
 
         var camera = ActiveCamera;
         var forward = camera.Forward;

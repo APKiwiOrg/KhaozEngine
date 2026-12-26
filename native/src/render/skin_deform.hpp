@@ -54,4 +54,16 @@ class rest_pose {
 void deform_skin(const rest_pose& rest, std::span<const khaoz_render_bone_matrix> bones, bool fused,
                  std::span<deformed_vertex> deformed) noexcept;
 
+struct skin_placement {
+    std::span<const float, 16> world;
+    bool fused;
+};
+
+// Writes where the bones and the world put each vertex at rest, for the bones as in deform_skin.
+void place_rest(const rest_pose& rest, std::span<const khaoz_render_bone_matrix> bones, const skin_placement& placement,
+                std::span<frame_vec3> positions) noexcept;
+// Writes where the world puts vertices that are deformed already.
+void place_deformed(std::span<const deformed_vertex> deformed, const skin_placement& placement,
+                    std::span<frame_vec3> positions) noexcept;
+
 } // namespace khaoz::render

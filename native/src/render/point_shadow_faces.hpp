@@ -13,6 +13,10 @@ namespace khaoz::render {
 
 struct renderer_state;
 
+// A pipeline over the point atlases, whose spans the caller keeps alive.
+[[nodiscard]] gfx::pipeline_desc point_caster_pipeline(std::span<const gfx::vertex_stream> streams,
+                                                       std::span<const gfx::vertex_attribute> attributes) noexcept;
+
 class point_shadow_pipelines {
   public:
     void ensure(renderer_state& renderer, frame_pipeline_cache& cache);
@@ -26,7 +30,7 @@ class point_shadow_pipelines {
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
     gfx::owned_handle<gfx::object_kind::resource_set> interior_;
     const frame_pipeline* clear_{};
-    std::array<const frame_pipeline*, 3> casters_{};
+    std::array<const frame_pipeline*, caster_kinds> casters_{};
 };
 
 class point_shadow_face_ring {

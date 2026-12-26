@@ -11,6 +11,8 @@ internal enum khaoz_assets_kind
     KHAOZ_ASSETS_SAMPLING_RETIREMENT = 4,
     KHAOZ_ASSETS_GRADE_LOOK = 5,
     KHAOZ_ASSETS_SKINNED_MESH = 6,
+    KHAOZ_ASSETS_WATER_OPTICS = 7,
+    KHAOZ_ASSETS_WATER_BATHYMETRY = 8,
 }
 
 internal enum khaoz_assets_field
@@ -38,6 +40,7 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_BONE_COUNT = 21,
     KHAOZ_ASSETS_SOURCE = 22,
     KHAOZ_ASSETS_BOUNDS = 23,
+    KHAOZ_ASSETS_MODE = 24,
 }
 
 internal enum khaoz_assets_reason
@@ -104,6 +107,60 @@ internal unsafe partial struct khaoz_assets_grade_look_desc
 
     [NativeTypeName("uint32_t")]
     public uint pixel_bytes;
+}
+
+internal enum khaoz_assets_water_optics_mode
+{
+    KHAOZ_ASSETS_WATER_OPTICS_BILINEAR = 1,
+    KHAOZ_ASSETS_WATER_OPTICS_TRIANGLES = 2,
+}
+
+internal unsafe partial struct khaoz_assets_water_optics_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint width;
+
+    [NativeTypeName("uint32_t")]
+    public uint height;
+
+    [NativeTypeName("uint32_t")]
+    public uint mode;
+}
+
+internal unsafe partial struct khaoz_assets_water_bathymetry_desc
+{
+    [NativeTypeName("uint32_t")]
+    public uint size;
+
+    [NativeTypeName("uint32_t")]
+    public uint version;
+
+    [NativeTypeName("uint64_t")]
+    public ulong caller_key;
+
+    [NativeTypeName("const void *")]
+    public void* pixels;
+
+    [NativeTypeName("uint32_t")]
+    public uint pixel_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint resolution;
 }
 
 internal partial struct khaoz_assets_material_desc
@@ -287,6 +344,22 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_water_optics_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_water_optics_desc *")] khaoz_assets_water_optics_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* field, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_water_bathymetry_create([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("const khaoz_assets_water_bathymetry_desc *")] khaoz_assets_water_bathymetry_desc* desc, [NativeTypeName("khaoz_render_resource_token *")] ulong* field, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_water_field_unpublish([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong field, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_assets_water_field_read([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong field, void* pixels, [NativeTypeName("uint32_t")] uint pixel_bytes, khaoz_render_refusal* refusal);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_assets_release([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_render_resource_token")] ulong resource, khaoz_render_refusal* refusal);
 
     [NativeTypeName("#define KHAOZ_ASSETS_DESCRIPTOR_VERSION 1u")]
@@ -300,4 +373,7 @@ internal static unsafe partial class KhaozNative
 
     [NativeTypeName("#define KHAOZ_ASSETS_GRADE_ATLAS_BYTES 262144u")]
     public const uint KHAOZ_ASSETS_GRADE_ATLAS_BYTES = 262144U;
+
+    [NativeTypeName("#define KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE 1024u")]
+    public const uint KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE = 1024U;
 }

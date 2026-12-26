@@ -233,6 +233,8 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         _skins.Clear();
         _textures.Clear();
         _recordedGrade = _preparedGrade = default;
+        ClearOptics();
+        _recordedBathymetry = _preparedBathymetry = default;
     }
 
     sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable

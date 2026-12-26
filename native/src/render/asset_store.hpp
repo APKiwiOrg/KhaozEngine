@@ -6,6 +6,7 @@
 #include "rigid_resources.hpp"
 #include "skin_deform.hpp"
 #include "skinned_material_sets.hpp"
+#include "water_fields.hpp"
 
 #include <map>
 #include <optional>
@@ -47,7 +48,7 @@ struct texture_view {
 class asset_store {
   public:
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu) {}
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu) {}
 
     void initialize();
     void abandon() noexcept;
@@ -60,6 +61,13 @@ class asset_store {
     void read_grade_atlas(resource_token token, void* pixels, uint32_t pixel_bytes) const;
     [[nodiscard]] gfx::texture_handle grade_atlas(uint64_t caller_key) const noexcept;
     [[nodiscard]] resource_token grade_look(uint64_t caller_key) const noexcept;
+    resource_token create_water_optics(const khaoz_assets_water_optics_desc& desc) {
+        return water_fields_.create(desc);
+    }
+    resource_token create_water_bathymetry(const khaoz_assets_water_bathymetry_desc& desc) {
+        return water_fields_.create(desc);
+    }
+    [[nodiscard]] water_field_store& water_fields() noexcept { return water_fields_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
@@ -183,6 +191,7 @@ class asset_store {
     std::map<resource_token, skinned_mesh_entry> skins_;
     std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
+    water_field_store water_fields_;
 };
 
 } // namespace khaoz::render

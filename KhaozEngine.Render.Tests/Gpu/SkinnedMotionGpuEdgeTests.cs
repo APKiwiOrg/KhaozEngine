@@ -1,3 +1,4 @@
+using System;
 using System.Numerics;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -20,6 +21,9 @@ public sealed class SkinnedMotionGpuEdgeTests
         s.UseGpuSkinning = gpuSkinning;
         s.Camera.OrthoSize = 6f;
     });
+
+    static void Frame(TemporalFixture fx, Action<Scene3D, int> draw) =>
+        SkinnedFixturePreview.Observe(fx.Device, fx.Scene, W, H, () => fx.Frame(draw));
 
     static SkinnedGltfMesh Tube(int bones) => SkinnedMeshBuilder.BuildTube(.3f, 1.5f, 8, 6, bones, Axis.Y);
 
@@ -47,22 +51,22 @@ public sealed class SkinnedMotionGpuEdgeTests
         }
 
         fx.Scene.RenderOrigin = new Vector3(256f, 0f, -256f);
-        fx.Frame(Draw);
+        Frame(fx, Draw);
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
         var origin = new Vector3(384f, 0f, -384f);
         fx.Scene.RenderOrigin = origin;
-        fx.Frame(Draw);
+        Frame(fx, Draw);
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);
 
         Assert.Equal(origin, fx.Scene.CurrentFrameView.RenderOrigin);
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
         Vector3 moved = PoseShift(1) - PoseShift(0) + Placement(1, 0f) - Placement(0, 0f);
         Vector2 cameraOnly = MotionExpectation.Moved(now, then, site, site, W, H);
         Vector2 keyedOwn = MotionExpectation.Moved(now, then, site + moved, site, W, H);
         Assert.True(cameraOnly.Length() > 1f && Vector2.Distance(keyedOwn, cameraOnly) > 5f,
             $"the camera moves {cameraOnly} px and the keyed body {keyedOwn} px");
 
-        MotionTargetReadback motion = fx.Scene.ReadMotionTargetForTests();
+        MotionTargetReadback motion = SkinnedFixturePreview.ReadMotion(fx.Scene);
         int keyed = MotionExpectation.AssertDrawnPixels(motion, (_, _) => keyedOwn, .05f, (x, _) => x < W / 2);
         int unkeyed = MotionExpectation.AssertDrawnPixels(motion, (_, _) => cameraOnly, .05f, (x, _) => x >= W / 2);
         Assert.True(keyed > 100 && unkeyed > 100, $"{keyed} keyed and {unkeyed} unkeyed pixels drew");
@@ -86,17 +90,17 @@ public sealed class SkinnedMotionGpuEdgeTests
             else s.DrawSkinned(new SkinnedInstanceDraw(after, Matrix4x4.CreateTranslation(At(n))) { Motion = Key }, afterPose);
         }
 
-        fx.Frame(Draw);
+        Frame(fx, Draw);
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
-        fx.Frame(Draw);
+        Frame(fx, Draw);
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);
 
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
         Vector2 cameraOnly = MotionExpectation.Moved(now, then, Vector3.Zero, Vector3.Zero, W, H);
         Vector2 bodyOwn = MotionExpectation.Moved(now, then, At(1), At(0), W, H);
         Assert.True(cameraOnly.Length() > 2f && Vector2.Distance(bodyOwn, cameraOnly) > 5f,
             $"the camera moves {cameraOnly} px and the body {bodyOwn} px");
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), (_, _) => cameraOnly, .05f);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), (_, _) => cameraOnly, .05f);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
 }

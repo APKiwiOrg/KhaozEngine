@@ -1,24 +1,29 @@
 """Offline checks of the workflow lines that run the native renderer in CI."""
 
+import functools
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import subprocess
 import sys
 import tempfile
 import textwrap
 import unittest
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "native/scripts"))
-from test_native_ci import REQUIRED_TEST_GATE
+from test_native_ci import REQUIRED_TEST_GATE, results
 
 WORKFLOW = (ROOT / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
+PLAN = runpy.run_path(str(ROOT / "scripts/gpu-test-shards.py"))
 
 
+@functools.cache
 def planned(renderer="native"):
     """The planner's outputs for a dispatch over the workflow's own leg table."""
     table = WORKFLOW.split("          all='", 1)[1].split("'\n", 1)[0]
@@ -38,6 +43,7 @@ def evaluate(expression, context):
     """A GitHub expression made of names, literals, !, ==, !=, && and ||."""
     python = re.sub(r"\b(?:matrix|needs|env)(?:\.[\w-]+)+", lambda name: repr(context.get(name[0], "")), expression)
     python = python.replace("&&", " and ").replace("||", " or ").replace("always()", "True")
+    python = re.sub(r"\bfalse\b", "False", re.sub(r"\btrue\b", "True", python))
     return eval(re.sub(r"!(?!=)", " not ", python).strip(), {"__builtins__": {}})
 
 
@@ -55,12 +61,10 @@ def block(text):
 
 
 def roster_asserts_an_armed_layer(suite):
-    asserting = set()
-    for path in (ROOT / "KhaozEngine.Render.Tests/Gpu").glob("*.cs"):
-        source = path.read_text(encoding="utf-8-sig")
-        if "ValidationState.Armed" in source:
-            asserting.update(re.findall(r"\bclass (\w+)", source))
-    return any(row.split("(", 1)[0].split(".")[-2] in asserting for row in REQUIRED_TEST_GATE["REQUIRED"][suite])
+    classes = {row.split("(", 1)[0].split(".")[-2] for row in REQUIRED_TEST_GATE["REQUIRED"][suite]}
+    return any("ValidationState.Armed" in path.read_text(encoding="utf-8-sig")
+               for name in sorted(classes)
+               for path in (ROOT / "KhaozEngine.Render.Tests/Gpu").glob(f"{name}*.cs"))
 
 
 class ValidationTierTests(unittest.TestCase):
@@ -139,6 +143,99 @@ class WindowsSetupTests(unittest.TestCase):
         self.assertRegex(pinned["Uri"], r"^https://sdk\.lunarg\.com/.+/vulkansdk-windows-X64-[\d.]+\.exe$")
         self.assertRegex(pinned["Sha256"], r"^[0-9a-f]{64}$")
         self.assertIn(f"'{pinned['Uri']}' `\n    'vulkan-sdk.exe' '{pinned['Sha256']}'", text)
+
+
+STUB_DOTNET = """#!{python}
+import json, pathlib, shutil, sys
+pathlib.Path("dotnet-args.json").write_text(json.dumps(sys.argv[1:]))
+name = next(value.split("LogFileName=", 1)[1] for value in sys.argv if value.startswith("trx;"))
+shutil.copy("fixture.trx", pathlib.Path("TestResults") / name)
+print(pathlib.Path("device-line").read_text(), end="")
+"""
+
+
+class SuiteStepTests(unittest.TestCase):
+    """The native branch of the suite step, run as the workflow writes it, with a stub for dotnet."""
+
+    def run_suite_step(self, entry, names, root):
+        """Returns the step's exit status and the vstest filter it passed."""
+        (root / "scripts").symlink_to(ROOT / "scripts")
+        ET.ElementTree(results("renderer", names)).write(root / "fixture.trx")
+        stub = root / "bin/dotnet"
+        stub.parent.mkdir()
+        stub.write_text(STUB_DOTNET.format(python=sys.executable), encoding="utf-8")
+        stub.chmod(0o755)
+        suite = step("Run test suite")
+        env = dict(os.environ, PATH=f"{stub.parent}{os.pathsep}{os.environ['PATH']}", PYTHONDONTWRITEBYTECODE="1")
+        for name in ("KE_NATIVE_RENDER_TESTS", "KE_TEST_SHARD", "KE_TEST_LEG", "KE_GRAPHICS_BACKEND"):
+            expression = re.search(rf"^          {name}: \$\{{\{{ (.+?) \}}\}}$", suite, re.MULTILINE)[1]
+            env[name] = str(evaluate(expression, matrix_context(entry)))
+        run = subprocess.run(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", block(suite)], cwd=root, env=env,
+                             capture_output=True, text=True)
+        arguments = json.loads((root / "dotnet-args.json").read_text(encoding="utf-8"))
+        return run, arguments[arguments.index("--filter") + 1]
+
+    def planned_filter(self, *arguments):
+        return subprocess.check_output([sys.executable, "-B", str(ROOT / "scripts/gpu-test-shards.py"),
+                                        "native-renderer-filter", *arguments], text=True).strip()
+
+    def test_a_windows_part_runs_its_part_and_checks_it_against_the_windows_roster(self):
+        [entry] = [entry for entry in renderer_entries()
+                   if (entry["leg"], entry["shard"]) == ("windows-vulkan-native", "vulkan-1")]
+        omitted, *names = sorted(row for row in REQUIRED_TEST_GATE["REQUIRED"]["windows-vulkan-native-renderer"]
+                                 if PLAN["native_renderer_part"](row) == "vulkan-1")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            shutil.copytree(ROOT / "native/scripts", root / "native/scripts")
+            checker = root / "native/scripts/check-required-tests.py"
+            roster = 'REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]\n'
+            text = checker.read_text(encoding="utf-8")
+            self.assertIn(roster, text)
+            # One row Windows leaves out, so only the Windows roster accepts this receipt.
+            checker.write_text(text.replace(
+                roster, f'REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"] - '
+                        f'{{{omitted!r}}}\n'), encoding="utf-8")
+            (root / "device-line").write_text(provider_part(root), encoding="utf-8")
+            run, passed = self.run_suite_step(entry, names, root)
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertEqual(self.planned_filter("vulkan-native", "vulkan-1"), passed)
+
+    def test_the_metal_entry_runs_and_checks_the_whole_roster(self):
+        [entry] = [entry for entry in renderer_entries() if entry["leg"] == "metal-native"]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "native").symlink_to(ROOT / "native")
+            (root / "device-line").write_text("", encoding="utf-8")
+            run, passed = self.run_suite_step(entry, sorted(REQUIRED_TEST_GATE["REQUIRED"]["metal-native-renderer"]),
+                                              root)
+        self.assertEqual(0, run.returncode, run.stderr)
+        self.assertEqual(self.planned_filter("metal-native"), passed)
+
+
+class JobConditionTests(unittest.TestCase):
+    def test_only_a_renderer_entry_without_its_own_library_takes_the_host_stage(self):
+        lines = re.search(r"PHYSICS_STAGE_REQUIRED: >-\n((?:        .+\n)+)", WORKFLOW)[1]
+        expression = " ".join(lines.split()).removeprefix("${{").removesuffix("}}")
+        for entry in renderer_entries():
+            with self.subTest(leg=entry["leg"], part=entry["shard"]):
+                self.assertEqual(entry["leg"] == "windows-vulkan-native",
+                                 evaluate(expression, matrix_context(entry)))
+
+    def test_the_combined_receipt_check_runs_for_every_sharded_renderer_leg(self):
+        job = WORKFLOW.split("\n  gpu-native-renderer-receipt:\n", 1)[1].split("\n  gpu-vulkan-sync:", 1)[0]
+        condition = re.search(r"^    if: (.+)$", job, re.MULTILINE)[1]
+        # Without a status function GitHub skips the job once a part has failed.
+        self.assertIn("always()", condition)
+        self.assertIn("native_sharded: ${{ steps.pick.outputs.native-sharded }}", WORKFLOW)
+        sharded = json.dumps(planned()["native-sharded"])
+        for label, legs, outputs, runs in (
+            ("sharded legs", "success", sharded, True),
+            ("no sharded leg", "success", "[]", False),
+            ("no plan", "failure", sharded, False),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(runs, evaluate(condition, {"needs.legs.result": legs,
+                                                            "needs.legs.outputs.native_sharded": outputs}))
 
 
 if __name__ == "__main__":

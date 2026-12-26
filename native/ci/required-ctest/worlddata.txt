@@ -44,6 +44,9 @@ worlddata.TilesGroundChannels
 worlddata.TilesCatalogChannels
 worlddata.TilesWalkChannels
 worlddata.TilesObjectChannels
+worlddata.TilesCover
+worlddata.TilesCoverChannel
+worlddata.TilesInteriors
 worlddata.TilesDrawn
 worlddata.TilesGroundRay
 worlddata.TilesMap

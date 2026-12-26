@@ -1,6 +1,7 @@
 #pragma once
 
 #include "tiles_channel_rows.hpp"
+#include "tiles_cover_fixture.hpp"
 #include "tiles_ground_checks.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_walk_fixture.hpp"
@@ -68,11 +69,12 @@ inline auto drop_object(tiles::region_coord region) {
     return [=](product_input& world) { resident(world, region).objects.pop_back(); };
 }
 
-/// Regions with two planes, each with ground, a pool and an object of its own. One publication brings them all, so only
-/// a key can tell their products apart.
+/// Regions whose products all differ, in one publication, so only a key can tell them apart.
 inline product_input keyed_world(const std::vector<tiles::region_coord>& regions) {
     auto world = empty_world(2);
     world.catalog = world_catalog();
+    world.header.foliage_action = tiles::block_action::replace;
+    world.header.foliage_layers.emplace() = {cover::grass_on(), cover::grass_on(1)};
     std::size_t place = 1;
     for (const auto region : regions) {
         auto& body = world.residents.emplace_back(empty_region(region, 2));
@@ -85,6 +87,7 @@ inline product_input keyed_world(const std::vector<tiles::region_coord>& regions
             body.objects.emplace_back(stored_object("oak", {x, region.rz * tiles::region_edge + 9, plane}));
             ++place;
         }
+        body.planes.front().settings.emplace(region_tiles)[tile_index(place, 7)] = tiles::tile_setting::Indoors;
     }
     return world;
 }
@@ -419,6 +422,43 @@ inline edit_script stray_beside_a_near_change() {
     return script;
 }
 
+/// Three regions with a room each and two roofs of the same id. Each edit changes one block of the stamp, but a region
+/// that goes also changes the order.
+inline edit_script rooms_and_roofs() {
+    using room_edit = std::function<void(product_input&)>;
+    constexpr tiles::region_coord east{1, 0}, west{-1, 0};
+    constexpr std::uint8_t indoors = tiles::tile_setting::Indoors;
+    const std::vector<channel_at> moves{{interiors}};
+    edit_script script{"rooms and roofs", empty_world(2), {}};
+    for (const auto region : {home, east, west}) {
+        auto& body = script.world.residents.emplace_back(walk::level(region, 100, {}, 2));
+        set_tile(body.planes.front().settings, tile_index(10, 10), indoors);
+        set_tile(body.planes.back().settings, tile_index(20, 10), indoors);
+        const auto x = region.rx * tiles::region_edge + 10;
+        body.objects = {stored_object("slate", {x, 10, 1}), stored_object("straw", {x, 10, 1}, 1)};
+    }
+    auto& rows = script.world.catalog.emplace().archetypes;
+    for (const auto* key : {"slate", "straw"})
+        rows.push_back(walk::walkable(key, {1, 1}, {}));
+    for (auto& row : rows)
+        row.is_roof = true;
+    const auto add = [&](std::string name, room_edit change, bool selects_catalog = false) {
+        script.edits.push_back({std::move(name), std::move(change), moves, selects_catalog});
+    };
+    add("plane height", [](product_input& world) { world.header.plane_height = 4.0F; });
+    add("tile size", [](product_input& world) { world.header.tile_size = 2.0F; });
+    add("order of the objects", [](product_input& world) { std::ranges::reverse(resident(world, home).objects); });
+    add("order of the regions", [](product_input& world) { std::ranges::reverse(world.residents); });
+    add("settings", [=](product_input& world) {
+        set_tile(resident(world, home).planes.front().settings, tile_index(11, 10), indoors);
+    });
+    add("roof", [](product_input& world) { catalog_of(world).archetypes.front().is_roof = false; }, true);
+    add("a region goes", [=](product_input& world) {
+        std::erase_if(world.residents, [=](const auto& row) { return row.coord == east; });
+    });
+    return script;
+}
+
 /// One tile of footprint and a deck of 66 tiles. The region that it touches is two regions from its object.
 inline product_input small_footprint_world() { return deck_world({home, {2, 0}}, {1, 1}, strip(-66.0F, 0.0F)); }
 inline constexpr tiles::surface_source small_footprint_deck{{2, 0}, 0, 0, 0};
@@ -437,7 +477,8 @@ inline auto small_footprint_edit() { return put_object({2, 0}, stored_object("de
             side_at_the_bound(),
             radius_at_the_bound(),
             stray_returns(),
-            stray_beside_a_near_change()};
+            stray_beside_a_near_change(),
+            rooms_and_roofs()};
 }
 
 } // namespace khaoz::test::channels

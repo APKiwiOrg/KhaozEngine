@@ -1,8 +1,12 @@
+#include "common/fp_scope.hpp"
 #include "counted_allocations.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_cover_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
 #include "tiles_walk_fixture.hpp"
+#include "worlddata/tiles/cover_objects.hpp"
+#include "worlddata/tiles/cover_surface.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include <algorithm>
@@ -25,9 +29,10 @@ using channels::every_channel;
 using channels::request_of;
 
 struct counted_read {
-    khaoz_status status;
+    khaoz_status status, interiors_status;
     std::size_t allocations;
     region_generations generations;
+    std::uint64_t interiors_generation;
 };
 
 counted_read read_counted(const test::product_publication& world, region_coord region) {
@@ -37,6 +42,8 @@ counted_read read_counted(const test::product_publication& world, region_coord r
     region_read_refusal refusal{};
     const auto before = test::scalar_allocations();
     read.status = read_region_generations(snapshot, request, read.generations, refusal);
+    read.interiors_status = read_world_interiors_generation(snapshot, channels::world_request_of(world.context),
+                                                            read.interiors_generation, refusal);
     read.allocations = test::scalar_allocations() - before;
     return read;
 }
@@ -57,6 +64,13 @@ test::product_input world_with(void (*change)(test::product_input&)) {
     return world;
 }
 
+/// Two regions far from each other with a layer on each plane, and a solid of this length beside them.
+test::product_input planted_world(std::int32_t side) {
+    auto world = test::cover::planted_world({{0, 0}, {3, 0}}, {test::cover::grass_on(), test::cover::grass_on(1)});
+    world.catalog.emplace().archetypes.push_back(test::cover::cover_archetype("beam", {side, 1}));
+    return world;
+}
+
 struct world_case {
     std::string_view name;
     test::product_input input;
@@ -67,7 +81,9 @@ std::vector<world_case> readable_worlds() {
     return {{"small", test::complete_world()},
             {"sparse", sparse_world()},
             {"not near", world_with([](auto& world) { world.catalog->archetypes.front().size_x = 200; })},
-            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front()->x = 500; })}};
+            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front()->x = 500; })},
+            {"planted", planted_world(1)},
+            {"planted, where every region counts", planted_world(100)}};
 }
 
 /// Counts the allocations of a read. The next one starts with its slots still filled.
@@ -99,6 +115,9 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
     auto worlds = readable_worlds();
     worlds.push_back({"unreadable", world_with([](auto& world) { world.residents.front().objects.emplace_back(); }),
                       KHAOZ_ERROR_INVALID_ARGUMENT});
+    auto far_ground = planted_world(1);
+    far_ground.residents.back().planes.front().overlay.emplace(5, std::uint16_t{0});
+    worlds.push_back({"planted, with short ground far away", std::move(far_ground)});
     for (const auto& row : worlds) {
         CAPTURE(row.name);
         test::product_document document;
@@ -114,6 +133,9 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
                 if (region == row.input.residents.front().coord)
                     CHECK(read.status == row.status);
                 CHECK((read.generations.reach != 0) == (read.status == KHAOZ_OK));
+                CHECK((read.generations.cover != 0) == (read.status == KHAOZ_OK));
+                CHECK(read.interiors_status == row.status);
+                CHECK((read.interiors_generation != 0) == (row.status == KHAOZ_OK));
             }
     }
 }
@@ -133,10 +155,12 @@ TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")
         tile_product_cache cache;
         const auto lineage = first.context.expected_lineage;
         const auto described = channels::admitted_description(cache, before, lineage);
+        const auto interiors = channels::admitted_interiors(cache, before, first.context);
         for (const auto region : {row.input.residents.front().coord, row.input.residents.back().coord}) {
             CAPTURE(region.rx);
             products_read read;
-            for (const auto mask : {Height | Ground | Walk, Walk | Reach | Water | Materials, Objects}) {
+            for (const auto mask :
+                 {Height | Ground | Walk, Walk | Reach | Water | Materials, Objects, Cover | CoverFlat}) {
                 read.run(cache, before, request_of(first.context, region, 0, mask));
                 CHECK(read.status == KHAOZ_OK);
                 CHECK(read.allocations != 0);
@@ -156,7 +180,33 @@ TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")
         CHECK(test::scalar_allocations() == start);
         CHECK(status == KHAOZ_OK);
         CHECK((again == described));
+
+        std::shared_ptr<const world_interiors> same;
+        const auto next = test::scalar_allocations();
+        const auto found = read_world_interiors(cache, after, channels::world_request_of(first.context), same, refusal);
+        CHECK(test::scalar_allocations() == next);
+        CHECK(found == KHAOZ_OK);
+        CHECK((same == interiors));
     }
+}
+
+TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
+    std::vector<region_block> residents;
+    for (const std::int32_t rx : {0, 1})
+        residents.emplace_back(test::empty_region({rx, 0}))
+            .planes.front()
+            .settings.emplace(std::size_t{4096}, tile_setting::Indoors);
+    test::product_document document;
+    const auto world = document.publish(test::catalog_world(std::move(residents)));
+    const version_lease snapshot(world.snapshot);
+    const auto fill = std::make_unique<interior_fill>();
+    region_read_refusal refusal{};
+    const auto before = test::scalar_allocations();
+    const auto status = fill_interior(snapshot, world.context.expected_lineage, {5, 5, 0}, *fill, refusal);
+    CHECK(test::scalar_allocations() == before);
+    CHECK(status == KHAOZ_OK);
+    CHECK(fill->tile_count == interior_fill::max_tiles);
+    CHECK(fill->cut_off);
 }
 
 TEST_CASE("ARefusedReadBuildsNothing" * doctest::test_suite("tiles_allocations")) {
@@ -210,11 +260,34 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
         read.run(cache, snapshot, request);
         REQUIRE_FALSE(test::allocation_failure_pending());
         read.check_failed(KHAOZ_ERROR_OUT_OF_MEMORY);
-        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel & ~Archetypes));
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel & ~CoverFlat));
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations == 0);
         read.run(cache, snapshot, request);
         CHECK(read.status == KHAOZ_OK);
         CHECK(read.allocations != 0);
     }
+}
+
+TEST_CASE("ASampleOfALayerAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
+    test::product_document document;
+    const auto world = document.publish(test::complete_world());
+    const auto view = product_view_of(*world.snapshot, product_need::catalog);
+    foliage_rows layers;
+    auto& layer = layers.emplace_back().emplace();
+    layer.width = layer.height = 1;
+    layer.cell_size = layer.edge_fade = 2.0F;
+    layer.door_clearance = 1.0F;
+    layer.origin_x = 3.5F;
+    layer.origin_z = -2.5F;
+    layer.density.emplace(1, std::byte{255});
+    const khaoz::fp::FpScope scope;
+    product_outcome outcome;
+    const auto objects = collect_cover_objects(scope, view, layers, {0, 0}, view.order, outcome);
+    const auto before = test::scalar_allocations();
+    const auto smooth = sample_cover(scope, view, {layer, objects.on(0), true}, {3.5F, -2.5F}, outcome);
+    const auto flat = sample_cover(scope, view, {layer, objects.on(0), false}, {3.5F, -2.5F}, outcome);
+    CHECK(test::scalar_allocations() == before);
+    CHECK_FALSE(outcome.failed());
+    CHECK((smooth.density > 0.0F && flat.density > 0.0F));
 }

@@ -38,6 +38,7 @@ using namespace khaoz::worlddata::tiles;
 using namespace khaoz::worlddata::tiles::tile_channel;
 namespace test = khaoz::test;
 namespace channels = khaoz::test::channels;
+using channels::admitted_interiors;
 using channels::admitted_products;
 using channels::digests_of;
 using channels::every_channel;
@@ -167,6 +168,16 @@ struct region_reader_thread {
         : thread(std::move(at), [this, &cache, &snapshot, request] { answer.read(cache, snapshot, request); }) {}
 };
 
+struct interiors_answer {
+    khaoz_status status = KHAOZ_ERROR_UNSUPPORTED;
+    std::shared_ptr<const world_interiors> interiors;
+    region_read_refusal refusal{{}, region_read_refusal_reason::InvalidMask, true, {1, 1, 1, 1, 1}};
+
+    void read(tile_product_cache& cache, const version_lease& snapshot, const world_read_request& request) noexcept {
+        status = read_world_interiors(cache, snapshot, request, interiors, refusal);
+    }
+};
+
 /// Lets every thread go on before it waits for one of them.
 template <class Reader> class crew {
   public:
@@ -293,6 +304,90 @@ TEST_SUITE("tiles_flights") {
         CHECK((admitted_products(cache, world.before, world.ask(Ground)).ground == ground));
     }
 
+    TEST_CASE("TwoPlanesShareTheBuildOfABatch") {
+        const renamed_world world;
+        tile_product_cache cache;
+        region_crew readers;
+        auto& builder = readers.start(cache, world.before, world.ask(Cover), stop{flight_step::building, Cover});
+        REQUIRE(builder.thread.arrived() == arrival::stopped);
+        auto& upstairs = readers.start(cache, world.before, world.ask(Cover | CoverFlat, home, 1), std::nullopt);
+        CHECK(upstairs.thread.arrived() == arrival::waiting);
+        auto& flat = readers.start(cache, world.before, world.ask(CoverFlat), std::nullopt);
+        CHECK(flat.thread.arrived() == arrival::returned);
+        auto& beside = readers.start(cache, world.before, world.ask(Cover, east), std::nullopt);
+        CHECK(beside.thread.arrived() == arrival::returned);
+        bool retired = false;
+        SUBCASE("which the cache keeps") {}
+        SUBCASE("which a retire of either plane drops") {
+            cache.retire(home, 1, Cover);
+            retired = true;
+        }
+        readers.finish();
+
+        const auto batch = builder.answer.products.cover;
+        REQUIRE((batch != nullptr));
+        CHECK((upstairs.answer.products.cover == batch));
+        CHECK((upstairs.answer.products.cover_flat == flat.answer.products.cover_flat));
+        CHECK(builder.thread.built() == Cover);
+        CHECK(upstairs.thread.built() == 0);
+        CHECK(flat.thread.built() == CoverFlat);
+        CHECK((beside.answer.products.cover != batch));
+        CHECK((admitted_products(cache, world.before, world.ask(Cover, home, 1)).cover == batch) == !retired);
+    }
+
+    TEST_CASE("ReadersShareTheBuildOfTheInteriors") {
+        const renamed_world world;
+        const auto request = channels::world_request_of(world.context);
+        const stop in_build{flight_step::building, interiors_product};
+        tile_product_cache cache;
+        interiors_answer first, second, renamed;
+        SUBCASE("and get one product") {
+            crew<reader_thread> readers;
+            auto& builder = readers.start(in_build, [&] { first.read(cache, world.before, request); });
+            REQUIRE(builder.arrived() == arrival::stopped);
+            auto& waiter = readers.start(std::nullopt, [&] { second.read(cache, world.before, request); });
+            CHECK(waiter.arrived() == arrival::waiting);
+            auto& other = readers.start(std::nullopt, [&] { renamed.read(cache, world.after, request); });
+            CHECK(other.arrived() == arrival::returned);
+            // No bit names them, so nothing here reaches the build.
+            for (const auto region : {home, east})
+                cache.retire(region, 0, ~std::uint32_t{0});
+            readers.finish();
+            CHECK(waiter.built() == 0);
+            for (const auto* answer : {&first, &second, &renamed}) {
+                CHECK(answer->status == KHAOZ_OK);
+                CHECK((answer->interiors == first.interiors));
+            }
+            CHECK((admitted_interiors(cache, world.before, world.context) == first.interiors));
+        }
+        SUBCASE("and a failure, after which the next read builds") {
+            // The builder meets an empty slot that the check has let pass.
+            test::product_document document;
+            auto input = channels::keyed_world({home, east, north});
+            input.residents.at(1).objects.emplace_back();
+            const auto broken = document.publish(input);
+            const version_lease snapshot(broken.snapshot);
+            snapshot->remember(version_fact::interiors_sound);
+            const auto asked = channels::world_request_of(broken.context);
+            crew<reader_thread> readers;
+            auto& builder = readers.start(in_build, [&] { first.read(cache, snapshot, asked); });
+            REQUIRE(builder.arrived() == arrival::stopped);
+            auto& waiter = readers.start(std::nullopt, [&] { second.read(cache, snapshot, asked); });
+            CHECK(waiter.arrived() == arrival::waiting);
+            readers.finish();
+            auto& next = readers.start(std::nullopt, [&] { renamed.read(cache, snapshot, asked); });
+            CHECK(next.arrived() == arrival::returned);
+            readers.finish();
+            CHECK(next.built() == interiors_product);
+            for (const auto* answer : {&first, &second, &renamed}) {
+                CHECK(answer->status == KHAOZ_ERROR_INTERNAL);
+                CHECK((answer->interiors == nullptr));
+                CHECK((answer->refusal.reason == region_read_refusal_reason::None));
+                CHECK_FALSE(answer->refusal.has_key);
+            }
+        }
+    }
+
     TEST_CASE("ALookupThatFoundNothingLooksAgain") {
         const renamed_world world;
         tile_product_cache cache;
@@ -384,7 +479,8 @@ TEST_SUITE("tiles_flights") {
     }
 
     TEST_CASE("WaitersGetTheFailureAndTheNextReadBuilds") {
-        std::uint32_t failing = 0;
+        // Two channels that are built after the failing one.
+        std::uint32_t failing = 0, one = Water, other = Objects;
         khaoz_status failure = KHAOZ_OK, later = KHAOZ_OK;
         std::function<void()> then = [] {};
         auto input = channels::keyed_world({home, east, north});
@@ -396,6 +492,13 @@ TEST_SUITE("tiles_flights") {
         }
         SUBCASE("A builder meets a value that the check has let pass") {
             failing = Reach;
+            failure = later = KHAOZ_ERROR_INTERNAL;
+            input.residents.at(1).objects.emplace_back();
+            past_the_check = true;
+        }
+        SUBCASE("The builder of a batch meets one") {
+            failing = Cover;
+            one = other = CoverFlat;
             failure = later = KHAOZ_ERROR_INTERNAL;
             input.residents.at(1).objects.emplace_back();
             past_the_check = true;
@@ -412,15 +515,15 @@ TEST_SUITE("tiles_flights") {
         auto& builder =
             readers.start(cache, snapshot, ask(Height | failing), stop{flight_step::building, failing, then});
         REQUIRE(builder.thread.arrived() == arrival::stopped);
-        auto& walker = readers.start(cache, snapshot, ask(failing | Water), std::nullopt);
-        auto& looker = readers.start(cache, snapshot, ask(failing | Objects), std::nullopt);
+        auto& walker = readers.start(cache, snapshot, ask(failing | one), std::nullopt);
+        auto& looker = readers.start(cache, snapshot, ask(failing | other), std::nullopt);
         CHECK(walker.thread.arrived() == arrival::waiting);
         CHECK(looker.thread.arrived() == arrival::waiting);
         readers.finish();
         for (const auto* reader : {&builder, &walker, &looker})
             reader->answer.check_failed(failure);
         // Nobody goes on to the channels after the failed one.
-        CHECK(((walker.thread.built() | looker.thread.built()) & (failing | Water | Objects)) == 0);
+        CHECK(((walker.thread.built() | looker.thread.built()) & (failing | one | other)) == 0);
 
         auto& next = readers.start(cache, snapshot, ask(Height | failing), std::nullopt);
         CHECK(next.thread.arrived() == arrival::returned);
@@ -499,7 +602,8 @@ TEST_SUITE("tiles_flights") {
         const renamed_world world;
         tile_product_cache cache, other_cache;
         const auto warm = admitted_products(cache, world.before, world.ask(Walk));
-        const std::vector<region_read_request> requests{world.ask(Walk), world.ask(Ground, east, 1), world.ask(Height)};
+        const std::vector<region_read_request> requests{world.ask(Walk), world.ask(Ground, east, 1), world.ask(Cover),
+                                                        world.ask(Height)};
         auto wrong = world.ask(Walk);
         ++wrong.expected_binding;
         std::vector<region_answer> answers;
@@ -507,7 +611,10 @@ TEST_SUITE("tiles_flights") {
         khaoz_status described_status = KHAOZ_OK;
         std::shared_ptr<const world_description> described;
         region_read_refusal described_refusal{};
+        interiors_answer interiors, wrong_interiors;
         const auto read_inside = [&] {
+            interiors.read(cache, world.before, channels::world_request_of(world.context));
+            wrong_interiors.read(cache, world.before, {world.context.expected_lineage, wrong.expected_binding});
             outside.read(other_cache, world.before, world.ask(Height));
             misasked.read(cache, world.before, wrong);
             described_status = read_world_description(cache, world.before, world.context.expected_lineage, described,
@@ -531,6 +638,12 @@ TEST_SUITE("tiles_flights") {
         CHECK((described == nullptr));
         CHECK((described_refusal.reason == region_read_refusal_reason::ReentrantRead));
         CHECK(described_refusal.request.expected_lineage == world.context.expected_lineage);
+        CHECK(interiors.status == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK((interiors.interiors == nullptr));
+        CHECK((interiors.refusal.reason == region_read_refusal_reason::ReentrantRead));
+        CHECK(interiors.refusal.request.expected_binding == world.context.expected_binding);
+        CHECK(interiors.refusal.request.mask == 0);
+        CHECK((wrong_interiors.refusal.reason == region_read_refusal_reason::WrongCatalog));
         misasked.check_refused(region_read_refusal_reason::WrongCatalog, wrong);
         // Two builds that read each other's cache would wait for good.
         outside.check_refused(region_read_refusal_reason::ReentrantRead, world.ask(Height));

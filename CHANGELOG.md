@@ -80,6 +80,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Unchanged resident map windows keep their accepted CPU plans and GPU handles during replacement.
   Only new or changed windows consume `MaxPlanBytes`, `MaxSelectedResources`, `MaxPatchScopes`,
   `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+- Placement batches share CPU mesh and material payloads by asset, tier and part. A map can fit
+  `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
+  and continue to publication or a later refusal.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

@@ -4882,6 +4882,9 @@ With an unchanged resident source, overlapping windows keep their accepted plans
 `SetWindows`. Publication gives their resources the new epoch. Only new or changed plans consume preparation
 allowances, including `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` and foliage context limits.
 The accepted payload stays resident and the lower preparation demand reduces peak CPU bytes.
+Repeated placements share their decoded CPU mesh and material maps within each batch. Their lower
+byte demand can fit `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` where a map previously refused, exposing a later limit if one binds.
 Preparation charges `MaxResidentCpuBytes` before allocating, and returns unused credit between windows.
 `MaxQueuedBytes` still bounds queued allowances and preparation alongside `MaxPreparedBytes` and
 `MaxPlanBytes`. A replacement can fit the resident ceiling and continue to publication or a later refusal.

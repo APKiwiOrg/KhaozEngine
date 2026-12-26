@@ -118,6 +118,11 @@ retain annotation identities without adding visible labels. Register every part 
 recording. Geometry is already in metres. Effective placement poses compose once in anchor-local space.
 The typed recorder and `PropRenderer.DrawNative` share N-tier selection and complementary coverage.
 
+Placements in a batch share one CPU mesh and set of material maps per decoded asset, tier and part.
+Each placement retains its own resource key and upload. The shared payload lowers demand against
+`MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling and `MaxResidentCpuBytes`.
+A map can fit an allowance that previously refused it and continue to publication or reach a later refusal.
+
 Each selected HLOD layer partitions its frozen inventory into native regions of 64 document tiles per edge.
 The region edge is `64 * TileSize` metres. Regions exceeding 1024 m split into `n * n` equal sub-cells,
 where `n = ceil(64 * TileSize / 1024)`, aligned with the region grid. Assignment uses the precise binary64

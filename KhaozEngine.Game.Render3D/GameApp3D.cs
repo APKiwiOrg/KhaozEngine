@@ -32,7 +32,6 @@ namespace KhaozEngine.Game
         protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null)
             : base(ValidateRendererOption(options))
         {
-            CrashReport.Note("renderer", null);
             try
             {
                 _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);
@@ -55,6 +54,7 @@ namespace KhaozEngine.Game
 
         static GameAppOptions ValidateRendererOption(in GameAppOptions options)
         {
+            CrashReport.Note("renderer", null);
             if (options.Renderer is { } renderer && !Enum.IsDefined(renderer))
                 throw new ArgumentOutOfRangeException(nameof(GameAppOptions.Renderer), renderer,
                     "Choose the managed or native renderer.");

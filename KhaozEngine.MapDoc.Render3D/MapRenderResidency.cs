@@ -3,6 +3,7 @@ using DemandDiagnostics = KhaozEngine.Diagnostics.CapacityDemandDiagnostics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.MapDoc.Editing;
@@ -20,9 +21,10 @@ public sealed partial class MapRenderResidency : IDisposable
     readonly MapRenderBudgets _budgets;
     readonly MapRenderAdmission _admission;
     readonly MapRenderBuildQueue _queue;
+    readonly MapPreparationResidentOwners _residentOwners = new();
     readonly Dictionary<MapSceneData, MapRenderAdmission.CpuLease> _metadataCharges = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<MapAssetExtentProofSet, MapRenderAdmission.CpuLease> _proofCharges = new(ReferenceEqualityComparer.Instance);
-    readonly Dictionary<MapAssetClosure, MapRenderAdmission.CpuLease> _encodedCharges = new(ReferenceEqualityComparer.Instance);
+    readonly ConditionalWeakTable<MapAssetClosure, MapRenderAdmission.CpuLease> _encodedCharges = new();
     readonly List<Pending> _cancelled = [];
     readonly Queue<Owner> _retired = new();
     readonly Dictionary<Identity, Owner> _owners = new();
@@ -64,7 +66,7 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             RequireLive(); long epoch = checked(_transition.Epoch + 1);
             CancelPending();
-            DrainCancelled(); AssetCache.TryTrim(); TrimRetention();
+            DrainCancelled(); TrimRetention();
             try
             {
                 Validate(proposal);
@@ -174,6 +176,18 @@ public sealed partial class MapRenderResidency : IDisposable
     }
     MapRenderPlan[] Build(Pending pending, long bytes, MapRenderAdmission.CpuLease lease, CancellationToken token)
     {
+        try { return BuildOnce(pending, bytes, lease, token); }
+        catch (Exception error) when (MapSceneCapacity.From(error)?.LimitName == nameof(MapRenderBudgets.MaxResidentCpuBytes))
+        {
+            lease.ReduceTo(0);
+            token.ThrowIfCancellationRequested();
+            // Matching cached bytes may still own another closure until the failed build drops its reader.
+            if (!AssetCache.TryTrimInputsFromOtherClosures(pending.State.Closure)) throw;
+            return BuildOnce(pending, bytes, lease, token);
+        }
+    }
+    MapRenderPlan[] BuildOnce(Pending pending, long bytes, MapRenderAdmission.CpuLease lease, CancellationToken token)
+    {
         var plans = new List<MapRenderPlan>();
         var seenScopes = new HashSet<string>(StringComparer.Ordinal);
         var source = pending.State.Source;
@@ -181,7 +195,8 @@ public sealed partial class MapRenderResidency : IDisposable
         string buildName = bytes < source.Data.Limits.MaxPreparedBytes && bytes == _budgets.MaxQueuedBytes ? nameof(MapRenderBudgets.MaxQueuedBytes) : nameof(MapSceneLimits.MaxPreparedBytes);
         if (DemandDiagnostics.IsObserved) DeriveBuild(buildLimits, buildName, source.Data.Limits);
         var charge = new MapRenderBuildCharge(lease, AssetCache, token);
-        var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName) { FundResident = charge.Fund };
+        var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName)
+        { FundResident = charge.Fund, ResidentOwners = _residentOwners };
         if (ObserveBuildChargeForTests is { } observe) admission.ResidentAllocationObserved = bytes => observe(bytes, lease.Bytes);
         using var buildDemandScope = DemandDiagnostics.Enter(admission, "MapRenderResidency.Build");
         using var activation = admission.Enter();
@@ -446,7 +461,7 @@ public sealed partial class MapRenderResidency : IDisposable
             _accepted?.Dispose(); _accepted = null;
             _recording.Clear(); _recordingCharge?.Dispose(); _recordingCharge = null; _recordingCapacity = 0;
             if (_cancelled.Count == 0) AssetCache.Dispose(); else AssetCache.TryTrim();
-            foreach (var lease in _metadataCharges.Values.Concat(_proofCharges.Values).Concat(_encodedCharges.Values)) lease.Dispose();
+            foreach (var lease in _metadataCharges.Values.Concat(_proofCharges.Values)) lease.Dispose();
             _metadataCharges.Clear(); _proofCharges.Clear(); _encodedCharges.Clear();
         }
     }
@@ -457,7 +472,7 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             metadata = Retain(_metadataCharges, state.Source.Data, state.Source.Data.CaptureWork.RetainedBytes);
             proof = Retain(_proofCharges, state.Extents, state.Extents.MetadataBytes);
-            encoded = Retain(_encodedCharges, state.Closure, state.Closure.CapturedResources.Sum(r => (long)r.ByteLength));
+            encoded = RetainEncoded(state.Closure);
             return new(metadata, proof, encoded);
         }
         catch { metadata?.Dispose(); proof?.Dispose(); encoded?.Dispose(); TrimRetention(); throw; }
@@ -471,9 +486,18 @@ public sealed partial class MapRenderResidency : IDisposable
             return lease.Retain();
         }
     }
+    MapRenderAdmission.CpuLease RetainEncoded(MapAssetClosure closure)
+    {
+        // The index must not keep encoded credit alive after the last source or cache reader releases it.
+        if (_encodedCharges.TryGetValue(closure, out var previous) && previous.TryRetainLive() is { } retained)
+            return retained;
+        var lease = _admission.ReserveCpu(closure.CapturedResources.Sum(r => (long)r.ByteLength));
+        _encodedCharges.AddOrUpdate(closure, lease);
+        return lease;
+    }
     void TrimRetention()
     {
-        Trim(_metadataCharges); Trim(_proofCharges); Trim(_encodedCharges);
+        Trim(_metadataCharges); Trim(_proofCharges);
         static void Trim<T>(Dictionary<T, MapRenderAdmission.CpuLease> entries) where T : notnull
         {
             foreach (var pair in entries)

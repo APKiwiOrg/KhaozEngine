@@ -114,6 +114,43 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void FinishedSupersededJob_LeavesItsDecodedInputsForTheReplacement()
+    {
+        using var fixture = ResidencyFixture.Placement();
+        var state = fixture.State(ResidencyFixture.Window());
+        var scheduler = new ResidencyScheduler();
+        using var residency = new MapRenderResidency(state, new ResidencyDevice(), null, scheduler);
+        scheduler.RunAll();
+        Assert.Null(residency.CurrentTransition.AcceptedWitness);
+        residency.RequestReplacement(state with { DecodeLimits = new(MaxPeakBytes: 0) });
+        scheduler.RunAll();
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.NotEmpty(ResidencyFixture.Draw(residency).Draws);
+    }
+
+    [Fact]
+    public void BorrowedResidentInventory_KeepsTheChargeAfterTheOriginalAdmissionReleasesIt()
+    {
+        var residency = new MapRenderAdmission(new(MaxResidentCpuBytes: 100));
+        var owners = new MapPreparationResidentOwners();
+        var original = new MapSceneAdmission(new()) { ResidentOwners = owners };
+        var identity = new object();
+        using var owned = MapPreparationInventory.Acquire(original, [(identity, 80)]);
+        owned.TransferResidentOwnership(residency.ReserveCpu);
+
+        var next = new MapSceneAdmission(new(MaxPreparedBytes: 80)) { ResidentOwners = owners };
+        using var borrowingWindow = next.LimitPreparation(80);
+        using var borrowed = MapPreparationInventory.Acquire(next, [(identity, 80)]);
+        owned.Dispose();
+        Assert.Equal(80, residency.CpuBytes);
+        Assert.Equal(80, next.RetainedBytes);
+        Assert.Equal(0, next.PreparationBytesForResidency);
+        borrowed.Dispose();
+        Assert.Equal(0, residency.CpuBytes);
+        Assert.Equal(0, next.RetainedBytes);
+    }
+
+    [Fact]
     public void FinalSettlement_RequestsAdditionalRetainedBytesThroughResidentAdmission()
     {
         var residency = new MapRenderAdmission(new(MaxResidentCpuBytes: 100));

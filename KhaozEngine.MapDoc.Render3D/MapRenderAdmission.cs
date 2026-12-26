@@ -100,6 +100,15 @@ public sealed class MapRenderAdmission
                 return new(_shared);
             }
         }
+        internal CpuLease? TryRetainLive()
+        {
+            lock (_shared.Gate)
+            {
+                if (_shared.Owners == 0) return null;
+                checked { _shared.Owners++; }
+                return new(_shared);
+            }
+        }
         internal CpuLease Split(long value)
         {
             lock (_shared.Gate)

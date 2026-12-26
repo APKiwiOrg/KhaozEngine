@@ -31,6 +31,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal long RetainedBytes => _bytes.RetainedBytes;
     internal long PreparationBytesForResidency => _bytes.PreparationBytesForResidency;
     internal Func<long, long, bool, bool>? FundResident { get => _bytes.FundResident; set => _bytes.FundResident = value; }
+    internal MapPreparationResidentOwners? ResidentOwners { get; init; }
     internal Action<long>? ResidentAllocationObserved { set => _bytes.ResidentAllocationObserved = value; }
     internal long PeakBytes => _bytes.PeakBytes;
     internal void ReportRetained() => _bytes.ReportRetained();

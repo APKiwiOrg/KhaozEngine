@@ -19,6 +19,7 @@ internal sealed class MapPreparationReservation : IDisposable
     MapPreparationDependencies? _dependencies;
     internal long OwnedBytes => _bytes;
     internal long Bytes => checked(_bytes + (_dependencies?.Bytes ?? 0));
+    internal MapPreparationReservation WorkspaceInSameWindow() => new(_ledger, _window, false, Admission);
     internal long SharedProductBytes(HashSet<object>? seen = null) => _dependencies?.SharedProductBytes(seen) ?? 0;
     internal object WindowIdentity => (object?)_window ?? _ledger;
     internal long DependOnProduct(IMapPreparationSharedProduct product) => (_dependencies ??= new()).AddProduct(this, product);
@@ -100,12 +101,13 @@ internal sealed class MapPreparationReservation : IDisposable
     internal long IndependentBytes => _bytes - _alreadyResident;
     internal long ExternallyFundedBytes => _alreadyResident;
     internal void TransferResidentDependencies(Func<long, IDisposable> retain) => _dependencies?.TransferResidentOwnership(retain);
-    internal void TransferResidentOwnership(Func<long, IDisposable> retain)
+    internal void TransferResidentOwnership(object identity, Func<long, IDisposable> retain)
     {
         if (_residentOwner is not null || IndependentBytes == 0) return;
-        _residentOwner = retain(IndependentBytes);
-        MarkAlreadyResident();
+        OwnResident(Admission.ResidentOwners?.Register(identity, IndependentBytes, retain) ?? retain(IndependentBytes));
     }
+    internal void OwnResident(IDisposable owner)
+    { _residentOwner = owner; MarkAlreadyResident(); }
     long TransferResident(long bytes)
     {
         long moved = Math.Min(bytes, _alreadyResident);

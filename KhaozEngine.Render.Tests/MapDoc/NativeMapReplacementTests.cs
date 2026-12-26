@@ -17,6 +17,67 @@ namespace KhaozEngine.Tests.MapDoc;
 public sealed class NativeMapReplacementTests
 {
     [Fact]
+    [Trait("Issue", "1649")]
+    public void InvalidatedAcceptedFoliage_BorrowsThePaidContextAtTheResidentPeak()
+    {
+        using var fixture = ResidencyFixture.Foliage();
+        var state = fixture.FoliageState();
+        var scheduler = new ResidencyScheduler();
+        long peak = 0;
+        var device = new ResidencyDevice { UploadCpuBytes = 0 };
+        using (var reference = new MapRenderResidency(state, device, null, scheduler))
+        {
+            reference.ObserveBuildChargeForTests = (live, held) =>
+                peak = Math.Max(peak, reference.Lifetime.CpuBytes - held + live);
+            ResidencyFixture.Complete(reference, scheduler);
+            long initialPeak = Math.Max(peak, reference.Lifetime.CpuBytes);
+            peak = reference.Lifetime.CpuBytes;
+            Rebuild(reference);
+            Assert.True(peak >= initialPeak);
+        }
+        using var exact = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 },
+            new(MaxResidentCpuBytes: peak), scheduler);
+        ResidencyFixture.Complete(exact, scheduler);
+        Rebuild(exact);
+
+        void Rebuild(MapRenderResidency residency)
+        {
+            var original = Assert.Single(residency.AcceptedPlans);
+            var context = original.FoliageContext;
+            var dependency = context.ProductForTests.CapturedContext;
+            var cache = MapFoliageRenderCache.For(context);
+            long before = cache.GenerationCalls;
+            bool borrowed = false;
+            var observe = residency.ObserveBuildChargeForTests;
+            residency.ObserveBuildChargeForTests = (live, held) =>
+            {
+                observe?.Invoke(live, held);
+                if (MapPreparationInventory.InventoryForTests(MapSceneAdmission.Current!, dependency) is not { } view) return;
+                borrowed = true;
+                Assert.Equal(dependency.InventoryBytes, view.Logical);
+                Assert.Equal(0, view.Build);
+            };
+            bool settled = false;
+            residency.ObserveBuildInventoryForTests = (building, ledger, final) =>
+            {
+                if (!final) return;
+                var audit = MapRenderInventoryAudit.Count(residency, [state], [original], building);
+                Assert.Equal(audit.BuildingPlans, ledger);
+                Assert.Equal(audit.Total, residency.Lifetime.CpuBytes);
+                settled = true;
+            };
+            residency.Invalidate(state, new(null, null, [], [], [], [], MapNativeInvalidation.Foliage)
+            { FoliageLayers = [new("cover", null, null)] });
+            ResidencyFixture.Complete(residency, scheduler);
+            Assert.True(borrowed);
+            Assert.True(settled);
+            Assert.True(cache.GenerationCalls > before);
+            Assert.Same(context, Assert.Single(residency.AcceptedPlans).FoliageContext);
+            Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans), residency.Lifetime.CpuBytes);
+        }
+    }
+
+    [Fact]
     public void PolicyOnlyReplacement_KeepsTheCapturedContextCharged()
     {
         using var f = ResidencyFixture.Placement();

@@ -215,10 +215,19 @@ class Writers(unittest.TestCase):
         for parts, group in (([checks, checks], {}), ([suite], full), ([checks, suite], full)):
             with mock.patch("subprocess.run") as run:
                 Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
-            self.assertEqual(run.call_args.args[0], ["build-slot", "job", "--file", str(self.folder / "job.json")])
-            file = read_json(self.folder / "job.json")
+            self.assertEqual(run.call_args.args[0], ["build-slot", "job", "--file", str(self.folder / "job-1.json")])
+            file = read_json(self.folder / "job-1.json")
             self.assertEqual((file.pop("name"), file.pop("failFast"), file.pop("parts").keys(), file),
                              ("native-gate", False, {part.name for part in parts}, group))
+
+    def test_a_plan_of_many_parts_runs_as_jobs_that_follow_each_other(self):
+        parts = [Part("build", "build", []), *(Part(f"lint-{number}", "lint", [], needs=["build"]) for number in range(120))]
+        with mock.patch("subprocess.run") as run:
+            Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
+        files = [read_json(Path(call.args[0][-1]))["parts"] for call in run.call_args_list]
+        self.assertEqual([len(file) for file in files], [100, 21])
+        self.assertEqual({name for file in files for name in file}, {part.name for part in parts})
+        self.assertEqual([file["lint-1" if number == 0 else "lint-110"].get("needs") for number, file in enumerate(files)], [["build"], None])
 
     def test_a_command_that_passed_leaves_nothing_running(self):
         with open(self.folder / "lock", "w", encoding="utf-8") as lock, Children(lock) as children:

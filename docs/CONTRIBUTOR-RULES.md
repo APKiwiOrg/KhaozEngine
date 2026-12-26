@@ -382,10 +382,10 @@ New files count before `git add`, file modes count, and of your own Git settings
 - `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
   `step or suite: test => text of the failure`, and the text is required. Another text still fails, and the report
   counts what was tolerated.
-- With `build-slot` on `PATH`, the parts run side by side as one job. Without it, or inside a slot, they run one after
-  another. The job turns that tool's own result cache off, because the receipts know more of what a step read. A job
-  with managed or GPU suites waits for any other full suite of the engine on the machine. One of native tests and lint
-  alone does not.
+- With `build-slot` on `PATH`, the parts run side by side as one job, or as jobs of 100 parts that follow each other.
+  Without it, or inside a slot, they run one after another. A job turns that tool's own result cache off, because the
+  receipts know more of what a step read. A job with managed or GPU suites waits for any other full suite of the engine
+  on the machine. One of native tests and lint alone does not.
 
 The gate leaves these to hosted CI: the builds of other hosts, GCC and MSVC, sanitizers, packing and packed players,
 windowed tests, tests of the categories `LiveSocket` and `Diagnostic` that no GPU suite takes, and the renderer cost

@@ -11,6 +11,8 @@ SCRIPT = "scripts/native-gate.py"
 # A machine runs one full suite of the engine at a time, whichever worktree starts it.
 FULL_SUITE = {"exclusive": "full-suite:APKiwiOrg/KhaozEngine", "heavyWork": True}
 SUITES = ("managed-", "gpu-")
+# A job file holds no more.
+MOST_PARTS = 100
 
 
 def part_command(plan, part):
@@ -23,8 +25,9 @@ def job(parts, plan):
     for part in parts:
         # A later run reads the receipts of a part, and those know the headers and projects a step read.
         entry = {"kind": part.kind, "run": part_command(plan, part.name), "cache": False}
-        if part.needs:
-            entry["needs"] = part.needs
+        # What an earlier job ran has ended, and a test checks for itself that its build passed.
+        if needs := [other.name for other in parts if other.name in part.needs]:
+            entry["needs"] = needs
         entries[part.name] = entry
     return {"name": "native-gate", "failFast": False, **(FULL_SUITE if has_suites(parts) else {}), "parts": entries}
 
@@ -74,9 +77,10 @@ class Job(Slots):
         if len(parts) == 1 and not has_suites(parts):
             super().run(parts, plan)
             return
-        file = plan.with_name("job.json")
-        write_json(file, job(parts, plan))
-        subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root)
+        for start in range(0, len(parts), MOST_PARTS):
+            file = plan.with_name(f"job-{start // MOST_PARTS + 1}.json")
+            write_json(file, job(parts[start:start + MOST_PARTS], plan))
+            subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root)
 
 
 def choose_runner(root, ci):

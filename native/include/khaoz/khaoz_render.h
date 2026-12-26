@@ -84,6 +84,7 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
     /* descriptor_value is the style row. expected is the sample count, actual is the range end. */
     KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
+    KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */
@@ -1198,32 +1199,33 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
+/* Required for display billboards, beams and trails. The caller retains the cached display basis. */
 typedef struct khaoz_render_effect_settings {
-    float camera_forward[3];
-    uint32_t billboard_basis_valid;
+    float camera_forward[3];        /* Raw forward of this view. */
+    uint32_t billboard_basis_valid; /* 1 after the first additive billboard or first recorded billboard view. */
     float billboard_right[3];
-    uint32_t reserved0;
+    uint32_t reserved0; /* Zero. */
     float billboard_up[3];
-    uint32_t reserved1;
+    uint32_t reserved1; /* Zero. */
 } khaoz_render_effect_settings;
 
 typedef struct khaoz_render_display_billboard {
-    float center[3];
-    float size;
+    float center[3]; /* Absolute world position. */
+    float size;      /* Half-size in world units. */
     float color[4];
-    uint32_t additive;
-    uint32_t reserved[3];
+    uint32_t additive;    /* 0 alpha, 1 additive. */
+    uint32_t reserved[3]; /* Zero. */
 } khaoz_render_display_billboard;
 
 typedef struct khaoz_render_beam {
-    float a[3];
-    float width;
-    float b[3];
-    uint32_t reserved;
+    float a[3];        /* Absolute world endpoint. */
+    float width;       /* Full width in world units. */
+    float b[3];        /* Absolute world endpoint. */
+    uint32_t reserved; /* Zero. */
     float core[4];
     float glow[4];
-    float shape[4];
-    float animation[4];
+    float shape[4];     /* Core fraction of half-width, glow exponent, taper fraction of length, zero. */
+    float animation[4]; /* Pulse radians/sec, pulse amplitude fraction, scroll cycles/sec, zero. */
 } khaoz_render_beam;
 
 typedef struct khaoz_render_trail_style {
@@ -1231,12 +1233,12 @@ typedef struct khaoz_render_trail_style {
     float soft_edge;
     uint32_t first_sample;
     uint32_t sample_count;
-    uint32_t additive;
+    uint32_t additive; /* 0 alpha, 1 additive. */
 } khaoz_render_trail_style;
 
 typedef struct khaoz_render_trail_sample {
-    float position[3];
-    float half_width;
+    float position[3]; /* Absolute world position. */
+    float half_width;  /* In world units. */
     float facing[3];
     float alpha;
 } khaoz_render_trail_sample;

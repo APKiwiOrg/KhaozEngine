@@ -33,13 +33,14 @@ std::optional<effect_row_error> check_effect_rows(const frame_packet& packet, bo
         if (style.additive > 1)
             return effect_row_error{block, KHAOZ_RENDER_REASON_EFFECT_BLEND, index, 1, style.additive};
         if (style.sample_count < 2)
-            return effect_row_error{block, KHAOZ_RENDER_REASON_BLOCK_COUNT, index, 2, style.sample_count};
+            return effect_row_error{block, KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT, index, 2, style.sample_count};
         const auto end = uint64_t{style.first_sample} + style.sample_count;
         if (end > samples)
             return effect_row_error{block, KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE, index, samples, end};
         const auto left = items_left(6 * sizeof(trail_vertex), segments);
         if (style.sample_count - 1 > left)
-            return effect_row_error{block, KHAOZ_RENDER_REASON_BLOCK_COUNT, index, left, style.sample_count - 1};
+            return effect_row_error{block, KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT, index, left,
+                                    style.sample_count - 1};
         segments += style.sample_count - 1;
     }
     return std::nullopt;

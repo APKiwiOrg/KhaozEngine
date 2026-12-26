@@ -46,6 +46,25 @@ public sealed class NativeRendererRefusalTests
         Assert.Equal(37ul, refusal.RendererToken);
     }
 
+    [Theory]
+    [InlineData((uint)KHAOZ_RENDER_REASON_EFFECT_BLEND, 43u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE, 45u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT, 45u)]
+    public void MalformedEffectRowsKeepTheirPacketIdentifiers(uint reason, uint kind)
+    {
+        var details = new khaoz_render_refusal
+        {
+            reason = reason, block_index = 3, block_kind = kind, descriptor_value = 2,
+            expected = 4, actual = 1,
+        };
+        var refusal = new NativeRenderFailure((int)KHAOZ_ERROR_INVALID_ARGUMENT, details,
+            GpuBackendKind.VulkanNative).ToException();
+
+        Assert.Equal(NativeRendererRefusal.PacketMalformed, refusal.Reason);
+        Assert.Equal((3u, kind, 2u), (refusal.PacketBlockIndex, refusal.PacketBlockKind, refusal.DescriptorValue));
+        Assert.Equal((4ul, 1ul), (refusal.Expected, refusal.Actual));
+    }
+
     [Fact]
     public void ASkinThatLeavesItsPaletteNamesTheVertexAndTheMesh()
     {

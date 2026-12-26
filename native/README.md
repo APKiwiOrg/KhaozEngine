@@ -1384,7 +1384,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals, water, depth-tested debug lines, then the distortion field.
+3. Beams, trails and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1426,8 +1426,12 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display billboards (feature 22) use 48-byte rows in block 43 and the 48-byte shared effect
-settings in block 42. Rows carry absolute centres, half-size, tint and blend. Additive sprites
+Display billboards, beams and trails require the 48-byte effect settings in block 42. Supply the
+raw camera forward of the current view. Supply the saved display billboard right and up with
+the valid flag once the first additive submission or the first recorded billboard view sets
+that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
+
+Display billboards (feature 22) use 48-byte rows in block 43. Rows carry absolute centres, half-size in world units, tint and blend (0 alpha, 1 additive). Additive sprites
 draw in submission order, then alpha sprites draw far to near using absolute camera depth.
 Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
 views after its first use in a Begin, including when an additive submission captures it early.
@@ -1435,15 +1439,18 @@ Native expands the sorted rows after rebasing. Prepared image 62 contains the re
 vertices in draw order. The draws use the host target and the unjittered display matrix after
 display lines, with fog evaluated per blend.
 
-Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints and resolved
-width, colours, shape and animation. Native rebases the ends and skips rows that become
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
+in world units, colours, shape and animation. The shape lanes carry core fraction of the
+half-width, glow falloff exponent, end taper fraction of length and zero. The animation lanes
+carry pulse speed in radians per second, pulse amplitude fraction, scroll speed in cycles per
+second and zero. Native rebases the ends and skips rows that become
 degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
 the model colour after the temporal opaque copy, testing depth and preserving every other
 attachment. The pipeline uses the motion shader when the model target has motion.
 
 Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
-names a contiguous range of at least two samples. The sample position is absolute, with half-width,
-facing and alpha carried alongside it. Native rebases before building corners from neighbouring samples
+names a contiguous range of at least two samples and a blend (0 alpha, 1 additive). Each sample
+carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
 and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
 The passes share the beam depth and attachment rules, and use each blend's fog uniform.
 

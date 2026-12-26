@@ -1591,19 +1591,20 @@ and depth writes off, and reads the resolved scene depth. `water.clipmap` does t
 vertex. Both read the scene depth or a bilinear optics field. `water.triangle` and `water.clipmap-triangle`
 have the same vertices and read a triangle field. Each program is created for the first frame that draws a
 plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
-each program and optics field. A field's set leaves with the first record in which no queued plane names the
-field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
-rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
-map when it has ocean water, and black one-texel textures for the parts that are off.
+each program and optics field. A field's set leaves with the release of the field, or before that with the first
+record in which no queued plane names it, and all sets are replaced when a row they share changes. The sets take the
+frame, cascade and atmosphere rows of the rigid set once every pass has published them. They bind the bathymetry when
+the view has one, the ocean map when it has ocean water, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
 `recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
 
 Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
 model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
 the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. A frame looks the set up
-once for each mesh, because that search passes every set of the renderer, however many surfaces show the mesh. The set leaves with
-the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
-not drawn, and the ones behind it keep their slots.
+once for each mesh, because that search passes every set of the renderer, however many surfaces show the mesh. The set
+leaves with the release of the mesh, or before that with the first record in which no surface names it. So a pool that
+was drawn gives its domain back with its reservation, also when no view follows. A surface whose key has no live mesh or
+whose mesh has no domain is not drawn, and the ones behind it keep their slots.
 
 A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
 Directly before the water pass, a frame with such a plane or bounded surface copies the scene color, whether or not

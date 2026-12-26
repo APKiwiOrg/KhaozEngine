@@ -23,10 +23,12 @@ public readonly struct CoverageEquipmentDraw
     internal int Slice { get; }
 }
 
-/// <summary>Refuses a foreign, stale or changed coverage descriptor before any queue or palette write.</summary>
+/// <summary>Refuses a coverage operation before it can publish a host, queue draw data or write a palette.</summary>
 public sealed class CoverageFrameStateException : InvalidOperationException
 {
-    public CoverageFrameStateException(CoverageFailure failure) : base("Coverage descriptor does not match its live frozen preparation.")
+    public CoverageFrameStateException(CoverageFailure failure) : base(failure.Code == CoverageFailureCode.UnsupportedAdapter
+        ? "The scene's renderer cannot create equipment coverage."
+        : "Coverage descriptor does not match its live frozen preparation.")
     {
         if (failure.IsSuccess) throw new ArgumentException("A refusal requires a failure.", nameof(failure));
         Failure = failure;

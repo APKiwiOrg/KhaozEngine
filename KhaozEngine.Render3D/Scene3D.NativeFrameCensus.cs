@@ -72,7 +72,7 @@ public sealed partial class Scene3D
     void AddGeometryFeatures(ref NativeFrameFeatures features)
     {
         AddSkinnedFeatures(ref features);
-        features.AddWhen(HasLiveCoverage(), Coverage);
+        features.AddWhen(_nativeRenderer is null && HasLiveCoverage(), Coverage);
         AddFoliageFeatures(ref features);
         features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 

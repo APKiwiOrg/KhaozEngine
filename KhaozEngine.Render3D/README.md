@@ -39,7 +39,9 @@ The native path sends the scene inputs through the [native packet contract](../n
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
-Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
+Overlays, silhouettes, outlines and foliage require live meshes to contribute feature bits.
+Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter` on native scenes. Submit the ordinary
+host draw with an empty coverage token. The attachment and tile world bindings return the same failure.
 Rigid and skinned draws take clustered point lights and point shadows natively through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.

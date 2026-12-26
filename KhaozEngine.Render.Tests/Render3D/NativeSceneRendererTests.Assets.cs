@@ -64,11 +64,12 @@ public sealed partial class NativeSceneRendererTests
         Assert.NotEqual(0ul, scene.NativeTextureToken(scene.LoadTexture(png)));
 
         var atlas = scene.LoadTexture(pixels, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
-        Assert.Equal(NativeResourceGap.Texture, scene.NativeResource(scene.LoadMesh(box, atlas)).Gap);
+        Assert.NotEqual(0ul, scene.NativeTextureToken(atlas));
+        Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, atlas)).Token);
         var surface = scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, normal: albedo));
         Assert.NotEqual(0ul, scene.NativeResource(surface).Token);
-        Assert.Equal(NativeResourceGap.Texture,
-            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Gap);
+        Assert.NotEqual(0ul,
+            scene.NativeResource(scene.LoadMesh(box, new Scene3D.SurfaceMaps(default, roughness: atlas))).Token);
         var maps = new GltfMaterialMaps(new DecodedImage(pixels, 1, 1), null, null);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, maps)).Token);
         var prop = scene.LoadProp([new(box, maps), new(MeshPrimitives.Tile(), default)]);

@@ -174,6 +174,7 @@ public sealed partial class NativeSceneRendererTests
         scene.Post.Water.SeaState.CascadeResolution = 32;
         scene.Post.Water.GridMode = grid;
         scene.Post.Water.Bathymetry = new WaterBathymetry(8, 0f, 0f, 4f);
+        var billboardTexture = scene.LoadTexture([100, 230, 210, 255], 1, 1, TextureMipPolicy.None);
         var meadow = scene.CreateFoliageBatch([new FoliageInstance(mesh, Matrix4x4.Identity, .2f, CastsShadows: true), new FoliageInstance(prop.Parts[3], Matrix4x4.Identity, .4f)]);
         var breeze = new FoliageRenderSettings { WindStrength = .5f };
         FoliageInteractor[] walkers = [new FoliageInteractor(Vector3.UnitX, 2f)];
@@ -199,6 +200,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
             scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
             NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
+            scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+            scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
             scene.EffectTimeSeconds = frame / 64f;
             scene.PrepareFrame(Width, Height);
             using (GpuRecording.Open(device, commands, nameof(AssertWarmFrameAllocation)))
@@ -232,6 +235,8 @@ public sealed partial class NativeSceneRendererTests
             scene.DebugFilledQuad(Vector3.Zero, .25f, Color.White);
             scene.DebugWireCircle(Vector3.Zero, Vector3.UnitY, .45f, Color.White);
             NativeRendererVertexEffectsTests.DrawVertexEffects(scene, Vector3.Zero);
+            scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
+            scene.DrawBillboard(billboardTexture, Vector3.Zero, .35f, Color.White);
             scene.EffectTimeSeconds = 3 / 64f;
             drawBytes = GC.GetAllocatedBytesForCurrentThread() - before;
             before = GC.GetAllocatedBytesForCurrentThread();

@@ -45,11 +45,12 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     internal static bool UsesExtendedMaterial(in Scene3D.SurfaceMaps maps) => maps.Normal.IsValid || maps.Roughness.IsValid ||
         maps.Emissive.IsValid || maps.EmissiveFactor != Vector3.Zero;
 
-    internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
+    internal static uint TextureKey(int slot) => checked((uint)slot + 1);
+
+    internal void LoadTexture(int slot, byte[] rgba, int width, int height, uint levels)
     {
-        if (policy != TextureMipPolicy.Full && policy != TextureMipPolicy.None) return;
         _textures.EnsureCapacity(_textures.Count + 1);
-        ulong token = renderer.CreateTexture(rgba.AsSpan(0, checked(width * height * 4)), width, height, policy);
+        ulong token = renderer.CreateTexture(TextureKey(slot), rgba.AsSpan(0, checked(width * height * 4)), width, height, levels);
         try { _textures.Add(slot, new TextureAsset(token)); }
         catch { renderer.ReleaseAsset(token); throw; }
     }
@@ -155,7 +156,9 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     /// <summary>Unloads the texture of a slot if this renderer holds it, and settles the lease once it is destroyed.</summary>
     internal bool RetireTexture(int slot, GpuRetireQueue retire, SceneUploadLease? lease = null)
     {
-        if (!_textures.Remove(slot, out var texture)) return false;
+        if (!_textures.TryGetValue(slot, out var texture)) return false;
+        renderer.UnpublishTexture(texture.Token);
+        _textures.Remove(slot);
         texture.Unloaded = true;
         texture.Lease = lease;
         if (texture.References == 0)

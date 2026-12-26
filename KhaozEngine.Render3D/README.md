@@ -163,8 +163,8 @@ window framebuffer before recording later passes. Each pass binds its own pipeli
 On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
-With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None` to the native renderer. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+With the native renderer selected, `LoadTexture` uploads RGBA8 textures with the same mip count as
+managed for `Full`, `None` and `AtlasGrid`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
 `GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
 A replacement allocation failure keeps the previous sets and logs once. Check
 `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
@@ -182,7 +182,8 @@ loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing 
 The last reference retires the native texture through the host-aware queue.
 A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
-A texture unloaded ahead of its dependent meshes stays resident until those meshes retire, and with it
+Texture unload removes its packet key immediately. A texture unloaded ahead of its dependent meshes
+stays resident until those meshes retire, and with it
 the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
 
 `LoadSkinnedMesh` uploads a native skin with its maps. Both `CreateSkinnedMeshView` overloads share
@@ -225,7 +226,6 @@ keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` uploads its five albedo and normal layers and packed params with the supplied sampler
 or the shared one.
 
-Other mip policies reserve a texture handle on a native scene and are reported as unsupported when a frame uses them.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes
@@ -280,13 +280,15 @@ recording and identifies the field and host target token.
 
 Record raises `NativeRendererException` with `Reason == FeatureUnported` and the lowest id in the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets, also
-when only a silhouette or a target outline draws the mesh.
+when only an overlay, silhouette or target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: particles, textured billboards, overlay meshes and the
+a frame contains still can be: particles and the
 asset gaps above. A mesh, ground or foliage from an admitted upload is no such gap.
-Display fills, depth-tested debug lines, colour-only display billboards, beams, trails, ground telegraphs
-and screen-space distortion draw natively.
+Display fills, depth-tested debug lines, both kinds of billboards, beams, trails, overlay meshes,
+ground telegraphs and screen-space distortion draw natively. A textured billboard whose texture is
+unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
+A frame drawing a live texture without a native token reports the `Texture` feature gap.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

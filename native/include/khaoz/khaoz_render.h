@@ -84,6 +84,8 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
     /* descriptor_value is the style row. expected is the sample count, actual is the range end. */
     KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
+    KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
+    KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */
@@ -194,6 +196,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_BEAMS = 44,
     KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
     KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
+    KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
+    KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1198,32 +1202,34 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
+/* Required for billboard, beam, trail and overlay mesh rows. */
+/* The caller retains the cached display basis across views. */
 typedef struct khaoz_render_effect_settings {
-    float camera_forward[3];
-    uint32_t billboard_basis_valid;
+    float camera_forward[3];        /* Raw forward of this view. */
+    uint32_t billboard_basis_valid; /* 1 after the first additive billboard or first recorded billboard view. */
     float billboard_right[3];
-    uint32_t reserved0;
+    uint32_t reserved0; /* Zero. */
     float billboard_up[3];
-    uint32_t reserved1;
+    uint32_t reserved1; /* Zero. */
 } khaoz_render_effect_settings;
 
 typedef struct khaoz_render_display_billboard {
-    float center[3];
-    float size;
+    float center[3]; /* Absolute world position. */
+    float size;      /* Half-size in world units. */
     float color[4];
-    uint32_t additive;
-    uint32_t reserved[3];
+    uint32_t additive;    /* 0 alpha, 1 additive. */
+    uint32_t reserved[3]; /* Zero. */
 } khaoz_render_display_billboard;
 
 typedef struct khaoz_render_beam {
-    float a[3];
-    float width;
-    float b[3];
-    uint32_t reserved;
+    float a[3];        /* Absolute world endpoint. */
+    float width;       /* Full width in world units. */
+    float b[3];        /* Absolute world endpoint. */
+    uint32_t reserved; /* Zero. */
     float core[4];
     float glow[4];
-    float shape[4];
-    float animation[4];
+    float shape[4];     /* Core fraction of half-width, glow exponent, taper fraction of length, zero. */
+    float animation[4]; /* Pulse radians/sec, pulse amplitude fraction, scroll cycles/sec, zero. */
 } khaoz_render_beam;
 
 typedef struct khaoz_render_trail_style {
@@ -1231,15 +1237,37 @@ typedef struct khaoz_render_trail_style {
     float soft_edge;
     uint32_t first_sample;
     uint32_t sample_count;
-    uint32_t additive;
+    uint32_t additive; /* 0 alpha, 1 additive. */
 } khaoz_render_trail_style;
 
 typedef struct khaoz_render_trail_sample {
-    float position[3];
-    float half_width;
+    float position[3]; /* Absolute world position. */
+    float half_width;  /* In world units. */
     float facing[3];
     float alpha;
 } khaoz_render_trail_sample;
+
+typedef struct khaoz_render_textured_billboard {
+    float center[3];    /* Absolute world position. */
+    float size;         /* Half-size in world units. */
+    float source_uv[4]; /* u0, v0, u1, v1. */
+    float color[4];
+    uint32_t texture_key; /* Nonzero caller key of a texture asset. */
+    uint32_t additive;    /* 0 alpha, 1 additive. */
+    uint32_t reserved[2]; /* Zero. */
+} khaoz_render_textured_billboard;
+
+typedef struct khaoz_render_textured_billboard_run {
+    uint32_t texture_key;
+    uint32_t additive;
+    uint32_t first_vertex;
+    uint32_t vertex_count;
+} khaoz_render_textured_billboard_run;
+
+typedef struct khaoz_render_overlay_mesh {
+    uint64_t mesh_key;
+    float world[16]; /* Absolute world transform. */
+} khaoz_render_overlay_mesh;
 
 /* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
@@ -1315,6 +1343,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_BEAMS = 63,
     /* 40-byte position, UV including soft edge, and color vertices, in additive then alpha draw order. */
     KHAOZ_RENDER_IMAGE_TRAILS = 64,
+    KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,          /* A 256-byte slot in sorted order with 128 bytes used per draw. */
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,     /* 36-byte vertices in sorted draw order. */
+    KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67, /* khaoz_render_textured_billboard_run in draw order. */
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

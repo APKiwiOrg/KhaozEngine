@@ -343,7 +343,10 @@ public sealed class NativeFramePacketTests
         Scene3D.BeamItem[] beams = [new() { B = Vector3.UnitX, Width = .3f, CoreColor = Vector4.One }];
         Scene3D.TrailItem[] trails = [new() { Count = 2, Style = TrailStyle.Default }];
         TrailSample[] samples = [new(Vector3.Zero, .3f, .5f), new(Vector3.UnitX, .2f, 1f)];
-        var effects = new NativeDebugEffects(fills, lines, new NativeBillboards(sprites, sprites), beams, trails, samples);
+        (MeshHandle, Matrix4x4)[] overlays = [(new MeshHandle(0), Matrix4x4.Identity)];
+        Scene3D.TexturedBillboardItem[] textured = [new() { TexIndex = 0, Size = .3f, Color = Vector4.One }];
+        var effects = new NativeDebugEffects(fills, lines, new NativeBillboards(sprites, sprites), beams, trails, samples,
+            overlays: overlays, texturedBillboards: textured);
         var composed = new List<Matrix4x4> { Matrix4x4.Identity, Matrix4x4.Identity };
         var skins = new NativeSkinStream();
         var skinned = output with { Skins = skins, MissedSkins = skins };

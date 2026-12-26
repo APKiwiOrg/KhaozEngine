@@ -169,6 +169,15 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_TRAILS:
         bytes = std::as_bytes(std::span{trails.vertices});
         return true;
+    case KHAOZ_RENDER_IMAGE_OVERLAY_MESHES:
+        bytes = std::as_bytes(std::span{overlays.slots});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS:
+        bytes = std::as_bytes(std::span{textured_billboards.vertices});
+        return true;
+    case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS:
+        bytes = std::as_bytes(std::span{textured_billboards.runs});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;

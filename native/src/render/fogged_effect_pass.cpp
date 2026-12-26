@@ -2,6 +2,7 @@
 
 #include "beam_images.hpp"
 #include "billboard_images.hpp"
+#include "billboard_vertex_layout.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
 #include "trail_images.hpp"
@@ -17,12 +18,6 @@ namespace khaoz::render {
 namespace {
 
 constexpr std::array host_color{recording_target{frame_target::host}};
-constexpr std::array billboard_streams{gfx::vertex_stream{sizeof(billboard_vertex)}};
-constexpr std::array billboard_attributes{
-    gfx::vertex_attribute{0, offsetof(billboard_vertex, position), gfx::vertex_format::float3},
-    gfx::vertex_attribute{0, offsetof(billboard_vertex, uv), gfx::vertex_format::float2},
-    gfx::vertex_attribute{0, offsetof(billboard_vertex, color), gfx::vertex_format::float4}};
-
 constexpr std::array beam_streams{gfx::vertex_stream{sizeof(beam_vertex)}};
 constexpr std::array beam_attributes{
     gfx::vertex_attribute{0, offsetof(beam_vertex, position), gfx::vertex_format::float3},

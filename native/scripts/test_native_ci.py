@@ -645,11 +645,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                            "SettingsDrawNativelyWithinThePairedPixelBar(row: 0)")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1007), ("vulkan-native-renderer", 1008)):
+        for suite, expected_count in (("metal-native-renderer", 1017), ("vulkan-native-renderer", 1018)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
-                self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 19)
+                self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
                 for contract in (settings_parity, tile_tracking):
                     self.assertIn(contract, cases)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
@@ -903,8 +903,19 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
                 ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
                 ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+                ("overlay mesh", "first", 114, (1,)), ("overlay mesh", "first", 112, (1,)),
+                ("overlay mesh", "first", 111, (1,)), ("overlay mesh", "motion", 112, (1,)),
+                ("overlay mesh", "growth", 114, (1,)), ("overlay mesh", "growth", 111, (1,)),
+                ("textured billboard", "first", 114, (1, 2)), ("textured billboard", "first", 112, (1, 2)),
+                ("textured billboard", "first", 111, (1, 2)), ("textured billboard", "motion", 112, (1, 2)),
+                ("textured billboard", "growth", 114, (1,)),
                 )
                 for creation in creations
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedTextureUploadLeavesItsSlotAvailableForRetry(fault: 122)",
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
+                for path in ("idle", "prepared", "between frames")
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"

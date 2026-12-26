@@ -165,7 +165,7 @@ namespace KhaozEngine.Render3D
             _textures.EnsureCapacity(slot + 1);
             if (_nativeRenderer is { } native)
             {
-                native.Assets.LoadTexture(slot, rgba, width, height, policy);
+                native.Assets.LoadTexture(slot, rgba, width, height, levels);
                 _textures.Add(null);
             }
             else

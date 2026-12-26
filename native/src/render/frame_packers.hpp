@@ -10,6 +10,7 @@
 #include "khaoz/khaoz_render.h"
 #include "lighting_clusters.hpp"
 #include "outline_images.hpp"
+#include "overlay_mesh_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
@@ -20,6 +21,7 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "textured_billboard_images.hpp"
 #include "trail_images.hpp"
 #include "water_caustic_images.hpp"
 #include "water_images.hpp"
@@ -113,6 +115,8 @@ struct packed_frame_images {
     billboard_images billboards;
     beam_images beams;
     trail_images trails;
+    overlay_mesh_images overlays;
+    textured_billboard_images textured_billboards;
     bool has_tone{};
     bool has_starfield{};
 

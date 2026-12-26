@@ -51,26 +51,6 @@ resource_token asset_store::begin_staged(const khaoz_assets_staged_desc& desc) {
     }
 }
 
-resource_token asset_store::begin_texture(const khaoz_assets_texture_desc& desc) {
-    const auto description = describe_texture(desc, stream_source::staged);
-    auto image = gpu_.create_texture(description);
-    staged_asset texture;
-    texture.image = {.texture = image.borrow(),
-                     .width = description.width,
-                     .height = description.height,
-                     .generates = description.mip_levels > 1};
-    texture.streams.push_back({KHAOZ_ASSETS_STREAM_TEXELS, desc.pixel_bytes});
-    const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE);
-    const auto held = textures_.emplace(token, texture_entry{std::move(image), description}).first;
-    try {
-        staged_.add(token, std::move(texture));
-    } catch (...) {
-        textures_.erase(held);
-        throw;
-    }
-    return token;
-}
-
 resource_token asset_store::begin_material(const khaoz_assets_material_desc& desc) {
     for (const auto map : {desc.albedo, desc.normal, desc.roughness, desc.emissive})
         require_field(map == 0, KHAOZ_ASSETS_REFERENCE, 0, map);

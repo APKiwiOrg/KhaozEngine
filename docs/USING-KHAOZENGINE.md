@@ -5312,12 +5312,15 @@ that references `KhaozEngine.Render3D` directly and uses any of the three types 
 
 ### Transparency ordering
 
-Overlapping alpha-blended billboards and overlay meshes composite correctly regardless of submission order:
-since 10.18.2 the renderer sorts each batch back-to-front by view-space depth before upload, so a near sprite
-queued before a far one behind it no longer blends wrong. Additive effects (beams, additive billboards, additive
-trails) are unaffected and order-independent, so they skip the sort. There is nothing to configure. Alpha trails
-self-composite correctly within one strip (its samples are tail -> head ordered), but separate overlapping alpha
-trails are not depth-sorted against each other - keep alpha trails for cases where that rarely matters.
+Both renderers sort overlay meshes and alpha-blended display billboards back-to-front by view-space
+depth. They sort both textured billboard blends together, then batch consecutive sprites with the
+same texture and blend. Equal depths keep submission order. Beams, additive display billboards and
+trails keep their existing submission order within each draw batch. An alpha trail composites its own
+samples from tail to head. Separate alpha trails retain their submission order.
+
+Native supports all three `TextureMipPolicy` options for textures used by a mesh or a billboard.
+A native textured billboard skips a texture unloaded before recording. The managed draw throws
+if it reaches that unloaded texture.
 
 - Transparent compositing: set `Post.TransparentBackground = true` (default on for `Render3DPreview`) to emit the
   background as alpha 0 so a captured `Texture2D` overlays a 2D scene; the stylized post chain preserves the

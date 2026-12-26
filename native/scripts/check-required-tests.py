@@ -264,7 +264,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_TexturedBillboard_DepthInterleaved",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
@@ -311,7 +310,7 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(drawnAs: "{drawn_as}")'
-    for drawn_as in ("model", "bounded water", "silhouette", "outline", "skinned outline")
+    for drawn_as in ("model", "bounded water", "silhouette", "overlay", "outline", "skinned outline")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -720,6 +719,12 @@ P7_VERTEX_FAULT_CASES = {
         ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
         ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
         ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+        ("overlay mesh", "first", 114, (1,)), ("overlay mesh", "first", 112, (1,)),
+        ("overlay mesh", "first", 111, (1,)), ("overlay mesh", "motion", 112, (1,)),
+        ("overlay mesh", "growth", 114, (1,)), ("overlay mesh", "growth", 111, (1,)),
+        ("textured billboard", "first", 114, (1, 2)), ("textured billboard", "first", 112, (1, 2)),
+        ("textured billboard", "first", 111, (1, 2)), ("textured billboard", "motion", 112, (1, 2)),
+        ("textured billboard", "growth", 114, (1,)),
     )
     for creation in creations
 }
@@ -736,7 +741,26 @@ P7_EFFECTS_CASES |= {
     for path in ("dropped", "refused", "second view", "alpha basis")
 } | {
     P7_VERTEX_EFFECTS_CLASS + f'EffectFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("display fog", "additive fog", "trail fog", "trail rendering", "fog horizon", "beam over temporal sky")
+    for fixture in ("display fog", "additive fog", "trail fog", "trail rendering", "textured fog",
+                    "fog horizon", "beam over temporal sky", "collision overlay", "textured billboards")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererOverlayMeshTests.OverlaySlotsAndPixelsMatchManagedThroughGrowth"
+    f'(route: "{route}")'
+    for route in ("base", "msaa", "temporal")
+}
+P7_TEXTURE_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTextureEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_TEXTURE_EFFECTS_CLASS + 'MeshMipPoliciesMatchManaged(sceneName: "mesh atlas and single level")',
+    P7_TEXTURE_EFFECTS_CLASS + 'TexturedBillboardsMatchManagedAndGolden(fixture: "Golden3D_TexturedBillboard_DepthInterleaved")',
+} | {
+    P7_TEXTURE_EFFECTS_CLASS + f'TexturedBillboardRunsMatchManagedAcrossFrames(route: "{route}")'
+    for route in ("msaa", "combined temporal")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedTextureUploadLeavesItsSlotAvailableForRetry(fault: 122)",
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
+    for path in ("idle", "prepared", "between frames")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {

@@ -101,7 +101,7 @@ public sealed class NativeShadowAssetAbiTests(ITestOutputHelper output)
     private static void PrepareMaskedBox(NativeRendererHandle renderer, float cutoff)
     {
         renderer.RegisterPrograms();
-        ulong albedo = renderer.CreateTexture(CenterBandAlbedo(), TexN, TexN, TextureMipPolicy.None);
+        ulong albedo = renderer.CreateTexture(1, CenterBandAlbedo(), TexN, TexN, 1);
         ulong masked = renderer.CreateMaterial(albedo, cutoff);
         ulong opaque = renderer.CreateMaterial(0, 0f);
         const ulong boxKey = 1, floorKey = 2;

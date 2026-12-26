@@ -702,7 +702,10 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+backend-specific frame contracts. Effects cases compare packet digests, overlay slot payloads,
+textured billboard runs and pixels. They cover 4x MSAA, temporal motion, a far render origin and
+six frames that combine the effects. The texture lifetime checks include unloading a billboard texture
+between preparation and recording and while the pass is idle. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
@@ -721,8 +724,8 @@ with the managed uploads. Two more pairs draw other blobs and decals in a second
 size in the same open command list.
 A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
 directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
-Each row compares two frames against Managed on the same backend. Display billboards, beams and trails have pairs
-of their own outside this matrix. Particles, textured billboards and overlay meshes are still refused.
+Each row compares two frames against Managed on the same backend. Billboards, beams, trails and overlay meshes have
+pairs of their own outside this matrix. Particles are still refused.
 A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
 `TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
 without starting a native tile read or its edit journal.

@@ -1384,7 +1384,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals, water, depth-tested debug lines, then the distortion field.
+3. Textured billboards, beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1426,8 +1426,12 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display billboards (feature 22) use 48-byte rows in block 43 and the 48-byte shared effect
-settings in block 42. Rows carry absolute centres, half-size, tint and blend. Additive sprites
+Display and textured billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
+raw camera forward of the current view. Supply the saved display billboard right and up with
+the valid flag once the first additive submission or the first recorded billboard view sets
+that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
+
+Display billboards (feature 22) use 48-byte rows in block 43. Rows carry absolute centres, half-size in world units, tint and blend (0 alpha, 1 additive). Additive sprites
 draw in submission order, then alpha sprites draw far to near using absolute camera depth.
 Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
 views after its first use in a Begin, including when an additive submission captures it early.
@@ -1435,17 +1439,36 @@ Native expands the sorted rows after rebasing. Prepared image 62 contains the re
 vertices in draw order. The draws use the host target and the unjittered display matrix after
 display lines, with fog evaluated per blend.
 
-Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints and resolved
-width, colours, shape and animation. Native rebases the ends and skips rows that become
+Textured billboards (feature 23) use 64-byte rows in block 48. The absolute centre, half-size,
+UV rectangle, tint and keyed texture describe one sprite. Native sorts both blends by depth,
+then groups consecutive equal texture and blend pairs. Prepared images 66 and 67 hold the
+36-byte vertices and the runs. Each live run samples its texture with the linear sampler and
+uses the current view's fog and billboard basis. The draws use the model target after the
+opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
+A cached set that names an unloaded texture leaves at the next successful record, including
+a view with no billboards.
+
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
+in world units, colours, shape and animation. The shape lanes carry core fraction of the
+half-width, glow falloff exponent, end taper fraction of length and zero. The animation lanes
+carry pulse speed in radians per second, pulse amplitude fraction, scroll speed in cycles per
+second and zero. Native rebases the ends and skips rows that become
 degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
 the model colour after the temporal opaque copy, testing depth and preserving every other
 attachment. The pipeline uses the motion shader when the model target has motion.
 
 Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
-names a contiguous range of at least two samples. The sample position is absolute, with half-width,
-facing and alpha carried alongside it. Native rebases before building corners from neighbouring samples
+names a contiguous range of at least two samples and a blend (0 alpha, 1 additive). Each sample
+carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
 and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
 The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+
+Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
+world transform. They sort by absolute view depth, far to near, with submission order for
+ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 bytes carry the
+clip-corrected raster matrix and the world matrix with render-relative translation. A stale
+mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
+with the same depth and attachment rules, including the motion variant.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -2121,9 +2144,11 @@ Each ground material owns set 1 of its programs. That set names the cascade map,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
 only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
-RGBA8 textures
-accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
-on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+RGBA8 textures take a nonzero caller key and an exact mip level count from one to the full chain.
+For multiple levels, the create call generates the requested levels on a setup list and drains it
+before returning. Staged textures become usable by key when the last upload or mip submission
+completes. Unpublishing removes the key immediately. The token can still serve material references
+until the owner releases it. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws

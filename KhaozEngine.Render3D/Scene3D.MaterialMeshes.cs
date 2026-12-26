@@ -158,15 +158,19 @@ namespace KhaozEngine.Render3D
         /// regions must not average into each other.</param>
         public TextureHandle LoadTexture(byte[] rgba, int width, int height, TextureMipPolicy policy = default)
         {
-            // Create, upload and mip in one place that also owns the failure path: the mid-frame refusal throws
-            // after the texture exists and before the scene has taken it, so TextureUploads frees it rather than
-            // leaking one per attempt (#424).
-            _textures.Add(TextureUploads.CreateMipped(
-                _gd, rgba, (uint)width, (uint)height, policy.LevelsFor(width, height), "Scene3D.LoadTexture"));
-            var handle = new TextureHandle(_textures.Count - 1);
-            try { _nativeRenderer?.Assets.LoadTexture(handle.ListIndex, rgba, width, height, policy); }
-            catch { RetireTexture(handle); throw; }
-            return handle;
+            const string owner = "Scene3D.LoadTexture";
+            uint levels = policy.LevelsFor(width, height);
+            if (levels > 1) RefuseNestedUpload(owner);
+            int slot = _textures.Count;
+            _textures.EnsureCapacity(slot + 1);
+            if (_nativeRenderer is { } native)
+            {
+                native.Assets.LoadTexture(slot, rgba, width, height, policy);
+                _textures.Add(null);
+            }
+            else
+                _textures.Add(TextureUploads.CreateMipped(_gd, rgba, (uint)width, (uint)height, levels, owner));
+            return new TextureHandle(slot);
         }
 
         /// <summary>Opt-in convenience: upload a mesh and bind a glTF material's auto-read

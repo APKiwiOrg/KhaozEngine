@@ -151,8 +151,8 @@ command list, framebuffer and submission. If managed draws follow on the same li
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
-With the native renderer selected, `LoadTexture` mirrors RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
+or `TextureMipPolicy.None` to the native renderer. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
 `GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
 A replacement allocation failure keeps the previous sets and logs once. Check
 `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
@@ -214,8 +214,7 @@ unloaded keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
 caller gave or the shared one.
 
-Textures with other mip policies still load through their existing path. The native asset lookup records them as
-unsupported for the frame recording path.
+Other mip policies reserve a texture handle on a native scene and are reported as unsupported when a frame uses them.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes

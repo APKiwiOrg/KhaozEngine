@@ -176,12 +176,11 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
   foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
   in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
-  error and is tried again. Plants that cast draw into the cascades and the faces of point lights. A batch published with
-  a scene resource still refuses the frame as `NativeRendererFeature.Foliage`.
-- `Scene3D.PrepareResourceUpload` makes a rigid mesh with its maps and its water domain in the native renderer alone on a
-  native scene, with the updates and the bytes of the managed renderer. A texture unloaded while a mesh still names it
-  returns its reservation with that mesh. An upload with ground or foliage of its own keeps the managed copy, and drawing
-  it refuses the frame.
+  error and is tried again. Plants that cast draw into the cascades and the faces of point lights.
+- `Scene3D.PrepareResourceUpload` makes everything of an upload in the native renderer alone on a native scene, with the
+  updates and the bytes of the managed renderer. That is rigid meshes with their maps, ground and water domains, and
+  foliage, which `DrawPreparedFoliage` draws at its anchor. A texture unloaded while a mesh still names it returns its
+  reservation with that mesh. `NativeRendererFeature.ProgressiveUpload` keeps its number and no frame is refused for it.
 - A native frame asks the camera for its position and direction and the screen transition for its state once, before its
   view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
   origin back, or a synchronous log sink when it hears of a failed upload. A camera cut requested that late applies to
@@ -249,17 +248,19 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   change for raw callers.
 - The native render ABI adds blocks for the interior cut (62) and foliage uniforms, draws and casters (70 to 72), packed
   images for foliage slots and draws (88 and 89), diagnostics for ground runs (64), the scene color before a temporal
-  resolve (65) and foliage (68 to 75, of which 69, 70 and 72 to 75 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and four
-  refusal reasons (98 to 101). The assets ABI adds
+  resolve (65) and foliage (68 to 76, of which 69, 70 and 72 to 76 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and five
+  refusal reasons (98 to 102). The assets ABI adds
   `khaoz_assets_interior_field_create`, `_read` and `_unpublish`, `khaoz_assets_texture_array_create` and `_read_level`,
   `khaoz_assets_ground_material_create` and `_unpublish`, `khaoz_assets_ground_read`, and
-  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant.
+  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant, and a
+  batch with the flag `KHAOZ_ASSETS_FOLIAGE_ANCHORED` holds its plants relative to its anchor.
   `khaoz_assets_mesh_desc` grows by the program of its mesh and a reserved word that has to be zero, a breaking size
   change for raw callers.
-- The assets ABI makes a texture, a material or a rigid mesh over many calls with `khaoz_assets_staged_begin`, `_write`,
-  `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a texture or a rigid mesh back. Reasons 57 and 58 are
-  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, seven values of
-  `NativeRendererAssetField` from `Kind` to `WaterDomainBytes` and `NativeRendererException.AssetStream` name what was refused.
+- The assets ABI makes a texture, a texture array, a material of either kind, a rigid mesh or a foliage batch over many
+  calls with `khaoz_assets_staged_begin`, `_write`, `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a
+  texture or a rigid mesh back. Reasons 57 and 58 are `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`.
+  `NativeRendererAssetKind.Transfer`, nine values of `NativeRendererAssetField` from `Kind` to `Anchor` and
+  `NativeRendererException.AssetStream` name what was refused.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

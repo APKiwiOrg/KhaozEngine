@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import threading
@@ -23,9 +24,15 @@ HOST_CRASH = "Test host process crashed"
 # The compilers of one run share a process, which starts once and ends 10 seconds after the last of them.
 COMPILER_SERVER = (f"/shared:native-break-{os.getpid()}", "/keepalive:10")
 # Symbols hold a checksum of the source, so without them equal code gives an equal library.
-OUTPUT_OPTIONS = ("/debug", "/pdb:", "/embed", "/sourcelink:", "/doc:", "/refout:", "/out:", "/warnaserror")
+OUTPUT_OPTIONS = ("/debug", "/pdb:", "/embed", "/sourcelink:", "/doc:", "/refout:", "/out:", "/warnaserror",
+                  "/resource:", "/res:")
 # MSBuild calls this in every project that the test project needs, and each line it prints names one part of it.
 DESCRIBE = """<Project>
+  <Target Name="NativeBreakResources" BeforeTargets="CoreCompile">
+    <Message Importance="high"
+             Condition="'%(_CoreCompileResourceInputs.FullPath)' != '' and '%(_CoreCompileResourceInputs.WithCulture)' != 'true'"
+             Text="native-break|$(MSBuildProjectFullPath)|$(TargetFramework)|resource|%(_CoreCompileResourceInputs.FullPath)|%(_CoreCompileResourceInputs.LogicalName)|%(_CoreCompileResourceInputs.Access)" />
+  </Target>
   <Target Name="NativeBreakDescribe" AfterTargets="CoreCompile">
     <PropertyGroup>
       <_NativeBreak>native-break|$(MSBuildProjectFullPath)|$(TargetFramework)</_NativeBreak>
@@ -56,6 +63,7 @@ class Project:
     outputs: set = field(default_factory=set)
     sources: set = field(default_factory=set)
     references: set = field(default_factory=set)
+    resources: list = field(default_factory=list)
 
     @property
     def name(self):
@@ -91,14 +99,20 @@ class Graph:
              f"-p:CustomAfterMicrosoftCommonTargets={targets}"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if answer.returncode != 0:
-            raise ValueError(f"the output of {name} is not what the tree gives now. Build it first, with "
-                             f"dotnet build {name} -c {CONFIGURATION}\n{first_error(answer.stdout)}")
+            errors = "\n".join(line for line in answer.stdout.splitlines() if "native-break|" not in line)
+            target = shlex.quote(str(project.relative_to(ROOT)))
+            raise ValueError(f"MSBuild could not confirm the output of {name}.\n{errors}\n"
+                             f"Build with sh scripts/build-release-tests.sh {target}\n"
+                             "For native tests set KhaozNativeLibPath and KhaozNativeLibraryOnly for both commands.")
         found = {}
         lines = re.findall(r"native-break\|(.+?)\|(.*?)\|(\w+)\|(.*)$", answer.stdout, re.M)
         for path, framework, kind, value in lines:
             part = found.setdefault((path, framework), Project(Path(path), framework))
             if kind == "frameworks":
                 part.frameworks = value
+            elif kind == "resource":
+                source, logical_name, access = value.rsplit("|", 2)
+                part.resources.append((Path(source), logical_name, access))
             elif value and kind == "library":
                 part.library = Path(value)
                 part.outputs.add(part.library)
@@ -117,10 +131,18 @@ class Graph:
     def stamp(self):
         """Return what tells whether a source or the output was changed during a build."""
         paths = [*(path for project in self.order for path in project.sources), *self.folder.glob("*.dll")]
+        for project in self.order:
+            for path, _, _ in project.resources:
+                if not path.is_file():
+                    raise ValueError(f"{project.name} needs the missing embedded resource {path}")
+                paths.append(path)
         return {path: stamp(path) for path in paths}
 
     def require_whole(self, fault):
         """Return the projects that compile the source. Refuse one without any, or with a tool of the build among them."""
+        for project in self.projects:
+            if any(path.resolve() == fault.source for path, _, _ in project.resources):
+                raise ValueError(f"{fault.name}: {project.name} embeds {fault.file}, so this fault needs a full build")
         readers = [project for project in self.projects if fault.source in project.sources]
         if not readers:
             raise ValueError(f"{fault.name}: no project behind {self.tests.name} compiles {fault.file}")
@@ -154,7 +176,7 @@ class Compiler:
              "-getProperty:RoslynTargetsPath"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         if answer.returncode != 0:
-            raise ValueError(f"MSBuild cannot describe {project.path.name}: {answer.stdout[-2000:]}")
+            raise ValueError(f"MSBuild cannot describe {project.path.name}: {answer.stdout}")
         answer = json.loads(answer.stdout)
         self.program = Path(answer["Properties"]["RoslynTargetsPath"]) / "bincore/csc.dll"
         self.arguments = [item["Identity"] for item in answer["Items"]["CscCommandLineArgs"]
@@ -209,6 +231,10 @@ class Compiler:
         maps.extend(src + "=" + dest for src, _, dest in roots)
         if maps:
             arguments.append(f'/pathmap:"{",".join(maps)}"')
+        # Compile alone does not prepare resources. Use the inputs recorded before CoreCompile cleared them.
+        for path, logical_name, access in self.project.resources:
+            suffix = f",{access}" if access else ""
+            arguments.append(f'/resource:"{path}","{logical_name or path.name}"{suffix}')
         response = folder / "compile.rsp"
         response.write_text("\n".join([*arguments, "/debug-", f'/out:"{library}"', f'/refout:"{reference}"']),
                             encoding="utf-8")
@@ -315,10 +341,10 @@ def test_ending(rows, status, interrupted):
     if not rows:
         return "lost", "no test results"
     if status == 1:
-        for _, display, outcome in rows:
+        for _, display, outcome, reason in rows:
             if outcome == "Failed":
-                return "failure", display
-    if status or any(outcome != "Passed" for _, _, outcome in rows):
+                return "failure", f"{display}: {reason}"
+    if status or any(outcome != "Passed" for _, _, outcome, _ in rows):
         return "lost", f"exit {status}"
     return "passed", ""
 
@@ -341,8 +367,8 @@ def run_test(work, name, entry):
     started = Path(f"{results}.started").exists()
     interrupted = not results.exists() and started and (status in (0, 1) or ending_of(status, LIMIT)[0] == "crash")
     ending, detail = test_ending(rows, status, interrupted)
-    cases = tuple(sorted((full, display) for full, display, _ in rows))
-    failed = tuple(sorted(display for _, display, result in rows if result == "Failed"))
+    cases = tuple(sorted((full, display) for full, display, _, _ in rows))
+    failed = tuple(sorted(display for _, display, result, _ in rows if result == "Failed"))
     if ending == "lost":
         detail = f"{detail}. {last_lines(output, 3)}"
     return Trial(ending, detail, started, cases, failed, elapsed <= LIMIT / 3)

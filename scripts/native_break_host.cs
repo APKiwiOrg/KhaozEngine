@@ -17,6 +17,14 @@ sealed class NativeBreakHost(string results) : IMessageSink
 
     static string Method(ITestCase item) => item.TestMethod.TestClass.Class.Name + "." + item.TestMethod.Method.Name;
 
+    static string Diagnostic(IFailureInformation failure)
+    {
+        var trace = failure.StackTraces.FirstOrDefault(text => !string.IsNullOrWhiteSpace(text));
+        var frame = trace?.Split('\n', 2)[0].Trim();
+        var message = failure.Messages.FirstOrDefault()?.ReplaceLineEndings(" ");
+        return $"{failure.ExceptionTypes.FirstOrDefault()}: {message} {frame}".TrimEnd();
+    }
+
     public bool OnMessage(IMessageSinkMessage message)
     {
         lock (rows)
@@ -27,10 +35,11 @@ sealed class NativeBreakHost(string results) : IMessageSink
                 File.WriteAllText(results + ".started", "");
             if (message is ITestResultMessage result)
                 rows.Add([Method(result.Test.TestCase), result.Test.DisplayName,
-                          result is ITestPassed ? "Passed" : result is ITestFailed ? "Failed" : "Skipped"]);
+                          result is ITestPassed ? "Passed" : result is ITestFailed ? "Failed" : "Skipped",
+                          result is ITestFailed failed ? Diagnostic(failed) : ""]);
             else if (message is IFailureInformation failure)
             {
-                Console.Error.WriteLine(string.Join(Environment.NewLine, failure.Messages));
+                Console.Error.WriteLine(Diagnostic(failure));
                 invalid = true;
             }
             if (message is IDiscoveryCompleteMessage or ITestAssemblyFinished or IErrorMessage)

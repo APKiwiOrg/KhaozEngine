@@ -27,6 +27,25 @@ PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
 """
 # The tests use Rows and Shelf, Shelf uses Rows and compiles one of its files too, and Tool only helps to build them.
 SOURCES = {
+    "Directory.Build.targets": """<Project>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Rows'">
+    <PrepareResourcesDependsOn>PrepareBundle;$(PrepareResourcesDependsOn)</PrepareResourcesDependsOn>
+  </PropertyGroup>
+  <Target Name="PrepareBundle" Inputs="bundle.txt" Outputs="$(IntermediateOutputPath)prepared.bin">
+    <Error Condition="'$(SkipCompilerExecution)' == 'true'" Text="The bundle must not be prepared again" />
+    <Copy SourceFiles="bundle.txt" DestinationFiles="$(IntermediateOutputPath)prepared.bin" />
+  </Target>
+  <Target Name="IncludeBundle" AfterTargets="PrepareBundle">
+    <ItemGroup>
+      <EmbeddedResource Include="$(IntermediateOutputPath)prepared.bin" LogicalName="Rows.Prepared"
+                        WithCulture="false" Type="Non-Resx" />
+    </ItemGroup>
+  </Target>
+</Project>
+""",
+    "Rows/bundle.txt": "ready",
+    "Rows/Data/Limit.txt": "four",
+    "Rows/Embedded.cs": "namespace Rows; public class Embedded { public int Value => 3; }",
     "Rows/Row.cs": """[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("Rows.Tests")]
 namespace Rows;
 public static class Row
@@ -75,6 +94,19 @@ public class RowTests
     [Fact] public void A_fresh_process() { Assert.False(Shared); Shared = true; }
     [Fact] public void Caller_is_mapped() => Assert.Equal("/_1/Row.cs", Row.Caller());
     [Theory, InlineData(3)] public void Identified(int input) => Assert.Equal(3, input);
+    [Fact] public void Resources_are_usable()
+    {
+        var assembly = typeof(Row).Assembly;
+        string Read(string name)
+        {
+            using var stream = new StreamReader(assembly.GetManifestResourceStream(name));
+            return stream.ReadToEnd();
+        }
+        Assert.Equal("ready", Read("Rows.Prepared"));
+        Assert.Equal("four", Read("Rows.Data.Limit.txt"));
+        Assert.Equal(3, Row.First([3, 5]));
+    }
+    [Fact] public void Bad_input() => throw new InvalidDataException("missing row 109");
     [Fact] public void Native_query()
     {
         using var database = new SqliteConnection("Data Source=:memory:");
@@ -154,6 +186,8 @@ FIRST = row_fault("first-is-second", "rows[0]", "rows[1]", "First_is_first")
 STOPS = ("=> rows[0];", "{ System.Environment.Exit(0); return 0; }", "First_is_first")
 OUTCOMES = [
     (FIRST, "caught"),
+    (row_fault("bundle", "rows[0]", "rows[1]", "Resources_are_usable"), "caught"),
+    (row_fault("diagnostic", "rows[0]", "rows[1]", "Bad_input"), "unclear"),
     (row_fault("native-query", "rows[0]", "rows[1]", "Native_query"), "caught"),
     (row_fault("join", "rows[0]", "rows[1]", "Worker_finishes"), "caught"),
     (row_fault("only-first", "rows[0]", "rows[1]", "First_is_first", "Last_is_last"), "caught"),
@@ -193,6 +227,22 @@ OUTCOMES = [
 
 
 class NativeStage(unittest.TestCase):
+    def test_a_refusal_keeps_the_full_msbuild_error_and_names_the_release_build(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            project = root / "Rows.Tests/Rows.Tests.csproj"
+            project.parent.mkdir()
+            problem = "Missing khaoz_native at " + "nested/" * 50 + "missing-library"
+            project.write_text(f"""<Project>
+  <Target Name="Build">
+    <Error Text="{problem}" />
+  </Target>
+</Project>""")
+            with patch.object(native_break_csharp, "ROOT", root), self.assertRaises(ValueError) as refusal:
+                native_break_csharp.Graph("Rows.Tests", root)
+            self.assertIn(problem, str(refusal.exception))
+            self.assertIn("sh scripts/build-release-tests.sh Rows.Tests/Rows.Tests.csproj", str(refusal.exception))
+
     def test_only_changed_native_assets_count_as_work_left(self):
         with tempfile.TemporaryDirectory() as scratch:
             folder = Path(scratch)
@@ -242,7 +292,8 @@ class CSharpRuns(unittest.TestCase):
         tool = '<ProjectReference Include="../Tool/Tool.csproj" ReferenceOutputAssembly="false" />'
         cls.tree = Tree(scratch.name, {
             **SOURCES,
-            "Rows/Rows.csproj": project(),
+            "Rows/Rows.csproj": project('<EmbeddedResource Include="Data/Limit.txt" />'
+                                        '<EmbeddedResource Include="Embedded.cs" LogicalName="Rows.Code" />'),
             "Shelf/Shelf.csproj": project(f'{rows}<Compile Include="../Rows/Strides.cs" />'),
             "Tool/Tool.csproj": project('<Compile Include="../Rows/Names.cs" />'),
             "Rows.Tests/Rows.Tests.csproj": project(f"{package_references()}{rows}{shelf}{tool}"),
@@ -263,6 +314,11 @@ class CSharpRuns(unittest.TestCase):
         for item, known in OUTCOMES:
             with self.subTest(fault=item["name"]):
                 self.assertEqual(outcomes[item["name"]], known, output)
+        with self.subTest(fault="diagnostic"):
+            evidence = next(line for line in output.splitlines() if " diagnostic: " in line)
+            self.assertIn("System.IO.InvalidDataException", evidence)
+            self.assertIn("missing row 109", evidence)
+            self.assertIn("at Rows.Tests.RowTests.Bad_input()", evidence)
         self.assertIn("pass, fail, pass, fail", output)
         self.assertIn("pass, pass, pass, pass", output)
         evidence = next(line for line in output.splitlines() if " only-first: " in line)
@@ -275,6 +331,23 @@ class CSharpRuns(unittest.TestCase):
                 patch("native_break_faults.ROOT", self.tree.root):
             graph = native_break_csharp.Graph("Rows.Tests", self.tree.scratch)
             graph.require_whole(self.known(FIRST))
+            embedded = row_fault("embedded", "Value => 3", "Value => 4", "Resources_are_usable")
+            with self.subTest(resource="source"):
+                with self.assertRaises(ValueError) as refusal:
+                    graph.require_whole(self.known({**embedded, "file": "Rows/Embedded.cs"}))
+                self.assertIn("Rows/Embedded.cs", str(refusal.exception))
+            resource = self.tree.root / "Rows/Data/Limit.txt"
+            times = resource.parent.stat()
+            held = self.tree.scratch / "held"
+            with self.subTest(resource="missing"):
+                resource.rename(held)
+                try:
+                    with self.assertRaises(ValueError) as refusal:
+                        graph.stamp()
+                    self.assertIn("Rows/Data/Limit.txt", str(refusal.exception))
+                finally:
+                    held.rename(resource)
+                    os.utime(resource.parent, ns=(times.st_atime_ns, times.st_mtime_ns))
             self.check_stamp(graph)
             for reason, file in (("also in a tool of the build", "Rows/Names.cs"), ("in no project", "Lost/Lost.cs")):
                 with self.subTest(reason), self.assertRaises(ValueError):
@@ -313,8 +386,9 @@ class CSharpRuns(unittest.TestCase):
 
 class Endings(unittest.TestCase):
     def test_only_a_failed_case_with_a_matching_exit_is_a_failure(self):
-        good = [("A.Named", "A.Named", "Passed"), ("A.Rows", "A.rows(1)", "Passed"), ("A.Rows", "A.rows(2)", "Passed")]
-        failed = [("A.Rows", "A.rows(2)", "Failed")]
+        good = [("A.Named", "A.Named", "Passed", ""), ("A.Rows", "A.rows(1)", "Passed", ""),
+                ("A.Rows", "A.rows(2)", "Passed", "")]
+        failed = [("A.Rows", "A.rows(2)", "Failed", "error")]
         for rows, status, interrupted, expected in (
                 (good, 0, False, "passed"), (failed, 1, False, "failure"), (good[:2], 1, False, "lost"),
                 ([], 0, False, "lost"), ([], None, False, "hang"), (good[:1], 1, True, "crash"),

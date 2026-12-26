@@ -164,6 +164,36 @@ Limits on the evidence include the following.
   `unclear` because the working folder is outside the checkout.
 - A flaky test can reproduce the four expected outcomes by chance.
 
+#### C# example
+
+From the repository root, save this as `bounds.toml` to check the radius test against a full diagonal.
+
+```toml
+project = "KhaozEngine.Render.Tests"
+
+[[fault]]
+name = "full-diagonal"
+file = "KhaozEngine.Render3D/Culling/MeshBounds.cs"
+old = "Radius = (max - min).Length() * 0.5f;"
+new = "Radius = (max - min).Length();"
+tests = ["KhaozEngine.Tests.Render3D.MeshBoundsTests.FromVertices_computes_aabb_center_and_radius"]
+```
+
+Use a finished native build with the domains the test project needs. This project reaches world data, so the
+library needs `worlddata` even for this CPU test. The [local development build](#local-development-build)
+above includes it. Keep both variables set for the Release build and the runner.
+
+```sh
+export KhaozNativeLibPath="$PWD/native/out/build/macos-arm64-dev"
+export KhaozNativeLibraryOnly=true
+sh scripts/build-release-tests.sh KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj
+python3 -B scripts/native-break.py bounds.toml
+```
+
+The runner reuses the finished build's embedded resources, including its shader bundles. It refuses a missing
+resource or a fault in a source that is also embedded. A failed clean test reports its exception type, message
+and first stack frame when available.
+
 ### Test runners and sanitizers
 
 The portable Linux GPU tests use both the shared-library runner and the object-linked

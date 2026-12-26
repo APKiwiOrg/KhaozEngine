@@ -1970,6 +1970,9 @@ P9_RENDERER_CASES = {
       for row in range(56)),
     "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
     "(width: 80, height: 56)",
+    *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
+      f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"
+      for shadows in (False, True)),
 }
 
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES

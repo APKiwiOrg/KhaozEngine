@@ -8,7 +8,8 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-[Trait("Category", "Diagnostic")]
+[Trait("NativeRendererGpu", "Required")]
+[Trait("GpuCandidate", "Required")]
 public sealed class NativeRendererTimingTests
 {
     [NativeRendererCandidateTheory]

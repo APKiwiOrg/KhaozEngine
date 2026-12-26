@@ -111,9 +111,12 @@ class Campaign:
                              rid_artifacts=uploads, package_archive=package, pack_sdk="10.0.405")
         samples.product(self.root / "product")
         self.job("product", "Test: native-gpu-linux-x64", ["Test: native GPU CTest", "Test: managed GPU candidate",
-                 "Test: native GPU scene preflight", "Test: native GPU renderer faults", "Test: managed native render packet",
+                 "Test: native GPU scene preflight", "Test: managed native render packet",
                  "Test: native Vulkan renderer programs", "Test: textured Vulkan golden on the control and candidate"],
                  ["vulkan-textured-results"])
+        for part in (1, 2, 3):
+            self.job("product", f"Test: native-gpu-faults-linux-x64 ({part})",
+                     ["Test: native GPU renderer faults"], [f"vulkan-render-faults-{part}"])
         self.job("product", "Test: native-gpu-sanitized-linux-x64", ["Build native GPU sanitizer binaries",
                  "Test: sanitized native GPU resource lifetimes", "Test: textured Vulkan golden with ASan and UBSan",
                  "Test: paired Vulkan renderer with ASan and UBSan"], ["vulkan-sanitized-results"])

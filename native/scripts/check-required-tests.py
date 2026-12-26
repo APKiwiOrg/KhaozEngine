@@ -12,8 +12,11 @@ import xml.etree.ElementTree as ET
 
 # Callers load this file with runpy, which leaves this folder off the import path.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from native_gpu_fault_parts import FAULT_PARTS, required_rows_by_part
 from native_source import NATIVE
 from native_stage import domain_set
+
+RENDER_FAULT_SUITE = "managed-gpu-render-faults"
 
 TILE_FQN = "KhaozEngine.Tests.WorldData.TileTraceTests.TileTraceMatchesGolden"
 TILE_CTEST = "worlddata.TilesTrace"
@@ -2167,7 +2170,7 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False):
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2183,6 +2186,8 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
         raise ValueError("No native test cases executed")
 
     required = set(REQUIRED[suite])
+    if fault_part is not None:
+        required = required_rows_by_part(required)[fault_part]
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
@@ -2206,6 +2211,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     counts = Counter(name for name, _ in results)
     missing = sorted(name for name in required if counts[name] != 1)
     failed = sorted(name for name, passed in results if not passed)
+    unexpected = sorted(counts.keys() - required) if fault_part is not None else []
+    if unexpected:
+        raise ValueError(f"Unexpected cases in renderer fault part {fault_part}: {unexpected}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:
@@ -2215,6 +2223,14 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     return len(results)
 
 
+def check_fault_artifacts(directory):
+    return sum(
+        check_results(ET.parse(Path(directory) / f"vulkan-render-faults-{part}" / "render-faults.trx").getroot(),
+                      RENDER_FAULT_SUITE, fault_part=part)
+        for part in FAULT_PARTS
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
@@ -2222,7 +2238,11 @@ def main():
     parser.add_argument("--domains", default="", help="semicolon-separated selected CTest domains")
     parser.add_argument("--require-cocoa", action="store_true", help="require Cocoa cases when GPU tests run")
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
+    parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
+                        help="renderer fault part, or all when results is the artifact directory")
     args = parser.parse_args()
+    if args.fault_part and args.suite != RENDER_FAULT_SUITE:
+        parser.error(f"--fault-part requires the {RENDER_FAULT_SUITE} suite")
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
@@ -2230,8 +2250,11 @@ def main():
     if args.require_cocoa and args.suite != "ctest":
         parser.error("--require-cocoa requires the ctest suite")
     try:
-        count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
-                              rid=args.rid, require_cocoa=args.require_cocoa)
+        if args.fault_part == "all":
+            count = check_fault_artifacts(args.results)
+        else:
+            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
+                                  rid=args.rid, require_cocoa=args.require_cocoa, fault_part=args.fault_part)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

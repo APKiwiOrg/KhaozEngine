@@ -6,7 +6,8 @@ directory. GPU-free and render-free, so client, server, editor and authoring too
 path. In the `Foundation` umbrella, also carried by `Game2D`, `Game3D` and `Server`.
 Tile placement, collider orientations and steep material validation use correctly rounded trigonometry.
 Clients, servers and tools need the [native library with the worlddata domain](../native/README.md#world-data-domain)
-at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`.
+at run time. A NuGet publish for a supported RID picks it up from `KhaozEngine.Native`. The
+[layers of a region](#layers) live in its memory, so a world with ground needs it before the first tile is written.
 TileWorld is a sibling of `KhaozEngine.MapDoc`. See the
 [tile-world design](../docs/design/TILE-WORLD-DESIGN-2026-08-15.md).
 
@@ -17,7 +18,7 @@ catalog selection. Catalogs load separately in caller order. A failed native app
 a fresh catalog request, even if allocation failed. The comparison reader can reconstruct
 a streaming source and catalog from a retained lease after file removal. It compares scheme 2
 world, catalog and combined identities on that lease. Preparing a canonical hash trims a
-detached copy and preserves the published region arrays. The native calls reject overlapping
+detached copy and preserves the layers of the published regions. The native calls reject overlapping
 output storage without overwriting the shared bytes.
 
 ## Managed comparison reads
@@ -35,7 +36,7 @@ ends, without waiting for a finalizer. A read that has not finished ends before 
 as such a borrow. The next start makes a new copy with a new journal and a new lineage.
 
 A comparison borrows one immutable version for admission, copy-out and identity reads. Computing the
-comparison digest leaves the document's layer arrays, tag order and dirty flags alone. A direct array or
+comparison digest leaves the document's layers, tag order and dirty flags alone. A direct layer or
 list edit on a clean region is visible to the next comparison. A normal save can still reuse that region's
 previous file until the region is marked dirty or the save is forced.
 
@@ -98,6 +99,37 @@ and serial pairs then only assign prepared values. The reader then checks curren
 Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
 any copy of a borrow ends that acquisition once. Other borrows remain valid.
 
+### What a publication sends
+
+The native copy shares the [layers](#layers) of the document. A capture marks the layers that it covers and takes a share
+of each, and it copies the objects, the markers and their tags. The next write to such a layer goes into new memory, so
+the copy keeps what was published.
+
+**A read that finds nothing changed costs a comparison.** Two layers in the same memory are equal without a look at their
+values. A layer that was replaced by an equal one is compared value by value on each read, until something else in its
+region changes. The same holds for a foliage layer that an equal object replaced, until something else in the header
+changes.
+
+**A full read after a change sends what changed.** Two rules save the rest, and the second one asks for more:
+
+| | Saves | When |
+| --- | --- | --- |
+| A region uses its image again | The copy in C# | It is the same `TileRegion` object as in the publication before, and every field is equal |
+| A region stays in the native copy | Its rows, its canonical text and the native work | The read and the publication before it both cover the whole world, the region uses its image of that publication again, and the journal has no entry for it |
+
+- A region that was detached and restored, or that another order moved, has an entry in the journal. It uses its image
+  again and is still sent, because the journal hands out a receipt for it.
+- A region is sent with its objects, markers and canonical text, and with the tokens of its layers instead of their values.
+- The catalog is sent when another one is selected or when the selected one changed. Two equal catalogs are two selections.
+- **The header is sent with each patch,** with the density of every foliage layer. A patch without it would withdraw the
+  coverage of the header, the foliage and the clearance. Its bytes are made again when something in it changed or when the
+  publication before did not cover all of it.
+- **A scoped publication makes the next full one send every region.** It covers only what it names, so nothing says that
+  the other regions are still current. The full read after that one sends what changed. A scoped read that finds a current
+  full publication uses that one and changes nothing.
+
+A native refusal gets no second try in another form. The next read sends the regions of the refused patch again.
+
 ### Renderer lease
 
 A native renderer needs a complete world that stays valid while its workers read it.
@@ -123,15 +155,16 @@ the old one.
 
 Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
 and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
-object publishes a new version. Two versions share each block that did not change. So an older lease keeps in memory what
-has changed since: the whole body of each region that was edited, unloaded or removed, the catalog and the world
-settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between can replace
-the body of a region that nobody edited, because the body also records what the copy covers. The older lease then keeps
-the old one too.
+object publishes a new version. Two versions share each block that did not change, and two bodies of a region share each
+layer that nobody wrote. So an older lease keeps in memory what has changed since: the rows of each region that was
+edited with the layers that were written, the whole body of each region that was unloaded or removed, the catalog and
+the world settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between
+can replace the body of a region that nobody edited, because the body also records what the copy covers. The older lease
+then keeps the old one too.
 
 Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
-frame. Each acquisition compares the whole document with the last copy, and after a change it copies the whole document
-again. The native side takes a share of its own before the lease ends, as
+frame. Each acquisition compares the whole document with the last copy, and after a change it publishes
+[what changed](#what-a-publication-sends). The native side takes a share of its own before the lease ends, as
 [its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
 
 ### Compared products
@@ -158,7 +191,7 @@ change.
 
 All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
 of them, even between the call that counts a result and the call that fills it. The next borrow answers for the edit.
-A comparison leaves the dirty flags, the layer arrays and the order of objects and tags as they were.
+A comparison leaves the dirty flags, the layers and the order of objects and tags as they were.
 
 The answers differ in these cases, which that later change has to settle:
 
@@ -354,6 +387,57 @@ and a `Dirty` flag. `TilePlaneData` carries the six dense layers (`Heights` in c
 nulls all-default layers and is the entry point, because it hands each plane its own index: above plane 0 a null
 height layer means "derive from plane 0", so `TilePlaneData.Trim(planeIndex)` keeps an authored all-zero one.
 
+### Layers
+
+Each layer is a `TileLayer<T>`, whose elements are `short`, `ushort` or `byte`. Any other type throws
+`NotSupportedException` when the layer is made. It has a fixed `Length`, zero included, and the values live in
+native memory.
+
+```csharp
+TilePlaneData ground = doc.GetOrCreateRegion(new RegionCoord(0, 0)).Plane(0);
+ground.Heights = new TileLayer<short>(TileRegion.TileCount);  // zeros
+ground.Heights[TilePlaneData.Index(3, 4)] = 150;              // read and written by index
+ground.Underlay = new TileLayer<ushort>(painted);             // a copy of an array or a span
+ushort[] copy = ground.Underlay.ToArray();                    // or CopyTo, foreach and LINQ
+doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
+```
+
+- `null` still means "not authored". A null array given to the constructor makes a layer of length zero, which is
+  something else, so keep the null outside.
+- An index outside the layer throws `IndexOutOfRangeException`, as an array does.
+- A layer copies what it is made from. Writing to that array afterwards does not change the world.
+- Setting a plane to a layer keeps that layer. Two planes or variables can name the same one, and a write through
+  either shows in both. Two layers are equal only when they are the same object. Compare values with `SequenceEqual`.
+- A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` before a
+  normal save. The same holds when you replace a layer.
+- One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
+  one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
+  Several threads may read a document that nobody writes, trims or saves meanwhile.
+- `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
+  or another interface, allocates a small enumerator.
+- **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
+  first layer throws the load refusal of `KhaozEngine.Native`, an `InvalidOperationException`, whether it comes from a
+  constructor, a setter or a file.
+- **A write that fails changes nothing.** Making a layer, or moving one that something else shares, takes native memory
+  and throws `OutOfMemoryException` when there is none. The layer then has its old values, the region has no new mark, and
+  the same call can be tried again.
+
+The movement snapshot of `KhaozEngine.TileWorld.Physics` and the build snapshots of `KhaozEngine.TileWorld.Render3D`
+share the memory of a layer instead of copying it, and so does the [native copy](#what-a-publication-sends) of a document.
+Three objects keep that safe:
+
+| Object | Rule |
+| --- | --- |
+| The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
+| `TileLayerBuffer`, internal | One native share. It never points to other memory. The share ends when no code can reach the buffer any more, also after the finalizer of another object handed its layer back |
+| `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
+
+- Whoever hands a buffer out calls `Lend` or `Share` on the document's thread. Both mark it first, and nobody takes the
+  mark off. A write into a marked buffer copies it into a new one and leaves the old one as it was.
+- A snapshot gets layers of its own over the same buffers. So no thread reads a layer that another one can move.
+- A bulk read holds the buffer and not the layer, so it goes on over the old values when the layer moves. It lasts for no
+  call into a game, because the next read after such a call has to see what the game wrote.
+
 ## File form
 
 One on-disk form, a directory: `world.json` plus `regions/r_<rx>_<rz>.json`, dense layers as base64
@@ -422,7 +506,7 @@ canonical write of a live region, `OfWorld` composing loaded regions with the st
 and `OfManifestRegions` doing the same from a manifest's rows, rejecting a null hash or a duplicate region. It
 folds in `TileSize`, `PlaneCount` and `PlaneHeight`, excludes the id, display name, catalog paths and object-id
 allocator so renaming a world never desyncs a server from its clients, and formats every number invariant.
-`OfRegion` and `OfWorld` TRIM the regions they hash, so re-take any layer array you were holding.
+`OfRegion` and `OfWorld` TRIM the regions they hash, so re-take any layer you were holding.
 
 `OfCatalogs` is the second half of that identity: every material and every archetype, field by field, composed
 canonically so the digest is independent of file formatting and merge order. `OfWorldAndCatalogs` composes the

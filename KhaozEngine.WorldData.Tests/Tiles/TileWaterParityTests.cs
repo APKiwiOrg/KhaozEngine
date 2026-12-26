@@ -47,7 +47,7 @@ public sealed unsafe class TileWaterParityTests
         for (int z = -TileRegion.Size - 1; z <= 1; z++)
             for (int x = -TileRegion.Size - 1; x <= 1; x++) IsWater(read, document, catalogs, new(x, z, 0), out _);
 
-        static T[] Layer<T>(Func<T> next) => [.. Enumerable.Range(0, TileRegion.TileCount).Select(_ => next())];
+        static TileLayer<T> Layer<T>(Func<T> next) where T : unmanaged, IEquatable<T> => [.. Enumerable.Range(0, TileRegion.TileCount).Select(_ => next())];
     }
 
     internal static TileRowFrame Replay(TileCommand command)

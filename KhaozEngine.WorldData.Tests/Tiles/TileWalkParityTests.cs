@@ -29,7 +29,7 @@ public sealed unsafe class TileWalkParityTests
         var document = new TileWorldDocument { PlaneCount = 1 };
         using var mirror = document.StartNativeMirror();
         var region = document.GetOrCreateRegion(default);
-        Array.Fill(region.Planes[0].HeightsOrAlloc(), (short)50);
+        region.Planes[0].HeightsOrAlloc().Fill((short)50);
         region.Objects.AddRange([Deck(9, "l", 10), Deck(2, "h", 10), Deck(7, "h", 14), Deck(3, "l", 14), Deck(5, "l", 18), Deck(8, "l", 22), Deck(4, "l", 22)]);
         var catalogs = Load(['l', 'h']);
         catalogs.Archetypes["l"].WalkSurfaces = [new() { Height = 1f }];
@@ -61,7 +61,7 @@ public sealed unsafe class TileWalkParityTests
         }
         // The heights of the last region end in its middle, and its objects stand on both sides of that row.
         var cut = document.GetRegion(regions[^1])!;
-        cut.Planes[0].Heights = cut.Planes[0].Heights![..(40 * TileRegion.Size)];
+        cut.Planes[0].Heights = new(cut.Planes[0].Heights!.ToArray()[..(40 * TileRegion.Size)]);
 
         (int SizeX, int SizeZ, float Offset)[] shapes = [(2, 1, 0f), (3, 2, W0cOffset), (1, 1, 45f), (4, 1, 90f)];
         var catalogs = Load(['a', 'b', 'c', 'd']);

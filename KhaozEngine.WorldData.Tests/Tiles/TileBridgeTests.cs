@@ -30,7 +30,7 @@ public sealed class TileBridgeTests
     {
         var doc = new TileWorldDocument { Id = "bridge", PlaneCount = 1 };
         var body = doc.GetOrCreateRegion(A);
-        body.Planes[0].Heights = new short[TileRegion.TileCount];
+        body.Planes[0].Heights = new(TileRegion.TileCount);
         body.Planes[0].Heights![0] = 7;
         return doc;
     }

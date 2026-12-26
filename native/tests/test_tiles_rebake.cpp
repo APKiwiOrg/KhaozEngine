@@ -214,7 +214,8 @@ TEST_SUITE("tiles_rebake") {
             }
             const prior_map exact(std::move(same));
             auto& settings = input.residents.front().planes.front().settings;
-            settings.emplace(plane_tiles, std::uint8_t{0}).at(row + 1) = tile_setting::Blocked;
+            settings.emplace(plane_tiles);
+            test::set_tile(settings, row + 1, tile_setting::Blocked);
             const auto edited = document.publish(input);
             matched.emplace(edited, rebake_request(exact, {1, 10, 1, 1}));
             full = copy_result(owned_result(edited).token);

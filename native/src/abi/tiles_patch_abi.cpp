@@ -20,7 +20,8 @@ bool overlaps_patch(output_range output, const khaoz_tiles_patch_desc* desc) noe
         return true;
     return regions.valid && std::ranges::any_of(std::span(desc->regions, desc->region_count), [&](const auto& row) {
                return output.intersects(output_range(row.rows, row.row_bytes)) ||
-                      output.intersects(output_range(row.canonical, row.canonical_bytes));
+                      output.intersects(output_range(row.canonical, row.canonical_bytes)) ||
+                      output.intersects(output_range(row.planes, row.plane_count));
            });
 }
 

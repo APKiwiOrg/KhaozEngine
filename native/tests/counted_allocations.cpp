@@ -36,6 +36,15 @@ void* operator new(std::size_t bytes) {
     throw std::bad_alloc();
 }
 
+// A stable sort takes its buffer this way. The address sanitizer has a form of its own, which no delete here matches.
+void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(bytes);
+    } catch (const std::bad_alloc&) {
+        return nullptr;
+    }
+}
+
 void operator delete(void* memory) noexcept {
     if (memory)
         --live;
@@ -44,3 +53,5 @@ void operator delete(void* memory) noexcept {
 }
 
 void operator delete(void* memory, std::size_t) noexcept { ::operator delete(memory); }
+
+void operator delete(void* memory, const std::nothrow_t&) noexcept { ::operator delete(memory); }

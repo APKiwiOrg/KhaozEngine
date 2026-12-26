@@ -407,6 +407,10 @@ the unjittered view-projection. Colour-only billboards draw over display lines w
 display matrix. Additive billboards draw first, then alpha billboards draw far to near. The
 billboard basis is reused across views of one Begin, and fog uses the blend of each draw.
 
+Beams draw additively into model colour after the temporal opaque copy and before silhouettes.
+They use the jittered raster matrix, test hardware depth and preserve the normal, linear depth
+and motion attachments. Beam rows that become degenerate after rebasing emit no geometry.
+
 ## Water column scene colour
 
 When any queued legacy plane or bounded native surface effectively enables `WaterColumnLight`, the scene captures

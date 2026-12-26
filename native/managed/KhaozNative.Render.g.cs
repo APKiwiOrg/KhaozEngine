@@ -162,6 +162,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,
     KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
     KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -2907,6 +2908,68 @@ internal partial struct khaoz_render_display_billboard
     }
 }
 
+internal partial struct khaoz_render_beam
+{
+    [NativeTypeName("float[3]")]
+    public _a_e__FixedBuffer a;
+
+    public float width;
+
+    [NativeTypeName("float[3]")]
+    public _b_e__FixedBuffer b;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("float[4]")]
+    public _core_e__FixedBuffer core;
+
+    [NativeTypeName("float[4]")]
+    public _glow_e__FixedBuffer glow;
+
+    [NativeTypeName("float[4]")]
+    public _shape_e__FixedBuffer shape;
+
+    [NativeTypeName("float[4]")]
+    public _animation_e__FixedBuffer animation;
+
+    [InlineArray(3)]
+    public partial struct _a_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _b_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _core_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _glow_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _shape_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _animation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_line_vertex
 {
     [NativeTypeName("float[3]")]
@@ -2983,6 +3046,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
     KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }

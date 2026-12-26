@@ -25,7 +25,7 @@ public sealed partial class Scene3D
     NativeDebugEffects CaptureNativeEffects()
     {
         var settings = new khaoz_render_effect_settings();
-        if (_billboardAlphaItems.Count > 0)
+        if (_billboardAlphaItems.Count > 0 || _beamItems.Count > 0)
             NativeBillboards.WriteLanes(settings.camera_forward, in _packetForward);
         if (_billboardBasisValid && (_billboardAlphaItems.Count > 0 || _billboardAdditiveItems.Count > 0))
         {
@@ -38,7 +38,8 @@ public sealed partial class Scene3D
             _preparedBillboardForward = !_billboardBasisValid && _billboardAlphaItems.Count > 0 ? _packetForward : null;
 
         return new NativeDebugEffects(CollectionsMarshal.AsSpan(_fillVerts), CollectionsMarshal.AsSpan(_depthLineVerts),
-            new NativeBillboards(CollectionsMarshal.AsSpan(_billboardAdditiveItems), CollectionsMarshal.AsSpan(_billboardAlphaItems), settings));
+            new NativeBillboards(CollectionsMarshal.AsSpan(_billboardAdditiveItems), CollectionsMarshal.AsSpan(_billboardAlphaItems), settings),
+            CollectionsMarshal.AsSpan(_beamItems));
     }
 
     void PublishNativeBillboardBasis()

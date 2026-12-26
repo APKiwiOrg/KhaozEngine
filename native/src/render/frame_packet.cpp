@@ -738,6 +738,7 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.display_fills.assign(fills.begin(), fills.end());
     frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
     frame.images.billboards.pack(display_billboards, effect_settings, view);
+    frame.images.beams.pack(beams, effect_settings, view);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

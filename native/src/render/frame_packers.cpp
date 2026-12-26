@@ -163,6 +163,9 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS:
         bytes = std::as_bytes(std::span{billboards.vertices});
         return true;
+    case KHAOZ_RENDER_IMAGE_BEAMS:
+        bytes = std::as_bytes(std::span{beams.vertices});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;

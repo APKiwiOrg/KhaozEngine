@@ -66,6 +66,8 @@ uint32_t resolve_attachments(const prepared_frame& frame) noexcept {
 
 bool has_display_billboards(const prepared_frame& frame) noexcept { return !frame.images.billboards.vertices.empty(); }
 
+bool has_beams(const prepared_frame& frame) noexcept { return frame.images.beams.queued; }
+
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -161,6 +163,10 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_display_billboards,
                        .producer = "effects.billboard",
                        .available_for = has_display_billboards},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_BEAMS,
+                       .implied_by = has_beams,
+                       .producer = "effects.beam and effects.beam-motion",
+                       .available_for = has_beams},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

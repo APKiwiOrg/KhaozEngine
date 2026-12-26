@@ -58,6 +58,7 @@ struct frame_packet {
     std::span<const std::byte> depth_lines;
     khaoz_render_effect_settings effect_settings{};
     std::span<const std::byte> display_billboards;
+    std::span<const std::byte> beams;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     std::span<const std::byte> distortion_sprites;

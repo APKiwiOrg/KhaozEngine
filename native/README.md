@@ -1435,6 +1435,12 @@ Native expands the sorted rows after rebasing. Prepared image 62 contains the re
 vertices in draw order. The draws use the host target and the unjittered display matrix after
 display lines, with fog evaluated per blend.
 
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints and resolved
+width, colours, shape and animation. Native rebases the ends and skips rows that become
+degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
+the model colour after the temporal opaque copy, testing depth and preserving every other
+attachment. The pipeline uses the motion shader when the model target has motion.
+
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
 basis and inverse of the original unjittered display matrix. Native rebases positions and eye,

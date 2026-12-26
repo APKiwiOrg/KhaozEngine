@@ -189,6 +189,7 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs, drawn with the jitter of the scene. */
     KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
     KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1210,6 +1211,17 @@ typedef struct khaoz_render_display_billboard {
     uint32_t reserved[3];
 } khaoz_render_display_billboard;
 
+typedef struct khaoz_render_beam {
+    float a[3];
+    float width;
+    float b[3];
+    uint32_t reserved;
+    float core[4];
+    float glow[4];
+    float shape[4];
+    float animation[4];
+} khaoz_render_beam;
+
 /* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
     float position[3];
@@ -1280,6 +1292,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
     /* 36-byte position, UV and color vertices, in additive then alpha draw order. */
     KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    /* 84-byte beam vertices with world-relative positions, UVs and the resolved style. */
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

@@ -9,7 +9,7 @@
 
 namespace khaoz::render {
 
-enum class effect_route : uint8_t { display_billboard };
+enum class effect_route : uint8_t { display_billboard, beam };
 
 class fogged_effect_pass final : public recording_pass {
   public:

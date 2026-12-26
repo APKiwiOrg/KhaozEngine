@@ -90,11 +90,11 @@ internal static class TileWorldBuildSnapshot
 
     static void CopyPlane(TilePlaneData source, TilePlaneData destination)
     {
-        destination.Heights = (short[]?)source.Heights?.Clone();
-        destination.Underlay = (ushort[]?)source.Underlay?.Clone();
-        destination.Overlay = (ushort[]?)source.Overlay?.Clone();
-        destination.OverlayShape = (byte[]?)source.OverlayShape?.Clone();
-        destination.OverlayRotation = (byte[]?)source.OverlayRotation?.Clone();
-        destination.Settings = (byte[]?)source.Settings?.Clone();
+        destination.Heights = source.Heights?.Share();
+        destination.Underlay = source.Underlay?.Share();
+        destination.Overlay = source.Overlay?.Share();
+        destination.OverlayShape = source.OverlayShape?.Share();
+        destination.OverlayRotation = source.OverlayRotation?.Share();
+        destination.Settings = source.Settings?.Share();
     }
 }

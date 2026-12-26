@@ -304,9 +304,12 @@ public sealed class SkinnedTargetOutlineScene : IDisposable
         else ConfigureDefaultCamera(scene);
         scene.UseGpuSkinning = gpuSkinning;
         scene.EffectTimeSeconds = 0f;
-        _preview.Capture(draw);
-        RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
-        return _preview.ReadbackRgba();
+        return SkinnedFixturePreview.Observe(_gpu!.GpuDevice, scene, W, H, () =>
+        {
+            _preview.Capture(draw);
+            RendererSelection.RequireManagedForGoldenBake(scene.LastFrameRenderer);
+            return _preview.ReadbackRgba();
+        });
     }
 
     void EnsureScene()

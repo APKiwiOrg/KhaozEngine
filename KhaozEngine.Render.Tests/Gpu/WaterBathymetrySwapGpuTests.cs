@@ -121,19 +121,23 @@ namespace KhaozEngine.Tests.Gpu
             IGpuTexture target, MeshHandle tile, WaterBathymetry field)
         {
             scene.Post.Water.Bathymetry = field;
-            for (int i = 0; i < Frames; i++)
+            byte[] pixels = SkinnedFixturePreview.Observe(gd, scene, W, H, () =>
             {
-                scene.Begin();
-                DrawFrame(scene, tile);
-                // PrepareFrame between the queue being filled and the frame's list being opened, the ordering
-                // Render3DSnapshot.Capture uses and the one D3D11's immediate-context mode requires (#423).
-                scene.PrepareFrame();
-                using (GpuRecording.Open(gd, commands, "WaterBathymetrySwapGpuTests.Capture"))
-                    scene.RenderInternal(commands, W, H, framebuffer);
-                gd.Submit(commands);
-            }
-            gd.WaitForIdle();
-            return GoldenCompare.Downsample(GpuReadback.ToRgba(gd, target, W, H), W, H);
+                for (int i = 0; i < Frames; i++)
+                {
+                    scene.Begin();
+                    DrawFrame(scene, tile);
+                    // PrepareFrame between the queue being filled and the frame's list being opened, the ordering
+                    // Render3DSnapshot.Capture uses and the one D3D11's immediate-context mode requires (#423).
+                    scene.PrepareFrame(W, H);
+                    using (GpuRecording.Open(gd, commands, "WaterBathymetrySwapGpuTests.Capture"))
+                        scene.RenderInternal(commands, W, H, framebuffer);
+                    gd.Submit(commands);
+                }
+                gd.WaitForIdle();
+                return GpuReadback.ToRgba(gd, target, W, H);
+            });
+            return GoldenCompare.Downsample(pixels, W, H);
         }
 
         static MeshHandle Setup(Scene3D scene)

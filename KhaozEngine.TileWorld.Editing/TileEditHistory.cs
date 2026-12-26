@@ -12,6 +12,8 @@ public sealed class TileEditHistory
 {
     readonly List<ITileCommand> _undo = new();
     readonly List<ITileCommand> _redo = new();
+    // Depths whose step has a revert that threw. One command object can stand on the stack twice, so it cannot be the key.
+    readonly HashSet<int> _stopped = new();
     bool _mergeBarrier;
 
     /// <summary>True when there is a command to undo.</summary>
@@ -55,28 +57,41 @@ public sealed class TileEditHistory
         _redo.Clear();
     }
 
-    /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo.</summary>
+    /// <summary>Reverts the top command and moves it to the redo stack. Returns false when nothing to undo. A revert that
+    /// throws leaves the step where it is and drops the redo stack, and so does the revert that then goes through.</summary>
     public bool Undo(TileWorldDocument doc)
     {
         if (_undo.Count == 0) return false;
         ITileCommand c = _undo[^1];
-        _undo.RemoveAt(_undo.Count - 1);
-        c.Revert(doc);
-        _redo.Add(c);
         _mergeBarrier = true;
+        try
+        {
+            c.Revert(doc);
+        }
+        catch
+        {
+            // They were recorded over the whole step, and a part of it can be gone.
+            _redo.Clear();
+            _stopped.Add(_undo.Count);
+            throw;
+        }
+        // And these over the part that was left, while a redo of this step brings back the whole.
+        if (_stopped.Remove(_undo.Count)) _redo.Clear();
+        _undo.RemoveAt(_undo.Count - 1);
+        _redo.Add(c);
         return true;
     }
 
     /// <summary>Reapplies the top redo command and moves it back to the undo stack. Returns false when nothing
-    /// to redo.</summary>
+    /// to redo. An apply that throws leaves the step where it is.</summary>
     public bool Redo(TileWorldDocument doc)
     {
         if (_redo.Count == 0) return false;
         ITileCommand c = _redo[^1];
-        _redo.RemoveAt(_redo.Count - 1);
-        c.Apply(doc);
-        _undo.Add(c);
         _mergeBarrier = true;
+        c.Apply(doc);
+        _redo.RemoveAt(_redo.Count - 1);
+        _undo.Add(c);
         return true;
     }
 }

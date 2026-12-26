@@ -2,13 +2,14 @@ using System;
 using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
-using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
-using static KhaozEngine.TileWorld.TileLiveImage;
 
 namespace KhaozEngine.TileWorld;
 
-internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2 }
+/// <summary>Retain says that the base has the same and stays as it is. Only the patch writer uses it.</summary>
+internal enum TileBlockAction : byte { Keep = 0, Clear = 1, Replace = 2, Retain = 3 }
 
 internal sealed record TileManifestRows(TileWorldManifest Manifest, string SourceName,
     TileBlockAction Foliage, TileBlockAction Clearance)
@@ -48,67 +49,17 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         };
     }
 
-    internal bool Matches(TileWorldDocument doc, in TileReadScope scope)
+    internal byte[] Encode() => Encode(Foliage, Manifest.FoliageLayers);
+
+    /// <summary>The rows with these foliage layers in place of those of the manifest.</summary>
+    internal byte[] Encode(TileBlockAction foliage, List<TileFoliageLayerDto>? layers)
     {
         var m = Manifest;
-        if (m.Id != doc.Id || m.DisplayName != doc.DisplayName || !SameBits(m.TileSize, doc.TileSize) ||
-            !SameBits(m.PlaneHeight, doc.PlaneHeight) || m.PlaneCount != doc.PlaneCount ||
-            m.NextObjectId != doc.NextObjectId || !TileRegionImage.SameTags(m.CatalogPaths, doc.CatalogPaths) ||
-            m.Regions.Count != doc.UnloadedRegionHashes.Count) return false;
-        int index = 0;
-        foreach (var (coord, hash) in doc.UnloadedRegionHashes)
-        {
-            var row = m.Regions[index++];
-            if (row.Rx != coord.Rx || row.Rz != coord.Rz || row.Hash != hash) return false;
-        }
-        if (doc.Source is { } source ? !source.MatchesIndex(m.Markers) : m.Markers.Count != 0) return false;
-        if (scope.Foliage)
-        {
-            if (Foliage == TileBlockAction.Keep || (m.FoliageLayers?.Count ?? 0) != doc.FoliageLayers.Count) return false;
-            for (int i = 0; i < doc.FoliageLayers.Count; i++)
-                if (!SameLayer(m.FoliageLayers![i], doc.FoliageLayers[i])) return false;
-        }
-        if (!scope.Clearance) return true;
-        if (Clearance == TileBlockAction.Keep) return false;
-        if (m.Clearance is not { } a || doc.Clearance is not { } b)
-            return m.Clearance is null && doc.Clearance is null;
-        if (a.MeshRoot != b.MeshRoot || !SameBits(a.CellSize, b.CellSize) || a.WaiverTag != b.WaiverTag ||
-            a.Rules.Count != b.Rules.Count) return false;
-        for (int i = 0; i < a.Rules.Count; i++)
-        {
-            var x = a.Rules[i];
-            var y = b.Rules[i];
-            if (x.Name != y.Name || !SameBits(x.Tolerance, y.Tolerance) ||
-                !TileRegionImage.SameTags(x.SubjectTags, y.SubjectTags) ||
-                !TileRegionImage.SameTags(x.ObstacleTags, y.ObstacleTags)) return false;
-        }
-        return true;
-    }
-
-    private static bool SameLayer(TileFoliageLayerDto a, TileFoliageLayer b)
-    {
-        if (a.Id != b.Id || a.Plane != b.Plane || !SameBits(a.OriginX, b.OriginX) || !SameBits(a.OriginZ, b.OriginZ) ||
-            !SameBits(a.CellSize, b.CellSize) || a.Width != b.Width || a.Height != b.Height || a.Seed != b.Seed ||
-            !SameBits(a.Spacing, b.Spacing) || !SameBits(a.ScaleMin, b.ScaleMin) || !SameBits(a.ScaleMax, b.ScaleMax) ||
-            !SameBits(a.RootOffset, b.RootOffset) || a.ExcludeIndoors != b.ExcludeIndoors ||
-            a.ExcludeSolidObjects != b.ExcludeSolidObjects || !SameBits(a.DoorClearance, b.DoorClearance) ||
-            !SameBits(a.EdgeFade, b.EdgeFade) || a.Archetypes.Count != b.Archetypes.Count ||
-            a.AllowedUnderlays!.Count != b.AllowedUnderlays.Count) return false;
-        for (int i = 0; i < a.Archetypes.Count; i++)
-            if (a.Archetypes[i].Id != b.Archetypes[i].Id || !SameBits(a.Archetypes[i].Weight, b.Archetypes[i].Weight))
-                return false;
-        for (int i = 0; i < a.AllowedUnderlays.Count; i++)
-            if (a.AllowedUnderlays[i] != b.AllowedUnderlays[i]) return false;
-        for (int z = 0; z < a.Height; z++)
-            for (int x = 0; x < a.Width; x++)
-                if (a.Density[z * a.Width + x] != b.DensityAt(x, z)) return false;
-        return true;
-    }
-
-    internal byte[] Encode()
-    {
-        var m = Manifest;
-        using var data = new MemoryStream();
+        // A stream that grows would copy a large density again and again.
+        long size = 1024 + 256L * (m.Regions.Count + m.Markers.Count);
+        if (layers is not null)
+            foreach (var layer in layers) size += layer.Density?.Length ?? 0;
+        using var data = new MemoryStream((int)Math.Min(size, Array.MaxLength));
         using var w = new Writer(data);
         w.Write(0);
         w.U32(1, unchecked((uint)m.FormatVersion));
@@ -126,8 +77,8 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
             w.Tags(21, marker.Tags);
         }
         w.Text(23, m.Schema); w.Text(24, SourceName);
-        w.Action(25, Foliage, m.FoliageLayers is not null);
-        if (m.FoliageLayers is { } layers)
+        w.Action(25, foliage, layers is not null);
+        if (layers is not null)
         {
             w.Count(26, layers.Count);
             foreach (var l in layers)
@@ -252,12 +203,14 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal void Float(uint id, float value) { Header(id, 9, 4); Write(value); }
         internal void Bytes(uint id, byte[] value) { Header(id, 12, value.Length); Write(value); }
 
-        internal void Layer<T>(uint id, T[]? values) where T : unmanaged, IBinaryInteger<T>
+        // Rows are little-endian, and so is every host that has the native library.
+        internal void Layer<T>(uint id, TileLayer<T>? layer) where T : unmanaged, IEquatable<T>
         {
-            if (values is null) { Header(id, 12, 0, false); return; }
-            if (values is byte[] bytes) { Bytes(id, bytes); return; }
-            Header(id, 12, checked(values.Length * 2));
-            foreach (T value in values) Write(ushort.CreateTruncating(value));
+            if (layer is null) { Header(id, 12, 0, false); return; }
+            using var read = layer.Read();
+            var bytes = MemoryMarshal.AsBytes(read.Values);
+            Header(id, 12, bytes.Length);
+            Write(bytes);
         }
 
         internal void Text(uint id, string? value)
@@ -352,16 +305,12 @@ internal sealed record TileManifestRows(TileWorldManifest Manifest, string Sourc
         internal byte[] Bytes(uint id) => Take(id, 12).ToArray();
         internal string RequiredText(uint id) => Text(id) ?? throw new InvalidDataException();
 
-        internal T[]? Layer<T>(uint id) where T : unmanaged, IBinaryInteger<T>
+        internal TileLayer<T>? Layer<T>(uint id) where T : unmanaged, IEquatable<T>
         {
             var bytes = Take(id, 12, out bool present);
             if (!present) return null;
-            if (typeof(T) == typeof(byte)) return (T[])(object)bytes.ToArray();
-            if ((bytes.Length & 1) != 0) throw new InvalidDataException();
-            var result = new T[bytes.Length / 2];
-            for (int i = 0; i < result.Length; i++)
-                result[i] = T.CreateTruncating(BinaryPrimitives.ReadUInt16LittleEndian(bytes[(2 * i)..]));
-            return result;
+            if (bytes.Length % Unsafe.SizeOf<T>() != 0) throw new InvalidDataException();
+            return new(MemoryMarshal.Cast<byte, T>(bytes));
         }
 
         internal string? Text(uint id)

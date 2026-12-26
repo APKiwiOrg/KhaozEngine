@@ -392,7 +392,7 @@ public sealed class SkinnedPointShadowScene : IDisposable
             GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _framebuffer = factory.CreateFramebuffer(null, _target);
         _commands = factory.CreateCommandList();
-        _scene = new Scene3D(gd, _framebuffer.Outputs);
+        _scene = new Scene3D(gd, _framebuffer.Outputs, keepNativeUploads: true);
         Setup(_scene);
         _floor = _scene.LoadMesh(MeshPrimitives.Plane(40f, 40f));
         _box = _scene.LoadMesh(MeshPrimitives.Box(1f));

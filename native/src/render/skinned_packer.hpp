@@ -52,7 +52,7 @@ struct packed_skin {
     uint32_t bone_count{};
     uint32_t first_vertex{}; // In the deformed vertices.
     uint32_t vertex_count{};
-    uint32_t first_light{};
+    std::size_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
     uint8_t cascades{}; // Whose view of the sphere keeps the skin. A caster draws into every cascade.

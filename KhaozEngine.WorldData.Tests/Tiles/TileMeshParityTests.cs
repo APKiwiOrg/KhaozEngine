@@ -58,7 +58,7 @@ public sealed unsafe class TileMeshParityTests
                 plane.OverlayRotationOrAlloc()[i] = (byte)(i / 7);
                 plane.SettingsOrAlloc()[i] = (byte)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked);
             }
-            Array.Fill(document.GetRegion(key)!.Planes[1].UnderlayOrAlloc(), (ushort)4);
+            document.GetRegion(key)!.Planes[1].UnderlayOrAlloc().Fill((ushort)4);
         }
 
         using var read = Read(document, null);

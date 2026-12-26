@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Numerics;
 using KhaozEngine.TileWorld;
 using Xunit;
@@ -257,6 +258,54 @@ public class TileWalkSurfacesTests
 
         Assert.Null(TileWalkSurfaces.Raycast(doc, catalogs, 0, origin, -Vector3.UnitY, 2000f, o => o.Id != 1));
         Assert.NotNull(TileWalkSurfaces.Raycast(doc, catalogs, 0, origin, -Vector3.UnitY, 2000f, o => o.Id == 1));
+    }
+
+    /// <summary>Three decks over one point, a filter that raises the ground under them by a metre at each one, and the heights it was shown.</summary>
+    static List<float> RaiseAtEachDeck(TileWorldDocument doc, Action<int> then)
+    {
+        for (int i = 0; i < 3; i++) doc.AddObject("platform", 5, 5, 0, 0);
+        var seen = new List<float>();
+        TileWalkSurfaces.Raycast(doc, Catalogs(), 0, new Vector3(5.5f, 50f, -5.5f), -Vector3.UnitY, 2000f, include: null, (_, point) =>
+        {
+            seen.Add(point.Y);
+            for (int corner = 0; corner < 4; corner++) doc.SetCornerHeightCm(5 + corner % 2, 5 + corner / 2, 0, (short)(100 * seen.Count));
+            then(seen.Count);
+            return false;
+        });
+        return seen;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_point_filter_that_writes_a_layer_is_seen_by_the_next_deck(bool shared)
+    {
+        TileWorldDocument doc = CarvedWorld();
+        TileLayer<short> heights = doc.GetRegion(default)!.Plane(0).Heights!;
+        TileLayer<short>? snapshot = shared ? heights.Share() : null;
+        short[] before = heights.ToArray();
+
+        List<float> seen = RaiseAtEachDeck(doc, _ => { });
+
+        Assert.Equal([1.5f, 2.5f, 3.5f], seen);
+        Assert.Equal(3f, doc.HeightAt(5.5f, -5.5f, 0));
+        if (snapshot is not null) Assert.Equal(before, snapshot);
+    }
+
+    [Fact]
+    public void A_point_filter_that_writes_and_throws_leaves_what_it_wrote()
+    {
+        TileWorldDocument doc = CarvedWorld();
+        TileLayer<short> heights = doc.GetRegion(default)!.Plane(0).Heights!, snapshot = heights.Share();
+        short[] before = heights.ToArray();
+        var failure = new InvalidOperationException();
+
+        Assert.Same(failure, Assert.Throws<InvalidOperationException>(() =>
+            RaiseAtEachDeck(doc, deck => { if (deck == 2) throw failure; })));
+
+        Assert.Equal(2f, doc.HeightAt(5.5f, -5.5f, 0));
+        Assert.Equal(before, snapshot);
+        Assert.Equal(3.5f, TileWalkSurfaces.Raycast(doc, Catalogs(), 0, new Vector3(5.5f, 50f, -5.5f), -Vector3.UnitY, 2000f)!.Value.Point.Y, Tolerance);
     }
 
     [Fact]

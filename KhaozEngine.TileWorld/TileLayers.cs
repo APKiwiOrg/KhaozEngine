@@ -40,17 +40,17 @@ public sealed class TilePlaneData
     /// <summary>Height of each tile's SW corner in centimetres. Null on plane 0 means 0 everywhere, null on a
     /// higher plane means "derive from plane 0 plus the document's plane height" (see
     /// TileWorldDocument.CornerHeightCm, which resolves this).</summary>
-    public short[]? Heights { get; set; }
+    public TileLayer<short>? Heights { get; set; }
     /// <summary>Ground material id, 0 = void (no ground drawn, tile blocked).</summary>
-    public ushort[]? Underlay { get; set; }
+    public TileLayer<ushort>? Underlay { get; set; }
     /// <summary>Overlay material id, 0 = none.</summary>
-    public ushort[]? Overlay { get; set; }
+    public TileLayer<ushort>? Overlay { get; set; }
     /// <summary><see cref="TileOverlayShape"/> per tile.</summary>
-    public byte[]? OverlayShape { get; set; }
+    public TileLayer<byte>? OverlayShape { get; set; }
     /// <summary>Quarter turns 0..3 per tile.</summary>
-    public byte[]? OverlayRotation { get; set; }
+    public TileLayer<byte>? OverlayRotation { get; set; }
     /// <summary><see cref="TileSettings"/> per tile.</summary>
-    public byte[]? Settings { get; set; }
+    public TileLayer<byte>? Settings { get; set; }
 
     public bool IsEmpty =>
         Heights is null && Underlay is null && Overlay is null && OverlayShape is null && OverlayRotation is null && Settings is null;
@@ -71,17 +71,16 @@ public sealed class TilePlaneData
         if (Settings is not null && AllZero(Settings)) Settings = null;
     }
 
-    static bool AllZero<T>(T[] a) where T : struct, IEquatable<T>
+    static bool AllZero<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
     {
-        T zero = default;
-        foreach (T v in a) if (!v.Equals(zero)) return false;
-        return true;
+        using var read = layer.Read();
+        return !read.Values.ContainsAnyExcept(default(T));
     }
 
-    internal short[] HeightsOrAlloc() => Heights ??= new short[TileRegion.TileCount];
-    internal ushort[] UnderlayOrAlloc() => Underlay ??= new ushort[TileRegion.TileCount];
-    internal ushort[] OverlayOrAlloc() => Overlay ??= new ushort[TileRegion.TileCount];
-    internal byte[] OverlayShapeOrAlloc() => OverlayShape ??= new byte[TileRegion.TileCount];
-    internal byte[] OverlayRotationOrAlloc() => OverlayRotation ??= new byte[TileRegion.TileCount];
-    internal byte[] SettingsOrAlloc() => Settings ??= new byte[TileRegion.TileCount];
+    internal TileLayer<short> HeightsOrAlloc() => Heights ??= new(TileRegion.TileCount);
+    internal TileLayer<ushort> UnderlayOrAlloc() => Underlay ??= new(TileRegion.TileCount);
+    internal TileLayer<ushort> OverlayOrAlloc() => Overlay ??= new(TileRegion.TileCount);
+    internal TileLayer<byte> OverlayShapeOrAlloc() => OverlayShape ??= new(TileRegion.TileCount);
+    internal TileLayer<byte> OverlayRotationOrAlloc() => OverlayRotation ??= new(TileRegion.TileCount);
+    internal TileLayer<byte> SettingsOrAlloc() => Settings ??= new(TileRegion.TileCount);
 }

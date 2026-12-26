@@ -51,14 +51,14 @@ public sealed class TileLiveProjectionTests
                 {
                     var heights = new short[TileRegion.TileCount];
                     if (step == 7005) heights[0] = 37;
-                    body.Planes[0].Heights = heights;
+                    body.Planes[0].Heights = new(heights);
                 }
                 body.Markers.Add(null!);
             }
             if (step == 7008)
             {
                 body.Planes[0].Heights = [1];
-                body.Planes[0].Settings = new byte[TileRegion.TileCount + 1];
+                body.Planes[0].Settings = new(TileRegion.TileCount + 1);
                 body.Planes[0].OverlayShape = [];
             }
             if (step == 7009) { body.Objects.Add(null!); body.Markers.Add(null!); }
@@ -90,20 +90,18 @@ public sealed class TileLiveProjectionTests
         else
         {
             var region = image.Regions[0];
-            var decoded = TileRegionRows.Decode(region.Rows);
+            observed = region.Frozen!.Encode();
+            var decoded = TileRegionRows.Decode(observed);
+            byte[] text = region.WriteCanonical();
             if (step == 7005)
             {
                 Assert.Equal(37, decoded.Region.Planes[0].Heights![0]);
                 Assert.False(decoded.MarkersCovered);
-                Assert.False(region.CanonicalValid);
-                Assert.True(region.Canonical.IsEmpty);
                 Assert.Null(Assert.Single(doc.GetRegion(default)!.Markers));
             }
-            observed = region.Rows.ToArray();
             Assert.Equal(expected, decoded.Encode());
             string? canonical = LiveOracle.Canonical(step);
-            Assert.Equal(canonical is not null, region.CanonicalValid);
-            Assert.Equal(canonical, region.CanonicalValid ? Encoding.UTF8.GetString(region.Canonical) : null);
+            Assert.Equal(canonical, text.Length != 0 ? Encoding.UTF8.GetString(text) : null);
             Assert.True(doc.GetRegion(default)!.Dirty);
             if (step == 7008) Assert.NotNull(doc.GetRegion(default)!.Planes[0].Settings);
         }
@@ -173,7 +171,7 @@ public sealed class TileLiveProjectionTests
         Assert.True(image.Matches(doc, null, HeightOnly));
         region.Planes[0].Heights![0] = 11;
         Assert.False(image.Matches(doc, null, HeightOnly));
-        Assert.Equal(10, TileRegionRows.Decode(image.Regions[0].Rows).Region.Planes[0].Heights![0]);
+        Assert.Equal(10, image.Regions[0].Frozen!.Region.Planes[0].Heights![0]);
     }
 
     [Fact]
@@ -186,7 +184,7 @@ public sealed class TileLiveProjectionTests
         var before = TileLiveImage.Capture(doc, catalog, TileReadScope.Full);
         region.Objects[0].Rotation = 1;
         var after = TileLiveImage.Capture(doc, catalog, TileReadScope.Full);
-        Assert.True(before.Regions[0].Canonical.SequenceEqual(after.Regions[0].Canonical));
+        Assert.Equal(before.Regions[0].WriteCanonical(), after.Regions[0].WriteCanonical());
         Assert.False(before.Matches(doc, catalog, TileReadScope.Full));
         region.Objects[0].Rotation = 5;
         region.Objects[0].Tags = [];

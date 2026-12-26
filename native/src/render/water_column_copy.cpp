@@ -56,8 +56,7 @@ void water_column_copy::record(pass_context& context) {
         context.commands.copy_texture(source, copy, &base_level);
     }
     const auto path = resolve ? KHAOZ_RENDER_WATER_COLUMN_MSAA_RESOLVE : KHAOZ_RENDER_WATER_COLUMN_SINGLE_SAMPLE_COPY;
-    const khaoz_render_water_column column{context.frame.images.water.column_planes, static_cast<uint32_t>(path)};
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN, std::as_bytes(std::span{&column, 1}));
+    context.diagnostics.water_column = {context.frame.images.water.column_planes, static_cast<uint32_t>(path)};
     ++context.result.recorded_pass_count;
 }
 

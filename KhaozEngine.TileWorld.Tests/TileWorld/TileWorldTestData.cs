@@ -34,7 +34,7 @@ public static class TileWorldTestData
         foreach (RegionCoord c in regions)
         {
             TileRegion r = doc.GetOrCreateRegion(c);
-            ushort[] u = r.Plane(0).UnderlayOrAlloc();
+            TileLayer<ushort> u = r.Plane(0).UnderlayOrAlloc();
             for (int i = 0; i < u.Length; i++) u[i] = 1;
         }
         return doc;

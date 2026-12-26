@@ -23,7 +23,9 @@ struct assets_fixture {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
     }
     ~assets_fixture() { khaoz_render_renderer_destroy(renderer, nullptr); }
@@ -170,7 +172,38 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             3,
             wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
             static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
-            format};
+            format,
+            KHAOZ_ASSETS_PROGRAM_MODEL,
+            0};
+}
+
+// The descriptor a mesh is staged with: the one of its create call without its streams, its key and its material.
+inline khaoz_assets_mesh_desc without_streams(khaoz_assets_mesh_desc desc) {
+    desc.vertices = desc.outline_normals = desc.indices = nullptr;
+    desc.material = 0;
+    desc.caller_key = 0;
+    return desc;
+}
+
+// A mesh with every byte written that waits for its publication.
+inline khaoz_render_resource_token stage_mesh(khaoz_renderer_token renderer, const khaoz_assets_mesh_desc& desc) {
+    const auto layout = without_streams(desc);
+    khaoz_assets_staged_desc staged{};
+    staged.size = sizeof(staged);
+    staged.version = KHAOZ_ASSETS_DESCRIPTOR_VERSION;
+    staged.kind = KHAOZ_ASSETS_MESH;
+    staged.mesh = &layout;
+    khaoz_render_resource_token mesh{};
+    ok(khaoz_assets_staged_begin(renderer, &staged, &mesh, nullptr));
+    const auto write = [&](khaoz_assets_stream stream, const void* bytes, uint32_t size) {
+        const khaoz_assets_write_desc range{
+            sizeof(range), KHAOZ_ASSETS_DESCRIPTOR_VERSION, static_cast<uint32_t>(stream), size, 0, bytes};
+        ok(khaoz_assets_staged_write(renderer, mesh, &range, nullptr));
+    };
+    write(KHAOZ_ASSETS_STREAM_VERTICES, desc.vertices, desc.vertex_bytes);
+    write(KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, desc.outline_normals, desc.outline_bytes);
+    write(KHAOZ_ASSETS_STREAM_INDICES, desc.indices, desc.index_bytes);
+    return mesh;
 }
 
 constexpr auto rest_vertices = [] {
@@ -273,5 +306,34 @@ inline std::vector<std::byte> read_texels(const gfx::device& gpu, gfx::texture_h
     ok(khaoz_gpu_texture_unmap(owner, staging.borrow().id(), nullptr));
     return bytes;
 }
+
+#if defined(__APPLE__)
+struct metal_test_device {
+    khaoz_gpu_handle id{};
+
+    metal_test_device() {
+        khaoz_gpu_device_diagnostic_desc request{};
+        request.size = sizeof(request);
+        request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        request.backend = KHAOZ_GPU_BACKEND_METAL;
+        request.legacy.size = sizeof(request.legacy);
+        request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
+        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
+    }
+
+    ~metal_test_device() {
+        if (id != 0)
+            khaoz_gpu_device_destroy(id, nullptr);
+    }
+
+    void close() {
+        ok(khaoz_gpu_device_destroy(id, nullptr));
+        id = 0;
+    }
+
+    metal_test_device(const metal_test_device&) = delete;
+    metal_test_device& operator=(const metal_test_device&) = delete;
+};
+#endif
 
 } // namespace khaoz::render::test

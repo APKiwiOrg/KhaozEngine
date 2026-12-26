@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../store/block.hpp"
+#include "layer.hpp"
 #include "manifest.hpp"
 #include "read_types.hpp"
 
@@ -16,9 +17,9 @@ namespace khaoz::worlddata::tiles {
 struct region_plane {
     static constexpr std::uint8_t full = 0x3f;
     std::uint8_t coverage = full;
-    std::optional<std::vector<std::int16_t>> heights;
-    std::optional<std::vector<std::uint16_t>> underlay, overlay;
-    std::optional<std::vector<std::uint8_t>> overlay_shape, overlay_rotation, settings;
+    std::optional<layer<std::int16_t>> heights;
+    std::optional<layer<std::uint16_t>> underlay, overlay;
+    std::optional<layer<std::uint8_t>> overlay_shape, overlay_rotation, settings;
 };
 
 struct region_object {
@@ -26,6 +27,8 @@ struct region_object {
     nullable_manifest_text archetype_id = std::string{};
     std::int32_t x = 0, z = 0, plane = 0, rotation = 0;
     std::optional<manifest_text_rows> tags;
+
+    bool operator==(const region_object&) const = default;
 };
 
 struct region_block final : block {
@@ -37,11 +40,11 @@ struct region_block final : block {
     std::vector<std::optional<manifest_marker>> markers;
 };
 
-template <typename T> std::vector<T> layer_values(std::span<const std::byte> bytes) {
-    static_assert(sizeof(T) == 1 || sizeof(T) == 2);
+template <layer_element T> layer<T> decode_layer(std::span<const std::byte> bytes) {
     if (bytes.size() % sizeof(T) != 0)
         throw invalid_manifest_row{};
-    std::vector<T> values(bytes.size() / sizeof(T));
+    layer_buffer buffer({sizeof(T), bytes.size() / sizeof(T)});
+    const auto values = buffer.values<T>();
     for (std::size_t i = 0; i < values.size(); ++i) {
         if constexpr (sizeof(T) == 1) {
             values[i] = std::to_integer<T>(bytes[i]);
@@ -51,7 +54,7 @@ template <typename T> std::vector<T> layer_values(std::span<const std::byte> byt
             values[i] = std::bit_cast<T>(static_cast<std::uint16_t>(low | (high << 8U)));
         }
     }
-    return values;
+    return layer<T>(buffer);
 }
 
 } // namespace khaoz::worlddata::tiles

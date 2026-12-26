@@ -7,6 +7,7 @@
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
+#include "worlddata/tiles/tile_math.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -144,6 +146,23 @@ class product_document {
     std::vector<tiles::region_coord> residents_, sources_;
 };
 
+/// Puts a layer with changed values in place of one, because no layer changes itself. An absent one starts empty.
+template <class T, class Change> void change_layer(std::optional<tiles::layer<T>>& layer, const Change& change) {
+    std::vector<T> values;
+    if (layer)
+        values.assign(layer->begin(), layer->end());
+    change(values);
+    layer.emplace(values);
+}
+
+/// The same for one tile, in zeros for a whole region where there is no layer.
+template <class T>
+void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type_identity_t<T> value) {
+    if (!layer)
+        layer.emplace(std::size_t{tiles::region_edge} * tiles::region_edge);
+    change_layer(layer, [&](std::vector<T>& values) { values.at(tile) = value; });
+}
+
 /// Unallocated layers and empty lists, all of them covered.
 [[nodiscard]] inline tiles::region_block empty_region(tiles::region_coord coord, std::size_t planes = 1) {
     tiles::region_block body;
@@ -221,9 +240,11 @@ class product_document {
     for (const std::int32_t rx : {2, -1, 0}) {
         auto& body = input.residents.emplace_back(empty_region({rx, 0}, 2));
         auto& ground = body.planes.front();
-        ground.heights.emplace(tile_count, std::int16_t{25})[65] = -40;
-        ground.underlay.emplace(tile_count, std::uint16_t{9})[65] = 4;
-        ground.settings.emplace(tile_count, std::uint8_t{0})[65] = 1;
+        ground.heights.emplace(tile_count, std::int16_t{25});
+        set_tile(ground.heights, 65, -40);
+        ground.underlay.emplace(tile_count, std::uint16_t{9});
+        set_tile(ground.underlay, 65, 4);
+        set_tile(ground.settings, 65, 1);
         auto& tree = body.objects.emplace_back().emplace();
         tree.id = 100 + rx;
         tree.archetype_id = std::string("oak");

@@ -77,7 +77,7 @@ void skin_motion_upload::record(pass_context& context) {
     const auto send = [&](const staged_buffer& buffer, std::span<const std::byte> bytes,
                           khaoz_render_diagnostic_kind kind) {
         upload(context.commands, buffer.buffer(), bytes);
-        context.diagnostics.publish(kind, bytes);
+        context.diagnostics.keep_upload(kind, bytes);
         return bytes.size();
     };
     if (images.skins.deforms_on_cpu) {
@@ -86,7 +86,7 @@ void skin_motion_upload::record(pass_context& context) {
     } else {
         send(palettes_, palette_slots(images.skins.skins.size()), KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES);
         // Managed uploads and counts the whole buffer.
-        context.result.skinned_upload_bytes += static_cast<uint32_t>(palettes_.capacity()) * previous_skin_bytes;
+        add_bytes(context.result.skinned_upload_bytes, uint64_t{palettes_.capacity()} * previous_skin_bytes);
     }
 }
 

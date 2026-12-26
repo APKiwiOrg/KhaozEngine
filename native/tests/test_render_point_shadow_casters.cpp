@@ -73,7 +73,7 @@ TEST_SUITE("RenderPointCasterIndex") {
             rigid.pack(std::as_bytes(std::span{instances}), view, {}, true);
             const auto& assets = test::resolve(fixture.renderer).assets;
             point_shadow_casters casters;
-            casters.collect(rigid, assets, false);
+            casters.collect(rigid, {}, assets, {});
             point_shadow_history history;
             history.slots.install(lights);
             point_shadow_schedule schedule;
@@ -82,13 +82,19 @@ TEST_SUITE("RenderPointCasterIndex") {
             REQUIRE(schedule.rows().size() == lights);
 
             history = schedule.history();
-            casters.collect(rigid, assets, false);
+            casters.collect(rigid, {}, assets, {});
             schedule.prepare(history, view, settings, sources, casters, 0, {});
             schedule.finish();
             CHECK(schedule.rows().empty());
             CHECK(schedule.diagnostics.shadowed_lights == lights);
             CHECK(casters.touch_tests() >= lights);
             CHECK(casters.touch_tests() <= lights * 9);
+
+            // Another interior field cuts the same casters differently.
+            casters.collect(rigid, {}, assets, {.interior_version = 1});
+            schedule.prepare(history, view, settings, sources, casters, 0, {});
+            schedule.finish();
+            CHECK(schedule.rows().size() == lights);
         }
         device.verify_and_close();
     }
@@ -133,7 +139,7 @@ TEST_SUITE("RenderPointCasterIndex") {
                 source.light.position_radius[0] = expected.light_x;
                 packed_rigid_instances rigid;
                 rigid.pack(std::as_bytes(std::span{&mover, expected.moves ? 1U : 0U}), view, {}, true);
-                casters.collect(rigid, test::resolve(fixture.renderer).assets, false);
+                casters.collect(rigid, {}, test::resolve(fixture.renderer).assets, {});
                 schedule.prepare(history, view, settings, std::span{&source, 1}, casters, 0,
                                  std::span{&source.index, expected.skin ? 1U : 0U});
                 schedule.finish();

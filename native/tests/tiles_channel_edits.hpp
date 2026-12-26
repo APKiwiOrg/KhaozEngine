@@ -51,12 +51,6 @@ inline tiles::region_block& resident(product_input& world, tiles::region_coord r
     return *found;
 }
 
-template <class T> void set_tile(std::optional<std::vector<T>>& layer, std::size_t tile, T value) {
-    if (!layer)
-        layer.emplace(region_tiles, T{});
-    layer->at(tile) = value;
-}
-
 inline auto raise(tiles::region_coord region, std::size_t tile, std::int16_t height_cm) {
     return [=](product_input& world) { set_tile(resident(world, region).planes.front().heights, tile, height_cm); };
 }
@@ -82,12 +76,12 @@ inline product_input keyed_world(const std::vector<tiles::region_coord>& regions
             auto& ground = body.planes.at(static_cast<std::size_t>(plane));
             ground.heights.emplace(region_tiles, static_cast<std::int16_t>(100 * place));
             ground.underlay.emplace(region_tiles, soil_key);
-            ground.underlay->at(tile_index(place, 5)) = water_key;
+            set_tile(ground.underlay, tile_index(place, 5), water_key);
             const auto x = tiles::wrap_multiply(region.rx, tiles::region_edge) + static_cast<std::int32_t>(3 * place);
             body.objects.emplace_back(stored_object("oak", {x, region.rz * tiles::region_edge + 9, plane}));
             ++place;
         }
-        body.planes.front().settings.emplace(region_tiles)[tile_index(place, 7)] = tiles::tile_setting::Indoors;
+        set_tile(body.planes.front().settings, tile_index(place, 7), tiles::tile_setting::Indoors);
     }
     return world;
 }

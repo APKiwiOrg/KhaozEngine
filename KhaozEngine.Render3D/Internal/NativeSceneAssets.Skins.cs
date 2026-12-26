@@ -11,15 +11,18 @@ internal sealed partial class NativeSceneAssets
     readonly Dictionary<ulong, SkinAsset> _skins = new();
 
     // A view has no material of its own. Its source owns the material and holds the texture references.
-    sealed class SkinAsset(ulong mesh, ulong material, TextureAsset?[] textures, Vector4 sphere, NativeResourceGap gap)
+    sealed class SkinAsset(ulong mesh, ulong material, TextureAsset?[] textures, Vector4 sphere, NativeResourceGap gap, bool extendedMaterial)
     {
         internal ulong Mesh { get; } = mesh;
         internal ulong Material { get; } = material;
         internal TextureAsset?[] Textures { get; } = textures;
         internal Vector4 Sphere { get; set; } = sphere;
         internal NativeResourceGap Gap { get; } = gap;
+        internal bool ExtendedMaterial { get; } = extendedMaterial;
         internal bool IsView { get; init; }
     }
+
+    internal static ulong MeshKey(MeshHandle handle) => ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
 
     internal static ulong SkinKey(SkinnedMeshHandle handle) =>
         ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
@@ -28,9 +31,10 @@ internal sealed partial class NativeSceneAssets
         in Scene3D.SurfaceMaps maps, float alphaCutoff, GpuRetireQueue retired)
     {
         _skins.EnsureCapacity(_skins.Count + 1);
+        bool extended = UsesExtendedMaterial(in maps);
         if (!TryResolveMaps(in maps, out var textures))
         {
-            _skins.Add(SkinKey(handle), new(0, 0, [], default, NativeResourceGap.Texture));
+            _skins.Add(SkinKey(handle), new(0, 0, [], default, NativeResourceGap.Texture, extended));
             return;
         }
         ulong material = CreateMaterial(textures, maps.EmissiveFactor, alphaCutoff);
@@ -39,7 +43,7 @@ internal sealed partial class NativeSceneAssets
             var sphere = Sphere(in bounds);
             ulong token = CreateSkin(handle, material, 0, mesh, mesh.Vertices, sphere);
             KeepTextures(textures);
-            _skins.Add(SkinKey(handle), new(token, material, textures, sphere, NativeResourceGap.None));
+            _skins.Add(SkinKey(handle), new(token, material, textures, sphere, NativeResourceGap.None, extended));
         }
         catch
         {
@@ -56,7 +60,8 @@ internal sealed partial class NativeSceneAssets
         var sphere = Sphere(in bounds);
         ulong token = shared.Mesh == 0 ? 0 : CreateSkin(handle, shared.Material, shared.Mesh, view,
             ownsVertices ? view.Vertices : [], sphere);
-        _skins.Add(SkinKey(handle), new(token, shared.Material, shared.Textures, sphere, shared.Gap) { IsView = true });
+        _skins.Add(SkinKey(handle), new(token, shared.Material, shared.Textures, sphere, shared.Gap,
+            shared.ExtendedMaterial) { IsView = true });
     }
 
     ulong CreateSkin(SkinnedMeshHandle handle, ulong material, ulong source, SkinnedGltfMesh mesh,
@@ -74,7 +79,9 @@ internal sealed partial class NativeSceneAssets
     internal NativeMeshResource SkinResource(SkinnedMeshHandle handle)
     {
         if (!_skins.TryGetValue(SkinKey(handle), out var skin)) return new(0, NativeResourceGap.StaleMesh);
-        return HasUnloadedTexture(skin.Textures) ? new(0, NativeResourceGap.Texture) : new(skin.Mesh, skin.Gap);
+        return HasUnloadedTexture(skin.Textures)
+            ? new(0, NativeResourceGap.Texture, skin.ExtendedMaterial)
+            : new(skin.Mesh, skin.Gap, skin.ExtendedMaterial);
     }
 
     // The unpublish refuses a wrong thread, so it runs before anything changes.

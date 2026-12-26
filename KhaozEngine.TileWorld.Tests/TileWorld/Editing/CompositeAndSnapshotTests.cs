@@ -153,6 +153,199 @@ public class CompositeAndSnapshotTests
         Assert.Equal(0, ed.History.UndoDepth);
     }
 
+    // Throws once where it is told to: before the wrapped command writes, or after it.
+    sealed class StubbornCommand(ITileCommand inner) : ITileCommand
+    {
+        public bool FailNextApply { get; set; }
+        public bool FailNextRevert { get; set; }
+        public bool AfterWriting { get; init; }
+
+        public string Label => inner.Label;
+        public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
+        public bool TryMerge(ITileCommand next) => false;
+
+        public void Apply(TileWorldDocument doc)
+        {
+            bool fail = FailNextApply;
+            FailNextApply = false;
+            Run(() => inner.Apply(doc), fail);
+        }
+
+        public void Revert(TileWorldDocument doc)
+        {
+            bool fail = FailNextRevert;
+            FailNextRevert = false;
+            Run(() => inner.Revert(doc), fail);
+        }
+
+        void Run(Action write, bool fail)
+        {
+            if (!fail || AfterWriting) write();
+            if (fail) throw new TileWorldException("told to fail");
+        }
+    }
+
+    static ITileCommand Paint(ushort material, int x = 2) => new SetTilesCommand(new(x, 2, 2, 2), 0, material, null, null, null, null);
+
+    [Theory]
+    [InlineData("remove")]
+    [InlineData("place and rotate")]
+    [InlineData("delete, create and paint")]
+    [InlineData("a group in the group")]
+    public void An_undo_after_one_that_threw_goes_on_where_it_stopped(string rest)
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
+        ed.Execute(Paint(4));
+        string before = TileWorldHash.OfWorld(doc);
+        var first = new StubbornCommand(Paint(7));
+        long next = doc.NextObjectId;
+        var composite = new CompositeCommand("Many", rest switch
+        {
+            "remove" => [first, new RemoveObjectCommand(Cat, tree)],
+            "place and rotate" => [first, new PlaceObjectCommand(Cat, "tree", 9, 9, 0, 0), new RotateObjectCommand(Cat, next, 1)],
+            "delete, create and paint" => [first, new DeleteRegionCommand(default), new CreateRegionCommand(default), Paint(8, x: 6)],
+            _ => [new CompositeCommand("Inner", [first, Paint(8)]), Paint(9)],
+        });
+        ed.Execute(composite);
+        string after = TileWorldHash.OfWorld(doc);
+        ed.Execute(Paint(6));
+        Assert.True(ed.Undo());
+
+        first.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => ed.Undo());
+        // The step stays, and the edit that was recorded over the whole of it cannot come back over a part.
+        Assert.Equal((2, 0), (ed.History.UndoDepth, ed.History.RedoDepth));
+        ed.Execute(Paint(5));
+        Assert.True(ed.Undo());
+        Assert.True(ed.Undo());
+        Assert.Equal(before, TileWorldHash.OfWorld(doc));
+        // The edit over the part went with the retry.
+        Assert.Equal(1, ed.History.RedoDepth);
+        Assert.True(ed.Redo());
+        Assert.Equal(after, TileWorldHash.OfWorld(doc));
+
+        // Applied again after a revert that stopped, the next revert has every child to take back.
+        first.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => composite.Revert(doc));
+        composite.Apply(doc);
+        composite.Revert(doc);
+        Assert.Equal(before, TileWorldHash.OfWorld(doc));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void After_an_undo_or_redo_that_throws_only_a_save_makes_the_document_clean(bool redo)
+    {
+        TileEditingDocument ed = Editing(out TileWorldDocument doc);
+        var step = new StubbornCommand(new SetTilesCommand(new(3, 3, 1, 1), 0, null, null, null, null, TileSettings.Blocked)) { AfterWriting = true };
+        ed.Execute(step);
+        if (redo) Assert.True(ed.Undo());
+        ed.MarkSaved();
+        ed.AcknowledgeRebuilds();
+
+        step.FailNextApply = step.FailNextRevert = true;
+        Assert.Throws<TileWorldException>(() => redo ? ed.Redo() : ed.Undo());
+        // The step wrote before it threw, so the document has changed and the collision has to follow.
+        Assert.Equal(redo, doc.GetSettings(3, 3, 0) == TileSettings.Blocked);
+        Assert.Equal(redo, (ed.Collision.Get(3, 3, 0) & TileCollisionFlags.Blocked) != 0);
+        Assert.Contains(new TileDirtyRect(new(3, 3, 1, 1), 0), ed.PendingRebuilds);
+        Assert.True(ed.IsDirty);
+        step.FailNextApply = step.FailNextRevert = false;
+
+        // Each move away from a save and back to its depth, by undo, by redo and by a new edit.
+        foreach (Func<bool>[] moves in (Func<bool>[][])[redo ? [ed.Redo, ed.Undo] : [ed.Undo, ed.Redo], [Edit, ed.Undo]])
+        {
+            ed.MarkSaved();
+            Assert.False(ed.IsDirty);
+            int saved = ed.History.UndoDepth;
+            foreach (Func<bool> move in moves)
+            {
+                Assert.True(move());
+                Assert.True(ed.IsDirty);
+            }
+            Assert.Equal(saved, ed.History.UndoDepth);
+        }
+
+        bool Edit()
+        {
+            ed.Execute(Paint(6, x: 8));
+            return true;
+        }
+    }
+
+    [Fact]
+    public void A_step_that_stopped_is_told_from_a_later_step_of_the_same_command()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld();
+        var history = new TileEditHistory();
+        var twice = new StubbornCommand(Paint(7)) { AfterWriting = true, FailNextRevert = true };
+        history.Execute(doc, twice);
+        Assert.Throws<TileWorldException>(() => history.Undo(doc));
+        history.Execute(doc, twice);
+        Assert.True(history.Undo(doc));
+
+        history.Execute(doc, Paint(5));
+        Assert.True(history.Undo(doc));
+        Assert.True(history.Undo(doc));
+        Assert.Equal((0, 1), (history.UndoDepth, history.RedoDepth));
+        Assert.True(history.Redo(doc));
+        Assert.Equal(7, doc.GetUnderlay(2, 2, 0));
+    }
+
+    [Fact]
+    public void An_edit_after_an_undo_that_threw_does_not_join_its_step()
+    {
+        TileWorldDocument doc = TileWorldTestData.FlatWorld();
+        long tree = doc.AddObject("tree", 5, 5, 0, 0).Id;
+        var history = new TileEditHistory();
+        var move = new JoinsEverything();
+        history.Execute(doc, move);
+        Assert.Throws<TileWorldException>(() => history.Undo(doc));
+        history.Execute(doc, new RemoveObjectCommand(Cat, tree));
+        Assert.Equal(2, history.UndoDepth);
+    }
+
+    sealed class JoinsEverything() : TileCommandBase("Drag")
+    {
+        public override void Apply(TileWorldDocument doc) { }
+        public override void Revert(TileWorldDocument doc) => throw new TileWorldException("revert failed");
+        public override bool TryMerge(ITileCommand next) => true;
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue - 10, 1)]
+    [InlineData(1, int.MaxValue - 10)]
+    [InlineData(int.MaxValue - 64, 1)] // Only its far corners lie in the last region.
+    public void A_snapshot_beside_the_end_of_the_world_comes_back(int x, int z)
+    {
+        var doc = new TileWorldDocument { Id = "edge", PlaneCount = 1 };
+        doc.GetOrCreateRegion(RegionCoord.Of(x, z));
+        doc.GetOrCreateRegion(RegionCoord.Of(x + 1, z));
+        doc.SetUnderlay(x, z, 0, 3);
+        doc.SetCornerHeightCm(x + 1, z, 0, 50);
+        var history = new TileEditHistory();
+        var failure = new TileWorldException("mutation failed");
+
+        Assert.Same(failure, Assert.Throws<TileWorldException>(() => history.Execute(doc, Stamp(failure))));
+        AssertValues(3, 50);
+        history.Execute(doc, Stamp(null));
+        AssertValues(7, 90);
+        Assert.True(history.Undo(doc));
+        AssertValues(3, 50);
+
+        void AssertValues(ushort underlay, short corner) =>
+            Assert.Equal((underlay, corner), (doc.GetUnderlay(x, z, 0), doc.CornerHeightCm(x + 1, z, 0)));
+
+        SnapshotRectCommand Stamp(Exception? fail) => new("Stamp", new TileRect(x, z, 1, 1), [0], d =>
+        {
+            d.SetUnderlay(x, z, 0, 7);
+            d.SetCornerHeightCm(x + 1, z, 0, 90);
+            if (fail is not null) throw fail;
+        });
+    }
+
     [Fact]
     public void An_empty_composite_applies_and_reverts_cleanly()
     {

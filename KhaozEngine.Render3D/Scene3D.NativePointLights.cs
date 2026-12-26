@@ -15,16 +15,14 @@ public sealed partial class Scene3D
     {
         if (_lights.Count == 0 && !dimsReceivers) return default;
 
-        var camera = ActiveCamera;
-        var forward = camera.Forward;
         var raster = GpuClip.Correct(_currentFrameView.JitteredViewProjection, _gd.Capabilities);
         var cluster = new khaoz_render_point_cluster_view
         {
             fused_transforms = NativeFrameMath.FusedTransforms,
         };
-        Put(cluster.camera_forward, forward);
+        Put(cluster.camera_forward, _packetForward);
         var grid = _nativePointClusterGrid ??= new ClusterFrameGrid();
-        if (!grid.TryPrepare(raster, ToRender(camera.Eye), forward,
+        if (!grid.TryPrepare(raster, ToRender(_packetEye), _packetForward,
                 _currentFrameView.Projection, _frameOrigin, out var inverse))
             return cluster;
 

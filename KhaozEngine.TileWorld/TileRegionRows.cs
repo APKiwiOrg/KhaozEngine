@@ -19,7 +19,8 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
         return new(region, revision, layers, true, true);
     }
 
-    internal byte[] Encode()
+    /// <summary>The rows of the region. A shared patch leaves the layers out and names them by token.</summary>
+    internal byte[] Encode(bool layers = true)
     {
         if (LayerCoverage.Length != Region.Planes.Length) throw new InvalidDataException();
         using var data = new MemoryStream();
@@ -33,6 +34,7 @@ internal sealed record TileRegionRows(TileRegion Region, ulong Revision, byte[] 
             byte mask = LayerCoverage[i];
             if (mask > AllLayers) throw new InvalidDataException();
             w.U8(5, mask);
+            if (!layers) continue;
             if ((mask & 1) != 0) w.Layer(6, p.Heights);
             if ((mask & 2) != 0) w.Layer(7, p.Underlay);
             if ((mask & 4) != 0) w.Layer(8, p.Overlay);

@@ -45,7 +45,7 @@ inline void replay_worlds(const tile_command& step, row_reader input, const worl
 
 inline constexpr std::size_t ground_world_bytes = 16;
 
-template <class T> std::optional<std::vector<T>> read_ground_layer(row_reader& input) {
+template <class T> std::optional<layer<T>> read_ground_layer(row_reader& input) {
     const auto length = integer(input);
     if (length < 0)
         return std::nullopt;
@@ -54,7 +54,7 @@ template <class T> std::optional<std::vector<T>> read_ground_layer(row_reader& i
         const auto index = input.word();
         values.at(index) = static_cast<T>(input.word());
     }
-    return values;
+    return layer<T>(values);
 }
 
 /// A world whose planes carry six layers each, as the Ground family encodes it.

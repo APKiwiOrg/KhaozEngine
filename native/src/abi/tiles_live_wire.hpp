@@ -5,6 +5,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 namespace khaoz::worlddata::tiles {
 
@@ -12,6 +13,8 @@ struct live_region_view {
     region_coord coord;
     std::optional<std::string_view> rows;
     std::optional<std::string_view> canonical;
+    /// The layers of a shared region, which its rows leave out.
+    std::optional<std::vector<region_plane>> planes = {};
 };
 
 struct live_view {

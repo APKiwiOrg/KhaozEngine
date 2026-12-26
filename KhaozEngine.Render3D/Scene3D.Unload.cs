@@ -92,6 +92,7 @@ namespace KhaozEngine.Render3D
         public void UnloadSplatMaterial(SplatMaterialHandle h)
         {
             if (_disposalComplete || !h.IsValid || h.ListIndex >= _splatMaterials.Count) return;
+            _nativeRenderer?.Assets.RetireGround(new(h.ListIndex, Splat: true), _retired);
             // A null slot (already unloaded) is retired as nothing: the queue ignores it, so there is no guard here.
             _retired.Retire(_splatMaterials[h.ListIndex]);
             _splatMaterials[h.ListIndex] = null;
@@ -107,6 +108,7 @@ namespace KhaozEngine.Render3D
         public void UnloadTileGroundMaterial(TileGroundMaterialHandle h)
         {
             if (_disposalComplete || !h.IsValid || h.ListIndex >= _tileGroundMaterials.Count) return;
+            _nativeRenderer?.Assets.RetireGround(new(h.ListIndex, Splat: false), _retired);
             // A null slot (already unloaded) is retired as nothing: the queue ignores it, so there is no guard here.
             _retired.Retire(_tileGroundMaterials[h.ListIndex]);
             _tileGroundMaterials[h.ListIndex] = null;
@@ -135,7 +137,7 @@ namespace KhaozEngine.Render3D
         {
             if (!h.IsValid || h.ListIndex >= _textures.Count) return;
             int i = h.ListIndex;
-            _nativeRenderer?.Assets.RetireTexture(i, _retired);
+            bool nativeSettles = _nativeRenderer?.Assets.RetireTexture(i, _retired, lease) == true;
             // The 1-mip LoadTexture path returns with its UpdateTexture staging copy still queued on the device
             // (the mips>1 path already flushes via Submit+WaitForIdle). Destroying the texture while that copy is
             // in flight is a use-after-free the driver may survive silently (hardware) or crash on (Mesa lavapipe's
@@ -143,7 +145,7 @@ namespace KhaozEngine.Render3D
             // returns, so the retire queue's fence, submitted at a later frame boundary, sits behind it in the
             // submission stream and proves it finished - the same proof the drain here gave, without the stall.
             IGpuTexture? texture = _textures[i];
-            _retired.Retire(lease is not null && texture is not null ? new LeasedTexture(texture, lease) : texture,
+            _retired.Retire(lease is null || nativeSettles ? texture : new LeasedTexture(texture, lease),
                 i < _texBillboardSets.Count ? _texBillboardSets[i] : null, null);
             _textures[i] = null;
             if (i < _texBillboardSets.Count) _texBillboardSets[i] = null;

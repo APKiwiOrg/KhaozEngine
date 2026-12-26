@@ -5,7 +5,7 @@ using TypeName = KhaozEngine.Tests.WorldData.TileOracleDependencies.TypeName;
 
 namespace KhaozEngine.Tests.WorldData;
 
-/// <summary>Lists the runtime calls of the interior oracle. It is the only one that may call live TileWorld code, because the collector is unchanged since O and the generator checks that.</summary>
+/// <summary>Lists the runtime calls of the interior oracle. It is the only one that may call live TileWorld code, because the generator checks that the collector is the one of O, or the reviewed one where layers moved to native memory.</summary>
 internal static class TileInteriorOracleCalls
 {
     internal static bool AllowsFill(string target, ImmutableArray<TypeName> arguments) => arguments.Length == 0 && FillCalls.Contains(target);
@@ -47,8 +47,12 @@ internal static class TileInteriorOracleCalls
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.RegionCoord::.ctor(System.Int32,System.Int32)->System.Void",
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileWorldDocument::GetOrCreateRegion(KhaozEngine.TileWorld.RegionCoord)->KhaozEngine.TileWorld.TileRegion",
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileRegion::Plane(System.Int32)->KhaozEngine.TileWorld.TilePlaneData",
-        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TilePlaneData::set_Heights(System.Int16[])->System.Void",
-        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TilePlaneData::set_Settings(System.Byte[])->System.Void",
+        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TilePlaneData::set_Heights(KhaozEngine.TileWorld.TileLayer`1[System.Int16])->System.Void",
+        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TilePlaneData::set_Settings(KhaozEngine.TileWorld.TileLayer`1[System.Byte])->System.Void",
+        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileLayer`1::.ctor(System.ReadOnlySpan`1[System.Int16])->System.Void",
+        "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileLayer`1::.ctor(System.ReadOnlySpan`1[System.Byte])->System.Void",
+        "System.Runtime:System.ReadOnlySpan`1::op_Implicit(System.Int16[])->System.ReadOnlySpan`1[System.Int16]",
+        "System.Runtime:System.ReadOnlySpan`1::op_Implicit(System.Byte[])->System.ReadOnlySpan`1[System.Byte]",
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileRegion::get_Objects()->System.Collections.Generic.List`1[KhaozEngine.TileWorld.TileObject]",
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileObject::.ctor()->System.Void",
         "KhaozEngine.TileWorld:KhaozEngine.TileWorld.TileObject::set_Id(System.Int64)->System.Void",

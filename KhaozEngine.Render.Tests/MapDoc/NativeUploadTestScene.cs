@@ -49,7 +49,6 @@ internal sealed class NativeUploadTestScene : IDisposable
             Scene.RenderInternal(recording, 64, 48, _target);
     }
     internal byte[] Readback() => GpuReadback.ToRgba(Device, _colour, 64, 48);
-    internal byte[] Capture() => SkinnedFixturePreview.Observe(Device.Inner, Scene, 64, 48, () => { Render(); return Readback(); });
     public void Dispose() { Scene.Dispose(); _target.Dispose(); _colour.Dispose(); Device.Dispose(); }
 }
 

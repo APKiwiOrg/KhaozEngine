@@ -2878,6 +2878,8 @@ Absolute patch ownership, source-row correspondence and literal packed parameter
 `DrawPreparedFoliage` and Terrain.Render3D's `GroundCoverRenderer.DrawPrepared` take local focus and interactors
 unchanged. They select existing patches with frame settings, without expansion, profile lookup or resource upload.
 Native colour, motion and shadow shaders adjust their view-projection matrices by anchor minus render origin.
+The managed renderer writes each prepared batch's anchor uniforms once per render recording. A second view
+can use a different GPU uniform segment even when both views follow the same `Begin`.
 Point shadows reuse the published 96-byte instance stream at rest, with no lazy proxy upload or origin rebuild.
 Frame uniforms remain dynamic. The legacy `DrawFoliage` and `DrawGroundCover` paths retain lazy upload behavior.
 

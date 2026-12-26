@@ -496,6 +496,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   foliage keeps the reduced material layout. Cascades follow the animated blades, and prepared point
   shadows reuse their instance stream at rest. Each foliage discard exits the fragment entry immediately,
   which prevents stale attachment writes on Metal. [Foliage shaders](docs/SHADERS.md#foliage-colour)
+- Prepared foliage keeps its world position when the managed renderer records a second view after the same
+  `Scene3D.Begin`. Each recording uploads its own batch anchors. [#2329](https://github.com/APKiwiOrg/KhaozEngine/issues/2329)
 - Temporal resolve, Fine history, debug views, count probes and sharpening load compiled Slang shaders.
   The build selects each target's precision and visibility sampling. The renderer selects checked or
   certified programs with their matching layouts. [Temporal shaders](docs/SHADERS.md#temporal-resolve)

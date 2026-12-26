@@ -58,6 +58,7 @@ public sealed partial class Scene3D
         _billboardAlphaItems.Clear();
         _billboardAlpha.Clear();
         _billboardAdditive.Clear();
+        _billboardAdditiveItems.Clear();
         _particleSprites.Clear();
         _particleSorted.Clear();
         _distortionSprites.Clear();

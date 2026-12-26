@@ -3,6 +3,7 @@
 #include "ambient_occlusion_pass.hpp"
 #include "debug_vertex_pass.hpp"
 #include "directional_shadow_pass.hpp"
+#include "fogged_effect_pass.hpp"
 #include "foliage_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "ground_pass.hpp"
@@ -86,6 +87,8 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<temporal_opaque_copy>());
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::beam));
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::trail));
     passes.push_back(std::make_unique<silhouette_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
@@ -115,6 +118,7 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<outline_pass>());
     passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::display_fills));
     passes.push_back(std::make_unique<p1_lines>());
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::display_billboard));
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;
 }

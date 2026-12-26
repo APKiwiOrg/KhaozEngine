@@ -1133,7 +1133,9 @@ folder. Native golden checks read the same committed grids as the managed render
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
 perspective edges, both outline modes and the atmosphere-off captures. The display-fill scene uses the
 same `scene3d_fill` grid. Paired debug effect cases also compare depth-tested lines and overlapping fills
-through LDR, HDR, MSAA, supersampling and temporal upscaling. The output-route cases also check
+through LDR, HDR, MSAA, supersampling and temporal upscaling. The alpha-overlap, beam and bloom
+scenes use the committed grids with either renderer. Paired billboard, beam and trail cases compare
+the packet digest, expanded vertices and pixels, including fogged and temporal frames. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
 both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
 and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in

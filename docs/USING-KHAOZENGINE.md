@@ -738,7 +738,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 native provider requirements, supported features and refusal details. A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
-`FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
+`FoliageBatch` with the shadows it casts. It also draws colour-only display billboards, beams and trails.
+A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
 does, and so does one with ground of its own and foliage that was published with a resource. See the
 [native packet contract](../native/README.md#render-domain) for raw frame inputs.
 

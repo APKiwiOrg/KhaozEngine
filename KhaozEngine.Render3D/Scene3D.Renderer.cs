@@ -216,6 +216,7 @@ public sealed partial class Scene3D
             return false;
         }
         _viewRecordedThisFrame = true;
+        PublishNativeBillboardBasis();
         NotePacketDelivered();
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);

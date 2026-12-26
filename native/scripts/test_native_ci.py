@@ -641,10 +641,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 987), ("vulkan-native-renderer", 988)):
+        for suite, expected_count in (("metal-native-renderer", 1003), ("vulkan-native-renderer", 1004)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
+                self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 19)
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
@@ -880,6 +881,19 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
                 for frame, buffers, images, sets, pipelines in (
                     ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedVertexEffectPreservesTheLastFrameAndRetries"
+                f'(effect: "{effect}", route: "{route}", fault: {fault}, creation: {creation})'
+                for effect, route, fault, creations in (
+                ("billboard", "first", 114, (1, 2, 3)), ("billboard", "first", 112, (1, 2)),
+                ("billboard", "first", 111, (1, 2)), ("billboard", "growth", 114, (1,)),
+                ("beam", "first", 114, (1, 2)), ("beam", "first", 112, (1,)),
+                ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
+                ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
+                ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+                )
+                for creation in creations
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <numeric>
 #include <span>
 #include <thread>
@@ -76,6 +77,28 @@ struct post_packet {
     khaoz_render_post_settings post{};
     khaoz_render_quality_settings quality{};
     khaoz_render_required_features required{};
+};
+
+struct effect_packet {
+    khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(effect_packet), 5};
+    std::array<khaoz_render_packet_block, 5> blocks{{
+        {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(effect_packet, view), sizeof(khaoz_render_frame_view), 1,
+         sizeof(khaoz_render_frame_view), 0},
+        {KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS, offsetof(effect_packet, settings), sizeof(khaoz_render_effect_settings), 1,
+         sizeof(khaoz_render_effect_settings), 0},
+        {KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS, offsetof(effect_packet, billboards),
+         4 * sizeof(khaoz_render_display_billboard), 4, sizeof(khaoz_render_display_billboard), 0},
+        {KHAOZ_RENDER_BLOCK_TRAIL_STYLES, offsetof(effect_packet, trail), sizeof(khaoz_render_trail_style), 1,
+         sizeof(khaoz_render_trail_style), 0},
+        {KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES, offsetof(effect_packet, samples), 2 * sizeof(khaoz_render_trail_sample), 2,
+         sizeof(khaoz_render_trail_sample), 0},
+    }};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_frame_view view{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_effect_settings settings{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_display_billboard, 4> billboards{};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) khaoz_render_trail_style trail{
+        .color = {}, .soft_edge = 0.0F, .first_sample = 0, .sample_count = 2, .additive = 0};
+    alignas(KHAOZ_RENDER_PACKET_ALIGNMENT) std::array<khaoz_render_trail_sample, 2> samples{};
 };
 
 struct packet_refusal_expectation {
@@ -163,6 +186,76 @@ TEST_SUITE("RenderPacket") {
                 renderer.id, &packet, sizeof(packet),
                 {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .index = 0, .kind = block.kind, .actual = block.count});
         }
+    }
+
+    TEST_CASE("EffectRowsRefuseMalformedSizesBlendsAndSampleRanges") {
+        renderer_fixture renderer;
+        effect_packet packet;
+        khaoz_render_prepare_results results{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+
+        SUBCASE("invalid style row size") {
+            --packet.blocks[3].size;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_SIZE,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = sizeof(khaoz_render_trail_style),
+                                  .actual = packet.blocks[3].size});
+        }
+
+        SUBCASE("billboard blend outside its enum") {
+            packet.billboards[0].additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 2,
+                                  .kind = KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS,
+                                  .expected = 1,
+                                  .actual = 2});
+        }
+
+        SUBCASE("trail blend outside its enum") {
+            packet.trail.additive = 2;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_EFFECT_BLEND,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = 1,
+                                  .actual = 2});
+        }
+
+        SUBCASE("style whose range exceeds its sample block") {
+            packet.trail.first_sample = 1;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE,
+                                  .index = 3,
+                                  .kind = KHAOZ_RENDER_BLOCK_TRAIL_STYLES,
+                                  .expected = 2,
+                                  .actual = 3});
+        }
+    }
+
+    TEST_CASE("BillboardDepthSortUsesAbsolutePositionsAndKeepsEqualDepthSubmissionOrder") {
+        renderer_fixture renderer;
+        effect_packet packet;
+        packet.header.block_count = 3;
+        packet.view.render_origin[0] = 1e8F;
+        packet.settings.camera_forward[0] = 1.0F;
+        const std::array depths{1.0F, 2.0F, 1.0F, std::numeric_limits<float>::quiet_NaN()};
+        for (std::size_t index = 0; index < depths.size(); ++index) {
+            packet.billboards[index].center[0] = depths[index];
+            packet.billboards[index].color[0] = static_cast<float>(index + 1);
+        }
+        khaoz_render_prepare_results results{};
+        ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+        std::array<khaoz::render::billboard_vertex, 24> vertices{};
+        uint32_t size{};
+        ok(khaoz_render_copy_packed_image(renderer.id, vertices.data(), sizeof(vertices), &size,
+                                          KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS, nullptr));
+        REQUIRE(size == sizeof(vertices));
+        const std::array order{vertices[0].color[0], vertices[6].color[0], vertices[12].color[0],
+                               vertices[18].color[0]};
+        CHECK(order == std::array{4.0F, 2.0F, 1.0F, 3.0F});
     }
 
     TEST_CASE("AdmissionSkipsARegisteredProducerAndReportsTheLowestRemainingFeature") {
@@ -634,12 +727,17 @@ TEST_SUITE("RenderPacket") {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
             for (const auto& row : frame_packet_blocks) {
-                const bool named = ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
-                                     subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
-                                    row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
-                                   ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
-                                     subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
-                                    row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS);
+                const bool named =
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS) ||
+                    ((subject.kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) &&
+                     row.kind == KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) ||
+                    (subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES && row.kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES);
                 if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
             }
@@ -653,7 +751,9 @@ TEST_SUITE("RenderPacket") {
                 for (const auto* row : rows) {
                     const auto alignment = row->alignment;
                     const auto offset = (static_cast<uint32_t>(bytes.size()) + alignment - 1) / alignment * alignment;
-                    const auto count = std::clamp(row->count_multiple, row->min_count, row->max_count);
+                    const auto count = row->kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES
+                                           ? 2U
+                                           : std::clamp(row->count_multiple, row->min_count, row->max_count);
                     const khaoz_render_packet_block block{
                         static_cast<uint32_t>(row->kind), offset, count * row->stride, count, row->stride, revision};
                     bytes.resize(offset);
@@ -692,6 +792,15 @@ TEST_SUITE("RenderPacket") {
                         row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_foliage_draw, uniform_slot), 0,
                                     sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_display_billboard, additive), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) {
+                        khaoz_render_trail_style style{};
+                        style.soft_edge = 0.5F;
+                        style.sample_count = 2;
+                        std::memcpy(bytes.data() + offset, &style, sizeof(style));
+                    }
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

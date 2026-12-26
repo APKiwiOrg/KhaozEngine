@@ -261,9 +261,6 @@ PAIRED_RENDERER_CASES = {
     for value in ("False", "True")
 }
 UNPORTED_NATIVE_RENDERER_SCENES = (
-    "Golden3D_AlphaOverlap",
-    "Golden3D_Beam_DepthInterleaved",
-    "Golden3D_Bloom",
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
@@ -709,6 +706,34 @@ P7_EFFECTS_CASES = {
 } | {
     P7_EFFECTS_CLASS + f'DebugFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("wire occlusion", "fill over grading")
+}
+P7_VERTEX_FAULT_CASES = {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedVertexEffectPreservesTheLastFrameAndRetries"
+    f'(effect: "{effect}", route: "{route}", fault: {fault}, creation: {creation})'
+    for effect, route, fault, creations in (
+        ("billboard", "first", 114, (1, 2, 3)), ("billboard", "first", 112, (1, 2)),
+        ("billboard", "first", 111, (1, 2)), ("billboard", "growth", 114, (1,)),
+        ("beam", "first", 114, (1, 2)), ("beam", "first", 112, (1,)),
+        ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
+        ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
+        ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+    )
+    for creation in creations
+}
+P7_VERTEX_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererVertexEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_AlphaOverlap", "scene3d_alpha_overlap"),
+                            ("Golden3D_Beam_DepthInterleaved", "scene3d_beam"), ("Golden3D_Bloom", "scene3d_bloom"))
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'VertexEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view", "alpha basis")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("display fog", "additive fog", "trail fog", "trail rendering", "fog horizon", "beam over temporal sky")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -1640,6 +1665,7 @@ REQUIRED = {
             for frame, buffers, images, sets, pipelines in (
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
+        *P7_VERTEX_FAULT_CASES,
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
             f'(stage: "{stage}", fault: {fault}, creation: {creation})'

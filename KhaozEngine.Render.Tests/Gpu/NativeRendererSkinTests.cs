@@ -139,12 +139,12 @@ public sealed class NativeRendererSkinTests(ITestOutputHelper output)
                     Set(on: true);
                     scene.Begin();
                     stage.Draw(frame, ..ManySkins);
-                    if (part == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                    if (part == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                     scene.PrepareFrame(Width, Height);
                     if (part != "dropped" && scene.LastFrameRenderer == RendererKind.Native)
                     {
                         if (part == "bone index") stage.AssertRefused(Refusal(device, scene, Width, Height));
-                        else Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                        else RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                         refused = true;
                     }
                     Set(on: false);

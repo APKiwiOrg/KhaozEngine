@@ -137,13 +137,13 @@ public sealed class NativeRendererSkinMotionTests(ITestOutputHelper output)
                 {
                     case "skipped" or "dropped" or "refused" when between:
                         stage.Draw(frame + 7);
-                        if (path == "refused") scene.DrawBillboard(Vector3.Zero, 1f, Color.White);
+                        if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native) RefusedNativeView.Request(scene);
                         if (path != "skipped") scene.PrepareFrame(Width, Height);
                         // What is queued after the preparation reaches the next frame too.
                         if (path == "dropped") stage.DrawSkins(frame + 9);
                         if (path == "refused" && scene.LastFrameRenderer == RendererKind.Native)
                         {
-                            Refuse(device, scene, Width, Height, NativeRendererFeature.DisplayBillboards);
+                            RefusedNativeView.Refuse(device, scene, RendererKind.Native, Width, Height);
                             refused++;
                         }
                         scene.Begin();

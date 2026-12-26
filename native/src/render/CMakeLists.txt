@@ -6,6 +6,8 @@ add_library(khaoz_render_objects OBJECT
     ambient_occlusion_fallback.cpp
     ambient_occlusion_images.cpp
     ambient_occlusion_pass.cpp
+    beam_images.cpp
+    billboard_images.cpp
     asset_staging.cpp
     asset_store.cpp
     assets_abi.cpp
@@ -18,6 +20,8 @@ add_library(khaoz_render_objects OBJECT
     directional_cascade_math.cpp
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
+    effect_rows.cpp
+    fogged_effect_pass.cpp
     environment_images.cpp
     foliage_anchors.cpp
     foliage_batches.cpp
@@ -33,6 +37,7 @@ add_library(khaoz_render_objects OBJECT
     frame_recording.cpp
     frame_recording_passes.cpp
     frame_targets.cpp
+    trail_images.cpp
     gfx/device.cpp
     gfx/readback.cpp
     gfx/recorder.cpp
@@ -136,6 +141,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
+    beam_images.cpp billboard_images.cpp trail_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -235,7 +241,7 @@ if(BUILD_TESTING)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
             render.Device.StagedAssets render.Device.StagedFoliage render.Device.StagedGround PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
-        khaoz_add_doctest(render.Device.FramePacket 20 ${portable} --test-suite=RenderPacket)
+        khaoz_add_doctest(render.Device.FramePacket 22 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
         khaoz_add_doctest(render.Device.Gfx 10 ${portable} --test-suite=RenderGfx)

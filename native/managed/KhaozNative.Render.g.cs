@@ -58,6 +58,8 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
+    KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
@@ -159,6 +161,11 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40,
     KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,
+    KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
+    KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
+    KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
+    KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -2830,6 +2837,190 @@ internal partial struct khaoz_render_required_features
     public ulong bits;
 }
 
+internal partial struct khaoz_render_effect_settings
+{
+    [NativeTypeName("float[3]")]
+    public _camera_forward_e__FixedBuffer camera_forward;
+
+    [NativeTypeName("uint32_t")]
+    public uint billboard_basis_valid;
+
+    [NativeTypeName("float[3]")]
+    public _billboard_right_e__FixedBuffer billboard_right;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved0;
+
+    [NativeTypeName("float[3]")]
+    public _billboard_up_e__FixedBuffer billboard_up;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved1;
+
+    [InlineArray(3)]
+    public partial struct _camera_forward_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _billboard_right_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _billboard_up_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_display_billboard
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [NativeTypeName("uint32_t[3]")]
+    public _reserved_e__FixedBuffer reserved;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _reserved_e__FixedBuffer
+    {
+        public uint e0;
+    }
+}
+
+internal partial struct khaoz_render_beam
+{
+    [NativeTypeName("float[3]")]
+    public _a_e__FixedBuffer a;
+
+    public float width;
+
+    [NativeTypeName("float[3]")]
+    public _b_e__FixedBuffer b;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("float[4]")]
+    public _core_e__FixedBuffer core;
+
+    [NativeTypeName("float[4]")]
+    public _glow_e__FixedBuffer glow;
+
+    [NativeTypeName("float[4]")]
+    public _shape_e__FixedBuffer shape;
+
+    [NativeTypeName("float[4]")]
+    public _animation_e__FixedBuffer animation;
+
+    [InlineArray(3)]
+    public partial struct _a_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _b_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _core_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _glow_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _shape_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _animation_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_trail_style
+{
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float soft_edge;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_sample;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_trail_sample
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float half_width;
+
+    [NativeTypeName("float[3]")]
+    public _facing_e__FixedBuffer facing;
+
+    public float alpha;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _facing_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_line_vertex
 {
     [NativeTypeName("float[3]")]
@@ -2905,6 +3096,9 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
     KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
+    KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
+    KHAOZ_RENDER_IMAGE_TRAILS = 64,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }

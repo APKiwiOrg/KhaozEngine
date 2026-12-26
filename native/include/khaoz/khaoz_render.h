@@ -80,6 +80,10 @@ enum khaoz_render_reason {
     /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
     /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    /* descriptor_value is the row with the invalid blend. expected is the largest supported blend. */
+    KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
+    /* descriptor_value is the style row. expected is the sample count, actual is the range end. */
+    KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */
@@ -185,6 +189,11 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples, drawn unjittered on the host. */
     KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs, drawn with the jitter of the scene. */
+    KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
+    KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
+    KHAOZ_RENDER_BLOCK_BEAMS = 44,
+    KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
+    KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1189,6 +1198,49 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
+typedef struct khaoz_render_effect_settings {
+    float camera_forward[3];
+    uint32_t billboard_basis_valid;
+    float billboard_right[3];
+    uint32_t reserved0;
+    float billboard_up[3];
+    uint32_t reserved1;
+} khaoz_render_effect_settings;
+
+typedef struct khaoz_render_display_billboard {
+    float center[3];
+    float size;
+    float color[4];
+    uint32_t additive;
+    uint32_t reserved[3];
+} khaoz_render_display_billboard;
+
+typedef struct khaoz_render_beam {
+    float a[3];
+    float width;
+    float b[3];
+    uint32_t reserved;
+    float core[4];
+    float glow[4];
+    float shape[4];
+    float animation[4];
+} khaoz_render_beam;
+
+typedef struct khaoz_render_trail_style {
+    float color[4];
+    float soft_edge;
+    uint32_t first_sample;
+    uint32_t sample_count;
+    uint32_t additive;
+} khaoz_render_trail_style;
+
+typedef struct khaoz_render_trail_sample {
+    float position[3];
+    float half_width;
+    float facing[3];
+    float alpha;
+} khaoz_render_trail_sample;
+
 /* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
     float position[3];
@@ -1257,6 +1309,12 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
     KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
+    /* 36-byte position, UV and color vertices, in additive then alpha draw order. */
+    KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
+    /* 84-byte beam vertices with world-relative positions, UVs and the resolved style. */
+    KHAOZ_RENDER_IMAGE_BEAMS = 63,
+    /* 40-byte position, UV including soft edge, and color vertices, in additive then alpha draw order. */
+    KHAOZ_RENDER_IMAGE_TRAILS = 64,
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

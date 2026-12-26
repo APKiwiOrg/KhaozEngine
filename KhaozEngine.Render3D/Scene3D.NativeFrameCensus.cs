@@ -135,7 +135,7 @@ public sealed partial class Scene3D
         foreach (var surface in _boundedWater) features.AddResourceGap(NativeResource(surface.Mesh).Gap);
         features.AddWhen(_particleSprites.Count > 0, Particles);
         features.AddWhen(_distortionSprites.Count > 0, Distortion);
-        features.AddWhen(_billboardAdditive.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
+        features.AddWhen(_billboardAdditiveItems.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
         features.AddWhen(_texBillboardItems.Count > 0, TexturedBillboards);
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);

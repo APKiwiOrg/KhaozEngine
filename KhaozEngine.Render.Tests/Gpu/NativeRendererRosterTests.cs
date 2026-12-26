@@ -17,9 +17,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
 {
     static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
     {
-        [nameof(GoldenSnapshotTests.Golden3D_AlphaOverlap)] = Feature.DisplayBillboards,
-        [nameof(GoldenSnapshotTests.Golden3D_Beam_DepthInterleaved)] = Feature.Beams,
-        [nameof(GoldenSnapshotTests.Golden3D_Bloom)] = Feature.DisplayBillboards,
         [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
         [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
@@ -41,6 +38,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererDebugEffectsTests.FillFixture)
+                .Concat(NativeRendererVertexEffectsTests.Goldens)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
                 .Append(NativeRendererWaterTests.SnapshotFixture)

@@ -1,6 +1,7 @@
 #include "frame_packet.hpp"
 #include "asset_checks.hpp"
 #include "buffer_limits.hpp"
+#include "effect_rows.hpp"
 #include "frame_packet_blocks.hpp"
 #include "outline_rows.hpp"
 #include "packet_rows.hpp"
@@ -653,6 +654,15 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
         !validate_outlines(frame, ranges, skinned_meshes, refusal) ||
         !validate_foliage(frame, ranges, foliage, refusal))
         return false;
+    if (const auto failure =
+            check_effect_rows(frame, table_index(ranges, KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) != no_block)) {
+        refusal.descriptor_value = failure->row;
+        return invalid(refusal, {.reason = failure->reason,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, failure->block),
+                                 .kind = static_cast<uint32_t>(failure->block)});
+    }
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
     frame.results.packet_digest = digest;
@@ -727,6 +737,9 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.foliage.pack(*this);
     frame.images.display_fills.assign(fills.begin(), fills.end());
     frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
+    frame.images.billboards.pack(display_billboards, effect_settings, view);
+    frame.images.beams.pack(beams, effect_settings, view);
+    frame.images.trails.pack({.styles = trail_styles, .samples = trail_samples}, effect_settings, view);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

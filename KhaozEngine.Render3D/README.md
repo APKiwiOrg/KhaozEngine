@@ -272,10 +272,10 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: particles, billboards, beams, trails, overlay meshes and the
+a frame contains still can be: particles, textured billboards, overlay meshes and the
 asset gaps above. A mesh, ground or foliage from an admitted upload is no such gap.
-Display fills and depth-tested debug lines draw natively. Ground telegraphs and screen-space distortion
-also draw natively.
+Display fills, depth-tested debug lines, colour-only display billboards, beams, trails, ground telegraphs
+and screen-space distortion draw natively.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D
 golden bake requires the managed renderer.

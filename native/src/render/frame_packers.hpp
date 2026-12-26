@@ -1,6 +1,8 @@
 #pragma once
 
 #include "ambient_occlusion_images.hpp"
+#include "beam_images.hpp"
+#include "billboard_images.hpp"
 #include "environment_images.hpp"
 #include "foliage_images.hpp"
 #include "ground_decal_images.hpp"
@@ -18,6 +20,7 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "trail_images.hpp"
 #include "water_caustic_images.hpp"
 #include "water_images.hpp"
 
@@ -107,6 +110,9 @@ struct packed_frame_images {
     std::vector<khaoz_render_line_vertex> display_lines;
     std::vector<std::byte> display_fills;
     std::vector<std::byte> depth_lines;
+    billboard_images billboards;
+    beam_images beams;
+    trail_images trails;
     bool has_tone{};
     bool has_starfield{};
 

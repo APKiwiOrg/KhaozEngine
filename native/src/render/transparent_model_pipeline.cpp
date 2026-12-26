@@ -9,7 +9,7 @@
 namespace khaoz::render {
 
 const frame_pipeline& transparent_model_pipeline(pass_context& context, const model_programs& programs,
-                                                 gfx::pipeline_desc description) {
+                                                 gfx::pipeline_desc description, gfx::blend_factor destination) {
     const auto& layout = context.targets.layout();
     const auto& output = layout.key().output;
     frame_outputs outputs{layout, layout.opaque_colors(), true};
@@ -20,7 +20,7 @@ const frame_pipeline& transparent_model_pipeline(pass_context& context, const mo
     }
     auto& color = outputs.colors.front();
     color.source_color = color.source_alpha = gfx::blend_factor::source_alpha;
-    color.destination_color = color.destination_alpha = gfx::blend_factor::inverse_source_alpha;
+    color.destination_color = color.destination_alpha = destination;
     outputs.apply(description);
     enable_depth(description, gfx::compare::less_equal, false);
     const auto program = output.motion ? programs.motion : programs.plain;

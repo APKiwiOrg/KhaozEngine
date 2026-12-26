@@ -169,7 +169,7 @@ public sealed class NativeRendererDebugEffectsTests(ITestOutputHelper output)
         }
     }
 
-    static Action<int, bool, bool> SetUp(Scene3D scene, Vector3 origin, bool water)
+    internal static Action<int, bool, bool> SetUp(Scene3D scene, Vector3 origin, bool water)
     {
         scene.RenderOrigin = origin;
         scene.Camera.Frame(origin + new Vector3(0, .5f, 0), new Vector3(6, 4, 5));

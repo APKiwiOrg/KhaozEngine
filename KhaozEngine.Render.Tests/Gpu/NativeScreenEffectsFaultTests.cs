@@ -500,8 +500,8 @@ public sealed partial class NativeScreenEffectsFaultTests
             return recorded;
         }
 
-        internal void RefuseLaterView(NativeRendererFeature feature) =>
-            NativeRendererMotionTests.Refuse(_device, Scene, _extent, _extent, feature);
+        internal void RefuseLaterView(RendererKind renderer) =>
+            RefusedNativeView.Refuse(_device, Scene, renderer, _extent, _extent);
 
         internal void Close()
         {

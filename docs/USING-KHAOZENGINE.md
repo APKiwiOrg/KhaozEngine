@@ -14586,8 +14586,11 @@ surface metadata, payload digests, snapshots and per-operation decode deltas mus
 `TryGetIncidentRecords` distinguishes true with an empty list (known no incidents) from false with null
 (unknown incidence, which makes the view incomplete). Remote incident-only anchors remain required.
 Missing or unread data cannot certify emptiness. One visit budget spans all phases, including cache
-hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. `PagesRead`
-counts newly decoded pages, so zero decodes do not imply zero charged work.
+hits, with separate metadata and range allowances of `1 + 4 * 256 * MaxPageReads` each. During effective
+acquisition, bound preflight charges metadata only for the space footprint cells it visits, against its own
+allowance of the same size.
+Visiting fewer cells can let a map fit that allowance and continue to completion or reach a later refusal.
+`PagesRead` counts newly decoded pages, so zero decodes do not imply zero charged work.
 
 Published views copy payloads, nested lists, scope filters and asset digests, return fresh patch clones,
 and never reread the producer. `MapScopedIdentity` uses `kemap/scoped/1` for those acquired facts and

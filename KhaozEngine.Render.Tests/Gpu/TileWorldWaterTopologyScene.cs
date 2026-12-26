@@ -323,20 +323,23 @@ public sealed class TileWorldWaterTopologyScene : IDisposable
     {
         IGpuDevice device = Device();
         Scene3D scene = _scene!;
-        for (int frame = 0; frame < Frames; frame++)
+        byte[] rgba = SkinnedFixturePreview.Observe(device, scene, Size, Size, () =>
         {
-            scene.Begin();
-            scene.EffectTimeSeconds = 0f;
-            draw();
-            scene.PrepareFrame(Size, Size);
-            using (GpuRecording.Open(device, _commands!, "TileWorldWaterTopologyScene.Render"))
-                scene.RenderInternal(_commands!, Size, Size, _framebuffer!);
-            device.Submit(_commands!);
-            device.WaitForIdle();
-            device.Present();
-        }
-        return new WaterOpticsImage(GpuReadback.ToRgba(device, _target!, Size, Size), Size, Size,
-            new Dictionary<string, Vector2>());
+            for (int frame = 0; frame < Frames; frame++)
+            {
+                scene.Begin();
+                scene.EffectTimeSeconds = 0f;
+                draw();
+                scene.PrepareFrame(Size, Size);
+                using (GpuRecording.Open(device, _commands!, "TileWorldWaterTopologyScene.Render"))
+                    scene.RenderInternal(_commands!, Size, Size, _framebuffer!);
+                device.Submit(_commands!);
+                device.WaitForIdle();
+                device.Present();
+            }
+            return GpuReadback.ToRgba(device, _target!, Size, Size);
+        });
+        return new WaterOpticsImage(rgba, Size, Size, new Dictionary<string, Vector2>());
     }
 
     void Configure(TileWaterTopologyCase c)

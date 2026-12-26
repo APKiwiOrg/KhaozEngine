@@ -23,7 +23,7 @@ public sealed unsafe class TileLatticeParityTests
         RegionCoord owner = new(2, 1), last = RegionCoord.Of(int.MaxValue, 70);
         TileCoord seam = new(128, 70, 0), least = new(int.MinValue, 70, 0);
         var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         document.GetOrCreateRegion(owner);
         Fill(document, new(1, 1), 500);
         Fill(document, last, 700);
@@ -55,7 +55,7 @@ public sealed unsafe class TileLatticeParityTests
     public void HeightsFollowTheLiveReadPastTheLattice()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Fill(document, default, 40);
         Fill(document, RegionCoord.Of(int.MaxValue, 0), 700);
         Fill(document, RegionCoord.Of(int.MinValue, 0), 900);

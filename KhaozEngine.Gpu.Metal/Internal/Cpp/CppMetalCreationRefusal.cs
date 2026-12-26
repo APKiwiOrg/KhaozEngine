@@ -50,14 +50,11 @@ internal static unsafe class CppMetalCreationRefusal
             },
             KHAOZ_GPU_REASON_DRIVER => new MetalBackendCreationStateException(CommandQueueUnavailable, message)
             {
-                DeviceName = SystemDefaultName(),
+                DeviceName = Marshal.PtrToStringUTF8((nint)refusal.device_name),
                 Detail = Marshal.PtrToStringUTF8((nint)refusal.driver_call),
                 WindowKind = window,
                 Operation = operation,
             },
             _ => CppMetalCall.Refusal(status, in refusal, operation, message),
         };
-
-    static string? SystemDefaultName() => OperatingSystem.IsMacOS()
-        ? MetalSupportProbe.ReadFacts(MetalDeviceSelection.Parse(null)).DeviceName : null;
 }

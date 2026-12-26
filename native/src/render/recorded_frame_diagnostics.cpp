@@ -1,21 +1,37 @@
 #include "recorded_frame_diagnostics.hpp"
 
 #include "abi/abi_guard.hpp"
+#include "buffer_limits.hpp"
 
 #include <algorithm>
-#include <cstring>
 
 namespace khaoz::render {
 
-void recorded_frame_diagnostics::publish(uint32_t kind, std::span<const std::byte> bytes) {
-    payloads_.insert_or_assign(kind, std::vector<std::byte>{bytes.begin(), bytes.end()});
+std::optional<recorded_lut> recorded_frame_values::image(uint32_t kind) const noexcept {
+    switch (kind) {
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE:
+        return outline_coverage;
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE:
+        return outline_visible;
+    case KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH:
+        return outline_visible_depth;
+    default:
+        return std::nullopt;
+    }
 }
 
-std::span<const std::byte> recorded_frame_diagnostics::payload(uint32_t kind) const noexcept {
-    const auto entry = payloads_.find(kind);
-    if (entry == payloads_.end())
+void recorded_frame_diagnostics::keep_upload(uint32_t kind, std::span<const std::byte> bytes) {
+    if (!keeps_uploads_)
+        return;
+    std::erase_if(uploads_, [&](const kept_upload& kept) { return kept.kind == kind; });
+    uploads_.push_back({kind, {bytes.begin(), bytes.end()}});
+}
+
+std::span<const std::byte> recorded_frame_diagnostics::upload(uint32_t kind) const noexcept {
+    const auto entry = std::ranges::find(uploads_, kind, &kept_upload::kind);
+    if (entry == uploads_.end())
         return {};
-    return entry->second;
+    return entry->bytes;
 }
 
 khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, khaoz_render_refusal& refusal,
@@ -36,19 +52,13 @@ khaoz_status recorded_frame_diagnostics::copy(recorded_diagnostics_copy output, 
     }
 
     const auto payload = reader->read(*this);
-    output.size = static_cast<uint32_t>(payload.size());
-    if (output.destination == nullptr && output.capacity == 0)
-        return KHAOZ_OK;
-    if (output.destination == nullptr || output.capacity < output.size) {
+    if (!copy_payload(payload, output.destination, output.capacity, output.size)) {
         refusal.reason = KHAOZ_RENDER_REASON_RECORDED_DIAGNOSTICS_CAPACITY;
-        refusal.expected = output.size;
+        refusal.expected = payload.size();
         refusal.actual = output.destination == nullptr ? 0 : output.capacity;
         abi::set_last_error("The recorded diagnostics destination is too small");
         return KHAOZ_ERROR_INSUFFICIENT_CAPACITY;
     }
-
-    if (!payload.empty())
-        std::memcpy(output.destination, payload.data(), payload.size());
     return KHAOZ_OK;
 }
 

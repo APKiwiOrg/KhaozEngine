@@ -96,14 +96,14 @@ public sealed class RigidAttachmentSetGoldenTests(RigidAttachmentGpuScene scene,
         Vector2 expected = MotionExpectation.Moved(camera, camera, new Vector3(10.4f, 0, 0),
             new Vector3(10, 0, 0), RigidAttachmentGpuScene.W, RigidAttachmentGpuScene.H);
         Assert.True(expected.Length() > 10, $"control motion was only {expected} pixels");
-        Assert.True(MotionExpectation.AssertDrawnPixels(scene.Fixture.Scene.ReadMotionTargetForTests(),
+        Assert.True(MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(scene.Fixture.Scene),
             (_, _) => expected, .05f) > 1000);
         key = replaceCaller ? MotionKey.From(124) : key;
         byte[] replaced = scene.MotionFrame(10.8f, replacement: !replaceCaller, key);
-        MotionTargetReadback replacement = scene.Fixture.Scene.ReadMotionTargetForTests();
+        MotionTargetReadback replacement = SkinnedFixturePreview.ReadMotion(scene.Fixture.Scene);
         Assert.True(MotionExpectation.AssertDrawnPixels(replacement, (_, _) => Vector2.Zero, .005f) > 1000);
         scene.MotionFrame(11.2f, replacement: !replaceCaller, key);
-        Assert.True(MotionExpectation.AssertDrawnPixels(scene.Fixture.Scene.ReadMotionTargetForTests(),
+        Assert.True(MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(scene.Fixture.Scene),
             (_, _) => expected, .05f) > 1000);
         RigidAttachmentGpuScene.Evidence(replaceCaller ? "caller-moving" : "revision-moving", moving);
         RigidAttachmentGpuScene.Evidence(replaceCaller ? "caller-replaced" : "revision-replaced", replaced);

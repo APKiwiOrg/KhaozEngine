@@ -187,17 +187,21 @@ public sealed class MetalCreationRefusalTests
     public unsafe void CandidateWindowedMachineFailuresAreTyped(uint nativeReason, MetalBackendCreationRefusal expected)
     {
         var native = new khaoz_gpu_refusal { reason = nativeReason };
-        fixed (byte* operation = "newCommandQueue\0"u8)
+        fixed (byte* operation = "newCommandQueue\0"u8, name = "Refused GPU\0"u8)
         {
             bool queue = expected == MetalBackendCreationRefusal.CommandQueueUnavailable;
-            if (queue) native.driver_call = (sbyte*)operation;
+            if (queue)
+            {
+                native.driver_call = (sbyte*)operation;
+                native.device_name = (sbyte*)name;
+            }
             var failure = Assert.IsType<MetalBackendCreationStateException>(
                 CppMetalWindowedDevice.ProjectRefusal(in native, "Metal creation failed."));
             Assert.Equal(expected, failure.Reason);
             Assert.Equal(GpuWindowKind.Cocoa, failure.WindowKind);
             Assert.Equal(nameof(IGpuBackendProvider.CreateForWindow), failure.Operation);
             Assert.Equal(queue ? "newCommandQueue" : "Metal creation failed.", failure.Detail);
-            Assert.Equal(queue && OperatingSystem.IsMacOS(), failure.DeviceName is not null);
+            Assert.Equal(queue ? "Refused GPU" : null, failure.DeviceName);
         }
     }
 

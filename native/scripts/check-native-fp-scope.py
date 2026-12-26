@@ -180,7 +180,7 @@ def source_domain(source, areas):
     if source in FP_TESTS or source == FP_TEST_ENVIRONMENT:
         return "physics"
     if folder == "tests":
-        owner = source.stem.removeprefix("test_").split("_", 1)[0]
+        owner = source.stem.removeprefix("test_").removeprefix("measure_").split("_", 1)[0]
     elif folder == "include":
         owner = source.stem.removeprefix("khaoz_")
     elif owner == "abi":

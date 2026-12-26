@@ -27,8 +27,11 @@ product_cache::input_list product_cache::product_history::borrow_inputs(uint32_t
 
 std::shared_ptr<const cached_product> product_cache::product_history::find(const product_request& request) const {
     const auto matches = [&](const product_stamp& stamp) {
-        return stamp.generation == request.generation && stamp.topology == request.topology &&
-               (request.topology || std::ranges::equal(*stamp.inputs, request.inputs));
+        if (stamp.generation != request.generation || stamp.topology != request.topology)
+            return false;
+        if (!stamp.inputs || !request.inputs)
+            return !stamp.inputs && !request.inputs;
+        return request.topology || std::ranges::equal(*stamp.inputs, *request.inputs);
     };
 
     const auto& owner = request.snapshot.owner_;

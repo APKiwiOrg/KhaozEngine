@@ -1,5 +1,8 @@
 #include "product_read.hpp"
 
+#include "abi/utf8.hpp"
+#include "version_facts.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <stdexcept>
@@ -55,6 +58,35 @@ product_check check_resident(const version& snapshot, region_coord coord, const 
     return {};
 }
 
+/// Null for another family and for a version without a state.
+const admission* tiles_state(const version& snapshot) {
+    const auto* state = admission_of(snapshot);
+    return state && state->family == family::tiles ? state : nullptr;
+}
+
+product_check find_gap(const version& snapshot, const admission& state) {
+    if (!state.all_residents)
+        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "residents");
+    if (!state.header)
+        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "header");
+    if (!tile_part<manifest>(snapshot, geometry_kind))
+        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
+    const auto* order = tile_part<resident_order>(snapshot, order_kind);
+    if (!order || !lists_the_residents(*order, state))
+        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
+
+    for (const auto& [key, fields] : state.regions) {
+        const region_coord coord{key.x, key.z};
+        if (fields.membership == KHAOZ_TILES_UNKNOWN)
+            return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
+        if (fields.membership != KHAOZ_TILES_RESIDENT)
+            continue;
+        if (const auto gap = check_resident(snapshot, coord, fields); gap.reason)
+            return gap;
+    }
+    return {};
+}
+
 template <class T> const T& admitted(const T* block) {
     if (!block)
         throw std::logic_error("A product view needs an admitted version");
@@ -72,31 +104,24 @@ std::int32_t checked_edge(std::int32_t origin, std::int32_t size, khaoz_tiles_ou
 
 } // namespace
 
+product_check check_complete(const version& snapshot) {
+    if (snapshot.remembers(version_fact::complete))
+        return {};
+    const auto* state = tiles_state(snapshot);
+    const auto gap = state ? find_gap(snapshot, *state) : deny(KHAOZ_TILES_WRONG_FAMILY);
+    if (!gap.reason)
+        snapshot.remember(version_fact::complete);
+    return gap;
+}
+
 product_check admit_product(const version& snapshot, const khaoz_tiles_read_context& context, product_need need) {
-    const auto* state = admission_of(snapshot);
-    if (!state || state->family != family::tiles)
+    const auto* state = tiles_state(snapshot);
+    if (!state)
         return deny(KHAOZ_TILES_WRONG_FAMILY);
     if (state->lineage != context.expected_lineage)
         return deny(KHAOZ_TILES_WRONG_LINEAGE);
-    if (!state->all_residents)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "residents");
-    if (!state->header)
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "header");
-    if (!tile_part<manifest>(snapshot, geometry_kind))
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "geometry");
-    const auto* order = tile_part<resident_order>(snapshot, order_kind);
-    if (!order || !lists_the_residents(*order, *state))
-        return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "order");
-
-    for (const auto& [key, fields] : state->regions) {
-        const region_coord coord{key.x, key.z};
-        if (fields.membership == KHAOZ_TILES_UNKNOWN)
-            return deny(KHAOZ_TILES_INCOMPLETE_SCOPE, "membership", coord);
-        if (fields.membership != KHAOZ_TILES_RESIDENT)
-            continue;
-        if (const auto gap = check_resident(snapshot, coord, fields); gap.reason)
-            return gap;
-    }
+    if (const auto gap = check_complete(snapshot); gap.reason)
+        return gap;
 
     if (need != product_need::world) {
         if (!catalog(snapshot))
@@ -113,11 +138,20 @@ product_check admit_product(const version& snapshot, const khaoz_tiles_read_cont
     return ok;
 }
 
-const region_block* product_view::resident(region_coord coord) const { return find_region(*snapshot, coord); }
+const region_block* product_view::resident(region_coord coord) const {
+    auto& body = seen.at(coord).body;
+    if (!body)
+        body = find_region(*snapshot, coord);
+    return *body;
+}
 
 std::uint32_t product_view::membership(region_coord coord) const {
-    const auto found = state->regions.find(tile_key(region_kind, coord));
-    return found == state->regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
+    auto& known = seen.at(coord).membership;
+    if (!known) {
+        const auto found = state->regions.find(tile_key(region_kind, coord));
+        known = found == state->regions.end() ? std::uint32_t{KHAOZ_TILES_ABSENT} : found->second.membership;
+    }
+    return *known;
 }
 
 product_view product_view_of(const version& snapshot, product_need need) {
@@ -127,7 +161,8 @@ product_view product_view_of(const version& snapshot, product_need need) {
                       {geometry.tile_size, geometry.plane_count, geometry.plane_height},
                       admitted(tile_part<resident_order>(snapshot, order_kind)),
                       nullptr,
-                      nullptr};
+                      nullptr,
+                      {}};
     if (need != product_need::world)
         view.catalog = &admitted(catalog(snapshot)).rows();
     if (need == product_need::clearance) {
@@ -143,11 +178,17 @@ const catalog_material* find_material(const catalog_data& rows, std::uint16_t ke
 }
 
 const catalog_archetype* find_archetype(const catalog_data& rows, const nullable_manifest_text& key) {
-    const auto ordinal = key ? ordinal_key(*key) : std::nullopt;
-    if (!ordinal || ordinal->empty())
+    if (!key)
         return nullptr;
-    const auto found = rows.archetype_index.find(*ordinal);
-    return found == rows.archetype_index.end() ? nullptr : &rows.archetypes.at(found->second);
+    const auto& index = rows.archetype_index;
+    auto found = index.end();
+    if (const auto* units = std::get_if<std::u16string>(&*key)) {
+        if (!units->empty())
+            found = index.find(*units);
+    } else if (const auto& bytes = file_text(*key); !bytes.empty() && abi::valid_utf8(bytes)) {
+        found = index.find(utf8_key{bytes});
+    }
+    return found == index.end() ? nullptr : &rows.archetypes.at(found->second);
 }
 
 void fail(product_outcome& outcome, const product_outcome& next) noexcept {

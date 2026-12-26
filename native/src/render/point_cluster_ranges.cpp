@@ -10,10 +10,6 @@ namespace {
 
 constexpr auto columns = point_cluster_grid::columns;
 constexpr auto rows = point_cluster_grid::rows;
-constexpr auto slices = point_cluster_grid::slices;
-constexpr point_cluster_span all_columns{0, columns - 1};
-constexpr point_cluster_span all_rows{0, rows - 1};
-constexpr point_cluster_span all_slices{0, slices - 1};
 
 bool boundary_plane(const point_cluster_grid& grid, std::size_t first, std::size_t last, std::size_t beside,
                     bool beside_is_positive, point_cluster_plane& output) noexcept {
@@ -49,6 +45,18 @@ std::optional<point_cluster_span> tile_span(std::span<const point_cluster_plane>
 }
 
 } // namespace
+
+std::optional<point_cluster_span> reached_slices(const point_cluster_grid& grid, point_cluster_depths depths) noexcept {
+    const auto& splits = grid.slice_depth;
+    if (depths.far < splits.front() || depths.near > splits.back())
+        return std::nullopt;
+    auto reached = all_point_clusters.z;
+    while (reached.first < reached.last && splits[static_cast<std::size_t>(reached.first) + 1] < depths.near)
+        ++reached.first;
+    while (reached.last > reached.first && splits[static_cast<std::size_t>(reached.last)] > depths.far)
+        --reached.last;
+    return reached;
+}
 
 float point_cluster_plane::dot_coordinate(frame_vec3 p) const noexcept {
     // Plane.DotCoordinate uses a four-lane dot. The exact cluster test adds distance after a three-lane dot.
@@ -103,26 +111,21 @@ std::optional<point_cluster_range> point_cluster_ranges::find(const frame_vec4& 
     const float near = depth - reach;
     const float far = depth + reach;
     if (!std::isfinite(near) || !std::isfinite(far))
-        return point_cluster_range{all_columns, all_rows, all_slices};
+        return all_point_clusters;
 
-    const auto& depths = grid_.slice_depth;
-    if (far < depths.front() || near > depths.back())
+    const auto z = reached_slices(grid_, {near, far});
+    if (!z)
         return std::nullopt;
-    auto z = all_slices;
-    while (z.first < slices - 1 && depths[static_cast<std::size_t>(z.first) + 1] < near)
-        ++z.first;
-    while (z.last > z.first && depths[static_cast<std::size_t>(z.last)] > far)
-        --z.last;
 
-    if (near <= depths.front() || !tiles_valid_)
-        return point_cluster_range{all_columns, all_rows, z};
+    if (near <= grid_.slice_depth.front() || !tiles_valid_)
+        return point_cluster_range{all_point_clusters.x, all_point_clusters.y, *z};
     const auto x = tile_span(columns_, center, reach);
     if (!x)
         return std::nullopt;
     const auto y = tile_span(rows_, center, reach);
     if (!y)
         return std::nullopt;
-    return point_cluster_range{*x, *y, z};
+    return point_cluster_range{*x, *y, *z};
 }
 
 } // namespace khaoz::render

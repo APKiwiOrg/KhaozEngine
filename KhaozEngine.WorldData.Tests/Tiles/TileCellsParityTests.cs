@@ -23,7 +23,7 @@ public sealed unsafe class TileCellsParityTests
     {
         const int half = 10 * TileRegion.Size + 10, full = half + 10;
         var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var plane = document.GetOrCreateRegion(default).Planes[0];
         Array.Fill(plane.UnderlayOrAlloc(), (ushort)9);
         foreach (int at in (int[])[half, full])
@@ -55,7 +55,7 @@ public sealed unsafe class TileCellsParityTests
     public void EveryShapeTurnAndSettingByteMatchesTheLiveCell()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var plane = document.GetOrCreateRegion(default).Planes[0];
         for (int i = 0; i < TileRegion.TileCount; i++)
         {

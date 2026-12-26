@@ -74,6 +74,9 @@ namespace KhaozEngine.Tests.Gpu
         MeshHandle _seabed;
         readonly OceanFocusMapCapture _maps = new();
 
+        /// <summary>Whether the bindings of a frame can be observed. The native renderer refuses the device that does it.</summary>
+        internal bool ObservesMaps { get; init; } = true;
+
         /// <summary>Whether the device this class renders on can run compute at all. False means the scene would
         /// silently fall back to the procedural surface, so every assertion in the class would stop being about
         /// the FFT sampling frame. Reads the SHARED device, so asking costs nothing.</summary>
@@ -102,21 +105,24 @@ namespace KhaozEngine.Tests.Gpu
                 ? new RecordingGpuCommandList(_commands!) { CaptureBindings = true, CaptureComputeBindings = true }
                 : null;
             IGpuCommandList frame = observation ?? _commands!;
-            for (int i = 0; i < Frames; i++)
+            byte[] pixels = SkinnedFixturePreview.Observe(gd, scene, Width, Height, () =>
             {
-                observation?.Clear();
-                scene.Begin();
-                DrawFrame(scene, _seabed);
-                // Every producer with GPU work of its own runs here, between the queue being filled and the
-                // frame's list being opened - the same ordering Render3DSnapshot.Capture uses, and the one
-                // Direct3D 11's immediate-context mode requires (#423).
-                scene.PrepareFrame();
-                using (GpuRecording.Open(gd, frame, "OceanFocusScene.Capture"))
-                    scene.RenderInternal(frame, Width, Height, _framebuffer!);
-                gd.Submit(_commands!);
-            }
-            gd.WaitForIdle();
-            byte[] pixels = GpuReadback.ToRgba(gd, _target!, Width, Height);
+                for (int i = 0; i < Frames; i++)
+                {
+                    observation?.Clear();
+                    scene.Begin();
+                    DrawFrame(scene, _seabed);
+                    // Every producer with GPU work of its own runs here, between the queue being filled and the
+                    // frame's list being opened - the same ordering Render3DSnapshot.Capture uses, and the one
+                    // Direct3D 11's immediate-context mode requires (#423).
+                    scene.PrepareFrame(Width, Height);
+                    using (GpuRecording.Open(gd, frame, "OceanFocusScene.Capture"))
+                        scene.RenderInternal(frame, Width, Height, _framebuffer!);
+                    gd.Submit(_commands!);
+                }
+                gd.WaitForIdle();
+                return GpuReadback.ToRgba(gd, _target!, Width, Height);
+            });
             return observation is null ? (pixels, [], []) : (pixels, _maps.SampledBy(observation), _maps.StorageOutputsOf(observation));
         }
 
@@ -130,7 +136,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             ArgumentNullException.ThrowIfNull(configure);
             MeshHandle seabed = default;
-            return Render3DSnapshot.Capture(Width, Height,
+            return SkinnedFixturePreview.Snapshot(Width, Height,
                 setup: scene =>
                 {
                     seabed = Setup(scene);
@@ -186,7 +192,7 @@ namespace KhaozEngine.Tests.Gpu
                 GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _framebuffer = factory.CreateFramebuffer(null, _target);
             _commands = factory.CreateCommandList();
-            _scene = new Scene3D(_maps.Observe(gd), _framebuffer.Outputs, null);
+            _scene = new Scene3D(ObservesMaps ? _maps.Observe(gd) : gd, _framebuffer.Outputs, null);
             _seabed = Setup(_scene);
             return gd;
         }

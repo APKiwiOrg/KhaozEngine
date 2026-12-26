@@ -28,7 +28,7 @@ public sealed unsafe class TileBoxParityTests
     public void RaisedBoxSkipsGroundLowering()
     {
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Array.Fill(document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc(), (short)200);
         document.SetCornerHeightCm(13, 10, 0, 50);
         document.GetRegion(default)!.Objects.Add(new() { Id = 9, ArchetypeId = "p", X = 10, Z = 10 });
@@ -55,7 +55,7 @@ public sealed unsafe class TileBoxParityTests
     public void BoxesFollowTheLivePlacementOfEverySlot()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         RegionCoord[] regions = [new(-1, -1), new(0, -1), default, new(2, 0)];
         foreach (var key in regions)
         {
@@ -111,7 +111,7 @@ public sealed unsafe class TileBoxParityTests
         const float most = float.MaxValue, endless = float.PositiveInfinity;
         float below = MathF.BitDecrement(most);
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Array.Fill(document.GetOrCreateRegion(default).Planes[0].HeightsOrAlloc(), (short)100);
         // The last corner is missing, so a plan that covers the whole region fails.
         document.GetOrCreateRegion(new(1, 0)).Planes[0].Heights = new short[TileRegion.TileCount - 1];
@@ -149,7 +149,7 @@ public sealed unsafe class TileBoxParityTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var objects = document.GetRegion(default)!.Objects;
         objects[0].Rotation = 0;
         var oak = catalogs.Archetypes["oak"];

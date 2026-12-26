@@ -29,6 +29,18 @@ struct point_cluster_range {
     point_cluster_span z;
 };
 
+inline constexpr point_cluster_range all_point_clusters{
+    {0, point_cluster_grid::columns - 1}, {0, point_cluster_grid::rows - 1}, {0, point_cluster_grid::slices - 1}};
+
+struct point_cluster_depths {
+    float near;
+    float far;
+};
+
+// The slices the depths reach, or nothing when they miss the grid.
+[[nodiscard]] std::optional<point_cluster_span> reached_slices(const point_cluster_grid& grid,
+                                                               point_cluster_depths depths) noexcept;
+
 struct point_cluster_plane {
     frame_vec3 normal{};
     float distance{};

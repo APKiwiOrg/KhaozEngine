@@ -42,6 +42,8 @@ namespace KhaozEngine.Tests.Gpu
     {
         const int W = 480, H = 320;
 
+        internal Func<int, int, Action<Scene3D>, Action<Scene3D>, int, byte[]>? CaptureOverride { get; init; }
+
         [GpuFact]
         public void CompiledSurfaceSamplesTheActiveFftArray()
         {
@@ -109,8 +111,10 @@ namespace KhaozEngine.Tests.Gpu
 
             MeshHandle seabed = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
-                setup: scene =>
+            var capture = CaptureOverride ?? ((width, height, setup, draw, frames) =>
+                Render3DSnapshot.Capture(width, height, setup, draw, frames));
+            byte[] rgba = capture(W, H,
+                scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(160f, 1f));
                     scene.Post.Starfield = false;
@@ -144,7 +148,7 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Camera.Frame(Vector3.Zero, new Vector3(46f, 30f, 46f));
                     scene.EffectTimeSeconds = 0f;
                 },
-                drawFrame: scene =>
+                scene =>
                 {
                     // Seabed well below the surface: open water everywhere, past both the shore feather and the
                     // absorption depth, so the body colour is fully deep and the alpha is fully opaque. The surface
@@ -152,7 +156,7 @@ namespace KhaozEngine.Tests.Gpu
                     scene.Draw(seabed, Matrix4x4.CreateTranslation(0f, -12f, 0f), new Color(0.18f, 0.20f, 0.18f, 1f));
                     scene.DrawWater(new WaterPlane(centerX: 0f, surfaceY: 0f, centerZ: 0f, halfExtentX: 70f));
                 },
-                frames: 2);
+                2);
 
             // Anti-degeneracy guard, same shape as the procedural water golden's: the surface must vary cell to
             // cell. A blank map (the failure this program actually hit twice, from a swapped Metal binding and from

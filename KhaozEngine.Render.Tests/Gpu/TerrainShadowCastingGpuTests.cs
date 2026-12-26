@@ -88,7 +88,7 @@ namespace KhaozEngine.Tests.Gpu
             var chunk = TerrainChunkBuilder.Build(field, Region, lod: 0);
             MeshHandle terrain = default, prop = default;
             int candidates = 0;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     var mat = scene.LoadTerrainMaterial(FlatMaterial());

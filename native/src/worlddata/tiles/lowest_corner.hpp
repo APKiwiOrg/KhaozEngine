@@ -24,6 +24,10 @@ struct corner_minimum {
 [[nodiscard]] corner_minimum lowest_corner(const fp::FpScope& scope, const version& snapshot, corner_range range,
                                            product_outcome& outcome);
 
+/// The same through a view the caller already holds.
+[[nodiscard]] corner_minimum lowest_corner(const fp::FpScope& scope, const product_view& view, corner_range range,
+                                           product_outcome& outcome);
+
 /// World metres on the ground plane.
 struct plan_extents {
     double min_x, max_x, min_z, max_z;

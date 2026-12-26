@@ -41,7 +41,8 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                 "arguments": ["clang++", "-ffp-contract=off", "-c", "worlddata.cpp"],
             }
             for target in ("khaoz_native_worlddata_objects", "khaoz_core_math",
-                           "khaoz_yyjson", "khaoz_native_worlddata_tests", "khaoz_native_tiles_catalog_failure_tests")
+                           "khaoz_yyjson", "khaoz_native_worlddata_tests", "khaoz_native_tiles_allocation_tests",
+                           "khaoz_native_tiles_catalog_failure_tests")
         ]
         audit = AUDIT["audit_release_fp"]
         audit("linux-x64", entries, ("worlddata",))
@@ -51,7 +52,7 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
                     changed = dict(entry, arguments=["clang++", *options, "-c", entry["file"]])
                     audit("linux-x64", [*entries[:index], changed, *entries[index + 1:]], ("worlddata",))
 
-    def test_shipping_audit_requires_and_checks_chunk_rows_from_the_full_database(self):
+    def test_shipping_audit_requires_and_checks_the_separate_test_executables_from_the_full_database(self):
         for rid, compiler, options, bad_option in (
             ("linux-x64", "clang++", ["-ffp-contract=off"], "-ffp-contract=fast"),
             ("linux-arm64", "clang++", ["-ffp-contract=off"], "-ffp-contract=fast"),
@@ -61,18 +62,19 @@ class ReleaseFloatingPointFlags(unittest.TestCase):
             ("win-x64", "cl.exe", ["/MT", "/fp:precise"], "/fp:fast"),
         ):
             with self.subTest(rid=rid):
-                target = "khaoz_native_terrain_chunk_tests.dir"
-                chunk = {"file": "chunk.cpp", "output": f"CMakeFiles/{target}/chunk.o",
-                         "arguments": [compiler, *options, "-c", "chunk.cpp"]}
-                shipping_only = dict(chunk, output="CMakeFiles/khaoz_native_worlddata_objects.dir/store.o",
-                                     arguments=[compiler, bad_option, "-c", "chunk.cpp"])
+                targets = ("khaoz_native_terrain_chunk_tests.dir", "khaoz_native_tiles_allocation_tests.dir")
+                tests = [{"file": "own.cpp", "output": f"CMakeFiles/{target}/own.o",
+                          "arguments": [compiler, *options, "-c", "own.cpp"]} for target in targets]
+                shipping_only = dict(tests[0], output="CMakeFiles/khaoz_native_worlddata_objects.dir/store.o",
+                                     arguments=[compiler, bad_option, "-c", "own.cpp"])
                 audit = AUDIT["audit_release_test_fp"]
-                with self.assertRaises(ValueError):
-                    audit(rid, [shipping_only], ("worlddata",))
-                self.assertEqual(audit(rid, [shipping_only, chunk], ("worlddata",)), {target: 1})
-                changed = dict(chunk, arguments=[compiler, *options, bad_option, "-c", "chunk.cpp"])
-                with self.assertRaises(ValueError):
-                    audit(rid, [shipping_only, changed], ("worlddata",))
+                self.assertEqual(audit(rid, [shipping_only, *tests], ("worlddata",)), dict.fromkeys(targets, 1))
+                for index, target in enumerate(targets):
+                    others = [shipping_only, *tests[:index], *tests[index + 1:]]
+                    changed = dict(tests[index], arguments=[compiler, *options, bad_option, "-c", "own.cpp"])
+                    for entries in (others, [*others, changed]):
+                        with self.subTest(target=target, entries=len(entries)), self.assertRaises(ValueError):
+                            audit(rid, entries, ("worlddata",))
 
     def test_selected_worlddata_requires_core_math_from_the_windows_subbuild(self):
         store = {

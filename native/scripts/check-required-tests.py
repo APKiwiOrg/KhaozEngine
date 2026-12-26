@@ -1937,7 +1937,8 @@ COCOA_TESTS = {
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 
 P9_RENDERER_CASES = {
-    "KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: 0)",
+    *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
+      for row in range(33)),
     "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
     "(width: 80, height: 56)",
 }

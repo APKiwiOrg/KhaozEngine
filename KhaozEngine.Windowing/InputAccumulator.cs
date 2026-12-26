@@ -4,22 +4,7 @@ using System.Text;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>
-    /// The raw-event to snapshot state machine behind <see cref="AppWindow"/>. It owns the edge-tracking input
-    /// state (which keys and buttons are held, which went down, up, or auto-repeated this frame, the accumulated
-    /// wheel delta, the last cursor position, and OS focus) and folds it into an immutable
-    /// <see cref="InputState"/> once per frame.
-    ///
-    /// <para><b>Why it is its own type.</b> <see cref="AppWindow"/> is the only class allowed to touch the
-    /// Silk.NET/GLFW input statics, and it keeps that wiring plus the raw-to-engine translation. Everything
-    /// downstream of the translation lives here: one method per raw OS event, then <see cref="Snapshot"/> to
-    /// publish the frame. Nothing in this type touches an OS API and it needs no window, so the accumulation
-    /// model that used to be untestable window internals is now plain headless-testable code.</para>
-    ///
-    /// <para><b>Threading.</b> The Silk and GLFW callbacks run on the GLFW/main thread during the frame poll, and
-    /// <see cref="Snapshot"/> runs on that same thread inside the render callback, so the sets need no locking.
-    /// Do not drive one instance from more than one thread.</para>
-    /// </summary>
+    /// <summary>Folds the raw input that <see cref="AppWindow"/> translates on either window host into one <see cref="InputState"/> per frame, on one thread.</summary>
     public sealed class InputAccumulator
     {
         // Edge-tracking input state. The OS fires key/button down, up, repeat and scroll events on its event

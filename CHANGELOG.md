@@ -138,10 +138,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   indirect light, contact ambient occlusion on the HDR route, the MotionVectors debug view of keyed rigid
   and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
-  dissolving rigid instances and their shadows, skinned meshes with GPU or CPU skinning, their key and point
-  shadows and their motion, water planes with procedural waves on the flat, focused and clipmap grids, with
-  bound optics fields, bathymetry, column light and the refracted light on rigid and skinned receivers below
-  the surface, the starfield, solid
+  dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
+  relief, foliage batches that cast no shadow, the interior cut, skinned meshes with GPU or CPU skinning, their key and
+  point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
+  procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
+  bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
+  the surface and its caustics, the starfield, solid
   or stylized sky background, the physical atmosphere with rigid fog and aerial key shadow taps, the
   distortion field, the HDR or LDR route with 4x MSAA resolves, supersampling and a mipped final
   source, bloom, the HDR tonemap with color grade looks, palette quantization and dither, FXAA (also
@@ -168,6 +170,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   render origin and frame view, and a requested camera cut applies to the retry. `Scene3D.ColorGradeFailure`
   follows recorded views only. `Scene3D.LastTemporalDiagnostics` is filled on native scenes, and
   `Scene3D.LastFrameStats` counts their motion uploads.
+- `Render3DSurface.Render` leaves the window's framebuffer bound after a native scene, so the 2D pass of a host with its
+  own surfaces draws and clips as it does after a managed one.
 - `Scene3D.EffectiveAmbientOcclusion`, `AmbientOcclusionTextureBytes` and `AmbientOcclusionFailure` answer on
   native scenes. The native renderer creates its occlusion resources while it records, so a refusal shows
   after the draw and not after `PrepareFrame`. That frame draws the ordinary output, and the request is
@@ -178,8 +182,31 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   scene `Scene3D.RequestTemporalCounts` made after `PrepareFrame` samples the next frame. On both renderers
   the sampling command list must be submitted before the next `PrepareFrame`, or the counts are undefined.
 - A native scene refuses a second view with water in one `Begin` with `NativeRendererRefusal.LaterWaterView`.
-  The ocean FFT, caustics and bounded surfaces refuse as `NativeRendererFeature.Water`. A clipmap plane whose
-  edges are swapped raises `ArgumentException` when the frame is prepared, also when the camera does not see it.
+  A clipmap plane whose edges are swapped raises `ArgumentException` when the frame is prepared, also when the
+  camera does not see it.
+- The native FFT ocean evolves for the time of the frame that draws it and never waits for the GPU, so
+  `Scene3D.LastWaterStats` reports no stall. The managed renderer evolves the waves one frame ahead and assumes that
+  the last step repeats, so after an uneven step the two can draw waves up to 0.1 s apart. The foam of a native sea
+  grows only with recorded views. `NativeRendererAssetKind.WaterSpectrum`, with `NativeRendererAssetField.CascadeCount`,
+  names a refused sea. A queued `WaterSurfaceMesh` whose mesh was unloaded raises
+  `InvalidOperationException` when a native frame is prepared, and at the draw on the managed renderer.
+- `Scene3D.LoadProp` and `LoadPropMeshes` throw when the native renderer refuses a part, and unload the parts before
+  it. `NativeRendererFeature.Prop` keeps its number and no frame of a `Scene3D` is refused for it. A silhouette or an
+  outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
+- Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
+  `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
+  foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
+  in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
+  error and is tried again. Plants that cast draw into the cascades and the faces of point lights. A batch published with
+  a scene resource still refuses the frame as `NativeRendererFeature.Foliage`.
+- `Scene3D.PrepareResourceUpload` makes a rigid mesh with its maps and its water domain in the native renderer alone on a
+  native scene, with the updates and the bytes of the managed renderer. A texture unloaded while a mesh still names it
+  returns its reservation with that mesh. An upload with ground or foliage of its own keeps the managed copy, and drawing
+  it refuses the frame.
+- A native frame asks the camera for its position and direction and the screen transition for its state once, before its
+  view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
+  origin back, or a synchronous log sink when it hears of a failed upload. A camera cut requested that late applies to
+  the next frame.
 - Water optics fields and `Post.Water.Bathymetry` load natively on a native scene. `NativeRendererAssetKind.WaterOptics`
   and `WaterBathymetry`, with `NativeRendererAssetField.Mode`, name a refused one. `WaterOpticsStats`,
   `WaterColumnLightDiagnostics`, `WaterVolumeClusters` and the skinned fields of `LastShadowPassDiagnostics` answer
@@ -232,6 +259,28 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   adds `khaoz_assets_water_optics_create`, `khaoz_assets_water_bathymetry_create`, `khaoz_assets_water_field_unpublish`
   and `khaoz_assets_water_field_read`. The water look and plane rows and the shadow, point shadow and temporal
   diagnostics grow, a breaking size change for raw callers.
+- The native render ABI adds blocks for the view of the caustics (36), silhouettes (37), outline groups, parts and
+  bones (38, 39 and 60) and bounded water surfaces (61), packed images for silhouettes and outlines (43 to 46 and 49),
+  caustics (47 and 48) and the transforms of bounded surfaces (50), diagnostics for the outline masks (31, 38 and 39),
+  the caustics (33 to 35) and the ocean (36 and 37), and two refusal reasons (52 and 53). The assets ABI adds
+  `khaoz_assets_water_spectrum_create` and `khaoz_assets_mesh_attach_water_domain`. The diagnostics that return what a
+  record uploaded (2, 3, 8 to 10, 22, 23, 25, 26, 28 and 29) answer only on a renderer created with
+  `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`, and a record without it allocates nothing for them.
+  `khaoz_render_renderer_desc`, `khaoz_render_water_settings` and `khaoz_render_water_look` grow, a breaking size
+  change for raw callers.
+- The native render ABI adds blocks for the interior cut (62) and foliage uniforms, draws and casters (70 to 72), packed
+  images for foliage slots and draws (88 and 89), diagnostics for ground runs (64), the scene color before a temporal
+  resolve (65) and foliage (68 to 75, of which 69, 70 and 72 to 75 need `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`), and four
+  refusal reasons (98 to 101). The assets ABI adds
+  `khaoz_assets_interior_field_create`, `_read` and `_unpublish`, `khaoz_assets_texture_array_create` and `_read_level`,
+  `khaoz_assets_ground_material_create` and `_unpublish`, `khaoz_assets_ground_read`, and
+  `khaoz_assets_foliage_batch_create` and `_unpublish`. The casting patches of a batch ascend and share no plant.
+  `khaoz_assets_mesh_desc` grows by the program of its mesh and a reserved word that has to be zero, a breaking size
+  change for raw callers.
+- The assets ABI makes a texture, a material or a rigid mesh over many calls with `khaoz_assets_staged_begin`, `_write`,
+  `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a texture or a rigid mesh back. Reasons 57 and 58 are
+  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, seven values of
+  `NativeRendererAssetField` from `Kind` to `WaterDomainBytes` and `NativeRendererException.AssetStream` name what was refused.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.
@@ -341,6 +390,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - The opt-in C++ Vulkan and Metal candidates implement `IGpuResourceMemoryDiagnostics` with the fields of the
   managed backends, read through `khaoz_gpu_device_read_memory`. [Vulkan](KhaozEngine.Gpu.Vulkan/README.md),
   [Metal](KhaozEngine.Gpu.Metal/README.md)
+- `GpuResourceMemorySnapshot.LiveAllocationCount` gives the number of live native allocations on both Vulkan
+  backends, which drivers cap. Metal and Direct3D 11 report it as unsupported.
+  [Memory diagnostics](KhaozEngine.Gpu/README.md#optional-compiler-and-memory-diagnostics)
 - Image decoding uses the native stb_image decoder by default on those four RIDs.
   `KE_RUNTIME_IMAGE_CODEC=managed` selects StbImageSharp instead. A stale native library surfaces as a
   typed compatibility failure through image, glTF and map loads. [Render2D](KhaozEngine.Render2D/README.md)
@@ -424,6 +476,17 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - `NativeWindowException.BackendFailure` tells an unsupported runtime, a failed load, a missing export and an ABI
   mismatch apart, with the runtime identifier and both ABI numbers. `AppWindow` checks every platform export it
   calls before it creates a window. [Windowing](KhaozEngine.Windowing/README.md)
+- A game whose window or graphics device can't be created tells the player why. When the process ends because of it,
+  `GameApp` shows one error box of the operating system after the crash file is written, with the reason, what helps and
+  the path of the file. The texts are the `startup.failure.*` keys of the new `StartupFailureStrings`, with keys of their
+  own for a graphics driver on Linux. CI runs, runs with `KE_MAX_FRAMES` or `KE_AUTOMATION=1`, runs without a desktop,
+  captured output and games that handle the failure show nothing, and `GameAppOptions.SuppressStartupFailureMessage`
+  turns it off. The exception and the exit code stay the same.
+  [Using KhaozEngine](docs/USING-KHAOZENGINE.md#when-the-window-or-the-graphics-cant-start)
+- `CrashReport` writes one crash file for one exception object. Before, an object that was reported twice as unhandled
+  left two.
+- The platform domain exports `khaoz_platform_message_box_show`, an error box that needs no window.
+  [Native package](native/README.md#platform-domain)
 - A frame trace on the C++ Metal candidate stays open across a present boundary with no submitted work.
 - A game that repins needs the matching `KhaozEngine.Native` nupkg with its four RID payloads in its
   vendored feed. Source launches stage the host library with `-p:KhaozNativeLibPath`, also those of the

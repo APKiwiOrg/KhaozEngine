@@ -12,6 +12,8 @@ platform.WindowAbiClipboardCapacity
 platform.WindowAbiClipboardReadFailure
 platform.WindowAbiMaximizedFlag
 platform.FullscreenSettlementEvidence
+platform.MessageBoxAbiWithoutDesktop
+platform.MessageBoxAbiCarriesItsText
 platform.VideoDriverOrder
 platform.WindowAbiLeaseRefusesDestroy
 platform.WindowAbiLeaseSnapshotFollowsControls

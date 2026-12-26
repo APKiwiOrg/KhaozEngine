@@ -1203,9 +1203,10 @@ jobs:
           shadow='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.'
           atmosphere='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests.'
           effects='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.'
+          residency='FullyQualifiedName~KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.'
           KHAOZ_NATIVE_VULKAN_LOADER="$RUNNER_TEMP/gpu-native/libkhaoz_gpu_wait_fixture.so" \
             dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            "/TestCaseFilter:$grade|$shadow|$atmosphere|$effects" \
+            "/TestCaseFilter:$grade|$shadow|$atmosphere|$effects|$residency" \
             "/ResultsDirectory:$results" '/Logger:trx;LogFileName=render-faults.trx'
           python3 -B native/scripts/check-required-tests.py "$results/render-faults.trx" --suite managed-gpu-render-faults
 
@@ -1362,9 +1363,11 @@ jobs:
           test -f "$asan"
           occluded='FullyQualifiedName~NativeRendererWave6Tests.OccludedFramesResolveLikeManaged'
           point_shadows='FullyQualifiedName~NativePointShadowTests.PointShadowsMatchManagedPixelsAtlasesAndUploads'
+          characters='FullyQualifiedName~NativeRendererCharacterTests.ACharacterSceneMatchesManagedOnEveryFrame'
+          skins='FullyQualifiedName~NativeRendererSkinnedShadowTests.CastingSkinsMatchManagedMapsAndPixels'
           LD_PRELOAD="$asan" ASAN_OPTIONS=detect_leaks=0:abort_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
             KE_GOLDEN_EVIDENCE_DIR="$results/paired-evidence" dotnet vstest "$render/KhaozEngine.Render.Tests.dll" \
-            "/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests|$occluded|($point_shadows&DisplayName~combined)" \
+            "/TestCaseFilter:FullyQualifiedName~NativeRendererParityTests|$occluded|$characters|(($point_shadows|$skins)&DisplayName~combined)" \
             "/ResultsDirectory:$results" \
             '/Logger:trx;LogFileName=paired-sanitized.trx' '/Logger:console;verbosity=detailed'
           python3 -B native/scripts/check-required-tests.py "$results/paired-sanitized.trx" \

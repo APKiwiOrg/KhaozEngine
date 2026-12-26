@@ -149,7 +149,7 @@ public sealed class SkinnedAttachmentSetGoldenTests(SkinnedAttachmentGpuScene sc
         scene.Capture(SkinnedAttachmentGpuScene.Control.Attachments, false, dissolve: .5f, invert: true, outlines: true);
         byte[] agedScenePixels = scene.Capture(SkinnedAttachmentGpuScene.Control.Attachments, true,
             dissolve: .5f, complement: 1, light: 2);
-        using var fresh = new SkinnedAttachmentGpuScene();
+        using var fresh = new SkinnedAttachmentGpuScene { Backdrop = scene.Backdrop };
         byte[] freshScenePixels = fresh.Capture(SkinnedAttachmentGpuScene.Control.Attachments, true,
             dissolve: .5f, complement: 1, light: 2);
         Evidence("aged-fresh", agedScenePixels, freshScenePixels);

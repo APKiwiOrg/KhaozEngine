@@ -455,6 +455,16 @@ KhaozEngine.Game -> KhaozEngine.Diagnostics   (was already transitive via Gui ->
                                                directly)
 ```
 
+`GameApp`'s message for a start that fails adds one more direct edge that was already reachable:
+
+```
+KhaozEngine.Game -> KhaozEngine.Platform      (was already transitive via Windowing -> Platform; made direct because
+                                               the message reads the desktop session and the standard streams)
+```
+
+`KhaozEngine.Platform` and `KhaozEngine.Diagnostics` grant `InternalsVisibleTo` to `KhaozEngine.Game` for it: the stream
+and session facts, and the path of the crash file written for one exception. None of them is public API.
+
 `ISingleInstanceLock` splits into two independent OS operations: ownership (claim-and-hold a key) and a
 foreground-request signal (a losing second launch telling the current owner "come forward"). Ownership is a
 named `Mutex` - confirmed the one named synchronization primitive .NET actually implements off Windows. The
@@ -2090,7 +2100,7 @@ than any backend's, and the distinction is the whole point of writing a seam con
   three that tolerate concurrent recording natively, and it went on refusing after the only backend that
   punished a nested `Begin` was deleted. A rule that binds only where a backend punishes you is a backend
   property with a rule's name on it.
-- **The pre-record phase is where work needing its own list legally goes.** The shipped FFT ocean retains its
+- **The pre-record phase is where work needing its own list legally goes.** The managed FFT ocean retains its
   separate submissions and explicit waits, so it must prepare before the frame's recording begins. The seam now
   orders dependent storage-buffer dispatches inside one list without a barrier call or intermediate wait.
   That contract does not make nested recording legal or change the ocean's submission pattern. Deleting the

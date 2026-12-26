@@ -2,17 +2,14 @@
 
 #include "frame_packet.hpp"
 #include "water_rows.hpp"
+#include "water_waves.hpp"
 
 #include <optional>
 
 namespace khaoz::render {
 namespace {
 
-constexpr uint32_t accepted_parts = uint32_t{KHAOZ_RENDER_WATER_PLANES} | KHAOZ_RENDER_WATER_CLIPMAP |
-                                    KHAOZ_RENDER_WATER_COLUMN_LIGHT | KHAOZ_RENDER_WATER_OPTICS |
-                                    KHAOZ_RENDER_WATER_BATHYMETRY | KHAOZ_RENDER_WATER_VOLUMES;
-constexpr int32_t maximum_swell_components = 8;
-constexpr int32_t maximum_ripple_components = 12;
+constexpr uint32_t known_parts = KHAOZ_RENDER_WATER_BOUNDED * 2U - 1U;
 
 struct view_frustum {
     std::array<frame_vec4, 6> planes;
@@ -45,15 +42,30 @@ struct view_frustum {
     }
 };
 
-bool displaces(const khaoz_render_water_look& look) noexcept {
+bool swells(const khaoz_render_water_look& look) noexcept {
     return look.swell_amplitude > 0.0F && look.swell_wavelength > 0.0F;
 }
 
+bool displaces(const khaoz_render_water_look& look) noexcept { return draws_ocean(look) || swells(look); }
+
+// The parts name each kind of body the view queues.
+bool names_bodies(uint32_t parts, std::size_t planes, std::size_t surfaces) noexcept {
+    const auto named = [parts](std::size_t rows, uint32_t part) { return rows == 0 || (parts & part) != 0; };
+    return planes + surfaces != 0 && (parts & ~known_parts) == 0 && named(planes, KHAOZ_RENDER_WATER_PLANES) &&
+           named(surfaces, KHAOZ_RENDER_WATER_BOUNDED);
+}
+
+// An ocean needs the part that brings its sea.
+bool known_waves(const khaoz_render_water_look& look, uint32_t parts) noexcept {
+    return look.wave_source == KHAOZ_RENDER_WATER_PROCEDURAL ||
+           (draws_ocean(look) && (parts & KHAOZ_RENDER_WATER_OCEAN) != 0);
+}
+
 // A displaced plane needs exactly one grid to draw through.
-bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
+bool draws_natively(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look,
+                    uint32_t parts) noexcept {
     const bool focused = plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS;
-    return look.wave_source == KHAOZ_RENDER_WATER_PROCEDURAL &&
-           (!displaces(look) || focused != (plane.clipmap_levels != 0));
+    return known_waves(look, parts) && (!displaces(look) || focused != (plane.clipmap_levels != 0));
 }
 
 water_route route_of(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look) noexcept {
@@ -62,11 +74,14 @@ water_route route_of(const khaoz_render_water_plane& plane, const khaoz_render_w
     return plane.clipmap_levels != 0 ? water_route::clipmap : water_route::grid;
 }
 
-// The swell moves a point at most this far, so a culled plane has no crest in view.
+// The swell moves a point at most this far, so a culled plane has no crest in view. Nothing bounds the maps of an
+// ocean.
 bool may_be_visible(const khaoz_render_water_plane& plane, const khaoz_render_water_look& look,
                     const view_frustum& frustum) noexcept {
+    if (draws_ocean(look))
+        return true;
     constexpr float inverse_two_pi = 0.15915494F;
-    const bool moves = displaces(look);
+    const bool moves = swells(look);
     const float horizontal = moves ? std::abs(look.swell_steepness) * look.swell_wavelength * inverse_two_pi : 0.0F;
     const float vertical = moves ? look.swell_amplitude : 0.0F;
     const float x = std::abs(plane.half_extents[0]) + horizontal;
@@ -111,27 +126,23 @@ water_uniform pack_frame(const frame_packet& packet, const water_view& view) noe
 
 void pack_look(water_uniform& uniform, const khaoz_render_water_look& look, float time) noexcept {
     const auto unit = [](float value) { return std::clamp(value, 0.0F, 1.0F); };
+    const auto waves = pack_waves(look, time);
+    uniform.wave_params = waves.wave_params;
+    uniform.detail_params = waves.detail_params;
+    uniform.swell_params = waves.swell_params;
+    uniform.swell_shape = waves.swell_shape;
+    uniform.ripple_spectrum = waves.ripple_spectrum;
+    uniform.footprint_params = waves.footprint_params;
     uniform.deep_color = lanes(look.deep_color);
     uniform.shallow_color = lanes(look.shallow_color);
     uniform.horizon_color = lanes(look.horizon_color);
     uniform.absorption = lanes(look.absorption);
     uniform.foam_color = lanes(look.foam_color);
-    uniform.wave_params = {look.wave_scale, look.wave_speed, look.normal_strength, time};
     uniform.shore_glint = {look.shore_fade_distance, look.glint_strength, look.glint_exponent, look.opacity};
-    uniform.detail_params = {look.wave_warp_strength, look.detail_fade_distance, look.distant_detail_scale,
-                             look.shallow_depth};
     uniform.reflect_glint = {look.sky_reflection_strength, look.sky_reflection_sun_strength, look.glint_roughness,
                              look.glint_distant_roughness};
-    uniform.swell_params = {look.swell_amplitude, look.swell_wavelength, look.swell_direction, look.swell_spread};
-    uniform.swell_shape = {look.swell_steepness, look.swell_speed,
-                           static_cast<float>(std::clamp(look.swell_components, 1, maximum_swell_components)),
-                           look.swell_seed};
     uniform.foam_params = {look.foam_strength, look.foam_crest_coverage, look.foam_shore_width,
                            look.foam_pattern_scale};
-    uniform.ripple_spectrum = {static_cast<float>(std::clamp(look.ripple_components, 1, maximum_ripple_components)),
-                               look.ripple_lacunarity, look.ripple_gain, look.ripple_seed};
-    uniform.footprint_params = {look.footprint_samples, look.variance_to_roughness,
-                                managed_max(look.clipmap_band_limit_samples, 1.0F), 0.0F};
     uniform.bathymetry_params = {0.0F, unit(look.shoaling_strength), managed_max(look.shoaling_depth_scale, 1e-4F),
                                  0.0F};
     uniform.surf_params = {unit(look.surf_strength), 0.0F, managed_max(look.surf_band_width, 1e-3F),
@@ -155,6 +166,23 @@ shore_rows pack_shore(const khaoz_render_water_bathymetry& bathymetry, uint32_t 
     const auto texels = static_cast<float>(resolution);
     return {{center[0] - half[0], center[1] - half[1], 1.0F / size[0], 1.0F / size[1]},
             managed_max(size[0] / texels, size[1] / texels)};
+}
+
+void pack_ocean(water_uniform& uniform, const water_ocean_frame& ocean) noexcept {
+    const auto& spectrum = ocean.spectrum;
+    const auto per_cascade = [](const cascade_lanes& lane) { return frame_vec4{lane[0], lane[1], lane[2], 0.0F}; };
+    uniform.fft_params = {1.0F, static_cast<float>(spectrum.cascades), static_cast<float>(spectrum.resolution),
+                          ocean.mipped ? static_cast<float>(full_mip_levels(spectrum.resolution) - 1) : 0.0F};
+    uniform.fft_tiles = per_cascade(spectrum.tile_metres);
+    uniform.fft_variance = per_cascade(spectrum.slope_variance);
+    uniform.fft_wave = per_cascade(spectrum.mean_wave_number);
+    uniform.bathymetry_params[3] = spectrum.significant_height;
+}
+
+// The shallows weigh each cascade by its own mean wave number, so they act on an ocean only.
+void pack_shallows(water_uniform& uniform, const khaoz_render_water_look& look, float significant_height) noexcept {
+    uniform.bathymetry_params[0] = 1.0F;
+    uniform.surf_params[1] = managed_max(significant_height, 0.0F) / managed_max(look.surf_breaker_index, 1e-3F);
 }
 
 // A plane's binding beside the live field it names.
@@ -204,7 +232,9 @@ void append_grid(std::vector<frame_vec3>& vertices, const khaoz_render_water_foc
 
 void water_images::pack(const frame_packet& packet, const water_view& view) {
     const auto count = packet.water_planes.size() / sizeof(khaoz_render_water_plane);
-    slots.assign(count, {});
+    bounded.pack(packet.water_surfaces);
+    const auto surfaces = bounded.meshes.size();
+    slots.assign(count + surfaces, {});
     quads.clear();
     grids.clear();
     clipmaps.clear();
@@ -212,10 +242,10 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     draws.clear();
     bathymetry_key = 0;
     optics_keys.clear();
+    ocean = {.settings = packet.water.ocean, .mipped = (packet.water.parts & KHAOZ_RENDER_WATER_CLIPMAP) != 0};
     column_planes = 0;
-    queued = count != 0 || packet.water.parts != 0;
-    supported = count != 0 && (packet.water.parts & KHAOZ_RENDER_WATER_PLANES) != 0 &&
-                (packet.water.parts & ~accepted_parts) == 0;
+    queued = !slots.empty() || packet.water.parts != 0;
+    supported = names_bodies(packet.water.parts, count, surfaces);
     if (!supported)
         return;
 
@@ -226,6 +256,26 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
         bathymetry_key = packet.water_bathymetry.field_key;
         shore = pack_shore(packet.water_bathymetry, field->width);
     }
+    if (const auto spectrum = packet.water_fields.spectrum(ocean.settings.spectrum_key))
+        ocean.spectrum = *spectrum;
+    const auto pack_body = [&](water_uniform& uniform, const khaoz_render_water_look& look, float surface_y) {
+        uniform = frame;
+        pack_look(uniform, look, packet.view.effect_time_seconds);
+        uniform.bathymetry_rect = shore.rect;
+        uniform.surf_shape[2] = surface_y;
+        uniform.surf_shape[3] = shore.texel;
+        if (draws_ocean(look)) {
+            pack_ocean(uniform, ocean);
+            if (bathymetry_key != 0)
+                pack_shallows(uniform, look, ocean.spectrum.significant_height);
+        }
+        if (lights_column(look))
+            uniform.column_albedo[3] = view.column_noise;
+    };
+    const auto note_look = [&](const khaoz_render_water_look& look) {
+        ocean.wanted = ocean.wanted || draws_ocean(look);
+        column_planes += lights_column(look) ? 1U : 0U;
+    };
     const water_clipmap_shape shape{packet.water};
     const auto origin = xyz(packet.view.render_origin);
     const water_clipmap_viewpoint viewpoint{xyz(packet.view.camera_position) - origin, origin};
@@ -234,10 +284,10 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
     for (std::size_t i = 0; i < count; ++i) {
         auto plane = read_water_row<khaoz_render_water_plane>(packet.water_planes, i);
         const auto look = read_water_row<khaoz_render_water_look>(packet.water_looks, plane.look);
-        supported = supported && draws_natively(plane, look);
+        supported = supported && draws_natively(plane, look, packet.water.parts);
         if (!supported)
             return;
-        column_planes += lights_column(look) ? 1U : 0U;
+        note_look(look);
         for (std::size_t axis = 0; axis < 3; ++axis)
             plane.center[axis] -= origin.at(axis);
         const auto route = route_of(plane, look);
@@ -265,15 +315,15 @@ void water_images::pack(const frame_packet& packet, const water_view& view) {
             clipmaps.emplace_back(shape, plane, viewpoint);
             break;
         }
-        auto& uniform = slots[i].uniform;
-        uniform = frame;
-        pack_look(uniform, look, packet.view.effect_time_seconds);
-        uniform.bathymetry_rect = shore.rect;
-        uniform.surf_shape[2] = plane.center[1];
-        uniform.surf_shape[3] = shore.texel;
-        pack_optics(uniform, optics, origin);
-        if (lights_column(look))
-            uniform.column_albedo[3] = view.column_noise;
+        pack_body(slots[i].uniform, look, plane.center[1]);
+        pack_optics(slots[i].uniform, optics, origin);
+    }
+    for (std::size_t i = 0; i < surfaces; ++i) {
+        const auto surface = read_water_row<khaoz_render_water_surface>(packet.water_surfaces, i);
+        const auto look = read_water_row<khaoz_render_water_look>(packet.water_looks, surface.look);
+        supported = supported && known_waves(look, packet.water.parts);
+        note_look(look);
+        pack_body(slots[count + i].uniform, look, surface.surface_y);
     }
     if (!clipmaps.empty())
         clipmap_extent = rings;
@@ -291,7 +341,7 @@ bool water_images::image(uint32_t kind, std::span<const std::byte>& bytes) const
         bytes = std::as_bytes(std::span{grids});
         return true;
     default:
-        return false;
+        return bounded.image(kind, bytes);
     }
 }
 

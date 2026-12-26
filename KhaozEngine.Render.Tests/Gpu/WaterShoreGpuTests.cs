@@ -57,7 +57,7 @@ namespace KhaozEngine.Tests.Gpu
         static float[] Render(Action<WaterSettings> tune)
         {
             MeshHandle tile = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     tile = scene.LoadMesh(MeshPrimitives.Tile(BeachTileSize, 1f));
@@ -235,7 +235,7 @@ namespace KhaozEngine.Tests.Gpu
         static float[] RenderAt(float time, Action<WaterSettings> tune)
         {
             MeshHandle tile = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     tile = scene.LoadMesh(MeshPrimitives.Tile(BeachTileSize, 1f));

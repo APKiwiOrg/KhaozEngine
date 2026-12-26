@@ -348,8 +348,11 @@ public sealed class FoliageGpuScene : IDisposable
         scene.Camera.Frame(center, new Vector3(4f, 3f, 4f));
         scene.RenderOrigin = origin;
         scene.EffectTimeSeconds = time;
-        _preview!.Capture(draw);
-        return _preview.ReadbackRgba();
+        return SkinnedFixturePreview.Observe(_gpu!.GpuDevice, scene, Width, Height, () =>
+        {
+            _preview!.Capture(draw);
+            return _preview.ReadbackRgba();
+        });
     }
 
     public void Dispose()

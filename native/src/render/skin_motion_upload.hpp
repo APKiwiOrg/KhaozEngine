@@ -1,15 +1,13 @@
 #pragma once
 
 #include "p1_recording_passes.hpp"
+#include "skin_room.hpp"
 #include "staged_buffer.hpp"
 
 #include <span>
 #include <vector>
 
 namespace khaoz::render {
-
-// A world and a full palette, up to the next offset a draw can move to.
-inline constexpr uint32_t previous_skin_bytes = 8448;
 
 // Uploads the last pose of each kept skin in the form its arm reads, in frames that write motion.
 class skin_motion_upload final : public recording_pass {

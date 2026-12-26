@@ -22,6 +22,7 @@ internal static class NativePlatformApi
         nameof(khaoz_platform_window_gesture_status), nameof(khaoz_platform_window_detach_gestures),
         nameof(khaoz_platform_window_clipboard_read), nameof(khaoz_platform_window_clipboard_write),
         nameof(khaoz_platform_window_displays), nameof(khaoz_platform_window_display),
+        nameof(khaoz_platform_message_box_show),
     ];
 
     internal static void Require()

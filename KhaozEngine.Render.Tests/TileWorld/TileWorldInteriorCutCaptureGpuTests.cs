@@ -57,17 +57,26 @@ public sealed class TileWorldInteriorCutCaptureGpuTests
     static byte[] Capture(TileWorldViewOptions? options, bool drawTrees = true)
     {
         TileWorldDocument doc = InteriorCaptureWorld.Create();
+        // The cut has to open the view onto the ground.
+        for (int z = 0; z < 32; z++)
+            for (int x = 0; x < 32; x++) doc.SetUnderlay(x, z, 0, 1);
         if (!drawTrees)
         {
             var objects = new System.Collections.Generic.List<TileObject>(doc.AllObjects());
             foreach (TileObject obj in objects)
                 if (obj.ArchetypeId == "tree") doc.RemoveObject(obj.Id);
         }
+        return SkinnedFixturePreview.Snapshot(Width, Height, trace => Capture(doc, options, trace));
+    }
+
+    static byte[] Capture(TileWorldDocument doc, TileWorldViewOptions? options, Action<Scene3D> trace)
+    {
         byte[]? pixels = null;
         TileWorldSnapshot.CapturePerspectiveSequence(doc, TileWorldCatalogs.Greybox(), new CaptureResolver(),
             new Vector3(13.5f, 10f, 0f), new Vector3(13.5f, 0f, -10.5f), Width, Height, 1,
             (_, capture) => pixels = capture.Rgba, options: options, configureScene: scene =>
             {
+                trace(scene);
                 scene.RenderOrigin = Vector3.Zero;
                 scene.CameraOverride = null;
                 scene.Camera.Target = new Vector3(13.5f, 0f, -10.5f);

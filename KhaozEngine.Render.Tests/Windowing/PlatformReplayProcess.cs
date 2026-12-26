@@ -112,6 +112,9 @@ internal static class PlatformReplayProcess
             case "host-choice-window": AppWindowDisposalTests.ReplayHostChoice(scaled: false); break;
             case "host-choice-scaled": AppWindowDisposalTests.ReplayHostChoice(scaled: true); break;
             case "startup-provider-missing-export": AppWindowDisposalTests.ReplayProviderMissingExport(); break;
+            case "message-box":
+            case "message-box-without-desktop":
+            case "message-box-without-library": SystemMessageBoxTests.Replay(scenario); break;
             case "qualification-handles": QualificationStartupTests.VerifyOffscreenHandleRefusal(); break;
             default:
                 if (scenario.StartsWith("state-", StringComparison.Ordinal)) AppWindowDisposalTests.ReplayStateRequest(scenario);

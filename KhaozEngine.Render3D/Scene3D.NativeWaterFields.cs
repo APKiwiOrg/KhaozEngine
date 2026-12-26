@@ -31,10 +31,14 @@ public sealed partial class Scene3D
     void PrepareNativeWaterFields(NativeSceneRenderer native, in NativeWater water)
     {
         if (water.HasBathymetry) native.Assets.PrepareBathymetry(Post.Water.Bathymetry!, _retired);
+        if (water.HasOcean) native.Assets.PrepareOceanSpectrum(Post.Water.SeaState, _retired);
     }
 
     internal bool ReadNativeBathymetry(Span<byte> destination) =>
         _nativeRenderer?.Assets.ReadBathymetry(destination) ?? false;
+
+    internal bool ReadNativeOceanSpectrum(Span<byte> destination) =>
+        _nativeRenderer?.Assets.ReadOceanSpectrum(destination) ?? false;
 
     internal void ReadNativeWaterOptics(WaterOpticsHandle field, Span<byte> destination) =>
         (_nativeRenderer ?? throw new InvalidOperationException("Select the native renderer first."))

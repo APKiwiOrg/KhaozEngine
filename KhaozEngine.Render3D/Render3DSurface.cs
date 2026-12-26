@@ -42,7 +42,10 @@ namespace KhaozEngine.Render3D
         public void Render(Frame frame)
         {
             Scene.PrepareFrame();
-            Scene.RenderInternal(frame.Commands, frame.Width, frame.Height, _window.GpuDevice.SwapchainFramebuffer!);
+            var target = _window.GpuDevice.SwapchainFramebuffer!;
+            Scene.RenderInternal(frame.Commands, frame.Width, frame.Height, target);
+            // A native recording changes the target behind the list, and a 2D pass draws and clips against this one.
+            if (Scene.LastFrameRenderer == RendererKind.Native) frame.Commands.SetFramebuffer(target);
         }
 
         public void Dispose() => Scene.Dispose();

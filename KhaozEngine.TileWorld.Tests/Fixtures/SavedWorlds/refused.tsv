@@ -20,6 +20,12 @@ refused/a marker that is null/repaired/regions/r_0_1.json	left 53219 d36a7082b9f
 refused/a marker that is null/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 refused/a marker that is null/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
 refused/a marker that is null/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/a plane that is null/saved	refused NullReferenceException
+refused/a plane that is null/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a plane that is null/saved/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/a plane that is null/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a plane that is null/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a plane that is null/saved/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 refused/an object that is null/into a new folder	refused NullReferenceException
 refused/an object that is null/into a new folder/	no folder
 refused/an object that is null/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same

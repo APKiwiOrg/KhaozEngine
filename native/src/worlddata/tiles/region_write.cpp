@@ -185,9 +185,7 @@ std::string region_text(const region_block& body) {
     });
 }
 
-} // namespace
-
-std::string write_region_file(const version& snapshot, region_coord key, refusal_detail& error) {
+const region_block& checked_region(const version& snapshot, region_coord key, refusal_detail& error) {
     static_cast<void>(require_covered(snapshot, KHAOZ_TILES_REGION, error, key));
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!geometry) {
@@ -198,7 +196,17 @@ std::string write_region_file(const version& snapshot, region_coord key, refusal
     if (!body)
         throw std::logic_error("A resident region has no body");
     region_rules{*body, geometry->plane_count, error}.check();
-    return region_text(*body);
+    return *body;
+}
+
+} // namespace
+
+void check_region_write(const version& snapshot, region_coord key, refusal_detail& error) {
+    static_cast<void>(checked_region(snapshot, key, error));
+}
+
+std::string write_region_file(const version& snapshot, region_coord key, refusal_detail& error) {
+    return region_text(checked_region(snapshot, key, error));
 }
 
 } // namespace khaoz::worlddata::tiles

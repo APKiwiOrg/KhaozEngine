@@ -46,13 +46,24 @@ std::uint32_t membership_of(const admission& state, region_coord region) {
 
 } // namespace
 
-std::vector<const manifest_marker*> index_markers(const version& snapshot, const std::vector<manifest_marker>& carried,
+std::vector<const manifest_marker*> index_markers(const version& snapshot,
+                                                  const std::vector<std::optional<manifest_marker>>& carried,
                                                   refusal_detail& error) {
     const auto& state = require_covered(snapshot, KHAOZ_TILES_RESIDENTS, error);
     name_index index(error);
-    for (const auto& marker : carried)
-        if (const auto home = region_of(marker.x, marker.z); membership_of(state, home) == KHAOZ_TILES_UNLOADED)
-            index.add(home, marker);
+    for (std::size_t i = 0; i < carried.size(); ++i) {
+        const auto& marker = carried[i];
+        if (!marker)
+            refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + ']');
+        const auto home = region_of(marker->x, marker->z);
+        if (membership_of(state, home) != KHAOZ_TILES_UNLOADED)
+            continue;
+        if (!marker->name) {
+            name_region(error, home);
+            refuse_write(error, KHAOZ_TILES_WRITE_SLOT_EMPTY, "markers[" + std::to_string(i) + "].name");
+        }
+        index.add(home, *marker);
+    }
 
     std::vector<const region_block*> residents;
     for (const auto& [key, row] : state.regions) {

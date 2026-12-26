@@ -56,13 +56,13 @@ internal sealed partial class SaveCase
     }
 
     public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null) =>
-        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc);
+        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc, force);
 
     public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
         Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)), saved: prefab);
 
     /// <summary>Runs a save and records its answer and what became of each file: new, written, left alone or deleted.</summary>
-    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null, object? saved = null)
+    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null, object? saved = null, bool force = false)
     {
         string root = Folder(folder);
         var before = new HashSet<string>(StringComparer.Ordinal);
@@ -73,7 +73,7 @@ internal sealed partial class SaveCase
             _known.Remove(file.FullName);
             file.LastWriteTimeUtc = TimeOf(file.FullName);
         }
-        Action<Exception?>? ended = _receipt.Observer?.Invoke(new($"{_key}/{step}", root, saved));
+        Action<Exception?>? ended = _receipt.StartSave(new($"{_key}/{step}", root, saved, force));
         Exception? refusal = null;
         using (blocked?.Invoke())
         {

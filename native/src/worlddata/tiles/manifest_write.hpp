@@ -2,6 +2,7 @@
 
 #include "file_write.hpp"
 
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -13,7 +14,7 @@ struct save_rows {
     /// it is. A resident region without one has the hash of the file that write_region_file gives.
     std::vector<manifest_region> hashes;
     /// The markers of the manifest that the save replaces.
-    std::vector<manifest_marker> markers;
+    std::vector<std::optional<manifest_marker>> markers;
 };
 
 /// Rows of the fields 9 and 10 with the fields 12 to 22 of the manifest rows. False when they are malformed.

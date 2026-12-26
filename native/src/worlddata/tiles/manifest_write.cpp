@@ -35,28 +35,37 @@ region_hashes complete_hashes(const version& snapshot, const std::vector<manifes
         if (!listed || !hashes.emplace(std::pair(row.rz, row.rx), row.hash).second)
             throw invalid_manifest_row{};
     }
-    for (const auto& [key, row] : state.regions) {
-        const std::pair place(key.z, key.x);
-        const region_coord region{key.x, key.z};
-        if (hashes.contains(place) || row.membership == KHAOZ_TILES_ABSENT)
-            continue;
-        if (row.membership != KHAOZ_TILES_RESIDENT) {
-            name_region(error, region);
+    const auto* order = tile_part<std::vector<region_coord>>(snapshot, order_kind);
+    if (!order) {
+        error.admission_reason = KHAOZ_TILES_INCOMPLETE_SCOPE;
+        throw write_refused{};
+    }
+    for (const auto region : *order) {
+        const std::pair place(region.rz, region.rx);
+        if (hashes.contains(place))
+            check_region_write(snapshot, region, error);
+        else
+            hashes.emplace(place, hash_of_file(write_region_file(snapshot, region, error)));
+    }
+    for (const auto& [key, row] : state.regions)
+        if (row.membership != KHAOZ_TILES_ABSENT && !hashes.contains({key.z, key.x})) {
+            name_region(error, {key.x, key.z});
             refuse_write(error, KHAOZ_TILES_WRITE_REGION_HASH_MISSING);
         }
-        hashes.emplace(place, hash_of_file(write_region_file(snapshot, region, error)));
-    }
     return hashes;
 }
 
 /// The rules that a save asks of the foliage as a whole.
 void check_foliage(const foliage_rows& layers, std::int32_t planes, refusal_detail& error) {
-    std::set<manifest_text> ids;
+    std::set<std::u16string> ids;
     for (const auto& row : layers) {
         const auto& layer = required_row(row);
         const auto& id = required_row(layer.id);
-        const bool fresh = ids.insert(id).second;
-        if (fresh && layer.plane >= 0 && layer.plane < planes)
+        auto key = ordinal_key(id);
+        if (!key)
+            throw invalid_manifest_row{};
+        const bool fresh = ids.insert(std::move(*key)).second;
+        if (fresh && static_cast<std::uint32_t>(layer.plane) < static_cast<std::uint32_t>(planes))
             continue;
         error.layer_id = spelled_text(id);
         if (!fresh)
@@ -172,10 +181,12 @@ bool decode_save_rows(std::string_view bytes, save_rows& value) {
             rows.hashes.push_back({in.number<std::int32_t>(13), in.number<std::int32_t>(14), in.string(15)});
         }
         for (std::uint32_t i = 0; i < markers; ++i) {
-            if (!in.number<bool>(16))
-                return false;
-            rows.markers.push_back({in.string(17), in.number<std::int32_t>(18), in.number<std::int32_t>(19),
-                                    in.number<std::int32_t>(20), in.tags(21)});
+            if (in.number<bool>(16))
+                rows.markers.emplace_back(manifest_marker{in.string(17), in.number<std::int32_t>(18),
+                                                          in.number<std::int32_t>(19), in.number<std::int32_t>(20),
+                                                          in.tags(21)});
+            else
+                rows.markers.emplace_back();
         }
         if (!in.done())
             return false;

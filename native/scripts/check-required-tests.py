@@ -699,6 +699,8 @@ REQUIRED = {
     "managed-tileworld": {
         *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
           for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
+        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
         "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",

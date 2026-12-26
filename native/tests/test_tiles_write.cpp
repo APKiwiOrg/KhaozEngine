@@ -14,6 +14,7 @@
 #include <ostream>
 #include <span>
 #include <string_view>
+#include <utility>
 
 namespace {
 using namespace khaoz::worlddata;
@@ -157,8 +158,9 @@ TEST_SUITE("tiles_write") {
 
         save_rows rows;
         rows.hashes = {{5, -1, std::string("AbC")}, {-3, 2, std::nullopt}, {1, 0, std::string("as before")}};
-        rows.markers = {marker_at(std::string("far"), {320, -64, 0})};
-        rows.markers.front().tags = manifest_text_rows{};
+        auto carried = marker_at(std::string("far"), {320, -64, 0});
+        carried.tags = manifest_text_rows{};
+        rows.markers.emplace_back(std::move(carried));
         test::product_document document;
         const auto world = document.publish(input);
 
@@ -309,7 +311,7 @@ TEST_SUITE("tiles_write") {
                      marker_at(std::string("well"), {66, 0, 0})});
         add({0, 0}, {marker_at(std::string("well"), {2, 0, 0}), marker_at(std::u16string(1, u'\xe000'), {3, 0, 0}),
                      marker_at(std::u16string{u'\xd83d', u'\xde00'}, {4, 0, 0})});
-        const std::vector<manifest_marker> carried{
+        const std::vector<std::optional<manifest_marker>> carried{
             marker_at(std::string("unloaded"), {320, 0, 0}), marker_at(std::string("gate"), {321, 0, 0}),
             marker_at(std::string("resident"), {5, 0, 0}), marker_at(std::string("unknown"), {-1, 0, 0}),
             marker_at(std::string("unloaded"), {322, 0, 0})};
@@ -500,6 +502,43 @@ TEST_SUITE("tiles_write") {
         CHECK_FALSE(region_file(document.publish(input), last).empty());
     }
 
+    TEST_CASE("AManifestChecksAResidentEvenWhenItsHashIsSupplied") {
+        struct fault {
+            std::string_view name;
+            std::function<void(region_block&)> damage;
+        };
+        const std::array faults{
+            fault{"plane count", [](region_block& body) { body.planes.resize(3); }},
+            fault{"object bounds", [](region_block& body) { body.objects.emplace_back(object_at(1, {99, 0, 0})); }},
+            fault{"marker bounds",
+                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {99, 0, 0})); }},
+            fault{"marker plane",
+                  [](region_block& body) { body.markers.emplace_back(marker_at(std::string("spawn"), {0, 0, 7})); }},
+            fault{"null object", [](region_block& body) { body.objects.emplace_back(); }},
+        };
+        const save_rows rows{{{0, 0, std::string("from an earlier save")}}, {}};
+        for (const auto& [name, damage] : faults) {
+            CAPTURE(name);
+            auto input = test::empty_world(2);
+            damage(input.residents.emplace_back(test::empty_region(origin, 2)));
+            test::product_document document;
+            const auto world = document.publish(input);
+            const auto direct = region_refusal(world, origin);
+            const auto indirect =
+                try_write([&](refusal_detail& error) { return write_manifest_file(*world.snapshot, rows, error); });
+            CHECK(indirect.has_value());
+            if (indirect) {
+                CHECK(indirect->reason == direct.reason);
+                CHECK(indirect->write_reason == direct.write_reason);
+                CHECK(indirect->field == direct.field);
+                CHECK(indirect->rx == direct.rx);
+                CHECK(indirect->rz == direct.rz);
+                CHECK(indirect->plane == direct.plane);
+                CHECK(indirect->object_id == direct.object_id);
+            }
+        }
+    }
+
     TEST_CASE("AManifestRefusesEveryNumberThatJsonCannotHold") {
         struct number {
             std::string_view field;
@@ -563,7 +602,8 @@ TEST_SUITE("tiles_write") {
         rows.hashes = {{-3, 2, std::string("known")}};
         rows.markers = {marker_at(std::nullopt, {-192, 128, 0})};
         const auto carried = manifest_refusal(document.publish(input), rows);
-        CHECK(carried.write_reason == KHAOZ_TILES_WRITE_MARKER_NAME_MISSING);
+        CHECK(carried.write_reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
+        CHECK(carried.field == "markers[0].name");
         CHECK(carried.rx == -3);
 
         rows.markers.clear();
@@ -574,30 +614,56 @@ TEST_SUITE("tiles_write") {
         CHECK(resident.write_reason == KHAOZ_TILES_WRITE_MARKER_NAME_MISSING);
         CHECK(resident.rx == 1);
 
-        const auto foliage = [&](std::string_view id, std::int32_t plane) {
+        const auto foliage = [&](manifest_text id, std::int32_t plane) {
             auto broken = input;
             broken.header.foliage_action = block_action::replace;
             auto& layers = broken.header.foliage_layers.emplace();
             layers.emplace_back().emplace().id = std::string("grass");
             auto& layer = layers.emplace_back().emplace();
-            layer.id = std::string(id);
+            layer.id = std::move(id);
             layer.plane = plane;
             return broken;
         };
         const auto refused = [&](const test::product_input& broken) {
             return manifest_refusal(document.publish(broken), rows);
         };
-        CHECK_FALSE(manifest_file(document.publish(foliage("Grass", 1)), rows).empty());
-        const auto twice = refused(foliage("grass", 1));
+        CHECK_FALSE(manifest_file(document.publish(foliage(std::string("Grass"), 1)), rows).empty());
+        const auto twice = refused(foliage(std::string("grass"), 1));
         CHECK(twice.reason == KHAOZ_TILES_REASON_FOLIAGE_LAYER_DUPLICATE);
         CHECK(twice.layer_id == "grass");
+        const auto two_spellings = foliage(std::u16string(u"grass"), 1);
+        const auto duplicate = try_write([&](refusal_detail& error) {
+            return write_manifest_file(*document.publish(two_spellings).snapshot, rows, error);
+        });
+        CHECK(duplicate.has_value());
+        if (duplicate)
+            CHECK(duplicate->reason == KHAOZ_TILES_REASON_FOLIAGE_LAYER_DUPLICATE);
         for (const std::int32_t plane : {-1, 2}) {
-            const auto outside = refused(foliage("moss", plane));
+            const auto outside = refused(foliage(std::string("moss"), plane));
             CHECK(outside.reason == KHAOZ_TILES_REASON_FOLIAGE_PLANE_OUTSIDE_WORLD);
             CHECK(outside.layer_id == "moss");
             CHECK(outside.plane == plane);
             CHECK(outside.plane_count == 2);
         }
+    }
+
+    TEST_CASE("AWorldWithNegativePlaneCountStillUsesUnsignedFoliageBounds") {
+        auto input = test::empty_world();
+        input.header.plane_count = -1;
+        input.header.foliage_action = block_action::replace;
+        auto& layer = input.header.foliage_layers.emplace().emplace_back().emplace();
+        layer.id = std::string("grass");
+        layer.plane = 0;
+        test::product_document document;
+        const auto world = document.publish(input);
+        std::string text;
+        const auto refusal = try_write([&](refusal_detail& error) {
+            text = write_manifest_file(*world.snapshot, {}, error);
+            return text;
+        });
+        CHECK_FALSE(refusal.has_value());
+        CHECK(text.find("\"planeCount\": -1") != std::string::npos);
+        CHECK(text.find("\"id\": \"grass\"") != std::string::npos);
     }
 
     TEST_CASE("AFileNeedsTheWholeOfWhatItHolds") {

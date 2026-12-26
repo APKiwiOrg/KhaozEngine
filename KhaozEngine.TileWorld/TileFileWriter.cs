@@ -11,7 +11,7 @@ using static KhaozEngine.Native.Interop.khaoz_tiles_scalar_presence;
 
 namespace KhaozEngine.TileWorld;
 
-/// <summary>The bytes of one file as native code makes them, and their SHA-256 in lowercase hex.</summary>
+/// <summary>The bytes of one file and the lowercase hex digest returned by the native writer.</summary>
 internal readonly record struct TileFileBytes(byte[] Bytes, string Hash);
 
 /// <summary>A value that no file can hold, or that no load would accept again.</summary>
@@ -60,7 +60,9 @@ internal static unsafe class TileFileWriter
             }
             foreach (var marker in markers)
             {
-                w.Bool(16, true); w.Text(17, marker.Name); w.Int(18, marker.X); w.Int(19, marker.Z); w.Int(20, marker.Plane);
+                w.Bool(16, marker is not null);
+                if (marker is null) continue;
+                w.Text(17, marker.Name); w.Int(18, marker.X); w.Int(19, marker.Z); w.Int(20, marker.Plane);
                 w.Tags(21, marker.Tags);
             }
         });

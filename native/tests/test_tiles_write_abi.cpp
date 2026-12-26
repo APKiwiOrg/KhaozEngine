@@ -72,12 +72,14 @@ std::string encode(const save_rows& value) {
         out.string(15, row.hash);
     }
     for (const auto& marker : value.markers) {
-        out.number(16, true);
-        out.string(17, marker.name);
-        out.number(18, marker.x);
-        out.number(19, marker.z);
-        out.number(20, marker.plane);
-        out.tags(21, marker.tags);
+        out.number(16, marker.has_value());
+        if (!marker)
+            continue;
+        out.string(17, marker->name);
+        out.number(18, marker->x);
+        out.number(19, marker->z);
+        out.number(20, marker->plane);
+        out.tags(21, marker->tags);
     }
     return out.finish();
 }
@@ -281,7 +283,7 @@ TEST_SUITE("tiles_write_abi") {
         auto input = whole_world();
         save_rows rows;
         rows.hashes = {{0, 1, std::string("unloaded")}};
-        rows.markers = {{std::string("far"), 0, 64, 1, std::nullopt}};
+        rows.markers = {manifest_marker{std::string("far"), 0, 64, 1, std::nullopt}};
         test::product_document document;
         const auto world = document.publish(input);
         const auto manifest = ask(manifest_call(world.lease.token, rows)).text;
@@ -328,7 +330,6 @@ TEST_SUITE("tiles_write_abi") {
         auto input = test::empty_world();
         input.header.plane_height = std::numeric_limits<float>::quiet_NaN();
         input.residents.push_back(test::empty_region({2, 3}));
-        input.residents.front().objects.emplace_back();
         test::product_document document;
         const auto world = document.publish(input);
         save_rows rows;
@@ -354,7 +355,10 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(number.scalar_presence == 0);
         CHECK(field_of(number) == "planeHeight");
 
-        const auto slot = refuse(region_call(world.lease.token, {2, 3}));
+        input.header.plane_height = 0.1F;
+        input.residents.front().objects.emplace_back();
+        const auto with_empty_slot = document.publish(input);
+        const auto slot = refuse(region_call(with_empty_slot.lease.token, {2, 3}));
         CHECK(slot.family == KHAOZ_TILES_FAMILY_WRITE);
         CHECK(slot.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
         CHECK(slot.scalar_presence == KHAOZ_TILES_HAS_REGION);
@@ -363,6 +367,27 @@ TEST_SUITE("tiles_write_abi") {
         CHECK(field_of(slot) == "objects[0]");
 
         test::check_reason(refuse(region_call(world.lease.token, {9, 9})), KHAOZ_TILES_INCOMPLETE_SCOPE);
+    }
+
+    TEST_CASE("ANullMarkerFromThePreviousManifestNamesItsSlot") {
+        test::product_document document;
+        const auto world = document.publish(test::empty_world());
+        row_codec::writer out;
+        out.number(9, std::uint32_t{0});
+        out.number(10, std::uint32_t{1});
+        out.number(16, false);
+        const auto rows = out.finish();
+        const auto view = view_of(rows);
+        khaoz_tiles_file_info info{};
+        khaoz_tiles_refusal refusal{};
+        test::dirty(info, refusal);
+        CHECK(khaoz_tiles_write_manifest(world.lease.token, &view, nullptr, 0, &info, &refusal) == KHAOZ_OK);
+        CHECK(test::all_zero(info));
+        if (refusal.present != 0) {
+            CHECK(refusal.family == KHAOZ_TILES_FAMILY_WRITE);
+            CHECK(refusal.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
+            CHECK(field_of(refusal) == "markers[0]");
+        }
     }
 
     TEST_CASE("AWriteTakesOnlyWholeRowsOfKnownRegions") {

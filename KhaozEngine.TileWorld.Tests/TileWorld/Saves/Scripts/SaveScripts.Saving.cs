@@ -221,6 +221,7 @@ internal static partial class SaveScripts
         Case("null regions", _ => """{"formatVersion":1,"id":"x","regions":null}""");
         Case("a null region", _ => """{"formatVersion":1,"id":"x","regions":[null]}""");
         Case("null markers", text => text.Replace("\"markers\": [", "\"markers\": null, \"other\": [", StringComparison.Ordinal));
+        Case("a null marker", _ => """{"formatVersion":1,"id":"x","markers":[null]}""");
         Case("a marker without a name", _ => """{"formatVersion":1,"id":"x","markers":[{"name":null,"x":-3,"z":3}]}""");
         Case("a newer format", text => text.Replace("\"formatVersion\": 1", "\"formatVersion\": 2", StringComparison.Ordinal));
         Case("comments and commas", text => "// by hand\n" + text.Replace("\"regions\": [", "/* rows */ \"Regions\": [", StringComparison.Ordinal).TrimEnd()[..^1] + ",}");

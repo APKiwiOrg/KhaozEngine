@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -8,7 +9,7 @@ using System.Text;
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
 /// <summary>A save that is about to start: the key of its answer, its folder, and the world or the prefab that it saves.</summary>
-internal sealed record StartedSave(string Key, string Folder, object? Saved);
+internal sealed record StartedSave(string Key, string Folder, object? Saved, bool Force);
 
 /// <summary>The answers of one run over saved worlds, one for each key, from several cases at a time.</summary>
 internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
@@ -18,8 +19,17 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 
     readonly SortedDictionary<string, string> _answers = new(StringComparer.Ordinal);
     readonly List<string> _unavailable = [];
+    readonly ConcurrentQueue<string> _saves = new();
 
     public IReadOnlyDictionary<string, string> Answers => _answers;
+
+    public IEnumerable<string> RefusedSaves => _saves.Where(key => _answers[key].StartsWith("refused ", StringComparison.Ordinal));
+
+    public Action<Exception?>? StartSave(StartedSave save)
+    {
+        _saves.Enqueue(Escape(save.Key));
+        return Observer?.Invoke(save);
+    }
 
     /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
     public Func<StartedSave, Action<Exception?>>? Observer { get; init; }

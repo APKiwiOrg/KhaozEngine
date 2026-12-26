@@ -2966,12 +2966,15 @@ version holds, as rows with the field numbers of the manifest rows: the hashes o
 fields 16 to 22).
 
 - A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
-  its file alone keeps the hash of the last manifest. Without a row it gets the hash of the file
-  that `khaoz_tiles_write_region` makes. The text goes into the file as it is, and a null one is
-  left out. A row of an unknown region or a second one of the same region is an invalid argument.
+  its file alone keeps the hash of the last manifest. The writer checks every resident region in
+  publication order, including regions with a supplied hash. Without a row it gets the hash of the
+  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
+  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
+  of the same region is an invalid argument.
 - A carried marker counts only when its region is known and not loaded, and a marker of a loaded
   region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
-  their UTF-16 units.
+  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
+  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
 
 A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
 Every list and every entry of one can be null, and a null entry has no rows after its presence.

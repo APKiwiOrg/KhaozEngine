@@ -8,10 +8,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- Closing a MapDoc preparation window releases its optional workspace even after all cached cells have been evicted.
-- Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
-- MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
-- Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends
@@ -69,11 +65,16 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   ground cover. Built-in terrain samples use the same float bits across the four desktop RIDs.
 - `MapScopedSurfaces.Acquire` and the scene, foliage and water work built on it visit only the space footprint cells near
   the request, which is faster on large maps with the same answers. A map can also fit a `MaxPageReads` that refused it
-  before, because an effective acquisition charges metadata checks only for the cells it visits. A map that still refuses
-  can now name a later reason.
+  before, because an effective acquisition charges metadata checks for the footprint cells it visits and for posed
+  support floors. A map that still refuses can now name a later reason.
 - Prepared map foliage reuses cardinal clearance outcomes within each chunk, including at holes and on the chunk rim.
 - Prepared point and column membership reuse room geometry. Native foliage charges its room cache to chunk workspace
   and releases it when a required allocation needs that allowance.
+- Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
+- Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
+  such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.

@@ -13644,6 +13644,8 @@ Doors remain AuthoredOpen. `MapRoofPolicy.Evaluate(scene, observer, mode)` retur
 Its optional `Capacity` identifies a refused byte or face reservation, its demand and allowance. Auto uses room links/groups
 and leaves unlinked shelters visible. Hidden roofs cast shadows and block sky picking without changing statics.
 Membership preparation follows actual footprint, indoor and portal coverage. Stage workspace is released at last use.
+Lower workspace demand from unposed roof discovery and native foliage room reuse can let a map fit `MaxPreparedBytes`
+or a preparation window such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
 Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,

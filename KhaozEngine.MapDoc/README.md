@@ -1004,6 +1004,8 @@ Within a buffer, selected cells are compiled once from the union mask, with boun
 Cells required by indoor spans or portals keep eager exact geometry even outside every footprint. Cold validation still checks
 unrelated acquired cells. Planner, validation and compiler workspace have separate lifetimes under the same byte
 allowance. `Counts` exposes only numerical construction and capacity evidence, including on header or later refusal.
+Lower workspace demand from unposed roof discovery and reused native foliage room hashes can let a map fit
+`MaxPreparedBytes` or a preparation window such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 Exact polygons, triangles, face keys and cells live in frozen column pages. Sixteen-byte coefficient tokens cover the
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match

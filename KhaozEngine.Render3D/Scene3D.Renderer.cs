@@ -89,7 +89,7 @@ public sealed partial class Scene3D
         var water = CaptureNativeWater(in settings);
         packet.Write(in _currentFrameView, in inputs, _instances.Items, CapturePacketVisibility(), in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water);
+            CaptureNativePointClusterView(water.DimsReceivers), CaptureScreenEffects(), CaptureGroundDecals(), water, CaptureNativeEffects());
         NotePacketDraws();
         LastManagedPacketDigest = packet.ComputeDigest();
     }
@@ -170,7 +170,7 @@ public sealed partial class Scene3D
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
         native.Write(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water);
+            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water, CaptureNativeEffects());
         NotePacketDraws();
         native.Assets.ReportFailures();
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is

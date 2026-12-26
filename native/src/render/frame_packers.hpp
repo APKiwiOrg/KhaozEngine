@@ -105,6 +105,8 @@ struct packed_frame_images {
     std::array<float, 8> starfield{};
     std::array<float, 16> display_view_projection{};
     std::vector<khaoz_render_line_vertex> display_lines;
+    std::vector<std::byte> display_fills;
+    std::vector<std::byte> depth_lines;
     bool has_tone{};
     bool has_starfield{};
 

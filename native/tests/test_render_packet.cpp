@@ -143,6 +143,28 @@ TEST_SUITE("RenderPacket") {
         }
     }
 
+    TEST_CASE("DebugVertexBlocksRequireCompletePrimitives") {
+        renderer_fixture renderer;
+        constexpr uint32_t stride = sizeof(khaoz_render_line_vertex);
+        const std::array blocks{std::pair{KHAOZ_RENDER_BLOCK_DISPLAY_FILLS, 3U},
+                                std::pair{KHAOZ_RENDER_BLOCK_DEPTH_LINES, 2U}};
+        for (const auto& [kind, vertices] : blocks) {
+            CAPTURE(kind);
+            packet_fixture packet;
+            auto& block = packet.blocks[0];
+            block = {static_cast<uint32_t>(kind), offsetof(packet_fixture, rigid), vertices * stride, vertices, stride,
+                     0};
+            khaoz_render_prepare_results results{};
+            ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &results, nullptr));
+
+            --block.count;
+            block.size -= stride;
+            check_packet_refusal(renderer.id, &packet, sizeof(packet),
+                                 {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .index = 0, .kind = block.kind,
+                                  .actual = block.count});
+        }
+    }
+
     TEST_CASE("AdmissionSkipsARegisteredProducerAndReportsTheLowestRemainingFeature") {
         using namespace khaoz::render;
         constexpr auto sky = KHAOZ_RENDER_FEATURE_SKY;

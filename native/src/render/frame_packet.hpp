@@ -54,6 +54,8 @@ struct frame_packet {
     std::span<const std::byte> previous_bones;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
+    std::span<const std::byte> fills;
+    std::span<const std::byte> depth_lines;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     std::span<const std::byte> distortion_sprites;

@@ -59,9 +59,9 @@ internal sealed class NativeSceneRenderer : IDisposable
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water) =>
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water, NativeDebugEffects debugEffects) =>
         _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
-            lights, in pointClusterView, effects, decals, water);
+            lights, in pointClusterView, effects, decals, water, debugEffects);
 
     /// <summary>Prepares the packet that was written last.</summary>
     internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water)

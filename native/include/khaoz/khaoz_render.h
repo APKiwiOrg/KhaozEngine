@@ -183,6 +183,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples. */
+    KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs. */
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1253,6 +1255,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
     /* A 256-byte slot per bounded surface with its two matrices, of which the shader reads 128 bytes. */
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
+    KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

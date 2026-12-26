@@ -15,7 +15,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         ReadOnlySpan<NativeRigidDraw> draws, in NativeFrameSettings settings, NativeFrameFeatures features,
         ReadOnlySpan<LineRenderer.LineVertex> lines, ReadOnlySpan<ModelRenderer.PointLightData> lights,
         in khaoz_render_point_cluster_view pointClusterView, NativeScreenEffects effects, NativeGroundDecals decals,
-        NativeWater water)
+        NativeWater water, NativeDebugEffects debugEffects)
     {
         internal readonly ref readonly FrameView View = ref view;
         internal readonly ref readonly NativeFrameViewInputs Viewport = ref viewport;
@@ -27,6 +27,7 @@ internal sealed unsafe class NativeFramePacketBlocks
         internal readonly NativeScreenEffects Effects = effects;
         internal readonly NativeGroundDecals Decals = decals;
         internal readonly NativeWater Water = water;
+        internal readonly NativeDebugEffects DebugEffects = debugEffects;
         internal readonly NativeFrameFeatures Features = features;
     }
 
@@ -187,6 +188,14 @@ internal sealed unsafe class NativeFramePacketBlocks
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Parts).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Parts.Length,
             present: static (in Inputs input) => input.Viewport.Highlights is { Parts.IsEmpty: false }),
+        Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DISPLAY_FILLS,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.DebugEffects.Fills).CopyTo(bytes),
+            count: static (in Inputs input) => input.DebugEffects.Fills.Length,
+            present: static (in Inputs input) => !input.DebugEffects.Fills.IsEmpty),
+        Block.Of<khaoz_render_line_vertex>(KHAOZ_RENDER_BLOCK_DEPTH_LINES,
+            static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.DebugEffects.DepthLines).CopyTo(bytes),
+            count: static (in Inputs input) => input.DebugEffects.DepthLines.Length,
+            present: static (in Inputs input) => !input.DebugEffects.DepthLines.IsEmpty),
         Block.Of<khaoz_render_bone_matrix>(KHAOZ_RENDER_BLOCK_OUTLINE_BONES,
             static (Span<byte> bytes, in Inputs input) => MemoryMarshal.AsBytes(input.Viewport.Highlights!.Bones).CopyTo(bytes),
             count: static (in Inputs input) => input.Viewport.Highlights!.Bones.Length,

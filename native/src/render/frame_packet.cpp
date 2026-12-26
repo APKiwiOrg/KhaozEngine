@@ -725,6 +725,8 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
         frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
     frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
     frame.images.foliage.pack(*this);
+    frame.images.display_fills.assign(fills.begin(), fills.end());
+    frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
     frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);

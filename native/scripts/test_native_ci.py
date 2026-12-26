@@ -1112,6 +1112,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f"(oneMapIsNew: {new})" for new in ("False", "True")
             ),
             *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+                for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+            ),
+            *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike"
                 f'(load: "{load}")' for load in ("texture", "ground")
             ),

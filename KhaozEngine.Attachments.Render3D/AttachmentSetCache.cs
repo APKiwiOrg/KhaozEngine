@@ -194,12 +194,10 @@ public sealed partial class AttachmentSetCache : IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        // A live mesh view over any skinned mesh this cache owns refuses before anything changes, so the cache, its
-        // coverage and every handle stay exactly as they were and a later Dispose releases everything once. An outfit
-        // holds such views, so outfits are disposed first. Only the renderer's own uploads can answer, so a custom
-        // IAttachmentScene's leases keep their own release behaviour.
+        // A live outfit view or a wrong thread refuses here, before anything changes, so a later Dispose releases
+        // everything once. Only the renderer's own uploads can answer, not a custom IAttachmentScene's leases.
         foreach (CachedMesh mesh in _meshes.Values)
-            if (mesh.Lease is IAttachmentUpload upload) upload.RefuseLiveViews();
+            if (mesh.Lease is IAttachmentUpload upload) upload.RefuseUnload();
         _disposed = true;
         foreach (var host in _coverageLifetimes.Keys) host.Invalidate();
         _coverageLifetimes.Clear(); _coverage.Clear(); _coverageSources.Clear();

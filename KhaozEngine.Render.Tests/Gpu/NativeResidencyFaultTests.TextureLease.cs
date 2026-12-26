@@ -1,10 +1,13 @@
 using System;
 using System.Numerics;
 using System.Threading;
+using KhaozEngine.Attachments.Render3D;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
+using KhaozEngine.Tests.Attachments;
 using KhaozEngine.Tests.MapDoc;
+using KhaozEngine.Tests.Render3D;
 using Xunit;
 
 namespace KhaozEngine.Tests.Gpu;
@@ -142,6 +145,63 @@ public sealed partial class NativeResidencyFaultTests
         scene.UnloadSurfaceMaps(resident);
         Assert.Equal(0, scene.ResidentMaterialTextureCount);
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    // Each holder forgets or marks what it unloads, so the refusal has to come before that.
+    [NativeRendererFaultTheory]
+    [InlineData("shared")]
+    [InlineData("limb")]
+    [InlineData("lease")]
+    [InlineData("skinned lease")]
+    [InlineData("cache")]
+    public void RefusedUnloadLeavesItsHolderToRepeatIt(string holder)
+    {
+        using var faulty = new FaultyDevice();
+        using var uploads = new Uploads(faulty, RendererKind.Native);
+        var scene = uploads.Scene;
+        // The first round makes what stays for the life of the scene.
+        Hold()();
+        uploads.Settle();
+        var idle = Held();
+
+        Action unload = Hold();
+        uploads.Settle();
+        var loaded = Held();
+        Assert.NotEqual(idle, loaded);
+
+        RefusedOffTheOwnerThread(scene, unload);
+        Assert.Equal(loaded, Held());
+
+        unload();
+        uploads.Settle();
+        Assert.Equal(idle, Held());
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+
+        ((uint, uint, uint, uint), int, int, int, int) Held() => (faulty.Live(), scene.LiveMeshCount,
+            scene.LiveSkinnedMeshCount, scene.ResidentMaterialTextureCount, scene.SharedAssetCount);
+
+        Action Hold()
+        {
+            switch (holder)
+            {
+                case "shared":
+                    scene.GetOrLoadSkinnedMesh("tube", () => scene.LoadSkinnedMesh(SkinnedMeshBuilder.BuildTube(.25f, 1.4f, 8, 4, 2, Axis.Y)));
+                    return () => Assert.True(scene.UnloadSharedSkinnedMesh("tube"));
+                case "limb":
+                    return new SkinnedLimb(scene, .25f, 1.4f, 4, 8, 2, ChainConfig.Writhe, Axis.Y).Dispose;
+                case "lease":
+                    var rigid = GltfLoader.LoadPartsWithMaterials(AttachmentTestSource.Glb(textured: true), holder);
+                    return new Scene3DAttachmentScene(scene).UploadAttachment(rigid).Dispose;
+                case "skinned lease":
+                    var skinned = GltfLoader.LoadSkinnedPartsWithMaterials(new SkinnedAttachmentGlbFixture().Build(), holder);
+                    return new Scene3DAttachmentScene(scene).UploadSkinnedAttachment(skinned).Dispose;
+                default:
+                    var source = new AttachmentTestSource();
+                    var cache = new AttachmentSetCache(scene, source);
+                    cache.Get("set.json", source.Set("set.json", source.Mesh("part.glb", AttachmentTestSource.Glb(textured: true))));
+                    return cache.Dispose;
+            }
+        }
     }
 
     [NativeRendererFaultTheory]

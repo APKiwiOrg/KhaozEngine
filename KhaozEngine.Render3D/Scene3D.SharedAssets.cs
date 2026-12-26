@@ -106,6 +106,7 @@ namespace KhaozEngine.Render3D
         {
             ArgumentNullException.ThrowIfNull(key);
             if (!_sharedSkinnedMeshes.TryGetValue(key, out SkinnedMeshHandle h)) return false;
+            RequireUnloadOwnerThread();
             RefuseSourcesWithLiveViews(new ReadOnlySpan<SkinnedMeshHandle>(in h), nameof(key));
             _sharedSkinnedMeshes.Remove(key);
             UnloadSkinnedMesh(h);

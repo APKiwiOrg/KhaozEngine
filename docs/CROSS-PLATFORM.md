@@ -298,6 +298,9 @@ not held to that value. They compare two code paths that legitimately differ by 
 The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decoding, statistics,
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
+Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
+renderer in code, so a change of the engine default does not change what either measures.
+
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
@@ -629,7 +632,7 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. A red golden is a difference between the backends on one GPU. A fault of the renderer
+  those within the usual 0.01, and both draw with the managed renderer. A red golden is a difference between the backends on one GPU. A fault of the renderer
   cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
   grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
   scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
@@ -696,9 +699,27 @@ explicit `Native` request on a device without a native GPU token is a typed refu
 default would choose Managed on such devices. Golden bakes explicitly select Managed.
 
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
-`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
+C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection.
+
+Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
+that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
+Unsharded, the Windows entry would come close to or pass the job's 330 minute limit, because its lavapipe runs the
+render rows about three times slower than the one on Linux. Each part checks its own share of the leg's roster.
+The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
+case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
+`windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
+Windows roster by name, with its reason.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job under `strict` validation. The Windows entry
+takes what the [Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run,
+the pinned lavapipe and the device pin, with no validation layer. Where no Product CI run has the committed native
+tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
+`native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
+difference images, and `crash-sequence-*` when the test host died.
+
+The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
@@ -1947,17 +1968,20 @@ do not match the request.
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once with `stock` and once on the other window host, each in
-its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock`, once on the other window host and once more with
+`stock` and `KE_RENDERER=native`, so the C++ renderer draws the room on the C++ Vulkan device. Each start is a
+process of its own with the same checks, and all of them have to pass. `renderers` in the receipt names what
+`Scene3D.LastFrameRenderer` reported for the room frames, and the native start passes only with `Native` alone.
+Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, both hosted receipts, loader logs and build checks. The
+`handoff.json`, the hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
 reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
-`window-silk.log`. Screenshots stay local.
+`window-silk.log`, and the native renderer start adds `-native`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -2235,7 +2259,8 @@ named after them. The fourth is described next.
 #### Windows Vulkan leg
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
-`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+`windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 

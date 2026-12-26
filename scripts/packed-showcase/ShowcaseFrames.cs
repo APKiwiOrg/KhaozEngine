@@ -34,6 +34,7 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
     int _worldFrame;
     int _updates;
 
+    internal SortedSet<string> Renderers { get; } = new(StringComparer.Ordinal);
     internal bool MenuSeen { get; private set; }
     internal bool RoomEntered { get; private set; }
     internal int WorldFrames { get; private set; }
@@ -89,8 +90,9 @@ internal sealed class ShowcaseFrames(AppWindow window, bool hosted) : IFrameCapt
         return hosted && WorldFrames > 0 && !_armed && _saved.Count == 0;
     }
 
-    internal void Rendered()
+    internal void Rendered(string? renderer)
     {
+        if (renderer is not null) Renderers.Add(renderer);
         _rendered = true;
         ++WorldFrames;
     }

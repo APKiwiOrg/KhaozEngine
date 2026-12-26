@@ -5,6 +5,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Gpu.RendererPerf;
 
+[Collection("NativeDeviceLifecycle")]
 public sealed class RendererPerfSceneWorkloadTests
 {
     [Theory]
@@ -19,7 +20,10 @@ public sealed class RendererPerfSceneWorkloadTests
             facts.SettingsSha256, new string('b', 64), facts.GeometrySha256, facts.AssetSha256);
         var trace = new GeometryTraceCommands(device.Factory.CreateCommandList());
         var observer = new RendererPerfGeometryTraceTests.GeometryObserver(trace);
+        string? prior = Environment.GetEnvironmentVariable("KE_RENDERER");
+        Environment.SetEnvironmentVariable("KE_RENDERER", "native");
         using var work = new RendererPerfSceneWorkload(device, observer, identity, (_, _) => { });
+        Environment.SetEnvironmentVariable("KE_RENDERER", prior);
         work.PrepareCold(-64);
         Assert.Equal(0, work.Scene.CurrentFrameView.FrameIndex);
         Assert.DoesNotContain(device.Lists.SelectMany(l => l.Events), e => e.Op.StartsWith("draw", StringComparison.Ordinal));
@@ -36,5 +40,6 @@ public sealed class RendererPerfSceneWorkloadTests
         Assert.Contains(observer.Passes, p => p.Key == new RenderPassKey("post.blit"));
         Assert.NotNull(work.Recipe);
         Assert.Equal(identity, work.Recipe.Identity);
+        Assert.Equal(1, work.Recipe.Facts["renderer.managedFrames"].Value);
     }
 }

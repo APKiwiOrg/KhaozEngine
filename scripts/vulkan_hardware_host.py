@@ -106,6 +106,8 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     if run.golden:
         env["KE_VULKAN_GOLDEN_REFERENCE"] = str(bundle.evidence / "goldens/grids")
         env["KE_GOLDEN_KEEP_PICTURES"] = "1"
+        # The recorded grids are managed renderer references and the comparison measures the backend against them.
+        env["KE_RENDERER"] = "managed"
     if run.golden == "record":
         env["KE_VULKAN_GOLDEN_RECORD"] = "1"
     return env

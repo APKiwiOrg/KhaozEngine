@@ -308,7 +308,7 @@ public sealed class UnderwaterSunlightScenes : IDisposable
         _target = device.Factory.CreateFramebuffer(null, _color);
         _commands = device.Factory.CreateCommandList();
         _scene = new Scene3D(device, _target.Outputs,
-            new ShadowSettings { ShadowCascadeCount = _cascadeCount, ShadowMapResolution = 2048 }, requestLitVisibility: true);
+            new ShadowSettings { ShadowCascadeCount = _cascadeCount, ShadowMapResolution = 2048 }, requestLitVisibility: true, renderer: RendererKind.Managed);
         // Keep the temporal sunlight captures on the display-grid history.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         _plane = _scene.LoadMesh(MeshPrimitives.Plane());

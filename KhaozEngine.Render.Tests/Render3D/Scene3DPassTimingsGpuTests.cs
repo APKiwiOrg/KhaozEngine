@@ -24,7 +24,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             using IGpuCommandList cl = f.CreateCommandList();
 
             Assert.False(scene.EnableTiming);
@@ -50,7 +50,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             using IGpuCommandList cl = f.CreateCommandList();
 
             // Shadows stay Off (default), so ShadowDepthMs legitimately stays 0 - the pass never runs.
@@ -86,7 +86,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -131,7 +131,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Water.GridMode = WaterGridMode.Clipmap;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -169,7 +169,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -224,7 +224,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
             using IGpuCommandList cl = f.CreateCommandList();
 
@@ -258,7 +258,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs) { EnableTiming = true };
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed) { EnableTiming = true };
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             using IGpuCommandList cl = f.CreateCommandList();
 

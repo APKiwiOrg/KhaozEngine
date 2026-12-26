@@ -24,12 +24,12 @@ public static class MapFoliageClearance
  => Prepare((IMapFoliageInputs)context, layer, chunk, limits);
 
     internal static MapPreparedFoliageClearance Prepare(IMapFoliageInputs context, MapFoliageLayer layer,
-        MapFoliageChunkKey chunk, MapFoliageLimits limits)
+        MapFoliageChunkKey chunk, MapFoliageLimits limits, MapPreparedFoliageMembership? membership = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(limits);
-        var support = MapFoliageSupport.Prepare(context, layer, chunk, limits);
+        var support = MapFoliageSupport.Prepare(context, layer, chunk, limits, membership);
         MapFoliageWork work = support.Work;
         var parts = new List<string>(support.DependencyParts);
         var entries = new List<MapPreparedFoliageClearance.Entry>();
@@ -146,7 +146,7 @@ public static class MapFoliageClearance
 }
 
 /// <summary>Immutable prepared rules, exception masks and room membership over one support chunk and its cardinal halo.
-/// Evaluation never expands resources, changes a payload or acquires/compiles geometry.</summary>
+/// Concurrent evaluation uses the prepared inputs and shares the outcomes of cardinal checks.</summary>
 public sealed class MapPreparedFoliageClearance
 {
     readonly MapFoliageLayer _layer;
@@ -242,6 +242,7 @@ public sealed class MapPreparedFoliageClearance
         if (_layer.EdgeFade <= 0 || Grid(point) is not { } grid) return 1;
         var (cx, cz, fx, fz) = grid.Locate(x, z);
         float cell = grid.Surface.Frame.CellUnitMetres.Exact().ToSingle() * (float)(grid.Kernel?.Transform.Scale ?? 1);
+        var observed = MapFoliageEvaluationWork.Current;
         float factor = 1f;
         Neighbour(cx - 1, cz, fx * cell);
         Neighbour(cx + 1, cz, (1f - fx) * cell);
@@ -251,11 +252,31 @@ public sealed class MapPreparedFoliageClearance
 
         void Neighbour(long nx, long nz, float distance)
         {
-            var centre = Centre(grid, nx, nz);
-            MapFoliageSurfacePoint neighbour = _support.Eligibility(centre.X, centre.Y);
-            if (TileReason(neighbour, centre.X, centre.Y) != MapFoliageReason.Accepted)
+            observed?.Neighbours.Add((grid, nx, nz));
+            var slot = observed is { EveryNeighbourForTests: true } ? default : MapFoliageCardinalSlots.Find(grid, nx, nz);
+            int outcome = slot.Cell?.Cardinal.Read(slot.Index) ?? 0;
+            if (outcome == 0)
+            {
+                outcome = CheckNeighbour(grid, nx, nz);
+                if (slot.Cell is { } cell) cell.Cardinal.Publish(slot.Index, outcome);
+            }
+            if (!MapFoliageCardinalSlots.Accepted(outcome, Work))
                 factor = MathF.Min(factor, distance / _layer.EdgeFade);
         }
+    }
+
+    int CheckNeighbour(MapFoliageSupportGrid grid, long x, long z)
+    {
+        try
+        {
+            var centre = Centre(grid, x, z);
+            var neighbour = _support.Eligibility(centre.X, centre.Y);
+            return TileReason(neighbour, centre.X, centre.Y) == MapFoliageReason.Accepted
+                ? MapFoliageCardinalSlots.Clear : MapFoliageCardinalSlots.Blocked;
+        }
+        catch (MapFoliageRefusal refusal) { return MapFoliageCardinalSlots.Refused(refusal.Status); }
+        catch (Exception error) when (error is MapExactOverflowException or OverflowException)
+        { return MapFoliageCardinalSlots.Refused(MapFoliageStatus.NotRepresentable); }
     }
 
     MapFoliageSupportGrid? Grid(MapFoliageSurfacePoint point) => _support.Grids.FirstOrDefault(g => g.Surface.Id == point.Face?.Patch?.SurfaceId);

@@ -1,0 +1,154 @@
+using System.Collections.Generic;
+using System.Threading;
+using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace KhaozEngine.Tests.MapDoc;
+
+[Collection("NativeDeviceLifecycle")]
+[Trait("Issue", "1649")]
+public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void PreviouslyAdmittedTwoWindowChange_FitsWithoutReservingTheCeiling()
+    {
+        using var fixture = ResidencyFixture.Placement();
+        var state = EmptyState(fixture);
+        const long queueBytes = 1024 * 1024;
+        var scheduler = new ResidencyScheduler();
+        var budgets = new MapRenderBudgets(MaxPlanBytes: queueBytes, MaxQueuedBytes: queueBytes, MaxResidentCpuBytes: 1_080_530);
+        using var residency = new MapRenderResidency(state, new ResidencyDevice(), budgets, scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        long legacyPeak = residency.Lifetime.CpuBytes + queueBytes;
+        var observed = new BuildPeak(residency);
+        var workspace = new List<long>();
+        residency.ObserveBuildWorkspaceAtWindowEndForTests = workspace.Add;
+        residency.SetWindows([ResidencyFixture.Window(30, 34), ResidencyFixture.Window(40, 44)]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Equal(2, residency.AcceptedPlans.Count);
+        Assert.True(observed.Required > legacyPeak - queueBytes);
+        Assert.InRange(observed.Peak, observed.Required, observed.Required * 2);
+        Assert.True(observed.Peak < legacyPeak);
+        Assert.Equal(new long[] { 0, 0 }, workspace);
+        output.WriteLine($"legacy peak={legacyPeak}, live charge peak={observed.Peak}, exact demand={observed.Required}");
+    }
+
+    [Fact]
+    public void RequiredGrowth_ReclaimsOptionalWorkspaceWhenTheResidentLimitBinds()
+    {
+        var residency = new MapRenderAdmission(new(MaxResidentCpuBytes: 100));
+        using var lease = residency.ReserveCpu(0);
+        using var assets = new MapRenderAssetCache();
+        var charge = new MapRenderBuildCharge(lease, assets, CancellationToken.None);
+        var scene = new MapSceneAdmission(new(MaxPreparedBytes: 150)) { FundResident = charge.Fund };
+        bool discarded = false;
+        using var optional = scene.OptionalWorkspace(() => discarded = true)!;
+        Assert.True(optional.TryReserve(60));
+        using var required = scene.Workspace();
+        required.Reserve(90);
+        Assert.True(discarded);
+        Assert.InRange(residency.CpuBytes, required.Bytes, residency.CpuBytes + residency.AvailableCpuBytes);
+        Assert.Equal(required.Bytes, scene.WorkspaceBytes);
+    }
+
+    [Fact]
+    public void ResidentBoundary_UsesTheExactPeakAndUnwindsOneByteBelowIt()
+    {
+        using var fixture = ResidencyFixture.Placement();
+        var state = EmptyState(fixture);
+        var scheduler = new ResidencyScheduler();
+        var next = ResidencyFixture.Window(30, 34);
+        long needed;
+        using (var baseline = new MapRenderResidency(state, new ResidencyDevice(), null, scheduler))
+        {
+            var peak = new BuildPeak(baseline);
+            baseline.SetWindows([next]);
+            ResidencyFixture.Complete(baseline, scheduler);
+            needed = peak.Required;
+        }
+        using var exact = new MapRenderResidency(state with { Windows = [next] }, new ResidencyDevice(),
+            new(MaxResidentCpuBytes: needed), scheduler);
+        ResidencyFixture.Complete(exact, scheduler);
+
+        using var shortByOne = new MapRenderResidency(state with { Windows = [next] }, new ResidencyDevice(),
+            new(MaxResidentCpuBytes: needed - 1), scheduler);
+        scheduler.RunAll();
+        var refused = shortByOne.Update();
+        Assert.Equal(MapSceneStatus.CapacityExceeded, refused.Transition.Status);
+        var capacity = Assert.IsType<MapSceneCapacity>(refused.Transition.Capacity);
+        Assert.Equal(nameof(MapRenderBudgets.MaxResidentCpuBytes), capacity.LimitName);
+        Assert.Equal(needed, capacity.Requested);
+        Assert.Equal(needed - 1, capacity.Allowance);
+        Assert.Null(refused.Transition.AcceptedWitness);
+        Assert.Equal(0, shortByOne.Lifetime.QueuedBytes);
+        Assert.Equal(0, shortByOne.Lifetime.CpuBytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ChargedWorker_SupersessionAndDisposalReleaseItsReaders(bool dispose)
+    {
+        using var fixture = ResidencyFixture.Placement();
+        var scheduler = new ResidencyScheduler();
+        var device = new ResidencyDevice();
+        var initial = fixture.State(ResidencyFixture.Window());
+        using var residency = new MapRenderResidency(initial, device, null, scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        var witness = residency.CurrentTransition.AcceptedWitness;
+        long acceptedBytes = residency.Lifetime.CpuBytes;
+        long replacementEpoch = 0;
+        bool intercepted = false;
+        residency.ObserveBuildChargeForTests = (bytes, held) =>
+        {
+            if (intercepted || bytes == 0) return;
+            intercepted = true;
+            Assert.True(held >= bytes);
+            Assert.True(residency.Lifetime.CpuBytes > acceptedBytes);
+            if (dispose) { replacementEpoch = -1; residency.Dispose(); }
+            else
+            {
+                Assert.Equal(witness, residency.CurrentTransition.AcceptedWitness);
+                using var renderThread = MapSceneAdmission.Suspend();
+                replacementEpoch = residency.SetWindows([ResidencyFixture.Window(-3, 3)]).Epoch;
+            }
+        };
+        residency.SetWindows([ResidencyFixture.Window(30, 34)]);
+        scheduler.RunAll();
+        Assert.NotEqual(0, replacementEpoch);
+        if (!dispose)
+        {
+            Assert.Equal(witness, residency.CurrentTransition.AcceptedWitness);
+            Assert.NotEmpty(ResidencyFixture.Draw(residency).Draws);
+            ResidencyFixture.Complete(residency, scheduler);
+            Assert.Equal(replacementEpoch, residency.CurrentTransition.AcceptedWitness!.Epoch);
+            Assert.NotEmpty(ResidencyFixture.Draw(residency).Draws);
+            residency.Dispose();
+        }
+        Assert.Equal(0, residency.Lifetime.CpuBytes);
+        Assert.Equal(0, residency.Lifetime.QueuedBytes);
+        Assert.Empty(device.Live);
+    }
+
+    static MapRenderSourceState EmptyState(ResidencyFixture fixture) =>
+        fixture.State(ResidencyFixture.Window(20, 24)) with { DecodeLimits = new(MaxPeakBytes: 4096) };
+
+    sealed class BuildPeak
+    {
+        internal long Required { get; private set; }
+        internal long Peak { get; private set; }
+
+        internal BuildPeak(MapRenderResidency residency)
+        {
+            residency.ObserveBuildChargeForTests = (bytes, held) =>
+            {
+                Assert.InRange(bytes, 0, held);
+                long cpu = residency.Lifetime.CpuBytes;
+                Required = System.Math.Max(Required, cpu - held + bytes);
+                Peak = System.Math.Max(Peak, cpu);
+            };
+        }
+    }
+}

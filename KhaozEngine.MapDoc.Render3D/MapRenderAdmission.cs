@@ -65,6 +65,7 @@ public sealed class MapRenderAdmission
         var lease = TryReserveCpu(bytes, out var capacity);
         return lease ?? throw new MapSceneCapacityException(capacity!.LimitName, capacity.Requested, capacity.Allowance);
     }
+    internal CpuLease CreateBuildLease() => new(this, 0);
     internal void RetirementStarted() { lock (_gate) _retiringUploads++; }
     internal void ReleaseUpload(long cpu, long gpu, bool claimed, long inFlightCpu = 0, long inFlightStaging = 0, bool retiring = false)
     {
@@ -115,6 +116,34 @@ public sealed class MapRenderAdmission
                 RequireExclusive();
                 if (value < 0 || value > _shared.Bytes) throw new ArgumentOutOfRangeException(nameof(value));
                 _shared.Owner.Lifetime.Cpu(value - _shared.Bytes); _shared.Bytes = value;
+            }
+        }
+        internal bool TryGrow(long required, long preferred, bool reportRefusal, out MapSceneCapacity? capacity)
+        {
+            var owner = _shared.Owner;
+            lock (owner._gate)
+            lock (_shared.Gate)
+            {
+                RequireExclusive();
+                capacity = null;
+                if (required <= _shared.Bytes) return true;
+                long current = owner.CpuBytes;
+                long allowance = owner._budgets.MaxResidentCpuBytes;
+                long needed = required - _shared.Bytes;
+                long available = allowance - current;
+                bool refused = needed > available;
+                long growth = preferred - _shared.Bytes <= available ? preferred - _shared.Bytes : needed;
+                if (!refused || reportRefusal)
+                    DemandDiagnostics.Check(owner, "MapRenderAdmission.BuildCpu", nameof(MapRenderBudgets.MaxResidentCpuBytes),
+                        current, refused ? needed : growth, allowance, refused, CapacityDemandLifetime.Transient, allowanceSource: owner._budgets);
+                if (refused)
+                {
+                    if (reportRefusal) capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)current + needed, allowance);
+                    return false;
+                }
+                owner.Lifetime.Cpu(growth);
+                _shared.Bytes += growth;
+                return true;
             }
         }
         void RequireExclusive()

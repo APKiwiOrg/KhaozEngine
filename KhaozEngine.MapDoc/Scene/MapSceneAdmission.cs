@@ -29,6 +29,9 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
         DemandDiagnostics.Origins(limits, nameof(MapSceneLimits.MaxPatchScopes), limits.MaxPatchScopes, PatchScopes);
     internal long WorkspaceBytes => _bytes.WorkspaceBytes;
     internal long RetainedBytes => _bytes.RetainedBytes;
+    internal long PreparationBytesForResidency => _bytes.PreparationBytesForResidency;
+    internal Func<long, long, bool, bool>? FundResident { get => _bytes.FundResident; set => _bytes.FundResident = value; }
+    internal Action<long>? ResidentAllocationObserved { set => _bytes.ResidentAllocationObserved = value; }
     internal long PeakBytes => _bytes.PeakBytes;
     internal void ReportRetained() => _bytes.ReportRetained();
     internal MapPreparationLedger.PeakObservation ObservePeak(MapPreparationStageCounts? counts = null) => _bytes.ObservePeak(counts);

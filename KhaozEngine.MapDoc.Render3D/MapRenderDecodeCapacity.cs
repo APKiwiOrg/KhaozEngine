@@ -28,7 +28,7 @@ internal sealed class MapRenderDecodeAllowance
     internal GltfDecodeBudget Budget { get; }
     internal MapRenderDecodeAllowance(MapSceneAdmission scene, MapRenderAdmission residency, MapRenderBudgets limits, GltfDecodeLimits? declared = null)
     {
-        long cpu = residency.AvailableCpuBytes;
+        long cpu = scene.FundResident is null ? residency.AvailableCpuBytes : long.MaxValue;
         long bytes = Math.Min(scene.RemainingPreparedBytes, cpu);
         _bound = cpu < scene.RemainingPreparedBytes
             ? new(nameof(MapRenderBudgets.MaxResidentCpuBytes), limits.MaxResidentCpuBytes - cpu, limits.MaxResidentCpuBytes)
@@ -40,12 +40,12 @@ internal sealed class MapRenderDecodeAllowance
         Budget = new(budget);
     }
 
-    // The decode allowance is the least of the scene's remaining preparation, residency CPU and the declared decode peak.
+    // A build with a live resident lease checks CPU at the actual allocation instead of clamping the decode budget.
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void Derive(GltfDecodeLimits budget, MapSceneAdmission scene, MapRenderAdmission residency, MapRenderBudgets limits,
         GltfDecodeLimits? declared, long cpu) =>
         MapDemandOrigins.Derive(budget, nameof(GltfDecodeLimits.MaxPeakBytes), scene.PreparedByteOrigins(),
-            [new(nameof(MapRenderBudgets.MaxResidentCpuBytes), limits.MaxResidentCpuBytes - cpu, limits.MaxResidentCpuBytes, residency)],
+            scene.FundResident is null ? [new(nameof(MapRenderBudgets.MaxResidentCpuBytes), limits.MaxResidentCpuBytes - cpu, limits.MaxResidentCpuBytes, residency)] : [],
             declared is null ? [] : MapDemandOrigins.Of(declared, nameof(GltfDecodeLimits.MaxPeakBytes), declared.MaxPeakBytes));
     internal MapSceneCapacity Resolve(MapSceneCapacity capacity) => capacity.LimitName == nameof(GltfDecodeLimits.MaxPeakBytes)
         ? new(_bound.LimitName, _bound.Requested + capacity.Requested, _bound.Allowance) : capacity;

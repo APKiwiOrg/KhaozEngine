@@ -75,6 +75,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Terrain preparation shares a cell index for each feather outline across mesh parts and releases it when
   required workspace needs the allowance.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Map residency charges live preparation and decode against `MaxResidentCpuBytes` before allocation. A
+  replacement can fit the resident ceiling and publish or reach a later refusal.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

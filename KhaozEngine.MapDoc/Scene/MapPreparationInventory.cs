@@ -35,14 +35,14 @@ internal sealed class MapPreparationInventory : IDisposable
     // keeping directory high-water storage out of the long-lived source inventory registry.
     internal static MapPreparationInventory AcquireIsolated(MapSceneAdmission admission,
         IEnumerable<(object Identity, long Bytes)> inventory, MapPreparationReservation workspace) =>
-        new Registry(admission).Acquire(inventory, workspace, null, workspace, false);
+        new Registry(admission).Acquire(inventory, workspace, null, workspace, false, false);
     MapPreparationInventory(List<IDisposable> pieces, long bytes, Func<HashSet<object>, long> rootBytes) =>
         _shared = new(pieces, rootBytes) { Bytes = bytes };
     MapPreparationInventory(Shared shared) => _shared = shared;
     internal static MapPreparationInventory Acquire(MapSceneAdmission admission,
         IEnumerable<(object Identity, long Bytes)> inventory, MapPreparationReservation? workspace = null,
-        MapPreparationReservation? ownership = null, MapPreparationReservation? windowOwner = null, bool admitWorkspace = false) =>
-        Registries.GetValue(admission, static a => new(a)).Acquire(inventory, workspace, ownership, windowOwner, admitWorkspace);
+        MapPreparationReservation? ownership = null, MapPreparationReservation? windowOwner = null, bool admitWorkspace = false, bool alreadyResident = false) =>
+        Registries.GetValue(admission, static a => new(a)).Acquire(inventory, workspace, ownership, windowOwner, admitWorkspace, alreadyResident);
     internal MapPreparationInventory Retain()
     {
         lock (_shared.Pieces)
@@ -69,7 +69,7 @@ internal sealed class MapPreparationInventory : IDisposable
         readonly object _gate = new();
         readonly Dictionary<object, Entry> _entries = new(ReferenceEqualityComparer.Instance);
         internal MapPreparationInventory Acquire(IEnumerable<(object Identity, long Bytes)> inventory, MapPreparationReservation? workspace,
-            MapPreparationReservation? ownership, MapPreparationReservation? windowOwner, bool admitWorkspace)
+            MapPreparationReservation? ownership, MapPreparationReservation? windowOwner, bool admitWorkspace, bool alreadyResident)
         {
             lock (_gate)
             {
@@ -94,9 +94,10 @@ internal sealed class MapPreparationInventory : IDisposable
                             else if (workspace is not null) retained = workspace.Transfer(part.Bytes);
                             else
                             {
-                                using var reserve = admission.Workspace(); reserve.Reserve(part.Bytes);
+                                using var reserve = admission.Workspace(); reserve.Reserve(part.Bytes, alreadyResident);
                                 retained = reserve.Transfer(part.Bytes);
                             }
+                            if (alreadyResident) retained.MarkAlreadyResident();
                             entry = new(retained, window);
                             _entries.Add(part.Identity, entry);
                         }

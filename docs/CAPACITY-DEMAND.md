@@ -61,8 +61,13 @@ before the build you measure. The engine's derived allowances are:
   Its share of `MaxPlanBytes` per window never binds first, because the build charges only inside windows
   and each window reports `MaxPlanBytes` itself. Root and window demand events count required bytes,
   while live peak counters include reclaimable workspace for as long as it is held.
-- A native decode peak reports the remaining preparation bytes, `MaxResidentCpuBytes` with the residency
-  bytes already held, and a declared `MaxPeakBytes`, at decoder, scratch and bounded image gates.
+- A residency build reports `MaxResidentCpuBytes` at actual lease growth, including decode allocations.
+  It reports the resident charge already held and the additional bytes needed. It makes optional workspace
+  available before refusing required demand and returns surplus credit between windows. A build that fits can
+  continue to publication or report a later limit. Queue demand still reports the queued byte allowances.
+- A native decode peak reports the remaining preparation bytes and a declared `MaxPeakBytes` at decoder,
+  scratch and bounded image gates. Decode with a separate resident allowance also reports that allowance as
+  `MaxResidentCpuBytes` with the residency bytes already held.
 - A selected asset set's later pieces report the admitted parts and bytes against `MaxParts` and
   `MaxDecodedBytes`. Refusals use the selected-set allowance identity.
 - A metadata token window clamped to one array reports `MaxMetadataBytes` and `Int32.MaxValue`.
@@ -216,6 +221,7 @@ representation and throttle gates. It does not claim every site is reached by ev
 | KhaozEngine.MapDoc.Render3D/MapFoliageGenerationAdmission.cs | `"MapFoliageGenerationAdmission.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.1"` | `"MaxQueryRetainedBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapFoliageRenderCache.cs | `"MapFoliageRenderCache.MaxQueryRetainedBytes.2"` | `"MaxQueryRetainedBytes"` |
+| KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.BuildCpu"` | `"MaxResidentCpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadCpuBytes.1"` | `"MaxInFlightUploadCpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxInFlightUploadStagingGpuBytes.1"` | `"MaxInFlightUploadStagingGpuBytes"` |
 | KhaozEngine.MapDoc.Render3D/MapRenderAdmission.cs | `"MapRenderAdmission.MaxResidentCpuBytes.1"` | `"MaxResidentCpuBytes"` |

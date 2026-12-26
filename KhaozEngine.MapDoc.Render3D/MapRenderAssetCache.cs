@@ -18,6 +18,7 @@ public sealed class MapRenderAssetCache : IDisposable
     readonly MapRenderAdmission? _admission;
     long _retained;
     bool _disposed;
+    Func<string, bool>? _preparingPiece;
     public long RetainedBytes => Interlocked.Read(ref _retained);
     public MapRenderAssetCache() { }
     internal MapRenderAssetCache(MapRenderAdmission admission) => _admission = admission;
@@ -25,7 +26,8 @@ public sealed class MapRenderAssetCache : IDisposable
         IReadOnlyList<string> materialIds, MapAssetExtentProofSet proofs, GltfDecodeBudget budget) =>
         Acquire(closure, assetIds, materialIds, proofs, budget, CancellationToken.None);
     internal MapPreparedInputResult Acquire(MapAssetClosure closure, IReadOnlyList<string> assetIds,
-        IReadOnlyList<string> materialIds, MapAssetExtentProofSet proofs, GltfDecodeBudget budget, CancellationToken cancellation, MapRenderAdmission.CpuLease? encoded = null, MapRenderAssetLimits? assetLimits = null)
+        IReadOnlyList<string> materialIds, MapAssetExtentProofSet proofs, GltfDecodeBudget budget, CancellationToken cancellation, MapRenderAdmission.CpuLease? encoded = null,
+        MapRenderAssetLimits? assetLimits = null, MapRenderBuildCharge? buildCharge = null)
     {
         ArgumentNullException.ThrowIfNull(closure); ArgumentNullException.ThrowIfNull(assetIds);
         ArgumentNullException.ThrowIfNull(materialIds); ArgumentNullException.ThrowIfNull(proofs); ArgumentNullException.ThrowIfNull(budget);
@@ -47,21 +49,23 @@ public sealed class MapRenderAssetCache : IDisposable
             }));
             if (_inputs.TryGetValue(key, out var cached))
             {
-                try { return new(MapRenderAssetStatus.Complete, Bind(cached), null); }
+                try { return new(MapRenderAssetStatus.Complete, Bind(cached, alreadyResident: buildCharge is not null), null); }
                 catch (MapSceneCapacityException error)
                 { return new(MapRenderAssetStatus.CapacityExceeded, null, error.Message) { Capacity = error.Capacity }; }
             }
-            // CPU headroom is reserved before decode. The scene ledger observes actual decoder ownership and workspace.
             MapSceneCapacity? capacity = null;
-            var cpu = _admission?.TryReserveCpu(budget.RemainingBytes, out capacity);
+            var cpu = buildCharge is null ? _admission?.TryReserveCpu(budget.RemainingBytes, out capacity) : null;
             if (capacity is not null) return new(MapRenderAssetStatus.CapacityExceeded, null, capacity.Message) { Capacity = capacity };
             var added = new List<string>();
+            var transfers = buildCharge is null ? null : new List<(MapPreparedInputLease Input, long Bytes)>();
+            bool complete = false;
             try
             {
                 var assetKeys = selected.ToDictionary(id => id, id => allowance.Key(Fingerprint(closure, id, proofs)), StringComparer.Ordinal);
                 var materialKeys = required.ToDictionary(id => id, id => Fingerprint(closure, id, null), StringComparer.Ordinal);
+                _preparingPiece = key => assetKeys.ContainsValue(key) || materialKeys.ContainsValue(key);
                 using var borrowed = MapPreparedInputBudget.Acquire(assetKeys.Values.Concat(materialKeys.Values)
-                    .Where(_pieces.ContainsKey).Select(k => _pieces[k]));
+                    .Where(_pieces.ContainsKey).Select(k => _pieces[k]), alreadyResident: buildCharge is not null);
                 using var decoderWorkspace = new MapRenderDecodeWorkspace(budget);
                 budget = decoderWorkspace.Budget;
                 var pieces = new List<MapPreparedInputLease>();
@@ -77,7 +81,7 @@ public sealed class MapRenderAssetCache : IDisposable
                         if (loaded.Assets is not { } assets) throw new MapRenderAssetRefusal(loaded.Status, loaded.Detail ?? "Mesh decode refused.") { BackendFailure = loaded.BackendFailure };
                         try { piece = MapPreparedInputLease.AssetOnly(assets, proofs.Digest, budget); }
                         catch { assets.Dispose(); throw; }
-                        Track(piece, budget.OwnedBytes - before, cpu, encoded); _pieces.Add(pieceKey, piece); added.Add(pieceKey);
+                        TrackOrTransfer(piece, budget.OwnedBytes - before); _pieces.Add(pieceKey, piece); added.Add(pieceKey);
                     }
                     allowance.Record(piece.Assets);
                     pieces.Add(piece);
@@ -91,43 +95,55 @@ public sealed class MapRenderAssetCache : IDisposable
                         cancellation.ThrowIfCancellationRequested();
                         var materials = (MapRenderMaterials.MaterialSet)MapRenderMaterials.Load(closure, [id], budget);
                         piece = MapPreparedInputLease.MaterialsOnly(closure, materials, proofs.Digest);
-                        Track(piece, budget.OwnedBytes - before, cpu, encoded); _pieces.Add(pieceKey, piece); added.Add(pieceKey);
+                        TrackOrTransfer(piece, budget.OwnedBytes - before); _pieces.Add(pieceKey, piece); added.Add(pieceKey);
                     }
                     pieces.Add(piece);
                 }
                 cancellation.ThrowIfCancellationRequested();
                 long owned = budget.OwnedBytes;
                 var input = MapPreparedInputLease.Compose(closure, proofs.Digest, pieces, budget);
-                Track(input, budget.OwnedBytes - owned, cpu, encoded);
+                TrackOrTransfer(input, budget.OwnedBytes - owned);
                 decoderWorkspace.Finish();
-                MapPreparedInputLease selectedInput;
-                try { selectedInput = Bind(input, decoderWorkspace.Workspace); }
-                catch { input.Dispose(); throw; }
+                MapPreparedInputLease? selectedInput = null;
+                try
+                {
+                    selectedInput = Bind(input, decoderWorkspace.Workspace, buildCharge is not null);
+                    if (transfers is not null)
+                        foreach (var transfer in transfers) Track(transfer.Input, transfer.Bytes, buildCharge!.Split(transfer.Bytes), encoded);
+                }
+                catch { selectedInput?.Dispose(); input.Dispose(); throw; }
                 _inputs.Add(key, input);
+                complete = true;
                 return new(MapRenderAssetStatus.Complete, selectedInput, null);
-            }
-            catch (OperationCanceledException)
-            {
-                foreach (string pieceKey in added) { _pieces[pieceKey].Dispose(); _pieces.Remove(pieceKey); }
-                throw;
             }
             catch (Exception error) when (error is MapSceneCapacityException or MapRenderAssetRefusal or MapDocumentException or GltfDecodeRefusal or OverflowException)
             {
-                foreach (string pieceKey in added) { _pieces[pieceKey].Dispose(); _pieces.Remove(pieceKey); }
                 return new(MapRenderAssets.Status(error), null, error.Message) { Capacity = MapRenderDecodeCapacity.From(error), BackendFailure = MapRenderAssets.BackendFailure(error) };
             }
-            finally { cpu?.Dispose(); }
+            finally
+            {
+                if (!complete)
+                    foreach (string pieceKey in added) { _pieces[pieceKey].Dispose(); _pieces.Remove(pieceKey); }
+                _preparingPiece = null;
+                cpu?.Dispose();
+            }
+
+            void TrackOrTransfer(MapPreparedInputLease input, long owned)
+            {
+                if (transfers is not null) transfers.Add((input, owned));
+                else Track(input, owned, cpu?.Split(owned), encoded);
+            }
         }
     }
-    static MapPreparedInputLease Bind(MapPreparedInputLease input, MapPreparationReservation? workspace = null)
+    static MapPreparedInputLease Bind(MapPreparedInputLease input, MapPreparationReservation? workspace = null, bool alreadyResident = false)
     {
         var selected = input.Retain();
-        try { selected.BindBudget(MapPreparedInputBudget.Acquire([input], workspace)); return selected; }
+        try { selected.BindBudget(MapPreparedInputBudget.Acquire([input], workspace, alreadyResident)); return selected; }
         catch { selected.Dispose(); throw; }
     }
-    void Track(MapPreparedInputLease input, long owned, MapRenderAdmission.CpuLease? cpu, MapRenderAdmission.CpuLease? encoded)
+    void Track(MapPreparedInputLease input, long owned, MapRenderAdmission.CpuLease? retained, MapRenderAdmission.CpuLease? encoded)
     {
-        var retained = cpu?.Split(owned); var source = encoded?.Retain(); Interlocked.Add(ref _retained, owned);
+        var source = encoded?.Retain(); Interlocked.Add(ref _retained, owned);
         input.OnFinalRelease(() => { retained?.Dispose(); source?.Dispose(); Interlocked.Add(ref _retained, -owned); });
     }
     static string Fingerprint(MapAssetClosure closure, string id, MapAssetExtentProofSet? proofs) => MapPlacementDigest.Hash(w =>
@@ -161,12 +177,13 @@ public sealed class MapRenderAssetCache : IDisposable
     }
     void TrimCore()
     {
-        Evict(_inputs); Evict(_pieces);
-        static void Evict(Dictionary<string, MapPreparedInputLease> entries)
+        Evict(_inputs, null); Evict(_pieces, _preparingPiece);
+        static void Evict(Dictionary<string, MapPreparedInputLease> entries, Func<string, bool>? preparing)
         {
             // Remove preserves Dictionary enumeration on our .NET target. No frame scratch is needed.
             foreach (var pair in entries)
-                if (pair.Value.OwnerCount == 1) { pair.Value.Dispose(); entries.Remove(pair.Key); }
+                if (pair.Value.OwnerCount == 1 && preparing?.Invoke(pair.Key) != true)
+                { pair.Value.Dispose(); entries.Remove(pair.Key); }
         }
     }
     public void Dispose()

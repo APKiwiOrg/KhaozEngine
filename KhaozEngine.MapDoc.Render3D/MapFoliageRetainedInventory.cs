@@ -33,7 +33,11 @@ internal sealed class MapFoliageRetainedInventory : IDisposable
                 operation.Reserve(reserved);
                 receipt = operation.Complete(reserved, publishToParent: false, retainDependencies: false);
             }
-            if (cpu > 0) lease = retain!(cpu);
+            if (cpu > 0)
+            {
+                lease = retain!(cpu);
+                receipt?.MarkAlreadyResident();
+            }
             if (receipt is not null || lease is not null) _charges.Add((receipt, lease, cpu));
             _reservedBytes += reserved; _cpuBytes += cpu; Bytes = target;
         }

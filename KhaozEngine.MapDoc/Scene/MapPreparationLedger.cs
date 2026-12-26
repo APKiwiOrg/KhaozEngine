@@ -20,6 +20,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     {
         long live = checked(WorkspaceBytes + RetainedBytes + _external);
         PeakBytes = Math.Max(PeakBytes, live);
+        ResidentAllocationObserved?.Invoke(PreparationBytesForResidency);
         for (var observer = _observation; observer is not null; observer = observer.Previous)
             observer.Sample(live);
     }
@@ -84,14 +85,14 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         {
             if (!CanReserve(bytes)) return false;
             if (bytes > ledger.Remaining - Bytes) DropCells();
-            if (bytes > ledger.Remaining - Bytes) return false;
+            if (bytes > ledger.Remaining - Bytes || !ledger.FundOptional(bytes)) return false;
             Reserve(bytes);
             return true;
         }
 
         internal bool TryReserveCells(long bytes, Action discardCells)
         {
-            if (_cellsReserved || !CanReserve(bytes) || bytes > ledger.Remaining - Bytes) return false;
+            if (_cellsReserved || !CanReserve(bytes) || bytes > ledger.Remaining - Bytes || !ledger.FundOptional(bytes)) return false;
             _cellsReserved = true;
             _cellBytes = bytes;
             _discardCells = discardCells;
@@ -173,20 +174,22 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         if (!_legacy.TryGetValue(key, out var owner)) throw new ArgumentOutOfRangeException(nameof(bytes));
         owner.Release(bytes);
     }
-    internal void Add(Window? view, long bytes, bool retained)
+    internal void Add(Window? view, long bytes, bool retained, bool alreadyResident = false)
     {
         MakeRoom(bytes);
         bool refused = bytes < 0 || bytes > Remaining;
         Request(bytes, bytes, view, null, refused);
         if (refused) throw new MapSceneCapacityException(Capacity(bytes));
+        if (!alreadyResident) { FundRequired(bytes); _residentWorkBytes += bytes; }
         if (retained) RetainedBytes += bytes; else _workspaceBytes += bytes;
         Adjust(view, bytes);
         Observe();
         try { if (bytes > 0) AllocationAdmitted?.Invoke(bytes); }
-        catch { Remove(view, bytes, retained); throw; }
+        catch { Remove(view, bytes, retained, alreadyResident ? bytes : 0); throw; }
     }
-    internal void Remove(Window? view, long bytes, bool retained)
+    internal void Remove(Window? view, long bytes, bool retained, long alreadyResident = 0)
     {
+        _residentWorkBytes -= bytes - alreadyResident;
         if (retained) RetainedBytes = checked(RetainedBytes - bytes); else _workspaceBytes = checked(_workspaceBytes - bytes);
         Adjust(view, -bytes);
     }
@@ -284,6 +287,8 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             bool refused = bytes < 0 || bytes > _owner.Remaining;
             _owner.Request(bytes, bytes, this, null, refused);
             if (refused) throw new MapSceneCapacityException(_owner.Capacity(bytes));
+            _owner.FundRequired(bytes);
+            _owner._residentWorkBytes += bytes;
             _owner._external += bytes; _external += bytes; Adjust(this, bytes);
             _owner.Observe();
             _owner.Notify();
@@ -295,6 +300,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             if (_owner._optional is { } store && store.OwnedBy(this)) store.Dispose();
             _disposed = true; _owner._window = Parent;
             _owner._external -= _external; Adjust(this, -_external);
+            _owner._residentWorkBytes -= _external;
         }
     }
 }

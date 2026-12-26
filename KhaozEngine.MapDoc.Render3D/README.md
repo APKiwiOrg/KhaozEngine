@@ -299,6 +299,13 @@ Source, closure, proof, policy and scope identities are checked before decode, u
 resource must finish its incremental upload before one atomic accepted-plan publication. Ready resources wait
 until the next update, allowing a completed unpublished generation to be superseded safely.
 
+`MaxQueuedBytes` bounds the queued jobs' byte allowances and their preparation ledgers, alongside
+`MaxPreparedBytes` and the per-window `MaxPlanBytes`. A job charges `MaxResidentCpuBytes` as it admits live
+preparation, including decode workspace. It returns unused credit between windows and accounts for retained
+products once. Optional workspace can be released to admit required bytes. A replacement can fit a resident
+allowance and continue to publication or report a later limit. A resident refusal reports the bytes required
+at the failed allocation and preserves the accepted set.
+
 `MaxInFlightUploadCpuBytes` defaults to 256 MiB and `MaxInFlightUploadStagingGpuBytes` to 128 MiB.
 They bound unfinished uploads across accepted, pending and retiring generations. CPU admission counts each
 unfinished resource's complete preparation peak until readiness is observed or its inputs are explicitly released,

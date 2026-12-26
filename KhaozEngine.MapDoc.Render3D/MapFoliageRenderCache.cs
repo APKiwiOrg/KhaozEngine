@@ -111,6 +111,7 @@ public sealed class MapFoliageRenderCache
                 {
                     receipt = preparation?.Complete(dataBytes, publishToParent: false, retainDependencies: false);
                     cpu = retainSamples?.Invoke(dataBytes);
+                    if (cpu is not null) receipt?.MarkAlreadyResident();
                     var owner = new MapFoliageColumnOwner(batch, receipt, cpu, _metadata, references, dataBytes);
                     _metadata.AddDirect(dataBytes);
                     _owners!.Add(key, owner);

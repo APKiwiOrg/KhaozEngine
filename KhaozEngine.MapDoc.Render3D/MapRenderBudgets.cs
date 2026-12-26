@@ -5,7 +5,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 /// <summary>Residency ceilings. Byte counts describe live owned storage or a per-update transfer interval.</summary>
 /// <param name="MaxWorkers">MapRenderBuildQueue.Workers. Simultaneous preparation jobs.</param>
 /// <param name="MaxQueuedPlans">MapRenderBuildQueue.Plans. Plans held by queued and running jobs.</param>
-/// <param name="MaxQueuedBytes">MapRenderBuildQueue.Bytes and shared preparation ledger. Bytes held by queued and running jobs.</param>
+/// <param name="MaxQueuedBytes">MapRenderBuildQueue.Bytes and shared preparation ledger. Combined byte allowances of queued and running jobs.</param>
 /// <param name="MaxAppliesPerUpdate">MapRenderResidency.Applies. Accepted plans in one Update.</param>
 /// <param name="MaxUploadBytesPerUpdate">MapRenderResidency.UploadBytes. Transfer bytes in one Update.</param>
 /// <param name="MaxDisposalsPerUpdate">MapRenderResidency.Disposals. Retired handles released in one Update.</param>

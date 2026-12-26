@@ -65,7 +65,7 @@ public sealed class NativeCapacityDemandDerivedTests
     }
 
     [Fact]
-    public void BuildReservation_PublishesTheQueueAndSceneCeilingsAtTheRootLedger()
+    public void Build_PublishesQueueAndSceneCeilingsAndResidentGrowthAtTheirOwners()
     {
         using var fixture = ResidencyFixture.Placement();
         var state = fixture.StateWithLimits(new(MaxPreparedBytes: 134_217_728) { Preparation = new(FoliageContext: new()) }, ResidencyFixture.Window());
@@ -81,7 +81,7 @@ public sealed class NativeCapacityDemandDerivedTests
         var queued = build.Where(r => Read<string>(r, "LimitName") == "MaxQueuedBytes").ToArray();
         var scene = build.Where(r => Read<string>(r, "LimitName") == "MaxPreparedBytes").ToArray();
         Assert.NotEmpty(queued);
-        // The build reservation is the queue's 32 MiB. The scene's 128 MiB ceiling sees the same live demand.
+        // The queue's 32 MiB and the scene's 128 MiB ceilings see the same root ledger demand.
         Assert.Equal(queued.Length, scene.Length);
         Assert.All(queued, r => Assert.Equal(33_554_432, Read<decimal>(r, "Allowance")));
         Assert.All(scene, r => Assert.Equal(134_217_728, Read<decimal>(r, "Allowance")));
@@ -89,6 +89,17 @@ public sealed class NativeCapacityDemandDerivedTests
         Assert.Equal((0m, 0m), (Read<decimal>(queued[0], "CurrentDemand"), Read<decimal>(scene[0], "CurrentDemand")));
         Assert.NotEmpty(residency.AcceptedPlans);
         Assert.All(build, r => Assert.False(Read<bool>(r, "Refused")));
+        var growth = probe.For("MaxResidentCpuBytes").Where(r => Read<string>(r, "Site") == "MapRenderAdmission.BuildCpu").ToArray();
+        Assert.NotEmpty(growth);
+        Assert.All(growth, r =>
+        {
+            Assert.False(Read<bool>(r, "Refused"));
+            Assert.True(Read<decimal>(r, "ProposedIncrement") > 0);
+            Assert.Equal(Read<decimal>(r, "CurrentDemand") + Read<decimal>(r, "ProposedIncrement"), Read<decimal>(r, "Requested"));
+        });
+        var decode = probe.Events.Where(r => Read<string>(r, "Site") == "GltfDecodeAdmission.MaxPeakBytes.1").ToArray();
+        Assert.NotEmpty(decode);
+        Assert.DoesNotContain(decode, r => Read<string>(r, "LimitName") == "MaxResidentCpuBytes");
     }
 
     [Fact]

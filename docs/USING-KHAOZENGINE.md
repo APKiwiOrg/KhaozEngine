@@ -4878,6 +4878,9 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 `MapScene3DSink` and typed registration/frame inputs. One owner spans all intersecting memberships,
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
+Preparation charges `MaxResidentCpuBytes` before allocating, and returns unused credit between windows.
+`MaxQueuedBytes` still bounds queued allowances and preparation alongside `MaxPreparedBytes` and
+`MaxPlanBytes`. A replacement can fit the resident ceiling and continue to publication or a later refusal.
 Canonical water cells keep identical payloads across windows and separate requested/acquired witnesses.
 Neighbouring cells of one water compile share native reads and resolved inputs while `MaxPreparedBytes` has room.
 Shared work adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or `MapFoliageContextLimits.MaxSourceUtf8Bytes`.

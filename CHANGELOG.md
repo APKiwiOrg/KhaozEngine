@@ -9,6 +9,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 2026-12-10
 
 - Closing a MapDoc preparation window releases its optional workspace even after all cached cells have been evicted.
+- Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
 - Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,

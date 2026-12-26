@@ -81,7 +81,7 @@ internal static class MapEffectiveGeometry
         var surface = MapSpaceGeometry.Surface(view, key.SurfaceId);
         return CellPolygon(surface.Frame, view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, key.SurfaceId), key, slotCell);
     }
-    static MapExactXz[] CellPolygon(MapLatticeFrame frame, MapResourceTransform? kernel, MapPatchKey key, int slotCell)
+    internal static MapExactXz[] CellPolygon(MapLatticeFrame frame, MapResourceTransform? kernel, MapPatchKey key, int slotCell)
     {
         long x = checked(key.SlotX * 64 + slotCell % 64), z = checked(key.SlotZ * 64 + slotCell / 64);
         return [Vertex(x, z), Vertex(x + 1, z), Vertex(x + 1, z + 1), Vertex(x, z + 1)];
@@ -124,7 +124,7 @@ internal static class MapEffectiveGeometry
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, id);
         return CellRange(surface.Frame, kernel, min, max);
     }
-    static MapCellRect CellRange(MapLatticeFrame frame, MapResourceTransform? kernel, MapExactXz min, MapExactXz max)
+    internal static MapCellRect CellRange(MapLatticeFrame frame, MapResourceTransform? kernel, MapExactXz min, MapExactXz max)
     {
         if (kernel is null) return MapLatticeRanges.CellRange(frame, min, max);
         var corners = new[] { min, max, new(min.X, max.Z), new(max.X, min.Z) }

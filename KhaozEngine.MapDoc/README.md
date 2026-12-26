@@ -995,6 +995,8 @@ keeps Auto roofs visible. Always modes enumerate the inventory. Roof preparation
 failed byte or face reservation in `Capacity`, including the active plan window and its declared allowance. `MapRoofEvaluationBuffer.Prepare(scene)` returns a
 typed result. Its admitted `Buffer.Evaluate(observer, mode)` reuses exact membership scratch and a live `Roofs` list.
 Preparation selects the union of cells touched by footprint bounds, flagged indoor spans and portal sources.
+Two axis-aligned cell rectangles use exact edge comparisons, including shared edges and corners.
+Turned or degenerate cells use the exact polygon test.
 Within a buffer, selected cells are compiled once from the union mask, with bound associations only for that coverage.
 Cells required by indoor spans or portals keep eager exact geometry even outside every footprint. Cold validation still checks
 unrelated acquired cells. Planner, validation and compiler workspace have separate lifetimes under the same byte

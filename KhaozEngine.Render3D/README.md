@@ -511,7 +511,7 @@ golden bake requires the managed renderer.
   use their own lists, which cannot be opened inside the frame's recording. Dependent buffer dispatches
   themselves can now share one list without a drain. The calls that refuse mid-frame
   are a mipped `LoadTexture`, `LoadSplatMaterial`, `LoadTileGroundMaterial`, `DebugReadShadowMap`,
-  `DebugReadSplatAlbedoMip`,
+  `DebugReadSplatAlbedoMip` on the managed renderer,
   `Render3DPreview.Capture`, `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion
   fences (its retire barrier submits). Every one of them frees whatever it had already built before it was
   refused, so catching the exception and moving the call costs nothing. **`Scene3D.Begin`'s refusal is

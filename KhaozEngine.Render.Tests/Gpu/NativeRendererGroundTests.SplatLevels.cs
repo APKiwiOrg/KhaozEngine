@@ -47,7 +47,9 @@ public sealed partial class NativeRendererGroundTests
             }
 
         Type? Refusal(Scene3D scene, Scene3D.SplatMaterialHandle material, int level, int layer) =>
-            Record.Exception(() => scene.ReadSplatAlbedoMip(material, level, layer, out _, out _))?.GetType();
+            Record.Exception(() => scene == managed
+                ? scene.DebugReadSplatAlbedoMip(material, level, layer, out _, out _)
+                : scene.ReadSplatAlbedoMip(material, level, layer, out _, out _))?.GetType();
         foreach (var (level, layer) in new[] { (-1, 0), (levels, 0), (0, -1) })
         {
             Assert.Equal(typeof(ArgumentOutOfRangeException), Refusal(managed, expected, level, layer));

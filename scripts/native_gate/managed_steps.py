@@ -56,10 +56,10 @@ class ManagedBuild(ManagedStep):
     def receipt(self):
         return None if self.details["tests"] else super().receipt()
 
-    def _built(self):
-        """The time of the newest assembly that any build of the worktree compiled."""
+    def _compiled(self):
+        """The assemblies that any build of the worktree compiled."""
         folders = (self.gate.root / posixpath.dirname(project) / "obj" / CONFIGURATION for project in self.gate.projects.graph)
-        return max((path.stat().st_mtime_ns for folder in folders for path in folder.glob("*/*.dll")), default=None)
+        return [path for folder in folders for path in folder.glob("*/*.dll")]
 
     def perform(self, log):
         gate, projects = self.gate, self.details["projects"]
@@ -67,7 +67,7 @@ class ManagedBuild(ManagedStep):
             raise StepFailed(f"MSBuild would compile {', '.join(strangers[:3])}, which Git does not hold")
         owner = gate.projects.owner
         renew(gate, "managed", [path for path in gate.tree.files if owner(path) or not path.startswith(("native/", "scripts/"))],
-              gate.tools.dotnet(), self._built(), lambda path: [owner(path)] if owner(path) else gate.projects.graph)
+              gate.tools.dotnet(), self._compiled(), lambda path: [owner(path)] if owner(path) else gate.projects.graph)
         solution = gate.state / f"{self.name.replace(' ', '-')}.slnx"
         gate.projects.write_solution(solution, projects)
         (gate.root / "local-feed").mkdir(exist_ok=True)

@@ -49,9 +49,9 @@ class NativeCompile(Step):
         started = time.monotonic()
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
         folder = gate.build_folder.folder
-        built = folder / ".ninja_log"
+        # Ninja builds everything that its log does not name.
         renew(gate, gate.preset, [path for path in gate.tree.files if path.startswith("native/")], digest(self.compiler(gate)),
-              built.stat().st_mtime_ns if built.exists() else None)
+              list(folder.glob(".ninja_log")))
         self._configure(log, folder)
         left = budget - (time.monotonic() - started) if budget else None
         if budget and left < budget / 3:

@@ -46,6 +46,17 @@ class Builds(GateCase):
                 self.assertIn("Plain.Tests ordinary", self.run_tests("managed"))
                 self.fixture.restore()
 
+    def test_a_build_that_the_gate_did_not_make_is_no_start(self):
+        for path, group in (("native/src/gpu/gpu.cpp", "native-tests"), ("KhaozEngine.Plain/Plain.cs", "managed")):
+            with self.subTest(path):
+                self.fixture.append(path, "// Another build\n")
+                self.assertEqual(self.run_tests(group), set())
+                self.move_in(path, FAULT)
+                for record in (self.fixture.root / "native/out/gate").glob("sources-*.json"):
+                    record.unlink()
+                self.assertNotEqual(self.run_tests(group), set())
+                self.fixture.restore()
+
     def test_a_file_whose_time_the_build_can_tell_keeps_it(self):
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
         self.build()

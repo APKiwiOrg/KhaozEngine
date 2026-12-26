@@ -415,7 +415,7 @@ become degenerate after rebasing emit no geometry. Trails draw the additive batc
 alpha batch. These three effects evaluate fog before the display post-process. Overlay meshes
 sort by view depth and upload their 128-byte matrix pairs in separate dynamic-offset slots.
 Native skips a stale mesh or texture key and drops resource sets for unloaded billboard textures
-at the next record, even when the billboard queue is empty.
+at the next successful record, even when the billboard queue is empty, or when the texture retires.
 
 ## Water column scene colour
 

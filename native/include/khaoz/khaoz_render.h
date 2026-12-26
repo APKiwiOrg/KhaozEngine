@@ -84,7 +84,10 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
     /* descriptor_value is the style row. expected is the sample count, actual is the range end. */
     KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
+    /* descriptor_value is the style row. expected and actual are minimum and supplied samples, */
+    /* or remaining capacity and requested segments when the total is too large. */
     KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
+    /* descriptor_value is the billboard row. expected and actual are minimum and supplied texture keys. */
     KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,

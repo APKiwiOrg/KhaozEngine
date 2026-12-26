@@ -1452,7 +1452,8 @@ then groups consecutive equal texture and blend pairs. Prepared images 66 and 67
 uses the current view's fog and billboard basis. The draws use the model target after the
 opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
 A cached set that names an unloaded texture leaves at the next successful record, including
-a view with no billboards.
+a view with no billboards, or when the asset retires. Refusal 83 puts the zero-based billboard
+row in `descriptor_value`, the minimum texture key in `expected` and the supplied key in `actual`.
 
 Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
 in world units, colours, shape and animation. The shape lanes carry core fraction of the
@@ -1468,6 +1469,9 @@ names a contiguous range of at least two samples and a blend (0 alpha, 1 additiv
 carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
 and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
 The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+Refusal 82 puts the zero-based style row in `descriptor_value`. For too few samples,
+`expected` is the minimum and `actual` is the supplied sample count. When all styles would
+exceed capacity, they are the remaining capacity and the number of segments requested by that row.
 
 Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
 world transform. They sort by absolute view depth, far to near, with submission order for

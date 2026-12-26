@@ -20,7 +20,7 @@ internal sealed class NativeUploadTestScene : IDisposable
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = Device.Factory.CreateFramebuffer(null, _colour);
         // The native renderer takes the provider's own device, so nothing counts what it uploads. A fake one stays managed.
-        var renderer = Device.Inner is INativeGpuToken ? RendererSelection.Resolve(null) : RendererKind.Managed;
+        var renderer = Device.Inner is INativeGpuToken ? RendererSelection.Resolve(Device.Inner, null) : RendererKind.Managed;
         Scene = new(renderer == RendererKind.Native ? Device.Inner : Device, _target.Outputs, renderer: renderer);
         Scene.Post.Starfield = false;
         Scene.Post.RenderWidth = 64;

@@ -1,6 +1,5 @@
 using System;
 using System.Numerics;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D
@@ -32,11 +31,9 @@ namespace KhaozEngine.Render3D
         public static Render3DCapture CaptureWithBackend(int width, int height, Action<Scene3D> setup,
             Action<Scene3D> drawFrame, int frames = 1, ShadowSettings? shadows = null)
         {
-            var renderer = RendererSelection.Resolve(null);
-            int renderedFrames = Math.Max(renderer == RendererKind.Native ? 2 : 1, frames);
             Render3DCapture capture = default;
-            Render3DSnapshotRunner.Capture(width, height, setup, (scene, _) => drawFrame(scene), renderedFrames,
-                (_, frame) => capture = frame, renderedFrames - 1, shadows, renderer);
+            Render3DSnapshotRunner.Capture(width, height, setup, (scene, _) => drawFrame(scene), frames,
+                (_, frame) => capture = frame, 0, shadows, finalFrameOnly: true);
             return capture;
         }
 

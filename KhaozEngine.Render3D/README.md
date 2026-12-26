@@ -22,10 +22,12 @@ windowed Vulkan fixture supplies native device, command list and framebuffer tok
 tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
 provider is available.
 
-An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
-The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
-another provider with `Native` selected raises `NativeRendererException` with
-`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
+An unrecognized value is ignored and logged once per process. The default today is `Managed`. If the engine
+default is changed to `Native`, devices without a native GPU token use `Managed` and log that choice once
+per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
+a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
+GPU backend. The scene keeps its renderer for its lifetime.
 
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.

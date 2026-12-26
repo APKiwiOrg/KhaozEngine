@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D
     {
         internal Scene3D(IGpuDevice gd, GpuOutputDescription targetOutput, ShadowSettings? initialShadows = null, KhaozEngine.Diagnostics.ILogger? shadowReconfigureLogger = null, bool requestLitVisibility = false, RendererKind? renderer = null, bool keepNativeUploads = false)
         {
-            RendererKind selected = RendererSelection.Resolve(renderer);
+            RendererKind selected = RendererSelection.Resolve(gd, renderer);
             if (selected == RendererKind.Managed)
                 LitReceiverRequirements.RequireSupportedDevice(gd);
             _gd = gd;

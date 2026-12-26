@@ -78,7 +78,7 @@ referenced directly or via `Game2D`/`Game3D`/`Server`:
   A build-log message surfaces the default so it is not silent.
 - `IncludeNativeLibrariesForSelfExtract=false` (unless pinned) when single-file publishing, so
   the GLFW, graphics-loader and OpenAL natives stay loose next to the apphost where the loader can find them
-  (bundling them self-extracting breaks boot with "GlfwPlatform - not applicable").
+  (bundling them self-extracting breaks boot on the Silk window host with "GlfwPlatform - not applicable").
 - Linux only: the host rid's native assets (GLFW and OpenAL Soft) are
   copied FLAT into the output directory on `build` and on a rid-agnostic `publish`. Silk.NET probes
   `runtimes/<distro rid>/native`, which nothing writes, so without this a Linux app cannot load any of them

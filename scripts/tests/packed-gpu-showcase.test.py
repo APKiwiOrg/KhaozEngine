@@ -1,22 +1,28 @@
 """Check packaged player evidence without launching a desktop."""
 
+from contextlib import redirect_stdout
 from copy import deepcopy
 import hashlib
 import importlib
+from io import StringIO
 import json
+import os
 from pathlib import Path
 import runpy
 import shutil
 import struct
 import sys
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
+from xml.etree import ElementTree as ET
 from zipfile import ZipFile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from packed_gpu_assets import CellRefusal, LIBRARIES, sha256
-from packed_gpu_gate_cells import opened
+from packed_gpu_gate_cells import opened, stock, write
+import packed_gpu_showcase_build as builder
 import packed_gpu_showcase_receipt as checker
 from packed_gpu_showcase_receipt import check_activity, check_device, check_receipt
 import packed_gpu_window
@@ -44,9 +50,19 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         self.addCleanup(fixture.doCleanups)
         self.root = fixture.root
         self.startup, (_, _, self.images, *_) = fixture.fixture("win32-lavapipe")
+        stock(self.startup)
         adapter = self.startup["started"]["adapter"]
         adapter.update(compute=True, maxColorAttachments=8, maxRenderTexture2DDimension=16384)
-        adapter["vulkan"]["presentation"].update(apiVersion=4206592, graphicsQueue=0, presentQueue=0)
+        adapter["vulkan"]["presentation"].update(apiVersion=4206592, graphicsQueue=0, presentQueue=0, completion="KhrFence")
+
+    def hardware(self):
+        started = self.startup["started"]
+        adapter = started["adapter"]
+        adapter.update(name="Hardware GPU", software=False)
+        adapter["vulkan"].update(driver="VkPhysicalDeviceProperties.driverVersion=2479161344")
+        adapter["vulkan"]["presentation"].update(driverId=4, instanceFeatures=3)
+        started["validation"].update(apiRequested=False, apiArmed=False)
+        return started, adapter, {"loader": {"path": r"C:\Windows\System32\vulkan-1.dll", "sha256": "5" * 64}}
 
     def test_only_hosted_allows_the_pinned_software_driver(self):
         check_device(self.startup, True, self.images, self.images)
@@ -59,20 +75,21 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             check_device(self.startup, True, changed, self.images)
         self.assertEqual("VULKAN_PROFILE", error.exception.reason)
 
-    def test_hardware_needs_the_actual_pinned_provider_and_present_support(self):
-        started = self.startup["started"]
-        adapter = started["adapter"]
-        adapter.update(name="Hardware GPU", software=False)
-        adapter["vulkan"].update(driver="hardware")
-        adapter["vulkan"]["presentation"].update(driverId=4, instanceFeatures=3)
-        started["validation"].update(apiRequested=False, apiArmed=False)
-        images = {"loader": {"path": r"C:\Windows\System32\vulkan-1.dll", "sha256": "5" * 64}}
+    def test_hardware_needs_the_engines_own_default_and_present_support(self):
+        started, adapter, images = self.hardware()
         check_device(self.startup, False, images, None)
         for obj, key, value, reason in (
-            (started, "selectionSource", "FallbackAfterFailure", "WRONG_PROVIDER"),
-            (started["device"], "type", "other", "WRONG_PROVIDER"),
+            (self.startup, "pin", "vulkan-native", "STOCK_DEFAULT"),
+            (self.startup, "backend", "Direct3D11Native", "STOCK_DEFAULT"),
+            (started, "selectionSource", "EnvironmentOverride", "STOCK_DEFAULT"),
+            (started, "selectionSource", "FallbackAfterFailure", "STOCK_DEFAULT"),
+            (started["provider"], "type", "KhaozEngine.Gpu.Vulkan.Internal.VulkanBackendProvider", "STOCK_DEFAULT"),
+            (started["device"], "type", "other", "STOCK_DEFAULT"),
             (adapter, "compute", False, "FEATURE_FLOOR"),
-            (adapter["vulkan"]["presentation"], "deviceFeatures", 0, "PRESENT_SUPPORT"),
+            (adapter, "name", "", "PRESENT_SUPPORT"),
+            (adapter["vulkan"]["presentation"], "instanceFeatures", 1, "PRESENT_SUPPORT"),
+            (adapter["vulkan"], "driver", "hardware", "DRIVER_VERSION"),
+            (adapter["vulkan"], "driver", "VkPhysicalDeviceProperties.driverVersion=0", "DRIVER_VERSION"),
             (images["loader"], "path", r"D:\test\vulkan-1.dll", "VULKAN_LOADER"),
         ):
             with self.subTest(key=key):
@@ -81,6 +98,28 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                     check_device(self.startup, False, images, None)
                 self.assertEqual(reason, error.exception.reason)
                 obj[key] = old
+
+    def test_a_receipt_names_its_present_completion_and_only_hosted_runs_demand_fences(self):
+        def refusal(hosted, images, **changes):
+            present = self.startup["started"]["adapter"]["vulkan"]["presentation"]
+            with patch.dict(present, changes):
+                try:
+                    check_device(self.startup, hosted, images, images)
+                except CellRefusal as error:
+                    return error.reason
+            return None
+
+        routes = {"KhrFence": 0x1f, "ExtFence": 0x2f, "QueueIdle": 0x4f}
+        for hosted in (True, False):
+            images = self.images if hosted else self.hardware()[2]
+            for completion, features in routes.items():
+                with self.subTest(hosted=hosted, completion=completion):
+                    self.assertEqual("VULKAN_PRESENT_FENCE" if hosted and completion == "QueueIdle" else None,
+                                     refusal(hosted, images, completion=completion, deviceFeatures=features))
+            for completion, features in ((None, 0x1f), ("QueueIdle", 0x1f), ("KhrFence", 0x4f), ("KhrFence", 0x3f),
+                                         (None, 0x0f), ("QueueIdle", 0x0f)):
+                with self.subTest(hosted=hosted, completion=completion, features=features):
+                    self.assertEqual("PRESENT_COMPLETION", refusal(hosted, images, completion=completion, deviceFeatures=features))
 
     def activity(self, hosted=False):
         rows = []
@@ -152,18 +191,24 @@ class ShowcaseEvidenceTests(unittest.TestCase):
         (player / "player.json").write_text(json.dumps(contract))
         player_hash = sha256(player / "player.json")
         self.startup["started"]["nativeModule"].update(path=r"C:\player\khaoz_native.dll", sha256=files[contract["native"]])
-        report = self.activity(True) | opened("silk") | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
+        report = self.activity(True) | self.ran(None) | dict(schema=1, profile="hosted-lavapipe", launch="abc", rid="win-x64",
             runtime=".NET 10.0.16", windowsBuild="10.0.26100", playerSha256=player_hash, bundle=contract,
             loaded=contract["managed"], runtimeModules={name: files[name] for name in ("coreclr.dll", "clrjit.dll")},
             startup=self.startup, windowsVulkan=self.images, playerPath=r"C:\player\KhaozEngine.Showcase.exe")
         path = self.root / "showcase.json"
 
-        def check(changed, host="silk", rid="win-x64"):
+        def check(changed, requested=None, rid="win-x64"):
             path.write_text(json.dumps(changed))
             with patch.object(checker, "host_rid", return_value=rid):
-                check_receipt(path, player, player_hash, host=host, hosted=True, images=self.images, launch="abc")
+                check_receipt(path, player, player_hash, requested=requested, hosted=True, images=self.images, launch="abc")
 
         return report, check
+
+    @staticmethod
+    def ran(requested):
+        """What a run records that asked for this window host, or for none."""
+        return opened(requested) | dict(environment={None: {}, "silk": dict(KE_WINDOW_PROVIDER="silk"),
+                                                     "sdl": dict(KE_WINDOW_PROVIDER="native")}[requested])
 
     def test_receipt_binds_the_launch_and_runtime_to_the_distributed_player(self):
         report, check = self.distributed()
@@ -204,10 +249,45 @@ class ShowcaseEvidenceTests(unittest.TestCase):
             self.assertEqual("PACKAGE_HASH", refusal("osx-arm64"))
             self.assertEqual(decoded, used)
 
+    def test_a_receipt_shows_the_variables_of_the_run_it_is_checked_as(self):
+        report, check = self.distributed()
+        for host in ("silk", "sdl"):
+            with patch.object(packed_gpu_window, "STOCK_HOST", host):
+                runs = {requested: report | self.ran(requested) for requested in (None, "silk", "sdl")}
+                for requested, control in runs.items():
+                    check(control, requested)
+                unset = runs[None]
+                for case, requested, changed in (
+                    ("stock run with its own host's variable", None, runs[host]),
+                    ("named host without a variable", host, unset),
+                    ("backend pin", None, unset | dict(environment=dict(KE_GRAPHICS_BACKEND="vulkan-native"))),
+                    ("blank backend pin", None, unset | dict(environment=dict(KE_GRAPHICS_BACKEND=""))),
+                    ("no record", None, {key: value for key, value in unset.items() if key != "environment"}),
+                ):
+                    with self.subTest(stock=host, case=case), self.assertRaises(CellRefusal) as error:
+                        check(changed, requested)
+                    self.assertEqual("PLAYER_ENVIRONMENT", error.exception.reason)
+
+    def test_a_hardware_run_holds_no_engine_variable_but_its_window_hosts(self):
+        def refusal(requested, hosted=False, **variables):
+            try:
+                checker.check_environment(dict(environment=variables), requested, hosted)
+            except CellRefusal as error:
+                return error.reason
+            return None
+
+        self.assertIsNone(refusal(None, VK_SDK_PATH=r"C:\VulkanSDK"))
+        self.assertIsNone(refusal("sdl", KE_WINDOW_PROVIDER="native", VK_SDK_PATH=r"C:\VulkanSDK"))
+        self.assertIsNone(refusal(None, hosted=True, KE_SHOWCASE_ROOM="3D"))
+        for requested, variables in ((None, dict(KE_RENDERER="native")), (None, dict(ke_renderer="native")),
+                                     ("sdl", dict(KE_WINDOW_PROVIDER="native", KE_VULKAN_VALIDATION=""))):
+            with self.subTest(requested=requested, variables=variables):
+                self.assertEqual("PLAYER_ENVIRONMENT", refusal(requested, **variables))
+
     def test_receipt_names_the_expected_window_host_on_that_hosts_route(self):
         report, check = self.distributed()
         for host, other in (("silk", "sdl"), ("sdl", "silk")):
-            control = report | opened(host)
+            control = report | self.ran(host)
             check(control, host)
             for reason, changed in (
                 ("WINDOW_HOST", {key: value for key, value in control.items() if key != "windowHost"}),
@@ -228,6 +308,81 @@ class ShowcaseEvidenceTests(unittest.TestCase):
                              ("sdl", {"silk": ("showcase-silk.json", "hosted-silk.json", "window-silk.log"), "sdl": plain})):
             with patch.object(packed_gpu_window, "STOCK_HOST", stock):
                 self.check_hosted_run(files)
+
+    def test_the_player_starts_once_without_variables_and_once_on_the_other_window_host(self):
+        evidence, publish, feed = (self.root / name for name in ("evidence", "player", "feed"))
+        for directory in (evidence, self.root / "player-cwd", feed):
+            directory.mkdir()
+        write(publish / "player.json", {})
+        manifest_hash = sha256(write(feed / "manifest.json", {}))
+        write(evidence / "handoff.json", dict(commit="abc", manifestSha256=manifest_hash, nativePackage="native.nupkg",
+                                              packageSha256="d" * 64, playerSha256=sha256(publish / "player.json")))
+        system = self.root / "windows/System32"
+        system.mkdir(parents=True)
+        for name in ("vulkan-1.dll", "driver.dll", "layer.dll"):
+            (system / name).write_bytes(name.encode())
+        icd = write(system / "icd.json", {"ICD": {"library_path": str(system / "driver.dll")}})
+        layer = write(system / "layer.json", {"layer": {"library_path": str(system / "layer.dll")}})
+        parent = dict(SYSTEMROOT=str(system.parent), GITHUB_SHA="abc", KE_WSI_LAVAPIPE_ICD=str(icd),
+                      KE_WSI_VALIDATION_MANIFEST=str(layer), KE_GRAPHICS_BACKEND="d3d11-native", KE_WINDOW_PROVIDER="other")
+        for stock_host, other, variable in (("silk", "sdl", "native"), ("sdl", "silk", "silk")):
+            launches, checks = {}, []
+
+            def start(command, cwd, env, **_):
+                launches[Path(command[0]).parent.name] = (command, env)
+                write(Path(command[0]).parent / "checks" / env["KE_PACKED_WINDOW_LAUNCH"] / "showcase.json", {})
+                return SimpleNamespace(returncode=0)
+
+            def accept(*_, requested, **__):
+                checks.append(requested)
+                return {"captures": [{"image": {"sha256": "e" * 64}}]}
+
+            for name in ("silk", "sdl"):
+                shutil.rmtree(self.root / f"run-{name}", ignore_errors=True)
+            with (self.subTest(stock=stock_host), patch.object(packed_gpu_window, "STOCK_HOST", stock_host),
+                  patch.dict(os.environ, parent), patch.object(RUNNER.subprocess, "run", start),
+                  patch.object(RUNNER, "check_receipt", accept), redirect_stdout(StringIO())):
+                for host in WINDOW_HOSTS:
+                    RUNNER.run_host(self.root, feed, manifest_hash, host)
+                variables = {run: (env.get("KE_GRAPHICS_BACKEND"), env.get("KE_WINDOW_PROVIDER"))
+                             for run, (_, env) in launches.items()}
+                self.assertEqual({f"run-{stock_host}": (None, None), f"run-{other}": (None, variable)}, variables)
+                self.assertEqual({None, other}, set(checks))
+                self.assertEqual({f"run-{stock_host}": "stock", f"run-{other}": other},
+                                 {run: command[command.index("--window-host") + 1] for run, (command, _) in launches.items()})
+
+    def test_the_build_prints_the_stock_session_with_the_players_own_hashes(self):
+        write(self.root / "player/player.json", {})
+        player = dict(commit="abc", nativePackage="native.nupkg", packageSha256="d" * 64, manifestSha256="e" * 64,
+                      managed={}, files={})
+        with (patch.object(RUNNER, "build", return_value=player), redirect_stdout(StringIO()) as output,
+              patch.object(sys, "argv", ["showcase", "build", "--feed", "f", "--manifest-sha256", "e" * 64,
+                                         "--work", str(self.root)])):
+            RUNNER.main()
+        command = output.getvalue().splitlines()[-1].split()
+        named = dict(zip(command[-14::2], command[-13::2]))
+        self.assertEqual({"--profile": "hardware", "--window-host": "stock", "--engine-commit": "abc",
+                          "--native-package": "native.nupkg", "--package-sha256": "d" * 64, "--manifest-sha256": "e" * 64,
+                          "--player-sha256": sha256(self.root / "player/player.json")}, named)
+
+    def test_the_player_is_a_console_program_so_a_refused_start_is_readable(self):
+        projects = (Path(builder.APP) / f"{builder.APP}.csproj", builder.PROJECTS[builder.QUALIFICATION], Path("Directory.Packages.props"))
+        with patch.object(builder.subprocess, "check_output", return_value="\0".join(map(str, projects)).encode()):
+            graph, _ = builder.prepare(self.root, self.root / "feed", "10.0.100", "25.0.0")
+        head = ET.parse(graph[builder.APP][0])
+        self.assertEqual("Exe", head.findtext("PropertyGroup/OutputType"))
+
+    def test_the_owner_checks_a_run_without_variables_by_naming_no_host(self):
+        _, adapter, _ = self.hardware()
+        report = {"windowHost": "sdl", "startup": self.startup}
+        for arguments, requested in (([], None), (["--host", "silk"], "silk")):
+            with (self.subTest(arguments=arguments), patch.object(RUNNER, "check_receipt", return_value=report) as check,
+                  patch.object(sys, "argv", ["showcase", "check", "--receipt", "r", "--player", "p", "--player-sha256", "h",
+                                             *arguments]), redirect_stdout(StringIO()) as output):
+                RUNNER.main()
+                self.assertEqual(requested, check.call_args.kwargs["requested"])
+                self.assertEqual({"adapter": adapter["name"], "driver": adapter["vulkan"]["driver"], "presentCompletion": "KhrFence"},
+                                 json.loads(output.getvalue().splitlines()[-1]))
 
     def check_hosted_run(self, files):
         evidence = self.root / "evidence"

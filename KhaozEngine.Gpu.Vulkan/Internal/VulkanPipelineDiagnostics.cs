@@ -20,6 +20,7 @@ internal interface IVulkanPipelineDiagnosticsSource
 /// <summary>Cold collection. Native materialization is admitted by a frozen per-read request.</summary>
 internal sealed class VulkanPipelineDiagnostics
 {
+    internal const string EnvVarName = "KE_VULKAN_PIPELINE_DIAGNOSTICS";
     internal static VulkanPipelineDiagnostics Production { get; } = new(false, false, false, null, "validation=unknown,statistics=off");
     internal static readonly GpuPipelineCompilerReadRequest MaximumRequest = new(64, 256, 16384, 256, 16384, 4);
     readonly bool _requested, _extension, _feature;

@@ -96,6 +96,7 @@ public sealed partial class AppWindowDisposalTests
         window.Resize(windowed.Width, windowed.Height);
 
         Maximize(id);
+        Assert.Equal(HostWindowState.Maximized, window.HostState.State);
         window.WindowMode = WindowMode.BorderlessFullscreen;
         AssertCovers(monitors[0], window);
         window.WindowMode = WindowMode.Windowed;

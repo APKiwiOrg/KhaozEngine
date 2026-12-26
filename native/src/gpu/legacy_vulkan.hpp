@@ -40,7 +40,6 @@ khaoz_status commands_draw_indexed(khaoz_gpu_handle owner, khaoz_gpu_handle comm
                                    const khaoz_gpu_draw_indexed_desc* draw, khaoz_gpu_refusal* refusal);
 khaoz_status device_describe(khaoz_gpu_handle id, khaoz_gpu_device_info* info, khaoz_gpu_refusal* refusal);
 khaoz_status device_describe_v2(khaoz_gpu_handle id, khaoz_gpu_device_info_v2* info, khaoz_gpu_refusal* refusal);
-khaoz_status device_read_counters(khaoz_gpu_handle id, khaoz_gpu_device_counters* counters, khaoz_gpu_refusal* refusal);
 khaoz_status device_wait(khaoz_gpu_handle id, uint64_t timeout_ns, uint32_t* completed, khaoz_gpu_refusal* refusal);
 khaoz_status device_drain_for_close(khaoz_gpu_handle id, uint64_t timeout_ns, khaoz_gpu_refusal* refusal);
 khaoz_status device_destroy(khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);
@@ -52,6 +51,10 @@ khaoz_status graphics_pipeline_create_v2(khaoz_gpu_handle owner, const khaoz_gpu
                                          khaoz_gpu_refusal* refusal);
 khaoz_status device_describe_diagnostics(khaoz_gpu_handle owner, khaoz_gpu_device_diagnostic_info* result,
                                          khaoz_gpu_refusal* refusal);
+khaoz_status device_seed_pipeline_cache(khaoz_gpu_handle owner, const uint8_t* bytes, uint64_t byte_count,
+                                        khaoz_gpu_refusal* refusal);
+khaoz_status device_read_pipeline_cache(khaoz_gpu_handle owner, uint8_t* bytes, uint64_t byte_capacity,
+                                        khaoz_gpu_pipeline_cache_info* result, khaoz_gpu_refusal* refusal);
 khaoz_status commands_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal);
 khaoz_status fence_create(khaoz_gpu_handle owner, khaoz_gpu_handle* id, khaoz_gpu_refusal* refusal);
 khaoz_status commands_begin(khaoz_gpu_handle owner, khaoz_gpu_handle id, khaoz_gpu_refusal* refusal);

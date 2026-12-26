@@ -89,6 +89,17 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// family zero.</summary>
         internal const uint NoQueueFamily = uint.MaxValue;
 
+        /// <summary>Counts the physical devices, with zero for a loader whose drivers report none.</summary>
+        internal static Result Count(Vk vk, Instance instance, out uint count)
+        {
+            uint reported = 0;
+            Result counted = vk.EnumeratePhysicalDevices(instance, &reported, null);
+            // The Khronos loader fails the count this way when its drivers report no device.
+            bool none = counted == Result.ErrorInitializationFailed;
+            count = none ? 0 : reported;
+            return none ? Result.Success : counted;
+        }
+
         /// <summary>Read one physical device.</summary>
         internal static VulkanPhysicalDeviceRead Read(Vk vk, PhysicalDevice device)
         {

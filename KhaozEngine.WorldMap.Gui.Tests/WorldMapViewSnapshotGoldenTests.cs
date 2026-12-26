@@ -1,10 +1,12 @@
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render2D;
 using KhaozEngine.WorldMap;
 using KhaozEngine.WorldMap.Gui;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace KhaozEngine.Tests.WorldMap.Gui;
 
@@ -17,7 +19,7 @@ public sealed class WorldMapGpuFactAttribute : FactAttribute
 }
 
 [Collection("WorldMapSnapshotGpu")]
-public sealed class WorldMapViewSnapshotGoldenTests
+public sealed class WorldMapViewSnapshotGoldenTests(ITestOutputHelper output)
 {
     // Earlier draws name evicted chunks and the placeholder pixel after view disposal.
     [WorldMapGpuFact]
@@ -64,6 +66,8 @@ public sealed class WorldMapViewSnapshotGoldenTests
             context.Batch.End();
         });
 
+        // The Vulkan suite receipt reads this line, because this host ignores the provider variable.
+        output.WriteLine($"KE_GPU_STOCK_PROVIDER {GpuBackendProviders.Require(GpuBackendSelector.Select()).GetType().Name}");
         Assert.Equal(128 * 64 * 4, rgba.Length);
         int left = (32 * 128 + 8) * 4;
         int right = (32 * 128 + 120) * 4;

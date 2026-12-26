@@ -104,7 +104,7 @@ internal sealed unsafe partial class CppGpuFactory
             };
             int status = khaoz_gpu_graphics_pipeline_create_v2(device.Handle, &desc, &witness, &handle, &refusal);
             CheckPipelineDescriptor(in refusal, shaders.Program.Id);
-            Check(status, in refusal, nameof(CreateGraphicsPipeline),
+            device.Check(status, in refusal, nameof(CreateGraphicsPipeline),
                 refusal.subject == desc.program ? "shaders" : refusal.subject != 0 ? "layout" : nameof(d));
             return new CppGpuPipeline(device, handle, construction);
         }
@@ -232,6 +232,8 @@ internal sealed unsafe partial class CppGpuFactory
 internal sealed partial class CppGpuPipeline(CppGpuDevice owner, ulong handle, GpuPipelineConstructionIdentity construction)
     : CppGpuDiagnosticPipeline(owner, handle, "graphics pipeline", construction), IGpuPipeline, IGpuBudgetedPipelineDiagnostics
 {
+    internal ulong HandleOrNone => HandleOrZero;
+
     internal ulong HandleForBinding
     {
         get

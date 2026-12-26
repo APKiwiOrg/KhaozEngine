@@ -35,11 +35,7 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     internal static class MetalValidationConsoleLogging
     {
-        /// <summary>Every type in the native Metal backend is named <c>Metal*</c> and <c>Log.For&lt;T&gt;</c> uses
-        /// <c>typeof(T).Name</c>, so this prefix admits exactly that backend's categories:
-        /// <c>MetalGpuDevice</c>, <c>MetalDeviceLossLatch</c>, <c>MetalCompletionHandler</c>,
-        /// <c>MetalPresentBoundary</c>, <c>MetalTimeline</c>, <c>MetalBackendProvider</c> and their
-        /// siblings.</summary>
+        /// <summary>What this seam's own category starts with, one of <see cref="MetalValidationRecording.CategoryPrefixes"/>.</summary>
         internal const string CategoryPrefix = "Metal";
 
         /// <summary>The category this seam announces itself under. Prefixed, so the one line it writes survives
@@ -93,7 +89,7 @@ namespace KhaozEngine.Tests.Gpu
 
             return $"{armed} {verb} tier '{arming.Armed}' in "
                 + "this process's LAUNCH environment, so this test host configured a console sink for log "
-                + $"categories starting with '{CategoryPrefix}' at Info and above. The native Metal backend's own "
+                + $"categories starting with '{string.Join("' or '", MetalValidationRecording.CategoryPrefixes)}' at Info and above. The native Metal backend's own "
                 + "lines therefore reach this log: the armed-tier and device-class report from MetalGpuDevice, "
                 + "and every failed command buffer from MetalDeviceLossLatch ('A native Metal command buffer "
                 + "FAILED'). Metal's own validation output is independent of this and arrives on the runtime's "

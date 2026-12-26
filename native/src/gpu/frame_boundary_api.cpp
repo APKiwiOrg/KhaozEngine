@@ -1,4 +1,5 @@
 #include "backend_device.hpp"
+#include "device_loss.hpp"
 #include "dispatch.hpp"
 #include "validation_delivery.hpp"
 
@@ -27,7 +28,10 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary(khaoz_gpu_handle owner, 
     return khaoz::gpu::call(refusal, [&] {
         khaoz::gpu::validation_delivery::require_outside(owner);
         const auto backend = khaoz::gpu::registry().get<khaoz::gpu::backend_device>(0, owner, KHAOZ_GPU_KIND_DEVICE);
-        backend->frame_boundary(owner);
+        if (khaoz::gpu::end_on_loss(owner, refusal, [&] { backend->frame_boundary(owner); }))
+            return;
+        if (const auto lost = backend->take_surface_loss(); lost && refusal != nullptr)
+            *refusal = *lost;
     });
 }
 
@@ -45,7 +49,7 @@ khaoz_status KHAOZ_CALL khaoz_gpu_device_frame_boundary_with_trace(khaoz_gpu_han
 #if defined(__APPLE__)
         if (backend->legacy_route() == legacy_backend::metal_native) {
             const auto device = std::static_pointer_cast<khaoz::metal::device>(backend);
-            device->frame_boundary_trace(owner, &arm);
+            end_on_loss(owner, refusal, [&] { device->frame_boundary_trace(owner, &arm); });
             return;
         }
 #endif

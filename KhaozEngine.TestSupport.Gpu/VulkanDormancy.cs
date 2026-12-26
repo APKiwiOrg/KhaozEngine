@@ -1,6 +1,6 @@
 using System;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -46,7 +46,20 @@ namespace KhaozEngine.Tests.Gpu
             if (GpuBackendSelector.IsBackendSupported(GpuBackendKind.VulkanNative)) return true;
             if (!IsRequired) return false;
 
-            throw new InvalidOperationException(RefusalMessage(VulkanSupportProbe.MissingRequirement()));
+            throw new InvalidOperationException(RefusalMessage(MissingRequirement()));
+        }
+
+        static string? MissingRequirement()
+        {
+            try
+            {
+                using var device = GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless().Device;
+                return null;
+            }
+            catch (Exception refusal)
+            {
+                return (refusal as VulkanBackendCreationUnsupportedException)?.MissingRequirement ?? refusal.Message;
+            }
         }
 
         /// <summary>
@@ -54,9 +67,7 @@ namespace KhaozEngine.Tests.Gpu
         /// assertable on a machine with no Vulkan loader, which is every machine that will ever be in a position
         /// to review this file.
         /// </summary>
-        /// <param name="probeAnswer">What <c>VulkanSupportProbe.MissingRequirement</c> said, or null when it
-        /// found nothing missing, which on this path means the refusal came from somewhere other than the
-        /// requirement walk.</param>
+        /// <param name="probeAnswer">What the registered provider refused with, or null when it opened a device.</param>
         internal static string RefusalMessage(string? probeAnswer)
             => $"{RequiredVariable}=1 says this leg must have a native Vulkan device, and the backend's own "
                 + "functional probe refused this machine: "

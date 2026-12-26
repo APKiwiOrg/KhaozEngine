@@ -695,10 +695,8 @@ TEST_SUITE("GpuCocoaAttachment") {
                 REQUIRE(has_appkit_layer(view));
             }
             if (retry) {
-                const auto closed = khaoz_gpu_device_destroy(token, &refusal);
-                CHECK(closed == (device_loss ? KHAOZ_ERROR_FAULTED : KHAOZ_OK));
-                if (device_loss)
-                    CHECK(refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST);
+                CHECK(khaoz_gpu_device_destroy(token, &refusal) == KHAOZ_OK);
+                CHECK(refusal.reason == (device_loss ? KHAOZ_GPU_REASON_DEVICE_LOST : KHAOZ_GPU_REASON_NONE));
             }
             CHECK_FALSE(host.held);
             CHECK(host.released_on_main);

@@ -12,7 +12,7 @@ struct compute_program {
 class compute_pipeline {
   public:
     compute_pipeline(const VolkDeviceTable& api, VkDevice device, std::shared_ptr<const pipeline_layout> sets,
-                     const shader_stage& shader);
+                     VkPipelineCache cache, const shader_stage& shader);
     ~compute_pipeline();
     compute_pipeline(const compute_pipeline&) = delete;
     compute_pipeline& operator=(const compute_pipeline&) = delete;

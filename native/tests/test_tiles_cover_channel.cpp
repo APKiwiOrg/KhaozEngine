@@ -524,14 +524,10 @@ TEST_SUITE("tiles_cover_channel") {
                 layer.spacing = sound ? 100.0F : 0.0F;
                 auto world = cover::planted_world({home}, {layer});
                 world.header.tile_size = metres;
-                const auto refusal = refused_key(world);
-                if (accepted && sound) {
-                    CHECK_FALSE(refusal.has_value());
-                } else {
-                    CHECK(refusal.has_value());
-                    if (refusal)
-                        CHECK(*refusal == tile_key(accepted ? foliage_kind : geometry_kind));
-                }
+                const auto refused = refused_key(world);
+                CHECK(refused.has_value() != (accepted && sound));
+                if (refused)
+                    CHECK((*refused == tile_key(accepted ? foliage_kind : geometry_kind)));
             }
         }
     }

@@ -5,6 +5,7 @@
 #include "framebuffer.hpp"
 #include "geometry_bindings.hpp"
 #include "gpu/backend_device.hpp"
+#include "gpu/device_loss.hpp"
 #include "graphics_draw_state.hpp"
 #include "graphics_pipeline.hpp"
 #include "image_layout_tracker.hpp"
@@ -52,6 +53,9 @@ struct adapter {
     std::optional<surface_admission> presentation;
 };
 
+VkResult enumerate_adapters(const VolkInstanceTable&, VkInstance, uint32_t* count, VkPhysicalDevice* devices);
+[[noreturn]] void refuse_no_devices();
+
 class device;
 class texture;
 class compute_pipeline;
@@ -62,6 +66,9 @@ struct timestamp_submission;
 class recording {
   public:
     explicit recording(device& owner);
+    // A list begun on a lost device has no command buffer, because no command reaches it.
+    struct dropped {};
+    recording(device& owner, dropped);
     ~recording();
     recording(const recording&) = delete;
     recording& operator=(const recording&) = delete;
@@ -104,6 +111,8 @@ class recording {
 
     void initialize(const std::shared_ptr<texture>& target);
     void retain(std::shared_ptr<const void> resource);
+    void retain_set(const std::shared_ptr<const resource_set>& set);
+    void list_buffer(const std::shared_ptr<buffer>& resource);
     void transition_texture(const texture& target, VkImageSubresourceRange range, image_use use);
     void upload_texture(const std::shared_ptr<texture>& target, texture_plane plane, VkOffset2D offset,
                         VkExtent2D extent, const void* data, uint32_t length);
@@ -118,7 +127,8 @@ class recording {
     bool updates_all_uniform_frames() const noexcept { return updates_all_uniform_frames_; }
 
     VkCommandBuffer commands{};
-    std::unordered_set<std::shared_ptr<buffer>> buffers;
+    // May name a buffer twice, when another recording listed it in between.
+    std::vector<std::shared_ptr<buffer>> buffers;
 
   private:
     void note_uniform_segment(uint32_t frame) noexcept { uniform_segments_ |= uint32_t{1} << frame; }
@@ -132,7 +142,9 @@ class recording {
     void clear_active_attachment(const VkClearAttachment& clear, VkExtent2D extent);
     void begin_rendering();
     void prepare_rendering();
-    void prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    // Returns the slots whose shader accesses the draw adds, for note_draw.
+    uint32_t prepare_draw(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed = nullptr);
+    void note_draw(uint32_t slots);
     void require_geometry(const geometry_draw& draw, const khaoz_gpu_draw_indexed_desc* indexed) const;
     void flush_geometry();
     void finish_rendering();
@@ -153,6 +165,8 @@ class recording {
     geometry_bindings geometry_;
     std::vector<std::shared_ptr<buffer>> upload_chunks_;
     std::unordered_set<std::shared_ptr<const void>> retained_resources_;
+    inline static std::atomic_uint64_t last_id_{};
+    const uint64_t id_{++last_id_};
     std::shared_ptr<timestamp_submission> timestamp_submission_;
     std::shared_ptr<vulkan_timestamp_pool> timestamp_tail_;
     khaoz_gpu_handle timestamp_tail_token_{};
@@ -189,6 +203,8 @@ class device final : public gpu::backend_device {
     void require_call(khaoz_gpu_handle owner) override;
     khaoz_gpu_framebuffer_info describe_framebuffer(gpu::framebuffer_query query) override;
     void frame_boundary(khaoz_gpu_handle owner) override;
+    std::optional<khaoz_gpu_refusal> take_surface_loss() noexcept override;
+    void read_native_memory(khaoz_gpu_handle owner, khaoz_gpu_device_memory& memory) override;
     gpu::resolve_textures inspect_resolve(gpu::resolve_recording target,
                                           const khaoz_gpu_texture_resolve_desc& request) override;
     void resolve(gpu::resolve_recording target, const khaoz_gpu_texture_resolve_desc& request) override;
@@ -223,6 +239,10 @@ class device final : public gpu::backend_device {
     std::shared_ptr<const framebuffer> resolve_framebuffer(khaoz_gpu_handle id) const;
     void require_current_frame(const recording& work, khaoz_gpu_handle commands) const;
     VkQueue present_queue() const noexcept { return present_queue_; }
+    bool has_present_fences() const noexcept {
+        return physical.presentation && physical.presentation->fence_extension != nullptr;
+    }
+    VkResult wait_for_present_queue();
     void bind_token(khaoz_gpu_handle token, gpu::device_counter_values* counters = nullptr) noexcept {
         token_ = token;
         counters_ = counters;
@@ -241,8 +261,10 @@ class device final : public gpu::backend_device {
     bool acquire_timestamp_call() noexcept override;
     void release_timestamp_call() noexcept override;
     void require_resolve_recording(gpu::resolve_recording recording) override;
-    void require_live() const;
     void require_open() const;
+    // Admits a lost device, whose objects stay valid for every call that submits nothing.
+    void require_operational() const;
+    void require_live() const;
     bool is_closing() const { return activity_.closing(); }
     uint64_t completed() const { return completed_.load(); }
     bool is_lost() const { return fault() == VK_ERROR_DEVICE_LOST; }
@@ -253,15 +275,18 @@ class device final : public gpu::backend_device {
         std::unique_lock queue(submission_gate, std::try_to_lock);
         if (!queue) {
             while_unlocked(lock, [&] { queue.lock(); });
-            require_live();
+            require_operational();
         }
         require_queue_available();
+        // Nothing submits this work again, so keeping it would only hold its uploads.
+        if (is_lost())
+            return;
         while_unlocked(lock, [&] {
             if (texture_setup_ == nullptr)
                 texture_setup_ = std::make_shared<recording>(*this);
             record(*texture_setup_);
         });
-        require_live();
+        require_operational();
     }
     void require_image_support(const VkImageCreateInfo& image) const;
     bool supports_color_blend(VkFormat format) const;
@@ -305,7 +330,8 @@ class device final : public gpu::backend_device {
     shader_module_cache shader_modules{api, handle};
     resource_layout_cache descriptor_layouts{api, handle};
     pipeline_layout_cache pipeline_layouts{api, handle};
-    graphics_pipeline_compiler pipelines{api, handle};
+    pipeline_cache cached_pipelines{api, handle};
+    graphics_pipeline_compiler pipelines{api, handle, cached_pipelines};
     descriptor_pools descriptors;
     VmaAllocator allocator{};
     adapter physical{};
@@ -363,6 +389,9 @@ class device final : public gpu::backend_device {
     void withdraw_window_generation();
     void collect_window_generations();
     void ensure_window_orphan();
+    const char* present_completion_call() const noexcept {
+        return has_present_fences() ? "vkWaitForFences" : "vkQueueWaitIdle";
+    }
     void close_window_frames();
     [[noreturn]] void refuse_window_close_retry(VkResult result, const char* call) const;
     struct timeline_wait {
@@ -385,7 +414,7 @@ class device final : public gpu::backend_device {
     bool retire_recordings(uint64_t cutoff, gate_access access = gate_access::blocking) noexcept;
     std::optional<VkResult> retire_recordings(uint64_t cutoff, gate_access access,
                                               host_completion_budget budget) noexcept;
-    void publish_fault(VkResult result);
+    void publish_fault(VkResult result, const char* call);
     VkResult fault() const;
     void report_driver_failure(const char* operation, VkResult result) noexcept;
 

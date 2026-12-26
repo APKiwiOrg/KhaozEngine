@@ -1,6 +1,8 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Platform;
 using KhaozEngine.Tests.Native;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -22,18 +24,66 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("startup-missing-metrics-export", "khaoz_native_platform_partial_fixture")]
     [InlineData("startup-provider-missing-export", "khaoz_native_platform_fixture")]
     public Task Native_startup_refusal_names_only_library_failures(string scenario, string? library) =>
-        RunWithLibrary(scenario, library);
+        RunOnStockHost(scenario, library);
 
     internal static void ReplayUnsupportedRid()
     {
         const string rid = "linux-musl-x64";
         // RuntimeInformation caches the host's RUNTIME_IDENTIFIER property on its first read.
         AppContext.SetData("RUNTIME_IDENTIFIER", rid);
+        Assert.Equal(WindowHost.Silk, WindowHostChoice.Current.Host);
+        Environment.SetEnvironmentVariable("KE_WINDOW_PROVIDER", "native");
         VerifyStartupRefusal(OpenWindow, new(NativeWindowBackendStatus.UnsupportedRid, rid, NativeTestAbi.Current, null));
     }
 
-    internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi) =>
-        VerifyStartupRefusal(OpenWindow, LibraryFailure(status, actualAbi));
+    internal static void ReplayStartupRefusal(NativeWindowBackendStatus status, uint? actualAbi)
+    {
+        // On the Silk host the calls below would open a real window.
+        Assert.Equal(WindowHost.Sdl, WindowHostChoice.Current.Host);
+        var expected = new NativeWindowBackendFailure(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);
+        VerifyStartupRefusal(OpenWindow, expected);
+        VerifyStartupRefusal(OpenScaledWindow, expected);
+        Assert.Empty(LoadedImages.Named("glfw"));
+    }
+
+    [NativeTheory]
+    [InlineData("host-choice-window")]
+    [InlineData("host-choice-scaled")]
+    public Task Choosing_a_host_and_refusing_an_unknown_one_loads_no_window_library(string scenario) => Run(scenario, fixture: false);
+
+    internal static void ReplayHostChoice(bool scaled)
+    {
+        Func<AppWindow> open = scaled ? OpenScaledWindow : OpenWindow;
+        const string variable = "KE_WINDOW_PROVIDER";
+        foreach (string? value in new[] { null, "silk", "native" })
+        {
+            Environment.SetEnvironmentVariable(variable, value);
+            Assert.NotNull(WindowHostChoice.Current.Host);
+        }
+
+        const string unknown = " Sdl3 ";
+        Environment.SetEnvironmentVariable(variable, unknown);
+        Assert.Null(WindowHostChoice.Current.Host);
+        Assert.Equal((0, 0), AppWindow.PrimaryScreenSize());
+        Assert.False(WindowsConsole.AttachAttempted);
+        VerifyRefused();
+        // A WinExe has no console, so the refusal is lost unless the attach came first.
+        Assert.True(WindowsConsole.AttachAttempted);
+
+        Environment.SetEnvironmentVariable(variable, "native");
+        VerifyRefused();
+        Assert.Empty(LoadedImages.Named("khaoz_native", "glfw"));
+
+        Assert.Equal(NativeProbeStatus.Ready, NativeLibraryGate.Probe().Status);
+        Assert.Single(LoadedImages.Named("khaoz_native", "glfw"));
+
+        void VerifyRefused()
+        {
+            var refusal = Assert.Throws<NativeWindowException>(open);
+            Assert.Equal(WindowPlatformFailureReason.UnknownProvider, refusal.Reason);
+            Assert.Equal(unknown, refusal.RequestedProvider);
+        }
+    }
 
     internal static void ReplayMissingMetricsExport()
     {
@@ -64,8 +114,7 @@ public sealed partial class AppWindowDisposalTests
 
     static AppWindow OpenWindow() => new(RefusedTitle, 64, 48);
 
-    static NativeWindowBackendFailure LibraryFailure(NativeWindowBackendStatus status, uint? actualAbi) =>
-        new(status, RuntimeInformation.RuntimeIdentifier, NativeTestAbi.Current, actualAbi);
+    static AppWindow OpenScaledWindow() => AppWindow.Scaled(RefusedTitle, 64, 48);
 
     static void VerifyStartupRefusal(Func<AppWindow> open, NativeWindowBackendFailure expected)
     {

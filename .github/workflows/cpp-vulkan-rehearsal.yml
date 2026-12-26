@@ -166,7 +166,8 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The software driver of Ubuntu 22.04 lacks the present fences of a C++ window, the one of 24.04 has them.
+  # The lavapipe of Ubuntu 22.04 lacks present fences, so the job above shows windows that wait for an idle present
+  # queue. On 24.04 the driver and both loaders have the fences, and the same windows have to use them.
   window:
     needs: prepare
     name: REHEARSAL / linux window
@@ -180,7 +181,7 @@ jobs:
         with:
           name: cpp-vulkan-bundle-linux
           path: ${{ runner.temp }}
-      - name: Open the windows with the loader of the archive
+      - name: Open the windows over present fences
         shell: bash
         run: |
           set -euo pipefail
@@ -194,7 +195,7 @@ jobs:
           test -f "$icd"
           export VK_DRIVER_FILES="$icd"
           tool="$BUNDLE_ROOT/source/scripts/vulkan-hardware.py"
-          python3 -B "$tool" begin rehearsal --minutes 15
+          python3 -B "$tool" begin rehearsal --minutes 15 --fences
           python3 -B "$tool" adapter
           python3 -B "$tool" window
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

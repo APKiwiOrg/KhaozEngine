@@ -34,6 +34,7 @@ void Window::enqueue(khaoz_platform_event event, std::string_view utf8) {
 void Window::lose_input() {
     overrun_ = true;
     pending_.clear();
+    finger_.reset();
 }
 
 khaoz_status Window::poll(const khaoz_platform_poll_request& request, khaoz_platform_poll_result& result,

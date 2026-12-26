@@ -14,8 +14,12 @@ std::vector<uint8_t> map_pixels(const device& gpu, texture_handle staging, const
     std::vector<uint8_t> pixels(static_cast<size_t>(row_bytes * desc.height));
     const auto owner = gpu.borrow().id();
     khaoz_gpu_texture_mapping mapping{};
-    detail::checked(operation::map_texture, khaoz_gpu_texture_try_map, owner, staging.id(), token{}, KHAOZ_GPU_MAP_READ,
-                    &mapping);
+    const auto mapped = detail::call(operation::map_texture, khaoz_gpu_texture_try_map, owner, staging.id(), token{},
+                                     KHAOZ_GPU_MAP_READ, &mapping);
+    mapped.check();
+    // Metal still maps after a loss, but the copy into these bytes never finished.
+    if (mapped.refusal.reason == KHAOZ_GPU_REASON_DEVICE_LOST)
+        throw error{operation::map_texture, KHAOZ_ERROR_FAULTED, mapped.refusal};
     if (mapping.data == nullptr)
         throw std::runtime_error("Synchronous texture readback returned no mapped bytes");
 

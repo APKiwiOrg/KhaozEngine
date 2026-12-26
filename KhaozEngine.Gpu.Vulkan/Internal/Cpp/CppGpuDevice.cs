@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Threading;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Native.Interop;
 using static KhaozEngine.Gpu.Vulkan.Internal.Cpp.CppGpuCall;
@@ -13,16 +14,19 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 {
     ulong INativeGpuToken.NativeToken => Volatile.Read(ref _handle);
 
+    static readonly ILogger SurfaceLog = Log.For<VulkanPresentBoundary>();
+
     ulong _handle;
     Queue<ulong>? _deferredChildReleases;
     readonly bool _softwareAdapter;
     readonly CppValidationDelivery? _validation;
 
     internal CppGpuDevice(ulong handle, CppValidationDelivery? validation, GpuPipelineDiagnosticRequest diagnostics,
-        VulkanValidationMode validationMode, bool frameFixture = false)
+        VulkanValidationMode validationMode, string? pipelineCache, bool frameFixture = false)
     {
         _handle = handle;
         _validation = validation;
+        PipelineCache = CppPipelineCache.Open(handle, pipelineCache);
         var current = Describe();
         var info = current.legacy;
         Capabilities = CppGpuCapabilityRead.Read(in current);
@@ -48,6 +52,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 
     internal bool SupportsExplicitResolve { get; }
     internal bool SupportsPipelineDiagnostics { get; }
+    internal CppPipelineCache? PipelineCache { get; }
 
     internal object Lifetime { get; } = new();
     internal ulong Handle
@@ -68,8 +73,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
         {
             lock (Lifetime)
             {
-                string? loss = !IsDisposed && !IsDisposing && Describe().legacy.device_lost != 0 ? "Vulkan device lost" : null;
-                return new GpuDeviceDiagnostics(_softwareAdapter, loss);
+                return new GpuDeviceDiagnostics(_softwareAdapter, ReadLossReason());
             }
         }
     }
@@ -116,6 +120,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
 
         try
         {
+            PipelineCache?.Persist(handle, windowed: SwapchainFramebuffer is not null);
             khaoz_gpu_refusal refusal;
             Check(khaoz_gpu_device_destroy(handle, &refusal), in refusal, nameof(Dispose));
             lock (Lifetime)
@@ -256,7 +261,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
         var buffer = CppGpuResource.Require<CppGpuBuffer>(staging, nameof(staging), nameof(Map));
         void* mapped;
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_buffer_map(Handle, buffer.Handle, (uint)mode, &mapped, &refusal),
+        CheckMap(khaoz_gpu_buffer_map(Handle, buffer.Handle, (uint)mode, &mapped, &refusal),
             in refusal, nameof(Map), nameof(staging));
         return new((nint)mapped, buffer.SizeInBytes, buffer.SizeInBytes);
     }
@@ -282,7 +287,7 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
                 (uint)destination.Length, &completed, &refusal);
             string parameter = refusal.subject == completionHandle
                 && refusal.actual_kind == (uint)khaoz_gpu_kind.KHAOZ_GPU_KIND_FENCE ? nameof(completion) : nameof(staging);
-            Check(status, in refusal, nameof(TryReadBuffer), parameter);
+            CheckMap(status, in refusal, nameof(TryReadBuffer), parameter);
         }
         return completed != 0;
     }
@@ -291,6 +296,8 @@ internal unsafe partial class CppGpuDevice : IGpuDevice, IGpuFencedReadback, IGp
     {
         khaoz_gpu_refusal refusal;
         Check(khaoz_gpu_device_frame_boundary(Handle, &refusal), in refusal, nameof(Present));
+        if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_WINDOW_SURFACE_LOST)
+            SurfaceLog.Error(VulkanPresentBoundary.SurfaceLostMessage(Marshal.PtrToStringUTF8((nint)refusal.driver_call)!));
         if (SwapchainFramebuffer is not null)
             _validation?.ThrowIfLatched(nameof(Present));
     }

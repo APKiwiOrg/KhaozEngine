@@ -16,7 +16,7 @@ internal static class CppNativeExports
         catch (NativeLibraryUnavailableException ex)
         {
             throw new VulkanBackendCreationUnsupportedException(VulkanBackendCreationRefusal.NativeLibraryUnavailable,
-                "The native Vulkan candidate cannot load the shared native runtime.", ex)
+                "The native Vulkan backend cannot load the shared native runtime.", ex)
             {
                 RuntimeIdentifier = ex.RuntimeIdentifier,
                 ExpectedAbi = ex.ExpectedAbi,

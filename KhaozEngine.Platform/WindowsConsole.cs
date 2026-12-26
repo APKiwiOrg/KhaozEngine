@@ -43,6 +43,12 @@ namespace KhaozEngine.Platform
             }
         }
 
+        /// <summary>Whether this process has used its one attach attempt.</summary>
+        internal static bool AttachAttempted
+        {
+            get { lock (gate) return attempted; }
+        }
+
         /// <summary>
         /// Attach the process to its parent's console (once) and rewire <see cref="Console.Out"/>/<see cref="Console.Error"/>
         /// to it, so a <c>WinExe</c> head's stdout/stderr reach the launching terminal. Returns <c>true</c> only when

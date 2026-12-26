@@ -1,5 +1,4 @@
 #include "compute_recording.hpp"
-#include "argument_bindings.hpp"
 #include "device.hpp"
 
 #include <algorithm>
@@ -66,24 +65,25 @@ void compute_recording::close() noexcept {
     if (encoder_) {
         encoder_->endEncoding();
         encoder_.reset();
-        pipeline_dirty_ = arguments_dirty_ = true;
+        pipeline_dirty_ = true;
+        sets_.forget_emitted();
     }
 }
 
 void compute_recording::bind_pipeline(std::shared_ptr<const compute_pipeline> pipeline) {
     if (pipeline_ != pipeline) {
         pipeline_ = std::move(pipeline);
-        pipeline_dirty_ = arguments_dirty_ = true;
+        pipeline_dirty_ = true;
+        sets_.forget_emitted();
     }
 }
 
 void compute_recording::bind_set(uint32_t slot, set_binding set) {
-    if (slot >= sets_.size())
+    if (slot >= set_limit)
         refuse_set(KHAOZ_GPU_REASON_DRAW_SET_SLOT, slot, "The Metal compute set slot is outside its table");
     if (set.set)
         require_dynamic_element(set, slot);
-    sets_[slot] = std::move(set);
-    arguments_dirty_ = true;
+    sets_.bind(slot, std::move(set));
 }
 
 void compute_recording::require_pipeline() const {
@@ -92,7 +92,10 @@ void compute_recording::require_pipeline() const {
                "No Metal compute pipeline is bound");
 }
 
-std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segment) const {
+std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segment, bool checked) const {
+    if (checked && !sets_.any_changed())
+        return {};
+    const auto unchanged = [&](uint32_t slot) { return checked && sets_.changed(slot) == argument_sets::change::none; };
     const auto& arguments = pipeline_->arguments;
     const argument_groups groups{{
         {arguments.buffers, KHAOZ_GPU_METAL_NAMESPACE_BUFFER},
@@ -105,7 +108,7 @@ std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segme
             active_sets[slot.set] = true;
 
     for (uint32_t slot = 0; slot < pipeline_->layouts.size(); ++slot) {
-        if (!active_sets[slot])
+        if (!active_sets[slot] || unchanged(slot))
             continue;
         const auto& binding = sets_[slot];
         if (!binding.set)
@@ -120,6 +123,8 @@ std::vector<buffer_use> compute_recording::prepare_buffers(uniform_segment segme
     std::vector<buffer_use> uses;
     uses.reserve(pipeline_->arguments.buffers.size());
     for (const auto& slot : pipeline_->arguments.buffers) {
+        if (unchanged(slot.set))
+            continue;
         const auto& binding = sets_[slot.set];
         validate_buffer_argument(binding, slot, segment);
         const auto argument = buffer_argument(binding, slot.binding, segment.index);
@@ -135,6 +140,7 @@ void compute_recording::emit_arguments(uint32_t segment) const {
         pipeline_->arguments, sets_, segment,
         argument_sink{
             [&](auto objects, auto offsets, auto range) { encoder_->setBuffers(objects, offsets, range); },
+            [&](auto offset, auto index) { encoder_->setBufferOffset(offset, index); },
             [&](auto objects, auto range) { encoder_->setTextures(objects, range); },
             [&](auto objects, auto range) { encoder_->setSamplerStates(objects, range); },
         });
@@ -144,13 +150,16 @@ void compute_recording::dispatch(device& device, recording& work, const dispatch
     require_pipeline();
     if (std::ranges::find(groups, 0u) != groups.end())
         return;
-    auto buffers = prepare_buffers({.index = work.segment, .alignment = device.uniform_alignment()});
-    {
+    // An open encoder keeps its uses listed, so only a changed set or a new CPU access is checked and listed again.
+    const auto cpu_accesses = device.cpu_accesses();
+    const bool checked = !pipeline_dirty_ && checked_cpu_accesses_ == cpu_accesses;
+    auto buffers = prepare_buffers({.index = work.segment, .alignment = device.uniform_alignment()}, checked);
+    if (!buffers.empty()) {
         const std::lock_guard lock(device.state());
         for (const auto& use : buffers)
             require_gpu_access(use);
     }
-    work.uses.reserve(work.uses.size() + buffers.size());
+    work.reserve_uses(buffers.size());
     device.route().require_live();
     if (!encoder_) {
         work.render.pass.close();
@@ -161,10 +170,11 @@ void compute_recording::dispatch(device& device, recording& work, const dispatch
     }
     if (pipeline_dirty_)
         encoder_->setComputePipelineState(pipeline_->state.get());
-    if (arguments_dirty_)
-        emit_arguments(work.segment);
+    emit_arguments(work.segment);
     encoder_->dispatchThreadgroups(MTL::Size(groups[0], groups[1], groups[2]), pipeline_->threads);
-    pipeline_dirty_ = arguments_dirty_ = false;
+    pipeline_dirty_ = false;
+    checked_cpu_accesses_ = cpu_accesses;
+    sets_.mark_emitted();
     std::ranges::move(buffers, std::back_inserter(work.uses));
     work.encoded = true;
 }

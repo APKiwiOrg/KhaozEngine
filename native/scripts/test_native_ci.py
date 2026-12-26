@@ -1,7 +1,7 @@
 """Check required native results and the selected domain through the lint wiring."""
 
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
 import hashlib
 from io import BytesIO, StringIO
 import json
@@ -65,6 +65,8 @@ RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
     "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
 )
+
+WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
 
 
 def results(suite, names, skipped=None):
@@ -1114,6 +1116,37 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
 
+    def test_a_windows_host_must_run_the_direct3d11_window_case(self):
+        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
+        project = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
+        reports = {
+            "passed": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE]),
+            "absent": results("managed", ["unrelated passing case", *RENDER_STEEP_NAMES]),
+            "skipped": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE], skipped=WINDOWS_WINDOW_CASE),
+        }
+        adapter = "Direct3D 11 adapter: Microsoft Basic Render Driver"
+        window_case = reports["passed"].find(f"UnitTestResult[@testName='{WINDOWS_WINDOW_CASE}']")
+        ET.SubElement(ET.SubElement(window_case, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n"
+
+        def write_report(args, **_):
+            directory = Path(args[args.index("--results-directory") + 1])
+            directory.mkdir()
+            ET.ElementTree(reports[outcome]).write(directory / "native.trx")
+
+        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
+            root = Path(temp)
+            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
+            for outcome, windows, accepted in (("passed", True, True), ("absent", True, False),
+                                               ("skipped", True, False), ("absent", False, True)):
+                with self.subTest(outcome=outcome, windows=windows):
+                    if accepted:
+                        with redirect_stdout(StringIO()) as log:
+                            run_managed([project], root, root, windows=windows)
+                        self.assertEqual([adapter] if outcome == "passed" else [], log.getvalue().splitlines()[1:])
+                    else:
+                        with self.assertRaises(ValueError):
+                            run_managed([project], root, root, windows=windows)
+
     @patch("sys.stdout", new_callable=StringIO)
     def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
@@ -1608,6 +1641,22 @@ class NativeHandoffTests(unittest.TestCase):
                 self.assertIn("path: ${{ runner.temp }}/lavapipe-debs", before)
                 self.assertIn("hashFiles('native/scripts/lavapipe-packages.txt')", before)
                 self.assertIn("run: sh native/scripts/ci-install-lavapipe.sh", after)
+
+    def test_sync_validation_on_ubuntu_24_loads_the_pinned_layer(self):
+        product = WORKFLOW.read_text(encoding="utf-8").split("\n  native-gpu-linux-x64:\n", 1)[1]
+        product = re.split(r"\n  [a-z0-9-]+:\n", product, maxsplit=1)[0]
+        for name, job in (("product", product), ("sync", WORKFLOW.with_name("gpu-vulkan-sync.yml").read_text(encoding="utf-8"))):
+            self.assertIn("ci_sync_validation_layer.py install", job)
+            steps = [step for step in job.split("\n      - ") if "KE_VULKAN_VALIDATION: sync" in step]
+            self.assertTrue(steps)
+            for step in steps:
+                with self.subTest(name, step=step.splitlines()[0]):
+                    self.assertIn("VK_LAYER_PATH: ${{ env.SYNC_LAYER_PATH }}", step)
+                    self.assertIn("ci_sync_validation_layer.py check", step)
+        pin = runpy.run_path(str(SCRIPTS / "ci_sync_validation_layer.py"))
+        prepare = WORKFLOW.with_name("cpp-vulkan-prepare.yml").read_text(encoding="utf-8")
+        self.assertIn(f"VULKAN_SDK_URL: {pin['ARCHIVE']}", prepare)
+        self.assertIn(f"VULKAN_SDK_SHA256: {pin['ARCHIVE_SHA256']}", prepare)
 
     @staticmethod
     def lavapipe(root, *, warm=False, bad_hash=False, loader_matches=False):

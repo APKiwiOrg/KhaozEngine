@@ -345,7 +345,7 @@ namespace KhaozEngine.Tests.Gpu
         /// </summary>
         [Theory]
         [InlineData(OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
-        [InlineData(OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native)]
+        [InlineData(OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
         [InlineData(OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
         [InlineData(OSPlatformKind.Unknown, GpuBackendKind.VulkanNative)]
         public void ProbeOS_AnswersTheNativeBackend_OnEveryOs(OSPlatformKind os, GpuBackendKind expected)
@@ -498,21 +498,16 @@ namespace KhaozEngine.Tests.Gpu
         /// guard, because falling back onto the backend that just refused would warn about a change that is not
         /// one and then fail again for the same reason.
         /// <para>
-        /// The fallback target moved TWICE. It was <see cref="GpuBackendSelector.ProbeOS"/>, then 17.40.0 pointed
-        /// it at the Veldrid incumbent so a failed native request could try the other implementation, and 18.0.0
-        /// pointed it back at the probe because there is no other implementation. So on WINDOWS a
-        /// <see cref="GpuBackendKind.Direct3D11Native"/> request is now its own fallback and correctly has
-        /// nowhere to go, which is what this row records rather than asserts away.
+        /// The fallback target is <see cref="GpuBackendSelector.ProbeOS"/>, and no platform defaults to
+        /// <see cref="GpuBackendKind.Direct3D11Native"/>, so a failed Direct3D 11 request falls back to Vulkan on
+        /// Windows and nothing ever falls back onto Direct3D 11.
         /// </para>
         /// </summary>
         [Fact]
-        public void ANativeRequest_IsItsOwnFallback_OnExactlyItsOwnPlatform()
+        public void ADirect3D11Request_IsItsOwnFallback_OnNoPlatform()
         {
             foreach (OSPlatformKind os in Enum.GetValues<OSPlatformKind>())
-            {
-                bool isOwnPlatform = GpuBackendSelector.ProbeOS(os) == GpuBackendKind.Direct3D11Native;
-                Assert.Equal(isOwnPlatform, os == OSPlatformKind.Windows);
-            }
+                Assert.NotEqual(GpuBackendKind.Direct3D11Native, GpuBackendSelector.ProbeOS(os));
         }
 
         // --- decision I4: no new telemetry field ---

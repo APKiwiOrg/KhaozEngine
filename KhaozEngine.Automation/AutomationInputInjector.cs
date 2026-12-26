@@ -41,11 +41,7 @@ namespace KhaozEngine.Automation
         /// <summary>Mouse buttons automation is currently holding. Read-only view for tests and diagnostics.</summary>
         public IReadOnlyCollection<MouseButton> HeldButtons => _buttonsDown;
 
-        /// <summary>
-        /// Take over the pointer at <paramref name="position"/>, in window pixels (the same space as
-        /// <see cref="InputState.MousePosition"/>, which <c>AppWindow</c> has already scaled out of Silk's logical
-        /// points). Stays live until <see cref="ReleasePointer"/>.
-        /// </summary>
+        /// <summary>Takes over the pointer at a position in framebuffer pixels, as <see cref="InputState.MousePosition"/> has it, until <see cref="ReleasePointer"/>.</summary>
         public void SetPointer(Vector2 position) => _pointer = position;
 
         /// <summary>Hand the pointer back to the real cursor.</summary>

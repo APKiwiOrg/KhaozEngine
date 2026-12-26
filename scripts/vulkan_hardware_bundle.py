@@ -17,8 +17,8 @@ from gpu_suite_stage import check_qualification, host_library
 from native_source import pack_source_identity
 from native_stage import LIBRARIES, sha256
 from vulkan_hardware_host import Bundle, FRAMEWORK, console, describe, environment
-from vulkan_hardware_plan import (BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, WINDOWS, Run,
-                                  open_issues, runs)
+from vulkan_hardware_plan import (BY_CATEGORY, CANDIDATE, LEFT_OUT, ORDINARY, REHEARSAL, RENDER, SYSTEMS, Run, open_issues,
+                                  runs, windows)
 from vulkan_suite_discovery import host_cases
 
 SCHEMA = "khaozengine.cpp-vulkan-bundle/1"
@@ -256,7 +256,7 @@ def write_inventories(bundle):
             if not listed[run]:
                 raise ValueError(f"{run.stage}/{run.name} selects no test")
     runs, counts = [], {}
-    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(WINDOWS)}
+    unlisted = {"native": len(bundle.facts["native_cases"]), "window": len(windows(bundle.facts["system"]))}
     for run in bundle.runs:
         if run not in listed:
             runs.append(run)

@@ -1257,10 +1257,10 @@ chat.Draw(batch, white);
   OVER the built-in one and costs all five built-in sections, which is the trap this seam exists to close.
   The ctor's `visibleAtBoot` starts the panel shown (default false), for a build whose tester has to read a value
   without first finding the toggle key. `GameApp`/`GameApp3D` wire one automatically (F1).
-- `TextEntry` - headless editing helper used by `TextInput`. On GLFW windows it reads the OS committed Unicode
-  stream, so layout changes and dead-key commits work. Hand-built snapshots and non-GLFW windows keep the US
-  key-map fallback. Ctrl/Super (Cmd) suppresses ordinary shortcut chords, while AltGr text is admitted. Ctrl+V /
-  Cmd+V pastes. `InputState.WasTyped` still drives Backspace and fallback character repeat at the OS rate. Keypad
+- `TextEntry` - headless editing helper used by `TextInput`. On an `AppWindow` it reads the OS committed Unicode
+  stream, so layout changes and dead-key commits work. Hand-built snapshots keep the US key-map fallback.
+  Ctrl/Super (Cmd) suppresses ordinary shortcut chords, while AltGr text is admitted. Ctrl+V / Cmd+V pastes.
+  `InputState.WasTyped` still drives Backspace and fallback character repeat at the OS rate. Keypad
   keys type their digit/dot/operator characters shift-independently in the fallback via the
   `Keypad0`..`Keypad9`/`KeypadDecimal`/`KeypadAdd`/`KeypadSubtract`/`KeypadMultiply`/`KeypadDivide`/`KeypadEqual`
   members on `KhaozEngine.Windowing.Key`. A physical keypad Enter is folded into the regular `Enter` by

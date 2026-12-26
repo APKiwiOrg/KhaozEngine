@@ -54,7 +54,7 @@ internal sealed unsafe partial class CppGpuFactory
             };
             ulong handle;
             khaoz_gpu_refusal refusal;
-            Check(khaoz_gpu_shader_program_create(device.Handle, &desc, &handle, &refusal),
+            device.Check(khaoz_gpu_shader_program_create(device.Handle, &desc, &handle, &refusal),
                 in refusal, nameof(CreateShaders), nameof(program));
             return new CppGpuShaderSet(device, handle, program, identity);
         }

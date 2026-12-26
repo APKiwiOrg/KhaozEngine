@@ -74,6 +74,50 @@ public sealed class MetalNativeRecordingGpuTests
         Assert.Equal(expectedRed, actualRed);
     }
 
+    [MetalCandidateFact]
+    public void AManagedBindReplacesThePipelineThatNativeCodeBound()
+    {
+        using IGpuDevice device = MetalTestProvider.CreateHeadless();
+        var factory = device.Factory;
+        using var target = factory.CreateTexture(GpuTextureDescription.Texture2D(1, 1, Format, GpuTextureUsage.RenderTarget));
+        using var framebuffer = factory.CreateFramebuffer(null, target);
+        using var shaders = factory.CreateShaders(FullscreenRed());
+        IGpuPipeline Pipeline(GpuFaceCull cull) => factory.CreateGraphicsPipeline(new GpuPipelineDescription
+        {
+            ShaderSet = shaders,
+            Topology = GpuPrimitiveTopology.TriangleList,
+            Rasterizer = new(cull, GpuPolygonFill.Solid, GpuFrontFace.Clockwise, depthClipEnabled: true, scissorTestEnabled: false),
+            DepthStencil = GpuDepthStencilState.Disabled,
+            BlendAttachments = [GpuBlendAttachment.OverrideBlend],
+            ResourceLayouts = [],
+            VertexLayouts = [],
+            Outputs = new(null, Format),
+        });
+        using var managed = Pipeline(GpuFaceCull.None);
+        using var front = Pipeline(GpuFaceCull.Front);
+        using var back = Pipeline(GpuFaceCull.Back);
+        using var list = factory.CreateCommandList();
+
+        // One of the two culling pipelines draws nothing, so a bind that never reached the list leaves the clear.
+        foreach (var native in new[] { front, back })
+        {
+            const string command = nameof(AManagedBindReplacesThePipelineThatNativeCodeBound);
+            using (GpuRecording.Open(device, list, command))
+            {
+                list.SetFramebuffer(framebuffer);
+                list.ClearColorTarget(0, new Color(0, 0, 0, 1));
+                list.SetPipeline(managed);
+                NativeGpuRecording.BindPipeline(((CppMetalDevice)device).RequireHandle(),
+                    ((CppMetalCommands)list).RequireHandle(command), ((CppMetalPipeline)native).RequireHandle(command));
+                (list as IGpuCommandListNativeRecording)?.AfterNativeRecording();
+                list.SetPipeline(managed);
+                list.Draw(3);
+            }
+            device.Submit(list);
+            Assert.Equal(new byte[] { 255, 0, 0, 255 }, GpuReadback.ToRgba(device, target, 1, 1));
+        }
+    }
+
     static GpuShaderProgram FullscreenRed() => new("native-recording-scissor", "", false,
         new GpuShaderStageCode("triangle", ReadOnlyMemory<byte>.Empty, """
             #include <metal_stdlib>

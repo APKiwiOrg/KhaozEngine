@@ -59,6 +59,7 @@ internal abstract class CppGpuDiagnosticPipeline(CppGpuDevice owner, ulong handl
                 int status = observed == null
                     ? khaoz_gpu_pipeline_read_diagnostics(Owner.Handle, pipeline, &request, &result, &refusal)
                     : khaoz_gpu_pipeline_read_budgeted_diagnostics(Owner.Handle, pipeline, &request, &result, observed, &refusal);
+                Owner.NoteLoss(in refusal);
                 if (refusal.reason == (uint)khaoz_gpu_reason.KHAOZ_GPU_REASON_DIAGNOSTIC_BUDGET)
                 {
                     reason = GpuDiagnosticAvailabilityReason.LimitExceeded;

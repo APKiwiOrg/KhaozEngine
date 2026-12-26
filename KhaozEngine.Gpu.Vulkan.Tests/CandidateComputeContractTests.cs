@@ -136,6 +136,8 @@ public sealed partial class CandidateTests
         Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording, outside.Reason);
         Assert.Equal(GpuBackendKind.VulkanNative, outside.Backend);
         Assert.Equal("Binding a compute pipeline", outside.Command);
+        Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
+            Assert.Throws<GpuRecordingStateException>(() => commands.SetComputePipeline(null!)).Reason);
 
         commands.Begin();
         var released = Assert.Throws<GpuResourceOwnershipDisposedException>(() => commands.SetComputePipeline(pipeline));

@@ -40,7 +40,7 @@ public sealed class GameRendererDiagnosticsTests
     {
         try
         {
-            using var app = new TestApp(Options());
+            new TestApp(Options()).Dispose();
             var refusal = new NativeRendererException(NativeRendererRefusal.FeatureUnported, "Cannot record the requested frame.")
             {
                 Feature = NativeRendererFeature.Beams,
@@ -67,6 +67,16 @@ public sealed class GameRendererDiagnosticsTests
             Assert.Contains($"{nameof(refusal.ProgramId)}={refusal.ProgramId}", report);
             Assert.Contains($"{nameof(refusal.ProgramVariant)}={refusal.ProgramVariant}", report);
             Assert.Contains($"{nameof(refusal.NativeReasonCode)}={refusal.NativeReasonCode}", report);
+
+            var options = Options();
+            options.Renderer = RendererKind.Native;
+            var startup = Assert.Throws<NativeRendererException>(() =>
+            {
+                using var unexpected = new TestApp(options);
+            });
+            Assert.Equal(NativeRendererRefusal.ProviderNotNative, startup.Reason);
+            string startupReport = CrashReport.Format("game", "Unhandled exception", startup, null, DateTimeOffset.UnixEpoch);
+            Assert.DoesNotContain("renderer:", startupReport);
         }
         finally
         {

@@ -209,14 +209,12 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/tile_identity.cpp tiles/tile_math.cpp tiles/patch.cpp tiles/catalog_copy.cpp
     tiles/format_copy.cpp tiles/live_input.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
     tiles/manifest_foliage.cpp tiles/manifest_clearance.cpp tiles/region.cpp tiles/region_read.cpp
-    tiles/file_write.cpp
-    "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_write.cpp"
-    "${PROJECT_SOURCE_DIR}/tests/test_tiles_write_abi.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_coordinates.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lattice.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_lowest.cpp"

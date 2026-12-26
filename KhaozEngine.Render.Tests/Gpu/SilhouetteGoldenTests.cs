@@ -21,7 +21,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             MeshHandle box = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     scene.Post.Starfield = false;
@@ -47,7 +47,7 @@ namespace KhaozEngine.Tests.Gpu
         public void Begin_clears_the_silhouette_queue()
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
-            using var preview = new Render3DPreview(ctx.GpuDevice, W, H);
+            using var preview = new SkinnedFixturePreview(ctx.GpuDevice, W, H);
 
             MeshHandle box = preview.Scene.LoadMesh(GreyboxMeshResolver.Box(
                 new Vector3(-0.5f, 0f, -0.5f), new Vector3(0.5f, 1f, 0.5f),

@@ -36,7 +36,9 @@ struct renderer_fixture {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 
@@ -179,13 +181,13 @@ TEST_SUITE("RenderPacket") {
         const std::array readers{
             recorded_diagnostic_reader{fixture_kind,
                                        [](const recorded_frame_diagnostics& diagnostics) noexcept {
-                                           return diagnostics.payload(fixture_kind);
+                                           return diagnostics.upload(fixture_kind);
                                        }},
         };
-        recorded_frame_diagnostics diagnostics;
+        recorded_frame_diagnostics diagnostics{true};
         diagnostics.recorded = true;
         constexpr std::array payload{std::byte{0x12}, std::byte{0x34}};
-        diagnostics.publish(fixture_kind, payload);
+        diagnostics.keep_upload(fixture_kind, payload);
         std::array destination{std::byte{0x71}};
         uint32_t size{};
         khaoz_render_refusal refusal{};
@@ -495,7 +497,7 @@ TEST_SUITE("RenderPacket") {
                .kind = UINT32_MAX,
                .expected = 0,
                .actual = UINT32_MAX});
-        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_WATER_OPTICS + 1U;
+        constexpr uint32_t unregistered = KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS + 1U;
         packet.blocks[0].kind = unregistered;
         check({.reason = KHAOZ_RENDER_REASON_BLOCK_KIND,
                .index = 0,
@@ -609,8 +611,12 @@ TEST_SUITE("RenderPacket") {
             CAPTURE(subject.kind);
             std::vector<const frame_packet_block*> rows{&subject};
             for (const auto& row : frame_packet_blocks) {
-                const bool named =
-                    subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES && row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS;
+                const bool named = ((subject.kind == KHAOZ_RENDER_BLOCK_WATER_PLANES ||
+                                     subject.kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES) &&
+                                    row.kind == KHAOZ_RENDER_BLOCK_WATER_LOOKS) ||
+                                   ((subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                                     subject.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS) &&
+                                    row.kind == KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS);
                 if ((row.required || named) && &row != &subject)
                     rows.push_back(&row);
             }
@@ -639,6 +645,9 @@ TEST_SUITE("RenderPacket") {
                         row->kind == KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_skinned_instance, first_bone), 0,
                                     2 * sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_outline_group, first_part), 0,
+                                    2 * sizeof(uint32_t));
                     if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SETTINGS) {
                         khaoz_render_water_settings water{};
                         water.parts = UINT32_MAX;
@@ -653,6 +662,13 @@ TEST_SUITE("RenderPacket") {
                         plane.clipmap_levels = KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS;
                         std::memcpy(bytes.data() + offset, &plane, sizeof(plane));
                     }
+                    if (row->kind == KHAOZ_RENDER_BLOCK_WATER_SURFACES)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_water_surface, look), 0,
+                                    sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS ||
+                        row->kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS)
+                        std::memset(bytes.data() + offset + offsetof(khaoz_render_foliage_draw, uniform_slot), 0,
+                                    sizeof(uint32_t));
                     std::memcpy(bytes.data() + descriptor_offset, &block, sizeof(block));
                     descriptor_offset += sizeof(block);
                     digest = fold_semantic_block(digest, block, std::span{bytes}.subspan(offset, block.size));

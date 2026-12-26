@@ -21,6 +21,8 @@ enum class cascade_route : uint8_t { opaque, dissolve, dissolve_inverted, cutout
 class cascade_depth_routes {
   public:
     void ensure(pass_context& context, cascade_route route, gfx::buffer_handle cascades);
+    // Builds the set the routes that discard texels read the interior cut from.
+    void bind_interior(pass_context& context);
     void bind(const gfx::recorder& commands, cascade_route route, uint32_t cascade) const;
     [[nodiscard]] gfx::owned_handle<gfx::object_kind::resource_set>
     create_albedo_set(const pass_context& context, cascade_route route, gfx::texture_handle albedo) const;
@@ -35,7 +37,8 @@ class cascade_depth_routes {
     };
 
     std::array<entry, 5> entries_;
-    set_owner interior_;
+    gfx::layout_handle interior_layout_;
+    gfx::set_handle interior_set_;
 };
 
 } // namespace khaoz::render

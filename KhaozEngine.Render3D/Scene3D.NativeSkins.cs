@@ -37,7 +37,7 @@ public sealed partial class Scene3D
             var bones = _missedBones ??= new();
             bones.Clear();
             var missed = _missedSkinStream ??= new();
-            missed.Begin(bones, cpuSkinning: false);
+            missed.Begin(bones);
             for (int i = _skinnedMotionRows.FirstActive; i < items.Count; i++)
             {
                 var draw = items[i];
@@ -61,7 +61,7 @@ public sealed partial class Scene3D
         var items = _skinnedInstances.Items;
         if (items.Count == 0) return null;
         var skins = _packetSkins ??= new();
-        skins.Begin(_boneMatrices, !UseGpuSkinning);
+        skins.Begin(_boneMatrices);
         FrustumPlanes frustum = FrustumCulling ? FrustumPlanes.Extract(_currentFrameView.AbsoluteViewProjection) : default;
         var inactive = TemporalActive || _skinnedMotionRows.HasActive ? _skinnedMotionRows.Inactive : default;
         for (int i = 0; i < items.Count; i++)

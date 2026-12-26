@@ -181,7 +181,9 @@ public sealed class RigidPointShadowGpuTests(RigidPointShadowScene fixture, ITes
             + $"current-rigid={pair.Split.Work.PointStaticTransientRigidDrawCalls}, "
             + $"current-skinned={pair.Split.Work.PointStaticTransientSkinnedDrawCalls}, "
             + $"fallback-skinned={pair.Split.Work.PointStaticFallbackSkinnedDrawCalls}");
-        if (changed == 0) return pair;
+        // Native reads back no receiver, so there the pair has to be the one that managed drew and this check accepted.
+        if (changed == 0 || SkinnedFixturePreview.ManagedDrew(pair.Split.Rgba) && SkinnedFixturePreview.ManagedDrew(pair.Full.Rgba))
+            return pair;
         Exception? captureError = null;
         RigidPointShadowAgreement.Capture? capture = null;
         if (fixture.Backend == GpuBackendKind.VulkanNative)

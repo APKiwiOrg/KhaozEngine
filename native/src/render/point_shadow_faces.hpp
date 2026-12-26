@@ -11,6 +11,7 @@
 
 namespace khaoz::render {
 
+struct pass_context;
 struct renderer_state;
 
 // A pipeline over the point atlases, whose spans the caller keeps alive.
@@ -20,6 +21,8 @@ struct renderer_state;
 class point_shadow_pipelines {
   public:
     void ensure(renderer_state& renderer, frame_pipeline_cache& cache);
+    // Builds the set the casters that discard texels read the interior cut from.
+    void bind_interior(pass_context& context);
     void bind_caster(const gfx::recorder& commands, shadow_cast_kind kind, gfx::graphics_set_binding face) const;
     void abandon() noexcept;
 
@@ -28,9 +31,10 @@ class point_shadow_pipelines {
 
   private:
     gfx::owned_handle<gfx::object_kind::resource_layout> layout_;
-    gfx::owned_handle<gfx::object_kind::resource_set> interior_;
     const frame_pipeline* clear_{};
     std::array<const frame_pipeline*, caster_kinds> casters_{};
+    gfx::set_handle interior_set_;
+    bool ready_{};
 };
 
 class point_shadow_face_ring {

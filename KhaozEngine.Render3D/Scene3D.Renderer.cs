@@ -1,4 +1,5 @@
 using System;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
@@ -13,6 +14,10 @@ public sealed partial class Scene3D
     NativeFramePacketWriter? _managedFramePacket;
     khaoz_render_environment_settings _preparedNativeEnvironment;
     IIsoCamera3D? _preparedOriginCamera;
+
+    // A camera is caller code and can change the scene when it is asked, so a packet takes one answer from it.
+    Vector3 _packetEye, _packetForward;
+    khaoz_render_transition_settings? _packetTransition;
 
     /// <summary>The renderer that last attempted recording, including a native refusal, or null before recording.</summary>
     public RendererKind? LastFrameRenderer { get; private set; }
@@ -46,16 +51,22 @@ public sealed partial class Scene3D
         _transitionResetGeneration = unchecked(_transitionResetGeneration + 1);
     }
 
+    // The camera and the transition are caller code that can change the scene, so a packet asks each once and first.
+    void LatchPacketAnswers(IIsoCamera3D camera)
+    {
+        (_packetEye, _packetForward) = (camera.Eye, camera.Forward);
+        _packetTransition = NativeScreenEffects.Ask(ScreenTransition, _transitionResetGeneration);
+    }
+
     NativeScreenEffects CaptureScreenEffects()
     {
         var sprites = CollectionsMarshal.AsSpan(_distortionSprites);
-        var forward = sprites.IsEmpty ? default : ActiveCamera.Forward;
-        return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, forward,
-            ParticleSoftFade, DistortionQuality, ScreenTransition, _transitionResetGeneration);
+        return new NativeScreenEffects(sprites, _currentFrameView.ViewProjection, sprites.IsEmpty ? default : _packetForward,
+            ParticleSoftFade, DistortionQuality, in _packetTransition);
     }
 
     NativeFrameViewInputs FramePacketInputs(int width, int height, in NativeDetailRequest detail) =>
-        new(0, 0, width, height, width, height, ActiveCamera.Eye, _cameraCutRequested, EffectTimeSeconds)
+        new(0, 0, width, height, width, height, _packetEye, _cameraCutRequested, EffectTimeSeconds)
         {
             Temporal = CaptureTemporalPacket(in detail),
             TemporalResolve = CaptureTemporalResolvePacket(width, height),
@@ -64,6 +75,9 @@ public sealed partial class Scene3D
             InactiveMotion = TemporalActive || _rigidMotionRows.HasActive ? _rigidMotionRows.Inactive : default,
             Skins = CapturePacketSkins(),
             MissedSkins = _missedSkins,
+            Highlights = CapturePacketHighlights(width, height),
+            Foliage = CapturePacketFoliage(),
+            CpuSkinning = !UseGpuSkinning,
         };
 
     void CaptureManagedFrameDigest(int width, int height)
@@ -120,11 +134,12 @@ public sealed partial class Scene3D
         }
         catch
         {
+            _cameraCutRequested |= _pendingNativeCut;
+            _pendingNativeCut = false;
             saved.Restore(this);
+            native.Assets.ReportFailures();
             throw;
         }
-        _pendingNativeCut = _cameraCutRequested;
-        _cameraCutRequested = false;
         _framePrepared = true;
     }
 
@@ -137,9 +152,11 @@ public sealed partial class Scene3D
         Camera.AspectRatio = (float)width / height;
         LatchFrameViewAtSize(width, height, internalWidth, internalHeight);
         ConfigureNativeAmbientOcclusion();
-        // Read once, because the camera is caller code and can change the settings before the record publishes.
         var detail = CaptureDetailRequest();
         var inputs = FramePacketInputs(width, height, in detail);
+        // A cut that is requested from here on belongs to the next frame.
+        if (first) (_pendingNativeCut, _cameraCutRequested) = (_cameraCutRequested, false);
+        var look = PacketGradeLook;
         var (settings, features) = CaptureNativeFrameSettings(width, height);
         var visibility = CapturePacketVisibility();
         var effects = CaptureScreenEffects();
@@ -147,17 +164,20 @@ public sealed partial class Scene3D
         ValidateWaterColumnInputs();
         ValidateNativeWaterOptics();
         var water = CaptureNativeWater(in settings);
-        var clusters = CaptureNativePointClusterView(water.DimsReceivers);
-        // Managed pushes the origin onto the camera only while drawing, so a first view hands it back before native claims the frame.
-        if (first) saved.ReturnOrigin(this);
-        var look = PacketGradeLook;
-        native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        PrepareNativeFoliage(native, inputs.Foliage);
         PrepareNativeWaterFields(native, in water);
-        native.Prepare(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
+        native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
+        native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
+        native.Write(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            clusters, effects, decals, water);
-        _preparedNativeEnvironment = settings.Environment;
+            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water);
         NotePacketDraws();
+        native.Assets.ReportFailures();
+        // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is
+        // written by then, because the setter can change the scene, and native has not claimed it, because it can throw.
+        if (first) saved.ReturnOrigin(this);
+        native.Prepare(in inputs, water);
+        _preparedNativeEnvironment = settings.Environment;
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
         _preparedDetail = detail;
@@ -187,6 +207,7 @@ public sealed partial class Scene3D
         catch
         {
             saved.Restore(this);
+            native.Assets.ReportFailures();
             throw;
         }
         if (failure.Status != 0)
@@ -218,11 +239,12 @@ public sealed partial class Scene3D
         _culledInstances = (int)result.culled_rigid_instance_count;
         _shadowOnlyInstances = (int)result.shadow_only_rigid_instance_count;
         (_drawnSkinnedInstances, _culledSkinnedInstances) = native.PreparedSkins;
-        LastFoliageStats = new(_foliagePatchTests, 0, 0, 0, 0);
+        PublishNativeFoliage(native);
         PublishNativeShadowDiagnostics();
         PublishNativePointShadowDiagnostics();
         PublishNativePointLightDiagnostics();
         PublishNativeWaterStats(native);
         PublishNativeWaterVolumes(native);
+        PublishNativeWaterCaustics(native);
     }
 }

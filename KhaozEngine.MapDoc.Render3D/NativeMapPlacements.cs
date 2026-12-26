@@ -94,7 +94,6 @@ public static class NativeMapPlacements
                     foreach (var lod in asset.Lods)
                         for (int i = 0; i < lod.BorrowParts.Count; i++)
                         {
-                            var key = new MapRenderKey(kind, placement.PlacementId, "part/" + i, lod.Index);
                             var handle = handles[placement.AssetId][lod.Index].Parts[i];
                             var payload = payloads[handle.Index];
                             bool ownsPayload = payload is null;
@@ -103,6 +102,8 @@ public static class NativeMapPlacements
                                 var part = lod.BorrowParts[i];
                                 payloads[handle.Index] = payload = MapPlacementPayloadPreparation.Copy(part.Mesh, part.Maps);
                             }
+                            else admission.ReserveBytes(256); // A shared payload's row has no copy to pay for it.
+                            var key = new MapRenderKey(kind, placement.PlacementId, "part/" + i, lod.Index);
                             string digest = MapPlacementDigest.Hash(w =>
                             {
                                 w.WriteStartArray(); w.WriteStringValue(assets.Closure.GetResource(lod.ResourceId).Reference.Sha256);

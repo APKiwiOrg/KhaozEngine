@@ -1,5 +1,7 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
@@ -104,6 +106,56 @@ public sealed class NativeRoofSharedMembershipAdmissionTests
         Assert.Equal(0, residency.Lifetime.GpuBytes);
         Assert.Empty(device.Live);
         Assert.Empty(ResidencyFixture.Draw(residency).Draws);
+    }
+
+    [Fact]
+    [Trait("Issue", "2321")]
+    public void ImportingArea_FitsTheExactWindowCeilingOfBuildingItsOwnFootprint()
+    {
+        using var fixture = Create();
+        var b = NativePresentationFixtures.Scope;
+        var c = b with { MotionPaddingMetres = 1 };
+        // The roof cohorts hold the footprint while the window's own roof buffer is built, so the window peak counts it.
+        var state = fixture.State(b);
+        state = state with
+        {
+            Policy = new(Policy, state.Policy.AnimatedAssets, state.Policy.Foliage,
+            state.Policy.Water, state.Policy.MaterialResourceIds, state.Policy.TerrainMaterials)
+        };
+        var scheduler = new ResidencyScheduler();
+        // A residency that holds nothing: C builds its own footprint, and its window demand is the ceiling.
+        const long Open = 67108864 + 4127;
+        long ceiling = 0;
+        using (CapacityDemandDiagnostics.Observe(demand =>
+        {
+            if (demand.LimitName == nameof(MapRenderBudgets.MaxPlanBytes) && demand.Allowance == Open && !demand.Refused &&
+                !demand.Site.EndsWith("CheckDemand", StringComparison.Ordinal))
+                ceiling = Math.Max(ceiling, (long)demand.Requested);
+        }))
+        {
+            using var alone = new MapRenderResidency(state with { Windows = [c] }, new ResidencyDevice { UploadCpuBytes = 0 },
+                new(MaxPlanBytes: Open), scheduler);
+            ResidencyFixture.Complete(alone, scheduler);
+        }
+        Assert.True(ceiling > 0);
+
+        using var residency = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 },
+            new(MaxDisposalsPerUpdate: 64, MaxPlanBytes: ceiling), scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        Audit();
+        residency.SetWindows([b, c]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Equal(1, residency.LastBuildReceipt!.KeptAreas);
+        Audit();
+        residency.SetWindows([c]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Audit();
+        residency.SetWindows([]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Audit();
+
+        void Audit() => Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans),
+            residency.Lifetime.CpuBytes);
     }
 
     static ResidencyFixture Create()

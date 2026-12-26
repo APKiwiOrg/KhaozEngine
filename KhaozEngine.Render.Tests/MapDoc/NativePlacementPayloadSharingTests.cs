@@ -93,6 +93,43 @@ public sealed class NativePlacementPayloadSharingTests
                 resource.Reference.Key.PartId == "part/0").Payload);
     }
 
+    [Fact]
+    public void SharedRows_AreAdmittedOneByOneBeforeTheyExist()
+    {
+        const int Placements = 32;
+        using var fixture = ResidencyFixture.Placement(NativeRenderAssetFixtures.Create("foliage"));
+        fixture.Document.Placements = Enumerable.Range(0, Placements).Select(i => new MapPlacement
+        { Id = $"a-{i}", AssetId = "A", Kind = "cosmetic", NumericId = i + 1, X = i % 4, Z = i / 8 * .25f, Y = 0 }).ToList();
+        fixture.Document.NumericIdHighWaterMark = Placements;
+        var state = fixture.State(ResidencyFixture.Window());
+        using var input = MapPreparedInputLease.LoadSelected(state.Closure, ["A"], [], state.Extents, new(new())).Input!;
+        var lods = input.Assets.ById["A"].Lods;
+        int rows = lods.Sum(lod => lod.BorrowParts.Count);
+        Assert.True(rows > 1);
+        long copies = lods.SelectMany(lod => lod.BorrowParts).Sum(part => 512L + (long)ModelVertex.SizeInBytes * part.Mesh.Vertices.Length +
+            4L * part.Mesh.Indices32.Length + part.Maps.DecodedBytes);
+        long header = 1024 + 512 + 128 * Placements + lods.Sum(lod => 128L + 32L * lod.BorrowParts.Count);
+
+        long afterHeader = 0;
+        var whole = Prepare(state, input, long.MaxValue, (admission, bytes) =>
+        { if (bytes == header && afterHeader == 0) afterHeader = admission.WorkspaceBytes + admission.RetainedBytes; });
+        using var batch = whole.Batch;
+        Assert.True(afterHeader > 0);
+        // The row in the middle: half the placements and half of one placement's rows are paid.
+        long target = afterHeader + 256L * (Placements / 2 + 1) + copies + 256L * rows * (Placements / 2 - 1) + 256L * (rows / 2 + 1);
+
+        MapSceneAdmission? refused = null;
+        var error = Assert.Throws<MapRenderAssetRefusal>(() => Prepare(state, input, target - 1, (admission, _) => refused = admission));
+        var capacity = Assert.IsType<MapSceneCapacityException>(error.InnerException).Capacity;
+        Assert.Equal(target, capacity.Requested);
+        Assert.Equal(target - 1, capacity.Allowance);
+        Assert.Equal((0L, 0L), (refused!.WorkspaceBytes, refused.RetainedBytes));
+
+        var accepted = Prepare(state, input, whole.Admission.PeakBytes + 1);
+        using var next = accepted.Batch;
+        Assert.Equal(batch.PreparationChargeBytes, next.PreparationChargeBytes);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -139,12 +176,15 @@ public sealed class NativePlacementPayloadSharingTests
                 NumericId = i, X = x, Z = (i - first) * .25f, Y = 0 });
     }
 
-    static (MapPlacementRenderBatch Batch, MapSceneAdmission Admission) Prepare(MapRenderSourceState state, MapPreparedInputLease input)
+    static (MapPlacementRenderBatch Batch, MapSceneAdmission Admission) Prepare(MapRenderSourceState state, MapPreparedInputLease input,
+        long? allowance = null, Action<MapSceneAdmission, long>? admitted = null)
     {
         var scene = state.Source.Acquire(Assert.Single(state.Windows)).Scene!;
         var policy = state.Policy.Placements;
         var routing = MapPlacementRouting.Create(scene, policy, state.Policy.AnimatedAssets).Routing!;
-        var admission = new MapSceneAdmission(state.Source.Data.Limits);
+        var limits = state.Source.Data.Limits;
+        var admission = new MapSceneAdmission(limits with { MaxPreparedBytes = allowance ?? limits.MaxPreparedBytes });
+        if (admitted is not null) admission.AllocationAdmitted = bytes => admitted(admission, bytes);
         using var active = admission.Enter();
         return (NativeMapPlacements.Prepare(scene, input, policy, routing), admission);
     }

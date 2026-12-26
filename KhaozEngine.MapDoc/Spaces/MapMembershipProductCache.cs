@@ -113,9 +113,10 @@ internal sealed class MapMembershipProductCache
     Entry Import(ResidentFootprint source, MapPreparationReservation destination)
     {
         using var workspace = _admission.Workspace();
-        workspace.Reserve(source.Inventory.Bytes, alreadyResident: true);
+        // The charge equals a footprint built here. The new entry's 256 of it are a fresh resident allocation.
+        workspace.Reserve(checked(source.Inventory.Bytes - 256), alreadyResident: true);
         workspace.Reserve(256);
-        var logical = workspace.Transfer(checked(source.Inventory.Bytes + 256));
+        var logical = workspace.Transfer(source.Inventory.Bytes);
         var shared = source.Inventory.Retain();
         var entry = new Entry(this, source.Identity, source.Geometry, source.Counts, destination.WindowIdentity) { ResidentRoot = shared };
         entry.Root = MapPreparationInventory.Own(logical.Bytes,

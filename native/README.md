@@ -1441,6 +1441,12 @@ degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam 
 the model colour after the temporal opaque copy, testing depth and preserving every other
 attachment. The pipeline uses the motion shader when the model target has motion.
 
+Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
+names a contiguous range of at least two samples. The sample position is absolute, with half-width,
+facing and alpha carried alongside it. Native rebases before building corners from neighbouring samples
+and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
+The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
 basis and inverse of the original unjittered display matrix. Native rebases positions and eye,

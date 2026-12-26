@@ -410,6 +410,8 @@ billboard basis is reused across views of one Begin, and fog uses the blend of e
 Beams draw additively into model colour after the temporal opaque copy and before silhouettes.
 They use the jittered raster matrix, test hardware depth and preserve the normal, linear depth
 and motion attachments. Beam rows that become degenerate after rebasing emit no geometry.
+Trails follow beams in the same targets, drawing the additive batch before the alpha batch.
+Both effects evaluate fog before the display post-process.
 
 ## Water column scene colour
 

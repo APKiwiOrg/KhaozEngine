@@ -4,6 +4,7 @@
 #include "billboard_images.hpp"
 #include "p1_recording_passes.hpp"
 #include "renderer_state.hpp"
+#include "trail_images.hpp"
 #include "transparent_model_pipeline.hpp"
 
 #include <algorithm>
@@ -31,6 +32,12 @@ constexpr std::array beam_attributes{
     gfx::vertex_attribute{0, offsetof(beam_vertex, shape), gfx::vertex_format::float4},
     gfx::vertex_attribute{0, offsetof(beam_vertex, animation), gfx::vertex_format::float4}};
 
+constexpr std::array trail_streams{gfx::vertex_stream{sizeof(trail_vertex)}};
+constexpr std::array trail_attributes{
+    gfx::vertex_attribute{0, offsetof(trail_vertex, position), gfx::vertex_format::float3},
+    gfx::vertex_attribute{0, offsetof(trail_vertex, uv), gfx::vertex_format::float3},
+    gfx::vertex_attribute{0, offsetof(trail_vertex, color), gfx::vertex_format::float4}};
+
 struct effect_pipeline {
     model_programs programs;
     std::span<const gfx::vertex_stream> streams;
@@ -44,6 +51,8 @@ constexpr effect_pipeline effect_layout(effect_route route) noexcept {
         return {{"effects.billboard", {}}, billboard_streams, billboard_attributes, 256};
     case effect_route::beam:
         return {{"effects.beam", "effects.beam-motion"}, beam_streams, beam_attributes, 64};
+    case effect_route::trail:
+        return {{"effects.trail", "effects.trail-motion"}, trail_streams, trail_attributes, 64};
     }
     return {};
 }
@@ -82,6 +91,11 @@ fogged_effect_pass::batches fogged_effect_pass::vertices(const packed_frame_imag
     case effect_route::beam:
         return {std::as_bytes(std::span{images.beams.vertices}), static_cast<uint32_t>(images.beams.vertices.size()),
                 0};
+    case effect_route::trail: {
+        const auto& trails = images.trails;
+        return {std::as_bytes(std::span{trails.vertices}), static_cast<uint32_t>(trails.additive_count),
+                static_cast<uint32_t>(trails.vertices.size() - trails.additive_count)};
+    }
     }
     return {};
 }

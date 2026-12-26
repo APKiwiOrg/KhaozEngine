@@ -68,6 +68,8 @@ bool has_display_billboards(const prepared_frame& frame) noexcept { return !fram
 
 bool has_beams(const prepared_frame& frame) noexcept { return frame.images.beams.queued; }
 
+bool has_trails(const prepared_frame& frame) noexcept { return !frame.images.trails.vertices.empty(); }
+
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -167,6 +169,10 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_beams,
                        .producer = "effects.beam and effects.beam-motion",
                        .available_for = has_beams},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TRAILS,
+                       .implied_by = has_trails,
+                       .producer = "effects.trail and effects.trail-motion",
+                       .available_for = has_trails},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

@@ -20,6 +20,7 @@
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "trail_images.hpp"
 #include "water_caustic_images.hpp"
 #include "water_images.hpp"
 
@@ -111,6 +112,7 @@ struct packed_frame_images {
     std::vector<std::byte> depth_lines;
     billboard_images billboards;
     beam_images beams;
+    trail_images trails;
     bool has_tone{};
     bool has_starfield{};
 

@@ -59,6 +59,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
     KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
+    KHAOZ_RENDER_REASON_TRAIL_SAMPLE_RANGE = 81,
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
@@ -163,6 +164,8 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
     KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
     KHAOZ_RENDER_BLOCK_BEAMS = 44,
+    KHAOZ_RENDER_BLOCK_TRAIL_STYLES = 45,
+    KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -2970,6 +2973,54 @@ internal partial struct khaoz_render_beam
     }
 }
 
+internal partial struct khaoz_render_trail_style
+{
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    public float soft_edge;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_sample;
+
+    [NativeTypeName("uint32_t")]
+    public uint sample_count;
+
+    [NativeTypeName("uint32_t")]
+    public uint additive;
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_trail_sample
+{
+    [NativeTypeName("float[3]")]
+    public _position_e__FixedBuffer position;
+
+    public float half_width;
+
+    [NativeTypeName("float[3]")]
+    public _facing_e__FixedBuffer facing;
+
+    public float alpha;
+
+    [InlineArray(3)]
+    public partial struct _position_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _facing_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
 internal partial struct khaoz_render_line_vertex
 {
     [NativeTypeName("float[3]")]
@@ -3047,6 +3098,7 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
     KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
     KHAOZ_RENDER_IMAGE_BEAMS = 63,
+    KHAOZ_RENDER_IMAGE_TRAILS = 64,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }

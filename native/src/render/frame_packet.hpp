@@ -59,6 +59,8 @@ struct frame_packet {
     khaoz_render_effect_settings effect_settings{};
     std::span<const std::byte> display_billboards;
     std::span<const std::byte> beams;
+    std::span<const std::byte> trail_styles;
+    std::span<const std::byte> trail_samples;
     std::span<const std::byte> palette;
     std::span<const std::byte> point_lights;
     std::span<const std::byte> distortion_sprites;

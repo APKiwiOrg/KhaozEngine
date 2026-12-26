@@ -239,34 +239,47 @@ public static class TileWorldSnapshot
         TileCoord? observer = null, TileWorldViewOptions? options = null, Action<Scene3D>? configureScene = null,
         Action<Scene3D, int>? drawFrame = null, Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame = null,
         int warmupFrames = 0)
-        => CapturePerspectiveSequence(doc, catalogs, resolver, eye, target, width, height, frames, onFrame,
-            measureGpuTime: false, observer, options, configureScene, drawFrame, cameraFrame, warmupFrames);
+        => CapturePerspectiveSequenceCore(doc, catalogs, resolver, eye, target, width, height, frames, onFrame,
+            observer, options, configureScene, drawFrame, cameraFrame, warmupFrames, measureGpuTime: false);
 
-    /// <summary>Capture a continuous tile-world sequence with optional GPU execution time per delivered frame.</summary>
-    public static void CapturePerspectiveSequence(
+    /// <summary>Capture a tile-world sequence and GPU execution time for each delivered frame when available.</summary>
+    public static void CapturePerspectiveSequenceWithGpuTime(
         TileWorldDocument doc, TileWorldCatalogs catalogs, ITileMeshResolver resolver,
         Vector3 eye, Vector3 target, int width, int height, int frames, Action<int, Render3DCapture> onFrame,
-        bool measureGpuTime, TileCoord? observer = null, TileWorldViewOptions? options = null,
-        Action<Scene3D>? configureScene = null, Action<Scene3D, int>? drawFrame = null,
-        Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame = null, int warmupFrames = 0)
+        TileCoord? observer = null, TileWorldViewOptions? options = null, Action<Scene3D>? configureScene = null,
+        Action<Scene3D, int>? drawFrame = null, Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame = null,
+        int warmupFrames = 0)
+        => CapturePerspectiveSequenceCore(doc, catalogs, resolver, eye, target, width, height, frames, onFrame,
+            observer, options, configureScene, drawFrame, cameraFrame, warmupFrames, measureGpuTime: true);
+
+    static void CapturePerspectiveSequenceCore(
+        TileWorldDocument doc, TileWorldCatalogs catalogs, ITileMeshResolver resolver,
+        Vector3 eye, Vector3 target, int width, int height, int frames, Action<int, Render3DCapture> onFrame,
+        TileCoord? observer, TileWorldViewOptions? options, Action<Scene3D>? configureScene, Action<Scene3D, int>? drawFrame,
+        Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame, int warmupFrames, bool measureGpuTime)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
         ArgumentNullException.ThrowIfNull(resolver);
         TileWorldSequenceView.RequireCamera(eye, target, nameof(target));
         TileWorldSequenceView? sequence = null;
-        Render3DSnapshot.CaptureSequence(width, height,
-            setup: scene =>
-            {
-                sequence = new TileWorldSequenceView(scene, doc, catalogs, resolver,
-                    options ?? new TileWorldViewOptions(), eye, target, width, height, observer);
-                configureScene?.Invoke(scene);
-            },
-            drawFrame: (scene, frame) =>
-            {
-                sequence!.Draw(frame, cameraFrame);
-                drawFrame?.Invoke(scene, frame);
-            }, frames, onFrame, measureGpuTime, warmupFrames);
+        if (measureGpuTime)
+            Render3DSnapshot.CaptureSequenceWithGpuTime(width, height, Setup, Draw, frames, onFrame, warmupFrames);
+        else
+            Render3DSnapshot.CaptureSequence(width, height, Setup, Draw, frames, onFrame, warmupFrames);
+
+        void Setup(Scene3D scene)
+        {
+            sequence = new TileWorldSequenceView(scene, doc, catalogs, resolver,
+                options ?? new TileWorldViewOptions(), eye, target, width, height, observer);
+            configureScene?.Invoke(scene);
+        }
+
+        void Draw(Scene3D scene, int frame)
+        {
+            sequence!.Draw(frame, cameraFrame);
+            drawFrame?.Invoke(scene, frame);
+        }
     }
 
     // The middle and the full spread of the rect's corner heights on one plane, padded top and bottom. Only the

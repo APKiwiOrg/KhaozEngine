@@ -3,8 +3,10 @@
 #include "render/frame_recording.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render/ground_decal_pass.hpp"
 #include "render/interior_cut_pass.hpp"
 #include "render/p1_recording_passes.hpp"
+#include "render/p4_output_passes.hpp"
 #include "render/point_shadow_pass.hpp"
 #include "render/water_column_copy.hpp"
 #include "render/water_ocean_pass.hpp"
@@ -189,6 +191,13 @@ TEST_SUITE("RenderRecordingPass") {
         description.host_sample_count = 1;
         const frame_recording recording{description};
         CHECK(recording.all_passes_have_timing_groups());
+
+        const ground_decal_upload decals;
+        CHECK(p4_scene_resolve{scene_resolve_stage::blob_depth}.timing() == timing_group::model);
+        CHECK(p4_scene_resolve{scene_resolve_stage::depth_normal}.timing() == timing_group::transparents);
+        CHECK(p4_scene_resolve{scene_resolve_stage::color}.timing() == timing_group::transparents);
+        CHECK((ground_decal_pass{decal_stage::blob_shadows, decals}.timing() == timing_group::model));
+        CHECK((ground_decal_pass{decal_stage::ground_decals, decals}.timing() == timing_group::transparents));
     }
 
     TEST_CASE("Shadow sampling requires a preceding atlas publication") {

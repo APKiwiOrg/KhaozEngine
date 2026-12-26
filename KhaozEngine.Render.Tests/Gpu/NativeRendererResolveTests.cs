@@ -434,38 +434,8 @@ public sealed class NativeRendererResolveTests(ITestOutputHelper output)
         return state.Value;
     }
 
-    internal static void Resolving(Scene3D scene, TemporalUpscale preset, bool fine = false)
-    {
-        scene.Post.UseSmoothPreset();
-        scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
-        scene.Post.Temporal.HistoryDetail = fine ? TemporalHistoryDetail.Fine : TemporalHistoryDetail.Display;
-        scene.Post.Temporal.Upscale = preset;
-        // Stopping the resolve at the Native preset then keeps the internal size.
-        scene.Post.RenderScale = RenderScale.MatchViewport;
-        scene.Post.Supersample = 1;
-        scene.Post.Background = BackgroundMode.Solid;
-        scene.Post.BackgroundColor = new Color(.08f, .12f, .2f, 1f);
-        scene.Post.Bloom.Enabled = false;
-        scene.RenderOrigin = Vector3.Zero;
-        scene.Camera.Target = Vector3.Zero;
-        scene.Camera.OrthoSize = 7;
-    }
+    internal static void Resolving(Scene3D scene, TemporalUpscale preset, bool fine = false) =>
+        WindowSceneContent.Resolving(scene, preset, fine);
 
-    internal static Action<int> Stage(Scene3D scene)
-    {
-        var box = scene.LoadMesh(MeshPrimitives.Box(1.6f));
-        var floor = scene.LoadMesh(MeshPrimitives.Tile(10f, .1f));
-        return frame =>
-        {
-            if (scene.CameraOverride is FlyCamera3D fly) fly.Yaw = frame * .01f;
-            else scene.Camera.Target = new Vector3(frame * .06f, 0, frame * .02f);
-            scene.EffectTimeSeconds = frame / 30f;
-            scene.Draw(floor, Matrix4x4.Identity, new Color(.45f, .5f, .42f));
-            Box(5, new Vector3(-1.6f + frame * .22f, .9f, .2f), new Color(.85f, .35f, .2f));
-            Box(6, new Vector3(1.9f, .8f, -.9f), new Color(.25f, .45f, .9f));
-
-            void Box(ulong key, Vector3 at, Color color) => scene.Draw(new RigidInstanceDraw(box,
-                Matrix4x4.CreateRotationY(.4f) * Matrix4x4.CreateTranslation(at)) { Tint = color, Motion = MotionKey.From(key) });
-        };
-    }
+    internal static Action<int> Stage(Scene3D scene) => WindowSceneContent.Stage(scene);
 }

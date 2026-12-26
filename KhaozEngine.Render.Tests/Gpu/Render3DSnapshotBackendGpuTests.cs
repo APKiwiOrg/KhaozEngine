@@ -19,11 +19,11 @@ namespace KhaozEngine.Tests.Gpu
         {
             (Action<Scene3D> setup, Action<Scene3D> drawFrame) richScene = CreateScene();
             Render3DCapture capture = Render3DSnapshot.CaptureWithBackend(
-                Width, Height, richScene.setup, richScene.drawFrame, frames: 2);
+                Width, Height, richScene.setup, richScene.drawFrame, default);
 
             (Action<Scene3D> setup, Action<Scene3D> drawFrame) legacyScene = CreateScene();
             byte[] legacyRgba = Render3DSnapshot.Capture(
-                Width, Height, legacyScene.setup, legacyScene.drawFrame, frames: 2);
+                Width, Height, legacyScene.setup, legacyScene.drawFrame, default);
 
             Assert.Equal(Width, capture.Width);
             Assert.Equal(Height, capture.Height);
@@ -55,7 +55,7 @@ namespace KhaozEngine.Tests.Gpu
                 }
 
                 var (setup, draw) = CreateScene();
-                var capture = Render3DSnapshot.CaptureWithBackend(Width, Height, setup, draw, measureGpuTime: true, frames: 2);
+                var capture = Render3DSnapshot.CaptureWithGpuTime(Width, Height, setup, draw, frames: 2);
                 Assert.Equal(renderer, capture.Renderer);
                 Assert.Equal(!disableTimestamps, capture.GpuTimeMs.HasValue);
             }

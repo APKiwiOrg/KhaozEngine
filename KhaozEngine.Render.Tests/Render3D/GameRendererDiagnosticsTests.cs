@@ -75,8 +75,23 @@ public sealed class GameRendererDiagnosticsTests
                 using var unexpected = new TestApp(options);
             });
             Assert.Equal(NativeRendererRefusal.ProviderNotNative, startup.Reason);
-            string startupReport = CrashReport.Format("game", "Unhandled exception", startup, null, DateTimeOffset.UnixEpoch);
-            Assert.DoesNotContain("renderer:", startupReport);
+            string surfaceReport = CrashReport.Format("game", "Unhandled exception", startup, null, DateTimeOffset.UnixEpoch);
+
+            new TestApp(Options()).Dispose();
+            options.Renderer = (RendererKind)int.MaxValue;
+            var invalid = Assert.Throws<ArgumentOutOfRangeException>(() => new TestApp(options));
+            Assert.Equal("Renderer", invalid.ParamName);
+            string optionsReport = CrashReport.Format("game", "Unhandled exception", invalid, null, DateTimeOffset.UnixEpoch);
+
+            new TestApp(Options()).Dispose();
+            options = Options();
+            var windowFailure = new InvalidOperationException("The fake window could not open.");
+            options.WindowFactory = _ => throw windowFailure;
+            var opening = Assert.Throws<InvalidOperationException>(() => new TestApp(options));
+            Assert.Same(windowFailure, opening);
+            string windowReport = CrashReport.Format("game", "Unhandled exception", opening, null, DateTimeOffset.UnixEpoch);
+
+            Assert.All(new[] { surfaceReport, optionsReport, windowReport }, failed => Assert.DoesNotContain("renderer:", failed));
         }
         finally
         {

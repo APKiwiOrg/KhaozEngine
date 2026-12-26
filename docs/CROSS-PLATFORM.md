@@ -1245,9 +1245,9 @@ roster requires each of these results on each leg.
 ### Native 3D scenes in a window
 
 Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
-compare the frames they read under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
-Vulkan window yet. There, as on Metal, `NativeRendererWindowFormatTests` covers the BGRA8 format of the usual window
-offscreen.
+compare the frames they read under the paired bar. The rows below run on the C++ Metal device.
+The [Vulkan window-system probe](#vulkan-window-system-qualification) runs the same game on Vulkan.
+`NativeRendererWindowFormatTests` also covers the BGRA8 window format offscreen on both backends.
 
 | Host | System window | Drawables | Rows |
 | --- | --- | --- | --- |
@@ -1403,7 +1403,18 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
+Each profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
+3D renderers on the C++ Vulkan device and both window hosts. The `VulkanWindowSmoke --scene` mode records the renderer
+that drew every scene and preview frame. The public capture tap copies three frames before and three after the resize
+from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Each capture requires an accepted
+Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
+then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
+and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
+on every listed profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. The artifact
+contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
+
+Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.
 `KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control
 uses the window's native handles and the C++ candidate leases the platform window. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned

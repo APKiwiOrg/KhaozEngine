@@ -21517,20 +21517,23 @@ retains its value across untimed or refused views, and a successful timed view i
 
 Native timings include the work each pass does to prepare, bind and record its commands. Admission,
 frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
-own brackets. Both renderers report an ocean sync stall separately in `WaterSyncMs`, using the same
-value as `LastWaterStats.OceanStallMs`. The scene's output blit belongs to post. The window's presentation
-happens later, in `KhaozEngine.Windowing.AppWindow.Run`.
+own brackets. A timed view that draws water reports the stall in `LastWaterStats.OceanStallMs` as
+`WaterSyncMs`. A dry view reports zero. The native renderer does not wait for ocean priming and reports
+zero. The scene's output blit belongs to post. The window's presentation happens later, in
+`KhaozEngine.Windowing.AppWindow.Run`.
 
-To measure scene GPU execution in a headless capture, pass `measureGpuTime: true` to
-`Render3DSnapshot.CaptureWithBackend` or `Render3DSnapshot.CaptureSequence`. The capture result's
+To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
+`Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
+The capture result's
 `Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
 batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
 readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
 `null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
 fences.
 
-`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, and the
-model/terrain (splat) instanced draws. Enabling caustics can therefore increase this interval before any
+`ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, model and terrain
+instanced draws, and blob shadows with their depth resolve. Later depth and color resolves and ground decals belong to
+`TransparentsMs`. Enabling caustics can therefore increase this interval before any
 model draw is recorded.
 
 `Scene3D` (`KhaozEngine.Render3D`) has no dependency on `KhaozEngine.Diagnostics`, so it exposes the raw

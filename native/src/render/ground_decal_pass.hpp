@@ -33,7 +33,7 @@ class ground_decal_pass final : public recording_pass {
   public:
     ground_decal_pass(decal_stage stage, const ground_decal_upload& uploads)
         : recording_pass(stage == decal_stage::blob_shadows ? recording_slot::opaque : recording_slot::after_opaque,
-                         timing_group::transparents),
+                         stage == decal_stage::blob_shadows ? timing_group::model : timing_group::transparents),
           stage_(stage), uploads_(uploads) {}
 
     pass_access access(const pass_context& context) const override;

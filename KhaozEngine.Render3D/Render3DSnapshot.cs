@@ -28,11 +28,15 @@ namespace KhaozEngine.Render3D
         /// </summary>
         public static Render3DCapture CaptureWithBackend(int width, int height, Action<Scene3D> setup,
             Action<Scene3D> drawFrame, int frames = 1, ShadowSettings? shadows = null)
-            => CaptureWithBackend(width, height, setup, drawFrame, measureGpuTime: false, frames, shadows);
+            => CaptureFinal(width, height, setup, drawFrame, frames, shadows, measureGpuTime: false);
 
-        /// <summary>Capture the final RGBA8 image with optional GPU execution time for the recorded scene.</summary>
-        public static Render3DCapture CaptureWithBackend(int width, int height, Action<Scene3D> setup,
-            Action<Scene3D> drawFrame, bool measureGpuTime, int frames = 1, ShadowSettings? shadows = null)
+        /// <summary>Capture the final RGBA8 image and GPU execution time when the device supplies it.</summary>
+        public static Render3DCapture CaptureWithGpuTime(int width, int height, Action<Scene3D> setup,
+            Action<Scene3D> drawFrame, int frames = 1, ShadowSettings? shadows = null)
+            => CaptureFinal(width, height, setup, drawFrame, frames, shadows, measureGpuTime: true);
+
+        static Render3DCapture CaptureFinal(int width, int height, Action<Scene3D> setup,
+            Action<Scene3D> drawFrame, int frames, ShadowSettings? shadows, bool measureGpuTime)
         {
             Render3DCapture capture = default;
             Render3DSnapshotRunner.Capture(width, height, setup, (scene, _) => drawFrame(scene), frames,
@@ -63,12 +67,17 @@ namespace KhaozEngine.Render3D
         public static void CaptureSequence(int width, int height, Action<Scene3D> setup,
             Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
             int warmupFrames = 0, ShadowSettings? shadows = null)
-            => CaptureSequence(width, height, setup, drawFrame, frames, onFrame, measureGpuTime: false, warmupFrames, shadows);
+            => CaptureSequenceCore(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows, measureGpuTime: false);
 
-        /// <summary>Capture a continuous sequence with optional GPU execution time for each delivered frame.</summary>
-        public static void CaptureSequence(int width, int height, Action<Scene3D> setup,
+        /// <summary>Capture a continuous sequence and GPU execution time for each delivered frame when available.</summary>
+        public static void CaptureSequenceWithGpuTime(int width, int height, Action<Scene3D> setup,
             Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
-            bool measureGpuTime, int warmupFrames = 0, ShadowSettings? shadows = null)
+            int warmupFrames = 0, ShadowSettings? shadows = null)
+            => CaptureSequenceCore(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows, measureGpuTime: true);
+
+        static void CaptureSequenceCore(int width, int height, Action<Scene3D> setup,
+            Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
+            int warmupFrames, ShadowSettings? shadows, bool measureGpuTime)
         {
             Render3DSnapshotRunner.Validate(width, height, frames, warmupFrames);
             ArgumentNullException.ThrowIfNull(setup);

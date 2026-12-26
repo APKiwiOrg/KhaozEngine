@@ -90,8 +90,7 @@ public sealed partial class NativeSceneRendererTests
         foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppVulkanProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning, grid);
-            AssertWarmMotionAllocation(device, gpuSkinning);
+            AssertWarmAllocations(device, gpuSkinning, grid);
         }
     }
 
@@ -101,8 +100,16 @@ public sealed partial class NativeSceneRendererTests
         foreach (var (gpuSkinning, grid) in WarmFrames)
         {
             using var device = new CppMetalProvider().CreateHeadless().Device;
-            AssertWarmFrameAllocation(device, gpuSkinning, grid);
-            AssertWarmMotionAllocation(device, gpuSkinning);
+            AssertWarmAllocations(device, gpuSkinning, grid);
+        }
+    }
+
+    static void AssertWarmAllocations(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
+    {
+        foreach (bool timing in new[] { false, true })
+        {
+            AssertWarmFrameAllocation(device, gpuSkinning, grid, timing);
+            AssertWarmMotionAllocation(device, gpuSkinning, timing);
         }
     }
 
@@ -145,7 +152,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
     }
 
-    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid)
+    static void AssertWarmFrameAllocation(IGpuDevice device, bool gpuSkinning, WaterGridMode grid, bool timing)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
@@ -154,7 +161,7 @@ public sealed partial class NativeSceneRendererTests
         {
             Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, PointShadows = new PointShadowSettings { FaceResolution = 64 },
         };
-        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning, EnableTiming = true };
+        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning, EnableTiming = timing };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity) { CutInsideInteriors = true };
         scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
@@ -270,14 +277,14 @@ public sealed partial class NativeSceneRendererTests
     }
 
     // Every other view is dropped after its preparation, so the measured frame also hands over the skins of one.
-    static void AssertWarmMotionAllocation(IGpuDevice device, bool gpuSkinning)
+    static void AssertWarmMotionAllocation(IGpuDevice device, bool gpuSkinning, bool timing)
     {
         using var texture = MakeTarget(device);
         using var target = device.Factory.CreateFramebuffer(null, texture);
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Native)
         {
-            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true, EnableTiming = true,
+            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true, EnableTiming = timing,
         };
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity) { Motion = MotionKey.From(6) };

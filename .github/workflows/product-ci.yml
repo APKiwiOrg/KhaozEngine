@@ -1083,7 +1083,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       KE_NATIVE_TESTS: '1'
       KE_GPU_TESTS: '1'

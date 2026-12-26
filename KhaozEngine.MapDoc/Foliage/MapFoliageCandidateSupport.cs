@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Support;
@@ -15,8 +16,8 @@ internal readonly record struct MapFoliageCandidateOutcome(MapFoliageStatus Stat
 
 /// <summary>Decides support and occupied space per candidate over one prepared chunk context, with no context prepared
 /// per candidate and no copied selection rule. Every support, bound, portal source and indoor face a candidate in the
-/// chunk can demand is compiled once into a shared <see cref="MapBoundFaceContext"/>. Each candidate then runs the one
-/// released selection kernel over that context, which keeps the point's own inspected-face and intersection budgets, so
+/// chunk can demand is compiled once into a shared <see cref="MapBoundFaceContext"/>. Candidates without a proven cell
+/// outcome use the released selection kernel over that context with the point's own budgets, so
 /// membership, parent clipping, portal bands, missing bounds, ambiguity, legacy fallback and every refusal are the released
 /// ones at that exact point. A Space NoSupport is MissingSupport inside the bound space's released membership column and
 /// has no sample outside it.</summary>
@@ -28,9 +29,11 @@ internal sealed class MapFoliageCandidateSupport
     readonly Dictionary<string, MapFoliageSupportGrid> _grids;
     readonly MapSupportBinding _binding;
     readonly string? _owner;
+    MapFoliageCellDecisions? _cells;
 
     MapFoliageCandidateSupport(MapScopedSurfaces view, MapPreparedSupport support, MapBoundFaceContext context,
-        IReadOnlyList<MapFoliageSupportGrid> grids, MapSupportBinding binding, MapSpaceDoc? space)
+        IReadOnlyList<MapFoliageSupportGrid> grids, MapSupportBinding binding, MapSpaceDoc? space,
+        MapExactRect window, MapPreparedFoliageMembership? membership, bool reuseCells)
     {
         _view = view;
         _support = support;
@@ -38,16 +41,20 @@ internal sealed class MapFoliageCandidateSupport
         _grids = grids.ToDictionary(g => g.Surface.Id, StringComparer.Ordinal);
         _binding = binding;
         _owner = space is null ? null : MapSpaceGeometry.Owner(view, space);
+        if (reuseCells && grids.Count == 1 && space?.Kind != MapSpaceKind.Room)
+            _cells = MapFoliageCellDecisions.Create(support, context, grids[0], binding, window, membership, this);
     }
 
     internal MapBoundFaceContext BoundContext => _context;
+
+    internal void DropCells() => Volatile.Write(ref _cells, null);
 
     /// <summary>Prepares the shared context for every candidate in the chunk rectangle. Refuses Unavailable once when a
     /// Space binding's space is absent from the acquisition, since a scoped absence never proves a known outside.</summary>
     internal static MapFoliageCandidateSupport Create(MapScopedSurfaces view, MapPreparedSupport support, IReadOnlyList<MapFoliageSupportGrid> grids,
         MapSupportBinding binding, MapExactXz min, MapExactXz max, long maxFaces, out long faces,
         Func<MapValidatedSurfacePatch, MapSlotCellMask, MapCompiledPatch>? compile = null, Action<long>? chargeFaces = null,
-        MapCapacityDemandOrigin? faceOrigin = null)
+        MapCapacityDemandOrigin? faceOrigin = null, MapPreparedFoliageMembership? membership = null, bool reuseCells = false)
     {
         MapSpaceDoc? space = null;
         if (binding.Kind == MapSupportBindingKind.Space &&
@@ -55,7 +62,7 @@ internal sealed class MapFoliageCandidateSupport
             throw new MapFoliageRefusal(MapFoliageStatus.Unavailable, MapFoliageSupport.NoWork,
                 $"missing geometry: space '{binding.SpaceId}' is not in the chunk acquisition");
         MapBoundFaceContext context = Context(view, support, min, max, maxFaces, out faces, compile, chargeFaces, faceOrigin: faceOrigin);
-        return new(view, support, context, grids, binding, space);
+        return new(view, support, context, grids, binding, space, new(min.X, min.Z, max.X, max.Z), membership, reuseCells);
     }
 
     // Every cell of every acquired support, ceiling and indoor patch over the chunk, each such patch validated, every
@@ -153,10 +160,13 @@ internal sealed class MapFoliageCandidateSupport
                 yield return surface;
     }
 
-    /// <summary>A Space binding at an exact point.</summary>
+    /// <summary>A Space binding at the exact coordinates of a binary32 candidate.</summary>
     internal MapFoliageCandidateOutcome Space(MapExactXz point)
     {
-        MapSupportResult result = Select(point);
+        var probe = Volatile.Read(ref _cells)?.Read(point) ?? default;
+        if (probe.Decision.Check == MapFoliageCellCheck.Constant)
+            return new(MapFoliageStatus.Complete, probe.Grid, probe.Cell, probe.X, probe.Z, probe.Grid!.Surface.Id, probe.Decision.Space);
+        MapSupportResult result = Select(point, probe);
         switch (result.Status)
         {
             case MapSupportStatus.Supported when result.Face is { Patch: { } patch } face:
@@ -177,12 +187,15 @@ internal sealed class MapFoliageCandidateSupport
         }
     }
 
-    /// <summary>A Surface binding's occupied space at an exact point, from the released named-surface selection: its space
+    /// <summary>A binary32 candidate's occupied space from the released named-surface selection: its space
     /// at the selected face. A logical fallback cell, which that selection never supports, takes the released membership
     /// at its legacy height.</summary>
     internal (MapFoliageStatus Status, string? SpaceId) Occupied(MapExactXz point, float legacyHeight)
     {
-        MapSupportResult result = Select(point);
+        var probe = Volatile.Read(ref _cells)?.Read(point) ?? default;
+        if (probe.Decision.Check == MapFoliageCellCheck.Constant)
+            return (MapFoliageStatus.Complete, probe.Decision.Space);
+        MapSupportResult result = Select(point, probe);
         if (result.Status == MapSupportStatus.Supported) return (MapFoliageStatus.Complete, result.SpaceId);
         if (result.Status != MapSupportStatus.NoSupport) return (MapFoliageSupport.Map(result.Status), null);
         MapMembershipResult logical = _support.Membership.QueryExact(new(point.X, MapExactValue.FromSingle(legacyHeight), point.Z), _context);
@@ -201,7 +214,13 @@ internal sealed class MapFoliageCandidateSupport
         .Any(r => r.Kind == MapSpaceKind.Room && MapSpaceGeometry.Owner(_view, r) == space);
 
     // The binding's released request at the point, through the one selection kernel over the shared context.
-    MapSupportResult Select(MapExactXz point) => Select(_binding, point);
+    MapSupportResult Select(MapExactXz point, MapFoliageCellDecisions.Probe probe)
+    {
+        MapSupportResult result = Select(_binding, point);
+        // A hash in the point query can evict the cache before the proof can be published.
+        Volatile.Read(ref _cells)?.Remember(probe, result);
+        return result;
+    }
 
     internal MapSupportResult Select(MapSupportBinding binding, MapExactXz point)
     {

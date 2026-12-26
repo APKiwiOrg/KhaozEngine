@@ -59,15 +59,15 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         // A Surface binding owns every present cell of its surface, a logical fallback cell through its compatibility tag.
         if (binding.Kind == MapSupportBindingKind.Surface)
             foreach (MapFoliageSupportCell cell in grids.SelectMany(g => g.Cells.Values)) cell.Select(cell.Fallback ? FallbackOwner(cell) : bound!);
-        // Support and membership are decided per candidate over one shared context, built for every binding so each
-        // candidate keeps the released intersection budget over every support floor. Only invariant states refuse here:
-        // the acquisition above and, for a Space binding, a bound space absent from it.
+        // The shared context covers every support floor so point selection keeps the released intersection budget.
         MapFoliageCandidateSupport? candidates = null;
         try
         {
             long consumed = _faces - PhysicalFaces();
             candidates = MapFoliageCandidateSupport.Create(view, _support, grids, binding, min, max, limits.MaxFaces - consumed,
-                out _, ReusePhysical, RetainContextFaces, new("MaxFaces", consumed, limits.MaxFaces, limits));
+                out _, ReusePhysical, RetainContextFaces, new("MaxFaces", consumed, limits.MaxFaces, limits), membership,
+                reuseCells: membership is not null || limits.ChargePreparation is null &&
+                    MapSceneAdmission.Current is null && view.Scope.SceneAdmission is null);
         }
         catch (MapFoliageRefusal refusal) { throw new MapFoliageRefusal(refusal.Status, Work(), refusal.Message); }
 

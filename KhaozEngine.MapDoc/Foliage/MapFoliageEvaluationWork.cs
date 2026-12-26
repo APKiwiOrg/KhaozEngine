@@ -10,9 +10,14 @@ internal sealed class MapFoliageEvaluationWork
 
     internal bool EveryNeighbourForTests { get; init; }
     internal bool EveryPrismForTests { get; init; }
+    internal bool EveryCellForTests { get; init; }
     internal int AskedPoints;
     internal int Selections;
     internal int PolygonCompiles;
+    internal int CellHits;
+    internal int DecidedPoints;
+    internal int DecidedCandidates;
+    internal Dictionary<MapFoliageCellCheck, int> CellChecks { get; } = new();
     internal HashSet<(MapFoliageSupportGrid Grid, long X, long Z)> Neighbours { get; } = new();
 
     internal IDisposable ObserveForTests() => new Observation(this);

@@ -117,6 +117,59 @@ internal static class MapFoliageReferenceCases
         new(Yard(roomBound ? In("room", 1.2f, 1, 1) : On("yard"), 0, 0, 8, 8, edge: 0.5f,
             indoors: false, spacing: spacing, rooms: [new("room", "outside", Box(0, 0, 8, 8))]), new(0, 0, 8, 8));
 
+    internal static PlantCase CellWorkCase(float spacing, bool room, bool bySpace = false) =>
+        new(Yard(bySpace ? In("outside", 0, 1, 2) : On("yard"), 16, 16, 32, 32, indoors: false,
+            spacing: spacing, rooms: room ? [new("room", "outside", Box(19, 19, 20, 20))] : null),
+            new(16, 16, 24, 24));
+
+    internal static PlantCase CellBandCase()
+    {
+        var set = Floor("yard", 16, 16, 24, 24, (x, _) => x == 16 ? 100 : 200);
+        Own(set, "outside", "yard");
+        return new(Planted(set, In("outside", 0.75f, 0, 0.5f), 16, 16, 8, 8), new(16, 16, 24, 24));
+    }
+
+    internal static PlantCase CellNumericCase()
+    {
+        var set = Floor("yard", 0, 0, 8, 8, (x, _) => 100 + (int)x);
+        Own(set, "outside", "yard");
+        return new(Planted(set, On("yard"), 0, 0, 8, 8), new(0, 0, 8, 8));
+    }
+
+    internal static PlantCase CellTopologyCase(string topology)
+    {
+        var world = Yard(On("yard"), 16, 16, 24, 24, holes: topology == "opening" ? [(19, 19)] : null);
+        var set = world.Document.Surfaces;
+        var patch = set.Patches.Values.Single();
+        switch (topology)
+        {
+            case "opening":
+                patch.Records.Add(new MapHorizontalOpening("opening", patch.Key, [19 * 64 + 19]));
+                break;
+            case "portal":
+                var band = CaveFixtures.Edge("mouth-floor", "yard", 17, 17, 18, 17);
+                var mouth = new MapRecordRef("mouth", patch.Key);
+                var side = new MapRecordRef("side", patch.Key);
+                var exterior = patch.Records.OfType<MapSpaceDoc>().Single();
+                var footprint = patch.Records.OfType<MapSpaceFootprint>().Single();
+                patch.Records[patch.Records.IndexOf(exterior)] = exterior with { Portals = [new(mouth, MapSide.Front)] };
+                patch.Records[patch.Records.IndexOf(footprint)] = footprint with { SlotCells = footprint.SlotCells.Where(s => s / 64 >= 17).ToArray() };
+                patch.Records.Add(new MapSpaceDoc(side.Id, MapSpaceKind.Exterior, null, null, [], [], [new(mouth, MapSide.Back)], []));
+                patch.Records.Add(footprint with { Id = "side-floor", Space = side, SlotCells = footprint.SlotCells.Where(s => s / 64 < 17).ToArray() });
+                patch.Records.Add(band);
+                patch.Records.Add(new MapCavePortal(mouth.Id, footprint.Space, side,
+                    CaveFixtures.Vertices("yard", 17, 17, 18, 17), new(band.Id, patch.Key), null));
+                break;
+            case "second-floor":
+                WaterFixtures.Surface(set, "high", MapSurfaceRole.SupportFloor, Metre, 17, 17, 18, 18, (_, _) => 300);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(topology));
+        }
+        FoliageFixtures.Rehash(world.Document);
+        return new(world, new(16, 16, 24, 24));
+    }
+
     // The chunk [80, 88) reads to x 123.01, inside the 10 m cell [120, 130]. Its ceiling patch from x 128 is reached
     // through that cell's bound only.
     static PlantCase BoundPastTheWindow() => new(Hall(Metre, 7, 0, 14, 1, 80, 0), new(80, 1, 82, 2));

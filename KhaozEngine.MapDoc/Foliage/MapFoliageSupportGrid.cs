@@ -102,7 +102,7 @@ internal sealed class MapFoliageSupportGrid(MapSurfaceRef surface, MapResourceTr
 }
 
 /// <summary>One prepared support cell: its authored cell, released corners and split, its logical faces, and for a Surface
-/// binding its support owner. Occupied space and every refusal are decided per candidate.</summary>
+/// binding its support owner. Occupied space is sampled separately from the cell's support owner.</summary>
 internal sealed class MapFoliageSupportCell
 {
     internal MapFoliageCardinalSlots Cardinal;

@@ -211,6 +211,9 @@ internal sealed class MapBoundFaceContext
         if (!ReferenceEquals(view, View)) throw new ArgumentException("context view does not match", nameof(view));
     }
 
+    internal IEnumerable<int> PhysicalCells(MapPatchKey patch) =>
+        _entries.TryGetValue(patch, out var entry) ? entry.Cells.Keys : [];
+
     internal IReadOnlyList<MapBoundFace> Faces(MapCellDemand cell)
     {
         if (!_entries.TryGetValue(cell.Patch, out Entry? entry) || !entry.Mask.Contains(cell.SlotCell))

@@ -48,9 +48,8 @@ public sealed class MapFoliageRefusal : Exception
 }
 
 /// <summary>Prepares one density chunk's support surfaces once from a captured context: one bounded acquisition of the
-/// chunk with its normal halo, the layer binding selected once per support cell, logical ground triangles, smoothed
-/// corner normals and visible paint. Sampling a candidate afterwards reads only those prepared facts and never runs a
-/// support query.</summary>
+/// chunk with its normal halo, logical ground triangles, smoothed corner normals and visible paint. Sampling uses
+/// shared cell decisions where support is proven constant and exact point selection elsewhere.</summary>
 public static class MapFoliageSupport
 {
     internal static readonly MapFoliageWork NoWork = new(0, 0, 0, 0, 0, 0, 0, 0);
@@ -296,7 +295,7 @@ public sealed class MapPreparedFoliageSupport
     /// <summary>Complete, or the typed refusal that every sample of this chunk reports.</summary>
     public MapFoliageStatus Status { get; }
     public string? Detail { get; }
-    /// <summary>Preparation work: one prepared scope, its logical faces and its per-cell support queries.</summary>
+    /// <summary>The scope and face work charged during chunk preparation.</summary>
     public MapFoliageWork Work { get; }
     /// <summary>Canonical ordered descriptions of every input the prepared samples read: policy, raster chunks, materials,
     /// binding, acquired patches and records, normal-halo slots and scoped paint. Never a whole-root digest.</summary>

@@ -1462,6 +1462,12 @@ limits. A window context retains its admitted inputs and never reconstructs a pa
 
 Prepared foliage clearance shares each cardinal cell centre's eligibility across candidates within a chunk and its
 rim, including refusals. Concurrent evaluations use the same prepared outcomes and still test doors at the exact point.
+Surface occupancy and simple space bindings reuse the first successful selection over a proven unit support cell.
+The proof requires full physical coverage, a constant set of applicable bounds and no other support intersection.
+Cells touching a room and scopes with openings, portals, links or indoor spans use point selection. Space bindings
+with seams, other uncertain cells, clearance mask targets and capacity-demand observations also use point selection.
+Heights, normals, paint and density still evaluate at each candidate. Native preparation charges the optional cell
+cache to chunk workspace and drops it when a required allocation needs that workspace or the chunk finishes.
 Prepared point membership reuses the scope's record lists and compiles room polygons only when a query reaches them.
 It materializes point fragment digests on demand. Native foliage charges its room cache to chunk workspace before
 retaining it and releases the cache when a required allocation needs the allowance or the chunk finishes.

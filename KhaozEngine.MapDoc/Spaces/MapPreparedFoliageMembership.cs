@@ -14,6 +14,7 @@ internal sealed class MapPreparedFoliageMembership : IDisposable
 {
     readonly MapPreparationLedger.OptionalWorkspace? _workspace;
     MapPreparedPointMembership? _membership;
+    MapFoliageCandidateSupport? _cellOwner;
     Dictionary<MapPrismDomain, MapWaterDomain>? _polygons;
     Dictionary<(string Owner, string Role), MapOccupiedBoundary>? _boundaries;
 
@@ -29,6 +30,20 @@ internal sealed class MapPreparedFoliageMembership : IDisposable
         if (_workspace is not { Active: true }) return null;
         long controls = 1024 + 128L * records.Length + 1536L * records.Count(r => r is MapPrismDomain);
         return _workspace.TryReserve(controls) ? _membership = new(view, records, this) : null;
+    }
+
+    internal bool KeepCells(MapFoliageCandidateSupport owner, long bytes)
+    {
+        if (_cellOwner is not null || _workspace?.TryReserve(bytes) != true || !_workspace.Active) return false;
+        _cellOwner = owner;
+        return true;
+    }
+
+    internal void ReleaseCells(MapFoliageCandidateSupport owner, long bytes)
+    {
+        if (!ReferenceEquals(_cellOwner, owner)) return;
+        _cellOwner = null;
+        _workspace?.Release(bytes);
     }
 
     internal MapWaterDomain Polygon(MapScopedSurfaces view, MapPrismDomain prism)
@@ -57,6 +72,8 @@ internal sealed class MapPreparedFoliageMembership : IDisposable
 
     void Drop()
     {
+        _cellOwner?.DropCells();
+        _cellOwner = null;
         _membership?.Detach();
         _membership = null;
         _boundaries = null;

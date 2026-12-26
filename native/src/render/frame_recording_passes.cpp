@@ -1,6 +1,7 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "debug_vertex_pass.hpp"
 #include "directional_shadow_pass.hpp"
 #include "foliage_pass.hpp"
 #include "ground_decal_pass.hpp"
@@ -95,6 +96,7 @@ pass_list production_passes(recording_calls& calls) {
     const auto& ocean = *(calls.ocean = evolution.get());
     passes.push_back(std::move(evolution));
     passes.push_back(std::make_unique<water_pass>(ocean));
+    passes.push_back(std::make_unique<debug_vertex_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));

@@ -147,6 +147,10 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; },
         .producer = "water.surface",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.water.supported; }},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_DEPTH_LINES,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.depth_lines.empty(); },
+        .producer = "effects.line"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

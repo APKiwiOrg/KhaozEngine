@@ -27,6 +27,7 @@ add_library(khaoz_render_objects OBJECT
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
+    debug_vertex_pass.cpp
     frame_packet.cpp
     frame_pipelines.cpp
     frame_recording.cpp

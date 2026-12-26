@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Water;
@@ -56,12 +57,14 @@ public sealed class MapWaterDependencyParityTests
         Assert.Equal(4, resolutions);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Issue", "1659")]
-    public void RequiredPreparationCanReclaimAnInUseWaterStore()
+    public void RequiredPreparationCanReclaimAnInUseWaterStore(bool tiled)
     {
         using var fixture = MapWaterDependencyReuseTests.FullSquare();
-        var scene = NativeSceneFixtures.Open(fixture, false).Acquire(NativeSceneFixtures.WaterWindow()).Scene!;
+        var scene = NativeSceneFixtures.Open(fixture, tiled).Acquire(NativeSceneFixtures.WaterWindow()).Scene!;
         var baseline = new MapSceneAdmission(new());
         using var exact = Compile(scene, baseline, reuse: false);
         var fitted = new MapSceneAdmission(new(MaxPreparedBytes: baseline.PeakBytes));
@@ -71,22 +74,51 @@ public sealed class MapWaterDependencyParityTests
         MapWaterDependencyReuseTests.Equal(exact, justFits);
         Assert.InRange(fitted.PeakBytes, 1, baseline.PeakBytes);
 
-        var pressure = new MapSceneAdmission(new());
-        var diagnostics = pressure.ObserveAcquisition();
-        long queriesBeforePressure = 0;
+        const int pressureCell = 3;
         int dependencies = 0;
+        bool reclaimed = false;
+        (bool Valid, int Files)? afterEviction = null;
+        long queriesBeforePressure = 0;
+        var pressure = new MapSceneAdmission(new(), stage =>
+        {
+            var admission = MapSceneAdmission.Current!;
+            if (stage != "payload" || dependencies != pressureCell || reclaimed ||
+                admission.PayloadReadStamps is not { FileCountForTests: > 0 } capture) return;
+            Reclaim(admission);
+            afterEviction = (capture.Valid, capture.FileCountForTests);
+        });
+        var diagnostics = pressure.ObserveAcquisition();
         diagnostics.Boundary = boundary =>
         {
-            if (boundary is not { Stage: MapAcquisitionStage.Dependency, Entering: true } || ++dependencies != 3) return;
-            queriesBeforePressure = MapWaterDependencyReuseTests.NativeReads(diagnostics);
-            using var competingPreparation = pressure.Workspace();
-            competingPreparation.Reserve(pressure.RemainingPreparedBytes);
+            if (boundary is { Stage: MapAcquisitionStage.Dependency, Entering: true } && ++dependencies == pressureCell)
+            {
+                queriesBeforePressure = MapWaterDependencyReuseTests.NativeReads(diagnostics);
+                if (tiled)
+                {
+                    var patch = Assert.Single(scene.SurfaceView.Witness.Present).Key;
+                    string path = SurfaceStorageFixtures.PayloadPath(fixture.StorageDirectories[0], patch);
+                    File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddDays(-1));
+                }
+            }
+            if (!tiled && dependencies == pressureCell && !reclaimed &&
+                boundary is { Stage: MapAcquisitionStage.View, Entering: true }) Reclaim(pressure);
         };
         using var pressured = Compile(scene, pressure, reuse: true);
+
         MapWaterDependencyReuseTests.Equal(exact, pressured);
+        Assert.True(reclaimed);
         Assert.Equal(1, queriesBeforePressure);
-        Assert.Equal(dependencies - 1, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        Assert.Equal(dependencies - (tiled ? 1 : 2), MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        if (tiled) Assert.Equal((false, 0), afterEviction);
+        Assert.Null(pressure.PayloadReadStamps);
         Assert.Equal(0, pressure.WorkspaceBytes);
+
+        void Reclaim(MapSceneAdmission admission)
+        {
+            using var competingPreparation = admission.Workspace();
+            competingPreparation.Reserve(admission.RemainingPreparedBytes);
+            reclaimed = true;
+        }
 
         static MapScopedWaterResult Compile(MapScopedScene scene, MapSceneAdmission admission, bool reuse)
         {

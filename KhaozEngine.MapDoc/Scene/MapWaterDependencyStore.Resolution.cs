@@ -51,19 +51,26 @@ internal sealed partial class MapWaterDependencyStore
     internal MapEffectiveResolutionProduct? BorrowResolution(SortedSet<string> owners, HashSet<string> declared,
         MapQueryLimits limits, MapPreparationScope preparation)
     {
-        if (_resolution is not { } entry) return null;
+        var (product, bytes) = FindVerifiedResolution(owners, declared, limits);
+        if (product is null || bytes > _admission.RemainingPreparedBytes) return null;
+        // The original receipt belongs to its cell. Give the shared context and the rest of the product fresh ownership.
+        var context = product.CapturedContext;
+        context.RetainFor(preparation);
+        preparation.Reserve(bytes - context.InventoryBytes);
+        return product;
+    }
+
+    (MapEffectiveResolutionProduct? Product, long Bytes) FindVerifiedResolution(SortedSet<string> owners,
+        HashSet<string> declared, MapQueryLimits limits)
+    {
+        if (_resolution is not { } entry) return default;
         if (!_allNativeQueriesKept || entry.Limits != limits || !owners.SequenceEqual(entry.Owners) ||
             !Queries().SequenceEqual(entry.Queries) || !declared.SequenceEqual(entry.Declared) || entry.Stamps?.Matches() == false)
         {
             ForgetResolution();
-            return null;
+            return default;
         }
-        if (entry.ProductBytes > _admission.RemainingPreparedBytes) return null;
-        // The original receipt belongs to its cell. Give the shared context and the rest of the product fresh ownership.
-        var context = entry.Product.CapturedContext;
-        context.RetainFor(preparation);
-        preparation.Reserve(entry.ProductBytes - context.InventoryBytes);
-        return entry.Product;
+        return (entry.Product, entry.ProductBytes);
     }
 
     internal MapPayloadReadStamps? CaptureResolutionPayloads() => _allNativeQueriesKept ? CapturePayloads() : null;

@@ -11,8 +11,8 @@ internal sealed class MapPayloadReadStamps : IDisposable
 {
     readonly MapSceneAdmission _admission;
     readonly MapPreparationLedger.OptionalWorkspace _workspace;
-    readonly MapPayloadReadStamps? _previous;
-    readonly Dictionary<string, Stamp> _files = new(StringComparer.Ordinal);
+    MapPayloadReadStamps? _previous;
+    Dictionary<string, Stamp>? _files = new(StringComparer.Ordinal);
     long _bytes;
     bool _kept, _invalid;
 
@@ -32,9 +32,9 @@ internal sealed class MapPayloadReadStamps : IDisposable
 
     internal void Record(string path)
     {
-        if (_invalid || !_workspace.Active) return;
+        if (!Valid || _files is not { } files) return;
         if (Read(path) is not { } current) { Invalidate(); return; }
-        if (_files.TryGetValue(path, out var previous))
+        if (files.TryGetValue(path, out var previous))
         {
             if (previous != current) Invalidate();
             return;
@@ -42,16 +42,18 @@ internal sealed class MapPayloadReadStamps : IDisposable
         long bytes = 256 + 2L * path.Length;
         if (!_workspace.TryReserve(bytes)) { Invalidate(); return; }
         _bytes += bytes;
-        _files.Add(path, current);
+        files.Add(path, current);
     }
 
     internal void Invalidate() => _invalid = true;
-    internal bool Valid => !_invalid && _workspace.Active;
+    internal bool Valid => !_invalid && _files is not null && _workspace.Active;
+    internal int FileCountForTests => _files?.Count ?? 0;
     internal void Keep() => _kept = true;
 
     internal bool Matches()
     {
-        foreach (var file in _files)
+        if (!Valid || _files is not { } files) return false;
+        foreach (var file in files)
             if (Read(file.Key) != file.Value) return false;
         return true;
     }
@@ -76,11 +78,30 @@ internal sealed class MapPayloadReadStamps : IDisposable
         }
     }
 
-    internal void Release() => _workspace.Release(_bytes);
+    internal void DiscardActive(MapPreparationLedger.OptionalWorkspace workspace)
+    {
+        for (var capture = this; capture is not null; capture = capture._previous)
+            if (ReferenceEquals(capture._workspace, workspace)) capture.Discard();
+    }
+
+    // The optional workspace releases the discarded bytes in one step.
+    internal void Discard()
+    {
+        _files = null;
+        _bytes = 0;
+    }
+
+    internal void Release()
+    {
+        long bytes = _bytes;
+        Discard();
+        if (bytes != 0) _workspace.Release(bytes);
+    }
 
     public void Dispose()
     {
         _admission.PayloadReadStamps = _previous;
+        _previous = null;
         if (!_kept) Release();
     }
 }

@@ -34,6 +34,10 @@ internal sealed partial class MapWaterDependencyStore : IDisposable
 
     void Discard()
     {
+        if (_workspace is { } workspace) _admission.PayloadReadStamps?.DiscardActive(workspace);
+        if (_native is { } native)
+            foreach (var entry in native.Values) entry.Stamps?.Discard();
+        _resolution?.Stamps?.Discard();
         _native = null;
         _resolution = null;
         _queried = null;
@@ -45,19 +49,25 @@ internal sealed partial class MapWaterDependencyStore : IDisposable
 
     internal MapScopedSurfaces? BorrowNative(MapPatchKey key, MapQueryLimits limits, MapPreparationScope preparation)
     {
-        if (_native?.TryGetValue((key, limits), out var result) is not true) return null;
+        var (view, bytes) = FindVerifiedNative(key, limits);
+        if (view is null || bytes > _admission.RemainingPreparedBytes) return null;
+        // A required reservation can revoke the store while the query is in use.
+        preparation.Reserve(bytes);
+        RecordQuery(key);
+        return view;
+    }
+
+    (MapScopedSurfaces? View, long Bytes) FindVerifiedNative(MapPatchKey key, MapQueryLimits limits)
+    {
+        if (_native?.TryGetValue((key, limits), out var result) is not true) return default;
         if (result.Stamps?.Matches() == false)
         {
             _native.Remove((key, limits));
             result.Stamps.Release();
             _workspace!.Release(result.Bytes);
-            return null;
+            return default;
         }
-        if (result.Bytes > _admission.RemainingPreparedBytes) return null;
-        // A required reservation can revoke the store while the query is in use.
-        preparation.Reserve(result.Bytes);
-        RecordQuery(key);
-        return result.View;
+        return (result.View, result.Bytes);
     }
 
     internal void RememberNative(MapPatchKey key, MapQueryLimits limits, MapScopedSurfaces view, MapPayloadReadStamps? stamps)

@@ -699,9 +699,27 @@ explicit `Native` request on a device without a native GPU token is a typed refu
 default would choose Managed on such devices. Golden bakes explicitly select Managed.
 
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
-`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
+C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection.
+
+Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
+that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
+Unsharded, the Windows entry would come close to or pass the job's 330 minute limit, because its lavapipe runs the
+render rows about three times slower than the one on Linux. Each part checks its own share of the leg's roster.
+The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
+case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
+`windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
+Windows roster by name, with its reason.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job under `strict` validation. The Windows entry
+takes what the [Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run,
+the pinned lavapipe and the device pin, with no validation layer. Where no Product CI run has the committed native
+tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
+`native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
+difference images, and `crash-sequence-*` when the test host died.
+
+The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
@@ -2236,7 +2254,8 @@ named after them. The fourth is described next.
 #### Windows Vulkan leg
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
-`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+`windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 

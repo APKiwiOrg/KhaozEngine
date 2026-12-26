@@ -1,3 +1,15 @@
+# One pinned download of a setup script, read from its Receive-VerifiedArchive call, so a pin lives in one place.
+function Get-PinnedDownload {
+    param([string]$Script, [string]$Name)
+    $tree = [System.Management.Automation.Language.Parser]::ParseFile($Script, [ref]$null, [ref]$null)
+    $calls = $tree.FindAll({ param($node)
+        $node -is [System.Management.Automation.Language.CommandAst] -and
+        $node.GetCommandName() -eq 'Receive-VerifiedArchive' }, $true)
+    $found = @($calls | Where-Object { $_.CommandElements[2].Value -eq $Name })
+    if ($found.Count -ne 1) { throw "Expected one pinned download of $Name in $Script" }
+    @{ Uri = $found[0].CommandElements[1].Value; Sha256 = $found[0].CommandElements[3].Value }
+}
+
 # Every place the pinned loader takes a driver from in an elevated process. It never reads drivers from the user's Khronos key.
 # https://github.com/KhronosGroup/Vulkan-Loader/blob/v1.4.363/loader/loader_windows.c
 function Get-RegisteredVulkanDriver {

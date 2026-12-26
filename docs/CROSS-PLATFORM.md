@@ -705,16 +705,24 @@ C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplemen
 
 Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
 that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
-Unsharded, the Windows entry would come close to or pass the job's 330 minute limit, because its lavapipe runs the
-render rows about three times slower than the one on Linux. Each part checks its own share of the leg's roster.
+Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
+times slower than the one on Linux, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). By the same two factors the longest part takes about two hours
+of test time there, which is an estimate from Linux timings. Each part checks its own share of the leg's roster.
 The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
 case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
 `windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
 Windows roster by name, with its reason.
 
-The Linux entry runs the candidate library of the `vulkan-stage` job under `strict` validation. The Windows entry
-takes what the [Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run,
-the pinned lavapipe and the device pin, with no validation layer. Where no Product CI run has the committed native
+Both Vulkan entries run under `strict` validation, which the planner sets, because their rosters assert an armed
+layer on every C++ Vulkan device. A validation error latches in the device and fails the rows that assert none. No
+log scan covers the `strict` tier on either system.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job. The Windows entry takes what the
+[Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run, the pinned
+lavapipe and the device pin. It also installs the Vulkan SDK that
+`native/probes/window-system/setup-windows.ps1` pins and registers its validation layer in the 64-bit registry,
+because an elevated loader ignores `VK_LAYER_PATH`. A missing layer ends the job before the suite. Where no Product CI run has the committed native
 tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
 `native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
 difference images, and `crash-sequence-*` when the test host died.
@@ -2294,8 +2302,8 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
-week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so

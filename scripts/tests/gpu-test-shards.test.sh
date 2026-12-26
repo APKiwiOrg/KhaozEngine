@@ -253,7 +253,7 @@ print(",".join(shards), json.dumps(rows[0], sort_keys=True, separators=(",", ":"
       outputs["physics-rids"].count("win-x64"), outputs["gpu-rids"].count("win-x64"))
 PYTHON
 }
-windows_entry='vulkan-1,vulkan-2,vulkan-3,vulkan-4,vulkan-5,vulkan-6,vulkan-8,vulkan-7 {"backend":"vulkan-native","d3d11Adapter":"","full":true,"fullSuite":"scheduled","leg":"windows-vulkan-native","metalEvidence":false,"nativeContracts":false,"nativeRenderer":true,"os":"windows-latest","osPrimary":"","primary":"","provider":"stock","providerSuffix":"-native-renderer","rid":"win-x64","runner":"windows-latest","vulkanDevice":"llvmpipe","vulkanEvidence":false,"vulkanValidation":""} 1 1'
+windows_entry='vulkan-1,vulkan-2,vulkan-3,vulkan-4,vulkan-5,vulkan-6,vulkan-8,vulkan-7 {"backend":"vulkan-native","d3d11Adapter":"","full":true,"fullSuite":"scheduled","leg":"windows-vulkan-native","metalEvidence":false,"nativeContracts":false,"nativeRenderer":true,"os":"windows-latest","osPrimary":"","primary":"","provider":"stock","providerSuffix":"-native-renderer","rid":"win-x64","runner":"windows-latest","vulkanDevice":"llvmpipe","vulkanEvidence":false,"vulkanValidation":"strict"} 1 1'
 for legs in windows-vulkan-native all; do
   for renderer in native both; do
     check "$legs with renderer=$renderer plans the Windows renderer parts" "$windows_entry" \
@@ -683,3 +683,4 @@ echo "gpu-test-shards.test: $pass passed, $fail failed"
 
 python3 -B "$here/vulkan-suite-evidence.test.py"
 python3 -B "$here/metal-suite-evidence.test.py"
+python3 -B "$here/native-renderer-leg.test.py"

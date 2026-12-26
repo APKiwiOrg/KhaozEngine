@@ -201,14 +201,14 @@ public sealed partial class MapRenderResidency : IDisposable
         var admission = new MapSceneAdmission(buildLimits, preparationLimitName: buildName)
         { FundResident = charge.Fund, ResidentOwners = _residentOwners };
         admission.PeakChanged = pending.Progress.Prepared;
-        if (keep.Count > 0) admission.BorrowMembership = (scene, footprint) =>
+        if (keep.Count > 0) admission.BorrowMembership = (inputs, slots) =>
         {
             lock (_gate)
             {
                 Fence(pending);
                 foreach (var plan in AcceptedPlans)
                     if (keep.ContainsValue(plan.Key.ScopeDigest) &&
-                        MapMembershipProductCache.Borrow(plan.PreparationOwnership!.Admission, scene, footprint) is { } product)
+                        MapMembershipProductCache.Borrow(plan.PreparationOwnership!.Admission, inputs, slots) is { } product)
                         return product;
                 return null;
             }
@@ -303,35 +303,6 @@ public sealed partial class MapRenderResidency : IDisposable
             if (plans.Count == 0) return;
             ObserveBuildWorkspaceAtWindowEndForTests?.Invoke(admission.WorkspaceBytes);
             ObserveBuildInventoryForTests?.Invoke(plans, inventory, final);
-        }
-    }
-    MapRenderPlan[] BindPlans(Pending pending, List<(MapRenderPlan? Fresh, string Digest)> ordered,
-        List<MapRenderPlan> fresh, MapRenderAdmission.CpuLease lease, MapRenderBuildCharge charge)
-    {
-        var bound = new MapRenderPlan[ordered.Count];
-        lock (_gate)
-        {
-            Fence(pending);
-            try
-            {
-                for (int i = 0; i < bound.Length; i++)
-                {
-                    var (plan, digest) = ordered[i];
-                    if (plan is not null) { bound[i] = plan; continue; }
-                    var accepted = AcceptedPlans.First(p => p.Key.ScopeDigest == digest);
-                    var bindingCharge = charge.Bind(MapRenderPlanBinding.Bytes(accepted));
-                    try { bound[i] = accepted.Bind(pending.Epoch, bindingCharge); }
-                    catch { bindingCharge.Dispose(); throw; }
-                }
-                _ = new MapRenderPlanArena(lease, fresh);
-                return bound;
-            }
-            catch
-            {
-                for (int i = 0; i < bound.Length; i++)
-                    if (ordered[i].Fresh is null) bound[i]?.Dispose();
-                throw;
-            }
         }
     }
     void Advance(Pending pending)

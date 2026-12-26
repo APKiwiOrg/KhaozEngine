@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using KhaozEngine.MapDoc.Interiors;
@@ -30,11 +31,11 @@ internal sealed class MapMembershipProductCache
     {
         public void Dispose() => Inventory.Dispose();
     }
-    internal static ResidentFootprint? Borrow(MapSceneAdmission source, MapScopedScene scene, MapSpaceFootprint footprint)
+    internal static ResidentFootprint? Borrow(MapSceneAdmission source, in MapMembershipFootprintIdentity.Inputs inputs, IReadOnlyList<int> slots)
     {
         if (!Caches.TryGetValue(source, out var cache)) return null;
         foreach (var entry in cache.Entries())
-            if (entry.ResidentRoot is { } root && entry.Identity.Matches(scene, footprint))
+            if (entry.ResidentRoot is { } root && entry.Identity.Matches(inputs, slots))
                 return new(entry.Identity, entry.Geometry, entry.Counts, root.Retain());
         return null;
     }
@@ -54,14 +55,15 @@ internal sealed class MapMembershipProductCache
         Entry? entry = null;
         try
         {
+            var inputs = MapMembershipFootprintIdentity.Read(build.Scene!, footprint);
             for (var candidate = cache._head; candidate is not null; candidate = candidate.Next)
-                if (candidate.Identity.Matches(build.Scene!, footprint)) { entry = candidate; break; }
-            if (entry is null && build.Admission.BorrowMembership?.Invoke(build.Scene!, footprint) is { } resident)
+                if (candidate.Identity.Matches(inputs, footprint.SlotCells)) { entry = candidate; break; }
+            if (entry is null && build.Admission.BorrowMembership?.Invoke(inputs, footprint.SlotCells) is { } resident)
             {
                 using (resident) entry = cache.Import(resident, build.Product);
             }
             bool hit = entry is not null;
-            entry ??= cache.Create(build.Scene!, footprint);
+            entry ??= cache.Create(build.Scene!, footprint, inputs);
             long bytes = build.Product.DependOnProduct(entry);
             AddCounts(build.Counts, entry.Counts);
             if (hit) build.Counts.FootprintCacheHits++;
@@ -69,14 +71,14 @@ internal sealed class MapMembershipProductCache
         }
         catch { entry?.AbandonIfUnused(); cache.EndIfEmpty(); throw; }
     }
-    Entry Create(MapScopedScene scene, MapSpaceFootprint footprint)
+    Entry Create(MapScopedScene scene, MapSpaceFootprint footprint, in MapMembershipFootprintIdentity.Inputs inputs)
     {
         using var preparation = _admission.BeginPreparation();
         long baseBytes = checked(4096L + ((24L + 4L * footprint.SlotCells.Count + 7) & ~7L));
         preparation.Reserve(baseBytes);
         var counts = new MapRoofPreparationCounts();
         using var build = new MapMembershipBuild(_admission, preparation, counts, scene);
-        var identity = MapMembershipFootprintIdentity.Capture(scene, footprint);
+        var identity = new MapMembershipFootprintIdentity(inputs, footprint.SlotCells);
         MapMembershipGeometryArena arena;
         using (var building = new MapMembershipArenaBuilder.Scope(MapMembershipGeometryArena.Create()))
         {

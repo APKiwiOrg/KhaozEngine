@@ -12,6 +12,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc;
 
+[Collection("AllocSensitive")]
 public sealed class NativeRoofSharedMembershipAdmissionTests
 {
     static MapPlacementPolicy Policy => new([

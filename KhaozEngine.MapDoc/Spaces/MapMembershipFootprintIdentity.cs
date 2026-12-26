@@ -17,7 +17,7 @@ internal sealed class MapMembershipFootprintIdentity(MapMembershipFootprintIdent
     readonly Inputs _inputs = inputs;
     readonly int[] _slots = slots.ToArray();
 
-    bool Matches(Inputs other, IReadOnlyList<int> slots)
+    internal bool Matches(in Inputs other, IReadOnlyList<int> slots)
     {
         if (_inputs != other || _slots.Length != slots.Count) return false;
         for (int i = 0; i < _slots.Length; i++) if (_slots[i] != slots[i]) return false;
@@ -26,12 +26,8 @@ internal sealed class MapMembershipFootprintIdentity(MapMembershipFootprintIdent
     public override bool Equals(object? obj) => obj is MapMembershipFootprintIdentity other &&
         Matches(other._inputs, other._slots);
     public override int GetHashCode() => _inputs.GetHashCode();
-    internal bool Matches(MapScopedScene scene, MapSpaceFootprint footprint) =>
-        Matches(ReadInputs(scene, footprint), footprint.SlotCells);
-    internal static MapMembershipFootprintIdentity Capture(MapScopedScene scene, MapSpaceFootprint footprint) =>
-        new(ReadInputs(scene, footprint), footprint.SlotCells);
 
-    static Inputs ReadInputs(MapScopedScene scene, MapSpaceFootprint footprint)
+    internal static Inputs Read(MapScopedScene scene, MapSpaceFootprint footprint)
     {
         var view = scene.SurfaceView;
         string surface = footprint.Lattice.SurfaceId;

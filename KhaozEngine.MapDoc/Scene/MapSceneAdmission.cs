@@ -32,7 +32,7 @@ internal sealed class MapSceneAdmission(MapSceneLimits limits, Action<string>? e
     internal long PreparationBytesForResidency => _bytes.PreparationBytesForResidency;
     internal Func<long, long, bool, bool>? FundResident { get => _bytes.FundResident; set => _bytes.FundResident = value; }
     internal MapPreparationResidentOwners? ResidentOwners { get; init; }
-    internal Func<MapScopedScene, MapSpaceFootprint, KhaozEngine.MapDoc.Spaces.MapMembershipProductCache.ResidentFootprint?>? BorrowMembership { get; set; }
+    internal Func<MapMembershipFootprintIdentity.Inputs, IReadOnlyList<int>, MapMembershipProductCache.ResidentFootprint?>? BorrowMembership { get; set; }
     internal Action<long>? ResidentAllocationObserved { set => _bytes.ResidentAllocationObserved = value; }
     internal long PeakBytes => _bytes.PeakBytes;
     internal Action<long>? PeakChanged { set => _bytes.PeakChanged = value; }

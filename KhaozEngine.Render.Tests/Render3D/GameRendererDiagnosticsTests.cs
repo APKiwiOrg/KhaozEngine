@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Game;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
@@ -30,7 +31,53 @@ public sealed class GameRendererDiagnosticsTests
         finally
         {
             Environment.SetEnvironmentVariable("KE_RENDERER", previous);
+            ClearAppNotes();
         }
+    }
+
+    [Fact]
+    public void CrashReportContainsTheSelectedRendererAndRefusedFeature()
+    {
+        try
+        {
+            using var app = new TestApp(Options());
+            var refusal = new NativeRendererException(NativeRendererRefusal.FeatureUnported, "Cannot record the requested frame.")
+            {
+                Feature = NativeRendererFeature.Beams,
+                AssetKind = NativeRendererAssetKind.Mesh,
+                AssetField = NativeRendererAssetField.Program,
+                ProgramIndex = 0,
+                ProgramId = "program-id",
+                ProgramVariant = "program-variant",
+                NativeReasonCode = 14,
+            };
+            Assert.Equal(NativeRendererRefusal.FeatureUnported, refusal.Reason);
+            Assert.Equal(NativeRendererFeature.Beams, refusal.Feature);
+            Assert.Equal(NativeRendererAssetKind.Mesh, refusal.AssetKind);
+            Assert.Equal(NativeRendererAssetField.Program, refusal.AssetField);
+            Assert.Equal((0u, "program-id", "program-variant"), (refusal.ProgramIndex, refusal.ProgramId, refusal.ProgramVariant));
+            Assert.Equal(14u, refusal.NativeReasonCode);
+
+            string report = CrashReport.Format("game", "Unhandled exception", refusal, null, DateTimeOffset.UnixEpoch);
+            Assert.Contains($"renderer: {RendererKind.Managed}", report);
+            Assert.Contains($"{nameof(refusal.Feature)}={refusal.Feature}", report);
+            Assert.Contains($"{nameof(refusal.AssetKind)}={refusal.AssetKind}", report);
+            Assert.Contains($"{nameof(refusal.AssetField)}={refusal.AssetField}", report);
+            Assert.Contains($"{nameof(refusal.ProgramIndex)}={refusal.ProgramIndex}", report);
+            Assert.Contains($"{nameof(refusal.ProgramId)}={refusal.ProgramId}", report);
+            Assert.Contains($"{nameof(refusal.ProgramVariant)}={refusal.ProgramVariant}", report);
+            Assert.Contains($"{nameof(refusal.NativeReasonCode)}={refusal.NativeReasonCode}", report);
+        }
+        finally
+        {
+            ClearAppNotes();
+        }
+    }
+
+    static void ClearAppNotes()
+    {
+        CrashReport.Note("renderer", null);
+        CrashReport.Note("backend", null);
     }
 
     static GameAppOptions Options()

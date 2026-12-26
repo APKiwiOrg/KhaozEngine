@@ -32,6 +32,10 @@ GPU backend. The scene keeps its renderer for its lifetime.
 an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
 and the engine default.
 
+`GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
+the feature, asset kind and field, program identifiers and native reason code when available.
+Callers can inspect the typed properties on `NativeRendererException`.
+
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
 

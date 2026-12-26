@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gui;
 using KhaozEngine.Primitives;
@@ -47,6 +48,7 @@ namespace KhaozEngine.Game
                 }
                 throw;
             }
+            CrashReport.Note("renderer", Scene.SelectedRenderer.ToString());
             _drawWorld = OnDraw3D;
         }
 

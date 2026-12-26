@@ -34,11 +34,11 @@ internal sealed class MapPreparationInventory : IDisposable
             throw new InvalidOperationException("The preparation inventory has no transferable resident owner.");
         transfer(retain);
     }
-    internal static MapPreparationInventory Own(long bytes, Func<HashSet<object>, long> rootBytes, params IDisposable?[] pieces)
+    internal static MapPreparationInventory Own(long bytes, Func<HashSet<object>, bool, long> rootBytes, params IDisposable?[] pieces)
     {
         var owned = new List<IDisposable>(pieces.Length);
         foreach (var piece in pieces) if (piece is not null) owned.Add(piece);
-        return new(owned, bytes, (seen, _) => rootBytes(seen));
+        return new(owned, bytes, rootBytes);
     }
     // A frozen arena has one fixed set of identities. Its registry dies with that arena's last lease,
     // keeping directory high-water storage out of the long-lived source inventory registry.

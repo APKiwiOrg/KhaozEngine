@@ -8,6 +8,10 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
+- Unchanged resident map windows keep their accepted CPU plans and GPU handles during replacement.
+  Only new or changed windows consume `MaxPlanBytes`, `MaxSelectedResources`, `MaxPatchScopes`,
+  `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends

@@ -15,11 +15,16 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     internal long WorkspaceBytes => checked(_workspaceBytes + (_optional?.Bytes ?? 0));
     internal long RetainedBytes { get; private set; }
     internal long PeakBytes { get; private set; }
+    internal Action<long>? PeakChanged { get; set; }
     internal long Allowance => allowance;
     void Observe()
     {
         long live = checked(WorkspaceBytes + RetainedBytes + _external);
-        PeakBytes = Math.Max(PeakBytes, live);
+        if (live > PeakBytes)
+        {
+            PeakBytes = live;
+            PeakChanged?.Invoke(live);
+        }
         for (var observer = _observation; observer is not null; observer = observer.Previous)
             observer.Sample(live);
     }

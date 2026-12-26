@@ -13,6 +13,7 @@ public sealed class MapRenderAdmission
     readonly MapRenderBudgets _budgets;
     long _inFlightCpu, _inFlightStaging, _retiringUploads;
     internal bool HasRetiringUploads { get { lock (_gate) return _retiringUploads != 0; } }
+    internal long InFlightUploadCpuBytes { get { lock (_gate) return _inFlightCpu; } }
     internal MapRenderLifetime Lifetime { get; }
     public long CpuBytes => Lifetime.CpuBytes;
     public long GpuBytes => Lifetime.GpuBytes;

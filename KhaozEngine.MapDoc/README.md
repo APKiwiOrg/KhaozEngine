@@ -1033,6 +1033,8 @@ compilation policy. Equal counts never establish identity. Selected cell product
 private to their view. Bound status, failure detail, compatibility and opening side tables are fully inventoried.
 Each buffer owns its mutable stamps, active rows and fixed-limb registers. Retiring one buffer preserves every other lease.
 The final footprint lease releases its page receipts, window attribution and cache entry together.
+When render residency keeps an accepted window, a new window can borrow its matching paid footprint across
+admissions. The new window owns its ledger view of the shared pages. [Composite residency and replacement](../KhaozEngine.MapDoc.Render3D/README.md#composite-residency-and-replacement)
 `RetainedBytes` describes a buffer's reachable obligation, including borrowed scene inventory. `SharedCapacityBytes`
 reports footprint leases and `PrivateCapacityBytes` reports private products and query scratch. Root accounting deduplicates
 physical page identities and includes cache controls, so buffer totals must not be summed as root inventory.

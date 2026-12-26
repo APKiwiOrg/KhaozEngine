@@ -4878,6 +4878,10 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 `MapScene3DSink` and typed registration/frame inputs. One owner spans all intersecting memberships,
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
+With an unchanged resident source, overlapping windows keep their accepted plans and GPU handles across
+`SetWindows`. Publication gives their resources the new epoch. Only new or changed plans consume preparation
+allowances, including `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` and foliage context limits.
+The accepted payload stays resident and the lower preparation demand reduces peak CPU bytes.
 Preparation charges `MaxResidentCpuBytes` before allocating, and returns unused credit between windows.
 `MaxQueuedBytes` still bounds queued allowances and preparation alongside `MaxPreparedBytes` and
 `MaxPlanBytes`. A replacement can fit the resident ceiling and continue to publication or a later refusal.

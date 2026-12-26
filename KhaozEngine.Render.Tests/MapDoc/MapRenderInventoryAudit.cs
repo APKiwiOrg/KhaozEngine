@@ -45,7 +45,7 @@ internal static class MapRenderInventoryAudit
             long owned = plan.PreparationOwnership!.RootInventoryBytes(seen) + plan.Scene.PreparationOwnership!.RootInventoryBytes(seen);
             foreach (var cell in plan.Inventory.Water.Cells)
                 if (seen.Add(cell)) owned += MapScopedWaterResult.CellInventoryBytes(cell);
-            return owned;
+            return owned + plan.BindingBytes;
         }
     }
 }

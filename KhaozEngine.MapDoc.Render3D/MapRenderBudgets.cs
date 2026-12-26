@@ -11,7 +11,7 @@ namespace KhaozEngine.MapDoc.Render3D;
 /// <param name="MaxDisposalsPerUpdate">MapRenderResidency.Disposals. Retired handles released in one Update.</param>
 /// <param name="MaxResidentCpuBytes">MapRenderAdmission.BuildCpu, source and upload admission, and decode views with a separate resident allowance. Simultaneous resident and pending CPU bytes.</param>
 /// <param name="MaxResidentGpuBytes">MapRenderAdmission and MapRenderUploadPreflight. Simultaneous owned and staging GPU bytes.</param>
-/// <param name="MaxPlanBytes">Preparation ledger windows. Live preparation bytes attributed to one window, including reuse.</param>
+/// <param name="MaxPlanBytes">Preparation ledger windows. Live bytes attributed to a window being prepared, including shared inputs.</param>
 /// <param name="MaxActiveWindows">MapRenderResidency.MaxActiveWindows. Windows in the proposed state.</param>
 /// <param name="MaxInFlightUploadCpuBytes">MapRenderAdmission and MapRenderUploadPreflight. CPU bytes held by unfinished uploads.</param>
 /// <param name="MaxInFlightUploadStagingGpuBytes">MapRenderAdmission and MapRenderUploadPreflight. Staging GPU bytes held by unfinished uploads.</param>

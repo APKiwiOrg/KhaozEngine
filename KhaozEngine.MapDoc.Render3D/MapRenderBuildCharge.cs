@@ -5,7 +5,8 @@ using KhaozEngine.MapDoc.Scene;
 namespace KhaozEngine.MapDoc.Render3D;
 
 /// <summary>Funds preparation before allocation and transfers retained bytes without charging them twice.</summary>
-internal sealed class MapRenderBuildCharge(MapRenderAdmission.CpuLease lease, MapRenderAssetCache assets, CancellationToken cancellation)
+internal sealed class MapRenderBuildCharge(MapRenderAdmission.CpuLease lease, MapRenderAssetCache assets,
+    CancellationToken cancellation, MapRenderBuildProgress? progress = null)
 {
     const long GrowthStep = 4096;
     long _held;
@@ -16,12 +17,25 @@ internal sealed class MapRenderBuildCharge(MapRenderAdmission.CpuLease lease, Ma
         if (bytes <= _held) return true;
         long padding = (GrowthStep - bytes % GrowthStep) % GrowthStep;
         long preferred = bytes + Math.Clamp(ceiling - bytes, 0, padding);
-        if (lease.TryGrow(bytes, preferred, false, out _)) { _held = lease.Bytes; return true; }
+        if (lease.TryGrow(bytes, preferred, false, out _)) { RecordGrowth(); return true; }
         if (!required) return false;
         assets.TryTrim();
         cancellation.ThrowIfCancellationRequested();
-        if (lease.TryGrow(bytes, preferred, true, out var capacity)) { _held = lease.Bytes; return true; }
+        if (lease.TryGrow(bytes, preferred, true, out var capacity)) { RecordGrowth(); return true; }
         throw new MapSceneCapacityException(capacity!);
+    }
+
+    void RecordGrowth()
+    {
+        _held = lease.Bytes;
+        progress?.Lease(_held);
+    }
+
+    internal MapRenderAdmission.CpuLease Bind(long bytes)
+    {
+        long required = checked(_held + bytes);
+        Fund(required, required, true);
+        return Split(bytes);
     }
 
     internal MapRenderAdmission.CpuLease Split(long bytes)

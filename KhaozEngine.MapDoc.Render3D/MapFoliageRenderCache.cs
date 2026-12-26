@@ -36,6 +36,8 @@ public sealed class MapFoliageRenderCache
     // Borrowed for independent graph inspection. Never mutate or dispose the registry.
     internal MapFoliageSharedMetadata MetadataForTests => _metadata ?? throw new InvalidOperationException("No metadata registry.");
     long _generationCalls;
+    long _revision;
+    internal long Revision { get { lock (_gate) return _revision; } }
     MapFoliageRenderCache(MapWindowFoliageContext context) => _context = context;
     public static MapFoliageRenderCache For(MapWindowFoliageContext context)
     { ArgumentNullException.ThrowIfNull(context); return Caches.GetValue(context, static c => new(c)); }
@@ -179,7 +181,10 @@ public sealed class MapFoliageRenderCache
     internal void Clear()
     {
         lock (_gate)
+        {
+            _revision++;
             while (_owners is { Count: > 0 }) Remove(_owners.First().Key);
+        }
     }
     internal sealed class Readers : IDisposable
     {
@@ -194,6 +199,7 @@ public sealed class MapFoliageRenderCache
         ArgumentNullException.ThrowIfNull(effects);
         lock (_gate)
         {
+            _revision++;
             if (_owners is null) return [];
             var layers = effects.FoliageLayers.Select(l => l.LayerId).ToHashSet(StringComparer.Ordinal);
             var chunks = effects.FoliageChunks.Select(c => new MapFoliageCacheKey(c.LayerId, c.Chunk)).ToHashSet();

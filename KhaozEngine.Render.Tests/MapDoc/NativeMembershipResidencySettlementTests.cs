@@ -64,7 +64,7 @@ public sealed class NativeMembershipResidencySettlementTests
         residency.SetWindows([a, a with { DrawBounds = a.DrawBounds with { MinX = -15, MaxX = 17 } }]);
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Equal(2, residency.AcceptedPlans.Count);
-        Assert.Equal(ActiveCpu(state, residency), residency.Lifetime.CpuBytes);
+        Assert.Equal(ActiveCpu(state, residency, imported: 1), residency.Lifetime.CpuBytes);
         residency.SetWindows([]);
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Equal(SourceCpu(state), residency.Lifetime.CpuBytes);
@@ -73,6 +73,7 @@ public sealed class NativeMembershipResidencySettlementTests
     static long SourceCpu(MapRenderSourceState state) => state.Source.Data.CaptureWork.RetainedBytes +
         state.Extents.MetadataBytes + state.Closure.CapturedResources.Sum(r => (long)r.ByteLength);
 
-    static long ActiveCpu(MapRenderSourceState state, MapRenderResidency residency) => SourceCpu(state) + 512 +
+    static long ActiveCpu(MapRenderSourceState state, MapRenderResidency residency, int imported = 0) =>
+        SourceCpu(state) + 512 + imported * 512L +
         NativeMembershipResidencyInventory.Preparation(residency.AcceptedPlans, MembershipAdmissionFixtures.Cells);
 }

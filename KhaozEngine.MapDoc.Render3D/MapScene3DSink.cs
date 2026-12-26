@@ -89,6 +89,7 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     {
         _accepted.Clear(); _accepted.UnionWith(references);
         foreach (var reference in _references.Keys.Where(r => !_accepted.Contains(r)).ToArray()) _references.Remove(reference);
+        _dependencies.IntersectWith(_accepted); _aliases.Clear();
     }
     public void Register(MapPreparedResource resource) => RegisterReference(resource.Reference);
     internal void RegisterReference(MapResourceReference reference)

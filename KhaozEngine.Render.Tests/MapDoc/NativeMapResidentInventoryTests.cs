@@ -96,7 +96,7 @@ public sealed class NativeMapResidentInventoryTests
         residency.SetWindows([a with { DrawBounds = a.DrawBounds with { MinY = -501 } },
             b with { DrawBounds = b.DrawBounds with { MinY = -501 } }, c]);
         ResidencyFixture.Complete(residency, scheduler);
-        Assert.Equal(new[] { 1, 2, -3 }, boundaries);
+        Assert.Equal(new[] { 1, -2 }, boundaries);
         Assert.NotSame(contexts[0], residency.AcceptedPlans[0].FoliageContext);
         Assert.NotSame(contexts[1], residency.AcceptedPlans[1].FoliageContext);
         Assert.Same(contexts[2], residency.AcceptedPlans[2].FoliageContext);
@@ -105,7 +105,7 @@ public sealed class NativeMapResidentInventoryTests
             ResidencyFixture.Draw(residency).Resources.Select(r => (r.Reference.Key, r.PayloadDigest)));
     }
 
-    static MapSceneScope Window(float minimum, float maximum)
+    internal static MapSceneScope Window(float minimum, float maximum)
     {
         var scope = ResidencyFixture.Window(minimum, maximum);
         return scope with
@@ -116,7 +116,7 @@ public sealed class NativeMapResidentInventoryTests
         };
     }
 
-    static MapRenderSourceState State(ResidencyFixture fixture, params MapSceneScope[] windows)
+    internal static MapRenderSourceState State(ResidencyFixture fixture, params MapSceneScope[] windows)
     {
         var state = fixture.FoliageState();
         return state with
@@ -127,7 +127,7 @@ public sealed class NativeMapResidentInventoryTests
         };
     }
 
-    static ResidencyFixture CombinedFixture()
+    internal static ResidencyFixture CombinedFixture()
     {
         var fixture = ResidencyFixture.Foliage();
         using var water = NativeSceneFixtures.Create("water-negative");

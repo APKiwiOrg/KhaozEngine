@@ -299,6 +299,13 @@ Source, closure, proof, policy and scope identities are checked before decode, u
 resource must finish its incremental upload before one atomic accepted-plan publication. Ready resources wait
 until the next update, allowing a completed unpublished generation to be superseded safely.
 
+An unchanged window from a fully resident source keeps its accepted preparation when its scope, source,
+closure, proofs, policy and limits still match. The new publication binds its resource references to the new
+epoch and keeps the existing CPU payload and GPU owners. Kept windows use no preparation allowance. New or
+invalidated windows and windows backed by sources that can still read files run through preparation.
+Kept plans add no work to `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` or foliage context
+limits. Their live payload and replacement binding still count against `MaxResidentCpuBytes`.
+
 `MaxQueuedBytes` bounds the queued jobs' byte allowances and their preparation ledgers, alongside
 `MaxPreparedBytes` and the per-window `MaxPlanBytes`. A job charges `MaxResidentCpuBytes` as it admits live
 preparation, including decode workspace. It returns unused credit between windows and accounts for retained

@@ -16,10 +16,11 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_gate.gate import Gate, Options
+from native_gate.gate import STATE, Gate, Options
 from native_gate.jobs import InOrder
+from native_gate.locks import run_lock
 from native_gate.planner import GROUPS, Planner
-from native_gate.run import run_planned_part
+from native_gate.run import Summary, _build_native, run_planned_part
 
 SPEC = importlib.util.spec_from_file_location("native_gate_command", ROOT / "scripts/native-gate.py")
 COMMAND = importlib.util.module_from_spec(SPEC)
@@ -282,6 +283,14 @@ class Repository:
         """Give this process the environment of the fixture."""
         return mock.patch.dict(os.environ, environment or self.environment(), clear=True)
 
+    def build(self, final, **environment):
+        """Run the native build alone, or accept its receipt."""
+        self.calls.write_text("")
+        with (self.inside(self.environment(**environment)), run_lock(self.root / STATE, "build"),
+              contextlib.redirect_stdout(io.StringIO())):
+            gate = Gate(self.root, Options(base="HEAD", final=final), "build")
+            return _build_native(gate, Inside(self.root), Summary(gate))
+
     def plan(self, base="HEAD", **options):
         """Plan a run on the build folder as it is."""
         with self.inside():
@@ -350,19 +359,19 @@ class GateCase(unittest.TestCase):
         """The steps a run would take, each with the reason, once the native build is done."""
         output = self.fixture.gate("--list", *arguments, **environment).output
         if "native-build" in output:
-            self.build(*arguments, **environment)
+            self.build("--final" in arguments, **environment)
             output = self.fixture.gate("--list", *arguments, **environment).output
         lines = (re.fullmatch(r"  (.+): (no earlier pass|changed .+|its receipt .+|receipts are off)", line) for line in output.splitlines())
         return {line[1]: line[2] for line in lines if line}
 
+    def plan(self, base="HEAD", final=False):
+        self.build(final)
+        return self.fixture.plan(base=base, final=final)
+
     def selected(self, base="HEAD", final=False):
         """The steps a change selects, also those that have a receipt."""
-        self.build("--base", base, *(["--final"] if final else []))
-        plan = self.fixture.plan(base=base, final=final)
+        plan = self.plan(base, final)
         return {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}
 
-    def build(self, *arguments, **environment):
-        """Run the native build alone."""
-        run = self.fixture.gate("--skip", ",".join(GROUPS), *arguments, **environment)
-        self.assertNotIn(run.code, (1, 2), run.output)
-        return run
+    def build(self, final=False, **environment):
+        self.assertTrue(self.fixture.build(final, **environment))

@@ -18,7 +18,7 @@ class Selection(GateCase):
 
     def test_a_final_run_lints_every_reader_of_a_header(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
-        plan = self.fixture.plan()
+        plan = self.plan()
         self.assertEqual({step.name for part in plan.parts for step in part.steps if type(step).__name__ in ("Tidy", "SignedEnums")},
                          lint("tests/test_render.cpp"))
         self.assertIn("lint of 1 more sources that read a changed header", plan.notes.later)
@@ -37,7 +37,8 @@ class Selection(GateCase):
         self.addCleanup(timings.unlink)
         run = self.fixture.gate("--list", *HERE)
         self.assertRegex(run.output, r"left to --final \(2\)\n  scripts/tests/example\.test\.sh, which took 200 s")
-        self.assertIn("scripts/tests/example.test.sh", {step.name for part in self.fixture.plan(final=True).parts for step in part.steps})
+        self.fixture.commit("changes")
+        self.assertIn("scripts/tests/example.test.sh", self.selected("HEAD~1", final=True))
 
     def test_a_script_reaches_the_suites_that_use_it(self):
         def suites():
@@ -51,10 +52,11 @@ class Selection(GateCase):
 
     def test_a_build_folder_of_other_sources_is_built_again(self):
         """Also when the change itself has nothing to build."""
+        self.fixture.append(ROSTER, "# changed\n")
+        self.build()
         self.fixture.replace("native/src/gpu/gpu.cpp", "gpu = 1", "gpu = 2")
         self.build()
-        self.fixture.restore()
-        self.fixture.append(ROSTER, "# changed\n")
+        self.fixture.replace("native/src/gpu/gpu.cpp", "gpu = 2", "gpu = 1")
         self.assertIn("native-build", self.fixture.gate("--list", *HERE).output)
         run = self.fixture.gate(*HERE, "--skip", "scripts,managed,gpu")
         self.assertEqual(run.states("passed") | run.states("unchanged"), {"native build", "native tests", "whitespace", "doc versions"},

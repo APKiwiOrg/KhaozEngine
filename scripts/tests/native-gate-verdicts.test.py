@@ -51,7 +51,7 @@ class Verdicts(GateCase):
     def test_a_host_that_is_no_mac_gives_a_verdict_in_part(self):
         self.fixture.append(RENDER_TESTS, "class More { }\n")
         with mock.patch("native_gate.gate.host_rid", return_value="linux-x64"):
-            self.build(*HERE)
+            self.build()
             plan = self.fixture.plan()
         self.assertEqual(plan.notes.partial, ["Metal suites: this host is no Mac"])
         self.assertFalse([part for part in plan.parts for step in part.steps if step.name.startswith("Metal")])

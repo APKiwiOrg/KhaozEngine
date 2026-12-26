@@ -17,6 +17,46 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         ["refused/a plane that is null/saved"] = nameof(TileLiveIssue.NullPlane),
     };
 
+    static IEnumerable<KeyValuePair<string, string>> AllowedSkips(string group)
+    {
+        if (group == "refused")
+        {
+            yield return new("refused/arguments/no world", "missing doc");
+            yield return new("refused/arguments/no folder", "missing directory");
+            yield return new("refused/arguments/an empty folder name", "blank directory");
+            yield return new("refused/arguments/a blank folder name", "blank directory");
+            yield return new("refused/arguments/a file where the folder has to go", "filesystem write");
+        }
+        if (group == "prefabs")
+        {
+            yield return new("prefabs/made by hand/no prefab", "missing prefab");
+            yield return new("prefabs/stopped/a folder where the file has to go", "filesystem write");
+            yield return new("prefabs/stopped/a folder where the first copy has to go", "filesystem write");
+        }
+        if (group == "saving")
+        {
+            yield return new("saving/over a manifest/null regions/saved", "old region list");
+            yield return new("saving/over a manifest/a null region/saved", "old region list");
+        }
+        if (group != "stopped") yield break;
+        foreach (string when in (string[])["first", "later"])
+            foreach (string where in (string[])["region -1 0", "region 0 0", "region 0 1", "region 1 0", "the manifest"])
+                yield return new($"stopped/{when} save at {where}/stopped", "filesystem write");
+        foreach (string name in (string[])["at a new region between two old ones", "at a region, with another one deleted", "behind a region that was removed and added again"])
+            yield return new($"stopped/{name}/stopped", "filesystem write");
+        if (OperatingSystem.IsWindows() || !Environment.IsPrivilegedProcess)
+        {
+            yield return new("stopped/no file beside the regions can be written/stopped", "filesystem write");
+            yield return new("stopped/the old manifest cannot be replaced/stopped", "filesystem write");
+            yield return new("stopped/a file that cannot be deleted/stopped", "filesystem deletion");
+        }
+        if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+        {
+            yield return new("stopped/a file that cannot be deleted after two were written/stopped", "filesystem deletion");
+            yield return new("stopped/the second region cannot be replaced/stopped", "filesystem write");
+        }
+    }
+
     public static TheoryData<string> Groups => [.. SaveScripts.Groups];
 
     [Theory]
@@ -29,7 +69,7 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         var receipt = new SaveReceipt { Observer = native.Watch };
         SaveScripts.Run(group, receipt, scratch.Path, Path.Combine(AppContext.BaseDirectory, "Fixtures", "format1"));
 
-        AssertComplete(native, receipt, NotTaken.Where(row => row.Key.StartsWith(group + "/", StringComparison.Ordinal)));
+        AssertComplete(native, receipt, NotTaken.Where(row => row.Key.StartsWith(group + "/", StringComparison.Ordinal)), AllowedSkips(group));
     }
 
     /// <summary>Native tests cannot reach the files here, so they have a copy.</summary>
@@ -51,26 +91,32 @@ public sealed class SavedWorldWriterTests(ITestOutputHelper output)
         var receipt = new SaveReceipt { Observer = native.Watch };
         var cases = new SaveCases(receipt);
         string[] roots = (Environment.GetEnvironmentVariable("M5_WORLD") ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        foreach (string root in roots)
+        for (int index = 0; index < roots.Length; index++)
+        {
+            string root = roots[index];
+            string prefix = roots.Length > 1 ? $"{index}." : "";
             foreach (string manifest in Directory.EnumerateFiles(root, TileWorldFile.ManifestFileName, SearchOption.AllDirectories))
-                cases.Add($"worlds/{Path.GetRelativePath(root, Path.GetDirectoryName(manifest)!).Replace(Path.DirectorySeparatorChar, '.')}", c =>
+                cases.Add($"worlds/{prefix}{Path.GetRelativePath(root, Path.GetDirectoryName(manifest)!).Replace(Path.DirectorySeparatorChar, '.')}", c =>
                 {
                     CopyWorld(Path.GetDirectoryName(manifest)!, c.World);
                     SaveScripts.AnyWorld(c);
                 });
+        }
         if (roots.Length == 0) cases.Add("worlds/generated", c => SaveScripts.AnyWorld(c, SaveWorlds.Generated(9, 3, new(0, 0), new(1, 0), new(-1, 2))));
         cases.Run(scratch.Path);
 
-        AssertComplete(native, receipt, []);
+        AssertComplete(native, receipt, [], []);
     }
 
-    void AssertComplete(NativeWriterCheck native, SaveReceipt receipt, IEnumerable<KeyValuePair<string, string>> notTaken)
+    void AssertComplete(NativeWriterCheck native, SaveReceipt receipt, IEnumerable<KeyValuePair<string, string>> notTaken,
+        IEnumerable<KeyValuePair<string, string>> allowedSkips)
     {
         string[] written = [.. NativeWriterCheck.WrittenFiles(receipt.Answers)];
         output.WriteLine($"{native.Files.Count} of {written.Length} files compared, from {receipt.Answers.Values.Count(answer => answer == "saved")} finished saves, {native.Refused.Count} saves refused by both, {native.Skipped.Count} skipped, {native.NotTaken.Count} not taken");
 
         Assert.True(native.Problems.Count == 0, $"{native.Problems.Count} problems, the first:\n{string.Join('\n', native.Problems.Take(15))}");
         Assert.Equal(notTaken.OrderBy(row => row.Key, StringComparer.Ordinal), native.NotTaken.OrderBy(row => row.Key, StringComparer.Ordinal));
+        Assert.Equal(allowedSkips.OrderBy(row => row.Key, StringComparer.Ordinal), native.Skipped.OrderBy(row => row.Key, StringComparer.Ordinal));
         Assert.Empty(SaveReceipt.Stopped(receipt.Answers));
         string[] refused = [.. receipt.RefusedSaves.Order(StringComparer.Ordinal)];
         Assert.Equal(refused, native.Refused.Concat(native.Skipped.Keys)

@@ -37,12 +37,12 @@ internal sealed class NativeWriterCheck
 
     public Action<Exception?> Watch(StartedSave save)
     {
-        TileWorldManifest? previous = Previous(save.Folder);
-        Dictionary<string, DateTime> before = Times(save.Folder);
+        TileWorldManifest? previous = save.Saved is TileWorldDocument ? Previous(save.Folder) : null;
+        Dictionary<string, DateTime> before = Times(save);
         Dictionary<RegionCoord, TileWorldManifestRegion> carried = KeptRegions(save, previous, before);
         return refusal =>
         {
-            HashSet<string> written = [.. Times(save.Folder).Where(file => !before.TryGetValue(file.Key, out DateTime time) || time != file.Value).Select(file => file.Key)];
+            HashSet<string> written = [.. Times(save).Where(file => !before.TryGetValue(file.Key, out DateTime time) || time != file.Value).Select(file => file.Key)];
             try
             {
                 if (refusal is not null) CheckRefused(save, refusal, previous, carried);
@@ -76,63 +76,93 @@ internal sealed class NativeWriterCheck
         Dictionary<RegionCoord, TileWorldManifestRegion> carried)
     {
         string key = SaveReceipt.Escape(save.Key);
-        if (save.Saved is null || SaveRefusal.IsSystem(refusal) || refusal.InnerException is { } inner && SaveRefusal.IsSystem(inner) ||
-            previous is not null && previous.Regions?.Contains(null!) != false)
+        if (SkipReason(refusal, previous) is { } skip)
         {
-            _skipped[key] = refusal.GetType().Name;
+            _skipped[key] = skip;
             return;
         }
-        List<TileWriteRefusedException> native = [];
         if (save.Saved is TilePrefab prefab)
         {
-            try { TileFileWriter.WritePrefab(prefab); }
-            catch (TileWriteRefusedException thrown) { native.Add(thrown); }
+            TileWriteRefusedException? native = RefusalOf(default, _ => TileFileWriter.WritePrefab(prefab));
+            if (CheckRefusal(save.Key, save, refusal, native)) _refused.Enqueue(key);
+            return;
         }
-        else
+        var doc = (TileWorldDocument)save.Saved!;
+        WithPublished(save, doc, read =>
         {
-            var doc = (TileWorldDocument)save.Saved;
-            WithPublished(save, doc, read =>
-            {
-                try { TileFileWriter.WriteManifest(read, [.. UnloadedHashes(doc), .. carried.Values], previous?.Markers ?? []); }
-                catch (TileWriteRefusedException thrown) { native.Add(thrown); }
-                // A save names the first fault in the order in which the regions were added.
-                foreach (RegionCoord region in doc.Regions.Keys.Where(region => !carried.ContainsKey(region)))
-                {
-                    try { TileFileWriter.WriteRegion(read, region); }
-                    catch (TileWriteRefusedException thrown) { native.Add(thrown); }
-                }
-            });
-        }
-        if (_notTaken.ContainsKey(key)) return;
-        if (native.Exists(one => SameRefusal(save, previous, refusal, one))) _refused.Enqueue(key);
-        else _problems.Enqueue($"{save.Key}: the save refused with {refusal.GetType().Name}: {refusal.Message}\n    native: {string.Join(", ", native.Select(one => one.Message))}");
+            TileWriteRefusedException? manifest = RefusalOf(read, lease =>
+                TileFileWriter.WriteManifest(lease, [.. UnloadedHashes(doc), .. carried.Values], previous?.Markers ?? []));
+            if (CheckRefusal($"{save.Key} manifest", save, refusal, manifest)) _refused.Enqueue(key);
+            foreach (TileRegion region in doc.Regions.Values.Where(region => !carried.ContainsKey(region.Coord)))
+                CheckRefusedRegion(save, doc.PlaneCount, region, refusal, read);
+        });
     }
 
-    static bool SameRefusal(StartedSave save, TileWorldManifest? previous, Exception managed, TileWriteRefusedException native) => managed switch
+    static string? SkipReason(Exception refusal, TileWorldManifest? previous) => refusal switch
+    {
+        ArgumentNullException { ParamName: "doc" or "directory" or "prefab" } argument => $"missing {argument.ParamName}",
+        ArgumentException { ParamName: "directory" } => "blank directory",
+        TileWorldException { Reason: TileWorldRefusal.WorldStaleRegionDeleteFailed, InnerException: { } inner }
+            when SaveRefusal.IsSystem(inner) => "filesystem deletion",
+        _ when SaveRefusal.IsSystem(refusal) => "filesystem write",
+        NullReferenceException when previous is not null && previous.Regions?.Contains(null!) != false => "old region list",
+        _ => null,
+    };
+
+    void CheckRefusedRegion(StartedSave save, int planeCount, TileRegion region, Exception first, TileNativeRead read)
+    {
+        string key = $"{save.Key} region {region.Coord}";
+        Exception? expected = first switch
+        {
+            TileWorldException world when world.Region == region.Coord => world,
+            NullReferenceException or InvalidOperationException when save.Refusal?.Region == region.Coord => first,
+            _ => null,
+        };
+        byte[] canonical = [];
+        if (expected is null)
+        {
+            canonical = new TileRegionImage(region.Coord, region, TileReadScope.Full).WriteCanonical();
+            try { TileRegionFile.Parse(canonical, region.Coord, planeCount, key); }
+            catch (TileWorldException thrown) { expected = thrown; }
+        }
+        if (expected is not null)
+            CheckRefusal(key, save, expected, RefusalOf(read, lease => TileFileWriter.WriteRegion(lease, region.Coord)));
+        else
+            Same(key, canonical, TileFileWriter.WriteRegion(read, region.Coord), regionFile: true);
+    }
+
+    static TileWriteRefusedException? RefusalOf(TileNativeRead read, Func<TileNativeRead, TileFileBytes> write)
+    {
+        try { write(read); return null; }
+        catch (TileWriteRefusedException thrown) { return thrown; }
+    }
+
+    bool CheckRefusal(string what, StartedSave save, Exception managed, TileWriteRefusedException? native)
+    {
+        if (native is not null && SameRefusal(save, managed, native)) return true;
+        string actual = native is null ? "success" :
+            $"family {native.Family}, reason {native.Reason}, region {native.Region}, field {native.Field}";
+        _problems.Enqueue($"{what}: {managed.GetType().Name}, {managed.Message}; native: {actual}");
+        return false;
+    }
+
+    static bool SameRefusal(StartedSave save, Exception managed, TileWriteRefusedException native) => managed switch
     {
         TileWorldException world => IsWorld(native, world.Reason) && native.Region == world.Region && native.Plane == world.Plane && native.ObjectId == world.ObjectId,
         TileFoliageArgumentException foliage => IsWorld(native, foliage.Reason) && native.Plane == foliage.Plane,
-        NullReferenceException => IsWrite(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_SLOT_EMPTY),
-        ArgumentNullException { ParamName: "key" } when save.Saved is TileWorldDocument doc =>
-            IsWrite(native, MissingMarkerName(doc, previous)),
+        NullReferenceException => At(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_SLOT_EMPTY, save.Refusal),
+        ArgumentNullException { ParamName: "key" } when save.Refusal is { } location => At(native,
+            location.Field is null ? khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_MARKER_NAME_MISSING : khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_SLOT_EMPTY, location),
+        ArgumentNullException { ParamName: "source" } when save.Saved is TilePrefab =>
+            IsWrite(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING) && native.Region is null && native.Field is null,
         ArgumentNullException => false,
-        ArgumentException => IsWrite(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE),
-        InvalidOperationException => IsWrite(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE),
+        ArgumentException => At(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE, save.Refusal),
+        InvalidOperationException => At(native, khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE, save.Refusal),
         _ => false,
     };
 
-    static khaoz_tiles_write_reason MissingMarkerName(TileWorldDocument doc, TileWorldManifest? previous)
-    {
-        foreach (TileWorldManifestMarker? marker in previous?.Markers ?? [])
-        {
-            if (marker is null) break;
-            if (marker.Name is not null) continue;
-            RegionCoord home = RegionCoord.Of(marker.X, marker.Z);
-            if (doc.GetRegion(home) is null && doc.UnloadedRegionHashes.ContainsKey(home))
-                return khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_SLOT_EMPTY;
-        }
-        return khaoz_tiles_write_reason.KHAOZ_TILES_WRITE_MARKER_NAME_MISSING;
-    }
+    static bool At(TileWriteRefusedException native, khaoz_tiles_write_reason reason, WriteLocation? location) =>
+        location is not null && IsWrite(native, reason) && native.Region == location.Region && native.Field == location.Field;
 
     static bool IsWrite(TileWriteRefusedException native, khaoz_tiles_write_reason reason) =>
         native.Family == khaoz_tiles_refusal_family.KHAOZ_TILES_FAMILY_WRITE && native.Reason == (uint)reason;
@@ -207,7 +237,8 @@ internal sealed class NativeWriterCheck
 
     void Compare(StartedSave save, string file, byte[] managed, TileFileBytes native, bool regionFile = false)
     {
-        string key = SaveReceipt.Escape($"{save.Key}/{Path.GetRelativePath(save.Folder, file).Replace('\\', '/')}");
+        string name = save.File is null ? Path.GetRelativePath(save.Folder, file).Replace('\\', '/') : "file";
+        string key = SaveReceipt.Escape($"{save.Key}/{name}");
         if (!_files.TryAdd(key, native.Hash)) throw new InvalidOperationException($"{key} is compared twice");
         Same(key, managed, native, regionFile);
     }
@@ -222,7 +253,11 @@ internal sealed class NativeWriterCheck
         _problems.Enqueue($"{what}: byte {at} of {managed.Length} and {native.Bytes.Length}\n    managed: ...{Around(managed)}...\n    native:  ...{Around(native.Bytes)}...");
     }
 
-    static Dictionary<string, DateTime> Times(string folder) => Directory.Exists(folder)
-        ? new DirectoryInfo(folder).GetFiles("*", SearchOption.AllDirectories).ToDictionary(file => file.FullName, file => file.LastWriteTimeUtc, StringComparer.Ordinal)
-        : [];
+    static Dictionary<string, DateTime> Times(StartedSave save)
+    {
+        if (save.File is { } file) return File.Exists(file) ? new() { [file] = File.GetLastWriteTimeUtc(file) } : [];
+        return Directory.Exists(save.Folder)
+            ? new DirectoryInfo(save.Folder).GetFiles("*", SearchOption.AllDirectories).ToDictionary(file => file.FullName, file => file.LastWriteTimeUtc, StringComparer.Ordinal)
+            : [];
+    }
 }

@@ -12,7 +12,7 @@ internal static partial class SaveScripts
         void Case(string name, Action<SaveCase, TileWorldDocument, Action<string, Action>> script) => cases.Add($"edits/{name}", c =>
         {
             TileWorldDocument doc = SaveWorlds.Generated(3, 2, new(0, 0), new(1, 0), new(-1, 0));
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             script(c, doc, (step, edit) =>
             {
                 c.Try(step, edit);

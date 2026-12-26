@@ -388,11 +388,10 @@ TEST_SUITE("tiles_write_abi") {
         test::dirty(info, refusal);
         CHECK(khaoz_tiles_write_manifest(world.lease.token, &view, nullptr, 0, &info, &refusal) == KHAOZ_OK);
         CHECK(test::all_zero(info));
-        if (refusal.present != 0) {
-            CHECK(refusal.family == KHAOZ_TILES_FAMILY_WRITE);
-            CHECK(refusal.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
-            CHECK(field_of(refusal) == "markers[0]");
-        }
+        REQUIRE(refusal.present == 1);
+        CHECK(refusal.family == KHAOZ_TILES_FAMILY_WRITE);
+        CHECK(refusal.reason == KHAOZ_TILES_WRITE_SLOT_EMPTY);
+        CHECK(field_of(refusal) == "markers[0]");
     }
 
     TEST_CASE("AWriteTakesOnlyWholeRowsOfKnownRegions") {

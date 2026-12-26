@@ -55,6 +55,16 @@ base/any world/height/regions/r_1_0.json	written 74840 26160a8f53f2193d49c146b67
 base/any world/height/world.json	written 2597 6e258f60c36071713ec75df8213799d8d6c620c3613581aac139ca7b5cf4d926
 base/any world/loaded	loads 89f8622b2c81074969d0fc631e976e59d8bbd0459af0baff792bd6bb0f4c3c2d, saved again the same
 base/any world/loaded at the end	loads 454b1b459498c21802cc7e6757aabe8a4483a72a6d487c7b5da48e8ebf5d2658, saved again the same
+base/any world/loaded at the end/saved again	saved
+base/any world/loaded at the end/saved again/regions/r_0_0.json	new 85931 7fb42561ff8d90c06a4198df11a05e7d5205f2a71ad1dfa8f7c0e38618b05ff7
+base/any world/loaded at the end/saved again/regions/r_0_1.json	new 53174 17c0ffc44802517327eff1f5ba4549a334cd68bd81d0b0db7b4045b83e571116
+base/any world/loaded at the end/saved again/regions/r_1_0.json	new 80322 e310688974cd2f4fd844621a7631d0dff18884e367da76284ec5ffb79cc718cc
+base/any world/loaded at the end/saved again/world.json	new 2606 71261f3c469e8a95603c52604d8c9c509d1e9c946fd7999688f795a4846f8f76
+base/any world/loaded/saved again	saved
+base/any world/loaded/saved again/regions/r_0_0.json	new 85931 bdfaac8720ea79088e6ba253e7ee6f956c30b8b63ebec842182d919713b7a5d7
+base/any world/loaded/saved again/regions/r_0_1.json	new 53174 17c0ffc44802517327eff1f5ba4549a334cd68bd81d0b0db7b4045b83e571116
+base/any world/loaded/saved again/regions/r_1_0.json	new 80322 e310688974cd2f4fd844621a7631d0dff18884e367da76284ec5ffb79cc718cc
+base/any world/loaded/saved again/world.json	new 2606 dbe69f6646975832b39d6ba071d91085972506e2d5a7d3556bbc6cc558248a74
 base/any world/marker moved far	saved
 base/any world/marker moved far/regions/r_0_0.json	left 85931 bdfaac8720ea79088e6ba253e7ee6f956c30b8b63ebec842182d919713b7a5d7
 base/any world/marker moved far/regions/r_0_1.json	written 53214 46343a0cf1b11a3928cf84e60eae2e0c51661d1cf16340d64b9ecb599583ed29
@@ -137,6 +147,11 @@ base/any world/settings/regions/r_0_0.json	left 85930 d2e91904d14de8381239ed8359
 base/any world/settings/regions/r_0_1.json	left 53174 17c0ffc44802517327eff1f5ba4549a334cd68bd81d0b0db7b4045b83e571116
 base/any world/settings/regions/r_1_0.json	written 80322 e310688974cd2f4fd844621a7631d0dff18884e367da76284ec5ffb79cc718cc
 base/any world/settings/world.json	written 2597 d2997e49705a73e5c97b9951c6c162caff3ffdebab7631347d4b67be4903f547
+base/any world/setup 1	saved
+base/any world/setup 1/regions/r_0_0.json	new 85930 d2e91904d14de8381239ed83593cfaf559bbf030604c310e96d90f5343035678
+base/any world/setup 1/regions/r_0_1.json	new 53174 17c0ffc44802517327eff1f5ba4549a334cd68bd81d0b0db7b4045b83e571116
+base/any world/setup 1/regions/r_1_0.json	new 74840 978be3b0da91d868e6647781dc0ef5577e18190e0e04d7d82ec35a1458636e18
+base/any world/setup 1/world.json	new 2597 a1870dc4b6e80b794dba184cac41f0b15f61be44147372c7011d9b6ad5bdbeb1
 base/any world/shape	saved
 base/any world/shape/regions/r_0_0.json	left 85930 d2e91904d14de8381239ed83593cfaf559bbf030604c310e96d90f5343035678
 base/any world/shape/regions/r_0_1.json	left 53174 17c0ffc44802517327eff1f5ba4549a334cd68bd81d0b0db7b4045b83e571116
@@ -153,6 +168,9 @@ base/any world/unloaded/regions/r_0_1.json	left 53174 17c0ffc44802517327eff1f5ba
 base/any world/unloaded/regions/r_1_0.json	left 80322 e310688974cd2f4fd844621a7631d0dff18884e367da76284ec5ffb79cc718cc
 base/any world/unloaded/world.json	written 2606 71261f3c469e8a95603c52604d8c9c509d1e9c946fd7999688f795a4846f8f76
 base/empty region/loaded	loads 9d85570f54b8c724caea0866eb08d9c73e6d712959cabf9d2ec0ff3734e652dc, saved again the same
+base/empty region/loaded/saved again	saved
+base/empty region/loaded/saved again/regions/r_2_3.json	new 57 82be5a01359fc10b9e2b225ad664c2d2aa6a9ab2e0618f165552990accac3710
+base/empty region/loaded/saved again/world.json	new 396 659155c4e20e05c4e5ba63ccb4e4ee2ac774598342f68a5841d25c3312fdaca2
 base/empty region/saved	saved
 base/empty region/saved/regions/r_2_3.json	new 57 82be5a01359fc10b9e2b225ad664c2d2aa6a9ab2e0618f165552990accac3710
 base/empty region/saved/world.json	new 396 659155c4e20e05c4e5ba63ccb4e4ee2ac774598342f68a5841d25c3312fdaca2
@@ -160,12 +178,31 @@ base/empty/defaults	saved
 base/empty/defaults/regions/	empty folder
 base/empty/defaults/world.json	new 266 459ff4037e3db08555527ef63115043140ec3a82938d4d0d2959aeada26d65d5
 base/empty/loaded	loads 60816658d38c9386a8d89f05e5d13284a84a763a31b7818ca465b1967dd3df7c, saved again the same
+base/empty/loaded/saved again	saved
+base/empty/loaded/saved again/regions/	empty folder
+base/empty/loaded/saved again/world.json	new 271 c5e01d74c8f53b874ff16bb18d5dd0afca8495c2bc06fa97b60dd835946a5f58
 base/empty/with an id	saved
 base/empty/with an id/regions/	empty folder
 base/empty/with an id/world.json	written 271 c5e01d74c8f53b874ff16bb18d5dd0afca8495c2bc06fa97b60dd835946a5f58
 base/empty/without an id	refused TileWorldException Field=id Reason=ManifestIdMissing SourceName=/world/world.json
 base/far ends/loaded	loads 3ef08eb296a2570dd448b01604e118d530313a7f96b7130c6bf3e4c0c9c99562, saved again the same
 base/far ends/loaded again	loads 0bb4e2533cf68e70727fd77671297a3f9349c4853bcd2fd5ffebd9ff426137f0, saved again the same
+base/far ends/loaded again/saved again	saved
+base/far ends/loaded again/saved again/regions/r_-2147483648_2147483647.json	new 5551 c6f8af9e10e5813bdb0f6ccd760173d9a6a06a34c02c8407e0a81027f2ea5a3c
+base/far ends/loaded again/saved again/regions/r_-33554432_-33554432.json	new 16629 75d008a382a09d1396ec9a86c2bd82ad56a71b852ad64026a75288b1c7a99847
+base/far ends/loaded again/saved again/regions/r_0_33554431.json	new 5539 4e52564fd41ed813c2161a895e9d5e19a306f257dce64d6a3d1440a6dffb0fd3
+base/far ends/loaded again/saved again/regions/r_2147483647_-2147483648.json	new 5551 2fe8fc1c76f8c2832befded87ee63bb180aeb8cda2810712e34bec8b7340b093
+base/far ends/loaded again/saved again/regions/r_33554430_33554430.json	new 5684 fea47e0db8d1ffe65eaafbba42a3e8c209fec95966009ac286bd8ded06422eef
+base/far ends/loaded again/saved again/regions/r_33554431_0.json	new 5539 3628d76bfcda8821801ececfa8e8f581aff81749e1442e1e61588100a0fae542
+base/far ends/loaded again/saved again/world.json	new 1298 992f4016ff46a0f8aeb117adb3311f6831fae4a59bd05b3280d0f027ce483c96
+base/far ends/loaded/saved again	saved
+base/far ends/loaded/saved again/regions/r_-2147483648_2147483647.json	new 5551 c6f8af9e10e5813bdb0f6ccd760173d9a6a06a34c02c8407e0a81027f2ea5a3c
+base/far ends/loaded/saved again/regions/r_-33554432_-33554432.json	new 5691 fd0ae3e3df3957b21ae7b62947834d06e3cfd0a8f828d463186d68b1f5001b62
+base/far ends/loaded/saved again/regions/r_0_33554431.json	new 5539 4e52564fd41ed813c2161a895e9d5e19a306f257dce64d6a3d1440a6dffb0fd3
+base/far ends/loaded/saved again/regions/r_2147483647_-2147483648.json	new 5551 2fe8fc1c76f8c2832befded87ee63bb180aeb8cda2810712e34bec8b7340b093
+base/far ends/loaded/saved again/regions/r_33554430_33554430.json	new 5684 fea47e0db8d1ffe65eaafbba42a3e8c209fec95966009ac286bd8ded06422eef
+base/far ends/loaded/saved again/regions/r_33554431_0.json	new 5539 3628d76bfcda8821801ececfa8e8f581aff81749e1442e1e61588100a0fae542
+base/far ends/loaded/saved again/world.json	new 1298 639ed034b71b5ec49e1d7385df3de3577ba5b51ffe89fbaf876be006a7f7f1d1
 base/far ends/one corner changed	saved
 base/far ends/one corner changed/regions/r_-2147483648_2147483647.json	left 5551 c6f8af9e10e5813bdb0f6ccd760173d9a6a06a34c02c8407e0a81027f2ea5a3c
 base/far ends/one corner changed/regions/r_-33554432_-33554432.json	written 16629 75d008a382a09d1396ec9a86c2bd82ad56a71b852ad64026a75288b1c7a99847
@@ -966,6 +1003,9 @@ base/format1/first region/all	saved
 base/format1/first region/all/regions/r_-1_0.json	written 60628 a0f6a66463218a232ec4dd9680856eac1faf835b2e4f974595308b7467729e5c
 base/format1/first region/all/world.json	written 707 33511df9b33d1604229af561b42215bafee33c62d8c4996c4fcf2fb42b273ef3
 base/format1/first region/loaded	loads a1ff50fbc6f078746ad96a00d40a7c601829823ced44c47fd250a0925eb0b701, saved again differs in regions/r_-1_0.json (60645 3491a2e2876d39663963838332d8cba81985c6f367b3049d0269c24da7470738), world.json (689 8bb89fe0025cc4d28aebbe707a1f2f5fd20bcaf26ed5d6a1aa7d031795863bd2)
+base/format1/first region/loaded/saved again	saved
+base/format1/first region/loaded/saved again/regions/r_-1_0.json	new 60645 3491a2e2876d39663963838332d8cba81985c6f367b3049d0269c24da7470738
+base/format1/first region/loaded/saved again/world.json	new 689 8bb89fe0025cc4d28aebbe707a1f2f5fd20bcaf26ed5d6a1aa7d031795863bd2
 base/format1/first region/named, not marked	saved
 base/format1/first region/named, not marked/regions/r_-1_0.json	left 60981 6d0b59e090f271ee769dec6d6e3731aae84ddc96868d25fcf813b4a04dae5687
 base/format1/first region/named, not marked/world.json	written 707 2d4d199e071a4f6e451f0f6417ee63c4fe5429aacf82444afca38e5061905028
@@ -973,6 +1013,13 @@ base/format1/first region/nothing changed, a marker has no name	refused Argument
 base/format1/first region/nothing changed, a marker has no name/regions/r_-1_0.json	left 60981 6d0b59e090f271ee769dec6d6e3731aae84ddc96868d25fcf813b4a04dae5687
 base/format1/first region/nothing changed, a marker has no name/world.json	left 148 cee87d71dc15287fbdb465cccef4d7a08e44c5cfe274fb326810ee85cc6e9e71
 base/generated/loaded	loads 55ac7c3b9607222c619354c221ad8014b9c4219fb61d1655fc7e8a464b6224e0, saved again the same
+base/generated/loaded/saved again	saved
+base/generated/loaded/saved again/regions/r_-1_-1.json	new 98625 28ee8d470b8fc7dbe28f19651c72cc5b30c8b0a77302b739ba4fa532ff25a94f
+base/generated/loaded/saved again/regions/r_-3_2.json	new 92792 bea604fc48aaece8e2d9e35532edd91fe3848180e147326085a44345cf95f3ea
+base/generated/loaded/saved again/regions/r_0_-2.json	new 91357 4fd4ba2723bd16023e0effd646ca7ad38a1bdb2925ad66b9768c19a1d4ed37d4
+base/generated/loaded/saved again/regions/r_0_0.json	new 73347 0e54474f2e263e034757caa71feb236bf106578abbaad3cb21e581d40cc06914
+base/generated/loaded/saved again/regions/r_1_0.json	new 96877 dc3f55161a2a321f253d59862d89a2fc31a4b610b959bed38f229bde211c8738
+base/generated/loaded/saved again/world.json	new 3346 866effc04cd8a9414f8407c3b71d86eeff5311ab9369ba799cf4f42fa60cbdaf
 base/generated/nothing changed	saved
 base/generated/nothing changed/regions/r_-1_-1.json	left 98625 28ee8d470b8fc7dbe28f19651c72cc5b30c8b0a77302b739ba4fa532ff25a94f
 base/generated/nothing changed/regions/r_-3_2.json	left 92792 bea604fc48aaece8e2d9e35532edd91fe3848180e147326085a44345cf95f3ea
@@ -990,6 +1037,9 @@ base/generated/saved/world.json	new 3346 866effc04cd8a9414f8407c3b71d86eeff5311a
 base/last region with an object/saved	refused InvalidOperationException
 base/last region with an object/saved/	no folder
 base/small/loaded	loads 4f0a2417362e631048a38110e5065b8021d6d6a37f72cacf9a0aa23d45da9eb6, saved again the same
+base/small/loaded/saved again	saved
+base/small/loaded/saved again/regions/r_0_-1.json	new 5810 13c5acafcf0f9537010ede4e10c46bc78fa3d8fbcc46c3f36741aecac265da30
+base/small/loaded/saved again/world.json	new 1826 6313678eec25d15a8b518808c734c49235c6b64dc26232b5d3342f81a6dd56f5
 base/small/prefab	saved
 base/small/prefab/prefab.json	new 491 a20a68145c5bf579321506075ffaa11cd7a20358e4bbeb341c79dd548f565e0e
 base/small/saved	saved

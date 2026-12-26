@@ -23,6 +23,12 @@ order/a region removed and added again/first/regions/r_0_1.json	new 53219 d36a70
 order/a region removed and added again/first/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 order/a region removed and added again/first/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 order/a region removed and added again/loaded	loads 17e6101c7afefc272445801804ad2d4e8e87a619394d9cf12e4837b8bb73a76e, saved again the same
+order/a region removed and added again/loaded/saved again	saved
+order/a region removed and added again/loaded/saved again/regions/r_-1_0.json	new 10998 e304e5d3773c1562eb6f411948e9e1b332643f2fe1d1cd4755d4d602ca401179
+order/a region removed and added again/loaded/saved again/regions/r_0_0.json	new 10997 e7d3ca61ba1812ea153a17cd71710d85718eb99a84e5fc970a6cb20461976d26
+order/a region removed and added again/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+order/a region removed and added again/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+order/a region removed and added again/loaded/saved again/world.json	new 2419 2cd7a493c0f7cbcc815f3c8d4bc2e430e5649b36dcc6e7f997dca97d451f5374
 order/a region removed and added again/removed and added	saved
 order/a region removed and added again/removed and added/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 order/a region removed and added again/removed and added/regions/r_0_0.json	written 10997 e7d3ca61ba1812ea153a17cd71710d85718eb99a84e5fc970a6cb20461976d26
@@ -39,6 +45,11 @@ order/objects and markers/the other way round	saved
 order/objects and markers/the other way round/regions/r_0_0.json	written 3248 21593767638055c7310c56e3e7b477d8e3eb43812718ecd32352c1d73c2ea816
 order/objects and markers/the other way round/world.json	written 1514 eecdcc2860d7c5804668ce37265125725141b75407b11e17f77aa60224c74437
 order/one marker name in several regions/loaded	loads fd9a6458b777073bb8ce864ecfdc88fd5b28747891adb269ac8df07189c7a2b2, saved again the same
+order/one marker name in several regions/loaded/saved again	saved
+order/one marker name in several regions/loaded/saved again/regions/r_-1_0.json	new 67932 886a09b7e9a84b80a4eab0b53ffbeef1fd39c9909430ef17f90d2ee1da726081
+order/one marker name in several regions/loaded/saved again/regions/r_0_0.json	new 51494 11fbac8ac29d285c0bb271d0760654a75f36b2573edfcfb796a7ed685f3034a9
+order/one marker name in several regions/loaded/saved again/regions/r_1_0.json	new 67999 f93d995c5cd90ee55c787798bf5d3067a9d5c0198f4dd809dab09cf283fe8c7f
+order/one marker name in several regions/loaded/saved again/world.json	new 2563 8e6b208046b20a6426764e341e2bd121e599e3ba8460cfacba78dd0ab67d4ec3
 order/one marker name in several regions/the last by Rz and Rx wins	saved
 order/one marker name in several regions/the last by Rz and Rx wins/regions/r_-1_0.json	new 67932 886a09b7e9a84b80a4eab0b53ffbeef1fd39c9909430ef17f90d2ee1da726081
 order/one marker name in several regions/the last by Rz and Rx wins/regions/r_0_0.json	new 51494 11fbac8ac29d285c0bb271d0760654a75f36b2573edfcfb796a7ed685f3034a9
@@ -75,6 +86,9 @@ order/the same id on the same tile/as added	saved
 order/the same id on the same tile/as added/regions/r_0_0.json	new 394 8b67f4b188af7d3affbb5d0e509ac492fc4fc0c6d2ca7b6c443c06b09536ddc9
 order/the same id on the same tile/as added/world.json	new 516 27661b94a0ff39b2b2824f6c0f8e1a9e8ebf11cfbb1a1fb50f08ed905bb7dd4d
 order/the same id on the same tile/loaded	loads 747a505a8d23a8d178dab8de744de71490a4fbd4ead345aed924af860faca068, saved again the same
+order/the same id on the same tile/loaded/saved again	saved
+order/the same id on the same tile/loaded/saved again/regions/r_0_0.json	new 394 42ec2805a3699361237becf19e09bda6dadf02442d294d5eca04b3887e11294a
+order/the same id on the same tile/loaded/saved again/world.json	new 516 dc06fb43fe6ec24566ffddd7f8d6b63a57dc365231e607d2ac8d571dd50e6fd1
 order/the same id on the same tile/the other way round	saved
 order/the same id on the same tile/the other way round/regions/r_0_0.json	written 394 42ec2805a3699361237becf19e09bda6dadf02442d294d5eca04b3887e11294a
 order/the same id on the same tile/the other way round/world.json	written 516 dc06fb43fe6ec24566ffddd7f8d6b63a57dc365231e607d2ac8d571dd50e6fd1

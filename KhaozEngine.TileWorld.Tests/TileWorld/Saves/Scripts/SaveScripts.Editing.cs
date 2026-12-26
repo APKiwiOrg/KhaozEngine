@@ -14,7 +14,7 @@ internal static partial class SaveScripts
         void Script(string name, Action<SaveCase, TileEditingDocument> script) => cases.Add($"editing/{name}", c =>
         {
             TileWorldDocument doc = SaveWorlds.Generated(7, 2, Home, East);
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             script(c, new TileEditingDocument(doc, catalogs));
         });
         void Case(string name, Func<TileEditingDocument, ITileCommand> command) => Script(name, (c, editing) =>

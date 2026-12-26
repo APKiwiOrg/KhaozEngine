@@ -5,11 +5,17 @@ using System.Globalization;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
+using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
 /// <summary>A save that is about to start: the key of its answer, its folder, and the world or the prefab that it saves.</summary>
-internal sealed record StartedSave(string Key, string Folder, object? Saved, bool Force);
+internal sealed record StartedSave(string Key, string Folder, object? Saved, bool Force,
+    string? File, WriteLocation? Refusal);
+
+internal sealed record WriteLocation(RegionCoord? Region, string? Field = null);
+
+internal sealed record ObservedWorldSave(string Key, string Folder, string[] Before, bool AllowsLateRefusal = false);
 
 /// <summary>The answers of one run over saved worlds, one for each key, from several cases at a time.</summary>
 internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
@@ -20,10 +26,15 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
     readonly SortedDictionary<string, string> _answers = new(StringComparer.Ordinal);
     readonly List<string> _unavailable = [];
     readonly ConcurrentQueue<string> _saves = new();
+    readonly ConcurrentQueue<ObservedWorldSave> _worldSaves = new();
 
     public IReadOnlyDictionary<string, string> Answers => _answers;
 
     public IEnumerable<string> RefusedSaves => _saves.Where(key => _answers[key].StartsWith("refused ", StringComparison.Ordinal));
+
+    public IEnumerable<ObservedWorldSave> WorldSaves => _worldSaves.OrderBy(save => save.Folder, StringComparer.Ordinal);
+
+    public void ObserveWorld(ObservedWorldSave save) => _worldSaves.Enqueue(save);
 
     public Action<Exception?>? StartSave(StartedSave save)
     {

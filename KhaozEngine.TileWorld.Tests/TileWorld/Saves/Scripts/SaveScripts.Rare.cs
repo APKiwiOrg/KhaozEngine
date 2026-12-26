@@ -139,12 +139,12 @@ internal static partial class SaveScripts
     {
         TileWorldDocument doc = One();
         doc.TileSize = value;
-        c.Save("tile size", doc);
+        c.Save("tile size", doc, refusal: new(null, "tileSize"));
         c.Load("tile size loaded");
         doc.TileSize = 1f;
         doc.PlaneHeight = value;
         doc.SetUnderlay(0, 0, 0, 3);
-        c.Save("plane height", doc);
+        c.Save("plane height", doc, refusal: new(null, "planeHeight"));
         c.Load("plane height loaded");
         doc.PlaneHeight = 1f;
         void Foliage(string step, Func<TileFoliageLayer> layer)

@@ -5,20 +5,49 @@ edits/a marker name in two regions, the first one added again/both/regions/r_0_1
 edits/a marker name in two regions, the first one added again/both/regions/r_1_0.json	written 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863
 edits/a marker name in two regions, the first one added again/both/world.json	written 2723 69d0d67da6ab070245ed15842c209e8bdda246b6ac4258695e519bf364739903
 edits/a marker name in two regions, the first one added again/loaded	loads 306244c71e4829415965ff70b9f3efcaaefbfa68d9af00eb4127047d10ba16e3, saved again the same
+edits/a marker name in two regions, the first one added again/loaded/saved again	saved
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_0_0.json	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name in two regions, the first one added again/loaded/saved again/regions/r_1_0.json	new 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863
+edits/a marker name in two regions, the first one added again/loaded/saved again/world.json	new 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512
 edits/a marker name in two regions, the first one added again/removed	saved
 edits/a marker name in two regions, the first one added again/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 edits/a marker name in two regions, the first one added again/removed/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
 edits/a marker name in two regions, the first one added again/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/a marker name in two regions, the first one added again/removed/regions/r_1_0.json	left 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863
 edits/a marker name in two regions, the first one added again/removed/world.json	written 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512
+edits/a marker name in two regions, the first one added again/setup 1	saved
+edits/a marker name in two regions, the first one added again/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name in two regions, the first one added again/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a marker name in two regions, the first one added again/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name in two regions, the first one added again/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name in two regions, the first one added again/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/a marker name of a region that was deleted/loaded	loads 2f5d5277fc2b6b2d986ebb98bffd4e99aff7abde92d7bbd9d0916ab63c15d007, saved again the same
+edits/a marker name of a region that was deleted/loaded/saved again	saved
+edits/a marker name of a region that was deleted/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was deleted/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was deleted/loaded/saved again/regions/r_1_0.json	new 68001 7137ddd31a2f662f1f0f3254c177643aecfda9e2ea4c438b0b3f52d5856f8188
+edits/a marker name of a region that was deleted/loaded/saved again/world.json	new 2607 edb71c6d11b5124d231f4ab1f68f05db4ec6213c4617d3bcd80adefbdf161fd5
 edits/a marker name of a region that was deleted/set elsewhere	saved
 edits/a marker name of a region that was deleted/set elsewhere/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 edits/a marker name of a region that was deleted/set elsewhere/regions/r_0_0.json	deleted
 edits/a marker name of a region that was deleted/set elsewhere/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/a marker name of a region that was deleted/set elsewhere/regions/r_1_0.json	written 68001 7137ddd31a2f662f1f0f3254c177643aecfda9e2ea4c438b0b3f52d5856f8188
 edits/a marker name of a region that was deleted/set elsewhere/world.json	written 2607 edb71c6d11b5124d231f4ab1f68f05db4ec6213c4617d3bcd80adefbdf161fd5
+edits/a marker name of a region that was deleted/setup 1	saved
+edits/a marker name of a region that was deleted/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was deleted/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a marker name of a region that was deleted/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was deleted/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name of a region that was deleted/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/a marker name of a region that was unloaded/loaded	loads f91d81c0c1827eeb10854d6346af6410a62585a3022648e9a44bb2d16ca0f097, saved again the same
+edits/a marker name of a region that was unloaded/loaded/saved again	saved
+edits/a marker name of a region that was unloaded/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was unloaded/loaded/saved again/regions/r_0_0.json	new 51488 dad1910f914bbe244ebc9765155cba4dfba865c40fd39eab2e1363c900884141
+edits/a marker name of a region that was unloaded/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was unloaded/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name of a region that was unloaded/loaded/saved again/world.json	new 2901 4f503bbc2d36ecc70ef2866a97a8e257af3989f433d0f39cc864ca12ebb443ae
 edits/a marker name of a region that was unloaded/set	saved
 edits/a marker name of a region that was unloaded/set elsewhere	saved
 edits/a marker name of a region that was unloaded/set elsewhere/edit	refused TileWorldException MarkerName=gate Reason=MarkerNameInUnloadedRegion Region=(0, 0) Tile=(1, 1, p0)
@@ -32,6 +61,12 @@ edits/a marker name of a region that was unloaded/set/regions/r_0_0.json	written
 edits/a marker name of a region that was unloaded/set/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/a marker name of a region that was unloaded/set/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 edits/a marker name of a region that was unloaded/set/world.json	written 2901 4f503bbc2d36ecc70ef2866a97a8e257af3989f433d0f39cc864ca12ebb443ae
+edits/a marker name of a region that was unloaded/setup 1	saved
+edits/a marker name of a region that was unloaded/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was unloaded/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a marker name of a region that was unloaded/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was unloaded/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name of a region that was unloaded/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/a region that is loaded a second time/changed	saved
 edits/a region that is loaded a second time/changed again	saved
 edits/a region that is loaded a second time/changed again/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
@@ -45,39 +80,95 @@ edits/a region that is loaded a second time/changed/regions/r_0_1.json	left 5321
 edits/a region that is loaded a second time/changed/regions/r_1_0.json	written 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
 edits/a region that is loaded a second time/changed/world.json	written 2821 58ecb0e88dd328f68ad024433c3eea8dd9df1b7b4c7d808a57413d24f3e3b4f4
 edits/a region that is loaded a second time/loaded	loads a44ae92d904cf16ffe588ef8e892fb214dd83b7b8d4d2027fc2ace55467f0d3e, saved again the same
+edits/a region that is loaded a second time/loaded/saved again	saved
+edits/a region that is loaded a second time/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a region that is loaded a second time/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a region that is loaded a second time/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a region that is loaded a second time/loaded/saved again/regions/r_1_0.json	new 67954 29c19ba5628067127cc7f047ab6fd2f45a18b0bdbf49b116958cfd7e512f43f3
+edits/a region that is loaded a second time/loaded/saved again/world.json	new 2821 6208c488d8475648ac1eac987ffdc6d730e185e109a9f9eb627204cb5d383b3d
+edits/a region that is loaded a second time/setup 1	saved
+edits/a region that is loaded a second time/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a region that is loaded a second time/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a region that is loaded a second time/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a region that is loaded a second time/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a region that is loaded a second time/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/a write that fails on a missing plane, by hand/failed/edit	refused ArgumentOutOfRangeException ParamName=p
 edits/a write that fails on a missing plane, by hand/loaded	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again the same
+edits/a write that fails on a missing plane, by hand/loaded/saved again	saved
+edits/a write that fails on a missing plane, by hand/loaded/saved again/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+edits/a write that fails on a missing plane, by hand/loaded/saved again/world.json	new 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf
 edits/a write that fails on a missing plane, by hand/saved	saved
 edits/a write that fails on a missing plane, by hand/saved/regions/r_0_0.json	written 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
 edits/a write that fails on a missing plane, by hand/saved/world.json	written 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf
 edits/a write that fails on a missing plane/failed/edit	refused ArgumentOutOfRangeException ParamName=p
 edits/a write that fails on a missing plane/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+edits/a write that fails on a missing plane/loaded/saved again	saved
+edits/a write that fails on a missing plane/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a write that fails on a missing plane/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a write that fails on a missing plane/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a write that fails on a missing plane/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a write that fails on a missing plane/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/a write that fails on a missing plane/saved	saved
 edits/a write that fails on a missing plane/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 edits/a write that fails on a missing plane/saved/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
 edits/a write that fails on a missing plane/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/a write that fails on a missing plane/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 edits/a write that fails on a missing plane/saved/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+edits/a write that fails on a missing plane/setup 1	saved
+edits/a write that fails on a missing plane/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a write that fails on a missing plane/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a write that fails on a missing plane/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a write that fails on a missing plane/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a write that fails on a missing plane/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/an object id in two regions/loaded	loads 41e601ba0b35e13efe724b28100c03c5f8a28dea4714ce6a0db326d30af99cf5, saved again the same
+edits/an object id in two regions/loaded/saved again	saved
+edits/an object id in two regions/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id in two regions/loaded/saved again/regions/r_0_0.json	new 51519 c7665411775f3f0e4dc307a7f1db3a6152b8c2826130da0ce1f043f906ab9944
+edits/an object id in two regions/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id in two regions/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id in two regions/loaded/saved again/world.json	new 2821 92ab7b1d8f41bb8d7fde83a4e503d71934328d40fbc8f4279897e7e8b4bc05a8
 edits/an object id in two regions/removed	saved
 edits/an object id in two regions/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 edits/an object id in two regions/removed/regions/r_0_0.json	written 51519 c7665411775f3f0e4dc307a7f1db3a6152b8c2826130da0ce1f043f906ab9944
 edits/an object id in two regions/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/an object id in two regions/removed/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 edits/an object id in two regions/removed/world.json	written 2821 92ab7b1d8f41bb8d7fde83a4e503d71934328d40fbc8f4279897e7e8b4bc05a8
+edits/an object id in two regions/setup 1	saved
+edits/an object id in two regions/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id in two regions/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/an object id in two regions/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id in two regions/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id in two regions/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/an object id twice in a region/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+edits/an object id twice in a region/loaded/saved again	saved
+edits/an object id twice in a region/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id twice in a region/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/an object id twice in a region/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id twice in a region/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id twice in a region/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/an object id twice in a region/removed	saved
 edits/an object id twice in a region/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 edits/an object id twice in a region/removed/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
 edits/an object id twice in a region/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 edits/an object id twice in a region/removed/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 edits/an object id twice in a region/removed/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+edits/an object id twice in a region/setup 1	saved
+edits/an object id twice in a region/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id twice in a region/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/an object id twice in a region/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id twice in a region/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id twice in a region/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/clearance/gone	saved
 edits/clearance/gone/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/clearance/gone/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/clearance/gone/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/clearance/gone/world.json	written 2021 a750d2adaf7a71a1a7d1f5ead4a02d58aadb51a094d8312b83526c10148de5c3
 edits/clearance/loaded	loads eeb0a0bc5555b0789e9dab74a5fddade398c7d046ed2769aa44515510aed98fa, saved again the same
+edits/clearance/loaded/saved again	saved
+edits/clearance/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/clearance/loaded/saved again/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/clearance/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/clearance/loaded/saved again/world.json	new 2021 a750d2adaf7a71a1a7d1f5ead4a02d58aadb51a094d8312b83526c10148de5c3
 edits/clearance/no rules and no root	saved
 edits/clearance/no rules and no root/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/clearance/no rules and no root/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -103,6 +194,11 @@ edits/clearance/rule replaced/regions/r_-1_0.json	left 67773 396decc04de81b84d70
 edits/clearance/rule replaced/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/clearance/rule replaced/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/clearance/rule replaced/world.json	written 2540 3de24417371115828f8e5dd63cbf86dc821780068ff18087863158069373d77f
+edits/clearance/setup 1	saved
+edits/clearance/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/clearance/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/clearance/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/clearance/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/derived heights/back to derived	saved
 edits/derived heights/back to derived/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/derived heights/back to derived/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -140,6 +236,17 @@ edits/derived heights/ground/regions/r_0_1.json	written 10996 bf9183c2630ad4630b
 edits/derived heights/ground/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/derived heights/ground/world.json	written 2644 4a08ecfe914f2ead9a7c8d8e7499221e10ee92cac5c12d6fdb30612de392e9e9
 edits/derived heights/loaded	loads 817559acdb0b80df27eb55683a80650596620c8ac31bc81b3ef8b1071a7f0f41, saved again the same
+edits/derived heights/loaded/saved again	saved
+edits/derived heights/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/derived heights/loaded/saved again/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/derived heights/loaded/saved again/regions/r_0_1.json	new 10996 bf9183c2630ad4630b8c1d7e1cd82772ec2e694fcfddfd2b8c53844bd6a100e5
+edits/derived heights/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/derived heights/loaded/saved again/world.json	new 2644 4a08ecfe914f2ead9a7c8d8e7499221e10ee92cac5c12d6fdb30612de392e9e9
+edits/derived heights/setup 1	saved
+edits/derived heights/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/derived heights/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/derived heights/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/derived heights/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/foliage/added	saved
 edits/foliage/added/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/foliage/added/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -161,6 +268,11 @@ edits/foliage/every ground, no rule/regions/r_0_0.json	left 69741 486170d7213971
 edits/foliage/every ground, no rule/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/foliage/every ground, no rule/world.json	written 3653 d4e07f70db4a8a430098edf6456e1ccafab4e3b73498ac480ae573d22205dda5
 edits/foliage/loaded	loads d9adcfd50e8f39723fd7c358ef261dc914237bdbdfc9ebb27a087cb81f91d63f, saved again the same
+edits/foliage/loaded/saved again	saved
+edits/foliage/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/foliage/loaded/saved again/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/foliage/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/foliage/loaded/saved again/world.json	new 1848 c9187e363834e1a01eeb99c7f933e34fe4489c6286862ae82e8dab43f87a5286
 edits/foliage/on a plane the world has not	saved
 edits/foliage/on a plane the world has not/edit	refused TileFoliageArgumentException LayerId=high Plane=2 PlaneCount=2 Reason=FoliagePlaneOutsideWorld
 edits/foliage/on a plane the world has not/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
@@ -182,6 +294,11 @@ edits/foliage/replaced in place/regions/r_-1_0.json	left 67773 396decc04de81b84d
 edits/foliage/replaced in place/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/foliage/replaced in place/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/foliage/replaced in place/world.json	written 3167 80730a3a22545717c01555ce3ad5bc4edff7b3593674fcb55c302038f3c68333
+edits/foliage/setup 1	saved
+edits/foliage/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/foliage/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/foliage/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/foliage/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/header/catalog added	saved
 edits/header/catalog added/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/header/catalog added/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -203,6 +320,11 @@ edits/header/id/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de
 edits/header/id/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/header/id/world.json	written 2518 b25e78a51f3621de45332132d81d3f9441e310a3da16e3ff9da2193d00376508
 edits/header/loaded	loads 4a6030d1c50bbb4292e3a0f0bddef0e19d2c25451cbaef66684c4ec3991be6c8, saved again the same
+edits/header/loaded/saved again	saved
+edits/header/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/header/loaded/saved again/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/header/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/header/loaded/saved again/world.json	new 2460 e9328877470ed5b41cc727840da4d693acd90856a9e3f97a30d3b1a2e0ac47f5
 edits/header/name	saved
 edits/header/name/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/header/name/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -223,6 +345,11 @@ edits/header/plane height/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5
 edits/header/plane height/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/header/plane height/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/header/plane height/world.json	written 2515 572bcffc6e88337123fda48404ba346ce0e4a599b530f9cb9209adc45b495fc3
+edits/header/setup 1	saved
+edits/header/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/header/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/header/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/header/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/header/tile size	saved
 edits/header/tile size/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/header/tile size/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -252,6 +379,11 @@ edits/layers in place/changed and marked clean/regions/r_0_0.json	left 52094 3c3
 edits/layers in place/changed and marked clean/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/layers in place/changed and marked clean/world.json	written 2520 8bc33fcf044d41950ebd7961961cc1bed46b291446022cfc8260435aa0223860
 edits/layers in place/loaded	loads e72e502d3132184a5124c58319cfc5254ed98736962544b5192c9610dab06b8b, saved again the same
+edits/layers in place/loaded/saved again	saved
+edits/layers in place/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/layers in place/loaded/saved again/regions/r_0_0.json	new 63032 48294360b74a8e991983b1fcc0d759cfd75221504130f5497a063793d32465c0
+edits/layers in place/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/layers in place/loaded/saved again/world.json	new 2520 2de111297115c41cb8136a8f9662ffedcc39cd14cb244fc1e8c5f538e0e663ad
 edits/layers in place/marked	saved
 edits/layers in place/marked again	saved
 edits/layers in place/marked again/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
@@ -272,6 +404,11 @@ edits/layers in place/replaced/regions/r_-1_0.json	left 67773 396decc04de81b84d7
 edits/layers in place/replaced/regions/r_0_0.json	written 75649 33161a64b3fd546d622eda837d1477428ec9fb613e2e3f8e61cd8ca18dac4bdf
 edits/layers in place/replaced/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/layers in place/replaced/world.json	written 2520 8619a2e9ff9249e1d11d7d298a33c13a80b47cf57994022856dfaf240a708c02
+edits/layers in place/setup 1	saved
+edits/layers in place/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/layers in place/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/layers in place/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/layers in place/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/layers in place/taken away	saved
 edits/layers in place/taken away/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/layers in place/taken away/regions/r_0_0.json	written 52094 3c30a13c1ebc7b821efb479867c0e091d107f6d85fcd70def58ba2422a9bef9e
@@ -283,6 +420,11 @@ edits/markers/fields/regions/r_0_0.json	written 69834 a451247cb66cd1d7db7000fe12
 edits/markers/fields/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/markers/fields/world.json	written 2739 40ec837f1f2ce8580285c44b1c52edee494a425aab06a1f4f4ec458e5e8fbd39
 edits/markers/loaded	loads e8b51631f80a50034444309f7132f45e09af2b6cb501843b3565193cb6e3549a, saved again the same
+edits/markers/loaded/saved again	saved
+edits/markers/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/markers/loaded/saved again/regions/r_0_0.json	new 69647 483ec76983c6c6faf2a39075ad9a23908e1fc8d9b28d7e8a5baf75ad5faa400d
+edits/markers/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/markers/loaded/saved again/world.json	new 2341 13b3622b6c66c07194b7f2b7856b4990e68cece5d94d438954804322632e3c0b
 edits/markers/marked	saved
 edits/markers/marked/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/markers/marked/regions/r_0_0.json	written 69843 e8033c7095e7d14fac5fa0e801a3d64ba9c41fa773df9f8353212ba4cca2f072
@@ -344,6 +486,11 @@ edits/markers/set/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caa
 edits/markers/set/regions/r_0_0.json	written 69779 4e83beb10e48c85e5a5b38cbb60c15394df167dcbd839de2683c110d9d3c16c2
 edits/markers/set/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/markers/set/world.json	written 2600 729a30534a7fb46747de7a3f012fe7ff9a1274e5024a72b0e7236dd69bd48f99
+edits/markers/setup 1	saved
+edits/markers/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/markers/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/markers/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/markers/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/object fields/id	saved
 edits/object fields/id/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/object fields/id/regions/r_0_0.json	written 69747 fb1b5f550c7f7ba46ee2bd4e11e018273133b484596b36733ef0739d9eb3d3c6
@@ -355,6 +502,11 @@ edits/object fields/index rebuilt/regions/r_0_0.json	left 69746 10be2e1f9f6bf2aa
 edits/object fields/index rebuilt/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/object fields/index rebuilt/world.json	written 2520 0a21c94d7e94b3f35095e89e6e5069be4169abcf14f7360136c3d9c07eea4387
 edits/object fields/loaded	loads 0bed03f1c1378153bb65b3daf3ac915dae599b6ce12c97d116384515d60a436b, saved again the same
+edits/object fields/loaded/saved again	saved
+edits/object fields/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/object fields/loaded/saved again/regions/r_0_0.json	new 69674 c8a6515d599a4000bb99d11d4c1d55e1427c93cdfaa149b6e62fc18e21928128
+edits/object fields/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/object fields/loaded/saved again/world.json	new 2520 19bfd42f44d54be29a5a4f44cce1459033a633edb667d5478e9a0715cdbbfa34
 edits/object fields/marked	saved
 edits/object fields/marked/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/object fields/marked/regions/r_0_0.json	written 69744 8a1cb2b9e043f32e67e9786c1935aab004648d036fb5ce04ad60ebb5137aba8c
@@ -390,6 +542,11 @@ edits/object fields/rotation/regions/r_-1_0.json	left 67773 396decc04de81b84d70c
 edits/object fields/rotation/regions/r_0_0.json	written 69746 10be2e1f9f6bf2aaf68b6b130444a8270212f8a271e7d7cc2980d0c4433cdf1f
 edits/object fields/rotation/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/object fields/rotation/world.json	written 2520 0a21c94d7e94b3f35095e89e6e5069be4169abcf14f7360136c3d9c07eea4387
+edits/object fields/setup 1	saved
+edits/object fields/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/object fields/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/object fields/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/object fields/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/object fields/tag changed	saved
 edits/object fields/tag changed/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/object fields/tag changed/regions/r_0_0.json	written 69777 e80ac4128b8444e9b19957138a40f9bfaa301f341d0af0f6c892dcbe8e90abb4
@@ -421,6 +578,11 @@ edits/object rows/inserted/regions/r_0_0.json	written 69892 ac020478c35ee616331e
 edits/object rows/inserted/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/object rows/inserted/world.json	written 2520 a511037aa848ef0d9e6ea511e58e350bcfd9fe6bda55efcf38389fb51e905098
 edits/object rows/loaded	loads 975113b71ae13ed6cdf3c9b7f289a8214166d448319f93feeadac78821bea849, saved again the same
+edits/object rows/loaded/saved again	saved
+edits/object rows/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/object rows/loaded/saved again/regions/r_0_0.json	new 69273 605f3c909a9ba4e856b07bf925f08219bc8e17f4785adb1c0e8d1f5ca8f6eba3
+edits/object rows/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/object rows/loaded/saved again/world.json	new 2520 27c03d2dc5d3dc0f21e19409ef54a6ecc9a19412e83174b5eab2e2b3c3d492e9
 edits/object rows/removed	saved
 edits/object rows/removed at	saved
 edits/object rows/removed at/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
@@ -436,6 +598,11 @@ edits/object rows/replaced/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d
 edits/object rows/replaced/regions/r_0_0.json	written 69741 6f674aa09d7edcd65f45b45cc461723fd26170e4c22c1345ed3d7f54a170aabf
 edits/object rows/replaced/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/object rows/replaced/world.json	written 2520 1c4ceb1bb5688c0a3d68a3ac901345ee5b8af90632e6e77136e21f7a1bd1e08a
+edits/object rows/setup 1	saved
+edits/object rows/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/object rows/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/object rows/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/object rows/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/objects/added	saved
 edits/objects/added after a removal	saved
 edits/objects/added after a removal/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
@@ -468,6 +635,11 @@ edits/objects/id taken and not used/regions/r_0_0.json	left 69967 7e02d8043f0db5
 edits/objects/id taken and not used/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/objects/id taken and not used/world.json	written 2520 886d5440f9520f0d0cc89c82190121ed49153e0fbfb7688755df0c215d5d1ea3
 edits/objects/loaded	loads 208d7d570b249130daba24af0dd3ce9ac42a0da1f18576b18d11f8c655599c26, saved again the same
+edits/objects/loaded/saved again	saved
+edits/objects/loaded/saved again/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/objects/loaded/saved again/regions/r_0_0.json	new 69967 7e02d8043f0db5939896596164049ae5c22e6107934524c93a4619d76d165191
+edits/objects/loaded/saved again/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/objects/loaded/saved again/world.json	new 2520 886d5440f9520f0d0cc89c82190121ed49153e0fbfb7688755df0c215d5d1ea3
 edits/objects/moved	saved
 edits/objects/moved nowhere	saved
 edits/objects/moved nowhere/edit	refused TileWorldException Reason=RegionMissing Region=(14, 14) TileX=900 TileZ=900
@@ -494,7 +666,15 @@ edits/objects/removed/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b
 edits/objects/removed/regions/r_0_0.json	left 69898 2999f9da608eec77df4a6f6f143be649c4bff38d29893745f85a2f592e94cc39
 edits/objects/removed/regions/r_1_0.json	written 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/objects/removed/world.json	written 2520 7728c5a4c69bab924f42c3691adaeb6d2e7c4455f37461bc6ca177795751e9d0
+edits/objects/setup 1	saved
+edits/objects/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/objects/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/objects/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/objects/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/planes/loaded	loads aeaa607704980b4bca4b846157b309ed19dfdad259621752c2a379151febc68c, saved again the same
+edits/planes/loaded/saved again	saved
+edits/planes/loaded/saved again/regions/r_0_0.json	new 11032 fb7f7001f53ed2a99855467554931c9ca7a32e2c7ce3c7abec8478d89dd39066
+edits/planes/loaded/saved again/world.json	new 398 604b1536e2afedf1b113a8e31e4b8f77bf08677e86d2c4f24b034f516a61ffa3
 edits/planes/nine planes	saved
 edits/planes/nine planes/regions/r_0_0.json	written 11032 fb7f7001f53ed2a99855467554931c9ca7a32e2c7ce3c7abec8478d89dd39066
 edits/planes/nine planes/world.json	written 398 604b1536e2afedf1b113a8e31e4b8f77bf08677e86d2c4f24b034f516a61ffa3
@@ -530,12 +710,20 @@ edits/regions/deleted/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf720
 edits/regions/deleted/regions/r_4_4.json	left 62 500841195c89840adef9cc673322252f53fa0f4ecdd3fd453a2b16d1d867a782
 edits/regions/deleted/world.json	written 1950 f902471c12ce95dbb3dd320b099711453a273947fc2bb144e4c149206d9a5374
 edits/regions/loaded	loads b2709839c3e4df89045838fcfbbe017d0abc2bc7f302878c871c78aafde07797, saved again the same
+edits/regions/loaded/saved again	saved
+edits/regions/loaded/saved again/regions/	empty folder
+edits/regions/loaded/saved again/world.json	new 1519 e34f23a915579597dbf2407ad06ca66a27d802060ef0dbc8ec7f96822c965b21
 edits/regions/removed	saved
 edits/regions/removed/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/regions/removed/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/regions/removed/regions/r_1_0.json	deleted
 edits/regions/removed/regions/r_4_4.json	left 62 500841195c89840adef9cc673322252f53fa0f4ecdd3fd453a2b16d1d867a782
 edits/regions/removed/world.json	written 2259 f0abc3117d288127fd33543966a05ee24f114d6a98e7ccf9e2c45ae1699f6987
+edits/regions/setup 1	saved
+edits/regions/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/regions/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/regions/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/regions/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/regions/the last one deleted	saved
 edits/regions/the last one deleted/regions/	empty folder
 edits/regions/the last one deleted/regions/r_4_4.json	deleted
@@ -567,6 +755,11 @@ edits/tiles/height/regions/r_0_0.json	written 69741 8dcfd5b73c72f46841e72154274f
 edits/tiles/height/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/tiles/height/world.json	written 2520 198fed4a1a083270a709f6ebb4c0f7d37f14dc4037c5317d49adc50dce0e6688
 edits/tiles/loaded	loads fefe1b394c21bbb4c9ac94afc53cfbb411127dbc61ee751ba3c1d70fd0abbeed, saved again the same
+edits/tiles/loaded/saved again	saved
+edits/tiles/loaded/saved again/regions/r_-1_0.json	new 67773 fb6b4ab1ede881df227264771e37cf475256232274535d7134dec6d4d53a71e5
+edits/tiles/loaded/saved again/regions/r_0_0.json	new 69741 a8b94abbdeffc08f24469f1f84d297c1378d828f07db10307d98433aa1772b3e
+edits/tiles/loaded/saved again/regions/r_1_0.json	new 64082 178f09295b76d013314133c6e30f9f050fe0b370dbf64c1201f54e38b381e901
+edits/tiles/loaded/saved again/world.json	new 2520 3826ee9c14a7b6f8244488df12a8695f7192cb41d4b612e6dcf7cfa88919d4d7
 edits/tiles/overlay	saved
 edits/tiles/overlay/regions/r_-1_0.json	left 67773 65d4ecc2a2f5875d9c8f542a2c09f24040111490070d2d46ee81f2c2b3f06294
 edits/tiles/overlay/regions/r_0_0.json	left 69741 a8b94abbdeffc08f24469f1f84d297c1378d828f07db10307d98433aa1772b3e
@@ -588,6 +781,11 @@ edits/tiles/settings/regions/r_-1_0.json	written 67773 fb6b4ab1ede881df227264771
 edits/tiles/settings/regions/r_0_0.json	left 69741 a8b94abbdeffc08f24469f1f84d297c1378d828f07db10307d98433aa1772b3e
 edits/tiles/settings/regions/r_1_0.json	left 64082 178f09295b76d013314133c6e30f9f050fe0b370dbf64c1201f54e38b381e901
 edits/tiles/settings/world.json	written 2520 3826ee9c14a7b6f8244488df12a8695f7192cb41d4b612e6dcf7cfa88919d4d7
+edits/tiles/setup 1	saved
+edits/tiles/setup 1/regions/r_-1_0.json	new 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
+edits/tiles/setup 1/regions/r_0_0.json	new 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
+edits/tiles/setup 1/regions/r_1_0.json	new 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
+edits/tiles/setup 1/world.json	new 2520 eecea3aa68375288c0cac082ecaa4471c8d96777a2a3ca7b4c98465e3a000639
 edits/tiles/shape	saved
 edits/tiles/shape/regions/r_-1_0.json	left 67773 65d4ecc2a2f5875d9c8f542a2c09f24040111490070d2d46ee81f2c2b3f06294
 edits/tiles/shape/regions/r_0_0.json	left 69741 a8b94abbdeffc08f24469f1f84d297c1378d828f07db10307d98433aa1772b3e

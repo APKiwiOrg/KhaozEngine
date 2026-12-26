@@ -30,7 +30,7 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
         Assert.Equal(OpenCases().Where(key => key.StartsWith(group + "/", StringComparison.Ordinal)).Order(StringComparer.Ordinal), receipt.Unavailable.Order(StringComparer.Ordinal));
         Assert.Empty(SaveReceipt.Stopped(receipt.Answers));
 
-        (Dictionary<string, string> rows, SaveDifference[] files) = SaveComparison.TakeWantedFiles(receipt.Answers, SaveComparison.ReadWantedFiles(Wanted));
+        (Dictionary<string, string> rows, SaveDifference[] files) = SaveComparison.TakeWantedFiles(receipt.Answers, receipt.WorldSaves, SaveComparison.ReadWantedFiles(Wanted));
         SaveDifference[] differences = [.. files, .. SaveComparison.Between(SaveComparison.ReadAnswers(Path.Combine(Fixtures, group + ".tsv")), SaveReceipt.ForFixture(rows),
             SaveComparison.ReadWanted(Wanted).Where(one => one.Key.StartsWith(group + "/", StringComparison.Ordinal)), receipt.Unavailable)];
         if (group == "walks" && differences.Length > 0)
@@ -113,19 +113,25 @@ public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
         {
             ["first"] = "saved", ["first/world.json"] = "new", ["first/.lock"] = $"new {empty}",
             ["later"] = "saved", ["later/world.json"] = "written", ["later/.lock"] = $"left {empty}",
-            ["again"] = "saved", ["again/world.json"] = "written", ["again/.lock"] = $"written {empty}",
+            ["again"] = "saved", ["again/world.json"] = "written", ["again/.lock"] = $"new {empty}",
             ["filled"] = "saved", ["filled/world.json"] = "new", ["filled/.lock"] = "new 1 0",
             ["gone"] = "saved", ["gone/world.json"] = "written", ["gone/.lock"] = "deleted",
             ["missing"] = "saved", ["missing/world.json"] = "new", ["missing/regions/.lock"] = $"new {empty}",
             ["refused"] = "refused", ["refused/world.json"] = "left",
             ["refused late"] = "refused", ["refused late/.lock"] = $"new {empty}",
-            ["prefab"] = "saved", ["prefab/prefab.json"] = "new",
+            ["prefab"] = "saved", ["prefab/prefab.json"] = "new", ["prefab/.lock"] = $"new {empty}",
         };
 
-        (Dictionary<string, string> rows, SaveDifference[] wrong) = SaveComparison.TakeWantedFiles(candidate, SaveComparison.ReadWantedFiles(list));
+        ObservedWorldSave[] saves =
+        [
+            new("first", "world", []), new("later", "world", [".lock"]), new("again", "world", []),
+            new("filled", "another", []), new("gone", "world", [".lock"]), new("missing", "missing", []),
+            new("refused", "refused", []), new("refused late", "late", [], AllowsLateRefusal: true),
+        ];
+        (Dictionary<string, string> rows, SaveDifference[] wrong) = SaveComparison.TakeWantedFiles(candidate, saves, SaveComparison.ReadWantedFiles(list));
 
         Assert.Equal(["again/.lock", "filled/.lock", "gone/.lock", "missing/.lock"], wrong.Select(one => one.Key).Order(StringComparer.Ordinal));
-        Assert.Equal(["missing/regions/.lock"], rows.Keys.Where(key => key.EndsWith(".lock", StringComparison.Ordinal)));
+        Assert.Equal(["missing/regions/.lock", "prefab/.lock"], rows.Keys.Where(key => key.EndsWith(".lock", StringComparison.Ordinal)).Order(StringComparer.Ordinal));
         Assert.Equal(["a"], SaveComparison.ReadWanted(list).Select(one => one.Key));
     }
 }

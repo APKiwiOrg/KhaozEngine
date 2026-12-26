@@ -33,7 +33,7 @@ internal static partial class SaveScripts
         Case("files with a second name", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             SaveObstacle.SecondName(c.RegionFile(0, 0), c.Folder("region"));
             SaveObstacle.SecondName(c.Manifest(), c.Folder("manifest"));
             doc.SetUnderlay(0, 0, 0, 5);
@@ -61,18 +61,20 @@ internal static partial class SaveScripts
     static void Rights(SaveCase c)
     {
         if (OperatingSystem.IsWindows()) return;
-        const UnixFileMode own = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        File.WriteAllText(c.Folder("usual"), "");
+        UnixFileMode usual = File.GetUnixFileMode(c.Folder("usual"));
+        const UnixFileMode ownerReadWrite = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        UnixFileMode own = usual == ownerReadWrite ? UnixFileMode.UserRead : ownerReadWrite;
         TileWorldDocument doc = Four();
-        TileWorldFile.Save(doc, c.World);
+        c.SetUp(doc);
         foreach (string path in (string[])[c.RegionFile(0, 0), c.RegionFile(1, 0), c.Manifest()]) File.SetUnixFileMode(path, own);
         doc.SetUnderlay(0, 0, 0, 5);
         doc.GetOrCreateRegion(new RegionCoord(5, 5));
         c.Save("saved", doc);
-        File.WriteAllText(c.Folder("usual"), "");
-        UnixFileMode usual = File.GetUnixFileMode(c.Folder("usual"));
         void Look(string what, string path) => c.Answer(what, File.GetUnixFileMode(path) is var mode && mode == usual ? "the usual rights" : mode == own ? "only for the owner" : $"{mode}");
         Look("a region that was written", c.RegionFile(0, 0));
-        Look("a region that was left alone", c.RegionFile(1, 0));
+        UnixFileMode untouched = File.GetUnixFileMode(c.RegionFile(1, 0));
+        c.Answer("a region that was left alone", untouched == own ? "only for the owner" : untouched == usual ? "the usual rights" : $"{untouched}");
         Look("a region that is new", c.RegionFile(5, 5));
         Look("the manifest", c.Manifest());
     }

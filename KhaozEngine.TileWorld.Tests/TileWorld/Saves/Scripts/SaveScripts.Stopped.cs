@@ -24,7 +24,7 @@ internal static partial class SaveScripts
             Case($"later save at {file}", c =>
             {
                 TileWorldDocument doc = Four();
-                TileWorldFile.Save(doc, c.World);
+                c.SetUp(doc);
                 foreach (RegionCoord coord in (RegionCoord[])[Home, East, West, North]) doc.SetUnderlay(coord.OriginX, coord.OriginZ, 0, 5);
                 SaveObstacle.Folder(Way(c));
                 StopAndGoOn(c, doc, () => Directory.Delete(Way(c)));
@@ -32,7 +32,7 @@ internal static partial class SaveScripts
         }
         Case("at a new region between two old ones", c =>
         {
-            TileWorldFile.Save(SaveWorlds.Generated(4, 2, Home, North), c.World);
+            c.SetUp(SaveWorlds.Generated(4, 2, Home, North));
             TileWorldDocument doc = TileWorldFile.Load(c.World);
             doc.SetUnderlay(0, 0, 0, 5);
             doc.GetOrCreateRegion(East);
@@ -43,7 +43,7 @@ internal static partial class SaveScripts
         Case("at a region, with another one deleted", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             doc.SetUnderlay(0, 0, 0, 5);
             doc.SetUnderlay(64, 0, 0, 5);
             doc.DeleteRegion(North);
@@ -54,7 +54,7 @@ internal static partial class SaveScripts
         Case("behind a region that was removed and added again", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             doc.RemoveRegion(Home);
             doc.GetOrCreateRegion(Home);
             doc.SetUnderlay(64, 0, 0, 5);
@@ -65,20 +65,20 @@ internal static partial class SaveScripts
         Case("by a number the manifest cannot hold", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             doc.SetUnderlay(0, 0, 0, 5);
             doc.DeleteRegion(North);
             doc.PlaneHeight = float.NaN;
-            StopAndGoOn(c, doc, () => doc.PlaneHeight = 3f);
+            StopAndGoOn(c, doc, () => doc.PlaneHeight = 3f, new(null, "planeHeight"));
         });
         Case("by a marker without a name", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             doc.DeleteRegion(North);
             doc.GetRegion(Home)!.Markers.Add(new TileMarker { Name = null! });
             doc.GetRegion(Home)!.Dirty = true;
-            StopAndGoOn(c, doc, () => doc.GetRegion(Home)!.Markers.RemoveAt(2));
+            StopAndGoOn(c, doc, () => doc.GetRegion(Home)!.Markers.RemoveAt(2), new(Home));
         });
 
         void Closed(string name, bool possible, Action<TileWorldDocument> edit, Func<SaveCase, IDisposable> close)
@@ -91,7 +91,7 @@ internal static partial class SaveScripts
             Case(name, c =>
             {
                 TileWorldDocument doc = Four();
-                TileWorldFile.Save(doc, c.World);
+                c.SetUp(doc);
                 edit(doc);
                 c.Save("stopped", doc, blocked: () => close(c));
                 c.Load("what a load says");
@@ -119,9 +119,9 @@ internal static partial class SaveScripts
         Closed("the second region cannot be replaced", SaveObstacle.CanLockFiles, Change, c => SaveObstacle.LockFile(c.RegionFile(-1, 0)));
     }
 
-    static void StopAndGoOn(SaveCase c, TileWorldDocument doc, Action clear)
+    static void StopAndGoOn(SaveCase c, TileWorldDocument doc, Action clear, WriteLocation? refusal = null)
     {
-        c.Save("stopped", doc);
+        c.Save("stopped", doc, refusal: refusal);
         c.Load("what a load says");
         clear();
         c.Save("the next save", doc);

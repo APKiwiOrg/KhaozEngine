@@ -46,7 +46,7 @@ internal static partial class SaveScripts
             var doc = new TileWorldDocument { Id = "far", PlaneCount = 1 };
             doc.GetOrCreateRegion(new RegionCoord(33554431, 0));
             c.Try("add", () => doc.AddObject("crate", int.MaxValue, 0, 0, 0));
-            c.Save("saved", doc);
+            c.Save("saved", doc, refusal: new(new RegionCoord(33554431, 0)));
         });
         Case("any world", c => AnyWorld(c, SaveWorlds.Generated(2, 2, new(0, 0), new(1, 0), new(0, 1))));
         Case("format1/first region", c => FirstFormatRegion(c, format1));
@@ -78,7 +78,7 @@ internal static partial class SaveScripts
     {
         WriteWorld(c, new RegionCoord(-1, 0), 3, File.ReadAllBytes(Path.Combine(format1, "regions", "r_-1_0.json")));
         TileWorldDocument doc = TileWorldFile.Load(c.World);
-        c.Save("nothing changed, a marker has no name", doc);
+        c.Save("nothing changed, a marker has no name", doc, refusal: new(West));
         foreach (TileMarker marker in doc.AllMarkers()) marker.Name ??= "named";
         c.Save("named, not marked", doc);
         c.Save("all", doc, force: true);
@@ -114,7 +114,8 @@ internal static partial class SaveScripts
             JsonElement one = row.Clone();
             if (!one.TryGetProperty("step", out JsonElement step) || one.TryGetProperty("catalog", out _) || one.TryGetProperty("identity", out _)) continue;
             bool hasRegion = one.TryGetProperty("region", out JsonElement manifest);
-            cases.Add($"base/format1/{step.GetInt32()}", c =>
+            int formatStep = step.GetInt32();
+            cases.Add($"base/format1/{formatStep}", c =>
             {
                 byte[] content = one.TryGetProperty("json", out JsonElement json) ? Encoding.UTF8.GetBytes(json.GetString()!)
                     : one.TryGetProperty("fileHex", out JsonElement hex) ? Convert.FromHexString(hex.GetString()!)
@@ -128,14 +129,14 @@ internal static partial class SaveScripts
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     File.WriteAllBytes(path, content);
                 }
-                OpenAndSave(c);
+                OpenAndSave(c, formatStep == 5001 ? new(West) : null);
             });
         }
     }
 
     static int Coordinate(JsonElement row, string name) => row.TryGetProperty(name, out JsonElement value) ? value.GetInt32() : 0;
 
-    static void OpenAndSave(SaveCase c)
+    static void OpenAndSave(SaveCase c, WriteLocation? refusal)
     {
         var options = new TileWorldLoadOptions();
         options.RegisterMigration(-1, manifest => manifest);
@@ -154,8 +155,8 @@ internal static partial class SaveScripts
             c.Answer("loaded", Reason(thrown));
             return;
         }
-        c.Save("nothing changed", source.Document);
-        c.Save("all", source.Document, force: true);
+        c.Save("nothing changed", source.Document, refusal: refusal);
+        c.Save("all", source.Document, force: true, refusal: refusal);
     }
 
     static string Reason(Exception thrown) => $"refused {(thrown as TileWorldException)?.Reason?.ToString() ?? thrown.GetType().Name}";
@@ -163,7 +164,7 @@ internal static partial class SaveScripts
     /// <summary>What every world has to go through, whoever made it.</summary>
     public static void AnyWorld(SaveCase c, TileWorldDocument made)
     {
-        TileWorldFile.Save(made, c.World);
+        c.SetUp(made);
         AnyWorld(c);
     }
 

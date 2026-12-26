@@ -9,15 +9,15 @@ internal static partial class SaveScripts
     // A world that no load would take. Nothing may be written, neither into a new folder nor over the last save.
     static void Refused(SaveCases cases, string format1)
     {
-        void Case(string name, Action<TileWorldDocument> spoil, Action<TileWorldDocument>? repair = null) => cases.Add($"refused/{name}", c =>
+        void Case(string name, Action<TileWorldDocument> spoil, Action<TileWorldDocument>? repair = null, WriteLocation? refusal = null) => cases.Add($"refused/{name}", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             doc.SetUnderlay(0, 0, 0, 5);
             c.Try("spoiled", () => spoil(doc));
-            c.Save("over the last save", doc);
-            c.Save("over the last save, all", doc, force: true);
-            c.Save("into a new folder", doc, folder: "new");
+            c.Save("over the last save", doc, refusal: refusal);
+            c.Save("over the last save, all", doc, force: true, refusal: refusal);
+            c.Save("into a new folder", doc, folder: "new", refusal: refusal);
             c.Load("still loads");
             if (repair is null) return;
             repair(doc);
@@ -61,12 +61,12 @@ internal static partial class SaveScripts
             doc.GetRegion(Home)!.Objects[1].Plane = 9;
             (doc.GetRegion(Home)!.Objects[1].X, doc.GetRegion(Home)!.Objects[2].X) = (99, 77);
         });
-        Case("an object that is null", doc => doc.GetRegion(Home)!.Objects.Add(null!), doc => doc.GetRegion(Home)!.Objects.RemoveAt(6));
-        Case("a marker that is null", doc => doc.GetRegion(Home)!.Markers.Add(null!), doc => doc.GetRegion(Home)!.Markers.RemoveAt(2));
+        Case("an object that is null", doc => doc.GetRegion(Home)!.Objects.Add(null!), doc => doc.GetRegion(Home)!.Objects.RemoveAt(6), new(Home, "objects[6]"));
+        Case("a marker that is null", doc => doc.GetRegion(Home)!.Markers.Add(null!), doc => doc.GetRegion(Home)!.Markers.RemoveAt(2), new(Home, "markers[2]"));
         cases.Add("refused/a plane that is null", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             TileRegion region = doc.GetRegion(Home)!;
             region.Planes[1] = null!;
             region.Dirty = true;
@@ -80,7 +80,7 @@ internal static partial class SaveScripts
             c.Watch("an empty folder name", "world", () => TileWorldFile.Save(doc, ""));
             c.Watch("a blank folder name", "world", () => TileWorldFile.Save(doc, " \t"));
             File.WriteAllText(c.World, "a file");
-            c.Try("a file where the folder has to go", () => TileWorldFile.Save(doc, c.World));
+            c.Save("a file where the folder has to go", doc);
         });
     }
 }

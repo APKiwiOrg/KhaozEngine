@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
-using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
@@ -36,19 +35,26 @@ internal static class SaveComparison
             .Where(row => row.Wanted is { } want ? (row.Control, row.Candidate) != (want.Control, want.Candidate) : row.Control != row.Candidate)];
     }
 
-    /// <summary>Takes the files that every finished save of a world is meant to leave out of the full rows, and says which are missing, not empty or written again.</summary>
-    public static (Dictionary<string, string> Rows, SaveDifference[] Wrong) TakeWantedFiles(IReadOnlyDictionary<string, string> candidate, IEnumerable<string> names)
+    /// <summary>Checks wanted files in the observed world folder, in save order.</summary>
+    public static (Dictionary<string, string> Rows, SaveDifference[] Wrong) TakeWantedFiles(IReadOnlyDictionary<string, string> candidate,
+        IEnumerable<ObservedWorldSave> saves, IEnumerable<string> names)
     {
         var rows = new Dictionary<string, string>(candidate, StringComparer.Ordinal);
         List<SaveDifference> wrong = [];
         foreach (string name in names)
-            foreach ((string step, string answer) in candidate)
+        {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (ObservedWorldSave save in saves)
             {
-                string file = $"{step}/{name}";
-                bool world = answer == "saved" && candidate.ContainsKey($"{step}/{TileWorldFile.ManifestFileName}");
-                if (rows.Remove(file, out string? found) ? found != $"new {Empty}" && found != $"left {Empty}" : world)
-                    wrong.Add(new(file, NoAnswer, found ?? NoAnswer, new(file, NoAnswer, EmptyFile)));
+                if (candidate[save.Key] != "saved" && !save.AllowsLateRefusal) continue;
+                string file = $"{save.Key}/{name}";
+                bool first = seen.Add(save.Folder);
+                string expected = $"{(first ? "new" : "left")} {Empty}";
+                rows.Remove(file, out string? found);
+                if (found != expected || save.Before.Contains(name, StringComparer.Ordinal) == first)
+                    wrong.Add(new(file, NoAnswer, found ?? NoAnswer, new(file, NoAnswer, expected)));
             }
+        }
         return (rows, [.. wrong]);
     }
 

@@ -14,7 +14,7 @@ internal static partial class SaveScripts
         {
             TileWorldCatalogs catalogs = SaveWorlds.Catalogs();
             TileWorldDocument doc = SaveWorlds.Generated(8, 3, Home, East);
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             TilePrefab prefab = TilePrefabs.Extract(doc, catalogs, new TileRect(50, 5, 24, 41), 0, 2, name: "yard");
             c.SavePrefab("taken", prefab);
             c.LoadPrefab("loaded");
@@ -55,8 +55,8 @@ internal static partial class SaveScripts
                 Markers = [new TilePrefabMarker { Name = "m", X = 3, Tags = [] }],
             });
             c.LoadPrefab("odd numbers loaded");
-            c.Try("null planes", () => TilePrefabFile.Save(new TilePrefab { Planes = null! }, c.Folder("prefabs/null.json")));
-            c.Try("no prefab", () => TilePrefabFile.Save(null!, c.Folder("prefabs/null.json")));
+            c.SavePrefab("null planes", new TilePrefab { Planes = null! }, "null.json");
+            c.SavePrefab("no prefab", null!, "null.json");
             c.SavePrefab("a folder below", new TilePrefab { Name = "deep" }, "a/b/deep.json");
             c.SavePrefab("null rows", new TilePrefab { Name = "nulls", Width = 1, Height = 1, PlaneCount = 1, Planes = [null], Objects = [null!], Markers = [null!] });
             c.LoadPrefab("null rows loaded");
@@ -67,7 +67,9 @@ internal static partial class SaveScripts
             string name = $"saves-{Guid.NewGuid():N}.json";
             try
             {
-                c.Try("saved", () => TilePrefabFile.Save(new TilePrefab { Name = "bare" }, name));
+                var prefab = new TilePrefab { Name = "bare" };
+                c.Watch("saved", Directory.GetCurrentDirectory(), () => TilePrefabFile.Save(prefab, name),
+                    saved: prefab, fileToWatch: Path.GetFullPath(name));
                 c.Answer("in the current folder", File.Exists(name) ? c.Described(name) : "no file");
             }
             finally { File.Delete(name); }

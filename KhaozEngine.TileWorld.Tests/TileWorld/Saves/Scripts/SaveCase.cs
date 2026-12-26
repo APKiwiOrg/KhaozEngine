@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text.RegularExpressions;
 using KhaozEngine.TileWorld;
 
@@ -20,8 +21,9 @@ internal sealed partial class SaveCase
     readonly string _key, _root;
     readonly Dictionary<string, string> _known = new(StringComparer.Ordinal); // What a file holds, as long as its old time stands.
     readonly Dictionary<string, DateTime> _times = new(StringComparer.Ordinal); // An old time for each path: a rename takes the time along.
+    readonly Dictionary<string, string> _worldFolders = new(StringComparer.Ordinal);
 
-    int _loads;
+    int _loads, _setups;
 
     SaveCase(SaveReceipt receipt, string key, string root) => (_receipt, _key, _root) = (receipt, key, root);
 
@@ -55,26 +57,45 @@ internal sealed partial class SaveCase
         catch (Exception thrown) { Refused($"{step}/edit", thrown); }
     }
 
-    public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null) =>
-        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc, force);
+    public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null,
+        WriteLocation? refusal = null) =>
+        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc, force, refusal: refusal);
 
     public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
         Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)), saved: prefab);
 
-    /// <summary>Runs a save and records its answer and what became of each file: new, written, left alone or deleted.</summary>
-    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null, object? saved = null, bool force = false)
+    public void SetUp(TileWorldDocument doc, string folder = "world") =>
+        RequireSaved(Watch($"setup {++_setups}", folder, () => TileWorldFile.Save(doc, Folder(folder)), saved: doc));
+
+    static void RequireSaved(Exception? refusal)
     {
-        string root = Folder(folder);
+        if (refusal is not null) ExceptionDispatchInfo.Throw(refusal);
+    }
+
+    /// <summary>Records a save and what became of its observed files.</summary>
+    public Exception? Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null,
+        object? saved = null, bool force = false, string? fileToWatch = null, WriteLocation? refusal = null,
+        bool allowsLateRefusal = false)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Folder(folder)));
         var before = new HashSet<string>(StringComparer.Ordinal);
-        foreach (FileInfo file in Entries(root).OfType<FileInfo>())
+        foreach (FileInfo file in Entries(root, fileToWatch).OfType<FileInfo>())
         {
             before.Add(file.FullName);
             if (file.LastWriteTimeUtc == TimeOf(file.FullName)) continue;
             _known.Remove(file.FullName);
             file.LastWriteTimeUtc = TimeOf(file.FullName);
         }
-        Action<Exception?>? ended = _receipt.StartSave(new($"{_key}/{step}", root, saved, force));
-        Exception? refusal = null;
+        string key = $"{_key}/{step}";
+        if (saved is TileWorldDocument)
+        {
+            _worldFolders.TryAdd(root, SaveReceipt.Escape(key));
+            string[] direct = [.. before.Where(file => Path.GetDirectoryName(file) == root)
+                .Select(file => SaveReceipt.Escape(Path.GetFileName(file))).Order(StringComparer.Ordinal)];
+            _receipt.ObserveWorld(new(SaveReceipt.Escape(key), _worldFolders[root], direct, allowsLateRefusal));
+        }
+        Action<Exception?>? ended = _receipt.StartSave(new(key, root, saved, force, fileToWatch, refusal));
+        Exception? thrownBySave = null;
         using (blocked?.Invoke())
         {
             try
@@ -84,16 +105,16 @@ internal sealed partial class SaveCase
             }
             catch (Exception thrown)
             {
-                refusal = thrown;
+                thrownBySave = thrown;
                 Refused(step, thrown);
             }
         }
-        FileSystemInfo[] after = Entries(root);
+        FileSystemInfo[] after = Entries(root, fileToWatch);
         if (after.Length == 0) Answer($"{step}/", Directory.Exists(root) ? "empty folder" : "no folder");
         HashSet<string?> filled = [.. after.Select(entry => Path.GetDirectoryName(entry.FullName))];
         foreach (FileSystemInfo entry in after)
         {
-            string name = $"{step}/{CallName().Replace(Relative(root, entry.FullName), ".one-call.tmp")}";
+            string name = $"{step}/{(fileToWatch is null ? CallName().Replace(Relative(root, entry.FullName), ".one-call.tmp") : "file")}";
             if (entry is not FileInfo file)
             {
                 if (!filled.Contains(entry.FullName)) Answer(name + "/", "empty folder");
@@ -108,7 +129,8 @@ internal sealed partial class SaveCase
             _known.Remove(gone);
             Answer($"{step}/{Relative(root, gone)}", "deleted");
         }
-        ended?.Invoke(refusal);
+        ended?.Invoke(thrownBySave);
+        return thrownBySave;
     }
 
     /// <summary>Records what a load says, and whether the loaded world saves to the same files.</summary>
@@ -118,7 +140,7 @@ internal sealed partial class SaveCase
         {
             TileWorldDocument doc = TileWorldFile.Load(Folder(folder));
             string again = Folder($"again {_loads++}");
-            TileWorldFile.Save(doc, again, force: true);
+            RequireSaved(Watch($"{step}/saved again", again, () => TileWorldFile.Save(doc, again, force: true), saved: doc, force: true));
             Answer(step, $"loads {TileWorldHash.OfWorld(doc)}, saved again {Difference(Folder(folder), again)}");
         }
         catch (Exception thrown) { Refused(step, thrown); }
@@ -160,8 +182,9 @@ internal sealed partial class SaveCase
 
     DateTime TimeOf(string path) => _times.TryGetValue(path, out DateTime time) ? time : _times[path] = Old.AddSeconds(2 * _times.Count);
 
-    static FileSystemInfo[] Entries(string root)
+    static FileSystemInfo[] Entries(string root, string? file = null)
     {
+        if (file is not null) return File.Exists(file) ? [new FileInfo(file)] : [];
         FileSystemInfo[] found = Directory.Exists(root) ? new DirectoryInfo(root).GetFileSystemInfos("*", SearchOption.AllDirectories) : [];
         foreach (FileSystemInfo entry in found) entry.Refresh(); // Windows lists the times of a folder's own table, which can lag.
         return found;

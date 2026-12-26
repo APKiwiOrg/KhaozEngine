@@ -1,4 +1,15 @@
 stopped/a file that cannot be deleted after two were written/loaded	loads 10695938fe719698b6400b9b9ee56b40d4c39a518cfb3eb73d364c0747293db0, saved again the same
+stopped/a file that cannot be deleted after two were written/loaded/saved again	saved
+stopped/a file that cannot be deleted after two were written/loaded/saved again/regions/r_-1_0.json	new 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
+stopped/a file that cannot be deleted after two were written/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/a file that cannot be deleted after two were written/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/a file that cannot be deleted after two were written/loaded/saved again/world.json	new 2519 a1a7cd643940f851800a97c8f6aac89dc2bdbe47656fa8462d0a9b4a6ef15006
+stopped/a file that cannot be deleted after two were written/setup 1	saved
+stopped/a file that cannot be deleted after two were written/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/a file that cannot be deleted after two were written/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/a file that cannot be deleted after two were written/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/a file that cannot be deleted after two were written/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/a file that cannot be deleted after two were written/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/a file that cannot be deleted after two were written/stopped	refused TileWorldException Reason=WorldStaleRegionDeleteFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system
 stopped/a file that cannot be deleted after two were written/stopped/regions/r_-1_0.json	written 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
 stopped/a file that cannot be deleted after two were written/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -13,6 +24,17 @@ stopped/a file that cannot be deleted after two were written/the next save/regio
 stopped/a file that cannot be deleted after two were written/the next save/world.json	written 2519 a1a7cd643940f851800a97c8f6aac89dc2bdbe47656fa8462d0a9b4a6ef15006
 stopped/a file that cannot be deleted after two were written/what a load says	refused TileWorldException ActualHash=c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da ExpectedHash=ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350 Reason=RegionHashMismatch Region=(-1, 0) SourceName=/world/regions/r_-1_0.json
 stopped/a file that cannot be deleted/loaded	loads 46a7310e93bd028fa7316fbf079e32b9c5e11683cf1a9eb25f4d302cc7919e10, saved again the same
+stopped/a file that cannot be deleted/loaded/saved again	saved
+stopped/a file that cannot be deleted/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/a file that cannot be deleted/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/a file that cannot be deleted/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/a file that cannot be deleted/loaded/saved again/world.json	new 2519 e921d7fc278a9e1901b8f4010d32950d5b29454b27ad7c660e4f94c43a62f28d
+stopped/a file that cannot be deleted/setup 1	saved
+stopped/a file that cannot be deleted/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/a file that cannot be deleted/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/a file that cannot be deleted/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/a file that cannot be deleted/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/a file that cannot be deleted/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/a file that cannot be deleted/stopped	refused TileWorldException Reason=WorldStaleRegionDeleteFailed Region=(1, 0) SourceName=/world/regions/r_1_0.json caused by the system
 stopped/a file that cannot be deleted/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/a file that cannot be deleted/stopped/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -26,7 +48,22 @@ stopped/a file that cannot be deleted/the next save/regions/r_0_1.json	left 5321
 stopped/a file that cannot be deleted/the next save/regions/r_1_0.json	deleted
 stopped/a file that cannot be deleted/the next save/world.json	written 2519 e921d7fc278a9e1901b8f4010d32950d5b29454b27ad7c660e4f94c43a62f28d
 stopped/a file that cannot be deleted/what a load says	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/a file that cannot be deleted/what a load says/saved again	saved
+stopped/a file that cannot be deleted/what a load says/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/a file that cannot be deleted/what a load says/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/a file that cannot be deleted/what a load says/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/a file that cannot be deleted/what a load says/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/a file that cannot be deleted/what a load says/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/at a new region between two old ones/loaded	loads 32b14ebf59a8826f6959ee9c5c88dafb80d3094297da125f5858674f5807745a, saved again the same
+stopped/at a new region between two old ones/loaded/saved again	saved
+stopped/at a new region between two old ones/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/at a new region between two old ones/loaded/saved again/regions/r_0_1.json	new 67951 1b5ddc6b10277796b7bdef70d1fbb223dc266093ace3442677febff1c7d188c9
+stopped/at a new region between two old ones/loaded/saved again/regions/r_1_0.json	new 62 115f9ab43d77a2bc931ed329d479fc77feb5d7a0c5ce31f93e020e3839234783
+stopped/at a new region between two old ones/loaded/saved again/world.json	new 2254 f79095379e403ea2a4a4fc59c10d44018ae82ab9c03a2008df62cba3fc241bf1
+stopped/at a new region between two old ones/setup 1	saved
+stopped/at a new region between two old ones/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/at a new region between two old ones/setup 1/regions/r_0_1.json	new 67951 1b5ddc6b10277796b7bdef70d1fbb223dc266093ace3442677febff1c7d188c9
+stopped/at a new region between two old ones/setup 1/world.json	new 2130 3c790268879d39a4e3e8388b1bce898214406c91bedc7089d9ae5c6c28ecfac7
 stopped/at a new region between two old ones/stopped	refused by the system
 stopped/at a new region between two old ones/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
 stopped/at a new region between two old ones/stopped/regions/r_0_1.json	left 67951 1b5ddc6b10277796b7bdef70d1fbb223dc266093ace3442677febff1c7d188c9
@@ -39,6 +76,17 @@ stopped/at a new region between two old ones/the next save/regions/r_1_0.json	ne
 stopped/at a new region between two old ones/the next save/world.json	written 2254 f79095379e403ea2a4a4fc59c10d44018ae82ab9c03a2008df62cba3fc241bf1
 stopped/at a new region between two old ones/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/at a region, with another one deleted/loaded	loads 3819152685db0210969652c4724172b7292783b2fb75545f8db6fdb93c71f76d, saved again the same
+stopped/at a region, with another one deleted/loaded/saved again	saved
+stopped/at a region, with another one deleted/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/at a region, with another one deleted/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/at a region, with another one deleted/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/at a region, with another one deleted/loaded/saved again/world.json	new 2476 4c89fdf750485c56dc7f4e3b43481366594855b65c2898b39fdcfb73163778e8
+stopped/at a region, with another one deleted/setup 1	saved
+stopped/at a region, with another one deleted/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/at a region, with another one deleted/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/at a region, with another one deleted/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/at a region, with another one deleted/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/at a region, with another one deleted/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/at a region, with another one deleted/stopped	refused by the system
 stopped/at a region, with another one deleted/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/at a region, with another one deleted/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -53,6 +101,18 @@ stopped/at a region, with another one deleted/the next save/regions/r_1_0.json	n
 stopped/at a region, with another one deleted/the next save/world.json	written 2476 4c89fdf750485c56dc7f4e3b43481366594855b65c2898b39fdcfb73163778e8
 stopped/at a region, with another one deleted/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/behind a region that was removed and added again/loaded	loads 3e8a217ea3fd43fd4914f255e7e9874ed5a0d90bb48dadca84aee253ab4705f1, saved again the same
+stopped/behind a region that was removed and added again/loaded/saved again	saved
+stopped/behind a region that was removed and added again/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/behind a region that was removed and added again/loaded/saved again/regions/r_0_0.json	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+stopped/behind a region that was removed and added again/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/behind a region that was removed and added again/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/behind a region that was removed and added again/loaded/saved again/world.json	new 2642 a66f69ea8641ad65f3d77bd3d3d228fdff58452b3ec7e30624ae50bf3001f536
+stopped/behind a region that was removed and added again/setup 1	saved
+stopped/behind a region that was removed and added again/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/behind a region that was removed and added again/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/behind a region that was removed and added again/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/behind a region that was removed and added again/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/behind a region that was removed and added again/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/behind a region that was removed and added again/stopped	refused by the system
 stopped/behind a region that was removed and added again/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/behind a region that was removed and added again/stopped/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
@@ -67,6 +127,17 @@ stopped/behind a region that was removed and added again/the next save/regions/r
 stopped/behind a region that was removed and added again/the next save/world.json	written 2642 a66f69ea8641ad65f3d77bd3d3d228fdff58452b3ec7e30624ae50bf3001f536
 stopped/behind a region that was removed and added again/what a load says	refused TileWorldException ActualHash=11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/by a marker without a name/loaded	loads 99b5b3fc0a623c481e600a7ae0f3873c727aefd425558a811faf24431e31e9fb, saved again the same
+stopped/by a marker without a name/loaded/saved again	saved
+stopped/by a marker without a name/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a marker without a name/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a marker without a name/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a marker without a name/loaded/saved again/world.json	new 2476 b38cb47e8e1ae8cbb89af4af38be6c35713f8540072aed6951701efeab5c464a
+stopped/by a marker without a name/setup 1	saved
+stopped/by a marker without a name/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a marker without a name/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a marker without a name/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a marker without a name/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a marker without a name/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/by a marker without a name/stopped	refused ArgumentNullException ParamName=key
 stopped/by a marker without a name/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/by a marker without a name/stopped/regions/r_0_0.json	written 51474 bde74f0fbcf25fbe9d1cbe233167fd854f121645c904ec9ba7f4777282a72860
@@ -80,6 +151,17 @@ stopped/by a marker without a name/the next save/regions/r_1_0.json	left 67954 7
 stopped/by a marker without a name/the next save/world.json	written 2476 b38cb47e8e1ae8cbb89af4af38be6c35713f8540072aed6951701efeab5c464a
 stopped/by a marker without a name/what a load says	refused TileWorldException ActualHash=bde74f0fbcf25fbe9d1cbe233167fd854f121645c904ec9ba7f4777282a72860 ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/by a number the manifest cannot hold/loaded	loads 22c008c3a35121e937c168372dbb176c8b8a26058c9aa0b21080f6f5a271ecda, saved again the same
+stopped/by a number the manifest cannot hold/loaded/saved again	saved
+stopped/by a number the manifest cannot hold/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a number the manifest cannot hold/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/by a number the manifest cannot hold/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a number the manifest cannot hold/loaded/saved again/world.json	new 2473 0f11a4376cac5233a4a2e291b11e0424e9525fb4597811ae55e1d7122ab4e4b7
+stopped/by a number the manifest cannot hold/setup 1	saved
+stopped/by a number the manifest cannot hold/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/by a number the manifest cannot hold/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/by a number the manifest cannot hold/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/by a number the manifest cannot hold/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/by a number the manifest cannot hold/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/by a number the manifest cannot hold/stopped	refused ArgumentException
 stopped/by a number the manifest cannot hold/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/by a number the manifest cannot hold/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -93,6 +175,12 @@ stopped/by a number the manifest cannot hold/the next save/regions/r_1_0.json	le
 stopped/by a number the manifest cannot hold/the next save/world.json	written 2473 0f11a4376cac5233a4a2e291b11e0424e9525fb4597811ae55e1d7122ab4e4b7
 stopped/by a number the manifest cannot hold/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/first save at region -1 0/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/first save at region -1 0/loaded/saved again	saved
+stopped/first save at region -1 0/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/first save at region -1 0/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/first save at region -1 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/first save at region -1 0/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/first save at region -1 0/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region -1 0/stopped	refused by the system
 stopped/first save at region -1 0/stopped/regions/r_-1_0.json/	empty folder
 stopped/first save at region -1 0/stopped/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -105,6 +193,12 @@ stopped/first save at region -1 0/the next save/regions/r_1_0.json	written 67954
 stopped/first save at region -1 0/the next save/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region -1 0/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/first save at region 0 0/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/first save at region 0 0/loaded/saved again	saved
+stopped/first save at region 0 0/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/first save at region 0 0/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/first save at region 0 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/first save at region 0 0/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/first save at region 0 0/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 0 0/stopped	refused by the system
 stopped/first save at region 0 0/stopped/regions/r_0_0.json/	empty folder
 stopped/first save at region 0 0/the next save	saved
@@ -115,6 +209,12 @@ stopped/first save at region 0 0/the next save/regions/r_1_0.json	new 67954 7d56
 stopped/first save at region 0 0/the next save/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 0 0/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/first save at region 0 1/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/first save at region 0 1/loaded/saved again	saved
+stopped/first save at region 0 1/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/first save at region 0 1/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/first save at region 0 1/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/first save at region 0 1/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/first save at region 0 1/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 0 1/stopped	refused by the system
 stopped/first save at region 0 1/stopped/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/first save at region 0 1/stopped/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -128,6 +228,12 @@ stopped/first save at region 0 1/the next save/regions/r_1_0.json	written 67954 
 stopped/first save at region 0 1/the next save/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 0 1/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/first save at region 1 0/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/first save at region 1 0/loaded/saved again	saved
+stopped/first save at region 1 0/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/first save at region 1 0/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/first save at region 1 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/first save at region 1 0/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/first save at region 1 0/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 1 0/stopped	refused by the system
 stopped/first save at region 1 0/stopped/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
 stopped/first save at region 1 0/stopped/regions/r_1_0.json/	empty folder
@@ -139,6 +245,12 @@ stopped/first save at region 1 0/the next save/regions/r_1_0.json	new 67954 7d56
 stopped/first save at region 1 0/the next save/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at region 1 0/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/first save at the manifest/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/first save at the manifest/loaded/saved again	saved
+stopped/first save at the manifest/loaded/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/first save at the manifest/loaded/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/first save at the manifest/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/first save at the manifest/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/first save at the manifest/loaded/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at the manifest/stopped	refused by the system
 stopped/first save at the manifest/stopped/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/first save at the manifest/stopped/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -153,6 +265,18 @@ stopped/first save at the manifest/the next save/regions/r_1_0.json	written 6795
 stopped/first save at the manifest/the next save/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/first save at the manifest/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/later save at region -1 0/loaded	loads 3cb6e5df243b368420b5a6ce42c573f563c197e5383d782ba5257340050b89f9, saved again the same
+stopped/later save at region -1 0/loaded/saved again	saved
+stopped/later save at region -1 0/loaded/saved again/regions/r_-1_0.json	new 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
+stopped/later save at region -1 0/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/later save at region -1 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region -1 0/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/later save at region -1 0/loaded/saved again/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
+stopped/later save at region -1 0/setup 1	saved
+stopped/later save at region -1 0/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/later save at region -1 0/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/later save at region -1 0/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region -1 0/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/later save at region -1 0/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/later save at region -1 0/stopped	refused by the system
 stopped/later save at region -1 0/stopped/regions/r_-1_0.json/	empty folder
 stopped/later save at region -1 0/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -167,6 +291,18 @@ stopped/later save at region -1 0/the next save/regions/r_1_0.json	written 67954
 stopped/later save at region -1 0/the next save/world.json	written 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
 stopped/later save at region -1 0/what a load says	refused TileWorldException Reason=RegionReadFailed Region=(-1, 0) SourceName=/world/regions/r_-1_0.json caused by the system
 stopped/later save at region 0 0/loaded	loads 3cb6e5df243b368420b5a6ce42c573f563c197e5383d782ba5257340050b89f9, saved again the same
+stopped/later save at region 0 0/loaded/saved again	saved
+stopped/later save at region 0 0/loaded/saved again/regions/r_-1_0.json	new 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
+stopped/later save at region 0 0/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/later save at region 0 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 0 0/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/later save at region 0 0/loaded/saved again/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
+stopped/later save at region 0 0/setup 1	saved
+stopped/later save at region 0 0/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/later save at region 0 0/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/later save at region 0 0/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 0 0/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/later save at region 0 0/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/later save at region 0 0/stopped	refused by the system
 stopped/later save at region 0 0/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/later save at region 0 0/stopped/regions/r_0_0.json/	empty folder
@@ -181,6 +317,18 @@ stopped/later save at region 0 0/the next save/regions/r_1_0.json	written 67954 
 stopped/later save at region 0 0/the next save/world.json	written 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
 stopped/later save at region 0 0/what a load says	refused TileWorldException Reason=RegionReadFailed Region=(0, 0) SourceName=/world/regions/r_0_0.json caused by the system
 stopped/later save at region 0 1/loaded	loads 3cb6e5df243b368420b5a6ce42c573f563c197e5383d782ba5257340050b89f9, saved again the same
+stopped/later save at region 0 1/loaded/saved again	saved
+stopped/later save at region 0 1/loaded/saved again/regions/r_-1_0.json	new 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
+stopped/later save at region 0 1/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/later save at region 0 1/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 0 1/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/later save at region 0 1/loaded/saved again/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
+stopped/later save at region 0 1/setup 1	saved
+stopped/later save at region 0 1/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/later save at region 0 1/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/later save at region 0 1/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 0 1/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/later save at region 0 1/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/later save at region 0 1/stopped	refused by the system
 stopped/later save at region 0 1/stopped/regions/r_-1_0.json	written 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
 stopped/later save at region 0 1/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -195,6 +343,18 @@ stopped/later save at region 0 1/the next save/regions/r_1_0.json	written 67954 
 stopped/later save at region 0 1/the next save/world.json	written 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
 stopped/later save at region 0 1/what a load says	refused TileWorldException ActualHash=837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09 ExpectedHash=ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350 Reason=RegionHashMismatch Region=(-1, 0) SourceName=/world/regions/r_-1_0.json
 stopped/later save at region 1 0/loaded	loads 3cb6e5df243b368420b5a6ce42c573f563c197e5383d782ba5257340050b89f9, saved again the same
+stopped/later save at region 1 0/loaded/saved again	saved
+stopped/later save at region 1 0/loaded/saved again/regions/r_-1_0.json	new 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
+stopped/later save at region 1 0/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/later save at region 1 0/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 1 0/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/later save at region 1 0/loaded/saved again/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
+stopped/later save at region 1 0/setup 1	saved
+stopped/later save at region 1 0/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/later save at region 1 0/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/later save at region 1 0/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at region 1 0/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/later save at region 1 0/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/later save at region 1 0/stopped	refused by the system
 stopped/later save at region 1 0/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/later save at region 1 0/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -209,6 +369,18 @@ stopped/later save at region 1 0/the next save/regions/r_1_0.json	new 67954 e1bb
 stopped/later save at region 1 0/the next save/world.json	written 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
 stopped/later save at region 1 0/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/later save at the manifest/loaded	loads 3cb6e5df243b368420b5a6ce42c573f563c197e5383d782ba5257340050b89f9, saved again the same
+stopped/later save at the manifest/loaded/saved again	saved
+stopped/later save at the manifest/loaded/saved again/regions/r_-1_0.json	new 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
+stopped/later save at the manifest/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/later save at the manifest/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at the manifest/loaded/saved again/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/later save at the manifest/loaded/saved again/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
+stopped/later save at the manifest/setup 1	saved
+stopped/later save at the manifest/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/later save at the manifest/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/later save at the manifest/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/later save at the manifest/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/later save at the manifest/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/later save at the manifest/stopped	refused by the system
 stopped/later save at the manifest/stopped/regions/r_-1_0.json	written 67886 837de263b27d42d982b3597ed98dcc93e3956b390a0fa13420eff43fc1c79b09
 stopped/later save at the manifest/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -223,6 +395,18 @@ stopped/later save at the manifest/the next save/regions/r_1_0.json	written 6795
 stopped/later save at the manifest/the next save/world.json	new 2821 08d3b103f902db943b29b0292c018c0e2fa996d649c585df0299e3168b5b114a
 stopped/later save at the manifest/what a load says	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
 stopped/no file beside the regions can be written/loaded	loads 7febaa532a49b974de564d5cc10958260c17d5c5745881dd33a8bbc304e3bcc7, saved again the same
+stopped/no file beside the regions can be written/loaded/saved again	saved
+stopped/no file beside the regions can be written/loaded/saved again/regions/r_-1_0.json	new 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
+stopped/no file beside the regions can be written/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/no file beside the regions can be written/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/no file beside the regions can be written/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/no file beside the regions can be written/loaded/saved again/world.json	new 2821 8f03442280aaadeea1c145ee90fddc69a350e9b289589d6bd57e9b452e669723
+stopped/no file beside the regions can be written/setup 1	saved
+stopped/no file beside the regions can be written/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/no file beside the regions can be written/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/no file beside the regions can be written/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/no file beside the regions can be written/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/no file beside the regions can be written/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/no file beside the regions can be written/stopped	refused by the system
 stopped/no file beside the regions can be written/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/no file beside the regions can be written/stopped/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -236,7 +420,24 @@ stopped/no file beside the regions can be written/the next save/regions/r_0_1.js
 stopped/no file beside the regions can be written/the next save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 stopped/no file beside the regions can be written/the next save/world.json	written 2821 8f03442280aaadeea1c145ee90fddc69a350e9b289589d6bd57e9b452e669723
 stopped/no file beside the regions can be written/what a load says	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+stopped/no file beside the regions can be written/what a load says/saved again	saved
+stopped/no file beside the regions can be written/what a load says/saved again/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/no file beside the regions can be written/what a load says/saved again/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/no file beside the regions can be written/what a load says/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/no file beside the regions can be written/what a load says/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/no file beside the regions can be written/what a load says/saved again/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/the old manifest cannot be replaced/loaded	loads 10695938fe719698b6400b9b9ee56b40d4c39a518cfb3eb73d364c0747293db0, saved again the same
+stopped/the old manifest cannot be replaced/loaded/saved again	saved
+stopped/the old manifest cannot be replaced/loaded/saved again/regions/r_-1_0.json	new 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
+stopped/the old manifest cannot be replaced/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/the old manifest cannot be replaced/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/the old manifest cannot be replaced/loaded/saved again/world.json	new 2519 a1a7cd643940f851800a97c8f6aac89dc2bdbe47656fa8462d0a9b4a6ef15006
+stopped/the old manifest cannot be replaced/setup 1	saved
+stopped/the old manifest cannot be replaced/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/the old manifest cannot be replaced/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/the old manifest cannot be replaced/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/the old manifest cannot be replaced/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/the old manifest cannot be replaced/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/the old manifest cannot be replaced/stopped	refused by the system
 stopped/the old manifest cannot be replaced/stopped/regions/r_-1_0.json	written 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
 stopped/the old manifest cannot be replaced/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -250,6 +451,18 @@ stopped/the old manifest cannot be replaced/the next save/regions/r_0_1.json	lef
 stopped/the old manifest cannot be replaced/the next save/world.json	written 2519 a1a7cd643940f851800a97c8f6aac89dc2bdbe47656fa8462d0a9b4a6ef15006
 stopped/the old manifest cannot be replaced/what a load says	refused TileWorldException ActualHash=c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da ExpectedHash=ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350 Reason=RegionHashMismatch Region=(-1, 0) SourceName=/world/regions/r_-1_0.json
 stopped/the second region cannot be replaced/loaded	loads 7febaa532a49b974de564d5cc10958260c17d5c5745881dd33a8bbc304e3bcc7, saved again the same
+stopped/the second region cannot be replaced/loaded/saved again	saved
+stopped/the second region cannot be replaced/loaded/saved again/regions/r_-1_0.json	new 67886 c10e513014bd329dfa74b4d77c8d87943833f30d82c091ff57ee7a4ca9eea4da
+stopped/the second region cannot be replaced/loaded/saved again/regions/r_0_0.json	new 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/the second region cannot be replaced/loaded/saved again/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/the second region cannot be replaced/loaded/saved again/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/the second region cannot be replaced/loaded/saved again/world.json	new 2821 8f03442280aaadeea1c145ee90fddc69a350e9b289589d6bd57e9b452e669723
+stopped/the second region cannot be replaced/setup 1	saved
+stopped/the second region cannot be replaced/setup 1/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/the second region cannot be replaced/setup 1/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+stopped/the second region cannot be replaced/setup 1/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/the second region cannot be replaced/setup 1/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+stopped/the second region cannot be replaced/setup 1/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 stopped/the second region cannot be replaced/stopped	refused by the system
 stopped/the second region cannot be replaced/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 stopped/the second region cannot be replaced/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d

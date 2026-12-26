@@ -43,10 +43,10 @@ internal static partial class SaveScripts
         });
         Case("over another world", c =>
         {
-            TileWorldFile.Save(SaveWorlds.Generated(5, 2, Home, East, new(7, 7)), c.Folder("clean"));
-            TileWorldFile.Save(SaveWorlds.Generated(5, 2, Home, East, new(7, 7)), c.Folder("all"));
+            c.SetUp(SaveWorlds.Generated(5, 2, Home, East, new(7, 7)), "clean");
+            c.SetUp(SaveWorlds.Generated(5, 2, Home, East, new(7, 7)), "all");
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             c.Save("clean", doc, folder: "clean");
             c.Load("the other world's regions stay", "clean");
             c.Save("all", doc, force: true, folder: "all");
@@ -55,7 +55,7 @@ internal static partial class SaveScripts
         Case("streamed", Streamed);
         Case("streamed into an empty folder", c =>
         {
-            TileWorldFile.Save(Four(), c.World);
+            c.SetUp(Four());
             TileWorldSource source = TileWorldSource.Open(c.World);
             source.EnsureLoaded(Home);
             c.Save("saved", source.Document, folder: "second");
@@ -81,7 +81,7 @@ internal static partial class SaveScripts
         Case("a file that is gone", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             File.Delete(c.RegionFile(1, 0));
             c.Save("the region", doc);
             File.Delete(c.Manifest());
@@ -93,7 +93,7 @@ internal static partial class SaveScripts
         Case("a file that somebody changed", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             File.AppendAllText(c.RegionFile(1, 0), " ");
             c.Save("clean", doc);
             c.Load("refused");
@@ -103,7 +103,7 @@ internal static partial class SaveScripts
         Case("other files in the folder", c =>
         {
             TileWorldDocument doc = Four();
-            TileWorldFile.Save(doc, c.World);
+            c.SetUp(doc);
             string regions = c.Folder("world/regions");
             foreach (string name in (string[])["notes.txt", "r_9_9.json", "r_01_2.json", "r_+1_2.json", "r_-0_2.json", "r_1_2.json.bak", "r_1_2_3.json", "r_a_b.json", "r_1.json", "R_8_8.json", "r_99999999999_0.json", "r_7_7.json.tmp", "r_0_0.json.0a1b2c.new", "r_-5_-6.json"])
                 File.WriteAllText(Path.Combine(regions, name), "{}");
@@ -146,7 +146,7 @@ internal static partial class SaveScripts
 
     static void Streamed(SaveCase c)
     {
-        TileWorldFile.Save(Four(), c.World);
+        c.SetUp(Four());
         TileWorldSource source = TileWorldSource.Open(c.World);
         TileWorldDocument doc = source.Document;
         c.Save("nothing loaded", doc);
@@ -185,7 +185,7 @@ internal static partial class SaveScripts
 
     static void CarriedMarkers(SaveCase c)
     {
-        TileWorldFile.Save(Four(), c.World);
+        c.SetUp(Four());
         TileWorldSource source = TileWorldSource.Open(c.World);
         TileWorldDocument doc = source.Document;
         source.EnsureLoaded(Home);
@@ -201,18 +201,20 @@ internal static partial class SaveScripts
     // The writer reads the manifest that lies in the folder: hashes and markers of what is not loaded come from there.
     static void PreviousManifests(SaveCases cases)
     {
-        void Spoiled(string name, Action<string> spoil) => cases.Add($"saving/over a manifest/{name}", c =>
+        void Spoiled(string name, Action<string> spoil, WriteLocation? refusal = null) => cases.Add($"saving/over a manifest/{name}", c =>
         {
-            TileWorldFile.Save(Four(), c.World);
+            c.SetUp(Four());
             TileWorldSource source = TileWorldSource.Open(c.World);
             source.EnsureLoaded(Home);
             source.EnsureLoaded(East);
             spoil(c.Manifest());
             source.Document.SetUnderlay(0, 0, 0, 5);
-            c.Save("saved", source.Document);
+            c.Save("saved", source.Document, refusal: refusal);
         });
-        void Bytes(string name, Func<string, byte[]> manifest) => Spoiled(name, path => File.WriteAllBytes(path, manifest(File.ReadAllText(path))));
-        void Case(string name, Func<string, string> manifest) => Bytes(name, text => Encoding.UTF8.GetBytes(manifest(text)));
+        void Bytes(string name, Func<string, byte[]> manifest, WriteLocation? refusal = null) =>
+            Spoiled(name, path => File.WriteAllBytes(path, manifest(File.ReadAllText(path))), refusal);
+        void Case(string name, Func<string, string> manifest, WriteLocation? refusal = null) =>
+            Bytes(name, text => Encoding.UTF8.GetBytes(manifest(text)), refusal);
         Case("cut off", text => text[..(text.Length / 2)]);
         Case("empty", _ => "");
         Case("null", _ => "null");
@@ -221,8 +223,8 @@ internal static partial class SaveScripts
         Case("null regions", _ => """{"formatVersion":1,"id":"x","regions":null}""");
         Case("a null region", _ => """{"formatVersion":1,"id":"x","regions":[null]}""");
         Case("null markers", text => text.Replace("\"markers\": [", "\"markers\": null, \"other\": [", StringComparison.Ordinal));
-        Case("a null marker", _ => """{"formatVersion":1,"id":"x","markers":[null]}""");
-        Case("a marker without a name", _ => """{"formatVersion":1,"id":"x","markers":[{"name":null,"x":-3,"z":3}]}""");
+        Case("a null marker", _ => """{"formatVersion":1,"id":"x","markers":[null]}""", new(null, "markers[0]"));
+        Case("a marker without a name", _ => """{"formatVersion":1,"id":"x","markers":[{"name":null,"x":-3,"z":3}]}""", new(West, "markers[0].name"));
         Case("a newer format", text => text.Replace("\"formatVersion\": 1", "\"formatVersion\": 2", StringComparison.Ordinal));
         Case("comments and commas", text => "// by hand\n" + text.Replace("\"regions\": [", "/* rows */ \"Regions\": [", StringComparison.Ordinal).TrimEnd()[..^1] + ",}");
         Case("rows twice", _ => """

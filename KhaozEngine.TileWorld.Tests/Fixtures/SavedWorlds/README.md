@@ -17,7 +17,8 @@ checkout and compares every file of every save with them.
   `written` was replaced, `left` was not touched, `deleted` is gone. Every path gets an old time of its own before the
   save, so the clock has no say, and a file that got the name of another one counts as written.
 - `<step>/` says `no folder` or `empty folder` when a save leaves nothing at all.
-- A step that loads says the world hash, and whether the loaded world saves to the same files.
+- A step that loads says the world hash and whether the loaded world saves to the same files. Setup saves and the
+  save after loading have their own rows.
 - `refused by the system` stands for a failed write or delete. Windows and Unix throw different types for the same
   obstacle, and the writer treats them the same.
 - `walks.tsv` has one digest for each step of a walk, over all its rows.
@@ -53,9 +54,9 @@ A file that every finished save of a world is meant to leave, such as a lock fil
 */<name> <tab> no answer <tab> empty file
 ```
 
-The name is exact and the file lies directly in the world. It has to be there after every finished save of a world, empty,
-`new` the first time and `left` afterwards. A walk leaves it out of its digest, so the digests stay those of the frozen
-engine.
+The rule checks the exact file at the root of each observed world folder in save order. It expects an empty file,
+`new` after the first save and `left` after later saves. A script can mark a late refusal that must leave the file.
+The comparison removes the checked rows before calculating walk digests.
 
 Never write a `<group>.tsv` with the engine of this checkout. A new script needs an answer of the frozen engine, so the
 scripts use only what both engines have in public: they compile in the test project of that commit too.

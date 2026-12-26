@@ -27,9 +27,10 @@ internal static class MapSurfaceStorageLayout
             _ => throw new ArgumentException("invalid surface storage kind", nameof(kind)),
         };
     }
-    internal static byte[] Read(string root, char kind, string digest)
+    internal static byte[] Read(string root, char kind, string digest, MapPayloadReadStamps? stamps = null)
     {
         string path = PathOf(root, kind, digest);
+        stamps?.Record(path);
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
         long byteCount = stream.Length;
         if (byteCount is < 1 or > MaxPageBytes) throw ByteLimit(byteCount);

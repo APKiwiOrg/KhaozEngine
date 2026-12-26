@@ -9,8 +9,9 @@ using KhaozEngine.MapDoc.Surfaces;
 namespace KhaozEngine.MapDoc.Storage;
 
 /// <summary>Resident editing snapshot. Both captured and returned payloads are detached.</summary>
-public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSource
+public sealed partial class MapDocumentSurfaceSource : IMapSurfaceAcquisitionSource, IMapReusablePatchSource
 {
+    bool IMapReusablePatchSource.RequiresPayloadStamps => false;
     readonly MapSurfaceSet _surfaces;
     internal MapSurfaceStorageIndex SceneMetadataIndex => _index;
     readonly MapSurfaceStorageIndex _index;

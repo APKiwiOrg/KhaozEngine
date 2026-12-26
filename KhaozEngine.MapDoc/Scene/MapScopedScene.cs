@@ -56,7 +56,9 @@ public sealed class MapScopedScene
     internal IReadOnlyList<MapEffectiveLight> EffectiveLights => _effective.EffectiveLights;
     internal IReadOnlyList<MapEffectiveMarker> EffectiveMarkers => _effective.EffectiveMarkers;
     internal MapSceneSource Source => _source;
-    public MapScopedSceneResult AcquireDependencies(MapSceneScope scope)
+    public MapScopedSceneResult AcquireDependencies(MapSceneScope scope) => AcquireDependencies(scope, null);
+
+    internal MapScopedSceneResult AcquireDependencies(MapSceneScope scope, MapWaterDependencyStore? dependencies)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var prior = Scope.Surfaces.Limits;
@@ -86,6 +88,6 @@ public sealed class MapScopedScene
         var admission = MapSceneAdmission.Current;
         using var diagnostics = admission?.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.Dependency, MapAcquisitionCaller.Dependency);
         admission?.AcquisitionDiagnostics?.Scene(MapAcquisitionCaller.Dependency);
-        return MapSceneAcquisition.Run(_source, scope, admission);
+        return MapSceneAcquisition.RunWaterDependency(_source, scope, admission, dependencies);
     }
 }

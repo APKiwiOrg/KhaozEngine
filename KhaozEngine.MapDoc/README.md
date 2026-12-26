@@ -348,6 +348,10 @@ retention, which is owned by the optional rendering package's selected input lea
 Scoped water compilation results are disposable owners. Dispose a `MapScopedWaterResult` after its last
 consumer. Native render batches retain their selected canonical cells independently, sharing each cell's
 allocation receipt with the compiler result until the last owner releases it.
+During one compile, neighboring cells can reuse complete native patch queries against the same captured
+scene. Tiled queries check the file stamps of every payload they read and repeat acquisition if a stamp
+differs. The preparation allowance can reclaim these saved queries. Each canonical cell acquires its
+own effective surface view and records its own witness.
 
 ## Frame-local compiled geometry
 

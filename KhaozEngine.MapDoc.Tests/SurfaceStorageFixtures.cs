@@ -188,7 +188,7 @@ internal static class SurfaceStorageFixtures
     {
         string path = PayloadPath(root, key); byte[] bytes = File.ReadAllBytes(path); bytes[0] ^= 1; File.WriteAllBytes(path, bytes);
     }
-    static string PayloadPath(string root, MapPatchKey key)
+    internal static string PayloadPath(string root, MapPatchKey key)
     {
         var row = Locate(root, key); string hash = row.Entry["payloadSha256"]!.GetValue<string>();
         return Path.Combine(root, "tiles", "surfaces", "p", hash[..2], hash + ".json");

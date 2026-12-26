@@ -1,5 +1,7 @@
 #pragma once
 
+#include "khaoz/khaoz_assets.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>

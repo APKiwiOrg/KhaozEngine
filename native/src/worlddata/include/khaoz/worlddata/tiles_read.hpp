@@ -23,6 +23,9 @@ inline constexpr uint32_t Water = 16;
 inline constexpr uint32_t Materials = 32;
 inline constexpr uint32_t Objects = 64;
 inline constexpr uint32_t Archetypes = 128;
+// Both hold the whole document's cover of one region, with smooth or with flat ground normals.
+inline constexpr uint32_t Cover = 256;
+inline constexpr uint32_t CoverFlat = 512;
 } // namespace tile_channel
 
 namespace tile_setting {
@@ -69,6 +72,7 @@ struct region_read_refusal {
 
 struct tile_coord {
     int32_t x, z, plane;
+    bool operator==(const tile_coord&) const = default;
 };
 
 struct tile_origin {
@@ -78,6 +82,19 @@ struct tile_origin {
 
 struct vec3 {
     float x, y, z;
+    bool operator==(const vec3&) const = default;
+};
+
+// Rows M11 to M44 for row vectors, so the last row is the translation.
+struct world_matrix {
+    std::array<std::array<float, 4>, 4> rows;
+    bool operator==(const world_matrix&) const = default;
+};
+
+// Exclusive far edges. Add them up in 64 bits, because the last tile of the world ends past the signed 32-bit range.
+struct tile_rectangle {
+    int32_t x, z, width, height;
+    bool operator==(const tile_rectangle&) const = default;
 };
 
 enum class lattice_point : uint8_t { Sw, Se, Nw, Ne, MidS, MidE, MidN, MidW };
@@ -179,6 +196,7 @@ struct ground_channel {
 struct text_range {
     uint32_t offset_bytes, length_bytes;
     bool present;
+    bool operator==(const text_range&) const = default;
 };
 
 struct optional_scalar {
@@ -292,12 +310,115 @@ struct archetypes_channel {
     std::span<const uint8_t> text_utf16le;
 };
 
+// The position is in float32 world metres, as in the managed instance, and not relative to a region.
+struct cover_instance {
+    vec3 position, normal;
+    float scale, yaw_radians;
+    // From 0 up to but not including 1. The rows are not sorted by it.
+    float thinning_rank;
+    // Elements of the channel's layers and models.
+    uint32_t layer, model;
+    bool operator==(const cover_instance&) const = default;
+};
+
+// Elements of the channel's models and instances, not bytes.
+struct cover_layer {
+    uint32_t model_offset, model_count;
+    uint32_t instance_offset, instance_count;
+    bool operator==(const cover_layer&) const = default;
+};
+
+struct cover_channel {
+    uint64_t generation;
+    std::span<const cover_instance> instances;
+    // In the order of the document, layers without an instance here included.
+    std::span<const cover_layer> layers;
+    // Archetype lookup keys, each layer's in its own order. Equal keys have equal ranges.
+    std::span<const text_range> models;
+    std::span<const uint8_t> text_utf16le;
+};
+
+// The matrix of GroundCoverCandidateEvaluator.SurfaceTransform.
+[[nodiscard]] world_matrix cover_transform(const fp::FpScope& scope, const cover_instance& row) noexcept;
+
 // Both region lists are sorted by z, then x.
 struct world_description {
     uint64_t generation;
     int32_t plane_count;
     float metres_per_tile;
     std::span<const region_coord> resident, known_unloaded;
+};
+
+// World metres of the four sides of a tile rectangle, on the cell lattice of interiors. North is the smaller z, except
+// for a footprint with a negative size, which keeps its raw edges.
+struct tile_sides {
+    float west_x, east_x, north_z, south_z;
+    bool operator==(const tile_sides&) const = default;
+};
+
+struct interior_volume {
+    tile_rectangle tiles;
+    tile_sides sides;
+    int32_t lowest_plane, top_plane;
+    float floor_y_metres, ceiling_y_metres;
+    // Elements of the product's roof_references, which index its roofs.
+    uint32_t roof_offset, roof_count;
+    bool operator==(const interior_volume&) const = default;
+};
+
+struct interior_roof {
+    int64_t object_id;
+    // The key that the object stores, then the id and the mesh of the archetype record it resolves to.
+    text_range archetype_key, archetype_id, mesh;
+    tile_coord anchor_tile;
+    int32_t rotated_size_x, rotated_size_z;
+    tile_sides sides;
+    world_matrix local_to_world;
+    bool operator==(const interior_roof&) const = default;
+};
+
+enum class unsafe_wall_reason : uint8_t { DiagonalWall, InnerEdge };
+
+struct unsafe_wall {
+    int64_t object_id;
+    text_range archetype_key;
+    tile_coord tile;
+    tile_sides sides;
+    unsafe_wall_reason reason;
+    bool operator==(const unsafe_wall&) const = default;
+};
+
+struct world_interiors {
+    uint64_t generation;
+    // The cell of an interior window for this tile size, at most 0.25 m.
+    float cell_metres;
+    std::span<const interior_volume> volumes;
+    std::span<const uint32_t> roof_references;
+    // Every roof of the world by object id, those that no volume names included.
+    std::span<const interior_roof> roofs;
+    std::span<const unsafe_wall> unsafe_walls;
+    std::span<const uint8_t> text_utf16le;
+};
+
+struct world_read_request {
+    uint64_t expected_lineage, expected_binding;
+};
+
+struct tile_column {
+    int32_t x, z;
+    bool operator==(const tile_column&) const = default;
+};
+
+// The indoor tiles that an observer's tile reaches over shared edges, on its plane. It owns its rows.
+struct interior_fill {
+    static constexpr std::size_t max_tiles = 4096;
+    int32_t plane;
+    uint32_t tile_count;
+    tile_rectangle bounds;
+    // One more tile was in reach after max_tiles. A fill of exactly max_tiles without one is complete.
+    bool cut_off;
+    // The first tile_count by z, then x. The rest have no meaning.
+    std::array<tile_column, max_tiles> tiles;
 };
 
 // Each handle retains its channel's backing rows independently of the lease and other channels.
@@ -310,10 +431,11 @@ struct tile_region_products {
     std::shared_ptr<const materials_channel> materials;
     std::shared_ptr<const objects_channel> objects;
     std::shared_ptr<const archetypes_channel> archetypes;
+    std::shared_ptr<const cover_channel> cover, cover_flat;
 };
 
 struct region_generations {
-    uint64_t height, ground, walk, reach, water, materials, objects, archetypes;
+    uint64_t height, ground, walk, reach, water, materials, objects, archetypes, cover, cover_flat;
 };
 
 class tile_product_cache {
@@ -331,6 +453,8 @@ class tile_product_cache {
     friend khaoz_status read_world_description(tile_product_cache&, const version_lease&, uint64_t,
                                                std::shared_ptr<const world_description>&,
                                                region_read_refusal&) noexcept;
+    friend khaoz_status read_world_interiors(tile_product_cache&, const version_lease&, world_read_request,
+                                             std::shared_ptr<const world_interiors>&, region_read_refusal&) noexcept;
     struct impl;
     std::unique_ptr<impl> impl_;
 };
@@ -344,5 +468,13 @@ class tile_product_cache {
                                                   uint64_t expected_lineage,
                                                   std::shared_ptr<const world_description>& result,
                                                   region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status read_world_interiors(tile_product_cache& cache, const version_lease& snapshot,
+                                                world_read_request request,
+                                                std::shared_ptr<const world_interiors>& result,
+                                                region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status read_world_interiors_generation(const version_lease& snapshot, world_read_request request,
+                                                           uint64_t& generation, region_read_refusal& refusal) noexcept;
+[[nodiscard]] khaoz_status fill_interior(const version_lease& snapshot, uint64_t expected_lineage, tile_coord seed,
+                                         interior_fill& result, region_read_refusal& refusal) noexcept;
 
 } // namespace khaoz::worlddata::tiles

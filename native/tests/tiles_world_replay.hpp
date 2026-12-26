@@ -77,6 +77,34 @@ inline test::product_input read_ground_world(row_reader& input) {
     return world;
 }
 
+/// Counted materials as key, id and kind.
+inline void read_materials(row_reader& input, catalog_data& catalog) {
+    for (auto left = input.count(12); left > 0; --left) {
+        auto& row = catalog.materials.emplace_back();
+        row.key = static_cast<std::uint16_t>(input.word());
+        row.id = static_cast<std::uint16_t>(input.word());
+        row.kind = static_cast<material_kind>(integer(input));
+        row.source_name = std::string("water");
+    }
+}
+
+/// Counted regions that the world knows but has not loaded.
+inline void read_unloaded(row_reader& input, manifest& header) {
+    auto& unloaded = header.regions.emplace();
+    for (auto left = input.count(8); left > 0; --left) {
+        const auto rx = integer(input), rz = integer(input);
+        unloaded.emplace_back(manifest_region{rx, rz, std::string("AbC")});
+    }
+}
+
+/// A world of the cell steps, then its materials, then its unloaded regions.
+inline test::product_input read_water_world(row_reader& input) {
+    auto world = read_ground_world(input);
+    read_materials(input, world.catalog.emplace());
+    read_unloaded(input, world.header);
+    return world;
+}
+
 /// UTF-8 for well-formed text and raw units for any other, as the managed writer sends them.
 inline manifest_text as_sent(std::u16string_view units) {
     std::string bytes;

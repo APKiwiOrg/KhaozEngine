@@ -39,7 +39,7 @@ class region_list {
 
 /// The blocks that the rows of one channel rest on. A builder reads no others.
 struct channel_inputs {
-    bool geometry = false, catalog = false, strays = false;
+    bool geometry = false, catalog = false, strays = false, foliage = false;
     region_list regions{};
     /// The source blocks of the named regions, which tell an unloaded region from an absent one.
     bool sources = false;
@@ -58,5 +58,8 @@ struct channel_inputs {
 
 /// The same for the world description, which rests on the geometry, the residents and every source block.
 [[nodiscard]] std::uint64_t description_generation(const version& snapshot);
+
+/// The same for the interiors, which rest on the geometry, the catalog, the order and every region body.
+[[nodiscard]] std::uint64_t interiors_generation(const version& snapshot);
 
 } // namespace khaoz::worlddata::tiles

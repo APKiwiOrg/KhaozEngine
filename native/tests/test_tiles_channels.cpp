@@ -4,6 +4,7 @@
 #include "khaoz/khaoz_tiles.h"
 #include "tiles_channel_edits.hpp"
 #include "tiles_channel_rows.hpp"
+#include "tiles_cover_edits.hpp"
 #include "tiles_filed_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "tiles_product_reads.hpp"
@@ -12,7 +13,6 @@
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/tiles/ground_lattice.hpp"
 #include "worlddata/tiles/placement.hpp"
-#include "worlddata/tiles/region_request.hpp"
 
 #include <algorithm>
 #include <array>
@@ -69,10 +69,13 @@ class stamp_history {
         for (const auto region : from.view.order)
             for (std::int32_t plane = 0; plane < from.view.geometry.plane_count; ++plane) {
                 const auto read = admitted_read(snapshot, request_of(context, region, plane, every_channel));
+                // A batch belongs to no plane, so the first one stands for all.
                 for (const auto channel : channels::region_channels)
-                    add(from, {channel, region, plane}, generation_of(read, channel), stale);
+                    if (plane == 0 || (channel & channels::cover_channels) == 0)
+                        add(from, {channel, region, plane}, generation_of(read, channel), stale);
             }
         add(from, {channels::description}, description_generation(*snapshot), stale);
+        add(from, {channels::interiors}, channels::admitted_interiors_generation(snapshot, context), stale);
         CHECK(stale == "");
     }
 
@@ -185,7 +188,7 @@ struct small_footprint {
 TEST_SUITE("tiles_channels") {
     TEST_CASE("ChangedRowsAlwaysChangeTheGeneration") {
         SUBCASE("by an edit of the live world") {
-            for (const auto& script : channels::edit_scripts())
+            for (const auto& script : channels::all_edit_scripts())
                 run(script);
         }
         SUBCASE("by a region from a file") { run_filed_region(); }
@@ -320,7 +323,7 @@ TEST_SUITE("tiles_channels") {
     }
 
     TEST_CASE("EveryRefusalNamesItsReasonAndItsRegion") {
-        constexpr region_generations stale{1, 2, 3, 4, 5, 6, 7, 8};
+        constexpr region_generations stale{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
         const region_read_refusal old{{}, refused::ReentrantRead, true, tile_key(map_kind)};
         for (const auto& world : test::requests::request_worlds()) {
             CAPTURE(world.name);
@@ -359,7 +362,7 @@ TEST_SUITE("tiles_channels") {
         auto read = stale;
         auto refusal = old;
         CHECK(read_region_generations({}, {home, 0, every_channel, 1, 1}, read, refusal) == KHAOZ_ERROR_STALE_HANDLE);
-        CHECK(generations_of(read) == std::array<std::uint64_t, 8>{});
+        CHECK((generations_of(read) == channels::slot_values<std::uint64_t>{}));
         CHECK((refusal.reason == refused::None && !refusal.has_key && refusal.request.mask == 0));
     }
 }

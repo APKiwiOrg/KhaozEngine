@@ -2,6 +2,8 @@
 
 #include "catalog.hpp"
 #include "common/fp_scope.hpp"
+#include "cover_settings.hpp"
+#include "product_read.hpp"
 #include "tile_math.hpp"
 #include "walk_extents.hpp"
 
@@ -22,8 +24,11 @@ constexpr std::size_t region_tiles = std::size_t{region_edge} * region_edge;
 
 /// The bound within which the anchor of an object, sampled in floats, stays in the regions around its own.
 constexpr float smallest_tile = 0.001F, largest_tile = 1000.0F;
-constexpr std::int64_t longest_side = 120;
+constexpr std::int64_t farthest_side = 120;
 constexpr double farthest_reach = 62.0;
+/// An object outside the ring starts at least 65 tiles before the region or 64 past its end, and a sample looks at most
+/// two tiles past the edges.
+constexpr std::int64_t farthest_cover = 62;
 
 region_coord region_at(block_key key) noexcept { return {key.x, key.z}; }
 
@@ -53,11 +58,28 @@ bool is_whole(const region_plane& plane) noexcept {
            is_whole(plane.overlay_shape) && is_whole(plane.overlay_rotation) && is_whole(plane.settings);
 }
 
-bool holds_planes(const region_block& body, std::size_t planes) noexcept {
-    return body.planes.size() >= planes &&
-           std::ranges::all_of(body.planes | std::views::take(planes),
-                               [](const region_plane& plane) { return is_whole(plane); }) &&
+/// Whether the body holds every plane of the world, each with whole layers, and no empty object slot.
+template <class Whole> bool holds_planes(const region_block& body, std::size_t planes, Whole whole) noexcept {
+    return body.planes.size() >= planes && std::ranges::all_of(body.planes | std::views::take(planes), whole) &&
            std::ranges::all_of(body.objects, [](const auto& object) { return object.has_value(); });
+}
+
+/// The managed collector walks the whole settings layer, so surplus values would become tiles of another region.
+bool has_interior_layers(const region_plane& plane) noexcept {
+    return is_whole(plane.heights) && (!plane.settings || plane.settings->size() == region_tiles);
+}
+
+/// The document plane check compares as unsigned, so a negative count asks for more planes than any body holds.
+constexpr std::uint32_t planes_of(std::int32_t plane_count) noexcept { return static_cast<std::uint32_t>(plane_count); }
+
+bool holds_interiors(const region_block& body, const catalog_data& rows, std::uint32_t planes) {
+    const auto stands = [&](const auto& object) {
+        if (static_cast<std::uint32_t>(object->plane) < planes)
+            return true;
+        const auto* archetype = find_archetype(rows, object->archetype_id);
+        return !archetype || !archetype->is_roof;
+    };
+    return holds_planes(body, planes, has_interior_layers) && std::ranges::all_of(body.objects, stands);
 }
 
 /// From the anchor to the farthest corner of a deck in tiles, or zero for one that never becomes a valid row.
@@ -70,18 +92,31 @@ double deck_radius(const mesh_extents& extents, float tile_size) noexcept {
 }
 
 bool is_within_bound(const fp::FpScope& scope, const catalog_data& rows, float tile_size) {
-    if (!(tile_size >= smallest_tile && tile_size <= largest_tile))
+    if (!is_bounded_tile(tile_size))
         return false;
-    std::int64_t side = 0;
+    const auto side = longest_side(rows);
     double radius = 0.0;
-    for (const auto& archetype : rows.archetypes) {
-        side = std::max({side, std::abs(std::int64_t{archetype.size_x}), std::abs(std::int64_t{archetype.size_z})});
+    for (const auto& archetype : rows.archetypes)
         for (const auto& surface : slots_of(archetype))
             if (surface)
                 radius = std::max(radius, deck_radius(extents_of(scope, archetype, *surface, tile_size), tile_size));
-    }
     // An infinite radius fails the comparison.
-    return side <= longest_side && static_cast<double>(side) / 2.0 + radius <= farthest_reach;
+    return side <= farthest_side && static_cast<double>(side) / 2.0 + radius <= farthest_reach;
+}
+
+/// A solid or a roof can reach in with its whole side, a door with half of it and the clearance.
+bool is_cover_within_bound(const catalog_data& rows, const foliage_rows& layers, float tile_size) {
+    if (!is_bounded_tile(tile_size))
+        return false;
+    const auto side = longest_side(rows);
+    double clearance = 0.0;
+    for (const auto& layer : layers) {
+        if (!layer || !std::isfinite(layer->door_clearance))
+            return false;
+        clearance = std::max(clearance, double{layer->door_clearance});
+    }
+    return side <= farthest_cover &&
+           static_cast<double>(side) / 2.0 + clearance / double{tile_size} <= static_cast<double>(farthest_cover);
 }
 
 /// Every reader asks for a region by this key, while the world description lists each entry that it meets.
@@ -148,6 +183,8 @@ std::optional<block_key> find_mismatch(const version& snapshot, const admission&
 
 } // namespace
 
+bool is_bounded_tile(float metres) noexcept { return metres >= smallest_tile && metres <= largest_tile; }
+
 bool holds_stray(const region_block& body) noexcept {
     return std::ranges::any_of(
         body.objects, [&](const auto& object) { return object && region_of(object->x, object->z) != body.coord; });
@@ -165,15 +202,35 @@ bool is_readable(const version& snapshot) {
     const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
     if (!geometry)
         return false;
-    // The document plane check compares as unsigned, so a negative count asks for more planes than any body holds.
-    const auto planes = std::max(static_cast<std::uint32_t>(geometry->plane_count), 1U);
+    const auto planes = std::max(planes_of(geometry->plane_count), 1U);
     const bool readable = std::ranges::all_of(blocks_of(snapshot, region_kind), [planes](const version_entry& entry) {
         const auto* body = dynamic_cast<const region_block*>(entry.value);
-        return body && holds_planes(*body, planes);
+        return body && holds_planes(*body, planes, [](const region_plane& plane) { return is_whole(plane); });
     });
     if (readable)
         snapshot.remember(version_fact::readable);
     return readable;
+}
+
+std::optional<block_key> first_without_interiors(const product_view& view) {
+    if (view.snapshot->remembers(version_fact::interiors_sound))
+        return std::nullopt;
+    const auto bodies = blocks_of(*view.snapshot, region_kind);
+    const auto found = std::ranges::find_if_not(bodies, [&](const version_entry& entry) {
+        const auto* body = dynamic_cast<const region_block*>(entry.value);
+        return body && holds_interiors(*body, *view.catalog, planes_of(view.geometry.plane_count));
+    });
+    if (found != bodies.end())
+        return found->key;
+    view.snapshot->remember(version_fact::interiors_sound);
+    return std::nullopt;
+}
+
+std::int64_t longest_side(const catalog_data& rows) noexcept {
+    std::int64_t side = 0;
+    for (const auto& archetype : rows.archetypes)
+        side = std::max({side, std::abs(std::int64_t{archetype.size_x}), std::abs(std::int64_t{archetype.size_z})});
+    return side;
 }
 
 std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot) {
@@ -187,6 +244,20 @@ std::optional<bool> is_compact(const fp::FpScope& scope, const version& snapshot
         return std::nullopt;
     const bool compact = is_within_bound(scope, selected->rows(), geometry->tile_size);
     snapshot.remember(compact ? version_fact::compact : version_fact::wide);
+    return compact;
+}
+
+std::optional<bool> is_cover_compact(const fp::FpScope&, const version& snapshot) {
+    if (snapshot.remembers(version_fact::cover_compact))
+        return true;
+    if (snapshot.remembers(version_fact::cover_wide))
+        return false;
+    const auto* geometry = tile_part<manifest>(snapshot, geometry_kind);
+    const auto* selected = catalog(snapshot);
+    if (!geometry || !selected)
+        return std::nullopt;
+    const bool compact = is_cover_within_bound(selected->rows(), foliage_of(snapshot), geometry->tile_size);
+    snapshot.remember(compact ? version_fact::cover_compact : version_fact::cover_wide);
     return compact;
 }
 

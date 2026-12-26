@@ -13,8 +13,10 @@ namespace khaoz::worlddata::tiles {
 
 /// Names the world description where a channel has its mask bit. It is the last bit of a kind, so no channel gets it.
 inline constexpr std::uint32_t description_product = 0x8000;
+/// The same for the interiors, with the bit before it.
+inline constexpr std::uint32_t interiors_product = 0x4000;
 
-/// Region and plane go in as they were asked, unwrapped. A product of the whole world has one key for all of them.
+/// Takes a region and a plane as they were asked, unwrapped, and leaves out what the product does not depend on.
 [[nodiscard]] product_key cache_key(std::uint32_t product, region_coord region = {}, std::int32_t plane = 0) noexcept;
 
 /// The finished tile products of one document and the builds that run for it.

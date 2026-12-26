@@ -17,4 +17,13 @@ text_range add_text(row_tally<std::uint8_t>& text, const nullable_manifest_text&
     return value ? add_units(text, required_row(ordinal_key(*value))) : text_range{};
 }
 
+text_range key_texts::range_of(const nullable_manifest_text& key) {
+    if (!key)
+        return {};
+    const auto [found, added] = ranges_.try_emplace(required_row(ordinal_key(*key)));
+    if (added)
+        found->second = add_units(text_, found->first);
+    return found->second;
+}
+
 } // namespace khaoz::worlddata::tiles

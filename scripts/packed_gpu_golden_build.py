@@ -26,6 +26,9 @@ SOURCE_INPUTS = (
     "native/probes/window-system/managed", "native/probes/window-system/managed-shared",
     "docs/examples/EquipmentCoverageConsumer.cs",
     "KhaozEngine.Showcase/assets/dungeon", "Directory.Packages.props",
+    "KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverSampleOracle.cs",
+    "KhaozEngine.WorldData.Tests/Tiles/Oracle/CoverBatchOracle.cs",
+    "KhaozEngine.WorldData.Tests/Tiles/Oracle/InteriorFillOracle.cs",
 )
 BUILD_PROPS = """<Project>
   <PropertyGroup>

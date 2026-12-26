@@ -2,19 +2,24 @@
 #include "doctest_shared_ptr.hpp"
 #include "khaoz/worlddata/read.hpp"
 #include "khaoz/worlddata/terrain_read.hpp"
+#include "khaoz/worlddata/tiles_mesh.hpp"
 #include "khaoz/worlddata/tiles_read.hpp"
 
 #include <algorithm>
 #include <array>
+#include <concepts>
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <ostream>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -27,23 +32,42 @@ using generations_signature = khaoz_status(const version_lease&, region_read_req
                                            region_read_refusal&) noexcept;
 using description_signature = khaoz_status(tile_product_cache&, const version_lease&, uint64_t,
                                            std::shared_ptr<const world_description>&, region_read_refusal&) noexcept;
+using interiors_signature = khaoz_status(tile_product_cache&, const version_lease&, world_read_request,
+                                         std::shared_ptr<const world_interiors>&, region_read_refusal&) noexcept;
+using interiors_generation_signature = khaoz_status(const version_lease&, world_read_request, uint64_t&,
+                                                    region_read_refusal&) noexcept;
+using fill_signature = khaoz_status(const version_lease&, uint64_t, tile_coord, interior_fill&,
+                                    region_read_refusal&) noexcept;
+using cover_transform_signature = world_matrix(const khaoz::fp::FpScope&, const cover_instance&) noexcept;
 using retire_signature = void (tile_product_cache::*)(region_coord, int32_t, uint32_t) noexcept;
 using split_signature = bool(corner_heights_cm, cell_cut) noexcept;
 using triangulate_signature = uint32_t(cell_cut, bool, std::span<lattice_triangle, 4>) noexcept;
 using position_signature = vec3(const khaoz::fp::FpScope&, const version&, tile_coord, lattice_point, tile_origin);
 using placement_signature = object_placement(const khaoz::fp::FpScope&, const version&, std::u16string_view, tile_coord,
                                              int32_t, tile_origin);
+using validate_signature = mesh_result(const khaoz::fp::FpScope&, mesh_view);
+using sample_signature = samples_result(const khaoz::fp::FpScope&, const clearance_mesh&, float);
 static_assert(std::is_same_v<decltype(read_region_products), read_signature>);
 static_assert(std::is_same_v<decltype(read_region_generations), generations_signature>);
 static_assert(std::is_same_v<decltype(read_world_description), description_signature>);
+static_assert(std::is_same_v<decltype(read_world_interiors), interiors_signature>);
+static_assert(std::is_same_v<decltype(read_world_interiors_generation), interiors_generation_signature>);
+static_assert(std::is_same_v<decltype(fill_interior), fill_signature>);
+static_assert(std::is_same_v<decltype(cover_transform), cover_transform_signature>);
+// A renderer keeps its upload while the rows of the next batch are equal.
+static_assert(std::equality_comparable<cover_instance> && std::equality_comparable<cover_layer>);
 static_assert(std::is_same_v<decltype(&tile_product_cache::retire), retire_signature>);
 static_assert(std::is_same_v<decltype(split_sw_ne), split_signature>);
 static_assert(std::is_same_v<decltype(triangulate), triangulate_signature>);
 static_assert(std::is_same_v<decltype(lattice_position), position_signature>);
 static_assert(std::is_same_v<decltype(place_object), placement_signature>);
+static_assert(std::is_same_v<decltype(validate_mesh), validate_signature>);
+static_assert(std::is_same_v<decltype(sample_mesh), sample_signature>);
 static_assert(tile_channel::Height == 1 && tile_channel::Ground == 2 && tile_channel::Walk == 4 &&
               tile_channel::Reach == 8 && tile_channel::Water == 16 && tile_channel::Materials == 32 &&
-              tile_channel::Objects == 64 && tile_channel::Archetypes == 128);
+              tile_channel::Objects == 64 && tile_channel::Archetypes == 128 && tile_channel::Cover == 256 &&
+              tile_channel::CoverFlat == 512);
+static_assert(interior_fill::max_tiles == 4096);
 static_assert(tile_setting::Blocked == 1 && tile_setting::Indoors == 2 && tile_setting::Bridge == 4 &&
               tile_setting::NoDraw == 8 && tile_setting::FeatherOverlay == 16);
 static_assert(tile_cut::Full == 0 && tile_cut::DiagonalHalf == 1 && tile_cut::CornerQuarter == 2 &&
@@ -53,7 +77,9 @@ template <typename T> constexpr bool plain = std::is_standard_layout_v<T> && std
 static_assert(plain<corner_result> && plain<cell_desc> && plain<ground_triangle> && plain<material_row> &&
               plain<walk_descriptor> && plain<surface_source> && plain<water_body> && plain<water_rectangle> &&
               plain<region_generations> && plain<corner_heights_cm> && plain<cell_cut> && plain<lattice_triangle> &&
-              plain<object_placement> && plain<object_row> && plain<archetype_row>);
+              plain<object_placement> && plain<object_row> && plain<archetype_row> && plain<cover_instance> &&
+              plain<cover_layer> && plain<world_matrix> && plain<interior_volume> && plain<interior_roof> &&
+              plain<unsafe_wall> && plain<world_read_request> && plain<interior_fill>);
 
 template <typename Product> size_t halo_offset(int32_t x, int32_t z) {
     return static_cast<size_t>(z + Product::halo) * Product::stride + static_cast<size_t>(x + Product::halo);
@@ -182,6 +208,203 @@ void check_world_description() {
     CHECK_FALSE(lists(world.resident, {-1, 3}));
 }
 
+struct drawn_cover {
+    std::u16string model;
+    float local_x, local_z;
+    bool operator==(const drawn_cover&) const = default;
+};
+
+// Every row that a quality keeps, in the order of the document and in metres from the origin of the region.
+std::vector<drawn_cover> draw_cover(const cover_channel& cover, tile_origin origin, float quality) {
+    std::vector<drawn_cover> drawn;
+    for (const auto& row : cover.instances) {
+        if (row.thinning_rank >= quality)
+            continue;
+        drawn.push_back({read_text(cover.text_utf16le, cover.models[row.model]),
+                         row.position.x - static_cast<float>(origin.x) * origin.metres_per_tile,
+                         row.position.z + static_cast<float>(origin.z) * origin.metres_per_tile});
+    }
+    return drawn;
+}
+
+void check_cover_rows(tile_origin origin) {
+    constexpr std::array<uint8_t, 6> text{'g', 0, 'f', 0, 'r', 0};
+    constexpr text_range grass{0, 2, true}, fern{2, 2, true}, reed{4, 2, true};
+    // The second layer has nothing in this region. The first and the third share a model.
+    constexpr std::array<text_range, 5> models{grass, fern, fern, reed, grass};
+    constexpr std::array<cover_layer, 3> layers{{{0, 2, 0, 2}, {2, 1, 2, 0}, {3, 2, 2, 3}}};
+    constexpr vec3 up{0, 1, 0};
+    constexpr std::array<cover_instance, 5> instances{{{{-126.5F, 3, -257}, up, 1, 0, 0.75F, 0, 1},
+                                                       {{-120, 3, -258}, up, 1, 0, 0.125F, 0, 0},
+                                                       {{-126, 6, -257}, up, 1, 0, 0.25F, 2, 4},
+                                                       {{-100, 6, -270}, up, 1, 0, 0.5F, 2, 3},
+                                                       {{-99, 6, -271}, up, 1, 0, 0, 2, 4}}};
+    const cover_channel cover{4, instances, layers, models, text};
+    // A walk that ends at the first row above the limit draws nothing.
+    const std::vector<drawn_cover> half{{u"g", 8, -2}, {u"g", 2, -1}, {u"g", 29, -15}};
+    CHECK((draw_cover(cover, origin, 0.5F) == half));
+    CHECK(draw_cover(cover, origin, 0).empty());
+
+    uint32_t next = 0;
+    for (uint32_t number = 0; number < cover.layers.size(); ++number) {
+        const auto& layer = cover.layers[number];
+        CHECK(layer.instance_offset == next);
+        next += layer.instance_count;
+        const auto named = cover.models.subspan(layer.model_offset, layer.model_count);
+        for (const auto& row : cover.instances.subspan(layer.instance_offset, layer.instance_count)) {
+            CHECK(row.layer == number);
+            CHECK(std::ranges::count(named, cover.models[row.model]) == 1);
+        }
+    }
+    CHECK(next == cover.instances.size());
+}
+
+struct metre_window {
+    float min_x, min_z, max_x, max_z;
+};
+
+bool touches(const tile_sides& sides, const metre_window& window) {
+    return sides.west_x <= window.max_x && sides.east_x >= window.min_x && sides.north_z <= window.max_z &&
+           sides.south_z >= window.min_z;
+}
+
+// The renderer's own reads: the highest sample of a mesh in its frame, or nothing for a mesh it cannot read.
+std::optional<float> highest_sample(std::u16string_view mesh) {
+    if (mesh == u"h")
+        return 3.0F;
+    return mesh == u"t" ? std::optional(40.0F) : std::nullopt;
+}
+
+struct height_range {
+    float lowest, highest;
+    bool operator==(const height_range&) const = default;
+};
+
+height_range encoded_range(const world_interiors& world, std::span<const interior_volume> volumes) {
+    if (volumes.empty())
+        return {0, 0};
+    height_range range{std::numeric_limits<float>::infinity(), -std::numeric_limits<float>::infinity()};
+    for (const auto& volume : volumes) {
+        range.lowest = std::min(range.lowest, volume.floor_y_metres);
+        range.highest = std::max(range.highest, volume.ceiling_y_metres);
+        for (const auto reference : world.roof_references.subspan(volume.roof_offset, volume.roof_count)) {
+            const auto& roof = world.roofs[reference];
+            if (const auto sample = highest_sample(read_text(world.text_utf16le, roof.mesh)))
+                range.highest = std::max(range.highest, *sample + roof.local_to_world.rows[3][1]);
+        }
+    }
+    return range;
+}
+
+// The objects of the first two kinds of issue: touching unsafe walls, then one touching unreadable roof per record id.
+std::vector<int64_t> reported_objects(const world_interiors& world, const metre_window& window) {
+    std::vector<int64_t> reported;
+    for (const auto& wall : world.unsafe_walls)
+        if (touches(wall.sides, window))
+            reported.push_back(wall.object_id);
+    std::vector<std::u16string> records;
+    for (const auto& roof : world.roofs) {
+        if (highest_sample(read_text(world.text_utf16le, roof.mesh)) || !touches(roof.sides, window))
+            continue;
+        auto record = read_text(world.text_utf16le, roof.archetype_id);
+        if (std::ranges::count(records, record) != 0)
+            continue;
+        records.push_back(std::move(record));
+        reported.push_back(roof.object_id);
+    }
+    return reported;
+}
+
+struct roof_case {
+    int64_t object_id;
+    text_range key, mesh;
+    int32_t x;
+    float anchor_y;
+};
+
+interior_roof roof_row(const roof_case& from) {
+    constexpr text_range record{0, 2, true};
+    const auto x = static_cast<float>(from.x);
+    const world_matrix placed{{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {x + 2, from.anchor_y, -2, 1}}}};
+    return {from.object_id, from.key, record, from.mesh, {from.x, 0, 1}, 4, 4, {x, x + 4, -4, 0}, placed};
+}
+
+void check_interior_rows() {
+    constexpr std::array<uint8_t, 12> text{'r', 0, 'a', 0, 'b', 0, 'h', 0, 't', 0, 'x', 0};
+    constexpr text_range key_a{2, 2, true}, key_b{4, 2, true};
+    constexpr text_range hut{6, 2, true}, tower{8, 2, true}, broken{10, 2, true};
+    // A tower that covers no room, then a far broken roof, a room's roof, a far room's roof and two more broken ones.
+    const std::array<interior_roof, 6> roofs{roof_row({5, key_a, tower, 40, 6}), roof_row({6, key_a, broken, 300, 5}),
+                                             roof_row({7, key_a, hut, 0, 5}),    roof_row({8, key_a, hut, 200, 9}),
+                                             roof_row({9, key_a, broken, 0, 5}), roof_row({10, key_b, broken, 4, 5})};
+    constexpr std::array<uint32_t, 3> references{2, 4, 3};
+    constexpr std::array<interior_volume, 3> volumes{{{{0, 0, 4, 4}, {0, 4, -4, 0}, 0, 0, 2, 5, 0, 2},
+                                                      {{200, 0, 4, 4}, {200, 204, -4, 0}, 0, 0, 3, 6, 2, 1},
+                                                      {{100, 8, 2, 2}, {100, 102, -10, -8}, 0, 2, -1, 14, 3, 0}}};
+    constexpr std::array<unsafe_wall, 2> walls{
+        {{3, key_a, {100, 8, 0}, {100, 101, -9, -8}, unsafe_wall_reason::DiagonalWall},
+         {4, key_a, {3, 3, 0}, {3, 4, -4, -3}, unsafe_wall_reason::InnerEdge}}};
+    const world_interiors world{11, 0.25F, volumes, references, roofs, walls, text};
+    constexpr metre_window window{4, -40, 60, -4};
+
+    const auto roofs_of = [&](const interior_volume& volume) {
+        std::vector<int64_t> own;
+        for (const auto reference : world.roof_references.subspan(volume.roof_offset, volume.roof_count))
+            own.push_back(world.roofs[reference].object_id);
+        return own;
+    };
+    CHECK((roofs_of(world.volumes[0]) == std::vector<int64_t>{7, 9}));
+    CHECK((roofs_of(world.volumes[1]) == std::vector<int64_t>{8}));
+    CHECK(roofs_of(world.volumes[2]).empty());
+
+    // The window meets the first room along its edges and no other. The range comes from all three, and not from the
+    // tower.
+    CHECK(touches(world.volumes[0].sides, window));
+    CHECK_FALSE(touches(world.volumes[1].sides, window));
+    CHECK_FALSE(touches(world.volumes[2].sides, window));
+    CHECK((encoded_range(world, world.volumes.first(1)) == height_range{2, 8}));
+    CHECK((encoded_range(world, world.volumes.first(2)) == height_range{2, 12}));
+    CHECK((encoded_range(world, world.volumes) == height_range{-1, 14}));
+    CHECK((encoded_range(world, {}) == height_range{0, 0}));
+
+    // Roof 6 comes first and does not touch, and roof 10 has another key for the same record.
+    CHECK((reported_objects(world, window) == std::vector<int64_t>{4, 9}));
+}
+
+bool holds_tile(const interior_fill& fill, tile_column tile) {
+    const auto by_z_then_x = [](tile_column at) { return std::tuple(at.z, at.x); };
+    return std::ranges::binary_search(std::span(fill.tiles).first(fill.tile_count), by_z_then_x(tile), {}, by_z_then_x);
+}
+
+bool hides_roof(const interior_fill& fill, const tile_rectangle& footprint) {
+    const auto& bounds = fill.bounds;
+    const auto end = [](int32_t first, int32_t size) { return int64_t{first} + size; };
+    const auto far_x = std::min(end(footprint.x, footprint.width), end(bounds.x, bounds.width));
+    const auto far_z = std::min(end(footprint.z, footprint.height), end(bounds.z, bounds.height));
+    for (int64_t z = std::max(footprint.z, bounds.z); z < far_z; ++z)
+        for (int64_t x = std::max(footprint.x, bounds.x); x < far_x; ++x)
+            if (holds_tile(fill, {static_cast<int32_t>(x), static_cast<int32_t>(z)}))
+                return true;
+    return false;
+}
+
+void check_interior_fill() {
+    const auto fill = std::make_unique<interior_fill>();
+    fill->tile_count = 5;
+    fill->bounds = {-2, 4, 3, 3};
+    // An L of five tiles. The sixth is left from an earlier fill.
+    std::ranges::copy(std::array<tile_column, 6>{{{-2, 4}, {-1, 4}, {0, 4}, {-2, 5}, {-2, 6}, {0, 6}}},
+                      fill->tiles.begin());
+    CHECK(hides_roof(*fill, {-2, 6, 1, 1}));
+    CHECK(hides_roof(*fill, {0, 4, 4, 1}));
+    CHECK_FALSE(hides_roof(*fill, {-1, 5, 2, 2}));
+    constexpr auto last = std::numeric_limits<int32_t>::max();
+    fill->tile_count = 1;
+    fill->tiles.front() = {last, 4};
+    fill->bounds = {last, 4, 1, 1};
+    CHECK(hides_roof(*fill, {last, 4, 1, 1}));
+}
+
 TEST_CASE("RegionRowsKeepTileUnitsAndSourceSlots" * doctest::test_suite("tiles_contract")) {
     const khaoz::fp::FpScope scope;
     check_region_rows({-64, 128, 2.0F}, 6.0F);
@@ -204,6 +427,9 @@ TEST_CASE("RegionRowsKeepTileUnitsAndSourceSlots" * doctest::test_suite("tiles_c
     CHECK_FALSE(valid_range(text, {4, 4, true}));
     CHECK_FALSE(valid_range(text, {std::numeric_limits<uint32_t>::max() - 1, 4, true}));
     check_object_rows({-64, 128, 2.0F});
+    check_cover_rows({-64, 128, 2.0F});
+    check_interior_rows();
+    check_interior_fill();
     check_world_description();
 }
 
@@ -524,6 +750,8 @@ TEST_CASE("WaterRimUnloadLeavesRetainedBodyIntact" * doctest::test_suite("tiles_
     CHECK(result.materials == nullptr);
     CHECK(result.objects == nullptr);
     CHECK(result.archetypes == nullptr);
+    CHECK(result.cover == nullptr);
+    CHECK(result.cover_flat == nullptr);
 }
 
 } // namespace

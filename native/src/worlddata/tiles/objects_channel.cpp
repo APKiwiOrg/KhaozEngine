@@ -9,9 +9,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <memory>
-#include <string>
 #include <vector>
 
 namespace khaoz::worlddata::tiles {
@@ -25,25 +23,6 @@ struct object_rows {
     object_rows(std::uint64_t generation, tile_origin origin) noexcept : channel{generation, origin, {}, {}} {}
     object_rows(const object_rows&) = delete;
     object_rows& operator=(const object_rows&) = delete;
-};
-
-/// Stores each key once, for all the objects that name it.
-class key_texts {
-  public:
-    explicit key_texts(std::vector<std::uint8_t>& bytes) noexcept : text_(bytes) {}
-
-    text_range range_of(const nullable_manifest_text& key) {
-        if (!key)
-            return {};
-        const auto [found, added] = ranges_.try_emplace(required_row(ordinal_key(*key)));
-        if (added)
-            found->second = add_units(text_, found->first);
-        return found->second;
-    }
-
-  private:
-    row_tally<std::uint8_t> text_;
-    std::map<std::u16string, text_range> ranges_;
 };
 
 /// Stops at the first failure.

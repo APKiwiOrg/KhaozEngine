@@ -20,7 +20,8 @@ enum tile_kind : uint8_t {
     foliage_kind = 8,
     admission_kind = 9,
     canonical_kind = 10,
-    map_kind = 11
+    map_kind = 11,
+    strays_kind = 12
 };
 
 constexpr block_key tile_key(tile_kind kind, region_coord coord = {}) { return {2, kind, coord.rx, coord.rz, 0}; }

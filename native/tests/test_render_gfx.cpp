@@ -311,7 +311,7 @@ void check_packed_readback(const gfx::device& gpu) {
                                       .format = gfx::pixel_format::rgba8_unorm,
                                       .usage = gfx::texture_usage::sampled | gfx::texture_usage::generate_mipmaps,
                                       .mip_levels = 3,
-                                      .array_layers = shades.size(),
+                                      .array_layers = static_cast<uint32_t>(shades.size()),
                                       .is_array = true};
     const auto image = gpu.create_texture(chain);
     std::vector<uint8_t> expected;

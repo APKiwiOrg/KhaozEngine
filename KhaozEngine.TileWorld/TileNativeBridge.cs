@@ -17,6 +17,7 @@ internal sealed class TileNativeBridge : IDisposable
 
     internal TilePublication? Published => _published;
     internal bool HasPending => _pending.HasValue;
+    internal ulong WriterForTests => _writer.Token;
     internal khaoz_tiles_publication_info PendingForTests => _pending?.Commit.Info ?? default;
     internal void FailNextCaptureForTests() => _failCapture = true;
 

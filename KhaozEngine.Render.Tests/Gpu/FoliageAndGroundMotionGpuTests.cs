@@ -47,14 +47,16 @@ public sealed class FoliageAndGroundMotionGpuTests
             Assert.Equal(1, s.DrawFoliage(batch, Vector3.Zero, settings, interactors(n)));
         }
 
-        fx.Frame(Draw);
+        void Frame() => SkinnedFixturePreview.Observe(fx.Device, fx.Scene, W, H, () => fx.Frame(Draw));
+
+        Frame();
         IsoCamera3D then = MotionExpectation.Snapshot(fx.Scene.Camera);
         FoliageUniforms last = fx.Scene.FoliageUniformsForTests[0];
-        fx.Frame(Draw);
+        Frame();
         IsoCamera3D now = MotionExpectation.Snapshot(fx.Scene.Camera);
         FoliageUniforms current = fx.Scene.FoliageUniformsForTests[0];
         Vector2 jitter = fx.Scene.CurrentFrameView.JitterPixels;
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
 
         // The plate's own motion: this frame's offset under this frame's camera against last frame's offset under last
         // frame's, each from its own frame's upload. Seen through last frame's camera it is the same at every pixel.
@@ -64,7 +66,7 @@ public sealed class FoliageAndGroundMotionGpuTests
         Assert.True(own.Length() > 2f, $"the plate moves {own} px");
         // The camera's motion of the pixel's ray, zero under a still camera, plus the plate's own.
         Vector2 Expected(int x, int y) => MotionExpectation.StaticSurface(now, then, x, y, W, H, jitter) + own;
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), Expected, .05f);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), Expected, .05f);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
 

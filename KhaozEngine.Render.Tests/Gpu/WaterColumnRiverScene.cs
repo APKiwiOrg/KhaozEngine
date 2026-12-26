@@ -28,6 +28,26 @@ public sealed class WaterColumnRiverScene : IDisposable
     int _size, _shadowResolution = 2048, _shadowCascades = 1;
     WaterColumnCase? _previous;
 
+    /// <summary>Puts a case per frame number on a scene that its caller records.</summary>
+    internal static Action<int> Arrange(Scene3D scene, Func<int, WaterColumnCase> settings)
+    {
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        var parts = new WaterColumnRiverScene { _plane = scene.LoadMesh(MeshPrimitives.Plane()), _box = scene.LoadMesh(MeshPrimitives.Box()) };
+        Place(settings(0));
+        return frame =>
+        {
+            Place(settings(frame));
+            scene.EffectTimeSeconds = settings(frame).Time;
+            parts.Draw(scene, settings(frame));
+        };
+
+        void Place(WaterColumnCase next)
+        {
+            parts.Configure(scene, next, Camera(next));
+            parts._previous = next;
+        }
+    }
+
     public WaterColumnImage CaptureFresh(WaterColumnCase settings)
     {
         using var fresh = new WaterColumnRiverScene();

@@ -67,8 +67,16 @@ struct opaque_target {
 };
 
 [[nodiscard]] opaque_target prepare_opaque_target(pass_context& context);
+
+// What a program with the inputs of the rigid ones reads from stream 2 in a frame that writes motion.
+struct motion_input {
+    gfx::vertex_stream stream{sizeof(float), 1};
+    gfx::vertex_format format{gfx::vertex_format::float1};
+};
+
 // A program with the inputs and set 0 of the rigid material programs, over the opaque attachments.
-[[nodiscard]] const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program);
+[[nodiscard]] const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program,
+                                                   const motion_input& motion = {});
 [[nodiscard]] std::span<const recording_target> opaque_attachments(const pass_context& context);
 [[nodiscard]] gfx::framebuffer_handle opaque_framebuffer(pass_context& context);
 void enable_depth(gfx::pipeline_desc& pipeline, gfx::compare comparison, bool write);

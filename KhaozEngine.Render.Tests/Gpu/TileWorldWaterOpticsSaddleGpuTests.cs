@@ -43,7 +43,7 @@ public sealed class TileWorldWaterOpticsSaddleGpuTests
             points.Add(offset.ToString("F2", System.Globalization.CultureInfo.InvariantCulture), pixel);
         }
         var images = new List<WaterOpticsImage>();
-        Render3DSnapshot.CaptureSequence(Size, Size, scene =>
+        SkinnedFixturePreview.Sequence(Size, Size, scene =>
         {
             scene.CameraOverride = camera;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;

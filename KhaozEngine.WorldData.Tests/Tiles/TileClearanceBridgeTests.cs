@@ -102,7 +102,7 @@ public sealed class TileClearanceBridgeTests
     public void AcquisitionUsesThePreCallbackWorldAndOwnsEachReturn()
     {
         World world = new(), other = new();
-        using var mirror = world.Document.NativeMirror;
+        using var mirror = world.Document.StartNativeMirror();
         Assert.Equal(Before, Exposed(world.CheckLive(Steady())));
         Assert.Equal(Before, Exposed(world.Check(Steady())));
 
@@ -149,7 +149,7 @@ public sealed class TileClearanceBridgeTests
     });
 
     /// <summary>A pool task could run on the thread that waits for it.</summary>
-    private static T OnAThreadOfItsOwn<T>(Func<T> read) =>
+    internal static T OnAThreadOfItsOwn<T>(Func<T> read) =>
         Task.Factory.StartNew(read, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default).GetAwaiter().GetResult();
 
     /// <summary>Raises the lowest point of a mesh by a quarter of a metre. Only a cast reaches the arrays of a ClearanceMesh.</summary>
@@ -160,7 +160,7 @@ public sealed class TileClearanceBridgeTests
     {
         const string gone = "nothing under this name", refused = "not a mesh";
         var world = new World();
-        using var mirror = world.Document.NativeMirror;
+        using var mirror = world.Document.StartNativeMirror();
 
         // No ClearanceMesh holds an index past its positions unless its source wrote it there. The managed check never looks again.
         Source broken = new(reference =>
@@ -219,7 +219,7 @@ public sealed class TileClearanceBridgeTests
     public void WorldsThatOnlyTheManagedCheckTakesThrowATypeOfTheirOwn()
     {
         var world = new World();
-        using var mirror = world.Document.NativeMirror;
+        using var mirror = world.Document.StartNativeMirror();
         Assert.Equal(Dot, Assert.Throws<TileClearanceUnsupportedException>(() => world.Check(Endless())).MeshRef);
 
         world.Catalogs.Archetypes["o"].Id = null!;
@@ -236,7 +236,7 @@ public sealed class TileClearanceBridgeTests
     public void AWorldWithoutRulesNeedsASourceButAsksItNothing()
     {
         var world = new World();
-        using var mirror = world.Document.NativeMirror;
+        using var mirror = world.Document.StartNativeMirror();
         world.Document.SetClearance(null);
         var source = Steady();
         foreach (var check in (Func<ITileMeshGeometry, IReadOnlyList<TileWorldIssue>>[])[world.Check, world.CheckLive])
@@ -252,7 +252,7 @@ public sealed class TileClearanceBridgeTests
     public void EveryExitReleasesItsPlanAndItsResult()
     {
         var world = new World();
-        using var mirror = world.Document.NativeMirror;
+        using var mirror = world.Document.StartNativeMirror();
         var (firstPlan, firstResult) = Adopted();
         Assert.Equal(Before, Exposed(world.Check(Steady())));
         Assert.Throws<IOException>(() => world.Check(new Source(_ => throw new IOException())));

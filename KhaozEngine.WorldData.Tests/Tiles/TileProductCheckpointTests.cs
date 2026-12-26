@@ -80,7 +80,7 @@ public sealed class TileProductCheckpointTests
         TileWorldFile.Save(Shore(), root, force: true);
         TileWorldDocument control = Shore(), subject = TileWorldFile.Load(root);
         TileWorldCatalogs catalogs = Stock(), selected = Stock();
-        using var mirror = subject.NativeMirror;
+        using var mirror = subject.StartNativeMirror();
         CompareProducts(control, subject, catalogs, selected);
 
         var asked = Questions.Of(subject);
@@ -140,7 +140,7 @@ public sealed class TileProductCheckpointTests
         void CompareSaved(TileWorldDocument expected)
         {
             var saved = TileWorldFile.Load(root);
-            using var savedMirror = saved.NativeMirror;
+            using var savedMirror = saved.StartNativeMirror();
             CompareProducts(expected, saved, catalogs, selected);
         }
     }

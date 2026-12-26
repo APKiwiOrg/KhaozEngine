@@ -229,10 +229,10 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
             Assert.Empty(logger.Errors);
 
             clock.Fails = clockFails;
-            Record(secondStatic: true);
+            Record(secondStatic: true, switchedOff: true);
             clock.Fails = false;
             CheckPublication();
-            Record(secondStatic: true);
+            Record(secondStatic: true, switchedOff: true);
             CheckPublication();
         }
         finally
@@ -244,12 +244,13 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
         void CheckPublication()
         {
             Assert.True(scene.ResolvedPointShadows.Degraded);
+            Assert.True(scene.ResolvedPointShadows.Enabled);
             Assert.Equal(0, scene.LastShadowPassDiagnostics.PointFaceDrawCalls);
             Assert.Equal(2, scene.PointLightClusters.SubmittedLightCount);
             Assert.Equal(clockFails ? 0 : 1, logger.Errors.Count);
         }
 
-        void Record(bool secondStatic = false, Action? faults = null)
+        void Record(bool secondStatic = false, Action? faults = null, bool switchedOff = false)
         {
             scene.Begin();
             fixture.DrawFloor();
@@ -258,6 +259,8 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
             if (secondStatic)
                 fixture.AddLight(new Vector3(0, 2, -3), Color.White, 12f, PointShadowScene.Intensity, LightShadow.Static(102));
             scene.PrepareFrame(W, H);
+            // The atlas was applied at Begin, so this counts from the next one.
+            scene.Post.Quality.Shadows.PointShadows.Enabled = !switchedOff;
             using var commands = device.Factory.CreateCommandList();
             using (GpuRecording.Open(device, commands, nameof(FaceGrowthRefusalLogsOnceAfterAnotherPassRefuses)))
             {
@@ -272,6 +275,7 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
                 Assert.True(recorded);
             }
             device.Submit(commands);
+            scene.Post.Quality.Shadows.PointShadows.Enabled = true;
         }
     }
 
@@ -402,7 +406,7 @@ public sealed partial class NativeShadowAtlasFaultTests(ITestOutputHelper output
                 MaxDynamicLightsPerFrame = shrink || scenario == "base_frame_faces" ? 0 : 1,
             };
             var settings = new ShadowSettings { Mode = ShadowMode.Off, PointShadows = budget };
-            using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer);
+            using var scene = new Scene3D(device, target.Outputs, settings, logger, renderer: renderer, keepNativeUploads: true);
             if (comparePixels && renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
             int frame = 0;
             PointShadowScene.Setup(scene);

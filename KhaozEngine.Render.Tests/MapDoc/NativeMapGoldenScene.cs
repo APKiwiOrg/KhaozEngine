@@ -92,7 +92,7 @@ public sealed class NativeMapGoldenScene : IDisposable
             {
                 Assert.True(Scene.FoliageDrawCountForTests > 1); Scene.OmitFirstFoliageDrawForTests();
             }
-            Scene.PrepareFrame();
+            Prepare();
             using (GpuRecording.Open(_gpu!.GpuDevice, _commands!, "NativeMapGoldenScene.Capture"))
                 Scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
             _gpu.GpuDevice.Submit(_commands!);
@@ -123,6 +123,13 @@ public sealed class NativeMapGoldenScene : IDisposable
             Frames = frames
         };
         return new(rgba, Width, Height, _gpu.GpuDevice.Backend);
+    }
+
+    // Native takes the size of a frame with its preparation.
+    void Prepare()
+    {
+        if (Scene.NativeRendererTokenForTests != 0) Scene.PrepareFrame(Width, Height);
+        else Scene.PrepareFrame();
     }
 
     internal Render3DCapture CaptureBounded(GltfMesh mesh, byte[] domain, Matrix4x4 transform, WaterLook look)
@@ -215,7 +222,7 @@ public sealed class NativeMapGoldenScene : IDisposable
                 var filter = new NativeMapGoldenSubmission(sink, "foliage", omitFoliage, false);
                 for (int i = 0; i <= Warmup; i++)
                 {
-                    Scene.Begin(); sink.BeginFrame(); view.Update(frame); filter.Reset(); residency.Record(frame, filter); Scene.PrepareFrame();
+                    Scene.Begin(); sink.BeginFrame(); view.Update(frame); filter.Reset(); residency.Record(frame, filter); Prepare();
                     using (GpuRecording.Open(_gpu!.GpuDevice, _commands!, "NativeMapGoldenScene.Focus"))
                         Scene.RenderInternal(_commands!, Width, Height, _framebuffer!);
                     _gpu.GpuDevice.Submit(_commands!);

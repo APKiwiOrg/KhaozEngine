@@ -25,7 +25,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
     internal ulong Token => unchecked((ulong)handle);
     internal GpuBackendKind Backend => _device.Backend;
 
-    internal static NativeRendererHandle Create(IGpuDevice device, GpuOutputDescription output)
+    internal static NativeRendererHandle Create(IGpuDevice device, GpuOutputDescription output, bool keepUploads = false)
     {
         if (device is not INativeGpuToken gpu)
             throw new NativeRendererException(NativeRendererRefusal.ProviderNotNative,
@@ -39,6 +39,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
             version = KhaozNative.KHAOZ_RENDER_DESCRIPTOR_VERSION,
             device = owner._deviceToken,
             backend = (uint)backend,
+            flags = keepUploads ? (uint)khaoz_render_renderer_flags.KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS : 0,
         };
         owner._output.Declare(ref desc);
         try

@@ -12,15 +12,14 @@ internal static class SceneResourceCpuInventory
 {
     const long OwnerMetadataBytes = 1024, GpuObjectMetadataBytes = 256, MeshMetadataBytes = 256, FoliageMetadataBytes = 512;
 
-    internal static long Measure(List<IDisposable> owned, bool mesh, ScenePreparedFoliage? foliage, int pendingBindings = 0,
-        int createdTextures = 0)
+    internal static long Measure(int held, bool mesh, ScenePreparedFoliage? foliage, int createdTextures)
     {
         // Bounded metadata for the upload, reservation, demand/digests, tracking entries and list headers.
         // Each remaining GPU object has a separate wrapper/binding allowance. GPU payload is charged separately. A
         // resident material texture the upload created survives under its reservation until destroyed, so it counts
         // as an owned object does. One it only shares is another owner's.
-        long objects = checked(owned.Count + pendingBindings + createdTextures);
-        long cpu = checked(OwnerMetadataBytes + ((long)owned.Capacity + createdTextures) * IntPtr.Size + objects * GpuObjectMetadataBytes + (mesh ? MeshMetadataBytes + CoverageUploadEvidence.RetainedCpuBytes : 0));
+        long objects = checked((long)held + createdTextures);
+        long cpu = checked(OwnerMetadataBytes + objects * (IntPtr.Size + GpuObjectMetadataBytes) + (mesh ? MeshMetadataBytes + CoverageUploadEvidence.RetainedCpuBytes : 0));
         if (foliage is null) return cpu;
         var layout = foliage.Layout!;
         var points = foliage.PointStream!;

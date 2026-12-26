@@ -304,6 +304,7 @@ TEST_SUITE("tiles_product_read") {
         blank.archetypes.front().key = std::string{};
         blank.archetype_index.emplace(std::u16string{}, 0);
         CHECK(find_archetype(blank, std::string{}) == nullptr);
+        CHECK(find_archetype(blank, std::u16string{}) == nullptr);
         CHECK(find_archetype(blank, std::nullopt) == nullptr);
     }
 

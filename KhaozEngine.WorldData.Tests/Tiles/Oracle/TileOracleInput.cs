@@ -7,7 +7,7 @@ internal enum TileOpcode : uint
     Protocol = 1, W0c = 2, Manifest = 3, Migration = 4, Metadata = 5, Region = 6, Catalog = 7, Live = 8,
     Identity = 9, Scope = 10, Edit = 11, Unload = 12, Delete = 13, Reload = 14, Coordinates = 15,
     Ground = 16, Collision = 17, Pathfinder = 18, Placement = 19, Walk = 20, Boxes = 21, Water = 22,
-    Clearance = 23, Channels = 24,
+    Clearance = 23, Channels = 24, Cover = 25,
 }
 
 internal readonly record struct TileCommand(uint Step, TileOpcode Opcode, byte[] Payload)
@@ -59,6 +59,7 @@ internal static class TileOracleInput
     internal static TileCommand Water(uint id, byte[] bytes) => new(id, TileOpcode.Water, bytes);
     internal static TileCommand Clearance(uint id, byte[] bytes) => new(id, TileOpcode.Clearance, bytes);
     internal static TileCommand Channels(uint id, byte[] bytes) => new(id, TileOpcode.Channels, bytes);
+    internal static TileCommand Cover(uint id, byte[] bytes) => new(id, TileOpcode.Cover, bytes);
 
     private static TileCommand Protocol(uint id, byte selector) => new(id, TileOpcode.Protocol, [selector]);
 

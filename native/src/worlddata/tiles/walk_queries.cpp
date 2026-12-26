@@ -90,7 +90,7 @@ class standing_surfaces {
 
     [[nodiscard]] float anchor_height(product_outcome& outcome) const {
         const height_request at{frame_.anchor.x, frame_.anchor.z, placed_.object.plane};
-        return sample_bilinear(scope_, *view_.snapshot, at, outcome).metres;
+        return bilinear_height(scope_, view_, at, outcome).metres;
     }
 
     const fp::FpScope& scope_;

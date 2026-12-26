@@ -7,20 +7,6 @@
 namespace khaoz::render {
 namespace {
 
-bool within_capture(mesh_shadow_bounds sphere, const khaoz_render_shadow_capture& capture) {
-    for (uint32_t i = 0; i < capture.count; ++i) {
-        const auto index = i * 3;
-        bool intersects = true;
-        for (std::size_t axis = 0; axis < 3; ++axis) {
-            intersects &= capture.caster_mins[index + axis] <= sphere.center[axis] + sphere.radius &&
-                          capture.caster_maxes[index + axis] >= sphere.center[axis] - sphere.radius;
-        }
-        if (intersects)
-            return true;
-    }
-    return capture.count == 0;
-}
-
 void split_spans(std::span<const directional_caster_span> spans, std::span<const uint8_t> masks,
                  const khaoz_render_shadow_settings& settings, uint32_t cascade,
                  std::vector<directional_caster_span>& result) {
@@ -51,14 +37,15 @@ void split_spans(std::span<const directional_caster_span> spans, std::span<const
 } // namespace
 
 void directional_shadow_casters::collect(const packed_rigid_instances& rigid, const asset_store& assets,
-                                         bool fused_transforms) {
+                                         const khaoz_render_shadow_settings& settings) {
+    const bool fused_transforms = settings.fused_transforms != 0;
     current_.clear();
     full_spans_.clear();
     for (const auto& run : rigid.runs) {
         if (run.count == 0)
             continue;
         const auto mesh = assets.mesh_for_packet(run.mesh_key);
-        if (!mesh)
+        if (!mesh || !mesh->casts_shadows(settings.terrain_casts_shadows != 0))
             continue;
         directional_caster_span span{run.mesh_key, run.start, 0, shadow_cast_kind::none};
         for (uint32_t i = run.start; i < run.start + run.count; ++i) {
@@ -94,7 +81,8 @@ void directional_shadow_casters::cull(const cascade_fits& fits, const khaoz_rend
     for (std::size_t i = 0; i < current_.size(); ++i) {
         const auto sphere = current_[i].bounds;
         uint8_t mask = 0;
-        if (within_capture(sphere, capture)) {
+        const frame_vec3 extent{sphere.radius, sphere.radius, sphere.radius};
+        if (within_capture(sphere.center - extent, sphere.center + extent, capture)) {
             const auto center = sphere.center - origin;
             for (uint32_t cascade = 0; cascade < fits.count; ++cascade)
                 if (visibility[cascade].intersects(center, sphere.radius))

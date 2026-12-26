@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Tests.Gpu;
 using KhaozEngine.Tests.TileWorld;
@@ -126,6 +128,20 @@ public sealed class MaterialTextureResidencyTests
         Assert.Equal(3, scene.ResidentMaterialTextureCount);
         scene.UnloadTexture(second.Albedo);
         Assert.Equal(2, scene.ResidentMaterialTextureCount);
+    }
+
+    [Fact]
+    public void Plants_whose_texture_is_gone_draw_with_the_opaque_program()
+    {
+        using var device = new FakeGpuDevice();
+        using var scene = NewScene(device);
+        var gone = scene.LoadTexture([255, 255, 255, 255], 1, 1);
+        scene.UnloadTexture(gone);
+        var blade = scene.LoadMesh(MeshPrimitives.Tile(.2f, 1f), new Scene3D.SurfaceMaps(gone));
+        using var plants = scene.CreateFoliageBatch([new(blade, Matrix4x4.Identity, 0f)]);
+        scene.Begin();
+        scene.DrawFoliage(plants, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f });
+        Assert.True(Assert.Single(scene.FoliageDrawsForTests()).Opaque);
     }
 
     [Fact]

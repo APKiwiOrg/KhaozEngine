@@ -211,21 +211,10 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Null(device.Diagnostics.DeviceLossReason);
         }
 
-        /// <summary>
-        /// THE ROW 6 AND ROW 7 JOIN, on hardware: a device-level upload is still PENDING when a frame is
-        /// submitted, and the submit commits that batch before it commits the recording (M-M9).
-        ///
-        /// <para><b>THE ORDER ITSELF IS PINNED DEVICE-FREE</b> by <c>MetalSubmitSetupOrderTests</c>, over the
-        /// static pre-lock phase. What only a device can settle is that the wiring is really on
-        /// <c>IGpuDevice.Submit</c> and that both buffers complete, so this asserts the batch was committed by
-        /// the submit and then reads the batch's own outcome after the drain.</para>
-        ///
-        /// <para><b>AND THE DRAIN IS THE OTHER HALF OF THE SAME MERGE.</b> A setup batch signals no timeline
-        /// value, so <c>WaitForIdle</c> takes the queue drain as well whenever its flush committed one. Here the
-        /// SUBMIT already flushed, so the batch is ahead of the frame in enqueue order and the timeline's own
-        /// counted drain covers it, which is the case that needs no second drain at all.</para>
-        /// </summary>
+        /// <summary>Submit commits pending uploads before the frame and both complete on the GPU.</summary>
         [GpuFact]
+        [Trait("Issue", "1154")]
+        [Trait("Issue", "1006")]
         public void ASubmitFlushesThePendingSetupBatchBeforeItCommitsTheRecording()
         {
             if (!Available()) return;
@@ -252,6 +241,12 @@ namespace KhaozEngine.Tests.Gpu
             Assert.False(device.Setup.HasPendingWork);
 
             device.WaitForIdle();
+            Assert.True(device.Timeline.CompletedValue >= 1UL);
+
+            // Metal can publish the setup buffer's CPU status after the shared event reaches the frame.
+            MTLCommandBuffer batch = device.Setup.LastCommittedForTests;
+            Assert.False(batch.IsNull);
+            batch.WaitUntilCompleted();
 
             MetalCommandBufferFault? outcome = device.Setup.LastCommittedFault();
             Assert.NotNull(outcome);

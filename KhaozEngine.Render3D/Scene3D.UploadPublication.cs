@@ -38,6 +38,11 @@ public sealed partial class Scene3D
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
             tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
             nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
+        return KeepPublished(published);
+    }
+
+    MeshHandle KeepPublished(MeshHandle published)
+    {
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
@@ -59,7 +64,8 @@ public sealed partial class Scene3D
         int index = _slots.Alloc(out int generation, meshOrder);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
-            source.OpaqueFoliage && material is null && alphaCutoff == 0f, tileGroundProgram);
+            source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
+            tileGroundProgram);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);
@@ -112,7 +118,7 @@ public sealed partial class Scene3D
     // list, or the public load's list of what it has not yet published.
     TileGroundMaterialHandle LoadTileGroundMaterial(IGpuTexture albedo, IGpuBuffer ubo,
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
-        TileGroundProgram[]? layerPrograms = null)
+        TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
     {
         IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
@@ -130,7 +136,11 @@ public sealed partial class Scene3D
             _tileGroundMaterials[index] = entry;
             return new(index);
         }
+        int slot = _tileGroundMaterials.Count;
+        _tileGroundMaterials.EnsureCapacity(slot + 1);
+        // Last, so that a refusal leaves only what this load retires itself.
+        if (native is { } source) _nativeRenderer?.Assets.LoadGround(new(slot, Splat: false), in source, _retired);
         _tileGroundMaterials.Add(entry);
-        return new(_tileGroundMaterials.Count - 1);
+        return new(slot);
     }
 }

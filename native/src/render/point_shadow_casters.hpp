@@ -3,6 +3,7 @@
 #include "asset_store.hpp"
 #include "frame_packers.hpp"
 #include "point_caster_index.hpp"
+#include "point_shadow_foliage.hpp"
 
 #include <cstdint>
 #include <span>
@@ -19,12 +20,23 @@ struct point_caster_span {
     shadow_cast_kind kind;
 };
 
+struct point_caster_rules {
+    bool fused_transforms{};
+    bool terrain_casts{};
+    // Of the interior field that cuts the casters. It joins every signature.
+    uint64_t interior_version{};
+};
+
 class point_shadow_casters {
   public:
-    void collect(const packed_rigid_instances& rigid, const asset_store& assets, bool fused);
+    void collect(const packed_rigid_instances& rigid, std::span<const casting_patch> plants, const asset_store& assets,
+                 const point_caster_rules& rules);
     void classify(point_shadow_request& request);
-    void append_spans(const point_shadow_shape& shape, point_caster_layer layer,
-                      std::vector<point_caster_span>& output);
+    // Returns the numbers of the plants among them, which last until the next question. No plant is a moving caster.
+    std::span<const uint32_t> append_spans(const point_shadow_shape& shape, point_caster_layer layer,
+                                           std::vector<point_caster_span>& output);
+    [[nodiscard]] point_shadow_foliage& foliage() noexcept { return foliage_; }
+    [[nodiscard]] const point_shadow_foliage& foliage() const noexcept { return foliage_; }
     [[nodiscard]] uint64_t touch_tests() const noexcept { return index_.touch_tests(); }
 
   private:
@@ -35,8 +47,18 @@ class point_shadow_casters {
         rigid_shadow_source source;
     };
 
+    // The casters a light touches, the rigid ones first.
+    struct touched {
+        std::span<const uint32_t> rigid;
+        std::span<const uint32_t> plants;
+    };
+
+    [[nodiscard]] touched query(const point_shadow_shape& shape);
+
     std::vector<caster> casters_;
+    point_shadow_foliage foliage_;
     point_caster_index index_;
+    uint64_t interior_version_{};
 };
 
 } // namespace khaoz::render

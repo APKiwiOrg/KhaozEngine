@@ -38,7 +38,7 @@ internal static class MapMembershipFullPolicyInventory
         long validation = h + controls + domain;
         const long plannerControls = 1024 + 128 * 4, patchIndex = 256 * 2, pending = 2304, bound = 128 + 32;
         const long planning = plannerControls + 2 * bound + 2 * 640, publication = 4096 + 64 * 4;
-        const long arithmetic = 32768;
+        const long discovery = 1024, arithmetic = 32768;
         long construction = h + planning + publication;
         // Two cells, four physical triangles and one later prism ring fit one page in each private column.
         // The shared footprint has fifteen owners, eight arrays and one registry metadata identity.
@@ -70,9 +70,9 @@ internal static class MapMembershipFullPolicyInventory
                 validation + allRaw + bounds + parts + peerIndex + 128 + 64 * 3 + 16 * 4),
             // Discovery ends before the new frozen association row is allocated.
             new("Planner", "lower discovery, temporary association and pending mask",
-                h + plannerControls + patchIndex + arithmetic + 128 + pending),
+                h + plannerControls + patchIndex + discovery + 128 + pending),
             new("Planner", "upper discovery with the surviving lower pending mask and bound row",
-                h + plannerControls + patchIndex + pending + bound + arithmetic + 128 + pending),
+                h + plannerControls + patchIndex + pending + bound + discovery + 128 + pending),
             new("Planner", "both pending and frozen masks before builders retire",
                 h + planning + patchIndex + 2 * pending),
             new("Construction", "private columns, shared page receipts, private bounds, prism domain and three arithmetic kernels",

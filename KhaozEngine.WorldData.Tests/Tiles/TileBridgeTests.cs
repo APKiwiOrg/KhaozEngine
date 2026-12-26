@@ -80,7 +80,7 @@ public sealed class TileBridgeTests
 
     private static void FailCapture(TileWorldDocument doc, TileWorldCatalogs? catalog, uint? step = null)
     {
-        doc.NativeMirror.FailNextCaptureForTests();
+        doc.NativeMirror!.FailNextCaptureForTests();
         Assert.Throws<InvalidOperationException>(() =>
         {
             using var unexpected = Read(doc, catalog, Full);
@@ -94,7 +94,7 @@ public sealed class TileBridgeTests
     public void EqualCatalogsSwitchClearAndReselectOnOneLineage()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var a = new TileWorldCatalogs();
         var b = new TileWorldCatalogs();
         using var first = Read(doc, a, Full);
@@ -122,7 +122,7 @@ public sealed class TileBridgeTests
     public async Task FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var a = new TileWorldCatalogs();
         var b = new TileWorldCatalogs();
         using var release = new ManualResetEventSlim();
@@ -155,7 +155,7 @@ public sealed class TileBridgeTests
     public unsafe void FirstCaptureFailureKeepsTheOriginalLineageAndPendingInventory()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         FailCapture(doc, null);
         var pending = mirror.PendingForTests;
         khaoz_worldstore_lease_info lease;
@@ -173,7 +173,7 @@ public sealed class TileBridgeTests
     public void FailedAdoptionKeepsTheCommitPendingUntilTheNextReadFinishesItOnce()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var full = Read(doc, null, Full);
         var journal = doc.TileTracking!;
         doc.GetRegion(A)!.Planes[0].Heights![0] = 17;
@@ -201,7 +201,7 @@ public sealed class TileBridgeTests
     public void MatchingRecaptureAdoptsThePendingGenerationExactlyOnce()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var old = Read(doc, new(), Full);
         var replacement = new TileWorldCatalogs();
         FailCapture(doc, replacement, 10105);
@@ -219,7 +219,7 @@ public sealed class TileBridgeTests
     public void FurtherEditAfterFailureKeepsTheSwitchedCatalogAndOldBorrowSeparate()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var old = Read(doc, new(), Full);
         var replacement = new TileWorldCatalogs();
         FailCapture(doc, replacement, 10105);
@@ -236,7 +236,7 @@ public sealed class TileBridgeTests
     public void EqualBytesAfterRecaptureStillAdoptTheNewerSerialForTheSameKey()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var catalog = new TileWorldCatalogs();
         using var initial = Read(doc, catalog, Full);
         var body = doc.GetRegion(A)!;
@@ -259,7 +259,7 @@ public sealed class TileBridgeTests
     public void RejectedPatchLeavesTheOldBorrowAndEditsAvailableForRepair()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var initial = Read(doc, null, Full);
         doc.UnloadedRegionHashes.Add(A, "conflict");
         var rejected = Assert.Throws<TileAdmissionException>(() =>
@@ -286,7 +286,7 @@ public sealed class TileBridgeTests
     public void ChangingPartialCoveragePublishesEvenForEqualCoveredBytes()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var body = Read(doc, null, OnlyA);
         using var height = Read(doc, null, Height);
         Assert.True(height.Generation > body.Generation);
@@ -310,7 +310,7 @@ public sealed class TileBridgeTests
         var body = source.EnsureLoaded(A)!;
         Assert.Null(seed.TileTracking);
         Assert.Null(doc.TileTracking);
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var original = Read(doc, null, Full);
         Verify(10112, original);
         string before = TileWorldHash.OfWorld(doc);
@@ -360,7 +360,7 @@ public sealed class TileBridgeTests
     public void HeightOnlyBorrowStillDeniesCopyAndIdentityAfterNullMarkerRepair()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var body = doc.GetRegion(A)!;
         body.Markers.Add(null!);
         body.Planes[0].Heights![0] = 37;
@@ -392,7 +392,7 @@ public sealed class TileBridgeTests
     {
         using var files = new TileFormatParityTests.ManifestFile([]);
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var body = doc.GetRegion(A)!;
         TileWorldFile.Save(doc, files.Directory);
         Assert.Null(doc.TileTracking);
@@ -419,7 +419,7 @@ public sealed class TileBridgeTests
         var doc = new TileWorldDocument { PlaneCount = 2 };
         var body = doc.GetOrCreateRegion(A);
         body.Planes[1] = null!;
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var refused = Read(doc, null, Full);
         Assert.Equal(TileLiveIssue.NullPlane, refused.Reason);
         Assert.Equal(0UL, refused.Generation);
@@ -457,7 +457,7 @@ public sealed class TileBridgeTests
     public void HeightHitCannotCopyAnUnexaminedEditedMarkerFromTheFullSnapshot()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var marker = doc.SetMarker("gate", 1, 2, 0);
         using var full = Read(doc, null, Full);
         marker.X = 9;
@@ -495,7 +495,7 @@ public sealed class TileBridgeTests
         var doc = TileWorldSource.Open(files.Directory).Document;
         var catalog = new TileWorldCatalogs();
         var scope = new TileReadScope([], AllResidents: true, Catalog: true);
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var initial = Read(doc, catalog, scope);
         ulong serial = doc.TileTracking!.PendingSerialForTests(B);
         Assert.NotEqual(0UL, serial);
@@ -521,7 +521,7 @@ public sealed class TileBridgeTests
     public void DisposingCopiesReleasesOnlyTheirOwnAcquisition()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var first = Read(doc, null, Full);
         var copy = first;
         first.Dispose();
@@ -550,7 +550,7 @@ public sealed class TileBridgeTests
     {
         var doc = World();
         var catalog = new TileWorldCatalogs();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         using var initial = Read(doc, catalog, Full);
         ulong generation = 0, scopedGeneration = 0;
         void Compare()
@@ -570,7 +570,7 @@ public sealed class TileBridgeTests
     public async Task UnchangedReaderFinishesWhileTheSlowWriterHoldsTheGate()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var a = new TileWorldCatalogs();
         var b = new TileWorldCatalogs();
         using (var initial = Read(doc, a, Full)) Verify(10101, initial);
@@ -605,7 +605,7 @@ public sealed class TileBridgeTests
     public async Task RetirementBetweenComparisonAndBorrowRetriesTheNewPublication()
     {
         var doc = World();
-        using var mirror = doc.NativeMirror;
+        using var mirror = doc.StartNativeMirror();
         var replacement = new TileWorldCatalogs();
         using (var initial = Read(doc, new(), Full)) Verify(10101, initial);
         using var release = new ManualResetEventSlim();

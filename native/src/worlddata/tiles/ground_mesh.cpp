@@ -1,6 +1,7 @@
 #include "ground_mesh.hpp"
 
 #include "common/fp_scope.hpp"
+#include "ground_lattice.hpp"
 #include "ground_triangles.hpp"
 
 #include <array>
@@ -12,8 +13,7 @@ namespace khaoz::worlddata::tiles {
 ground_mesh build_ground_mesh(const fp::FpScope& scope, const version& snapshot, region_coord region,
                               std::int32_t plane, product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
-    const tile_origin origin{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge),
-                             view.geometry.tile_size};
+    const auto origin = region_origin(view, region);
     ground_mesh mesh;
     std::array<ground_triangle, 4> triangles{};
     for (std::int32_t z = 0; z < region_edge; ++z)

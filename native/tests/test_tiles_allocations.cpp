@@ -1,0 +1,220 @@
+#include "counted_allocations.hpp"
+#include "khaoz/worlddata/tiles_read.hpp"
+#include "tiles_product_fixture.hpp"
+#include "tiles_product_reads.hpp"
+#include "tiles_walk_fixture.hpp"
+#include "worlddata/tiles/version_facts.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <doctest/doctest.h>
+
+namespace {
+using namespace khaoz::worlddata;
+using namespace khaoz::worlddata::tiles;
+namespace test = khaoz::test;
+namespace channels = khaoz::test::channels;
+using channels::every_channel;
+using channels::request_of;
+
+struct counted_read {
+    khaoz_status status;
+    std::size_t allocations;
+    region_generations generations;
+};
+
+counted_read read_counted(const test::product_publication& world, region_coord region) {
+    const version_lease snapshot(world.snapshot);
+    const auto request = request_of(world.context, region, 0, every_channel);
+    counted_read read{};
+    region_read_refusal refusal{};
+    const auto before = test::scalar_allocations();
+    read.status = read_region_generations(snapshot, request, read.generations, refusal);
+    read.allocations = test::scalar_allocations() - before;
+    return read;
+}
+
+/// Four hundred residents with two absent regions between each pair, so no ring holds more than its own.
+test::product_input sparse_world() {
+    std::vector<region_block> residents;
+    for (std::int32_t rz = 0; rz < 60; rz += 3)
+        for (std::int32_t rx = 0; rx < 60; rx += 3)
+            residents.push_back(test::empty_region({rx, rz}));
+    return test::catalog_world(std::move(residents),
+                               {test::walk::walkable("post", {1, 1}, test::walk::slots{test::walk::deck(0.5F)})});
+}
+
+test::product_input world_with(void (*change)(test::product_input&)) {
+    auto world = test::complete_world();
+    change(world);
+    return world;
+}
+
+struct world_case {
+    std::string_view name;
+    test::product_input input;
+    khaoz_status status = KHAOZ_OK;
+};
+
+std::vector<world_case> readable_worlds() {
+    return {{"small", test::complete_world()},
+            {"sparse", sparse_world()},
+            {"not near", world_with([](auto& world) { world.catalog->archetypes.front().size_x = 200; })},
+            {"with a stray", world_with([](auto& world) { world.residents.front().objects.front()->x = 500; })}};
+}
+
+/// Counts the allocations of a read. The next one starts with its slots still filled.
+struct products_read {
+    tile_region_products products;
+    khaoz_status status = KHAOZ_ERROR_INTERNAL;
+    std::size_t allocations = 0;
+    region_read_refusal refusal{};
+
+    void run(tile_product_cache& cache, const version_lease& snapshot, const region_read_request& request) {
+        const auto before = test::scalar_allocations();
+        status = read_region_products(cache, snapshot, request, products, refusal);
+        allocations = test::scalar_allocations() - before;
+    }
+
+    /// The error of a read that was admitted: no slot and an empty record.
+    void check_failed(khaoz_status expected) const {
+        CHECK(status == expected);
+        CHECK((channels::handles_of(products) == channels::slot_values<std::shared_ptr<const void>>{}));
+        CHECK((refusal.reason == region_read_refusal_reason::None));
+        CHECK(refusal.request.mask == 0);
+        CHECK_FALSE(refusal.has_key);
+    }
+};
+
+} // namespace
+
+TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations")) {
+    auto worlds = readable_worlds();
+    worlds.push_back({"unreadable", world_with([](auto& world) { world.residents.front().objects.emplace_back(); }),
+                      KHAOZ_ERROR_INVALID_ARGUMENT});
+    for (const auto& row : worlds) {
+        CAPTURE(row.name);
+        test::product_document document;
+        const auto before = test::scalar_allocations();
+        const auto world = document.publish(row.input);
+        // A counter that nothing moves would pass every check below.
+        REQUIRE(test::scalar_allocations() > before);
+        // The first read of a version also proves its facts.
+        for (int pass = 0; pass < 2; ++pass)
+            for (const auto region : {row.input.residents.front().coord, row.input.residents.back().coord}) {
+                const auto read = read_counted(world, region);
+                CHECK(read.allocations == 0);
+                if (region == row.input.residents.front().coord)
+                    CHECK(read.status == row.status);
+                CHECK((read.generations.reach != 0) == (read.status == KHAOZ_OK));
+            }
+    }
+}
+
+TEST_CASE("AWarmReadAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
+    using namespace tile_channel;
+    for (auto& row : readable_worlds()) {
+        CAPTURE(row.name);
+        test::product_document document;
+        const auto first = document.publish(row.input);
+        // No channel looks at the name of the world.
+        row.input.header.display_name = std::string("renamed");
+        row.input.same_catalog = true;
+        const auto renamed = document.publish(row.input);
+        REQUIRE(renamed.snapshot->generation() > first.snapshot->generation());
+        const version_lease before(first.snapshot), after(renamed.snapshot);
+        tile_product_cache cache;
+        const auto lineage = first.context.expected_lineage;
+        const auto described = channels::admitted_description(cache, before, lineage);
+        for (const auto region : {row.input.residents.front().coord, row.input.residents.back().coord}) {
+            CAPTURE(region.rx);
+            products_read read;
+            for (const auto mask : {Height | Ground | Walk, Walk | Reach | Water | Materials, Objects}) {
+                read.run(cache, before, request_of(first.context, region, 0, mask));
+                CHECK(read.status == KHAOZ_OK);
+                CHECK(read.allocations != 0);
+            }
+            read.run(cache, before, request_of(first.context, region, 0, Archetypes));
+            for (const auto* snapshot : {&before, &after, &before})
+                for (const auto mask : {every_channel, Ground | Reach | Archetypes}) {
+                    read.run(cache, *snapshot, request_of(first.context, region, 0, mask));
+                    CHECK(read.status == KHAOZ_OK);
+                    CHECK(read.allocations == 0);
+                }
+        }
+        std::shared_ptr<const world_description> again;
+        region_read_refusal refusal{};
+        const auto start = test::scalar_allocations();
+        const auto status = read_world_description(cache, after, lineage, again, refusal);
+        CHECK(test::scalar_allocations() == start);
+        CHECK(status == KHAOZ_OK);
+        CHECK((again == described));
+    }
+}
+
+TEST_CASE("ARefusedReadBuildsNothing" * doctest::test_suite("tiles_allocations")) {
+    using namespace tile_channel;
+    test::product_document document;
+    const auto world = document.publish(
+        world_with([](auto& input) { input.residents.back().planes.front().overlay.emplace(1, std::uint16_t{9}); }));
+    const version_lease snapshot(world.snapshot);
+    tile_product_cache cache;
+    products_read read;
+    read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Height | Ground));
+    CHECK(read.status == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK((read.refusal.reason == region_read_refusal_reason::ManagedOnlyInputs));
+    for (const bool warm : {false, true}) {
+        CAPTURE(warm);
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Height));
+        CHECK(read.status == KHAOZ_OK);
+        CHECK((read.allocations == 0) == warm);
+    }
+}
+
+TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_allocations")) {
+    using namespace tile_channel;
+    test::product_document document;
+    tile_product_cache cache;
+    products_read read;
+    SUBCASE("A builder meets a value that the check has let pass") {
+        // Reach comes fourth, and of these four it alone reads the objects of a neighbour.
+        const auto world =
+            document.publish(world_with([](auto& input) { input.residents.at(1).objects.emplace_back(); }));
+        const version_lease snapshot(world.snapshot);
+        snapshot->remember(version_fact::readable);
+        read.run(cache, snapshot, request_of(world.context, {2, 0}, 0, every_channel));
+        REQUIRE(read.status == KHAOZ_OK);
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel));
+        read.check_failed(KHAOZ_ERROR_INTERNAL);
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Height | Ground | Walk));
+        CHECK(read.status == KHAOZ_OK);
+        CHECK(read.allocations == 0);
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, Reach));
+        read.check_failed(KHAOZ_ERROR_INTERNAL);
+    }
+    SUBCASE("The last allocation fails") {
+        const auto world = document.publish(test::complete_world());
+        const version_lease snapshot(world.snapshot);
+        const auto request = request_of(world.context, {0, 0}, 0, every_channel);
+        tile_product_cache twin;
+        read.run(twin, snapshot, request);
+        REQUIRE(read.status == KHAOZ_OK);
+        test::fail_allocation_after(read.allocations - 1);
+        read.run(cache, snapshot, request);
+        REQUIRE_FALSE(test::allocation_failure_pending());
+        read.check_failed(KHAOZ_ERROR_OUT_OF_MEMORY);
+        read.run(cache, snapshot, request_of(world.context, {0, 0}, 0, every_channel & ~Archetypes));
+        CHECK(read.status == KHAOZ_OK);
+        CHECK(read.allocations == 0);
+        read.run(cache, snapshot, request);
+        CHECK(read.status == KHAOZ_OK);
+        CHECK(read.allocations != 0);
+    }
+}

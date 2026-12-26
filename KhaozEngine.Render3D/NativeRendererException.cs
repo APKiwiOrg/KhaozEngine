@@ -141,6 +141,8 @@ public enum NativeRendererAssetField : uint
     ByteCount,
     Reference,
     WaterDomainBytes,
+    Flags = 54,
+    Anchor,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

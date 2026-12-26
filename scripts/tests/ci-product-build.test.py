@@ -592,11 +592,13 @@ def check_native_gpu_verdict():
     jobs = Document('product-ci.yml', (ROOT / '.github/workflows/product-ci.yml').read_text()).read()['jobs']
     allow, = [step['with']['allow-skipped'] for step in jobs['ci-passed']['steps'] if 'allow-skipped' in step.get('with', {})]
     sanitized = 'native-gpu-sanitized-linux-x64'
-    every = {'native-gpu-linux-x64', sanitized, 'native-gpu-osx-arm64'}
+    faults = 'native-gpu-faults-linux-x64'
+    every = {'native-gpu-linux-x64', faults, sanitized, 'native-gpu-osx-arm64'}
+    verify, = [step for step in jobs['ci-passed']['steps'] if step.get('name') == 'Verify renderer fault parts']
     for case, scope, build, required in (
         ('native built', {'candidate', 'native'}, 'success', every),
         ('native build failed', {'candidate', 'native'}, 'failure', every),
-        ('managed only', {'candidate'}, 'skipped', every - {sanitized}),
+        ('managed only', {'candidate'}, 'skipped', every - {faults, sanitized}),
         ('tested tree', {'reuse', 'candidate', 'native'}, 'skipped', set()),
         ('no candidate', set(), 'skipped', set()),
         ('no candidate with a rebuilt stage', {'native'}, 'success', set()),
@@ -610,6 +612,9 @@ def check_native_gpu_verdict():
         assert ran == (set() if build == 'failure' else required), (case, ran)
         # A format string one slot short drops the last entry, tooling-pr.
         assert (every | {'tooling-pr'}) - set(run.value(allow).split()) == required, (case, run.value(allow))
+    for result in ('success', 'failure', 'cancelled', 'skipped'):
+        run = ScopedRun({f'needs.{faults}.result': result})
+        assert run.holds(run.condition(verify['if'])) == (result != 'skipped'), result
 
 
 def check_merge_group_reuse(scratch):
@@ -701,6 +706,7 @@ def check_merge_group_reuse(scratch):
                       ('native-smoke', 'needs: [scope, native-pack]'),
                       ('native-smoke-unsupported', 'needs: [scope, native-pack]'),
                       ('native-gpu-linux-x64', "needs.linux.result == 'success'"),
+                      ('native-gpu-faults-linux-x64', "needs.linux.result == 'success'"),
                       ('native-gpu-sanitized-linux-x64', "needs.linux.result == 'success'"),
                       ('native-gpu-osx-arm64', "needs.linux.result == 'success'")):
         assert gate in workflow_job(workflow, job), job

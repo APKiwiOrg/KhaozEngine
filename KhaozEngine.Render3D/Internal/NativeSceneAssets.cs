@@ -14,7 +14,6 @@ internal enum NativeResourceGap
     ManagedRenderer,
     StaleMesh,
     Texture,
-    ProgressiveUpload,
 }
 
 internal readonly record struct NativeMeshResource(ulong Token, NativeResourceGap Gap, bool ExtendedMaterial = false);

@@ -99,6 +99,7 @@ to re-balance from. Re-balance by moving rules between slices. Coverage cannot d
 import json
 import os
 import re
+import runpy
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -863,6 +864,15 @@ def cmd_native_renderer_filter(args):
     print(selection)
 
 
+def cmd_fault_filter(args):
+    [part] = args
+    selector = Path(__file__).resolve().parents[1] / "native/scripts/native_gpu_fault_parts.py"
+    try:
+        print(runpy.run_path(str(selector))["fault_filter"](part))
+    except ValueError as error:
+        fail(str(error))
+
+
 def cmd_headless_scopes(args):
     [rid] = args
     if rid not in HEADLESS_LEGS:
@@ -889,6 +899,7 @@ COMMANDS = {
     "expand": cmd_expand,
     "filter": cmd_filter,
     "fxc-filter": cmd_fxc_filter,
+    "fault-filter": cmd_fault_filter,
     "solution": cmd_solution,
     "build-solution": cmd_build_solution,
     "check-render": cmd_check_render,

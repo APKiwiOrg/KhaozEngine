@@ -8,11 +8,15 @@
 
 namespace khaoz::render {
 
+struct foliage_anchor;
+
 struct foliage_batch_view {
     khaoz_render_resource_token token{};
     gfx::buffer_handle instances;
     std::span<const khaoz_assets_foliage_patch> patches;
     const foliage_rest_pose* rest{};
+    foliage_anchor* anchor{}; // Null for plants that stand in the world.
+    uint64_t given{};         // When the batch took its key.
 };
 
 // Resolves a packet key to the live batch, or to no token when the key is stale.

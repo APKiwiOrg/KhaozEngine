@@ -100,6 +100,7 @@ public sealed class SceneResourceUpload : IDisposable
         if (data.Foliage is { } source)
         {
             PreparedFoliage = _scene.PrepareFoliageUpload(source, Demand);
+            _stage.OpenFoliage(PreparedFoliage);
             Stream(SceneUploadStream.FoliageAnchor, new byte[256]);
             if (!PreparedFoliage.BorrowPackedInstances.IsEmpty)
                 Stream(SceneUploadStream.Foliage, PreparedFoliage.BorrowPackedInstances.ToArray());

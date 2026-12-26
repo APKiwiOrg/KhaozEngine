@@ -159,6 +159,11 @@ std::optional<resource_token> water_field_store::named(khaoz_assets_kind kind, u
     return name == names_.end() ? std::nullopt : std::optional{name->second};
 }
 
+gfx::texture_handle water_field_store::texels(resource_token token) const noexcept {
+    const auto field = fields_.find(token);
+    return field == fields_.end() ? gfx::texture_handle{} : field->second.texels.borrow();
+}
+
 std::optional<water_field> water_field_store::find(khaoz_assets_kind kind, uint64_t caller_key) const noexcept {
     const auto field = fields_.find(named(kind, caller_key).value_or(0));
     if (field == fields_.end())

@@ -62,6 +62,7 @@ internal enum khaoz_render_reason
     KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
     KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100,
     KHAOZ_RENDER_REASON_FOLIAGE_CASTER = 101,
+    KHAOZ_RENDER_REASON_FOLIAGE_ANCHOR = 102,
 }
 
 internal enum khaoz_render_feature
@@ -2955,6 +2956,7 @@ internal enum khaoz_render_diagnostic_kind
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CASCADE_CALLS = 73,
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_INSTANCES = 74,
     KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_POINT_RUNS = 75,
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_ANCHORS = 76,
 }
 
 internal partial struct khaoz_render_ground_draw

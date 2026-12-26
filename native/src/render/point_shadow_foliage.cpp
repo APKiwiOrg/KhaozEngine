@@ -1,5 +1,6 @@
 #include "point_shadow_foliage.hpp"
 
+#include "foliage_vertex_layout.hpp"
 #include "renderer_state.hpp"
 #include "shadow_caster_math.hpp"
 
@@ -47,7 +48,7 @@ void point_shadow_foliage::place(batch_state& state, const foliage_batch_view& b
         if (!casts_shadow(patch) || (!known.placed && !assets.plant_mesh(patch.mesh_key)))
             continue;
         known.placed = true;
-        known.slot = state.placed;
+        known.slot = batch.anchor == nullptr ? state.placed : patch.first_instance;
         state.placed += patch.instance_count;
     }
 }
@@ -61,8 +62,12 @@ void point_shadow_foliage::measure(batch_state& state, const casting_patch& patc
     known.fused = fused;
     const auto first = patch.batch.rest->first(patch.row.patch);
     const auto plants = patch.batch.rest->plants().subspan(first, patch.patch().instance_count);
-    std::ranges::transform(plants, state.spheres.begin() + first,
-                           [&](const plant_transform& transform) { return world_sphere(bounds, transform, fused); });
+    const auto* const anchor = patch.batch.anchor;
+    std::ranges::transform(plants, state.spheres.begin() + first, [&](plant_transform transform) {
+        for (std::size_t axis = 0; anchor != nullptr && axis < anchor->position.size(); ++axis)
+            transform[12 + axis] = anchor_relative(anchor->position[axis], 0.0F, transform[12 + axis]);
+        return world_sphere(bounds, transform, fused);
+    });
 }
 
 void point_shadow_foliage::add_plants(point_caster_index& index) {
@@ -95,7 +100,8 @@ void point_shadow_foliage::add_plants(point_caster_index& index) {
 point_shadow_foliage::caster point_shadow_foliage::at(uint32_t number) const noexcept {
     const auto& plant = plants_[number - first_number_];
     const auto& patch = patches_[plant.patch];
-    return {patch.mesh.token, patch.batch.rest->plants()[plant.index]};
+    const auto* const anchor = patch.batch.anchor;
+    return {patch.mesh.token, patch.batch.rest->plants()[plant.index], anchor == nullptr ? nullptr : &anchor->position};
 }
 
 point_shadow_foliage::row point_shadow_foliage::add_row(std::span<const uint32_t> numbers, uint32_t light) {
@@ -124,9 +130,16 @@ point_shadow_foliage::row point_shadow_foliage::add_row(std::span<const uint32_t
     return {first, runs_.size() - first};
 }
 
-void point_shadow_foliage::prepare(pass_context& context) {
-    for (const auto& item : sources_)
-        item.state->buffer.reserve(context, item.state->placed);
+void point_shadow_foliage::prepare(pass_context& context, const point_shadow_pipelines& pipelines) {
+    anchored_ = nullptr;
+    for (const auto& item : sources_) {
+        if (patches_[item.patch].batch.anchor == nullptr)
+            item.state->buffer.reserve(context, item.state->placed);
+        else if (anchored_ == nullptr)
+            anchored_ =
+                &context.pipeline({"foliage.prepared-point", {}},
+                                  point_caster_pipeline(foliage_streams, foliage_attributes), pipelines.layout());
+    }
 }
 
 void point_shadow_foliage::upload_plants(pass_context& context) {
@@ -134,14 +147,14 @@ void point_shadow_foliage::upload_plants(pass_context& context) {
     images_.clear();
     for (const auto& item : sources_) {
         auto& state = *item.state;
-        if (state.origin == origin)
+        const auto& batch = patches_[item.patch].batch;
+        if (batch.anchor != nullptr || state.origin == origin)
             continue;
         // The host can submit a refused list, so what the buffer holds is unknown until this record publishes.
         state.origin.reset();
         state.written = origin;
         const auto start = images_.size();
         images_.resize(start + state.placed);
-        const auto& batch = patches_[item.patch].batch;
         for (uint32_t index = 0; index < state.patches.size(); ++index) {
             const auto& known = state.patches[index];
             if (!known.placed)
@@ -171,11 +184,21 @@ uint32_t point_shadow_foliage::draw(const pass_context& context, row runs, const
     if (runs.count == 0)
         return 0;
     const auto& commands = context.commands;
-    pipelines.bind_caster(commands, shadow_cast_kind::opaque, face);
+    std::optional<bool> bound;
     for (const auto& item : std::span{runs_}.subspan(runs.first, runs.count)) {
-        const auto& mesh = patches_[item.patch].mesh;
+        const auto& [row, batch, mesh] = patches_[item.patch];
+        const bool anchored = batch.anchor != nullptr;
+        if (bound != anchored) {
+            if (anchored)
+                anchored_->bind(commands, std::array{face});
+            else
+                pipelines.bind_caster(commands, shadow_cast_kind::opaque, face);
+            bound = anchored;
+        }
+        if (anchored)
+            commands.set_resource_set(1, batch.anchor->set.borrow());
         commands.set_vertex_buffer(0, mesh.vertices);
-        commands.set_vertex_buffer(1, sources_[item.source].state->buffer.buffer());
+        commands.set_vertex_buffer(1, anchored ? batch.instances : sources_[item.source].state->buffer.buffer());
         commands.set_index_buffer(mesh.indices, mesh.index_format);
         commands.draw_indexed(mesh.index_count, item.call.instance_count, 0, 0, item.call.first_instance);
     }

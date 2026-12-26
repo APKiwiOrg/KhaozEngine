@@ -15,15 +15,22 @@ namespace {
 struct program_names {
     std::string_view still;
     std::string_view motion;
+    std::string_view frame;
 };
 
-constexpr std::array<program_names, 2> names{{
-    {"foliage.lit", "foliage.lit-motion"},
-    {"foliage.opaque", "foliage.opaque-motion"},
+constexpr std::array<program_names, 4> names{{
+    {"foliage.lit", "foliage.lit-motion", {}},
+    {"foliage.opaque", "foliage.opaque-motion", "foliage.frame"},
+    {"foliage.prepared-lit", "foliage.prepared-lit-motion", {}},
+    {"foliage.prepared-opaque", "foliage.prepared-opaque-motion", "foliage.prepared-frame"},
 }};
 constexpr std::array slot_offset{dynamic_uniform{1, 0}};
 
-constexpr std::size_t place(const mesh_view& mesh) noexcept { return mesh.opaque_foliage ? 1 : 0; }
+constexpr std::size_t place(const foliage_batch_view& batch, const mesh_view& mesh) noexcept {
+    return (batch.anchor == nullptr ? 0U : 2U) + (mesh.opaque_foliage ? 1U : 0U);
+}
+
+constexpr bool is_opaque(std::size_t program) noexcept { return program % 2 != 0; }
 
 const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t program) {
     const auto layout = opaque_layout(context);
@@ -33,8 +40,8 @@ const frame_pipeline& foliage_pipeline(pass_context& context, std::size_t progra
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;
-    const auto& [still, motion] = names.at(program);
-    const auto material = program == 0 ? renderer.rigid.layout(renderer.programs) : gfx::layout_handle{};
+    const auto& [still, motion, frame] = names.at(program);
+    const auto material = is_opaque(program) ? gfx::layout_handle{} : renderer.rigid.layout(renderer.programs);
     return context.pipeline({output.motion ? motion : still, output.model_variant(), slot_offset}, desc, material);
 }
 
@@ -96,10 +103,11 @@ void foliage_upload::record(pass_context& context) {
     if (images.has_motion && !reads_history)
         for (auto& slot : std::span{image_}.first(images.foliage.slots.size()))
             repeat_submission(slot.uniforms);
-    const auto claimed = claim_instances(context);
+    const auto claimed = take_batches(context);
     const auto bytes = std::as_bytes(std::span{image_});
     context.commands.update_buffer(slots_.buffer(), 0, bytes);
     context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS, bytes);
+    anchors_.keep(context);
     auto& stats = context.diagnostics.foliage.emplace();
     stats.uniform_upload_bytes = static_cast<uint32_t>(bytes.size());
     stats.instance_upload_bytes = claimed;
@@ -107,10 +115,11 @@ void foliage_upload::record(pass_context& context) {
     context.diagnostics.foliage_shadow.caster_count = static_cast<uint32_t>(casting_.size());
 }
 
-uint64_t foliage_upload::claim_instances(pass_context& context) {
+uint64_t foliage_upload::take_batches(pass_context& context) {
     batches_ = &context.renderer.assets.foliage();
     uint64_t bytes = 0;
-    const auto claim = [&](const foliage_batch_view& batch) {
+    const auto take = [&](const foliage_batch_view& batch) {
+        anchors_.write(context, batch.anchor);
         const auto unclaimed = batches_->unclaimed_upload(batch.token);
         if (unclaimed == 0)
             return;
@@ -119,20 +128,22 @@ uint64_t foliage_upload::claim_instances(pass_context& context) {
         bytes += unclaimed;
     };
     each_patch(context, context.frame.images.foliage.draws,
-               [&](const auto&, const foliage_batch_view& batch, const auto&, const auto&) { claim(batch); });
+               [&](const auto&, const foliage_batch_view& batch, const auto&, const auto&) { take(batch); });
     for (const auto& patch : casting_)
-        claim(patch.batch);
+        take(patch.batch);
     return bytes;
 }
 
 void foliage_upload::publish() noexcept {
     slots_.publish();
+    anchors_.finish();
     claims_.clear();
     casting_.clear();
 }
 
 void foliage_upload::discard() noexcept {
     slots_.discard();
+    anchors_.finish();
     for (const auto token : claims_)
         batches_->return_upload(token);
     claims_.clear();
@@ -141,8 +152,8 @@ void foliage_upload::discard() noexcept {
 
 void reserve_foliage_pipelines(pass_context& context) {
     each_patch(context, context.frame.images.foliage.draws,
-               [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
-                   static_cast<void>(foliage_pipeline(context, place(mesh)));
+               [&](const auto&, const foliage_batch_view& batch, const auto&, const mesh_view& mesh) {
+                   static_cast<void>(foliage_pipeline(context, place(batch, mesh)));
                });
 }
 
@@ -156,8 +167,8 @@ void foliage_pass::prepare(pass_context& context) {
     programs_ = {};
     framebuffer_ = opaque_framebuffer(context);
     const auto& patches = context.frame.images.foliage.draws;
-    each_patch(context, patches, [&](const auto&, const auto&, const auto&, const mesh_view& mesh) {
-        const auto index = place(mesh);
+    each_patch(context, patches, [&](const auto&, const foliage_batch_view& batch, const auto&, const mesh_view& mesh) {
+        const auto index = place(batch, mesh);
         auto& used = programs_.at(index);
         if (used.pipeline != nullptr)
             return;
@@ -171,13 +182,13 @@ void foliage_pass::prepare(pass_context& context) {
 }
 
 void foliage_pass::bind_shared_rows(pass_context& context) {
-    const auto* pipeline = programs_.back().pipeline;
-    if (pipeline == nullptr)
-        return;
     const auto row = [&](uint32_t slot) { return context.renderer.rigid.bindings().shared(slot); };
-    opaque_set_ = context.targets.resource_set("foliage.frame", pipeline->layout(0),
-                                               std::array{row(0), row(1), row(2), row(7), row(8), row(9), row(10),
-                                                          row(11), row(12), row(13), row(15), row(16), row(17)});
+    for (std::size_t index = 0; index < programs_.size(); ++index)
+        if (auto& used = programs_.at(index); used.pipeline != nullptr && is_opaque(index))
+            used.frame =
+                context.targets.resource_set(names.at(index).frame, used.pipeline->layout(0),
+                                             std::array{row(0), row(1), row(2), row(7), row(8), row(9), row(10),
+                                                        row(11), row(12), row(13), row(15), row(16), row(17)});
 }
 
 void foliage_pass::record(pass_context& context) {
@@ -191,15 +202,18 @@ void foliage_pass::record(pass_context& context) {
     each_patch(context, patches,
                [&](const khaoz_render_foliage_draw& row, const foliage_batch_view& batch,
                    const khaoz_assets_foliage_patch& patch, const mesh_view& mesh) {
-                   const auto& used = programs_.at(place(mesh));
+                   const auto& used = programs_.at(place(batch, mesh));
                    const auto offset = row.uniform_slot * static_cast<uint32_t>(sizeof(foliage_slot));
                    if (used.pipeline != bound)
                        commands.set_pipeline(used.pipeline->pipeline());
                    bound = used.pipeline;
-                   commands.set_resource_set(0, mesh.opaque_foliage ? opaque_set_ : mesh.material_set);
+                   commands.set_resource_set(0, mesh.opaque_foliage ? used.frame : mesh.material_set);
                    commands.set_resource_set(1, used.slots, offset);
-                   if (used.motion.id() != 0)
+                   const bool motion = used.motion.id() != 0;
+                   if (motion)
                        commands.set_resource_set(2, used.motion);
+                   if (batch.anchor != nullptr)
+                       commands.set_resource_set(motion ? 3 : 2, batch.anchor->set.borrow());
                    commands.set_vertex_buffer(0, mesh.vertices);
                    commands.set_vertex_buffer(1, batch.instances);
                    commands.set_index_buffer(mesh.indices, mesh.index_format);

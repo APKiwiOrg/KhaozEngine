@@ -167,7 +167,7 @@ public sealed partial class InteriorCutHighlightGpuTests : IClassFixture<Interio
         byte[] Capture(Action<Scene3D, int> draw) =>
             SkinnedFixturePreview.Observe(Fixture.Device, Scene, W, H, () => Fixture.Frame((s, n) =>
             {
-                (_backdrop ??= new FixtureBackdrop(Fixture)).Draw();
+                (_backdrop ??= new FixtureBackdrop(Fixture.Device, Scene)).Draw();
                 draw(s, n);
             }));
 

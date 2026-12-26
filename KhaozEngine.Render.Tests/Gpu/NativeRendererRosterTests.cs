@@ -6,7 +6,6 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using Xunit.Abstractions;
 using Feature = KhaozEngine.Render3D.NativeRendererFeature;
@@ -70,13 +69,12 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [Trait("NativeRendererGpu", "Required")]
     [Trait("GpuCandidate", "Required")]
     [NativeRendererCandidateTheory]
-    [InlineData(Feature.Texture, "model")]
-    [InlineData(Feature.Texture, "bounded water")]
-    [InlineData(Feature.Texture, "silhouette")]
-    [InlineData(Feature.Texture, "outline")]
-    [InlineData(Feature.Texture, "skinned outline")]
-    [InlineData(Feature.ProgressiveUpload, "ground")]
-    public void AssetGapRefusesItsFirstRecord(NativeRendererFeature feature, string drawnAs)
+    [InlineData("model")]
+    [InlineData("bounded water")]
+    [InlineData("silhouette")]
+    [InlineData("outline")]
+    [InlineData("skinned outline")]
+    public void AssetGapRefusesItsFirstRecord(string drawnAs)
     {
         MeshHandle mesh = default;
         SkinnedMeshHandle skin = default;
@@ -85,41 +83,19 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
         {
             scene.Post.RenderScale = RenderScale.MatchViewport;
             var box = MeshPrimitives.Box();
-            byte[] white = [255, 255, 255, 255];
-            switch (feature)
-            {
-                case Feature.Texture:
-                    var atlas = scene.LoadTexture(white, 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
-                    mesh = scene.LoadMesh(drawnAs == "bounded water" ? MeshPrimitives.Plane(2, 2) : box, atlas);
-                    if (drawnAs == "bounded water")
-                        scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
-                    skin = scene.LoadSkinnedMesh(tube, atlas);
-                    break;
-                case Feature.ProgressiveUpload:
-                    mesh = LoadStagedGround(scene, white);
-                    break;
-                default:
-                    throw new ArgumentOutOfRangeException(nameof(feature));
-            }
+            var atlas = scene.LoadTexture([255, 255, 255, 255], 1, 1, TextureMipPolicy.AtlasGrid(1, 1));
+            mesh = scene.LoadMesh(drawnAs == "bounded water" ? MeshPrimitives.Plane(2, 2) : box, atlas);
+            if (drawnAs == "bounded water")
+                scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
+            skin = scene.LoadSkinnedMesh(tube, atlas);
         }, (scene, _) =>
         {
-            if (drawnAs is "model" or "ground") scene.Draw(mesh, Matrix4x4.Identity);
+            if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
             else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
-        }, shadows: null, feature);
-    }
-
-    /// <summary>Ground that came through an admitted upload, which native holds nothing of.</summary>
-    internal static MeshHandle LoadStagedGround(Scene3D scene, byte[] texel)
-    {
-        var data = new SceneUploadData(MeshPrimitives.Tile(), null, null, default,
-            new SceneGroundMaterialData(1, 1, [new TileGroundLayerImage { AlbedoRgba = texel }]));
-        using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
-        upload.Advance(long.MaxValue);
-        scene.CompleteResourceUploads();
-        return scene.ResourceMesh(upload.Publish());
+        }, shadows: null, Feature.Texture);
     }
 
     [Trait("NativeRendererGpu", "Required")]

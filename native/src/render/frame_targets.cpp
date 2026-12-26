@@ -1,5 +1,7 @@
 #include "frame_targets.hpp"
 
+#include <array>
+
 namespace khaoz::render {
 
 frame_targets::frame_targets(gfx::device gpu, frame_target_key key, uint64_t generation)
@@ -51,6 +53,11 @@ frame_targets& frame_target_cache::ensure(gfx::device gpu, frame_target_key key)
         active_ = frame_targets{gpu, key, generation};
     }
     return *active_;
+}
+
+void frame_target_cache::release_sets_naming(uint64_t resource) {
+    if (active_)
+        active_->passes().release_sets_naming(std::array{resource});
 }
 
 std::vector<uint64_t> frame_target_cache::replaced_by(const frame_targets& targets) const {

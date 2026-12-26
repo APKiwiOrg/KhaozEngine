@@ -26,7 +26,7 @@ A prop is a rigid mesh per material part in both renderers, and a silhouette use
 An interior cut reaches the same draws in both: rigid colour and motion, both shadow maps, silhouettes and rigid outlines.
 Foliage batches draw natively after the ground, one draw for each visible patch in the managed order. What casts of them
 draws into both shadow maps as in the managed renderer: swaying into the cascades, and at rest into the lamps. Prepared
-foliage is managed only.
+foliage of an admitted upload does the same from its anchor, in any order with the batches of the scene.
 
 ## The flow
 
@@ -180,9 +180,10 @@ scene's retire queue. Pixels are held from decode until the first upload, then o
 
 An admitted upload (`Scene3D.PrepareResourceUpload`) takes its references from the same table. The state machine in
 `SceneResourceUpload` keeps the budgets, the reservation and the order of the writes, and hands every range of bytes to a
-`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh in the
-native renderer, where nothing draws it before its publication, and creates no managed object. A texture that such an upload
-made has no managed twin, so its slot in the scene's list is empty and its native token stands for it.
+`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh, its
+ground and its plants in the native renderer, where nothing draws them before their publication, and creates no managed
+GPU buffer, texture or set. A texture or a ground material that such an upload made has no managed twin, so its slot in
+the scene's list is empty and its native token stands for it.
 
 **A model material set** binds the frame block, the albedo, normal and roughness maps with the albedo slot's sampler,
 the shadow, atmosphere, interior-cut and water bindings, and then the material tail appended at the end of the rigid

@@ -235,6 +235,84 @@ internal static class TileOracleAllowedCalls
         "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.Tiles.Oracle.CellsOracle+Position[]",
     };
 
+    private static readonly HashSet<string> GroundChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Security.Cryptography:System.Security.Cryptography.SHA256::HashData(System.Byte[])->System.Byte[]",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow[])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[][]",
+    };
+
+    private static readonly HashSet<string> WaterChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+    };
+
+    private static readonly HashSet<string> ReachChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.Nullable`1::.ctor(System.Single)->System.Void",
+        "System.Runtime:System.Math::Min(System.Double,System.Double)->System.Double",
+        "System.Runtime:System.Math::Max(System.Double,System.Double)->System.Double",
+        "System.Runtime:System.Math::BitDecrement(System.Double)->System.Double",
+        "System.Runtime:System.Math::BitIncrement(System.Double)->System.Double",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow[])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[][]",
+    };
+
+    private static readonly HashSet<string> ObjectChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.String::.ctor(System.Char[])->System.Void",
+        "System.Runtime:System.String::Concat(System.String,System.String)->System.String",
+        "System.Runtime:System.String::CompareOrdinal(System.String,System.String)->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::Add(KhaozEngine.Tests.WorldData.TileRow[])->System.Void",
+        "System.Collections:System.Collections.Generic.List`1::get_Count()->System.Int32",
+        "System.Collections:System.Collections.Generic.List`1::ToArray()->KhaozEngine.Tests.WorldData.TileRow[][]",
+    };
+
+    private static readonly HashSet<string> CoverSampleCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.ArgumentOutOfRangeException::.ctor(System.String)->System.Void",
+        "System.Runtime:System.String::Equals(System.String,System.String,System.StringComparison)->System.Boolean",
+        "System.Runtime:System.Math::Abs(System.Int32)->System.Int32",
+        "System.Runtime:System.Math::Min(System.Int32,System.Int32)->System.Int32",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+        "System.Runtime:System.MathF::Min(System.Single,System.Single)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector2::.ctor(System.Single,System.Single)->System.Void",
+        "System.Numerics.Vectors:System.Numerics.Vector2::Distance(System.Numerics.Vector2,System.Numerics.Vector2)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::LengthSquared()->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Subtraction(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_UnaryNegation(System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
+    private static readonly HashSet<string> CoverCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
+    };
+
+    private static readonly HashSet<string> CoverBatchCalls = new(StringComparer.Ordinal)
+    {
+        "System.Runtime:System.ArgumentException::.ctor(System.String)->System.Void",
+        "System.Runtime:System.Math::Ceiling(System.Double)->System.Double",
+        "System.Runtime:System.Math::Min(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Max(System.Int64,System.Int64)->System.Int64",
+        "System.Runtime:System.Math::Clamp(System.Single,System.Single,System.Single)->System.Single",
+        "System.Numerics.Vectors:System.Numerics.Vector3::get_UnitZ()->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Cross(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Vector3::op_Addition(System.Numerics.Vector3,System.Numerics.Vector3)->System.Numerics.Vector3",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateScale(System.Single)->System.Numerics.Matrix4x4",
+        "System.Numerics.Vectors:System.Numerics.Matrix4x4::CreateRotationY(System.Single)->System.Numerics.Matrix4x4",
+    };
+
+    private static readonly HashSet<string> CoverChannelCalls = new(StringComparer.Ordinal)
+    {
+        "System.Numerics.Vectors:System.Numerics.Vector3::Normalize(System.Numerics.Vector3)->System.Numerics.Vector3",
+    };
+
     private static readonly HashSet<string> DrawnCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.MathF::Floor(System.Single)->System.Single",
@@ -524,7 +602,7 @@ internal static class TileOracleAllowedCalls
         };
     }
 
-    private static readonly HashSet<string> SharedDtoCalls = new(StringComparer.Ordinal)
+    internal static readonly HashSet<string> SharedDtoCalls = new(StringComparer.Ordinal)
     {
         "System.Runtime:System.String::IsNullOrWhiteSpace(System.String)->System.Boolean",
         "System.Runtime:System.Nullable`1::.ctor(System.Int32)->System.Void",
@@ -607,5 +685,16 @@ internal static class TileOracleAllowedCalls
         [typeof(PlanOracle).FullName!] = Plain(PlanCalls, SharedDtoCalls),
         [typeof(ClearanceRulesOracle).FullName!] = Plain(ClearanceRulesCalls, SharedDtoCalls),
         [typeof(ClearanceOracle).FullName!] = Plain(ClearanceCalls, SharedDtoCalls),
+        [typeof(GroundChannelOracle).FullName!] = Plain(GroundChannelCalls, SharedDtoCalls),
+        [typeof(WaterChannelOracle).FullName!] = Plain(WaterChannelCalls, SharedDtoCalls),
+        [typeof(ReachChannelOracle).FullName!] = Plain(ReachChannelCalls, SharedDtoCalls),
+        [typeof(ObjectChannelOracle).FullName!] = Plain(ObjectChannelCalls, SharedDtoCalls, StringReads),
+        [typeof(CoverSampleOracle).FullName!] = Plain(CoverSampleCalls),
+        [typeof(CoverOracle).FullName!] = Plain(CoverCalls, SharedDtoCalls),
+        [typeof(CoverBatchOracle).FullName!] = Plain(CoverBatchCalls),
+        [typeof(CoverChannelOracle).FullName!] = Plain(CoverChannelCalls, SharedDtoCalls),
+        [typeof(InteriorFillOracle).FullName!] = TileInteriorOracleCalls.AllowsFill,
+        [typeof(InteriorOracle).FullName!] = TileInteriorOracleCalls.AllowsCollect,
+        [typeof(InteriorOracle.Meshes).FullName!] = TileInteriorOracleCalls.AllowsMeshes,
     };
 }

@@ -29,4 +29,11 @@ public sealed record GpuResourceMemorySnapshot(GpuDiagnosticMetric LogicalBuffer
     GpuDiagnosticMetric HistoryPayloadBytes, GpuDiagnosticMetric ScratchPayloadBytes,
     GpuDiagnosticMetric PeakLogicalPayloadBytes, GpuDiagnosticMetric LiveResourceCount,
     GpuDiagnosticMetric CommittedBytes, GpuDiagnosticMetric ResidentBytes, GpuDiagnosticMetric BudgetBytes,
-    bool? UnifiedMemory);
+    bool? UnifiedMemory)
+{
+    /// <summary>Live native allocations behind <see cref="CommittedBytes"/>, which drivers cap in number, or null with
+    /// a reason on a backend that has no such count.</summary>
+    public GpuDiagnosticMetric LiveAllocationCount { get; init; } = new(null, "count", "GPU memory diagnostics",
+        GpuDiagnosticStatus.Unsupported, "The backend has no count of its native allocations.",
+        GpuDiagnosticProvenance.Unknown);
+}

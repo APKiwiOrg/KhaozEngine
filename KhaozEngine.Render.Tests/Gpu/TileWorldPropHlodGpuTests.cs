@@ -131,13 +131,13 @@ public sealed class TileWorldPropHlodGpuScene : IDisposable
     public ForestFrame Capture(float distance)
     {
         EnsureScene();
-        return Capture(_preview!, _view!, distance);
+        return Capture(_context!.GpuDevice, _preview!, _view!, distance);
     }
 
     public ForestFrame CaptureGameplayBaseline(float distance)
     {
         EnsureScene();
-        return Capture(_preview!, _view!, distance, TileRegionResidencyState.Gameplay);
+        return Capture(_context!.GpuDevice, _preview!, _view!, distance, TileRegionResidencyState.Gameplay);
     }
 
     public static ForestFrame CaptureFresh(float distance)
@@ -145,7 +145,7 @@ public sealed class TileWorldPropHlodGpuScene : IDisposable
         using GpuDeviceContext context = GpuDeviceContext.CreateHeadless();
         using var preview = CreatePreview(context.GpuDevice);
         using TileWorldView view = CreateView(preview.Scene);
-        return Capture(preview, view, distance);
+        return Capture(context.GpuDevice, preview, view, distance);
     }
 
     void EnsureScene()
@@ -231,15 +231,18 @@ public sealed class TileWorldPropHlodGpuScene : IDisposable
         return document;
     }
 
-    static ForestFrame Capture(Render3DPreview preview, TileWorldView view, float distance,
+    static ForestFrame Capture(IGpuDevice device, Render3DPreview preview, TileWorldView view, float distance,
                                TileRegionResidencyState? forcedResidency = null)
     {
         view.LoadRegion(default, forcedResidency ?? (distance >= 544f
             ? TileRegionResidencyState.Decor
             : TileRegionResidencyState.Gameplay));
-        preview.Capture(_ => view.Draw(Centre + new Vector3(distance, 0f, 0f)));
-        byte[] pixels = preview.ReadbackRgba();
-        float[] shadow = preview.Scene.DebugReadShadowMap(out _, out _);
+        byte[] pixels = SkinnedFixturePreview.Observe(device, preview.Scene, Width, Height, () =>
+        {
+            preview.Capture(_ => view.Draw(Centre + new Vector3(distance, 0f, 0f)));
+            return preview.ReadbackRgba();
+        });
+        float[] shadow = SkinnedFixturePreview.ReadShadowMap(preview.Scene);
         return new ForestFrame(
             distance,
             pixels,

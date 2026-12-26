@@ -1,4 +1,5 @@
 #include "device.hpp"
+#include "driver_refusal.hpp"
 #include "gpu/device_open.hpp"
 #include "gpu/validation_delivery.hpp"
 
@@ -56,7 +57,8 @@ void device::open(const khaoz_gpu_device_desc& request) {
 
     const auto* label = device_->name();
     const auto* utf8 = label != nullptr ? label->utf8String() : nullptr;
-    const std::string_view name = utf8 != nullptr ? utf8 : "";
+    const auto* reported = utf8 != nullptr ? utf8 : "";
+    const std::string_view name = reported;
     if (request.select_adapter != nullptr ||
         (request.adapter_name != nullptr && name.find(request.adapter_name) == std::string_view::npos))
         gpu::refuse(KHAOZ_ERROR_UNSUPPORTED, KHAOZ_GPU_REASON_ADAPTER,
@@ -64,8 +66,7 @@ void device::open(const khaoz_gpu_device_desc& request) {
 
     queue_ = NS::TransferPtr(device_->newCommandQueue(command_slots::limit));
     if (!queue_)
-        gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, KHAOZ_GPU_REASON_DRIVER, "Could not open the Metal command queue", 0,
-                           "newCommandQueue");
+        refuse_command_queue(reported);
 
     info_.features = gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPLETION_FENCES) | gpu::abi_u32(KHAOZ_GPU_FEATURE_SHADOW_MAPS) |
                      gpu::abi_u32(KHAOZ_GPU_FEATURE_COMPUTE);

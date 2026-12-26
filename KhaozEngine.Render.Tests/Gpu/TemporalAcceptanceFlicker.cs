@@ -71,7 +71,7 @@ namespace KhaozEngine.Tests.Gpu
             fx.SkipPhases(startPhase);
             fx.Frames(warm, draw);
             var frames = new byte[count][];
-            for (int i = 0; i < count; i++) frames[i] = fx.Frame(draw);
+            for (int i = 0; i < count; i++) frames[i] = Capture(fx, draw);
             return frames;
         }
 

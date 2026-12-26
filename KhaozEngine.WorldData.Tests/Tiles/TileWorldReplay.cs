@@ -20,7 +20,7 @@ internal static class TileWorldReplay
     {
         var rows = new List<TileRow>[worlds.Length];
         var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Publish(0);
         return TileOracleTests.AssertRows(command, [.. rows.SelectMany(world => world)]);
 

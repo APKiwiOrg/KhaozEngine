@@ -41,12 +41,14 @@ void asset_store::replace_material_bindings(const rigid_binding_table& bindings)
             continue;
         replacements.emplace_back(&material, create_material_sets(material, sampler, bindings));
     }
+    auto ground = ground_.rebind(bindings);
 
     for (auto& [material, replacement] : replacements) {
         // The GPU recording holds sets until their last submitted reader completes.
         std::swap(material->sets, replacement);
         material->generation = generation;
     }
+    ground_.replace(ground);
     rigid_.bindings() = bindings;
     material_set_generation_ = generation;
 }

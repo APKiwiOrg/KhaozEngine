@@ -57,6 +57,8 @@ def window_contracts(directory):
     for receipt, suite in (("contracts", "qualification"), ("capture", "capture")):
         trx = ET.parse(directory / f"metal-window-contracts/metal-window-{receipt}.trx")
         REQUIRED["check_results"](trx.getroot(), "managed-metal-window-" + suite)
+        methods = {item.attrib["testName"].split("(")[0] for item in trx.findall(".//{*}UnitTestResult")}
+        require(methods.issuperset(METAL["window_" + suite]), "COCOA_CONTRACTS")
     return sorted({*METAL["window_qualification"], *METAL["window_capture"]})
 
 

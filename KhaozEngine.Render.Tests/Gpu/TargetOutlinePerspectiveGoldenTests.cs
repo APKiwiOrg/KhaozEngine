@@ -59,7 +59,7 @@ public sealed class TargetOutlinePerspectiveGoldenTests
             NearPlane = 0.1f,
             FarPlane = 600f,
         };
-        return Render3DSnapshot.Capture(W, H,
+        return SkinnedFixturePreview.Snapshot(W, H,
             setup: scene =>
             {
                 scene.Post.Starfield = false;

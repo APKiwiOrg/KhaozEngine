@@ -26,7 +26,7 @@ public sealed unsafe class TileLowestParityTests
     public void FullDomainIncludesTheUnsuppliedBase()
     {
         var document = new TileWorldDocument { PlaneCount = 2 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         Raise(document, default, 500);
 
         using var read = Read(document, null);
@@ -51,7 +51,7 @@ public sealed unsafe class TileLowestParityTests
         {
             bool limits = world % 2 != 0;
             var document = new TileWorldDocument { PlaneCount = 2 };
-            using var mirror = document.NativeMirror;
+            using var mirror = document.StartNativeMirror();
             for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
             document.GetOrCreateRegion(limits ? new(last + 1, last) : new(1 << 26, 0)).Planes[0].Heights = [-900];

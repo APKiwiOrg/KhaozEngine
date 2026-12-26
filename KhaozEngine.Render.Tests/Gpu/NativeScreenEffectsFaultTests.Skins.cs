@@ -11,26 +11,34 @@ namespace KhaozEngine.Tests.Gpu;
 public sealed partial class NativeScreenEffectsFaultTests
 {
     [NativeRendererFaultTheory]
-    [InlineData(48)]
-    public void AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(int extent)
+    [InlineData("lights")]
+    [InlineData("keyed draws")]
+    public void AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(string grown)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
-        using var rig = new Rig(gpu, extent);
+        using var rig = new Rig(gpu, 48);
         var scene = rig.Scene;
+        bool keyed = grown == "keyed draws";
+        scene.ForceTemporalForTests = keyed;
+        var box = scene.LoadMesh(MeshPrimitives.Box(.1f));
         var tube = SkinnedMeshBuilder.BuildTube(.3f, 1.4f, 4, 4, 3, Axis.Y);
         var mesh = scene.LoadSkinnedMesh(tube);
-        Record(gpuSkinning: true, lights: 17);
-        Record(gpuSkinning: false, lights: 17);
+        Record(gpuSkinning: true, many: false);
+        Record(gpuSkinning: false, many: false);
         uint buffers = rig.LiveBuffers();
 
-        Record(gpuSkinning: false, lights: 33);
+        // The last transforms of new keys arrive in the second frame.
+        Record(gpuSkinning: false, many: true);
+        Record(gpuSkinning: false, many: true);
         Assert.Equal(buffers, rig.LiveBuffers());
         rig.Close();
 
-        void Record(bool gpuSkinning, int lights) => rig.Record(_ =>
+        void Record(bool gpuSkinning, bool many) => rig.Record(_ =>
         {
             scene.UseGpuSkinning = gpuSkinning;
-            for (int i = 0; i < lights; i++) scene.AddLight(new Vector3(i * .06f - 1f, 1.5f, 1f), Color.White, 3f, .4f);
+            for (int i = 0; keyed && i < (many ? 65 : 1); i++)
+                scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(i * .03f - 1f, 0f, 1f)) { Motion = MotionKey.From((ulong)i + 1) });
+            for (int i = 0; !keyed && i < (many ? 33 : 17); i++) scene.AddLight(new Vector3(i * .06f - 1f, 1.5f, 1f), Color.White, 3f, .4f);
             scene.DrawSkinned(new SkinnedInstanceDraw(mesh, Matrix4x4.Identity), MotionTestScene.Bent(tube, .1f));
         });
     }

@@ -29,8 +29,7 @@ void water_clipmap_buffers::prepare(gfx::device gpu, const water_images& water) 
 }
 
 void water_clipmap_buffers::record_uploads(pass_context& context) {
-    const auto rebuilds = static_cast<uint32_t>(rebuilt_.size());
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS, std::as_bytes(std::span{&rebuilds, 1}));
+    context.diagnostics.water_clipmap_rebuilds = static_cast<uint32_t>(rebuilt_.size());
     if (rebuilt_.empty())
         return;
 
@@ -47,8 +46,9 @@ void water_clipmap_buffers::record_uploads(pass_context& context) {
         vertices = vertices.subspan(size.vertices);
         indices = indices.subspan(size.indices);
     }
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES, std::as_bytes(std::span{vertices_}));
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES, std::as_bytes(std::span{indices_}));
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES,
+                                    std::as_bytes(std::span{vertices_}));
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES, std::as_bytes(std::span{indices_}));
 }
 
 void water_clipmap_buffers::bind(const gfx::recorder& commands) const {

@@ -13,7 +13,7 @@ internal readonly ref struct NativeScreenEffects
     internal readonly bool HasTransition;
 
     internal NativeScreenEffects(ReadOnlySpan<DistortionSprite> sprites, Matrix4x4 viewProjection, Vector3 forward,
-        float softFade, DistortionQuality quality, IScreenTransition? transition, uint resetGeneration)
+        float softFade, DistortionQuality quality, in khaoz_render_transition_settings? transition)
     {
         Sprites = sprites;
         if (!sprites.IsEmpty)
@@ -25,16 +25,22 @@ internal readonly ref struct NativeScreenEffects
             WriteFloats(Distortion.camera_right, right);
             WriteFloats(Distortion.camera_up, up);
         }
-        if (transition is null) return;
-        HasTransition = true;
-        Transition = new()
+        HasTransition = transition.HasValue;
+        Transition = transition.GetValueOrDefault();
+    }
+
+    internal static khaoz_render_transition_settings? Ask(IScreenTransition? transition, uint resetGeneration)
+    {
+        if (transition is null) return null;
+        var answer = new khaoz_render_transition_settings
         {
             active = transition.IsActive ? 1u : 0u,
             style = (uint)transition.Style,
             cover = transition.Cover,
             reset_generation = resetGeneration,
         };
-        WriteFloats(Transition.color, transition.Color.ToVector4());
+        WriteFloats(answer.color, transition.Color.ToVector4());
+        return answer;
     }
 
     internal void WriteSprites(Span<byte> payload)

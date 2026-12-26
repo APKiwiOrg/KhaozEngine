@@ -84,7 +84,11 @@ std::int32_t clamp_corner(double corner, std::int32_t low, std::int32_t high) no
 
 corner_minimum lowest_corner(const fp::FpScope& scope, const version& snapshot, corner_range range,
                              product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::world);
+    return lowest_corner(scope, product_view_of(snapshot, product_need::world), range, outcome);
+}
+
+corner_minimum lowest_corner(const fp::FpScope& scope, const product_view& view, corner_range range,
+                             product_outcome& outcome) {
     corner_scan scan{scope, view, range, outcome};
     if (is_empty(range))
         return scan.found;

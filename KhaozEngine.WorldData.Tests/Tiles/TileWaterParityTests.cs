@@ -24,7 +24,7 @@ public sealed unsafe class TileWaterParityTests
         var random = new Random(20261223);
         var catalogs = Edited(new(), [new(4, 4, 1), new(5, 9, 1), new(6, 4, 0), new(9, 9, 0), new(8, 8, 65537)]);
         var document = new TileWorldDocument { PlaneCount = 2, PlaneHeight = 2.55f, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         RegionCoord[] keys = [new(-1, -1), new(0, -1), new(-1, 0), new(0, 0)];
         foreach (var key in keys)
             for (int plane = 0; plane < 2; plane++)

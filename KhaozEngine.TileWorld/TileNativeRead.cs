@@ -91,6 +91,21 @@ internal readonly unsafe ref struct TileNativeRead
         return lease;
     }
 
+    /// <summary>Moves this full borrow into a lease that outlives the read. The lease ends it from then on.</summary>
+    internal TileRendererLease MoveToRenderer()
+    {
+        ProductLease(out _);
+        try
+        {
+            return new(_borrow, Current.Commit.Info);
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
+    }
+
     internal bool SharesBaselineForTests(TileResidencyJournal journal) => journal.SharesBaselineForTests(Current.Image);
     internal bool SharesPublicationForTests(in TileNativeRead other) => Current == other.Current;
     internal bool SharesLineageForTests(in TileNativeRead other) => Context.expected_lineage == other.Context.expected_lineage;

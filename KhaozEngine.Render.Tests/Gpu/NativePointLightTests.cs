@@ -210,7 +210,7 @@ public sealed class NativePointLightTests(ITestOutputHelper output)
         if (device is CppGpuDevice checkedVulkan) Assert.Equal(0u, checkedVulkan.ValidationState.Errors);
     }
 
-    sealed class InvalidClusterCamera(IIsoCamera3D camera) : IIsoCamera3D
+    internal sealed class InvalidClusterCamera(IIsoCamera3D camera) : IIsoCamera3D
     {
         public Matrix4x4 View => camera.View;
         public Matrix4x4 Projection => camera.Projection;

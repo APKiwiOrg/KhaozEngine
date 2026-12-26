@@ -151,6 +151,81 @@ TEST_SUITE("RenderSkinnedAssets") {
         device.verify_and_close();
     }
 
+    TEST_CASE("APacketKeyFindsNoAssetThatWasMadeAfterItsFrame") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            register_rigid(scene.renderer, false, rigid_reflection());
+            register_model(scene.renderer, "model.skinned", false, skinned_reflection());
+            auto& assets = resolve(scene.renderer).assets;
+            const auto material = create_material(scene, .25F);
+            constexpr uint64_t batch_key = 42;
+            constexpr std::array<float, 24> plant{};
+            khaoz_assets_foliage_patch patch{};
+            patch.mesh_key = first_mesh_key;
+            patch.instance_count = 1;
+            const auto mesh_desc = mesh_request(material);
+            const khaoz_assets_foliage_batch_desc batch_desc{sizeof(batch_desc),
+                                                             KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                             batch_key,
+                                                             plant.data(),
+                                                             &patch,
+                                                             1,
+                                                             sizeof(plant),
+                                                             1,
+                                                             sizeof(patch)};
+            const auto create = [&] {
+                std::array<khaoz_render_resource_token, 3> made{create_skin(scene, skin_request(material))};
+                ok(khaoz_assets_mesh_create(scene.renderer, &mesh_desc, &made[1], nullptr));
+                ok(khaoz_assets_foliage_batch_create(scene.renderer, &batch_desc, &made[2], nullptr));
+                return made;
+            };
+            const auto found = [&] {
+                const auto skin = assets.skinned_mesh_for_packet(first_skin_key);
+                const auto mesh = assets.mesh_for_packet(first_mesh_key);
+                return std::array{skin.has_value(), mesh.has_value(), assets.foliage_for_packet(batch_key).token != 0};
+            };
+            using all = std::array<bool, 3>;
+
+            const auto drawn = create();
+            const auto staged = stage_mesh(scene.renderer, mesh_desc);
+            prepared_frame frame;
+            frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{true, true, true});
+            }
+            for (const auto token : drawn)
+                ok(khaoz_assets_release(scene.renderer, token, nullptr));
+            // The staged mesh stood before the frame, and takes the key after it.
+            const khaoz_assets_publish_desc name{
+                sizeof(name), KHAOZ_ASSETS_DESCRIPTOR_VERSION, first_mesh_key, {material}};
+            ok(khaoz_assets_staged_publish(scene.renderer, staged, &name, nullptr));
+            CHECK(found() == all{false, true, false});
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{});
+            }
+            frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{false, true, false});
+            }
+            ok(khaoz_assets_release(scene.renderer, staged, nullptr));
+            const auto later = create();
+            CHECK(found() == all{true, true, true});
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{});
+            }
+            CHECK(found() == all{true, true, true});
+            for (const auto token : later)
+                ok(khaoz_assets_release(scene.renderer, token, nullptr));
+            ok(khaoz_assets_release(scene.renderer, material, nullptr));
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("ARefusedSkinnedMeshLeavesNothingBehindAndCanBeRetried") {
         khaoz::gpu::test::headless device;
         {

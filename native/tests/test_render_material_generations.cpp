@@ -1,3 +1,4 @@
+#include "render/asset_checks.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render_assets_fixture.hpp"
 
@@ -30,8 +31,16 @@ class late_frame_binding final : public recording_pass {
 };
 
 khaoz_render_renderer_desc recording_description(khaoz_gpu_handle device) {
-    return {sizeof(khaoz_render_renderer_desc), KHAOZ_RENDER_DESCRIPTOR_VERSION, device, KHAOZ_GPU_BACKEND_VULKAN, 1,
-            {KHAOZ_GPU_FORMAT_RGBA8_UNORM},     KHAOZ_RENDER_NO_DEPTH,           1};
+    return {sizeof(khaoz_render_renderer_desc),
+            KHAOZ_RENDER_DESCRIPTOR_VERSION,
+            device,
+            KHAOZ_GPU_BACKEND_VULKAN,
+            1,
+            {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+            KHAOZ_RENDER_NO_DEPTH,
+            1,
+            0,
+            0};
 }
 
 pass_list opaque_recording() {
@@ -110,6 +119,7 @@ TEST_SUITE("RenderMaterialGenerations") {
             const gfx::recorder commands{renderer.gpu.borrow(), list.borrow()};
             constexpr uint32_t width = 4;
             prepared_frame frame;
+            frame.newest_asset = newest_asset();
             frame.post.flags = KHAOZ_RENDER_POST_HDR;
             frame.view.internal_width = width;
             frame.view.internal_height = width;

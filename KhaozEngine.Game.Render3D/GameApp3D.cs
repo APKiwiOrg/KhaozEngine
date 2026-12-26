@@ -132,8 +132,6 @@ namespace KhaozEngine.Game
         {
             DiagnosticsHud? hud = Diagnostics;
             _surface3D.Render(frame);
-            if (_surface3D.Scene.LastFrameRenderer == RendererKind.Native)
-                frame.Commands.SetFramebuffer(Window.GpuDevice.SwapchainFramebuffer!);
 
             if (_surface3D.Scene.EnableTiming && hud?.PassTimings is { } pt)
             {

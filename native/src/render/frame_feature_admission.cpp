@@ -30,6 +30,8 @@ template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noex
     return has_decals<Stage>(frame) && frame.images.decals.supported;
 }
 
+bool has_silhouettes(const prepared_frame& frame) noexcept { return !frame.images.silhouettes.meshes.empty(); }
+
 bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
     return frame.images.ambient_occlusion.requested;
 }
@@ -60,14 +62,6 @@ uint32_t resolve_attachments(const prepared_frame& frame) noexcept {
     if (frame.temporal.primary.settings.history_detail == KHAOZ_RENDER_HISTORY_FINE)
         return 6;
     return frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ? 5 : 0;
-}
-
-// A caster outside every shadow map still makes managed draw the maps again, so a frame with one refuses all casters.
-bool draws_skins(const prepared_frame& frame) noexcept {
-    const auto& skins = frame.images.skins;
-    const bool maps_shadows =
-        frame.shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP || !frame.images.point_lights.requests.empty();
-    return skins.live_count != 0 && !frame.temporal.active() && !(maps_shadows && skins.caster_count != 0);
 }
 
 constexpr std::array frame_feature_rules{
@@ -153,6 +147,15 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; },
         .producer = "water.surface",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.water.supported; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
+                       .implied_by = has_silhouettes,
+                       .producer = "outline.silhouette and outline.silhouette-motion",
+                       .available_for = has_silhouettes},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_TARGET_OUTLINES,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.outlines.queued; },
+        .producer = "The outline mask programs and outline.composite",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.outlines.supported; }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
@@ -193,16 +196,30 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKINNING,
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
-        .producer = "The skinned programs, or the rigid ones over a CPU deform, without motion or a shadow map",
-        .available_for = draws_skins},
+        .producer = "The skinned programs, or the rigid ones over a CPU deform",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SPLAT, .producer = "ground.splat"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TERRAIN,
+                       .producer = "ground.splat and the terrain rule of both shadow maps"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TILE_GROUND,
+                       .producer = "ground.tile, ground.relief and ground.relief-hex"},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_FOLIAGE,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.foliage.queued; },
+        .producer = "foliage.lit, foliage.opaque and foliage.cascade",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.foliage.supported; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =
                            [](const prepared_frame& frame) noexcept {
                                return !frame.images.rigid.materials.empty() || frame.images.skins.live_count != 0;
                            }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_INTERIOR_CUT,
+                       .producer =
+                           "The dissolving programs of both shadow maps, model.rigid and the highlight programs"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISSOLVE,
-                       .producer = "model.rigid and the dissolving programs of both shadow maps"},
+                       .producer =
+                           "model.rigid, model.skinned-dissolve and the dissolving programs of both shadow maps"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DIRECTIONAL_INDIRECT,
                        .implied_by = directional_indirect,
                        .producer = "model.rigid indirect irradiance",

@@ -795,6 +795,9 @@ P7_VERTEX_FAULT_CASES |= {
 } | {
     "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
     f"(oneMapIsNew: {new})" for new in ("False", "True")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
+    for load in ("texture", "ground")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -2012,7 +2015,7 @@ P9_RENDERER_CASES = {
 COMBINED_SCENE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCombinedSceneTests."
 COMBINED_SCENE_CASES = {
     COMBINED_SCENE_CLASS + f'EveryEffectOverWaterInFogMatchesManaged(route: "{route}")'
-    for route in ("ldr", "hdr", "msaa", "temporal", "far origin")
+    for route in ("ldr", "hdr", "msaa", "temporal", "far origin", "switching")
 } | {
     COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
     for route in ("temporal", "msaa")

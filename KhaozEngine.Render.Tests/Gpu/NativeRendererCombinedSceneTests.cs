@@ -25,11 +25,16 @@ public sealed class NativeRendererCombinedSceneTests(ITestOutputHelper output)
     [InlineData("msaa")]
     [InlineData("temporal")]
     [InlineData("far origin")]
+    [InlineData("switching")]
     public void EveryEffectOverWaterInFogMatchesManaged(string route)
     {
         using var gpu = OpenCandidate();
-        bool temporal = route is "temporal" or "far origin";
+        bool temporal = route is "temporal" or "far origin", switching = route == "switching";
         var origin = route == "far origin" ? FarOrigin : Vector3.Zero;
+        // Each frame of the switching route changes how the whole view is sampled.
+        (AntiAliasing Aa, int Samples, bool Temporal)[] switched =
+            [(AntiAliasing.Off, 1, false), (AntiAliasing.Msaa(4), 4, false), (AntiAliasing.Temporal, 1, true), (AntiAliasing.Off, 1, false)];
+        int drawn = 0;
         PairedRendererParity.Run(gpu.GpuDevice, "effects_scene_" + route.Replace(' ', '_'), Width, Height, scene =>
         {
             var stage = NativeRendererDebugEffectsTests.SetUp(scene, origin, water: true);
@@ -44,6 +49,7 @@ public sealed class NativeRendererCombinedSceneTests(ITestOutputHelper output)
             var overlay = scene.LoadMesh(NativeRendererOverlayMeshTests.ColoredBox(new(.2f, .65f, .95f, .55f), wide: false));
             return frame =>
             {
+                if (switching) (post.Quality.AntiAliasing, post.AmbientOcclusion.Enabled) = (switched[frame].Aa, switched[frame].Temporal);
                 stage(frame, true, frame >= 2);
                 scene.Camera.Frame(origin + new Vector3(.06f * frame, .5f, 0f), new Vector3(6f, 4f, 5f));
                 NativeRendererVertexEffectsTests.DrawVertexEffects(scene, origin);
@@ -66,12 +72,17 @@ public sealed class NativeRendererCombinedSceneTests(ITestOutputHelper output)
                 NativeRendererOverlayMeshTests.CompareSlots(native, trace, 1);
                 NativeRendererScreenEffectsTests.CompareUploads(managed, native, trace);
                 NativeRendererWaterTests.CompareWaterUploads(managed, native, trace);
+                if (!switching) return;
+                var expected = switched[drawn];
+                Assert.Equal((expected.Samples, expected.Temporal), (native.RenderTargetSampleCount, native.TemporalActive));
             }, verifyFrame: scene =>
             {
+                if (switching) return;
                 Assert.Equal(route == "msaa" ? 4 : 1, scene.RenderTargetSampleCount);
                 Assert.Equal(temporal, scene.TemporalActive);
                 Assert.Equal(temporal ? AmbientOcclusionStatus.Active : AmbientOcclusionStatus.Disabled, scene.EffectiveAmbientOcclusion);
-            });
+            }, captureComparison: _ => drawn++);
+        Assert.Equal(Frames, drawn);
         CheckValidation(gpu.GpuDevice);
     }
 

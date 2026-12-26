@@ -144,6 +144,34 @@ public sealed partial class NativeResidencyFaultTests
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }
 
+    [NativeRendererFaultTheory]
+    [InlineData("texture")]
+    [InlineData("ground")]
+    public void ALostDeviceRefusesATextureAndAGroundLoadAlike(string load)
+    {
+        const byte loseNextSubmit = 0;
+        using var faulty = new FaultyDevice();
+        using var uploads = new Uploads(faulty, RendererKind.Native);
+        using var commands = faulty.Device.Factory.CreateCommandList();
+        var scene = uploads.Scene;
+        byte[] texel = [255, 255, 255, 255];
+        scene.LoadTexture(texel, 1, 1);
+        scene.LoadMesh(TileGroundSamples.HexPatch(), TileGroundSamples.LoadReliefSet(scene));
+
+        using (GpuRecording.Open(faulty.Device, commands, nameof(ALostDeviceRefusesATextureAndAGroundLoadAlike))) { }
+        faulty.Control(loseNextSubmit);
+        faulty.Device.Submit(commands);
+        Assert.True(faulty.Device.Diagnostics.IsDeviceLost);
+
+        var refusal = Assert.Throws<NativeRendererException>(() =>
+        {
+            if (load == "texture") scene.LoadTexture(texel, 1, 1);
+            else TileGroundSamples.LoadReliefSet(scene);
+        });
+        Assert.Equal(NativeRendererRefusal.DeviceUnavailable, refusal.Reason);
+        scene.Dispose();
+    }
+
     static void RefusedOffTheOwnerThread(Scene3D scene, Action call)
     {
         Exception? failure = null;

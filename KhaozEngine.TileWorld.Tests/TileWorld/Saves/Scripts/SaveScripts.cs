@@ -3,8 +3,8 @@ using System.Collections.Generic;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
-/// <summary>Every script, by group. The same source runs against the frozen engine and against the one under test, so it uses
-/// only what both have in public, and never says what kind of list holds objects, markers or tags.</summary>
+// The frozen engine compiles this source too, so it uses only what both have in public and never names the lists of a region.
+/// <summary>Every script, by group.</summary>
 internal static partial class SaveScripts
 {
     static readonly Dictionary<string, Action<SaveCases, string>> All = new(StringComparer.Ordinal)
@@ -23,7 +23,7 @@ internal static partial class SaveScripts
 
     public static IReadOnlyCollection<string> Groups => All.Keys;
 
-    /// <summary>Runs one group in a scratch folder. <paramref name="format1"/> is the folder of the committed format 1 files.</summary>
+    /// <summary>Runs one group in a scratch folder, with the folder of the committed format 1 files.</summary>
     public static void Run(string group, SaveReceipt receipt, string scratch, string format1)
     {
         var cases = new SaveCases(receipt);

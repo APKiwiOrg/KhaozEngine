@@ -33,6 +33,8 @@ internal static partial class SaveScripts
         Case("object below the ground", doc => doc.GetRegion(Home)!.Objects[0].Plane = -1);
         Case("object above the last plane", doc => doc.GetRegion(North)!.Objects[0].Plane = 2, doc => doc.GetRegion(North)!.Objects[0].Plane = 1);
         Case("marker beside its region", doc => doc.GetRegion(West)!.Markers[0].X = 0, doc => doc.GetRegion(West)!.Markers[0].X = -1);
+        Case("marker north of its region", doc => doc.GetRegion(West)!.Markers[0].Z = 64, doc => doc.GetRegion(West)!.Markers[0].Z = 63);
+        Case("marker south of its region", doc => doc.GetRegion(North)!.Markers[0].Z = 63);
         Case("marker below the ground", doc => doc.GetRegion(West)!.Markers[0].Plane = -1);
         Case("marker above the last plane", doc => doc.GetRegion(West)!.Markers[0].Plane = int.MaxValue);
         Case("foliage above the last plane", doc =>

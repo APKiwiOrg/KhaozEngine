@@ -44,6 +44,46 @@ saving/a file that somebody changed/clean/regions/r_1_0.json	left 67955 d240f087
 saving/a file that somebody changed/clean/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 saving/a file that somebody changed/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
 saving/a file that somebody changed/refused	refused TileWorldException ActualHash=d240f087d850289e875c046bbbac13d95abc1ceb6ce11dee1b6568d477c87d5a ExpectedHash=7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1 Reason=RegionHashMismatch Region=(1, 0) SourceName=/world/regions/r_1_0.json
+saving/a folder that is a link/changed	saved
+saving/a folder that is a link/changed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a folder that is a link/changed/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/a folder that is a link/changed/regions/r_0_1.json	deleted
+saving/a folder that is a link/changed/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a folder that is a link/changed/world.json	written 2476 cefbc1db37018c234cc4889e94cb75731614c7ba200d12892fabe4a1d77a17cd
+saving/a folder that is a link/first	saved
+saving/a folder that is a link/first/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a folder that is a link/first/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/a folder that is a link/first/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/a folder that is a link/first/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a folder that is a link/first/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/a folder that is a link/loaded from the target	loads 1b0a925b7df3ddf07f0eb7f1f2ae01b11e4c18a54d4ee60870454fc596b9324b, saved again the same
+saving/a folder that is a link/the folder	still a link
+saving/a folder with letters of other languages/changed	saved
+saving/a folder with letters of other languages/changed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a folder with letters of other languages/changed/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/a folder with letters of other languages/changed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/a folder with letters of other languages/changed/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a folder with letters of other languages/changed/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/a folder with letters of other languages/first	saved
+saving/a folder with letters of other languages/first/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a folder with letters of other languages/first/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/a folder with letters of other languages/first/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/a folder with letters of other languages/first/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a folder with letters of other languages/first/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/a folder with letters of other languages/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+saving/a path above 260 characters/changed	saved
+saving/a path above 260 characters/changed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a path above 260 characters/changed/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/a path above 260 characters/changed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/a path above 260 characters/changed/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a path above 260 characters/changed/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/a path above 260 characters/first	saved
+saving/a path above 260 characters/first/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/a path above 260 characters/first/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/a path above 260 characters/first/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/a path above 260 characters/first/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/a path above 260 characters/first/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/a path above 260 characters/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
 saving/another folder/all into the first	saved
 saving/another folder/all into the first/regions/r_-1_0.json	written 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 saving/another folder/all into the first/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -76,6 +116,23 @@ saving/another folder/then into the first/regions/r_0_0.json	left 51450 8a458528
 saving/another folder/then into the first/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 saving/another folder/then into the first/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 saving/another folder/then into the first/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/files with a second name/saved	saved
+saving/files with a second name/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/files with a second name/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/files with a second name/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/files with a second name/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/files with a second name/saved/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/files with a second name/the old manifest	2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/files with a second name/the old region	51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/folders where a temporary name could be/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+saving/folders where a temporary name could be/saved	saved
+saving/folders where a temporary name could be/saved/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/folders where a temporary name could be/saved/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/folders where a temporary name could be/saved/regions/r_0_0.json.tmp/	empty folder
+saving/folders where a temporary name could be/saved/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/folders where a temporary name could be/saved/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/folders where a temporary name could be/saved/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/folders where a temporary name could be/saved/world.json.tmp/	empty folder
 saving/markers of regions that stay on the disk/a name that is taken/edit	refused TileWorldException MarkerName=marker 1 0 0 Reason=MarkerNameInUnloadedRegion Region=(1, 0) Tile=(87, 1, p1)
 saving/markers of regions that stay on the disk/loaded	loads 6040a7f274e2ff4c8b0a7cad4d4b6bcbddaff049dd586c554fa2cca009f658d9, saved again differs in world.json (2473 846591dcf73224781b3d2bb807b3c4289c96caa5d966112c2dfef94f61075ac6)
 saving/markers of regions that stay on the disk/the rows of a deleted region go	saved
@@ -133,6 +190,7 @@ saving/other files in the folder/saved/regions/r_-1_0.json	left 67886 ff53f3540e
 saving/other files in the folder/saved/regions/r_-5_-6.json	deleted
 saving/other files in the folder/saved/regions/r_01_2.json	left 2 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 saving/other files in the folder/saved/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/other files in the folder/saved/regions/r_0_0.json.0a1b2c.new	left 2 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 saving/other files in the folder/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 saving/other files in the folder/saved/regions/r_1.json	left 2 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 saving/other files in the folder/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
@@ -143,6 +201,7 @@ saving/other files in the folder/saved/regions/r_99999999999_0.json	left 2 44136
 saving/other files in the folder/saved/regions/r_9_9.json	deleted
 saving/other files in the folder/saved/regions/r_a_b.json	left 2 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 saving/other files in the folder/saved/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/other files in the folder/saved/world.json.0a1b2c.pending	left 2 44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a
 saving/other ways to name the folder/deep	saved
 saving/other ways to name the folder/deep/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 saving/other ways to name the folder/deep/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -150,11 +209,11 @@ saving/other ways to name the folder/deep/regions/r_0_1.json	new 53219 d36a7082b
 saving/other ways to name the folder/deep/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 saving/other ways to name the folder/deep/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 saving/other ways to name the folder/from the current folder	saved
-saving/other ways to name the folder/from the current folder/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
-saving/other ways to name the folder/from the current folder/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
-saving/other ways to name the folder/from the current folder/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
-saving/other ways to name the folder/from the current folder/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
-saving/other ways to name the folder/from the current folder/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+saving/other ways to name the folder/from the current folder/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/other ways to name the folder/from the current folder/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+saving/other ways to name the folder/from the current folder/regions/r_0_1.json	new 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/other ways to name the folder/from the current folder/regions/r_1_0.json	new 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/other ways to name the folder/from the current folder/world.json	new 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 saving/other ways to name the folder/with a separator at the end	saved
 saving/other ways to name the folder/with a separator at the end/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 saving/other ways to name the folder/with a separator at the end/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -191,6 +250,24 @@ saving/over a manifest/a null region/saved/regions/r_0_0.json	left 51450 8a45852
 saving/over a manifest/a null region/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 saving/over a manifest/a null region/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 saving/over a manifest/a null region/saved/world.json	left 45 3707d1641fcd136e626d6e3347ca146b0e945d908df98d20a0c83c646021333a
+saving/over a manifest/a number as text/saved	saved
+saving/over a manifest/a number as text/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/a number as text/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/a number as text/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/a number as text/saved/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/a number as text/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a
+saving/over a manifest/as UTF-16, high byte first/saved	saved
+saving/over a manifest/as UTF-16, high byte first/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/as UTF-16, high byte first/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/as UTF-16, high byte first/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/as UTF-16, high byte first/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/as UTF-16, high byte first/saved/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/as UTF-16/saved	saved
+saving/over a manifest/as UTF-16/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/as UTF-16/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/as UTF-16/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/as UTF-16/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/as UTF-16/saved/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
 saving/over a manifest/comments and commas/saved	saved
 saving/over a manifest/comments and commas/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 saving/over a manifest/comments and commas/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
@@ -239,6 +316,24 @@ saving/over a manifest/rows twice/saved/regions/r_0_0.json	written 51450 d36ce30
 saving/over a manifest/rows twice/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
 saving/over a manifest/rows twice/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
 saving/over a manifest/rows twice/saved/world.json	written 2529 bd2cd86f320bce680e95bcef7ded5c2f98b3f45d6feea4bfc198b3fdb263f525
+saving/over a manifest/that nobody may read/saved	saved
+saving/over a manifest/that nobody may read/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/that nobody may read/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/that nobody may read/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/that nobody may read/saved/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/that nobody may read/saved/world.json	written 2377 bae9851783617b0f81d8032ec49c7aa2d19032182a2a3a1975e45dc5cab6fe8a
+saving/over a manifest/with a byte order mark/saved	saved
+saving/over a manifest/with a byte order mark/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/with a byte order mark/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/with a byte order mark/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/with a byte order mark/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/with a byte order mark/saved/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+saving/over a manifest/with a byte that is no text/saved	saved
+saving/over a manifest/with a byte that is no text/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/over a manifest/with a byte that is no text/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/over a manifest/with a byte that is no text/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/over a manifest/with a byte that is no text/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/over a manifest/with a byte that is no text/saved/world.json	written 2826 4104a3f781bc095edb64e8456a7921284bb8665171d2d027b42e14c970d233f2
 saving/over another world/all	saved
 saving/over another world/all/regions/r_-1_0.json	new 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
 saving/over another world/all/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
@@ -255,6 +350,17 @@ saving/over another world/clean/regions/r_7_7.json	deleted
 saving/over another world/clean/world.json	written 2821 7e4da94701aa519869055dda0ad2d8703f9c67398fee82f77df3cf9c09fcdf91
 saving/over another world/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
 saving/over another world/the other world's regions stay	loads 4f9ff46e1e8fdfba2dd120e477e4157e5d79f75d4e4a6e7c1a1e8fc879895781, saved again differs in world.json (2942 ce241a0ccae7f791948d9d336656a9459e5c04481503cbb68a6c30374d8ac0d5)
+saving/rights of a new file/a region that is new	the usual rights
+saving/rights of a new file/a region that was left alone	only for the owner
+saving/rights of a new file/a region that was written	the usual rights
+saving/rights of a new file/saved	saved
+saving/rights of a new file/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+saving/rights of a new file/saved/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+saving/rights of a new file/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+saving/rights of a new file/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+saving/rights of a new file/saved/regions/r_5_5.json	new 62 33ce36bcc0925e29b757f7c1d7e5560a6b9fa21b043efd520b5cf7431259652f
+saving/rights of a new file/saved/world.json	written 2945 bd60ffba1b6b0e908a533771a278e64ffc892fa3fb17102234648fa640f6273a
+saving/rights of a new file/the manifest	the usual rights
 saving/streamed into an empty folder/regions without a file	refused TileWorldException Reason=RegionReadFailed Region=(-1, 0) SourceName=/second/regions/r_-1_0.json caused by the system
 saving/streamed into an empty folder/saved	saved
 saving/streamed into an empty folder/saved/regions/r_0_0.json	new 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4

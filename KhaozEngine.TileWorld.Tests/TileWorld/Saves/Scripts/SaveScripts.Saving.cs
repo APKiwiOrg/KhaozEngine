@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
@@ -104,15 +105,17 @@ internal static partial class SaveScripts
             TileWorldDocument doc = Four();
             TileWorldFile.Save(doc, c.World);
             string regions = c.Folder("world/regions");
-            foreach (string name in (string[])["notes.txt", "r_9_9.json", "r_01_2.json", "r_+1_2.json", "r_-0_2.json", "r_1_2.json.bak", "r_1_2_3.json", "r_a_b.json", "r_1.json", "R_8_8.json", "r_99999999999_0.json", "r_7_7.json.tmp", "r_-5_-6.json"])
+            foreach (string name in (string[])["notes.txt", "r_9_9.json", "r_01_2.json", "r_+1_2.json", "r_-0_2.json", "r_1_2.json.bak", "r_1_2_3.json", "r_a_b.json", "r_1.json", "R_8_8.json", "r_99999999999_0.json", "r_7_7.json.tmp", "r_0_0.json.0a1b2c.new", "r_-5_-6.json"])
                 File.WriteAllText(Path.Combine(regions, name), "{}");
             Directory.CreateDirectory(Path.Combine(regions, "old"));
             File.WriteAllText(Path.Combine(regions, "old", "r_3_3.json"), "{}");
             File.WriteAllText(c.Folder("world/readme.txt"), "a world");
             File.WriteAllText(c.Folder("world/r_2_2.json"), "{}");
+            File.WriteAllText(c.Folder("world/world.json.0a1b2c.pending"), "{}");
             c.Save("saved", doc);
         });
         PreviousManifests(cases);
+        FileRules(cases);
         Case("a culture with other signs", c =>
         {
             var culture = (CultureInfo)CultureInfo.InvariantCulture.Clone();
@@ -134,7 +137,9 @@ internal static partial class SaveScripts
         {
             TileWorldDocument doc = Four();
             c.Watch("with a separator at the end", "world", () => TileWorldFile.Save(doc, c.World + Path.DirectorySeparatorChar), saved: doc);
-            c.Watch("from the current folder", "world", () => TileWorldFile.Save(doc, Path.GetRelativePath(Directory.GetCurrentDirectory(), c.World)), saved: doc);
+            string own = $"saves-{Guid.NewGuid():N}"; // The scratch folder can be on another drive.
+            try { c.Watch("from the current folder", Path.GetFullPath(own), () => TileWorldFile.Save(doc, own), saved: doc); }
+            finally { if (Directory.Exists(own)) Directory.Delete(own, recursive: true); }
             c.Save("deep", doc, folder: "not/made/yet");
         });
     }
@@ -196,16 +201,18 @@ internal static partial class SaveScripts
     // The writer reads the manifest that lies in the folder: hashes and markers of what is not loaded come from there.
     static void PreviousManifests(SaveCases cases)
     {
-        void Case(string name, Func<string, string> manifest) => cases.Add($"saving/over a manifest/{name}", c =>
+        void Spoiled(string name, Action<string> spoil) => cases.Add($"saving/over a manifest/{name}", c =>
         {
             TileWorldFile.Save(Four(), c.World);
             TileWorldSource source = TileWorldSource.Open(c.World);
             source.EnsureLoaded(Home);
             source.EnsureLoaded(East);
-            File.WriteAllText(c.Manifest(), manifest(File.ReadAllText(c.Manifest())));
+            spoil(c.Manifest());
             source.Document.SetUnderlay(0, 0, 0, 5);
             c.Save("saved", source.Document);
         });
+        void Bytes(string name, Func<string, byte[]> manifest) => Spoiled(name, path => File.WriteAllBytes(path, manifest(File.ReadAllText(path))));
+        void Case(string name, Func<string, string> manifest) => Bytes(name, text => Encoding.UTF8.GetBytes(manifest(text)));
         Case("cut off", text => text[..(text.Length / 2)]);
         Case("empty", _ => "");
         Case("null", _ => "null");
@@ -221,6 +228,18 @@ internal static partial class SaveScripts
             {"formatVersion":1,"id":"x","regions":[{"rx":1,"rz":0,"hash":"first"},{"rx":1,"rz":0,"hash":"SECOND"},{"rx":5,"rz":5,"hash":"gone"}],
              "markers":[{"name":"a","x":-3,"z":3,"tags":[]},{"name":"a","x":-4,"z":4,"plane":1},{"name":"b","x":3,"z":3},{"name":"c","x":900,"z":3},{"name":"A","x":3,"z":70,"tags":["kept",null]}]}
             """);
+        Case("a number as text", text => text.Replace("\"planeCount\": 2", "\"planeCount\": \"2\"", StringComparison.Ordinal));
+        Bytes("with a byte order mark", text => [.. Encoding.UTF8.Preamble, .. Encoding.UTF8.GetBytes(text)]);
+        Bytes("as UTF-16", text => [.. Encoding.Unicode.Preamble, .. Encoding.Unicode.GetBytes(text)]);
+        Bytes("as UTF-16, high byte first", text => [.. Encoding.BigEndianUnicode.Preamble, .. Encoding.BigEndianUnicode.GetBytes(text)]);
+        Bytes("with a byte that is no text", text =>
+        {
+            byte[] bytes = Encoding.UTF8.GetBytes(text);
+            bytes[text.IndexOf("marker -1 0 1", StringComparison.Ordinal)] = 0xFF;
+            return bytes;
+        });
+        if (OperatingSystem.IsWindows() || Environment.IsPrivilegedProcess) cases.CannotAnswer("saving/over a manifest/that nobody may read");
+        else Spoiled("that nobody may read", path => { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.None); });
         Case("a hash that is null", _ => """{"formatVersion":1,"id":"x","regions":[{"rx":1,"rz":0,"hash":null}]}""");
     }
 }

@@ -74,11 +74,26 @@ internal static partial class SaveScripts
             c.Load("loaded");
         });
 
-        foreach (float value in (float[])[0f, -0f, 1f, -1f, 0.1f, 1f / 3f, 1e-7f, 1.5e-10f, 9.999999e20f, 1e21f, 16777216f, 123456.79f, float.MaxValue, float.MinValue, 1.17549435E-38f])
+        foreach (float value in (float[])[0f, -0f, 1f, -1f, 0.1f, 1f / 3f, 1e-7f, 1.5e-10f, 1e-5f, 9.9e-5f, 1e-4f, 123456.79f, 16777216f, 999999900f, 1e9f, 1e15f, 9.999999e20f, 1e21f, float.MaxValue, float.MinValue, 1.17549435E-38f])
             Case($"float/{value.ToString("R", CultureInfo.InvariantCulture)}", c => Number(c, value));
         Case("float/smallest", c => Number(c, float.Epsilon));
         Case("float/a high NaN", c => Number(c, BitConverter.Int32BitsToSingle(0x7fc00123)));
         Case("float/infinity", c => Number(c, float.PositiveInfinity));
+
+        Case("float/three hundred layers of random numbers", c =>
+        {
+            TileWorldDocument doc = One();
+            var dice = new SaveDice(77);
+            float Above() => dice.Number() is var number && number != 0f ? Math.Abs(number) : 1f;
+            for (int i = 0; i < 300; i++)
+            {
+                float one = Above(), other = Above();
+                doc.SetFoliageLayer(new TileFoliageLayer($"{i}", 0, dice.Number(), dice.Number(), Above(), 1, 1, [1], i, Above(), Math.Min(one, other), Math.Max(one, other), dice.Number(),
+                    [new TileFoliageArchetype("a", Above())], doorClearance: Math.Abs(dice.Number()), edgeFade: Math.Abs(dice.Number())));
+            }
+            c.Save("saved", doc);
+            c.Load("loaded");
+        });
 
         Case("integers", c =>
         {

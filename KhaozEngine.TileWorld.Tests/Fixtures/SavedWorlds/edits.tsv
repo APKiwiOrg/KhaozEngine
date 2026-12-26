@@ -1,3 +1,77 @@
+edits/a marker name in two regions, the first one added again/both	saved
+edits/a marker name in two regions, the first one added again/both/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name in two regions, the first one added again/both/regions/r_0_0.json	written 99 fa088761c656c87fd36ae4498e74107280fdd6ab1a2d486d6aecd35b48b4c699
+edits/a marker name in two regions, the first one added again/both/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name in two regions, the first one added again/both/regions/r_1_0.json	written 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863
+edits/a marker name in two regions, the first one added again/both/world.json	written 2723 69d0d67da6ab070245ed15842c209e8bdda246b6ac4258695e519bf364739903
+edits/a marker name in two regions, the first one added again/loaded	loads 306244c71e4829415965ff70b9f3efcaaefbfa68d9af00eb4127047d10ba16e3, saved again the same
+edits/a marker name in two regions, the first one added again/removed	saved
+edits/a marker name in two regions, the first one added again/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name in two regions, the first one added again/removed/regions/r_0_0.json	written 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+edits/a marker name in two regions, the first one added again/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name in two regions, the first one added again/removed/regions/r_1_0.json	left 67993 6e5adf5c2c655bdef95372f0bed4c876ba4a60a782cbb7a53ddc55f8f2b16863
+edits/a marker name in two regions, the first one added again/removed/world.json	written 2723 dd97f1836f40af9244073633d72adb04d9cfc931c050c1b423ec1a14af75e512
+edits/a marker name of a region that was deleted/loaded	loads 2f5d5277fc2b6b2d986ebb98bffd4e99aff7abde92d7bbd9d0916ab63c15d007, saved again the same
+edits/a marker name of a region that was deleted/set elsewhere	saved
+edits/a marker name of a region that was deleted/set elsewhere/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was deleted/set elsewhere/regions/r_0_0.json	deleted
+edits/a marker name of a region that was deleted/set elsewhere/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was deleted/set elsewhere/regions/r_1_0.json	written 68001 7137ddd31a2f662f1f0f3254c177643aecfda9e2ea4c438b0b3f52d5856f8188
+edits/a marker name of a region that was deleted/set elsewhere/world.json	written 2607 edb71c6d11b5124d231f4ab1f68f05db4ec6213c4617d3bcd80adefbdf161fd5
+edits/a marker name of a region that was unloaded/loaded	loads f91d81c0c1827eeb10854d6346af6410a62585a3022648e9a44bb2d16ca0f097, saved again the same
+edits/a marker name of a region that was unloaded/set	saved
+edits/a marker name of a region that was unloaded/set elsewhere	saved
+edits/a marker name of a region that was unloaded/set elsewhere/edit	refused TileWorldException MarkerName=gate Reason=MarkerNameInUnloadedRegion Region=(0, 0) Tile=(1, 1, p0)
+edits/a marker name of a region that was unloaded/set elsewhere/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was unloaded/set elsewhere/regions/r_0_0.json	left 51488 dad1910f914bbe244ebc9765155cba4dfba865c40fd39eab2e1363c900884141
+edits/a marker name of a region that was unloaded/set elsewhere/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was unloaded/set elsewhere/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name of a region that was unloaded/set elsewhere/world.json	written 2901 4f503bbc2d36ecc70ef2866a97a8e257af3989f433d0f39cc864ca12ebb443ae
+edits/a marker name of a region that was unloaded/set/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a marker name of a region that was unloaded/set/regions/r_0_0.json	written 51488 dad1910f914bbe244ebc9765155cba4dfba865c40fd39eab2e1363c900884141
+edits/a marker name of a region that was unloaded/set/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a marker name of a region that was unloaded/set/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a marker name of a region that was unloaded/set/world.json	written 2901 4f503bbc2d36ecc70ef2866a97a8e257af3989f433d0f39cc864ca12ebb443ae
+edits/a region that is loaded a second time/changed	saved
+edits/a region that is loaded a second time/changed again	saved
+edits/a region that is loaded a second time/changed again/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a region that is loaded a second time/changed again/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a region that is loaded a second time/changed again/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a region that is loaded a second time/changed again/regions/r_1_0.json	written 67954 29c19ba5628067127cc7f047ab6fd2f45a18b0bdbf49b116958cfd7e512f43f3
+edits/a region that is loaded a second time/changed again/world.json	written 2821 6208c488d8475648ac1eac987ffdc6d730e185e109a9f9eb627204cb5d383b3d
+edits/a region that is loaded a second time/changed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a region that is loaded a second time/changed/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a region that is loaded a second time/changed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a region that is loaded a second time/changed/regions/r_1_0.json	written 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+edits/a region that is loaded a second time/changed/world.json	written 2821 58ecb0e88dd328f68ad024433c3eea8dd9df1b7b4c7d808a57413d24f3e3b4f4
+edits/a region that is loaded a second time/loaded	loads a44ae92d904cf16ffe588ef8e892fb214dd83b7b8d4d2027fc2ace55467f0d3e, saved again the same
+edits/a write that fails on a missing plane, by hand/failed/edit	refused ArgumentOutOfRangeException ParamName=p
+edits/a write that fails on a missing plane, by hand/loaded	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again the same
+edits/a write that fails on a missing plane, by hand/saved	saved
+edits/a write that fails on a missing plane, by hand/saved/regions/r_0_0.json	written 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+edits/a write that fails on a missing plane, by hand/saved/world.json	written 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf
+edits/a write that fails on a missing plane/failed/edit	refused ArgumentOutOfRangeException ParamName=p
+edits/a write that fails on a missing plane/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+edits/a write that fails on a missing plane/saved	saved
+edits/a write that fails on a missing plane/saved/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/a write that fails on a missing plane/saved/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/a write that fails on a missing plane/saved/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/a write that fails on a missing plane/saved/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/a write that fails on a missing plane/saved/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+edits/an object id in two regions/loaded	loads 41e601ba0b35e13efe724b28100c03c5f8a28dea4714ce6a0db326d30af99cf5, saved again the same
+edits/an object id in two regions/removed	saved
+edits/an object id in two regions/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id in two regions/removed/regions/r_0_0.json	written 51519 c7665411775f3f0e4dc307a7f1db3a6152b8c2826130da0ce1f043f906ab9944
+edits/an object id in two regions/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id in two regions/removed/regions/r_1_0.json	written 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id in two regions/removed/world.json	written 2821 92ab7b1d8f41bb8d7fde83a4e503d71934328d40fbc8f4279897e7e8b4bc05a8
+edits/an object id twice in a region/loaded	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+edits/an object id twice in a region/removed	saved
+edits/an object id twice in a region/removed/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+edits/an object id twice in a region/removed/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+edits/an object id twice in a region/removed/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+edits/an object id twice in a region/removed/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+edits/an object id twice in a region/removed/world.json	written 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
 edits/clearance/gone	saved
 edits/clearance/gone/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/clearance/gone/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
@@ -154,6 +228,24 @@ edits/header/tile size/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464
 edits/header/tile size/regions/r_0_0.json	left 69741 486170d7213971ff5eb9603bf72042f8de1c97cf244d88de24e2c2b28431ebda
 edits/header/tile size/regions/r_1_0.json	left 53145 5d8bcf5bedbf052c60c25da3d78b431e0eb4e27d9a707ca67278b9948e5106f4
 edits/header/tile size/world.json	written 2514 5e2a07189131d5e59a4afbec5d5d789fc468161e7b082109d73766cc0ffb468f
+edits/how far a plane is lifted/by -2.125	saved
+edits/how far a plane is lifted/by -2.125/regions/r_0_0.json	written 39689 6f1405fa5f447663777a9d1f7c0d9ca5d2846d67f8538d0d601050496598abaa
+edits/how far a plane is lifted/by -2.125/world.json	written 401 9c5d7b5fa349a0f58978e5a296ec63b261da6d8d201c0a14eea86164a1df8463
+edits/how far a plane is lifted/by -3	saved
+edits/how far a plane is lifted/by -3/regions/r_0_0.json	written 39689 ede72466cf317b029809a51e4f3853d04cd422c724cc30780435bf86a5d9f596
+edits/how far a plane is lifted/by -3/world.json	written 397 28348756ea527c7a4f8dbdf889678e4c9b6d52fca638b3a6a9796b058f2f1e90
+edits/how far a plane is lifted/by 2.125	saved
+edits/how far a plane is lifted/by 2.125/regions/r_0_0.json	new 32874 751abc497f442cf4edb4ffe853a3eabd1d5b8a632824ead0ad21d127fa28b233
+edits/how far a plane is lifted/by 2.125/world.json	new 400 ec55a6762059993a68423f09c88b78bb242fe999ddc95f9f2b71431caf26fdda
+edits/how far a plane is lifted/by 2.135	saved
+edits/how far a plane is lifted/by 2.135/regions/r_0_0.json	written 32869 e612eb324e458b9b71f448fa971beda2985026b15900002d5efc140c239f17a5
+edits/how far a plane is lifted/by 2.135/world.json	written 400 28e0e2047a4dde75c0db085f30e2f1570521a96429d588e1524ee7ff57b7e846
+edits/how far a plane is lifted/by 3	saved
+edits/how far a plane is lifted/by 3/regions/r_0_0.json	written 32869 a8ef790d5de7d58969031e4ed81657495dd89084d58f0fe1132775d161f98726
+edits/how far a plane is lifted/by 3/world.json	written 396 b1676ab3dd44ef335200a82bb040aedd497e8d828bcfd44484cd5e13c15dbef7
+edits/how far a plane is lifted/by 400	saved
+edits/how far a plane is lifted/by 400/regions/r_0_0.json	written 32869 17f961fc744b1867542598cd04f61e1489f99de5ef0e85acab4a8b10a661fe00
+edits/how far a plane is lifted/by 400/world.json	written 398 2aa896bb34c4238a98d335ee7c7d499306b2ee5226d7b221c9561ad10e461551
 edits/layers in place/changed and marked clean	saved
 edits/layers in place/changed and marked clean/regions/r_-1_0.json	left 67773 396decc04de81b84d70c2d5464b1caacf6f701345c26b298dbac04b0093bf2c3
 edits/layers in place/changed and marked clean/regions/r_0_0.json	left 52094 3c30a13c1ebc7b821efb479867c0e091d107f6d85fcd70def58ba2422a9bef9e

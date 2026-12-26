@@ -38,6 +38,20 @@ stopped/at a new region between two old ones/the next save/regions/r_0_1.json	le
 stopped/at a new region between two old ones/the next save/regions/r_1_0.json	new 62 115f9ab43d77a2bc931ed329d479fc77feb5d7a0c5ce31f93e020e3839234783
 stopped/at a new region between two old ones/the next save/world.json	written 2254 f79095379e403ea2a4a4fc59c10d44018ae82ab9c03a2008df62cba3fc241bf1
 stopped/at a new region between two old ones/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
+stopped/at a region, with another one deleted/loaded	loads 3819152685db0210969652c4724172b7292783b2fb75545f8db6fdb93c71f76d, saved again the same
+stopped/at a region, with another one deleted/stopped	refused by the system
+stopped/at a region, with another one deleted/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/at a region, with another one deleted/stopped/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/at a region, with another one deleted/stopped/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+stopped/at a region, with another one deleted/stopped/regions/r_1_0.json/	empty folder
+stopped/at a region, with another one deleted/stopped/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+stopped/at a region, with another one deleted/the next save	saved
+stopped/at a region, with another one deleted/the next save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+stopped/at a region, with another one deleted/the next save/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+stopped/at a region, with another one deleted/the next save/regions/r_0_1.json	deleted
+stopped/at a region, with another one deleted/the next save/regions/r_1_0.json	new 67954 e1bbb3edf3328b4f5e29a8c34fd6fc0556c947beaf65fb9ac5cbbf6bd0af8958
+stopped/at a region, with another one deleted/the next save/world.json	written 2476 4c89fdf750485c56dc7f4e3b43481366594855b65c2898b39fdcfb73163778e8
+stopped/at a region, with another one deleted/what a load says	refused TileWorldException ActualHash=d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d ExpectedHash=8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4 Reason=RegionHashMismatch Region=(0, 0) SourceName=/world/regions/r_0_0.json
 stopped/behind a region that was removed and added again/loaded	loads 3e8a217ea3fd43fd4914f255e7e9874ed5a0d90bb48dadca84aee253ab4705f1, saved again the same
 stopped/behind a region that was removed and added again/stopped	refused by the system
 stopped/behind a region that was removed and added again/stopped/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350

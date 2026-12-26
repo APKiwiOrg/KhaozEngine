@@ -988,6 +988,7 @@ base/generated/saved/regions/r_0_0.json	new 73347 0e54474f2e263e034757caa71feb23
 base/generated/saved/regions/r_1_0.json	new 96877 dc3f55161a2a321f253d59862d89a2fc31a4b610b959bed38f229bde211c8738
 base/generated/saved/world.json	new 3346 866effc04cd8a9414f8407c3b71d86eeff5311ab9369ba799cf4f42fa60cbdaf
 base/last region with an object/saved	refused InvalidOperationException
+base/last region with an object/saved/	no folder
 base/small/loaded	loads 4f0a2417362e631048a38110e5065b8021d6d6a37f72cacf9a0aa23d45da9eb6, saved again the same
 base/small/prefab	saved
 base/small/prefab/prefab.json	new 491 a20a68145c5bf579321506075ffaa11cd7a20358e4bbeb341c79dd548f565e0e

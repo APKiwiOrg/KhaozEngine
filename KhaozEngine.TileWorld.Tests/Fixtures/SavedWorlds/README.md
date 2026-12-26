@@ -14,20 +14,48 @@ checkout and compares every file of every save with them.
 
 - `<group>/<case>/<step>` says `saved`, or how the save was refused: type, reason and members, never the message.
 - `<group>/<case>/<step>/<file>` says what became of the file, its length and its SHA-256. `new` was not there before,
-  `written` was replaced, `left` was not touched, `deleted` is gone. Every file gets an old time before the save, so the
-  clock has no say.
+  `written` was replaced, `left` was not touched, `deleted` is gone. Every path gets an old time of its own before the
+  save, so the clock has no say, and a file that got the name of another one counts as written.
+- `<step>/` says `no folder` or `empty folder` when a save leaves nothing at all.
 - A step that loads says the world hash, and whether the loaded world saves to the same files.
 - `refused by the system` stands for a failed write or delete. Windows and Unix throw different types for the same
   obstacle, and the writer treats them the same.
 - `walks.tsv` has one digest for each step of a walk, over all its rows.
-- A case that a system cannot build stays open there. Linux locks a single file only for an administrator, and an
-  administrator on Unix cannot be kept out of a folder.
+- A script that breaks off answers `script stopped`, which fails the test even where the frozen engine said the same.
+
+## Open cases
+
+A case that a system cannot build stays open there. The test knows the list of each system and fails when it is another
+one, and it writes the open cases to its output.
+
+| Case | Open |
+|---|---|
+| Two of `stopped` with one locked file | On Linux, where only an administrator can lock a file |
+| Three of `stopped` with a closed folder | For an administrator on Unix, whom no folder keeps out |
+| `saving/over a manifest/that nobody may read` | For an administrator on Unix, and on Windows |
+| `saving/rights of a new file` | On Windows, which has no such rights |
+| `saving/a folder that is a link` | On Windows without administrator rights, which a link needs there |
+
+One rule has no row at all. A save that deletes a file and then renames the new one into its place leaves the same files
+as a save that replaces it in one step. Only a process that dies between the two shows the difference, so that rule needs
+a test that kills the process.
 
 ## A test fails
 
 The message names the first rows with both answers. A saved world that changed is a fault until somebody decides
 otherwise. If the change is meant, add its rows to `wanted.tsv`. A wanted row whose answers do not come fails as well, so
-the list cannot go stale. `no answer` stands for a row that one side does not have.
+the list cannot go stale. `no answer` stands for a row that one side does not have. A comment above each entry says why it
+is wanted.
+
+A file that every finished save of a world is meant to leave, such as a lock file, has one line for all of them:
+
+```
+*/<name> <tab> no answer <tab> empty file
+```
+
+The name is exact and the file lies directly in the world. It has to be there after every finished save of a world, empty,
+`new` the first time and `left` afterwards. A walk leaves it out of its digest, so the digests stay those of the frozen
+engine.
 
 Never write a `<group>.tsv` with the engine of this checkout. A new script needs an answer of the frozen engine, so the
 scripts use only what both engines have in public: they compile in the test project of that commit too.

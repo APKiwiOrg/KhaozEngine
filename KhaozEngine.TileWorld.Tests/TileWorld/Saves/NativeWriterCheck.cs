@@ -158,7 +158,7 @@ internal sealed class NativeWriterCheck
 
     void Compare(StartedSave save, string file, byte[] managed, TileFileBytes native)
     {
-        string key = $"{save.Key}/{Path.GetRelativePath(save.Folder, file).Replace('\\', '/')}";
+        string key = SaveReceipt.Escape($"{save.Key}/{Path.GetRelativePath(save.Folder, file).Replace('\\', '/')}");
         if (!_files.TryAdd(key, native.Hash)) throw new InvalidOperationException($"{key} is compared twice");
         Same(key, managed, native);
     }

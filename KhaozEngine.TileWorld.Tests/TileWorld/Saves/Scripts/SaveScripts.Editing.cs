@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using KhaozEngine.TileWorld;
 using KhaozEngine.TileWorld.Editing;
@@ -7,7 +8,6 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 
 internal static partial class SaveScripts
 {
-    // Each command of the editor: done, taken back, done again, with a save after each.
     static void Editing(SaveCases cases, string format1)
     {
         TileWorldCatalogs catalogs = SaveWorlds.Catalogs(); // Shared by all cases, which only read it.
@@ -85,6 +85,20 @@ internal static partial class SaveScripts
             editing.Undo();
             c.Save("back to the start", editing.Document);
         });
+        Script("an undo that fails", (c, editing) =>
+        {
+            editing.Execute(new SetTilesCommand(new TileRect(1, 1, 1, 1), 0, 5, null, null, null, null));
+            editing.SealGesture();
+            editing.Execute(new CompositeCommand("Group", [new SetTilesCommand(new TileRect(2, 2, 1, 1), 0, 2, null, null, null, null),
+                new FailsOnce(new SetTilesCommand(new TileRect(3, 3, 1, 1), 0, 3, null, null, null, null)), new SetTilesCommand(new TileRect(4, 4, 1, 1), 0, 4, null, null, null, null)]));
+            c.Save("done", editing.Document);
+            c.Try("failed", () => editing.Undo());
+            c.Save("failed", editing.Document);
+            c.Try("undone again", () => editing.Undo());
+            c.Save("undone again", editing.Document);
+            c.Try("done again", () => editing.Redo());
+            c.Save("done again", editing.Document);
+        });
         Script("undone past a save", (c, editing) =>
         {
             for (ushort i = 1; i < 5; i++)
@@ -106,5 +120,26 @@ internal static partial class SaveScripts
             c.Save("the region is back", editing.Document);
             c.Load("loaded");
         });
+    }
+
+    // Its first undo stops before it takes anything back.
+    sealed class FailsOnce(ITileCommand inner) : ITileCommand
+    {
+        bool _failed;
+
+        public string Label => inner.Label;
+        public IEnumerable<TileDirtyRect> DirtyRects => inner.DirtyRects;
+        public void Apply(TileWorldDocument doc) => inner.Apply(doc);
+        public bool TryMerge(ITileCommand next) => false;
+
+        public void Revert(TileWorldDocument doc)
+        {
+            if (!_failed)
+            {
+                _failed = true;
+                throw new NotSupportedException();
+            }
+            inner.Revert(doc);
+        }
     }
 }

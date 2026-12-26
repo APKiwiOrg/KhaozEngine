@@ -209,6 +209,7 @@ internal static partial class SaveScripts
             edit("no rules and no root", () => doc.SetClearance(new TileClearanceSettings("")));
             edit("gone", () => doc.SetClearance(null));
         });
+        DocumentRules(cases);
         cases.Add("edits/planes", c =>
         {
             var doc = new TileWorldDocument { Id = "planes", PlaneCount = 7 };

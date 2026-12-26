@@ -10,7 +10,7 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 /// <summary>A save that is about to start: the key of its answer, its folder, and the world or the prefab that it saves.</summary>
 internal sealed record StartedSave(string Key, string Folder, object? Saved);
 
-/// <summary>The answers of one run over saved worlds. A key answers once. Several cases can add at a time.</summary>
+/// <summary>The answers of one run over saved worlds, one for each key, from several cases at a time.</summary>
 internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 {
     /// <summary>The last part of a key whose answer belongs to one operating system.</summary>
@@ -24,7 +24,7 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
     /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
     public Func<StartedSave, Action<Exception?>>? Observer { get; init; }
 
-    /// <summary>Cases that this system cannot build. The rows below them stay open.</summary>
+    /// <summary>Cases that this system cannot build, so that the rows below them stay open.</summary>
     public IReadOnlyList<string> Unavailable => _unavailable;
 
     public void Add(string key, string answer)
@@ -32,6 +32,9 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
         lock (_answers)
             if (!_answers.TryAdd(Escape(key), Escape(answer))) throw new InvalidOperationException($"{key} is answered twice");
     }
+
+    /// <summary>The scripts that broke off, whose later rows nobody has.</summary>
+    public static string[] Stopped(IReadOnlyDictionary<string, string> answers) => [.. answers.Keys.Where(key => key.EndsWith("/" + SaveCase.Stopped, StringComparison.Ordinal))];
 
     public void CannotAnswer(string key) => _unavailable.Add(Escape(key));
 
@@ -56,7 +59,8 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
     static string FixtureKey(KeyValuePair<string, string> row) =>
         row.Key.StartsWith("walks/", StringComparison.Ordinal) ? string.Join('/', row.Key.Split('/').Take(3)) : row.Key;
 
-    static string Escape(string text)
+    /// <summary>Text as a row holds it, in ASCII and on one line.</summary>
+    public static string Escape(string text)
     {
         var escaped = new StringBuilder(text.Length);
         foreach (char c in text)

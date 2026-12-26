@@ -58,6 +58,19 @@ internal static partial class SaveScripts
             c.Try("null planes", () => TilePrefabFile.Save(new TilePrefab { Planes = null! }, c.Folder("prefabs/null.json")));
             c.Try("no prefab", () => TilePrefabFile.Save(null!, c.Folder("prefabs/null.json")));
             c.SavePrefab("a folder below", new TilePrefab { Name = "deep" }, "a/b/deep.json");
+            c.SavePrefab("null rows", new TilePrefab { Name = "nulls", Width = 1, Height = 1, PlaneCount = 1, Planes = [null], Objects = [null!], Markers = [null!] });
+            c.LoadPrefab("null rows loaded");
+        });
+        Case("letters of other languages", c => c.SavePrefab("saved", new TilePrefab { Name = "house" }, "h\u00e4user \u4e16\u754c/\u5bb6.json"));
+        Case("a file name and no folder", c =>
+        {
+            string name = $"saves-{Guid.NewGuid():N}.json";
+            try
+            {
+                c.Try("saved", () => TilePrefabFile.Save(new TilePrefab { Name = "bare" }, name));
+                c.Answer("in the current folder", File.Exists(name) ? c.Described(name) : "no file");
+            }
+            finally { File.Delete(name); }
         });
         Case("stopped", c =>
         {

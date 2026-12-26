@@ -35,7 +35,7 @@ internal static class SaveObstacle
         return new Undo(() => { if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(folder, open); });
     }
 
-    /// <summary>One file cannot be replaced or deleted, and everything beside it can.</summary>
+    /// <summary>One file cannot be replaced or deleted, while everything beside it can.</summary>
     public static IDisposable LockFile(string path)
     {
         if (OperatingSystem.IsWindows())
@@ -48,6 +48,13 @@ internal static class SaveObstacle
         return new Undo(() => { if (OperatingSystem.IsMacOS()) SetFlags(path, 0); });
     }
 
+    /// <summary>Gives a file a second name, which keeps the old bytes when the first one gets another file.</summary>
+    public static void SecondName(string path, string second)
+    {
+        if (OperatingSystem.IsWindows() ? !CreateHardLink(second, path, 0) : HardLink(path, second) != 0)
+            throw new IOException($"no second name for a file, error {Marshal.GetLastPInvokeError()}");
+    }
+
     [SupportedOSPlatform("macos")]
     static void SetFlags(string path, uint flags)
     {
@@ -56,6 +63,12 @@ internal static class SaveObstacle
 
     [DllImport("libc", EntryPoint = "chflags", SetLastError = true)]
     static extern int ChangeFlags([MarshalAs(UnmanagedType.LPUTF8Str)] string path, uint flags);
+
+    [DllImport("libc", EntryPoint = "link", SetLastError = true)]
+    static extern int HardLink([MarshalAs(UnmanagedType.LPUTF8Str)] string path, [MarshalAs(UnmanagedType.LPUTF8Str)] string second);
+
+    [DllImport("kernel32", EntryPoint = "CreateHardLinkW", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateHardLink(string second, string path, nint security);
 
     sealed class Undo(Action undo) : IDisposable
     {

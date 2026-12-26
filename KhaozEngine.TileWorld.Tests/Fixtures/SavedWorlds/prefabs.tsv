@@ -1,3 +1,6 @@
+prefabs/a file name and no folder/in the current folder	118 e113533f1027ba1a8dc8bf0e5699c95573ef834fab386f71ea12e48d83aaa8dd
+prefabs/letters of other languages/saved	saved
+prefabs/letters of other languages/saved/h\u00e4user \u4e16\u754c/\u5bb6.json	new 119 0b6d76b8509a0bff51050e94639aebd3b8082b25a8b4da3be9f949a2110b388e
 prefabs/made by hand/a folder below	saved
 prefabs/made by hand/a folder below/a/b/deep.json	new 118 884d03754bd6ff2e3bd5c89ca141768353cae527702413e83138e7ce668dc9db
 prefabs/made by hand/a folder below/again-prefab.json	left 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505
@@ -12,6 +15,11 @@ prefabs/made by hand/null lists loaded, saved again/again-prefab.json	new 124 72
 prefabs/made by hand/null lists loaded, saved again/prefab.json	left 76 4fb00b2e7ce89c505fac7d6b6b11b917b0ea3bf5f72c875256cf317a27d033e9
 prefabs/made by hand/null lists/prefab.json	written 76 4fb00b2e7ce89c505fac7d6b6b11b917b0ea3bf5f72c875256cf317a27d033e9
 prefabs/made by hand/null planes/edit	refused ArgumentNullException ParamName=source
+prefabs/made by hand/null rows	saved
+prefabs/made by hand/null rows loaded	refused NullReferenceException
+prefabs/made by hand/null rows/a/b/deep.json	left 118 884d03754bd6ff2e3bd5c89ca141768353cae527702413e83138e7ce668dc9db
+prefabs/made by hand/null rows/again-prefab.json	left 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505
+prefabs/made by hand/null rows/prefab.json	written 155 114590c8c5eef1ec08c491cbae2a9818f3dbea981e892e272decc79b217674e3
 prefabs/made by hand/odd numbers	saved
 prefabs/made by hand/odd numbers loaded	refused TileWorldException Height=2147483647 PrefabName=odd Reason=PrefabSizeNonPositive SourceName=/prefabs/prefab.json Width=-1
 prefabs/made by hand/odd numbers/again-prefab.json	left 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505

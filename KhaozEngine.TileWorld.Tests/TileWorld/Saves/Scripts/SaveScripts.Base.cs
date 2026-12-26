@@ -160,8 +160,7 @@ internal static partial class SaveScripts
 
     static string Reason(Exception thrown) => $"refused {(thrown as TileWorldException)?.Reason?.ToString() ?? thrown.GetType().Name}";
 
-    /// <summary>What every world has to go through, whoever made it: loaded, saved whole and unchanged, one edit of each kind,
-    /// and once more with half of it left on the disk.</summary>
+    /// <summary>What every world has to go through, whoever made it.</summary>
     public static void AnyWorld(SaveCase c, TileWorldDocument made)
     {
         TileWorldFile.Save(made, c.World);

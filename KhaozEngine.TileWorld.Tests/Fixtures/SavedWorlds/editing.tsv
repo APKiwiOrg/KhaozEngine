@@ -10,6 +10,23 @@ editing/a drag is one step/dragged	saved
 editing/a drag is one step/dragged/regions/r_0_0.json	written 46007 eb4dbcc4959a9321d45b03cb595a2c84e12d75094144a3895c19c996cd7fe6e6
 editing/a drag is one step/dragged/regions/r_1_0.json	written 64004 a9632243ee1292cb46fdf2da14c1681231336e409ee8baca8477dbdcd5905d43
 editing/a drag is one step/dragged/world.json	written 2252 5711b53a495cfd8b5d4cfc4775197f3d73e64d36e5d097f6b54e1cfa25f56349
+editing/an undo that fails/done	saved
+editing/an undo that fails/done again	saved
+editing/an undo that fails/done again/regions/r_0_0.json	written 46091 f868e699d3900bf5da38af5808b686459eaef2c30f50d51f3c8497cb91363bf6
+editing/an undo that fails/done again/regions/r_1_0.json	left 63920 fe71715ea21ec5718707aa79b412b697ed556b56397b67c854b05e710d1afa71
+editing/an undo that fails/done again/world.json	written 2252 3ec61aae2825d29d4c7d24631bc2e18d4be6a09ddaa754974bf65e06e906b255
+editing/an undo that fails/done/regions/r_0_0.json	written 46091 31a684e69408107805c8e01d936a7a65633218366fb2f42635ebefe4b4c46830
+editing/an undo that fails/done/regions/r_1_0.json	left 63920 fe71715ea21ec5718707aa79b412b697ed556b56397b67c854b05e710d1afa71
+editing/an undo that fails/done/world.json	written 2252 07e4b1c857cf65c1358fd4b1f450166776b0731732d07d9667b43d6ad7144950
+editing/an undo that fails/failed	saved
+editing/an undo that fails/failed/edit	refused NotSupportedException
+editing/an undo that fails/failed/regions/r_0_0.json	written 46091 f868e699d3900bf5da38af5808b686459eaef2c30f50d51f3c8497cb91363bf6
+editing/an undo that fails/failed/regions/r_1_0.json	left 63920 fe71715ea21ec5718707aa79b412b697ed556b56397b67c854b05e710d1afa71
+editing/an undo that fails/failed/world.json	written 2252 3ec61aae2825d29d4c7d24631bc2e18d4be6a09ddaa754974bf65e06e906b255
+editing/an undo that fails/undone again	saved
+editing/an undo that fails/undone again/regions/r_0_0.json	written 46091 6116d44f44ffa307cb5492ba073e5a6b3c8d825f81ba4cda56d9550606d7e74f
+editing/an undo that fails/undone again/regions/r_1_0.json	left 63920 fe71715ea21ec5718707aa79b412b697ed556b56397b67c854b05e710d1afa71
+editing/an undo that fails/undone again/world.json	written 2252 93df4ebfc794b01f5362ce9af12764a3b72f299f172810433279ac0962e52763
 editing/clearance/done	saved
 editing/clearance/done again	saved
 editing/clearance/done again/regions/r_0_0.json	left 46091 ac46e70b0bd6724881487f469671680988293c7d973b43d876f295537cd6cde8

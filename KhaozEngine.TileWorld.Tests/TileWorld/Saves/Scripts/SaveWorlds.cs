@@ -7,7 +7,7 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 /// <summary>The worlds that the scripts save, the same bytes on every machine and every engine.</summary>
 internal static class SaveWorlds
 {
-    /// <summary>Shapes with every footprint and collision that an edit can meet. They are never saved.</summary>
+    /// <summary>Shapes with every footprint and collision that an edit can meet.</summary>
     public static TileWorldCatalogs Catalogs() => TileWorldCatalogs.LoadJson("""
         {
           "materials": [
@@ -48,7 +48,7 @@ internal static class SaveWorlds
 
     public static TilePrefab SmallPrefab() => TilePrefabs.Extract(Small(), Catalogs(), new TileRect(3, -61, 4, 3), 0, 1, name: "corner");
 
-    /// <summary>Regions with random tiles, objects and markers. Each call with the same seed gives the same world.</summary>
+    /// <summary>Regions with random tiles, objects and markers, the same for the same seed.</summary>
     public static TileWorldDocument Generated(ulong seed, int planes, params RegionCoord[] regions)
     {
         var dice = new SaveDice(seed);

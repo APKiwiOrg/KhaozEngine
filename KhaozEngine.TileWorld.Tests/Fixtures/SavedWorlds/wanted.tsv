@@ -1,1 +1,14 @@
 # Differences that a change is meant to make: key, control answer, candidate answer, separated by tabs.
+# An undo that throws keeps its step, and the next undo goes on where it stopped. The frozen engine lost the step and
+# took back the one before it.
+editing/an undo that fails/done again/regions/r_0_0.json	written 46091 f868e699d3900bf5da38af5808b686459eaef2c30f50d51f3c8497cb91363bf6	written 46091 31a684e69408107805c8e01d936a7a65633218366fb2f42635ebefe4b4c46830
+editing/an undo that fails/done again/world.json	written 2252 3ec61aae2825d29d4c7d24631bc2e18d4be6a09ddaa754974bf65e06e906b255	written 2252 07e4b1c857cf65c1358fd4b1f450166776b0731732d07d9667b43d6ad7144950
+editing/an undo that fails/undone again/regions/r_0_0.json	written 46091 6116d44f44ffa307cb5492ba073e5a6b3c8d825f81ba4cda56d9550606d7e74f	written 46091 6566e97deb9a63b849b9309206dc482a6aca7c5fb56c0e41aad27cb680eed28b
+editing/an undo that fails/undone again/world.json	written 2252 93df4ebfc794b01f5362ce9af12764a3b72f299f172810433279ac0962e52763	written 2252 0e43e10b29762f92e302710134c7d26bd9bc8627d693bdfa2e4c926c26b52729
+# A write to a plane that is not there changes nothing, so the save leaves the file of the region alone. The frozen engine
+# marked the region as changed before it refused the write.
+edits/a write that fails on a missing plane/saved/regions/r_0_0.json	written 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+# The same with a file that somebody wrote by hand: it stays as it is until something in it changes.
+edits/a write that fails on a missing plane, by hand/loaded	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again the same	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again differs in regions/r_0_0.json (57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910), world.json (395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf)
+edits/a write that fails on a missing plane, by hand/saved/regions/r_0_0.json	written 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910	left 68 02d68c24709b6e2f10e936f44d02b89c6828afcebcb9b0b8df1d91e0958b68e1
+edits/a write that fails on a missing plane, by hand/saved/world.json	written 395 831055fcc1b6377c9c88345ed31ebf84686d76b4f5379912b12c69d418d4e3bf	written 395 0bab4814ebe9bf49a6bcc1f5d4679e81ab42175f83ef4c94cd235ca5d5ec0536

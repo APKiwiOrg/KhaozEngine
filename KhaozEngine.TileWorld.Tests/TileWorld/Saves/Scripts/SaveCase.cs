@@ -8,14 +8,18 @@ using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
-/// <summary>One script over folders of its own. It records what each save leaves on the disk.</summary>
+/// <summary>One script over folders of its own, with a record of what each save leaves on the disk.</summary>
 internal sealed partial class SaveCase
 {
+    /// <summary>The last part of the key of a script that did not come to its end.</summary>
+    public const string Stopped = "script stopped";
+
     static readonly DateTime Old = new(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
 
     readonly SaveReceipt _receipt;
     readonly string _key, _root;
     readonly Dictionary<string, string> _known = new(StringComparer.Ordinal); // What a file holds, as long as its old time stands.
+    readonly Dictionary<string, DateTime> _times = new(StringComparer.Ordinal); // An old time for each path: a rename takes the time along.
 
     int _loads;
 
@@ -26,7 +30,7 @@ internal sealed partial class SaveCase
         string root = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try { script(new SaveCase(receipt, key, root)); }
-        catch (Exception thrown) { receipt.Add($"{key}/script stopped", SaveRefusal.Describe(thrown, root)); }
+        catch (Exception thrown) { receipt.Add($"{key}/{Stopped}", SaveRefusal.Describe(thrown, root)); }
         finally
         {
             try { Directory.Delete(root, recursive: true); }
@@ -44,7 +48,7 @@ internal sealed partial class SaveCase
 
     public void Answer(string step, string answer) => _receipt.Add($"{_key}/{step}", answer);
 
-    /// <summary>Runs an edit. Only a refusal gets a row, the save after it shows the rest.</summary>
+    /// <summary>Runs an edit and records it only when it is refused.</summary>
     public void Try(string step, Action edit)
     {
         try { edit(); }
@@ -57,8 +61,7 @@ internal sealed partial class SaveCase
     public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
         Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)), saved: prefab);
 
-    /// <summary>Runs a save and records its answer and each file: new, written, left alone or deleted. Every file gets the
-    /// same old time first, so the clock has no say.</summary>
+    /// <summary>Runs a save and records its answer and what became of each file: new, written, left alone or deleted.</summary>
     public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null, object? saved = null)
     {
         string root = Folder(folder);
@@ -66,9 +69,9 @@ internal sealed partial class SaveCase
         foreach (FileInfo file in Entries(root).OfType<FileInfo>())
         {
             before.Add(file.FullName);
-            if (file.LastWriteTimeUtc == Old) continue;
+            if (file.LastWriteTimeUtc == TimeOf(file.FullName)) continue;
             _known.Remove(file.FullName);
-            file.LastWriteTimeUtc = Old;
+            file.LastWriteTimeUtc = TimeOf(file.FullName);
         }
         Action<Exception?>? ended = _receipt.Observer?.Invoke(new($"{_key}/{step}", root, saved));
         Exception? refusal = null;
@@ -86,6 +89,7 @@ internal sealed partial class SaveCase
             }
         }
         FileSystemInfo[] after = Entries(root);
+        if (after.Length == 0) Answer($"{step}/", Directory.Exists(root) ? "empty folder" : "no folder");
         HashSet<string?> filled = [.. after.Select(entry => Path.GetDirectoryName(entry.FullName))];
         foreach (FileSystemInfo entry in after)
         {
@@ -95,7 +99,7 @@ internal sealed partial class SaveCase
                 if (!filled.Contains(entry.FullName)) Answer(name + "/", "empty folder");
                 continue;
             }
-            bool left = file.LastWriteTimeUtc == Old;
+            bool left = file.LastWriteTimeUtc == TimeOf(file.FullName);
             if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
             Answer(name, $"{(!before.Remove(file.FullName) ? "new" : left ? "left" : "written")} {_known[file.FullName]}");
         }
@@ -149,7 +153,12 @@ internal sealed partial class SaveCase
         return File.Exists(path) ? Described(File.ReadAllBytes(path)) : "no file";
     }
 
+    /// <summary>The length and the hash of a file, as a row says them.</summary>
+    public string Described(string path) => Described(File.ReadAllBytes(path));
+
     string Described(byte[] bytes) => string.Create(CultureInfo.InvariantCulture, $"{bytes.Length} {_receipt.Digest(bytes)}");
+
+    DateTime TimeOf(string path) => _times.TryGetValue(path, out DateTime time) ? time : _times[path] = Old.AddSeconds(2 * _times.Count);
 
     static FileSystemInfo[] Entries(string root)
     {

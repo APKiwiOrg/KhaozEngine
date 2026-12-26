@@ -39,6 +39,17 @@ internal static partial class SaveScripts
             SaveObstacle.Folder(c.RegionFile(1, 0));
             StopAndGoOn(c, doc, () => Directory.Delete(c.RegionFile(1, 0)));
         });
+        // What was deleted goes after the regions, so a stop at a region leaves its file.
+        Case("at a region, with another one deleted", c =>
+        {
+            TileWorldDocument doc = Four();
+            TileWorldFile.Save(doc, c.World);
+            doc.SetUnderlay(0, 0, 0, 5);
+            doc.SetUnderlay(64, 0, 0, 5);
+            doc.DeleteRegion(North);
+            SaveObstacle.Folder(c.RegionFile(1, 0));
+            StopAndGoOn(c, doc, () => Directory.Delete(c.RegionFile(1, 0)));
+        });
         // Regions are written in the order the document holds them, which only a stopped save shows.
         Case("behind a region that was removed and added again", c =>
         {

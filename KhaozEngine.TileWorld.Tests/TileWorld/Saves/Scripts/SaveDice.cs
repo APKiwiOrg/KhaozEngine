@@ -1,3 +1,5 @@
+using System;
+
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
 /// <summary>Random numbers that are the same on every runtime (SplitMix64).</summary>
@@ -8,6 +10,13 @@ internal sealed class SaveDice(ulong seed)
     public int Next(int below) => (int)(Next() % (ulong)below);
 
     public int Next(int from, int to) => from + Next(to - from);
+
+    /// <summary>Random bits that are a finite number.</summary>
+    public float Number()
+    {
+        while (true)
+            if (BitConverter.UInt32BitsToSingle((uint)Next()) is var number && float.IsFinite(number)) return number;
+    }
 
     public bool OneIn(int count) => Next(count) == 0;
 

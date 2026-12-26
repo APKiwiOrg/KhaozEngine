@@ -38,7 +38,7 @@ case "$*" in
 --show-sdk-version) echo 26.0 ;;
 "-t deps") exec cat deps.txt ;;
 "-t targets all") exec sed -n 's/^build \\([^ ]* [^ ]*\\).*/\\1/p' build.ninja ;;
-*) exec {python} -B {toolchain} {name} "$@" ;;
+*) exec {python} -B -E -S {toolchain} {name} "$@" ;;
 esac
 """
 LINTER = """#!/bin/sh

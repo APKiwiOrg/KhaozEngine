@@ -52,6 +52,10 @@ class Selection(GateCase):
 
     def test_a_final_run_lints_every_reader_of_a_header(self):
         self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
+        plan = self.fixture.plan()
+        self.assertEqual({step.name for part in plan.parts for step in part.steps if type(step).__name__ in ("Tidy", "SignedEnums")},
+                         lint("tests/test_render.cpp"))
+        self.assertIn("lint of 1 more sources that read a changed header", plan.notes.later)
         self.fixture.commit("header")
         steps = {name for name in self.selected("HEAD~1", final=True) if name.startswith(("tidy", "signed"))}
         self.assertEqual(steps, lint("src/render/render.cpp", "tests/test_render.cpp"))

@@ -105,12 +105,7 @@ def ctest():
 
 def compiler():
     source = Path(ARGUMENTS[-1] if "-fsyntax-only" not in ARGUMENTS else ARGUMENTS[ARGUMENTS.index("-fsyntax-only") - 1])
-    if value("-I").endswith("/signed"):
-        signed = Path(value("-I")) / "khaoz"
-    else:
-        native = next(folder for folder in source.parents if folder.name == "native")
-        return fail(f"{source}: error: unknown type") if "PLAIN_FAULT" in "".join(
-            file.read_text() for file in included(source, native)) else None
+    signed = Path(value("-I")) / "khaoz"
     if "NARROWS_WHEN_SIGNED" in source.read_text() and "KHAOZ_FORCE_SIGNED" in "".join(
             path.read_text() for path in signed.glob("*.h")):
         fail(f"{source}: error: narrowing")

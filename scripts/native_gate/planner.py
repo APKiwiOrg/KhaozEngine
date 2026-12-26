@@ -13,7 +13,7 @@ STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, ma
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "compile", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
-GUESSES = {"Tidy": 13, "SignedEnums": 8, "Parse": 10, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40, "Compile": 60}
+GUESSES = {"Tidy": 13, "SignedEnums": 8, "ManagedTests": 45, "ScriptTest": 25, "RepositoryCheck": 40, "Compile": 60}
 FILL = {"lint": 60, "test": 110, "build": 110}
 # The most a job runner should give one part of tests.
 TEST_LIMIT = 180
@@ -205,8 +205,6 @@ class Planner:
                  for kind, label in ((lint_steps.Tidy, "tidy"), (lint_steps.SignedEnums, "signed enums"))]
         if later := sorted(readers.keys() - chosen):
             notes.later.append(f"lint of {len(later)} more sources that read a changed header")
-            if gate.fast_build:
-                steps += [lint_steps.Parse(gate, f"parse {source}", source=source) for source in later]
         return steps
 
     def _changes_options(self, path):

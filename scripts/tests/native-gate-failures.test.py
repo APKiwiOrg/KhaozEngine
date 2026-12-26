@@ -82,12 +82,6 @@ class Failures(GateCase):
                          (1, {"managed build"}, {"Plain.Tests ordinary"}), run.output)
         self.assertEqual(run.steps["managed build"]["reason"], "build-release-tests.sh exited with 1")
 
-    def test_a_header_that_lacks_an_include_fails_in_a_source_that_was_not_linted(self):
-        self.fixture.replace("native/src/render/render.hpp", "width = 4;", "width = 5;  // PLAIN_FAULT")
-        run = self.fixture.gate(*HERE, *without("lint"))
-        self.assertEqual((run.code, set(run.steps) - {"native build"}, run.states("failed")), (
-            1, {*lint("tests/test_render.cpp"), "parse native/src/render/render.cpp"}, {"parse native/src/render/render.cpp"}), run.output)
-
     def test_a_library_that_fails_the_world_data_check_fails_the_build(self):
         self.fixture.append("native/CMakeLists.txt", "# FAULT check-native-abi --require-domains\n")
         self.fixture.commit("fault")

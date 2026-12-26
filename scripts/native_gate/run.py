@@ -104,14 +104,11 @@ def list_steps(root, options):
     with run_lock(Path(root) / STATE, "list"):
         gate = Gate(root, options, "list")
         summary = Summary(gate)
-        try:
-            summary.plan = plan = Planner(gate).make()
-        except NeedsBuild:
-            if not native_part(gate).steps[0].receipt():
-                print("native-build: native build\nThe other steps are planned from its dependency log, once it is built")
-                return PASSED
-            gate.trust_build()
-            summary.plan = plan = Planner(gate).make()
+        plan = _plan(gate, lambda: native_part(gate).steps[0].receipt())
+        if plan is None:
+            print("native-build: native build\nThe other steps are planned from its dependency log, once it is built")
+            return PASSED
+        summary.plan = plan
         for part in plan.parts:
             print(f"{part.name} ({part.kind}{', after ' + ', '.join(part.needs) if part.needs else ''})")
             for step in part.steps:
@@ -142,14 +139,21 @@ def run_gate(root, options):
         return summary.code
 
 
-def _run(gate, runner, summary):
+def _plan(gate, build):
+    """Plan a run. Build first when the plan depends on it, and return None when that did not pass."""
     try:
-        plan = Planner(gate).make()
+        return Planner(gate).make()
     except NeedsBuild:
-        if not _build_native(gate, runner, summary):
-            return
+        if not build():
+            return None
         gate.trust_build()
-        plan = Planner(gate).make()
+        return Planner(gate).make()
+
+
+def _run(gate, runner, summary):
+    plan = _plan(gate, lambda: _build_native(gate, runner, summary))
+    if plan is None:
+        return
     built = native_part(gate).steps[0].stamps() if gate.built else None
     summary.plan = plan
     for step, receipt in plan.unchanged:

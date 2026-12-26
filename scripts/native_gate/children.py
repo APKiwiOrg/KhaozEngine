@@ -42,7 +42,7 @@ class Children:
     """
 
     def __init__(self, lock):
-        self._keeper = subprocess.Popen([sys.executable, "-B", __file__], stdin=subprocess.PIPE, pass_fds=[lock.fileno()],
+        self._keeper = subprocess.Popen([sys.executable, "-B", "-E", "-S", __file__], stdin=subprocess.PIPE, pass_fds=[lock.fileno()],
                                         start_new_session=True)
 
     def __enter__(self):

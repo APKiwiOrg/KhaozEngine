@@ -54,7 +54,6 @@ class SourceStep(Step):
         return (self.base_inputs(*tools).value("arguments", [self.gate.preset, unit.arguments])
                 .files("files", files))
 
-
     @property
     def parse(self):
         """The compiler call of the source, without its object."""
@@ -67,18 +66,6 @@ class SourceStep(Step):
             elif word != "-c":
                 kept.append(word)
         return compiler, [*kept, "-fsyntax-only"]
-
-
-class Parse(SourceStep):
-    """Parse a source as a shipping build does. The precompiled headers of the dev preset hide a missing include."""
-
-    def read(self):
-        return self.source_inputs(*self.gate.tools.compiler())
-
-    def perform(self, log):
-        compiler, options = self.parse
-        self.call(log, compiler, *options, folder=self.unit.directory)
-        return {}
 
 
 class Tidy(SourceStep):

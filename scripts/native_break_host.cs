@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.Loader;
 using System.Text.Json;
 using System.Threading;
 using Xunit;
@@ -38,7 +39,15 @@ sealed class NativeBreakHost(string results) : IMessageSink
         }
     }
 
-    static int Main(string[] args)
+    static void Main(string[] args)
+    {
+        // The test dependency manifest omits the runner that the adapter copies beside it.
+        AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(AppContext.BaseDirectory,
+            "xunit.runner.utility.netcoreapp10.dll"));
+        Environment.Exit(Run(args));
+    }
+
+    static int Run(string[] args)
     {
         var sink = new NativeBreakHost(args[1]);
         using var controller = new XunitFrontController(AppDomainSupport.Denied, args[0], shadowCopy: false);

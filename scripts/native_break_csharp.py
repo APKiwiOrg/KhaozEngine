@@ -306,38 +306,21 @@ def build_faults(run, listed, jobs, record):
     return built
 
 
-def matches(entry, full_name, display_name):
-    return entry[1:] in display_name if entry.startswith("~") else entry == full_name
-
-
-@dataclass(frozen=True)
-class TestRun:
-    """The xUnit cases from one entry and how their process ended."""
-
-    rows: list
-    status: int
-    limit: float
-    output: str
-    interrupted: bool = False
-
-    def passed(self, entry):
-        return sum(matches(entry, full, display) for full, display, outcome in self.rows if outcome == "Passed")
-
-    def ending(self, expected):
-        """Return how the tests ended, given how many tests of each entry passed without a fault."""
-        failed = [display for full, display, outcome in self.rows
-                  if outcome == "Failed" and any(matches(entry, full, display) for entry in expected)]
-        if self.status is None:
-            return ending_of(None, self.limit)
-        if self.interrupted:
-            return "crash", HOST_CRASH
-        if failed and self.status == 1:
-            return "failure", failed[0]
-        if self.status or any(outcome != "Passed" for _, _, outcome in self.rows):
-            return "lost", f"exit {self.status}"
-        if short := [entry for entry, count in expected.items() if self.passed(entry) < max(count, 1)]:
-            return "lost", f"no result for {', '.join(short)}"
-        return "passed", ""
+def test_ending(rows, status, interrupted):
+    """Classify the results of the single entry selected by the host."""
+    if status is None:
+        return ending_of(None, LIMIT)
+    if interrupted:
+        return "crash", HOST_CRASH
+    if not rows:
+        return "lost", "no test results"
+    if status == 1:
+        for _, display, outcome in rows:
+            if outcome == "Failed":
+                return "failure", display
+    if status or any(outcome != "Passed" for _, _, outcome in rows):
+        return "lost", f"exit {status}"
+    return "passed", ""
 
 
 def run_test(work, name, entry):
@@ -349,14 +332,15 @@ def run_test(work, name, entry):
     folder = work.folder
     start = time.monotonic()
     status, output = run_limited(
-        ["dotnet", "exec", "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"),
+        ["dotnet", "exec", "--depsfile", str(folder / f"{name}.deps.json"),
+         "--runtimeconfig", str(folder / f"{name}.runtimeconfig.json"),
          str(folder / "native_break_host.dll"), str(folder / f"{name}.dll"), str(results), entry],
         LIMIT, cwd=folder, env=environment)
     elapsed = time.monotonic() - start
     rows = json.loads(results.read_text()) if results.exists() else []
     started = Path(f"{results}.started").exists()
     interrupted = not results.exists() and started and (status in (0, 1) or ending_of(status, LIMIT)[0] == "crash")
-    ending, detail = TestRun(rows, status, LIMIT, output, interrupted).ending({entry: 1})
+    ending, detail = test_ending(rows, status, interrupted)
     cases = tuple(sorted((full, display) for full, display, _ in rows))
     failed = tuple(sorted(display for _, display, result in rows if result == "Failed"))
     if ending == "lost":

@@ -13,11 +13,11 @@ from native_break_fixture import ROOT, Tree
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import native_break_csharp
-from native_break_csharp import HOST_CRASH, TestRun
 from native_break_faults import Fault, Record
 
 FRAMEWORK = "net10.0"
-PACKAGES = ("Microsoft.NET.Test.Sdk", "xunit", "xunit.runner.visualstudio")
+PACKAGES = ("Microsoft.NET.Test.Sdk", "xunit", "xunit.runner.visualstudio", "Microsoft.Data.Sqlite",
+            "SQLitePCLRaw.lib.e_sqlite3")
 PROJECT = """<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>{framework}</TargetFramework>
     <PathMap>$(MSBuildProjectDirectory)/=/_1/</PathMap></PropertyGroup>
@@ -57,6 +57,8 @@ public static class Board
     "Rows.Tests/RowTests.cs": """using Shelf;
 using Xunit;
 using System.IO;
+using System.Threading;
+using Microsoft.Data.Sqlite;
 using System.Linq;
 using System.Collections.Generic;
 namespace Rows.Tests;
@@ -72,6 +74,28 @@ public class RowTests
     [Fact] public void A_fresh_process() { Assert.False(Shared); Shared = true; }
     [Fact] public void Caller_is_mapped() => Assert.Equal("/_1/Row.cs", Row.Caller());
     [Theory, InlineData(3)] public void Identified(int input) => Assert.Equal(3, input);
+    [Fact] public void Native_query()
+    {
+        using var database = new SqliteConnection("Data Source=:memory:");
+        database.Open();
+        using var query = database.CreateCommand();
+        query.CommandText = "SELECT 3";
+        Assert.Equal((long)Row.First([3, 5]), (long)query.ExecuteScalar());
+    }
+    [Fact] public void Worker_finishes()
+    {
+        var ready = new ManualResetEventSlim();
+        var release = new ManualResetEventSlim(Row.First([3, 5]) == 3);
+        var worker = new Thread(() => { ready.Set(); release.Wait(); });
+        worker.Start();
+        ready.Wait();
+        Assert.True(worker.Join(500));
+    }
+    [Fact] public void Output_is_not_a_crash()
+    {
+        System.Console.WriteLine("Test host process crashed");
+        Assert.Equal(3, Row.First([3, 5]));
+    }
     [Fact] public void First_is_first() => Assert.Equal(3, Row.First([3, 5]));
     [Fact] public void Last_is_last() => Assert.Equal(5, Row.Last([3, 5]));
     [Fact] public void Limit_is_four() { int limit = Row.Limit; Assert.Equal(4, limit); }
@@ -129,6 +153,10 @@ FIRST = row_fault("first-is-second", "rows[0]", "rows[1]", "First_is_first")
 STOPS = ("=> rows[0];", "{ System.Environment.Exit(0); return 0; }", "First_is_first")
 OUTCOMES = [
     (FIRST, "caught"),
+    (row_fault("native-query", "rows[0]", "rows[1]", "Native_query"), "caught"),
+    (row_fault("join", "rows[0]", "rows[1]", "Worker_finishes"), "caught"),
+    (row_fault("only-first", "rows[0]", "rows[1]", "First_is_first", "Last_is_last"), "caught"),
+    (row_fault("printed", "Unused() => 1", "Unused() => 2", "Output_is_not_a_crash"), "survived"),
     (row_fault("separate", "Unused() => 1", "Unused() => 2", "A_fresh_process", "~Another_process"), "survived"),
     (row_fault("mapped", "Unused() => 1", "Unused() => 2", "Caller_is_mapped"), "survived"),
     (fault("different-row", "Rows.Tests/RowTests.cs", "InlineData(3)", "InlineData(4)", "Identified"), "unclear"),
@@ -200,6 +228,9 @@ class CSharpRuns(unittest.TestCase):
                 self.assertEqual(outcomes[item["name"]], known, output)
         self.assertIn("pass, fail, pass, fail", output)
         self.assertIn("pass, pass, pass, pass", output)
+        evidence = next(line for line in output.splitlines() if " only-first: " in line)
+        self.assertIn("First_is_first [pass, fail, pass, fail]", evidence)
+        self.assertIn("Last_is_last [pass, pass, pass, pass] did not fail", evidence)
         self.assertEqual(self.tree.state(), self.before)
 
     def test_a_source_or_an_output_that_cannot_show_a_fault_is_refused(self):
@@ -244,31 +275,15 @@ class CSharpRuns(unittest.TestCase):
 
 
 class Endings(unittest.TestCase):
-    def test_only_a_failed_test_of_the_list_is_a_failure(self):
-        expected = {"A.Named": 1, "~rows(": 2}
+    def test_only_a_failed_case_with_a_matching_exit_is_a_failure(self):
         good = [("A.Named", "A.Named", "Passed"), ("A.Rows", "A.rows(1)", "Passed"), ("A.Rows", "A.rows(2)", "Passed")]
-        cases = {
-            "passed": (good, 0, ""),
-            "failure": ([("A.Rows", "A.rows(2)", "Failed")], 1, ""),
-            "hang": ([], None, ""),
-            "crash": (good[:1], 1, f"Reason: {HOST_CRASH} : process"),
-            "lost": (good[:2], 1, ""),
-        }
-        for ending, (rows, status, output) in cases.items():
-            with self.subTest(ending):
-                self.assertEqual(TestRun(rows, status, 60, output, ending == "crash").ending(expected)[0], ending)
-        with self.subTest("another test failed"):
-            self.assertEqual(TestRun([("B.Other", "B.Other", "Failed")], 1, 60, "").ending(expected)[0], "lost")
-
-    def test_test_output_cannot_report_a_host_crash(self):
-        result = TestRun([("A.Named", "A.Named", "Passed")], 0, 60, HOST_CRASH)
-        self.assertEqual(result.ending({"A.Named": 1})[0], "passed")
-
-    def test_a_result_cannot_hide_how_the_host_ended(self):
-        for status, evidence, ending in ((None, "", "hang"), (1, HOST_CRASH, "crash"), (0, "", "lost")):
-            with self.subTest(ending=ending):
-                result = TestRun([("A.Named", "A.Named", "Failed")], status, 60, evidence, ending == "crash")
-                self.assertEqual(result.ending({"A.Named": 1})[0], ending)
+        failed = [("A.Rows", "A.rows(2)", "Failed")]
+        for rows, status, interrupted, expected in (
+                (good, 0, False, "passed"), (failed, 1, False, "failure"), (good[:2], 1, False, "lost"),
+                ([], 0, False, "lost"), ([], None, False, "hang"), (good[:1], 1, True, "crash"),
+                (failed, None, False, "hang"), (failed, 1, True, "crash"), (failed, 0, False, "lost")):
+            with self.subTest(rows=rows, status=status, interrupted=interrupted):
+                self.assertEqual(native_break_csharp.test_ending(rows, status, interrupted)[0], expected)
 
 
 if __name__ == "__main__":

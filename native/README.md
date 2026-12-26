@@ -149,7 +149,8 @@ modified or missing files, removes additions and installs the selected outputs. 
 are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
 immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
 The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
-since the runner cannot safely undo it.
+since the runner cannot safely undo it. The xUnit host uses the test project's dependency manifest to load native
+packages and exits after writing the results, even if a foreground thread is still running.
 
 Limits on the evidence include the following.
 

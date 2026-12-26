@@ -89,6 +89,8 @@ class Rosters:
         rows = self.rows(roster, absent) if absent else []
         if gone := {*known} - cases.keys() | {*absent} - {row.partition("(")[0] for row in rows}:
             raise StepFailed(f"{MOLTENVK} names tests that do not exist: {', '.join(sorted(gone))}")
+        if idle := sorted(name for name in known if cases[name].get("outcome") not in ("Failed", "Passed")):
+            raise StepFailed(f"{MOLTENVK} names tests that did not run: {', '.join(idle)}")
         failed = [name for name in known if cases[name].get("outcome") == "Failed"]
         for name in failed:
             cases[name].set("outcome", "Passed")

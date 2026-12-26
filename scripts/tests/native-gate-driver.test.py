@@ -47,6 +47,10 @@ class Driver(GateCase):
                   "Vulkan renderer faults", "F.Gone.A")
         self.only(self.gate(renderer={"failures": {"G.Gone.A": "golden"}}), "Vulkan renderer roster", "G.Gone.A")
 
+    def test_a_known_failure_that_did_not_run_fails_the_suite(self):
+        self.fixture.replace(RENDER_TESTS, "F.Two.A outcome=Failed", "F.Two.A outcome=NotExecuted")
+        self.only(self.gate(), "Vulkan renderer faults", "F.Two.A")
+
     def test_a_known_failure_that_passes_is_named(self):
         run = self.gate(renderer={"failures": {"G.One.A": "golden"}})
         self.assertEqual((run.states("failed"), run.summary["known failures that did not fail"]), (set(), ["G.One.A"]), run.output)

@@ -19,8 +19,9 @@ class Failures(GateCase):
         fixture.replace("KhaozEngine.Physics.Tests/Tests.cs", "W.Native.A ", "W.Native.A host=aborts ")
         fixture.replace("KhaozEngine.Physics.Tests/Tests.cs", "W.One.A ", "W.One.A host=errors ")
         fixture.write("KhaozEngine.Tests/Tests.cs", "class Empty { }\n")
-        for name in ("Golden3D_One", "X.MetalCandidate.A", "F.One.A", "G.Two.A"):
+        for name in ("Golden3D_One", "F.One.A", "G.Two.A"):
             fixture.replace(RENDER_TESTS, f"{name} ", f"{name} outcome=Failed ")
+        fixture.replace(RENDER_TESTS.replace("/Tests", "/MetalMemoryTests"), "X.MetalMemoryTests.A ", "X.MetalMemoryTests.A outcome=Failed ")
         for name in ("V.One.A", "V.Wait.A"):
             fixture.replace(VULKAN_TESTS, f"{name} ", f"{name} outcome=Failed ")
         run = fixture.gate(*HERE)
@@ -36,6 +37,11 @@ class Failures(GateCase):
         for name in failed:
             self.assertIn(name, run.output)
         self.assertEqual(self.listed(*HERE).keys(), failed | {"managed build 1"}, "a failed step left a receipt")
+
+    def test_a_driver_case_that_is_gone_fails_the_native_tests(self):
+        self.fixture.append("native/tests/test_render.cpp", "int NO_DEVICE_TEST = 1;\n")
+        run = self.fixture.gate(*HERE, *without("native-tests"))
+        self.assertEqual(run.states("failed"), {"native tests"}, run.output)
 
     def test_a_failed_build_stops_what_needs_it(self):
         self.fixture.append("native/src/gpu/gpu.cpp", "#error\n")

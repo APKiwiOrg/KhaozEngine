@@ -117,9 +117,11 @@ def ninja(native, folder):
 
 
 def ctest():
-    outcome = "" if "TEST_FAULT" not in (Path(after("--test-dir")) / "khaoz_native_tests").read_text() else "<failure/>"
+    built = (Path(after("--test-dir")) / "khaoz_native_tests").read_text()
+    outcome = "" if "TEST_FAULT" not in built else "<failure/>"
+    device = "" if "NO_DEVICE_TEST" in built else '<testcase name="render.Device" status="run" />'
     Path(after("--output-junit")).write_text(
-        f'<testsuite><testcase name="render.Cpu" status="run">{outcome}</testcase></testsuite>')
+        f'<testsuite><testcase name="render.Cpu" status="run">{outcome}</testcase>{device}</testsuite>')
     return fail("render.Cpu failed") if outcome else None
 
 
@@ -189,7 +191,7 @@ def dotnet_test(library):
     root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
     seen = set()
     for name, *traits in tests:
-        skipped = "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
+        skipped = "outcome=NotExecuted" in traits or "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
         seen.update(() if skipped else traits)
         result = ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
                                outcome="NotExecuted" if skipped else "Failed" if faulty or "outcome=Failed" in traits else "Passed")

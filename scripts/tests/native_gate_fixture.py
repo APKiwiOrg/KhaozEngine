@@ -69,7 +69,7 @@ if "--database-only" in sys.argv:
     sys.exit()
 """
 ROSTER = """import sys, xml.etree.ElementTree as ET
-REQUIRED = {"managed": set(), "loader": set(), "ctest": {"render.Cpu"}, "managed-gpu": {"V.One.A", "V.Absent.A(row:1)", "V.Absent.A(row:2)"}, "managed-gpu-wait": {"V.Wait.A"},
+REQUIRED = {"managed": set(), "loader": set(), "ctest": {"render.Cpu"}, "ctest-gpu": {"render.Device"}, "managed-gpu": {"V.One.A", "V.Absent.A(row:1)", "V.Absent.A(row:2)"}, "managed-gpu-wait": {"V.Wait.A"},
             "managed-gpu-render-faults": {"F.One.A", "F.Two.A"},
             "metal-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A"},
             "vulkan-native-renderer": {"G.One.A", "G.Two.A", "G.Three.A", "G.Four.A", "G.Five.A"}}
@@ -81,7 +81,7 @@ def check_results(root, suite):
     return len(cases)
 if __name__ == "__main__":
     names = {case.get("name") for case in ET.parse(sys.argv[1]).iter("testcase")}
-    sys.exit(not REQUIRED["ctest"] <= names)
+    sys.exit(not REQUIRED[sys.argv[sys.argv.index("--suite") + 1]] <= names)
 """
 MANAGED = """REQUIRED_SUITES = {}
 def managed_projects(root):
@@ -151,9 +151,11 @@ def files():
         "KhaozEngine.Tests/Tests.cs": cases("Architecture.One.A"),
         "KhaozEngine.Render3D/Scene.cs": "class Scene { }\n",
         f"{RENDER}/Tests.cs": (
-            cases("KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_One") + cases("R.One.A") + cases("X.MetalCandidate.A", Category="Diagnostic")
+            cases("KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_One") + cases("R.One.A")
             + cases(*(f"G.{name}.A" for name in ("One", "Two", "Three", "Four", "Five", "New")), NativeRendererGpu="Required", Category="Diagnostic")
             + cases("F.One.A", Category="Diagnostic") + cases("F.Two.A", outcome="Failed", Category="Diagnostic")),
+        **{f"{RENDER}/{name}.cs": "[MetalCandidateFact]\n" + cases(f"X.{name}.A", Category="Diagnostic")
+           for name in ("MetalCandidateTests", "MetalMemoryTests")},
         f"{VULKAN}/Tests.cs": (cases("V.One.A", Category="Native") + cases("V.Wait.A", Category="Native", VulkanFixture="Required")
                                + cases("V.Absent.A(row:1)", "V.Absent.A(row:2)", outcome="Failed", Category="Native")),
         f"{VULKAN[:-6]}/Backend.cs": "class Backend { }\n", "KhaozEngine.Render3D/Shaders/sky.slang": "float4 sky;\n",
@@ -237,7 +239,8 @@ class Repository:
         target.write_text(text, encoding="utf-8")
 
     def append(self, path, text):
-        self.write(path, (self.root / path).read_text(encoding="utf-8") + text)
+        file = self.root / path
+        self.write(path, (file.read_text(encoding="utf-8") if file.exists() else "") + text)
 
     def move_in(self, path, text):
         """Write a file as a move from elsewhere does, with a time from before every build."""

@@ -72,6 +72,11 @@ class Builds(GateCase):
         self.fixture.append("native/CMakeLists.txt", "# more\n")
         self.build(final=True)
         self.assertEqual(self.configured(), [True])
+        cache = next(path for path in (self.fixture.root / "native/out/build").glob("*/CMakeCache.txt") if not path.parent.name.endswith("-dev"))
+        cache.write_text(cache.read_text() + "FLAGS:STRING=-DBY_HAND\n")
+        self.fixture.append(RENDER_CPP, "int more = 1;\n")
+        self.build(final=True)
+        self.assertEqual((self.configured(), "BY_HAND" in cache.read_text()), ([True], False))
         self.build(CXXFLAGS="-O0")
         self.assertEqual(self.configured(), [True])
 

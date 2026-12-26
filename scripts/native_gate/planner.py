@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 import posixpath
+import re
 
 from . import lint_steps, managed_steps, native_steps
 from .gate import NATIVE
@@ -21,9 +22,9 @@ AUDIO = ("KhaozEngine.Audio.Tests/", "KhaozEngine.Native.Tests/", "KhaozEngine.S
 # A change in these folders rarely shows in the GPU suites, which take half an hour.
 WITHOUT_GPU = ("native/src/audio/", "native/src/physics/", "native/src/worlddata/")
 # Hosted CI runs a part of the GPU suites by itself. After a change here the whole of them has to be started by hand.
-HOSTED_GPU = ("native/src/gpu/", "native/src/render/", "native/include/khaoz/khaoz_assets", "native/include/khaoz/khaoz_gpu",
-              "native/include/khaoz/khaoz_render", "KhaozEngine.Gpu", "KhaozEngine.Render", "tools/KhaozEngine.ShaderBuild/")
-VULKAN_BACKEND = ("native/src/gpu/vulkan/", "KhaozEngine.Gpu.Vulkan/")
+HOSTED_GPU = re.compile(r"native/src/(gpu|render)/|native/include/khaoz/khaoz_(assets|gpu|render)|native/managed/[\w.]*(Assets|Gpu|Render)"
+                        r"|KhaozEngine\.[^/]*(Gpu|Render)|tools/KhaozEngine\.ShaderBuild/|build/(KhaozEngine\.Shaders|slangc)")
+VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/")
 # The jobs of Product CI that hold what the gate leaves out.
 PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
@@ -120,7 +121,7 @@ class Planner:
             if groups[group]:
                 notes.partial.append(f"{group}: {len(groups[group])} steps, because of --skip {group}")
                 groups[group] = []
-        if self.final and any(path.startswith(HOSTED_GPU) for path in self.changed):
+        if self.final and any(map(HOSTED_GPU.match, self.changed)):
             notes.by_hand += self._hosted_gpu_runs()
         groups = {group: self._pending(steps) for group, steps in groups.items()}
         folder = self.gate.build_folder.folder.relative_to(self.gate.root).as_posix()
@@ -137,7 +138,7 @@ class Planner:
         """A pull request and the merge queue run only the golden subset on both Vulkan legs."""
         branch = self.gate.tree.git("branch", "--show-current").decode().strip() or "BRANCH"
         legs = ["-f legs=metal-native -f renderer=native", "-f legs=vulkan-native -f renderer=both"]
-        if any(path.startswith(VULKAN_BACKEND) for path in self.changed):
+        if any(map(VULKAN_BACKEND.match, self.changed)):
             legs.append("-f legs=windows-vulkan-native")
         return [f"gh workflow run cross-platform-gpu.yml --ref {branch} {leg}" for leg in legs]
 

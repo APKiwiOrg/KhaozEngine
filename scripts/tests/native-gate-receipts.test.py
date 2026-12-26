@@ -62,6 +62,9 @@ class Receipts(GateCase):
         self.assertEqual(self.chosen(FIXTURE_TIDY="2"), EVERY_SOURCE)
         self.assertIn("native-build", self.fixture.gate("--list", FIXTURE_COMPILER="2").output)
 
+    def test_another_compiler_reruns_what_loads_its_library(self):
+        self.assertLessEqual({*LOADS_THE_LIBRARY, "native tests"}, self.chosen(FIXTURE_COMPILER="2"))
+
     def test_another_vulkan_driver_reruns_what_loads_it(self):
         loader = self.fixture.tools / "libvulkan"
         self.addCleanup(loader.write_text, loader.read_text())

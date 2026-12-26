@@ -90,7 +90,9 @@ class Final(GateCase):
         for path, legs in {
                 "native/src/gpu/gpu.cpp": [metal, vulkan], RENDER_CPP: [metal, vulkan], "KhaozEngine.Render3D/Scene.cs": [metal, vulkan],
                 "KhaozEngine.Render3D/Shaders/sky.slang": [metal, vulkan], "native/src/gpu/vulkan/device.cpp": [metal, vulkan, windows],
-                "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": []}.items():
+                "KhaozEngine.Gpu.Vulkan/Backend.cs": [metal, vulkan, windows], "native/src/audio/audio.cpp": [],
+                "native/src/gpu/presentation/win32_vulkan_window.cpp": [metal, vulkan, windows], "native/managed/NativeGpuApi.cs": [metal, vulkan],
+                "KhaozEngine.Terrain.Render3D/Cover.cs": [metal, vulkan], "build/KhaozEngine.Shaders.targets": [metal, vulkan]}.items():
             with self.subTest(path):
                 self.assertEqual([command.partition(" -f ")[2] for command in self.plan((path, "// More\n"))[1].by_hand], legs)
         self.assertRegex(self.first.output, "gh workflow run cross-platform-gpu.yml --ref main -f legs=vulkan-native")

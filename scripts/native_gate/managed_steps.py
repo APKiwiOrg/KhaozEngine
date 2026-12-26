@@ -21,7 +21,7 @@ class ManagedStep(Step):
         return self.gate.managed_files(self.details["projects"])
 
     def tools(self):
-        return [self.gate.tools.dotnet(), self.gate.tools.python()]
+        return [self.gate.tools.dotnet(), self.gate.tools.python(), *self.gate.tools.compiler()]
 
     def outside(self):
         feed = self.gate.root / "local-feed"

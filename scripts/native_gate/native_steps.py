@@ -63,17 +63,23 @@ class NativeCompile(Step):
         """CMake keeps what its cache holds, so other presets or compilers start with an empty one.
 
         Ninja runs CMake again after a change of a listing. What an old listing left in the cache is gone from a final
-        run alone, since the platform's feature probes take two minutes.
+        run alone, since the platform's feature probes take two minutes. A final run also starts over when anybody else
+        set something in the cache.
         """
         gate = self.gate
         record = gate.state / f"configured-{gate.preset}.json"
         files, read = gate.tree.files, LISTINGS if gate.options.final else PRESETS
-        wanted = digest([self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}])
-        cached = (folder / "CMakeCache.txt").exists()
-        if not cached or read_json(record) != wanted:
+        wanted = [self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, read)}]
+        cache = folder / "CMakeCache.txt"
+
+        def settings():
+            return digest([wanted, cache.read_text(encoding="utf-8") if gate.options.final else None])
+
+        cached = cache.exists()
+        if not cached or read_json(record) != settings():
             self.call(log, "cmake", "--preset", gate.preset, *(["--fresh"] if cached else []),
                       f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
-            write_json(record, wanted)
+            write_json(record, settings())
 
 
 class NativeTests(Step):
@@ -99,8 +105,8 @@ class NativeTests(Step):
         without = [] if gate.vulkan else ["-LE", "gpu-driver"]
         self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
                   "-j", "4", *without, "--output-junit", results, environment=self.environment(), folder=gate.root / "native")
-        self.call(log, *python("native/scripts/check-required-tests.py", results, "--suite", "ctest",
-                               f"--domains={';'.join(gate.domains)}", "--rid", gate.rid))
+        for suite in (["ctest", "--rid", gate.rid], *([["ctest-gpu"]] if gate.vulkan else [])):
+            self.call(log, *python("native/scripts/check-required-tests.py", results, f"--domains={';'.join(gate.domains)}", "--suite", *suite))
         return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
 
 

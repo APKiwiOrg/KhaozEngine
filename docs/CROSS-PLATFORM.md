@@ -714,6 +714,10 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
+directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
+Each row compares two frames against Managed on the same backend. Particles, billboards, beams, trails and overlay
+meshes are still refused by the native renderer and are outside the settings matrix.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,

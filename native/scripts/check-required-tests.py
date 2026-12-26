@@ -570,6 +570,9 @@ UPLOAD_CASES = {
 } | {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("water", "hidden roof", "focus moved", "handles", "foliage focus", "foliage wind")
+} | {
+    UPLOAD_CLASS + f"DirectTextureUploadPublishesTheRequestedMipChain(oneLevel: {one_level}, levels: {levels})"
+    for one_level, levels in ((False, 3), (True, 1))
 }
 MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
 MAP_UPLOAD_CASES = {
@@ -1769,8 +1772,11 @@ REQUIRED = {
                                              (111, 2, 2), (111, 3, 3), (114, 1, 1), (114, 2, 2))
         ),
         *(
-            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 2), ("view", 1), ("displaced view", 2), ("prop", 13), ("ground", 4), ("splat", 4))
+            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+            f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+            for load, buffers, images, descriptors in (
+                ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -1904,6 +1910,10 @@ COCOA_TESTS = {
 
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 
+P9_SETTINGS_CASES = {
+    "KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: 0)",
+}
+
 NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
@@ -1911,7 +1921,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
-                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_SETTINGS_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",

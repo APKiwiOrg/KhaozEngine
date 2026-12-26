@@ -690,8 +690,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-                for load, buffers in (("load", 2), ("view", 1), ("displaced view", 2), ("prop", 13), ("ground", 4), ("splat", 4))
+                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+                f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+                for load, buffers, images, descriptors in (
+                    ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                    ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."

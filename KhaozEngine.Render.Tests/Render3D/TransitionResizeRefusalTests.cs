@@ -64,7 +64,7 @@ public sealed class TransitionResizeRefusalTests
             _host = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = _device.Factory.CreateFramebuffer(null, _host);
-            Scene = new Scene3D(_device, _target.Outputs);
+            Scene = new Scene3D(_device, _target.Outputs, renderer: RendererKind.Managed);
             Scene.Post.RenderScale = RenderScale.FixedInternal;
             Scene.Post.RenderWidth = W;
             Scene.Post.RenderHeight = H;

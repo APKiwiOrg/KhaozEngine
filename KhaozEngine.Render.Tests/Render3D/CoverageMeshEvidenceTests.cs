@@ -25,7 +25,7 @@ public sealed class CoverageMeshEvidenceTests
         Assert.Equal(2, error.Limit);
         GltfSkinnedMeshPart.ValidateCoverageParts(parts[0].Mesh.Coverage!, parts.Select(p => p.Mesh).ToArray());
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         var handles = parts.Select(p => scene.LoadSkinnedMesh(p.Mesh)).ToArray();
         GltfSkinnedMeshPart.ValidateCoverageParts(parts[0].Mesh.Coverage!, handles.Select(scene.SkinnedSourceSnapshotForTests).ToArray());
     }
@@ -90,7 +90,7 @@ public sealed class CoverageMeshEvidenceTests
             case "skeleton": mesh.Skeleton!.ParentIndices[0] = 0; break;
         }
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         var factory = (FakeGpuResourceFactory)device.Factory;
         int buffers = factory.Buffers.Count;
         var error = Assert.Throws<HostCoverageDataException>(() => scene.LoadSkinnedMesh(mesh));
@@ -110,7 +110,7 @@ public sealed class CoverageMeshEvidenceTests
         var mesh = GltfLoader.LoadSkinnedPartsWithMaterials(glb, "snapshot-host", CoverageImportTests.Map(glb))[0].Mesh;
         var coverage = mesh.Coverage!;
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         var handle = scene.LoadSkinnedMesh(mesh);
         var before = scene.SkinnedSourceSnapshotForTests(handle);
         byte[] sourceBytes = MemoryMarshal.AsBytes(before.Vertices.AsSpan()).ToArray();

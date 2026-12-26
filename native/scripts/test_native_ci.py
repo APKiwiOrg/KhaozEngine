@@ -641,11 +641,19 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 1003), ("vulkan-native-renderer", 1004)):
+        settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
+                           "SettingsDrawNativelyWithinThePairedPixelBar(row: 0)")
+        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
+                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
+        for suite, expected_count in (("metal-native-renderer", 1007), ("vulkan-native-renderer", 1008)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 19)
+                for contract in (settings_parity, tile_tracking):
+                    self.assertIn(contract, cases)
+                    with self.subTest(contract=contract), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)
                 for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
                     with self.subTest(effect=effect), self.assertRaises(ValueError):
                         CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
@@ -691,8 +699,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-                for load, buffers in (("load", 2), ("view", 1), ("displaced view", 2), ("prop", 13), ("ground", 4), ("splat", 4))
+                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+                f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+                for load, buffers, images, descriptors in (
+                    ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                    ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."

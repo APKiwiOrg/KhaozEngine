@@ -17,7 +17,7 @@ namespace KhaozEngine.Tests.Render3D
             using IGpuTexture target = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
-            using var scene = new Scene3D(device, framebuffer.Outputs);
+            using var scene = new Scene3D(device, framebuffer.Outputs, renderer: RendererKind.Managed);
             int from = factory.Buffers.Count;
 
             MeshHandle handle = scene.LoadMesh(Triangle());

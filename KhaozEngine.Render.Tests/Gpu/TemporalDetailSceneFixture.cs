@@ -21,7 +21,7 @@ public sealed class TemporalDetailSceneFixture : IDisposable
             {
                 Fence.Stage.Setup(s, AntiAliasing.Temporal);
                 s.Post.Quality.Shadows.Mode = ShadowMode.Off;
-            }, device);
+            }, device, renderer: RendererKind.Managed);
             if (programs is not null) TemporalTestResolve.Install(Frame, programs);
         }
 

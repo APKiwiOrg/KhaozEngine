@@ -27,10 +27,10 @@ internal static class Render3DSnapshotRunner
 
     internal static void Capture(int width, int height, Action<Scene3D> setup,
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
-        int firstReadbackFrame, ShadowSettings? shadows, RendererKind? selection = null)
+        int firstReadbackFrame, ShadowSettings? shadows, bool finalFrameOnly = false)
     {
-        RendererKind renderer = RendererSelection.Resolve(selection);
-        RendererSelection.RequireManagedForGoldenBake(renderer);
+        RendererKind? request = RendererSelection.ReadRequest(null);
+        RendererSelection.RequireManagedForGoldenBake(request);
 
         // A headless host has no AppWindow to register the native backend. Keep providers already seated by
         // the caller, and register both the resolved backend and the platform's fallback only when absent.
@@ -38,6 +38,13 @@ internal static class Render3DSnapshotRunner
         // Keep the original snapshot's no-depth, no-sync, standard clip-Y headless options.
         using GpuDeviceContext gpu = GpuDeviceContext.CreateHeadless();
         IGpuDevice gd = gpu.GpuDevice;
+        RendererKind renderer = RendererSelection.ResolveRequest(gd, request);
+        RendererSelection.RequireManagedForGoldenBake(renderer);
+        if (finalFrameOnly)
+        {
+            frames = Math.Max(renderer == RendererKind.Native ? 2 : 1, frames);
+            firstReadbackFrame = frames - 1;
+        }
         var factory = gd.Factory;
         using IGpuTexture target = factory.CreateTexture(GpuTextureDescription.Texture2D(
             (uint)width, (uint)height, GpuPixelFormat.R8G8B8A8UNorm,

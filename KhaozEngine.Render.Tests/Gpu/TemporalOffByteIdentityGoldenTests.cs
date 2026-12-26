@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
@@ -37,7 +38,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 stage.Setup(s, aa);
                 s.DebugView = SceneDebugView.History;
-            });
+            }, renderer: RendererKind.Managed);
             fx.Frames(3, (s, _) =>
             {
                 s.RequestTemporalCounts();

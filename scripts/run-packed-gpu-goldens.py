@@ -21,7 +21,7 @@ from vulkan_suite_results import discoveries, reconcile, result_rows
 
 WINDOWS_ENV = ("KE_VULKAN_SUITE_LOADER", "KE_VULKAN_SUITE_SYSTEM_LOADER", "KHAOZ_NATIVE_VULKAN_LOADER",
                "VK_DRIVER_FILES", "VK_ICD_FILENAMES", "VK_LAYER_PATH")
-BASE_ENV = {"KE_GPU_TESTS": "1", "KE_RUNTIME_IMAGE_CODEC": "managed"}
+BASE_ENV = {"KE_GPU_TESTS": "1", "KE_RENDERER": "managed", "KE_RUNTIME_IMAGE_CODEC": "managed"}
 
 
 def dotnet_path():

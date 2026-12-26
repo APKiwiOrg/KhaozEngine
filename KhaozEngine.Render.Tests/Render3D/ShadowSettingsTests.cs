@@ -205,7 +205,7 @@ namespace KhaozEngine.Tests.Render3D
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             using IGpuFramebuffer target = device.Factory.CreateFramebuffer(null, targetTexture);
             var settings = new ShadowSettings { ShadowMapResolution = 2048, ShadowCascadeCount = 3 };
-            using var scene = new Scene3D(device, target.Outputs, settings);
+            using var scene = new Scene3D(device, target.Outputs, settings, renderer: RendererKind.Managed);
 
             scene.RequestShadowMapLayout(3072, 4);
             scene.Begin();

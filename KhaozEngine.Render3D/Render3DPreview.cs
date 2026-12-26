@@ -54,15 +54,18 @@ namespace KhaozEngine.Render3D
         /// <see cref="Capture"/> until <see cref="Resize"/> or <see cref="Dispose"/>.</summary>
         public Texture2D Texture => _texture;
 
-        /// <summary>Create a preview on the window's live GPU device at <paramref name="width"/> x
-        /// <paramref name="height"/> (clamped via <see cref="ClampSize"/>). <paramref name="shadows"/> (optional) seeds
-        /// the scene's construction-time shadow settings (see <see cref="Render3DSurface"/>).</summary>
+        /// <summary>Create a preview on the window's device using the renderer environment and engine default.</summary>
         public Render3DPreview(AppWindow window, int width, int height, ShadowSettings? shadows = null)
             : this(window.GpuDevice, width, height, shadows) { }
 
-        // Device ctor: lets headless tests build a preview without a window (the public surface goes through
-        // AppWindow, mirroring Render3DSurface).
+        /// <summary>Create a preview on the window's device with an explicit renderer choice.</summary>
+        public Render3DPreview(AppWindow window, int width, int height, ShadowSettings? shadows, RendererKind renderer)
+            : this(window.GpuDevice, width, height, shadows, renderer) { }
+
         internal Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows = null)
+            : this(gd, width, height, shadows, null) { }
+
+        Render3DPreview(IGpuDevice gd, int width, int height, ShadowSettings? shadows, RendererKind? renderer)
         {
             _gd = gd;
             (Width, Height) = ClampSize(width, height);
@@ -70,9 +73,9 @@ namespace KhaozEngine.Render3D
             AllocTarget(Width, Height);
             try
             {
-                Scene = new Scene3D(gd, _fb.Outputs, shadows);
+                Scene = new Scene3D(gd, _fb.Outputs, shadows, renderer: renderer);
             }
-            catch (Exception error) when (error is GpuCompiledShaderUnsupportedException or NativeRendererException)
+            catch (Exception error) when (error is GpuCompiledShaderUnsupportedException or NativeRendererException or ArgumentOutOfRangeException)
             {
                 _fb.Dispose();
                 _target.Dispose();

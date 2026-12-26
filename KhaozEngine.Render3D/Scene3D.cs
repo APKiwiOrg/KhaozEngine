@@ -451,12 +451,6 @@ namespace KhaozEngine.Render3D
         IGpuTexture? ResolveTextureByListIndex(int listIndex) =>
             listIndex >= 0 && listIndex < _textures.Count ? _textures[listIndex] : null;
 
-        /// <summary>Number of texture slots still holding a live GPU texture (loaded and not yet unloaded). For tests.</summary>
-        internal int LiveTextureCount
-        {
-            get { int n = 0; foreach (var t in _textures) if (t != null) n++; return n; }
-        }
-
         /// <summary>Mip-level count of the GPU texture backing <paramref name="h"/> (0 if the slot is empty). For tests
         /// (guards the mip-chain invariant that keeps distant model/prop surfaces from aliasing).</summary>
         internal uint MipLevelsOf(TextureHandle h) => h.IsValid ? _textures[h.ListIndex]?.MipLevels ?? 0u : 0u;

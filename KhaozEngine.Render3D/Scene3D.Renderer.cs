@@ -11,6 +11,8 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     readonly NativeSceneRenderer? _nativeRenderer;
+
+    internal RendererKind SelectedRenderer => _nativeRenderer is null ? RendererKind.Managed : RendererKind.Native;
     NativeFramePacketWriter? _managedFramePacket;
     khaoz_render_environment_settings _preparedNativeEnvironment;
     IIsoCamera3D? _preparedOriginCamera;

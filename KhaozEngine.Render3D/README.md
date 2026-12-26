@@ -22,10 +22,19 @@ windowed Vulkan fixture supplies native device, command list and framebuffer tok
 tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
 provider is available.
 
-An explicit `KhaozEngine.Gpu.RendererKind` choice takes precedence over `KE_RENDERER=managed|native`.
-The default is `Managed`. This selection is separate from the GPU backend choice. Creating a scene on
-another provider with `Native` selected raises `NativeRendererException` with
-`Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
+An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
+An unrecognized value is ignored and logged once per process. The default today is `Managed`. If the engine
+default is changed to `Native`, devices without a native GPU token use `Managed` and log that choice once
+per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
+a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
+GPU backend. The scene keeps its renderer for its lifetime.
+`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
+an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
+and the engine default.
+
+`GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
+the feature, asset kind and field, program identifiers and native reason code when available.
+Callers can inspect the typed properties on `NativeRendererException`.
 
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
@@ -147,9 +156,11 @@ dropped or is still open are undefined. A dropped, refused or throwing view leav
 resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
 view of a resolving frame draws unresolved and changes none of them.
 
-Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
-command list, framebuffer and submission. If managed draws follow on the same list, rebind the
-framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
+Create, prepare, record and dispose the native scene on the same thread. A custom host queues draws and
+calls `PrepareFrame(width, height)` before opening the command list. After recording native 3D, rebind the
+window framebuffer before recording later passes. Each pass binds its own pipeline, buffers and resource sets.
+`GameApp3D` passes the frame size to preparation, and `Render3DSurface.Render` rebinds the window framebuffer.
+On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
 With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
@@ -666,12 +677,11 @@ golden bake requires the managed renderer.
     material, re-uploaded whole every frame, which is what #727 unfolded. Tile ground CASTS shadows, like a model
     mesh and unlike the splat terrain.
   - **Lifetime.** The material is owned by the scene, shared by every mesh drawn with it, and unloading a mesh does
-    not free it. `LoadTileGroundMaterial` builds its mip chain on a command list of its own, so it refuses
-    mid-frame with `GpuNestedRecordingException` (load once per view construction or catalog change). Every
-    argument and relief refusal is raised before anything exists, and the relief rules run on every set, so a
-    layer's refusal never depends on what the other layers carry. When the backend refuses a resource partway (an
-    array, the params buffer or its write, the sampler or either set), the load frees everything it made before
-    that refusal propagates, so the caller owns nothing after a throw and can retry.
+    not free it. A mipmapped `LoadTileGroundMaterial` builds its chain on a command list of its own, so it
+    refuses inside recording with `GpuNestedRecordingException`. A one-level load opens no command list.
+    Every argument and relief refusal is raised before allocation. If the backend refuses a resource partway,
+    the native scene sends the resources it created to its retirement queue. A managed scene frees those
+    resources before the refusal propagates. The caller owns nothing after the throw and can retry.
     `UnloadTileGroundMaterial` retires the whole bundle (the arrays, UBO, resource sets and any owned sampler) as ONE
     resource through the scene's `GpuRetireQueue`, so it never drains the device.
 - `Render3DPreview(AppWindow, width, height)` - live render-to-texture: render a model into a sampleable
@@ -681,8 +691,8 @@ golden bake requires the managed renderer.
   (`PixelPostProcessSettings.TransparentBackground`) so it composites cleanly. `Resize` drains the device
   before disposing the old target/framebuffer, since the previous frame's queued render may still reference
   them.
-- `Render3DSnapshot.Capture` - headless one-shot RGBA8 capture. Existing callers still receive the byte array.
-  `CaptureWithBackend` runs the same render path once and returns `Render3DCapture`, whose `Rgba`, `Width`,
+- `Render3DSnapshot.Capture` returns the final RGBA8 frame. Native one-shot capture runs at least two frames
+  for warm-up. `CaptureWithBackend` returns `Render3DCapture`, whose `Rgba`, `Width`,
   `Height` and `Backend` identify the pixels and the exact device that produced them. A golden caller passes
   `capture.Backend` to `GoldenImage.Check` instead of resolving or guessing a backend separately.
   `CaptureSequence(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows)` streams frames
@@ -2871,8 +2881,8 @@ Its earlier position-copy hash workspace fits within the non-overlapping per-ver
 
 `SceneResourceAccess(scene)` resolves published mesh handles through `MeshOf` and submits rigid descriptors
 through `DrawResourceAnchored`. It replaces only the mesh. Water uses the same published mesh and its retained
-original domain. Publishing a native water domain also initializes the renderer's shared neutral colour texture,
-so the first draw and later frames upload no resource data. Frame uniforms remain dynamic.
+original domain, whose data is uploaded before drawing. The native renderer initializes its shared neutral
+colour texture in the first water pass. Frame uniforms remain dynamic.
 `SceneGroundMaterialData` binds terrain through the shared tile-ground material and mesh path.
 An empty light registration owns no mesh bytes and never resolves as a mesh. Unready, released, foreign-scene
 and non-mesh handles refuse. A mesh returned by `MeshOf` is borrowed, so release it through `ReleaseResource`.

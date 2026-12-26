@@ -221,7 +221,7 @@ public sealed class SkinnedPointShadowSchedulingTests
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = factory.CreateFramebuffer(null, _targetTexture);
             Settings = new ShadowSettings { Mode = ShadowMode.Off };
-            Scene = new Scene3D(Device, _target.Outputs, Settings);
+            Scene = new Scene3D(Device, _target.Outputs, Settings, renderer: RendererKind.Managed);
             Scene.UseGpuSkinning = gpuSkinning;
             _tube = SkinnedMeshBuilder.BuildTube(0.35f, 2f, 4, 6, 3, Axis.Z);
             _tubeHandle = Scene.LoadSkinnedMesh(_tube);

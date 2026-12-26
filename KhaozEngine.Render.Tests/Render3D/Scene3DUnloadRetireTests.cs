@@ -54,7 +54,7 @@ namespace KhaozEngine.Tests.Render3D
             IGpuTexture tex = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             IGpuFramebuffer fb = factory.CreateFramebuffer(null, tex);
-            var scene = new Scene3D(spy, fb.Outputs);
+            var scene = new Scene3D(spy, fb.Outputs, renderer: RendererKind.Managed);
             return new Harness { Spy = spy, Factory = factory, Scene = scene, Target = fb };
         }
 

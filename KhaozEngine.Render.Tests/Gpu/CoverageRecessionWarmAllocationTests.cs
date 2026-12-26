@@ -53,7 +53,7 @@ public sealed class CoverageRecessionWarmAllocationTests(ITestOutputHelper outpu
     {
         // #1749. Enum metadata caches may be collected between warm-up and the protected measurement.
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Begin(); scene.BeginMeshOutline(Color.White, 2);
         scene.Begin(); scene.BeginMeshOutline(Color.White, 2);
         scene.Begin();

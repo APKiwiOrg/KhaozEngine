@@ -190,7 +190,7 @@ public sealed class WaterOpticsResourceTests
     public void DisposedSceneIgnoresUnloadButDiagnosesBoundDrawAsDisposed()
     {
         var device = new FakeGpuDevice();
-        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         WaterOpticsHandle handle = scene.LoadWaterOpticsField(Field());
         var binding = new WaterOpticsBinding(handle, new Vector3(-5f, 0f, -5f), new Vector2(10f));
         scene.Dispose();
@@ -205,7 +205,7 @@ public sealed class WaterOpticsResourceTests
         var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
         var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
-        var oldScene = new Scene3D(device, output);
+        var oldScene = new Scene3D(device, output, renderer: RendererKind.Managed);
         WaterOpticsField field = Field();
         int from = factory.Textures.Count;
         WaterOpticsHandle old = oldScene.LoadWaterOpticsField(field);
@@ -215,7 +215,7 @@ public sealed class WaterOpticsResourceTests
         Assert.Equal(Stats(0, 0, 0, 1), oldScene.WaterOpticsStats);
         Assert.Throws<ObjectDisposedException>(() => oldScene.LoadWaterOpticsField(field));
 
-        using var newScene = new Scene3D(new FakeGpuDevice(), output);
+        using var newScene = new Scene3D(new FakeGpuDevice(), output, renderer: RendererKind.Managed);
         newScene.Post.Water.SwellAmplitude = 0f;
         WaterOpticsHandle reloaded = newScene.LoadWaterOpticsField(field);
         Assert.NotEqual(old.Owner, reloaded.Owner);

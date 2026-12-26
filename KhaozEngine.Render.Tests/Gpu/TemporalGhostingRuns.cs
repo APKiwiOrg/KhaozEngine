@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
@@ -245,7 +246,7 @@ namespace KhaozEngine.Tests.Gpu
             bool valid;
             Vector2 motion;
             int mw, mh;
-            using (var fx = new TemporalFixture(W, H, setup))
+            using (var fx = new TemporalFixture(W, H, setup, renderer: RendererKind.Managed))
             {
                 fx.Frames(JumpFrame, Draw);
                 fx.Frames(1, Draw);   // the jump frame

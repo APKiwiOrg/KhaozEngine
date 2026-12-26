@@ -24,13 +24,13 @@ public sealed partial class NativeShadowAtlasFaultTests
     struct FixtureLiveObjects { internal uint Images, DescriptorSets; }
 
     [NativeRendererFaultTheory]
-    [InlineData("load", 2)]
-    [InlineData("view", 1)]
-    [InlineData("displaced view", 2)]
-    [InlineData("prop", 13)]
-    [InlineData("ground", 4)]
-    [InlineData("splat", 4)]
-    public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers)
+    [InlineData("load", 2, false, true)]
+    [InlineData("view", 1, false, false)]
+    [InlineData("displaced view", 2, false, false)]
+    [InlineData("prop", 13, true, true)]
+    [InlineData("ground", 4, true, true)]
+    [InlineData("splat", 4, true, true)]
+    public unsafe void ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(string load, int buffers, bool images, bool descriptors)
     {
         using var gpu = NativeRendererParityTests.OpenCandidate();
         var device = Assert.IsType<CppGpuDevice>(gpu.GpuDevice);
@@ -66,11 +66,15 @@ public sealed partial class NativeShadowAtlasFaultTests
             Unload(held);
             Drain();
             Assert.Equal(idle, LiveObjects());
+            uint imageRequests = after.Images - before.Images;
+            uint descriptorRequests = after.DescriptorSets - before.DescriptorSets;
+            Assert.Equal(images, imageRequests > 0);
+            Assert.Equal(descriptors, descriptorRequests > 0);
             foreach (var (fault, creations) in new[]
                      {
-                         (DelayImageFailure, after.Images - before.Images),
+                         (DelayImageFailure, imageRequests),
                          (DelayBufferFailure, after.Buffers - before.Buffers),
-                         (DelayDescriptorFailure, after.DescriptorSets - before.DescriptorSets),
+                         (DelayDescriptorFailure, descriptorRequests),
                      })
                 for (uint creation = 1; creation <= creations; creation++)
                 {

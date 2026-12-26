@@ -1,18 +1,14 @@
 using System;
 using System.Numerics;
-using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D
 {
-    /// <summary>
-    /// Headless offscreen capture: renders a scene to a CPU RGBA buffer with no window. Useful for GPU test
-    /// lanes and tooling. The capture is window-free and still requires a GPU device.
-    /// </summary>
+    /// <summary>Headless GPU captures to CPU RGBA buffers use the renderer environment and engine default.</summary>
     public static class Render3DSnapshot
     {
         /// <summary>
-        /// Render a multi-instance scene offscreen and return the final image as RGBA8 (w*h*4 bytes).
+        /// Capture the final scene image as RGBA8 using the renderer environment and engine default.
         /// <paramref name="setup"/> runs once (load meshes via <see cref="Scene3D.LoadMesh(KhaozEngine.Render3D.GltfMesh)"/>, configure
         /// camera/post); <paramref name="drawFrame"/> runs each frame after <see cref="Scene3D.Begin"/> to
         /// queue instances via <see cref="Scene3D.Draw(KhaozEngine.Render3D.MeshHandle, System.Numerics.Matrix4x4)"/>.
@@ -25,22 +21,21 @@ namespace KhaozEngine.Render3D
 
         /// <summary>
         /// Render a multi-instance scene offscreen and return the final RGBA8 image, its dimensions, and the
-        /// backend reported by the device that rendered it. Each frame is prepared at the capture size with
+        /// backend reported by the device that rendered it. The capture uses the renderer environment and engine default.
+        /// Native capture renders at least two frames. Each frame is prepared at the capture size with
         /// <see cref="Scene3D.PrepareFrame(int,int)"/> after <paramref name="drawFrame"/>, so bound optical water
         /// needs no preparation in the callback.
         /// </summary>
         public static Render3DCapture CaptureWithBackend(int width, int height, Action<Scene3D> setup,
             Action<Scene3D> drawFrame, int frames = 1, ShadowSettings? shadows = null)
         {
-            var renderer = RendererSelection.Resolve(null);
-            int renderedFrames = Math.Max(renderer == RendererKind.Native ? 2 : 1, frames);
             Render3DCapture capture = default;
-            Render3DSnapshotRunner.Capture(width, height, setup, (scene, _) => drawFrame(scene), renderedFrames,
-                (_, frame) => capture = frame, renderedFrames - 1, shadows, renderer);
+            Render3DSnapshotRunner.Capture(width, height, setup, (scene, _) => drawFrame(scene), frames,
+                (_, frame) => capture = frame, 0, shadows, finalFrameOnly: true);
             return capture;
         }
 
-        /// <summary>Render one continuous offscreen sequence, reusing its device, scene and render target.
+        /// <summary>Capture a continuous offscreen sequence using the renderer environment and engine default.
         /// <paramref name="setup"/> runs once. After <see cref="Scene3D.Begin"/>, <paramref name="drawFrame"/>
         /// receives the scene and zero-based frame index. After rendering, <paramref name="onFrame"/> receives
         /// that same index and an independent RGBA8 capture, synchronously on the calling thread. Each frame is
@@ -71,7 +66,7 @@ namespace KhaozEngine.Render3D
             Render3DSnapshotRunner.Capture(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows);
         }
 
-        /// <summary>Single-mesh convenience: load <paramref name="mesh"/>, draw one instance at the origin each frame.</summary>
+        /// <summary>Capture one mesh at the origin using the renderer environment and engine default.</summary>
         public static byte[] Capture(GltfMesh mesh, Action<Scene3D>? configure, int width, int height, int frames,
             ShadowSettings? shadows = null)
         {

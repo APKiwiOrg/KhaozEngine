@@ -1,6 +1,7 @@
 using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 using Xunit;
 
@@ -10,11 +11,14 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class SceneRendererSelectionTests
 {
     [Theory]
-    [InlineData(null, null)]
-    [InlineData("native", RendererKind.Managed)]
-    public void ManagedSelectionRecordsAManagedFrame(string? environment, RendererKind? option)
+    [InlineData(null, null, RendererKind.Managed)]
+    [InlineData(null, null, RendererKind.Native)]
+    [InlineData("unknown", null, RendererKind.Native)]
+    [InlineData("MaNaGeD", null, RendererKind.Native)]
+    [InlineData("native", RendererKind.Managed, RendererKind.Native)]
+    public void ManagedSelectionRecordsAManagedFrame(string? environment, RendererKind? option, RendererKind defaultRenderer)
     {
-        WithRenderer(environment, () =>
+        WithRenderer(environment, defaultRenderer, () =>
         {
             using var device = new FakeGpuDevice();
             using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -35,10 +39,10 @@ public sealed class SceneRendererSelectionTests
 
     [Theory]
     [InlineData("managed", RendererKind.Native)]
-    [InlineData("native", null)]
+    [InlineData("NaTiVe", null)]
     public void NativeSelectionRefusesAManagedProvider(string environment, RendererKind? option)
     {
-        WithRenderer(environment, () =>
+        WithRenderer(environment, RendererKind.Managed, () =>
         {
             using var device = new FakeGpuDevice();
             var refusal = Assert.Throws<NativeRendererException>(() =>
@@ -51,7 +55,7 @@ public sealed class SceneRendererSelectionTests
     [Fact]
     public void NativeSelectionRefusesAGoldenWrite()
     {
-        WithRenderer("native", () =>
+        WithRenderer("native", RendererKind.Managed, () =>
         {
             string? prior = Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS");
             try
@@ -68,16 +72,37 @@ public sealed class SceneRendererSelectionTests
         });
     }
 
-    static void WithRenderer(string? value, Action test)
+    [Theory]
+    [InlineData(null, RendererKind.Native)]
+    [InlineData("unknown", RendererKind.Native)]
+    [InlineData("MaNaGeD", RendererKind.Managed)]
+    public void NativeDeviceUsesTheDefaultUnlessEnvironmentOverridesIt(string? environment, RendererKind expected)
+    {
+        WithRenderer(environment, RendererKind.Native, () =>
+        {
+            using var device = new TokenDevice();
+            Assert.Equal(expected, RendererSelection.Resolve(device, null));
+        });
+    }
+
+    sealed class TokenDevice : FakeGpuDevice, INativeGpuToken
+    {
+        public ulong NativeToken => 1;
+    }
+
+    static void WithRenderer(string? value, RendererKind defaultRenderer, Action test)
     {
         string? prior = Environment.GetEnvironmentVariable("KE_RENDERER");
+        RendererKind? priorDefault = RendererSelection.DefaultForTests;
         try
         {
             Environment.SetEnvironmentVariable("KE_RENDERER", value);
+            RendererSelection.DefaultForTests = defaultRenderer;
             test();
         }
         finally
         {
+            RendererSelection.DefaultForTests = priorDefault;
             Environment.SetEnvironmentVariable("KE_RENDERER", prior);
         }
     }

@@ -85,7 +85,7 @@ namespace KhaozEngine.Tests.Gpu
 
         static Scene3D NewScene(IGpuDevice gd, IGpuFramebuffer fb, bool shadows, bool gpuSkinning = false)
         {
-            var scene = new Scene3D(gd, fb.Outputs);
+            var scene = new Scene3D(gd, fb.Outputs, renderer: RendererKind.Managed);
             scene.Post.Starfield = false;
             scene.Post.Quality.Shadows.Mode = shadows ? ShadowMode.ShadowMap : ShadowMode.Off;
             scene.Post.LightDirection = new Vector3(-0.55f, -0.8f, -0.25f);

@@ -88,7 +88,7 @@ public sealed class FoliageShadowSelectionTests
             64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using IGpuFramebuffer framebuffer = device.Factory.CreateFramebuffer(null, target);
         using var scene = new Scene3D(device, framebuffer.Outputs,
-            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 1 });
+            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 1 }, renderer: RendererKind.Managed);
         using IGpuCommandList commands = device.Factory.CreateCommandList();
         scene.Post.Starfield = false;
         scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;

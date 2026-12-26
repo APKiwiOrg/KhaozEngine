@@ -690,6 +690,11 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
+The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
+then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
+explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
+default would choose Managed on such devices. Golden bakes explicitly select Managed.
+
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
 `native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
 `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
@@ -714,6 +719,13 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
+directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
+Each row compares two frames against Managed on the same backend. Display billboards, beams and trails have pairs
+of their own outside this matrix. Particles, textured billboards and overlay meshes are still refused.
+A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
+`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
+without starting a native tile read or its edit journal.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
@@ -1239,6 +1251,10 @@ offscreen.
 | `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
 | `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
 | `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+A custom native 3D host calls `Scene3D.PrepareFrame(width, height)` before opening the command list and
+binds the window framebuffer again before drawing subsequent passes. `GameApp3D` handles preparation and
+`Render3DSurface.Render` binds the framebuffer again for its caller.
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
 does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
@@ -2725,7 +2741,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
 | `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`, `KE_RENDERER=managed`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2797,7 +2813,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   per-cell heat map: black = no diff, scaling to red toward 2x tolerance, with over-tolerance cells painted
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
-- **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **bake** (`KE_UPDATE_GOLDENS=1 KE_RENDERER=managed`) writes `.bake.png` (the full-res capture) alongside each baked grid.
 - **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg

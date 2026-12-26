@@ -1,23 +1,58 @@
 using System;
+using System.Threading;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
 internal static class RendererSelection
 {
-    internal static RendererKind Resolve(RendererKind? option) => option switch
+    internal const RendererKind Default = RendererKind.Managed;
+
+    [field: ThreadStatic]
+    internal static RendererKind? DefaultForTests { get; set; }
+
+    static int warnedInvalidEnvironment;
+    static int warnedDeviceFallback;
+
+    internal static RendererKind Resolve(IGpuDevice device, RendererKind? option)
+        => ResolveRequest(device, ReadRequest(option));
+
+    internal static RendererKind? ReadRequest(RendererKind? option)
     {
-        RendererKind.Managed => RendererKind.Managed,
-        RendererKind.Native => RendererKind.Native,
-        null => string.Equals(Environment.GetEnvironmentVariable("KE_RENDERER")?.Trim(), "native",
-            StringComparison.OrdinalIgnoreCase) ? RendererKind.Native : RendererKind.Managed,
-        _ => throw new ArgumentOutOfRangeException(nameof(option), option, "Choose the managed or native renderer."),
-    };
+        if (option is RendererKind.Managed or RendererKind.Native) return option;
+        if (option.HasValue)
+            throw new ArgumentOutOfRangeException(nameof(option), option, "Choose the managed or native renderer.");
+
+        string? value = Environment.GetEnvironmentVariable("KE_RENDERER");
+        if (value is null) return null;
+        string name = value.Trim();
+        if (name.Equals("managed", StringComparison.OrdinalIgnoreCase)) return RendererKind.Managed;
+        if (name.Equals("native", StringComparison.OrdinalIgnoreCase)) return RendererKind.Native;
+
+        if (Interlocked.Exchange(ref warnedInvalidEnvironment, 1) == 0)
+            Log.For<Scene3D>().Warn($"Ignoring unrecognized KE_RENDERER value '{value}'. Choose managed or native.");
+        return null;
+    }
+
+    internal static RendererKind ResolveRequest(IGpuDevice device, RendererKind? request)
+    {
+        if (request.HasValue) return request.Value;
+
+        var selected = DefaultForTests ?? Default;
+        if (selected == RendererKind.Native && device is not INativeGpuToken)
+        {
+            if (Interlocked.Exchange(ref warnedDeviceFallback, 1) == 0)
+                Log.For<Scene3D>().Warn($"Using the managed renderer because {device.Backend} provides no native GPU token.");
+            return RendererKind.Managed;
+        }
+        return selected;
+    }
 
     internal static void RequireManagedForGoldenBake(RendererKind? renderer)
     {
         if (renderer == RendererKind.Native && Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
             throw new NativeRendererException(NativeRendererRefusal.GoldenBakeRequiresManaged,
-                "Golden bakes require the managed renderer.");
+                "Golden bakes require the managed renderer. Set KE_RENDERER=managed for a bake.");
     }
 }

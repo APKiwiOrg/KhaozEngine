@@ -732,10 +732,19 @@ in `OnPrepareWorld`, leaving
 frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
-**3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. The
-[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. A native scene uploads GPU assets to
+**3D renderer selection.** `GameAppOptions.Renderer` or a `RendererKind` passed to `Render3DSurface`
+takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
+unrecognized values are logged once and ignored. The engine defaults to `Managed` today. A device without
+a native GPU token refuses an explicit `Native` request. If the engine default changes to `Native`, such
+devices will use `Managed` and log the reason once. `GameApp3D.CreatePreview` uses the app's renderer.
+Standalone previews without an explicit renderer and snapshots use the environment and engine default.
+See the [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+
+A custom host queues draws and calls `PrepareFrame(width, height)` before opening the frame command list.
+After native 3D recording, bind the window framebuffer again before recording subsequent passes on the list.
+`GameApp3D` and `Render3DSurface` handle those steps in their normal frame flow.
+
+A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
 `FoliageBatch` with the shadows it casts. It also draws colour-only display billboards, beams and trails.
@@ -22660,19 +22669,17 @@ shape it needs (a per-device budget, or an explicit escape naming the backend yo
 not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
-with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial`, `Scene3D.DebugReadShadowMap`,
+with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
 `Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
-submits). Move the call into the pre-record phase. A one-level `LoadTexture` opens no list and is unaffected.
+submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
+opens no list and can run inside recording.
 
-Two things about recovering from it. The refusal frees whatever the call had already built (the texture, the two
-splat arrays, the tile-ground albedo array, the offscreen target, the barrier's fence), so catching it and moving
-the call leaks nothing even
-if the same call is retried every frame. And **`Scene3D.Begin`'s refusal is data-dependent while the rest are
-not**: its retire barrier only runs on a `Begin` that follows a retirement, so a host that begins the scene from
-inside the frame's recording boots perfectly clean and throws on the first mesh unload, potentially minutes in.
-Do not read a clean boot as proof the phase is right.
+The caller owns no resources from a refused load. If native ground loading reaches a GPU refusal after
+allocating resources, the scene queues them for retirement. Managed loading releases allocations on failure.
+`Scene3D.Begin` only runs its retire barrier after a retirement. A host that begins the scene inside the
+frame's recording can therefore run until the first mesh unload before it sees a refusal.
 
 Two limits, both deliberate. Calling `IGpuCommandList.Begin` directly is still legal and unwatched, so a
 consumer's own list gets whatever its backend does. And the register is per DEVICE, not per thread, because the

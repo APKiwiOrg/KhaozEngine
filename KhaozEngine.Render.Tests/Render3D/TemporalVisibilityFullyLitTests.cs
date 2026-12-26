@@ -24,7 +24,7 @@ public sealed class TemporalVisibilityFullyLitTests
         using IGpuTexture image = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             160, 90, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using IGpuFramebuffer target = device.Factory.CreateFramebuffer(null, image);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
         scene.Post.Temporal.Upscale = TemporalUpscale.Quality;
         scene.Post.Temporal.HistoryDetail = detail;

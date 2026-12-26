@@ -80,7 +80,7 @@ public sealed class PointShadowAtlasFailureTests
         using IGpuTexture targetTexture = factory.CreateTexture(GpuTextureDescription.Texture2D(
             64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
 
         Assert.True(scene.EnsurePointShadowAtlas(32, 2));
         IGpuTexture? live = scene.PointShadowTexture;
@@ -112,7 +112,7 @@ public sealed class PointShadowAtlasFailureTests
         using IGpuTexture targetTexture = factory.CreateTexture(GpuTextureDescription.Texture2D(
             64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
 
         factory.ThrowOnResourceSetCreate = factory.ResourceSets.Count + 1;
         Assert.False(scene.EnsurePointShadowAtlas(32, 2));
@@ -137,7 +137,7 @@ public sealed class PointShadowAtlasFailureTests
         using IGpuTexture targetTexture = factory.CreateTexture(GpuTextureDescription.Texture2D(
             64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
-        using var scene = new Scene3D(device, target.Outputs);
+        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
 
         int pipelinesBefore = factory.GraphicsPipelines.Count;
         int setsBefore = factory.ResourceSets.Count;

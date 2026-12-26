@@ -164,7 +164,7 @@ public sealed class PointShadowResidencyTests
             _target = _factory.CreateFramebuffer(null, _targetTexture);
             Settings = new ShadowSettings { Mode = ShadowMode.Off };
             Logger = new RecordingLogger();
-            Scene = new Scene3D(_device, _target.Outputs, Settings, Logger);
+            Scene = new Scene3D(_device, _target.Outputs, Settings, Logger, renderer: RendererKind.Managed);
             Mesh = Scene.LoadMesh(MeshPrimitives.Box(1f));
         }
 

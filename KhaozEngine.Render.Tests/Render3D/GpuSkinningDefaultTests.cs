@@ -19,7 +19,7 @@ namespace KhaozEngine.Tests.Render3D
             IGpuTexture tex = gd.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer fb = gd.Factory.CreateFramebuffer(null, tex);
-            using var scene = new Scene3D(gd, fb.Outputs);
+            using var scene = new Scene3D(gd, fb.Outputs, renderer: RendererKind.Managed);
             Assert.True(scene.UseGpuSkinning, "a new scene must start on the GPU skinning path");
             scene.UseGpuSkinning = false;   // the CPU path stays one assignment away
             Assert.False(scene.UseGpuSkinning);

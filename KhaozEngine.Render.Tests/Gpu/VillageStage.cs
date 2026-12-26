@@ -130,7 +130,7 @@ internal sealed class VillageStage
         }
     }
 
-    // A wall stands between the camera and the box, whose silhouette shows through it.
+    // The wall hides part of the box. The silhouette hull is depth tested, so only its rim beside the wall is drawn.
     void Figure(int frame)
     {
         var at = Matrix4x4.CreateTranslation(-1.6f + .08f * frame, 0f, 1.2f);
@@ -139,7 +139,7 @@ internal sealed class VillageStage
         var outline = _scene.BeginMeshOutline(new Color(1f, .3f, .2f), 1.5f);
         _scene.DrawSkinnedOutline(outline, _figure, pose, at);
         _scene.Draw(_box, World(new(1.4f, 1.6f, .25f), new(.7f, .8f, 2.4f)), new Color(.4f, .45f, .6f));
-        var hidden = World(new(.6f), new(.5f, .4f, 1.6f));
+        var hidden = World(new(.6f), new(.8f, .4f, 1.4f));
         _scene.Draw(_box, hidden, new Color(.2f, .7f, .8f));
         _scene.DrawMeshSilhouette(_box, hidden, new Color(1f, .9f, .1f), .06f);
     }

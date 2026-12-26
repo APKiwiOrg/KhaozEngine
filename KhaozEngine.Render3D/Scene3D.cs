@@ -771,17 +771,12 @@ namespace KhaozEngine.Render3D
                 return;
             }
 
-            // Additive billboards (sparks, muzzle flashes) are order-independent, so they expand straight to the
-            // vertex stream in submission order and skip the sort. Camera basis is constant across a frame's
-            // billboards; compute it once (on the first call) and reuse.
-            if (!_billboardBasisValid)
-            {
-                BillboardGeometry.CameraBasis(ActiveCamera.Forward, out _billboardRight, out _billboardUp);
-                _billboardBasisValid = true;
-            }
+            QueueAdditiveBillboard(worldPos, size, color);
+            if (_nativeRenderer is not null) return;
+
             Span<Vector3> pos = stackalloc Vector3[6];
             Span<Vector2> uv = stackalloc Vector2[6];
-            BillboardGeometry.Triangles(ToRender(worldPos), size, _billboardRight, _billboardUp, pos, uv);   // exception queue, see the class doc: reduced at submission, nothing reads it CPU-side
+            BillboardGeometry.Triangles(ToRender(worldPos), size, _billboardRight, _billboardUp, pos, uv);
             for (int i = 0; i < 6; i++)
                 _billboardAdditive.Add(new BillboardRenderer.BillboardVertex(pos[i], uv[i], color));
         }

@@ -1,10 +1,50 @@
+using System.Collections.Generic;
+using System.Numerics;
 using System.Runtime.InteropServices;
+using KhaozEngine.Native.Interop;
+using KhaozEngine.Primitives;
 using KhaozEngine.Render3D.Internal;
 
 namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
-    NativeDebugEffects CaptureNativeEffects() => new(
-        CollectionsMarshal.AsSpan(_fillVerts), CollectionsMarshal.AsSpan(_depthLineVerts));
+    readonly List<BillboardItem> _billboardAdditiveItems = new();
+    Vector3? _preparedBillboardForward;
+
+    void QueueAdditiveBillboard(Vector3 position, float size, Color color)
+    {
+        if (!_billboardBasisValid)
+        {
+            BillboardGeometry.CameraBasis(ActiveCamera.Forward, out _billboardRight, out _billboardUp);
+            _billboardBasisValid = true;
+        }
+        _billboardAdditiveItems.Add(new BillboardItem { Center = position, Size = size, Color = color });
+    }
+
+    NativeDebugEffects CaptureNativeEffects()
+    {
+        var settings = new khaoz_render_effect_settings();
+        if (_billboardAlphaItems.Count > 0)
+            NativeBillboards.WriteLanes(settings.camera_forward, in _packetForward);
+        if (_billboardBasisValid && (_billboardAlphaItems.Count > 0 || _billboardAdditiveItems.Count > 0))
+        {
+            settings.billboard_basis_valid = 1;
+            NativeBillboards.WriteLanes(settings.billboard_right, in _billboardRight);
+            NativeBillboards.WriteLanes(settings.billboard_up, in _billboardUp);
+        }
+
+        if (_nativeRenderer is not null)
+            _preparedBillboardForward = !_billboardBasisValid && _billboardAlphaItems.Count > 0 ? _packetForward : null;
+
+        return new NativeDebugEffects(CollectionsMarshal.AsSpan(_fillVerts), CollectionsMarshal.AsSpan(_depthLineVerts),
+            new NativeBillboards(CollectionsMarshal.AsSpan(_billboardAdditiveItems), CollectionsMarshal.AsSpan(_billboardAlphaItems), settings));
+    }
+
+    void PublishNativeBillboardBasis()
+    {
+        if (_billboardBasisValid || _preparedBillboardForward is not { } forward) return;
+        BillboardGeometry.CameraBasis(forward, out _billboardRight, out _billboardUp);
+        _billboardBasisValid = true;
+    }
 }

@@ -160,6 +160,9 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_DEPTH_LINES:
         bytes = depth_lines;
         return true;
+    case KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS:
+        bytes = std::as_bytes(std::span{billboards.vertices});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;

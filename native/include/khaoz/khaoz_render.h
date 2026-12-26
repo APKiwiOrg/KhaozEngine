@@ -80,6 +80,8 @@ enum khaoz_render_reason {
     /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
     /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
     KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    /* descriptor_value is the row with the invalid blend. expected is the largest supported blend. */
+    KHAOZ_RENDER_REASON_EFFECT_BLEND = 80,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */
@@ -185,6 +187,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
     KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples, drawn unjittered on the host. */
     KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs, drawn with the jitter of the scene. */
+    KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS = 42,
+    KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS = 43,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1189,6 +1193,23 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
+typedef struct khaoz_render_effect_settings {
+    float camera_forward[3];
+    uint32_t billboard_basis_valid;
+    float billboard_right[3];
+    uint32_t reserved0;
+    float billboard_up[3];
+    uint32_t reserved1;
+} khaoz_render_effect_settings;
+
+typedef struct khaoz_render_display_billboard {
+    float center[3];
+    float size;
+    float color[4];
+    uint32_t additive;
+    uint32_t reserved[3];
+} khaoz_render_display_billboard;
+
 /* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
     float position[3];
@@ -1257,6 +1278,8 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
     KHAOZ_RENDER_IMAGE_DISPLAY_FILLS = 60,
     KHAOZ_RENDER_IMAGE_DEPTH_LINES = 61,
+    /* 36-byte position, UV and color vertices, in additive then alpha draw order. */
+    KHAOZ_RENDER_IMAGE_DISPLAY_BILLBOARDS = 62,
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

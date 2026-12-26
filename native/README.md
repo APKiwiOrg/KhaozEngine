@@ -1426,6 +1426,15 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
+Display billboards (feature 22) use 48-byte rows in block 43 and the 48-byte shared effect
+settings in block 42. Rows carry absolute centres, half-size, tint and blend. Additive sprites
+draw in submission order, then alpha sprites draw far to near using absolute camera depth.
+Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
+views after its first use in a Begin, including when an additive submission captures it early.
+Native expands the sorted rows after rebasing. Prepared image 62 contains the resulting 36-byte
+vertices in draw order. The draws use the host target and the unjittered display matrix after
+display lines, with fog evaluated per blend.
+
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
 basis and inverse of the original unjittered display matrix. Native rebases positions and eye,

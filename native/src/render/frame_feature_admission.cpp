@@ -64,6 +64,8 @@ uint32_t resolve_attachments(const prepared_frame& frame) noexcept {
     return frame.temporal_resolve.entry == KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT ? 5 : 0;
 }
 
+bool has_display_billboards(const prepared_frame& frame) noexcept { return !frame.images.billboards.vertices.empty(); }
+
 constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEMPORAL,
                        .implied_by =
@@ -155,6 +157,10 @@ constexpr std::array frame_feature_rules{
         .feature = KHAOZ_RENDER_FEATURE_DISPLAY_FILLS,
         .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.display_fills.empty(); },
         .producer = "effects.line"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISPLAY_BILLBOARDS,
+                       .implied_by = has_display_billboards,
+                       .producer = "effects.billboard",
+                       .available_for = has_display_billboards},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
                        .implied_by = has_silhouettes,
                        .producer = "outline.silhouette and outline.silhouette-motion",

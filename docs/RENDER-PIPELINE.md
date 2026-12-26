@@ -397,13 +397,15 @@ visibility 1. A committed shadow layout replacement invalidates and retires ever
 set before retiring the old atlas graph. Failed replacements preserve the current sets. Preparation borrows
 the current resources again, and atlas, sampler and frame-buffer identity independently invalidate stale sets.
 
-## Debug lines and fills
+## Display effects and depth lines
 
 Both renderers draw depth-tested debug lines after water, then resolve scene colour. Lines use the
 jittered view-projection at internal resolution, including on multisampled colour and depth.
 They blend against scene colour and test scene depth without writing it. Display fills blend on
 the host target after post-processing and before the display lines, at display resolution with
-the unjittered view-projection.
+the unjittered view-projection. Colour-only billboards draw over display lines with the same
+display matrix. Additive billboards draw first, then alpha billboards draw far to near. The
+billboard basis is reused across views of one Begin, and fog uses the blend of each draw.
 
 ## Water column scene colour
 

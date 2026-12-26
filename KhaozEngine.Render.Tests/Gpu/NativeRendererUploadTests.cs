@@ -308,10 +308,18 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
     [NativeRendererCandidateTheory]
     [InlineData("water")]
     [InlineData("hidden roof")]
+    [InlineData("focus moved")]
+    [InlineData("handles")]
+    [InlineData("foliage focus")]
+    [InlineData("foliage wind")]
     public void UploadFixturesHoldOnNative(string fixture) => SkinnedFixturePreview.HoldOnNative("upload_" + fixture.Replace(' ', '_'), fixture switch
     {
         "water" => new NativeResourceUploadGpuTests().PublishedWater_OnlyWaterChangesPixelsAndPreservesLookAndDomain,
         "hidden roof" => new NativeMapReadinessTests().HiddenRoof_RealSinkSubmitsShadowWithoutAColourDraw,
+        "focus moved" => new NativeMapReadinessTests().NativeSink_FocusSequenceReusesItsPublishedBatch,
+        "handles" => new NativeResourceUploadGpuTests().PublishedHandles_DrawRigidMidpointAndFoliageWithoutResourceUpload,
+        "foliage focus" => new NativeResourceUploadGpuTests().PublishedFoliage_FocusUniformsChangeWithoutPreparationOrUpload,
+        "foliage wind" => new NativeResourceUploadGpuTests().PublishedFoliage_WindChangesWithoutFocusOrTimeChanges,
         _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
     }, output);
 }

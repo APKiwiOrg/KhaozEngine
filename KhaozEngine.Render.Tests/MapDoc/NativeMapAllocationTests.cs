@@ -107,7 +107,8 @@ public sealed class NativeMapAllocationTests
                     view.Draw(frame); lodView.Draw(LodFrame(i)); originView.Draw(originFrame);
                     host.Render(tally, commands);
                     nativeDraws += host.Scene.DrawnInstances;
-                    indexedDraws += tally.Tally[GpuCommandKind.DrawIndexed];
+                    indexedDraws += host.Scene.LastFrameRenderer == RendererKind.Native
+                        ? host.Scene.LastFrameStats.DrawCalls : tally.Tally[GpuCommandKind.DrawIndexed];
                 }
             }
             int submittedBeforeHold = held?.SubmittedFences.Count ?? 0;

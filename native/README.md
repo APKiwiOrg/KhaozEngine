@@ -2025,7 +2025,8 @@ their rows for the lamps come from those transforms in a later record, once thei
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
-in between draws nothing. What was staged stands from its publication, however long ago it was begun.
+in between draws nothing. What was staged stands from its publication, however long ago it was begun, and draws as what a
+create call made, so features 36 (foliage) and 47 (progressive upload) refuse no frame.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header

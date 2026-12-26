@@ -295,9 +295,8 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
 } | {
-    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
-    for feature, drawn_as in (("Texture", "model"), ("Texture", "bounded water"), ("Texture", "silhouette"),
-                              ("Texture", "outline"), ("Texture", "skinned outline"), ("ProgressiveUpload", "ground"))
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(drawnAs: "{drawn_as}")'
+    for drawn_as in ("model", "bounded water", "silhouette", "outline", "skinned outline")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -552,11 +551,23 @@ UPLOAD_CASES = {
     for close in ("False", "True")
 } | {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("water", "hidden roof")
+    for fixture in ("water", "hidden roof", "focus moved", "handles", "foliage focus", "foliage wind")
 }
 MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
 MAP_UPLOAD_CASES = {
     MAP_UPLOAD_CLASS + f'AMapThatArrivesInSmallUpdatesMatchesManaged(row: "{row}")' for row in ("plain", "combined")
+} | {
+    MAP_UPLOAD_CLASS + f'MapFamiliesHoldOnNative(variant: "{variant}", aged: {aged})'
+    for variant in ("paint", "props", "roofs", "water", "foliage", "origin")
+    for aged in ("False", "True")
+} | {
+    MAP_UPLOAD_CLASS + f'MapFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("two origins", "a lost patch", "a water notch", "roofs beside a proxy", "two focuses", "closed water",
+                    "textured paint", "a roof proxy without its shadow", "aged roof proxies")
+} | {
+    MAP_UPLOAD_CLASS + f'RoofProxiesHoldOnNative(state: "{state}", mode: {mode}, distance: {distance})'
+    for state, mode, distance in (("visible", "AlwaysVisible", 40), ("hidden", "AlwaysHidden", 40), ("mixed", "Auto", 40),
+                                  ("midpoint", "AlwaysVisible", 30))
 }
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {

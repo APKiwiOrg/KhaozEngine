@@ -142,9 +142,6 @@ internal struct NativeFrameFeatures
             case NativeResourceGap.Texture:
                 Add(NativeRendererFeature.Texture);
                 break;
-            case NativeResourceGap.ProgressiveUpload:
-                Add(NativeRendererFeature.ProgressiveUpload);
-                break;
         }
     }
 }

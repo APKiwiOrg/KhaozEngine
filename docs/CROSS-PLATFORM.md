@@ -944,8 +944,8 @@ beside a loaded mesh that shares two of the maps and arrives before the upload o
 the bytes of each update, the reservation, the frame of the publication and the pixels. While the mesh is drawn, with a
 dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
 its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
-comes back on either renderer. The bounded water fixture of the admitted uploads and the hidden roof of a native map run on
-each renderer. The other map scenes lay foliage and wait for that payload.
+comes back on either renderer. The fixtures of the admitted uploads, water, foliage and rigid parts, run on each renderer, and
+so do the moved focus and the hidden roof of a native map.
 The map pairs bring ground with four layers of noise, a mesh with four maps, a pool and two fields of prepared plants to
 both renderers the same way. The plants wait for the mesh, each field has an anchor of its own, and a placed batch is drawn
 between them. Each part is published in the frame that finds it ready, under two lamps, and the render origin moves once all
@@ -953,6 +953,11 @@ of them are drawn. One field then casts without being seen, is seen without cast
 Every level of every ground layer, the params, the ground runs, the instances, the anchors, the slots and draws of the plants
 and every texel of both shadow maps are compared beside the pixels, and one row adds the ambient and motion outputs of a
 resolved image.
+The capture families of the native map goldens (paint, props, roofs, water, foliage and a far origin) run on each renderer,
+complete, without their feature and in a scene that drew other families before. Two render origins, a lost patch, a water
+notch, two focuses, a closed water domain, a refused replacement of textured paint and the roof proxies follow. Each capture
+is compared after 17 temporal frames, and the goldens hold on both renderers.
+On MoltenVK a black block stands behind the prop of the two focuses, for the reason given under the MSL discards below.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of

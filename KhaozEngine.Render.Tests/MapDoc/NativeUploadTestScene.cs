@@ -19,8 +19,9 @@ internal sealed class NativeUploadTestScene : IDisposable
         _colour = Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(64, 48,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = Device.Factory.CreateFramebuffer(null, _colour);
-        // The native renderer takes the provider's own device, so nothing counts what it uploads.
-        Scene = new(RendererSelection.Resolve(null) == RendererKind.Native ? Device.Inner : Device, _target.Outputs);
+        // The native renderer takes the provider's own device, so nothing counts what it uploads. A fake one stays managed.
+        var renderer = Device.Inner is INativeGpuToken ? RendererSelection.Resolve(null) : RendererKind.Managed;
+        Scene = new(renderer == RendererKind.Native ? Device.Inner : Device, _target.Outputs, renderer: renderer);
         Scene.Post.Starfield = false;
         Scene.Post.RenderWidth = 64;
         Scene.Post.RenderHeight = 48;
@@ -38,9 +39,11 @@ internal sealed class NativeUploadTestScene : IDisposable
     }
     internal void Render(IGpuCommandList recording, IGpuCommandList submission)
     {
-        if (Scene.NativeRendererTokenForTests != 0) Scene.PrepareFrame(64, 48);
+        bool native = Scene.NativeRendererTokenForTests != 0;
+        if (native) Scene.PrepareFrame(64, 48);
         else Scene.PrepareFrame();
-        Record(recording);
+        // It takes the provider's own list too, never a wrapper that counts.
+        Record(native ? submission : recording);
         Device.Submit(submission);
     }
     internal void Record(IGpuCommandList recording)

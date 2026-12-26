@@ -206,6 +206,8 @@ constexpr std::array frame_feature_rules{
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_FOLIAGE,
                        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.foliage.queued; },
                        .producer = "The plain and the prepared foliage programs of colour, the cascades and the lamps"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_PROGRESSIVE_UPLOAD,
+                       .producer = "The staged assets, which draw as loaded ones once they are published"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
@@ -73,6 +74,68 @@ public sealed class NativeRendererMapUploadTests(ITestOutputHelper output)
         static (string, int, long) Publication(MapUploadStage.Upload upload) =>
             (upload.Name, upload.PublishedAt, upload.PublishedAt >= 0 && !upload.Drawn ? 0 : upload.Reservation.ReservedBytes);
     }
+
+    [NativeRendererCandidateTheory]
+    [InlineData("paint", false)]
+    [InlineData("props", false)]
+    [InlineData("roofs", false)]
+    [InlineData("water", false)]
+    [InlineData("foliage", false)]
+    [InlineData("origin", false)]
+    [InlineData("paint", true)]
+    [InlineData("props", true)]
+    [InlineData("roofs", true)]
+    [InlineData("water", true)]
+    [InlineData("foliage", true)]
+    [InlineData("origin", true)]
+    public void MapFamiliesHoldOnNative(string variant, bool aged) => HoldMap((aged ? "aged_" : "") + variant, scene =>
+    {
+        var families = new NativeMapGoldenGpuTests(scene);
+        if (aged) families.NativeMapFamilies_AgedSceneMatchesFresh(variant);
+        else families.NativeMapFamilies_CertifyCompleteAndDetectOmission(variant);
+    });
+
+    [NativeRendererCandidateTheory]
+    [InlineData("two origins")]
+    [InlineData("a lost patch")]
+    [InlineData("a water notch")]
+    [InlineData("roofs beside a proxy")]
+    [InlineData("two focuses")]
+    [InlineData("closed water")]
+    [InlineData("textured paint")]
+    [InlineData("a roof proxy without its shadow")]
+    [InlineData("aged roof proxies")]
+    public void MapFixturesHoldOnNative(string fixture) => HoldMap(fixture.Replace(' ', '_'), scene =>
+    {
+        Action run = fixture switch
+        {
+            "two origins" => new NativeMapGoldenGpuTests(scene).NativeMapOrigin_SameAbsoluteRealizationAcrossRenderOrigins,
+            "a lost patch" => new NativeMapGoldenGpuTests(scene).SelectiveFoliagePatchLoss_FailsCompleteSubmissionWhileOtherFoliageRemainsVisible,
+            "a water notch" => new NativeMapGoldenGpuTests(scene).NativeMapBoundedWaterClipsTheTransformedNotchInsideAnOtherwiseWetMesh,
+            "roofs beside a proxy" => new NativeMapGoldenGpuTests(scene).SeparateRoofs_RemainShadowOnlyAfterAcceptedNonRoofHlodAndMidpoint,
+            "two focuses" => new NativeMapSnapshotGpuTests().TwoFocuses_ReusePublishedFoliageAndChangeCutoffAndLodPixels,
+            "closed water" => new NativeMapSnapshotGpuTests().ClosedWaterDomain_ActualSinkQueuesNoWater,
+            "textured paint" => new NativeMapSnapshotGpuTests().TexturedPaint_ActualSinkReusesItsLeaseAndRefusesUnadmittedReplacement,
+            "a roof proxy without its shadow" => new NativeRoofHlodGpuTests(scene).RoofHlod_ShadowOmissionGolden,
+            "aged roof proxies" => new NativeRoofHlodGpuTests(scene).RoofHlod_AgedSharedSceneMatchesFresh,
+            _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
+        };
+        run();
+    });
+
+    [NativeRendererCandidateTheory]
+    [InlineData("visible", MapRoofMode.AlwaysVisible, 40)]
+    [InlineData("hidden", MapRoofMode.AlwaysHidden, 40)]
+    [InlineData("mixed", MapRoofMode.Auto, 40)]
+    [InlineData("midpoint", MapRoofMode.AlwaysVisible, 30)]
+    public void RoofProxiesHoldOnNative(string state, MapRoofMode mode, float distance) => HoldMap("proxy_" + state, scene =>
+        new NativeRoofHlodGpuTests(scene).RoofHlod_VisibilityAndComplementGolden(state, mode, distance));
+
+    void HoldMap(string name, Action<NativeMapGoldenScene> fixture) => SkinnedFixturePreview.HoldOnNative("map_" + name, () =>
+    {
+        using var scene = new NativeMapGoldenScene();
+        fixture(scene);
+    }, output);
 
     // The set is the first one of its scene.
     static void CompareGround(IGpuDevice device, Scene3D managed, Scene3D native)

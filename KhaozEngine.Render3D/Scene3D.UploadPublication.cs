@@ -36,8 +36,7 @@ public sealed partial class Scene3D
             { cutout = _model.ShadowMap.CreateCutoutMaterialSet(albedo); owned.Add(cutout); }
         }
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
-            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
-            nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
+            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder);
         return KeepPublished(published);
     }
 

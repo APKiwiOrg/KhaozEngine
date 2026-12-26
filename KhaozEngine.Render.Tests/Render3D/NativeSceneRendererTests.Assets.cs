@@ -11,6 +11,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using KhaozEngine.Tests.Gpu;
+using KhaozEngine.Tests.MapDoc;
 using KhaozEngine.Tests.Native;
 using Xunit;
 
@@ -91,7 +92,7 @@ public sealed partial class NativeSceneRendererTests
         Assert.NotEqual(0ul, scene.NativeResource(ground).Token);
         Assert.NotEqual(0ul, scene.NativeResource(scene.LoadMesh(box, tile)).Token);
 
-        Assert.Equal(NativeResourceGap.ProgressiveUpload, scene.NativeResource(NativeRendererRosterTests.LoadStagedGround(scene, pixels)).Gap);
+        Assert.NotEqual(0ul, scene.NativeResource(LoadStagedGround(scene, pixels)).Token);
 
         FoliageBatch[] plants = [.. Enumerable.Range(0, 2).Select(_ => scene.CreateFoliageBatch([new FoliageInstance(untextured, Matrix4x4.Identity, .5f)]))];
         ulong[] plantTokens;
@@ -209,6 +210,16 @@ public sealed partial class NativeSceneRendererTests
             }
             return probe;
         }
+    }
+
+    static MeshHandle LoadStagedGround(Scene3D scene, byte[] texel)
+    {
+        var data = new SceneUploadData(MeshPrimitives.Tile(), null, null, default,
+            new SceneGroundMaterialData(1, 1, [new TileGroundLayerImage { AlbedoRgba = texel }]));
+        using var upload = scene.PrepareResourceUpload(data, new NativeUploadReservation(scene.MeasureResourceUpload(data)));
+        upload.Advance(long.MaxValue);
+        scene.CompleteResourceUploads();
+        return scene.ResourceMesh(upload.Publish());
     }
 
     static unsafe void AssertStaleRelease(ulong renderer, GpuBackendKind backend, ulong asset, NativeRendererAssetKind kind)

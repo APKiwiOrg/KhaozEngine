@@ -49,14 +49,14 @@ class Suites:
         return steps
 
     def metal(self):
-        # A test of the C++ backend says so with its attribute, and its file is named after its class.
+        # A test of the C++ backend says so with its attribute, and its file is named after its class. Some hold Vulkan tests too.
         texts = self.gate.tree.texts([path for path in self.gate.tree.files if path.startswith(f"{posixpath.dirname(RENDER)}/")
                                       and path.endswith(".cs")])
         candidate = sorted({posixpath.basename(path).partition(".")[0] for path, text in texts.items() if "[MetalCandidate" in text})
         return [
             *self._steps("Metal renderer", RENDER, self.gate.projects.gpu_filter("metal-native"), METAL, "metal-native-renderer"),
             *self._steps("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}),
-            *self._steps("Metal candidate", RENDER, "|".join(f"FullyQualifiedName~.{name}." for name in candidate),
+            *self._steps("Metal candidate", RENDER, f"({'|'.join(f'FullyQualifiedName~.{name}.' for name in candidate)})&FullyQualifiedName!~Vulkan",
                          {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES)]
 
     def vulkan(self):

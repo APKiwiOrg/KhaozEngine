@@ -155,6 +155,7 @@ def files():
             + cases(*(f"G.{name}.A" for name in ("One", "Two", "Three", "Four", "Five", "New")), NativeRendererGpu="Required", Category="Diagnostic")
             + cases("F.One.A", Category="Diagnostic") + cases("F.Two.A", outcome="Failed", Category="Diagnostic")),
         **{f"{RENDER}/{name}.cs": "[MetalCandidateFact]\n" + cases(f"X.{name}.A", Category="Diagnostic")
+           + cases(f"X.{name}.VulkanA", outcome="Failed", Category="Diagnostic")
            for name in ("MetalCandidateTests", "MetalMemoryTests")},
         f"{VULKAN}/Tests.cs": (cases("V.One.A", Category="Native") + cases("V.Wait.A", Category="Native", VulkanFixture="Required")
                                + cases("V.Absent.A(row:1)", "V.Absent.A(row:2)", outcome="Failed", Category="Native")),

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D.Internal;
@@ -127,10 +126,12 @@ namespace KhaozEngine.Render3D
             // Each layer's program need, so a mesh can draw with the cheapest program its slots need. Only the relief
             // programs some layer can need are built.
             TileGroundProgram[]? needs = relief ? TileGroundPrograms.ForLayers(layers) : null;
+            if (_nativeRenderer is not null)
+                return LoadNativeTileGround(width, height, layers, surfaceWidth, surfaceHeight, sampler, tail, needs);
             if (needs is not null)
             {
-                if (Array.IndexOf(needs, TileGroundProgram.Relief) >= 0) LoadModel.EnsureTileGroundRelief(hex: false);
-                if (Array.IndexOf(needs, TileGroundProgram.ReliefHex) >= 0) LoadModel.EnsureTileGroundRelief(hex: true);
+                if (Array.IndexOf(needs, TileGroundProgram.Relief) >= 0) _model.EnsureTileGroundRelief(hex: false);
+                if (Array.IndexOf(needs, TileGroundProgram.ReliefHex) >= 0) _model.EnsureTileGroundRelief(hex: true);
             }
 
             uint w = (uint)width, h = (uint)height, mips = TileGroundMaterialConfig.MipLevelCount(width, height);
@@ -148,12 +149,9 @@ namespace KhaozEngine.Render3D
                 if (surface is not null) unpublished.Add(surface);
                 // The material's OWN uniform buffer, holding these params alone and written once, here. The frame
                 // uniforms are not in it: the pipeline reads those from the renderer's shared block at set 0 (#727).
-                IGpuBuffer ubo = LoadModel.CreateTileGroundParamsUbo(tail);
+                IGpuBuffer ubo = _model.CreateTileGroundParamsUbo(tail);
                 unpublished.Add(ubo);
-                GroundSource? native = _nativeRenderer is null ? null
-                    : GroundSource.Tile(new(width, height, [.. layers.Select(layer => layer.AlbedoRgba)]), surfaceImages, tail,
-                        sampler ?? TerrainSamplerConfig.Default);
-                return LoadTileGroundMaterial(albedo, ubo, sampler, unpublished, reusableSlot: false, surface, needs, native);
+                return LoadTileGroundMaterial(albedo, ubo, sampler, unpublished, reusableSlot: false, surface, needs);
             }
             catch
             {
@@ -227,16 +225,21 @@ namespace KhaozEngine.Render3D
         public MeshHandle LoadMesh(GltfMesh mesh, TileGroundMaterialHandle material)
         {
             if (!material.IsValid) return LoadMesh(mesh);
-            TileGroundProgram program = material.ListIndex < _tileGroundMaterials.Count
-                && _tileGroundMaterials[material.ListIndex] is { LayerPrograms: { } needs }
-                ? TileGroundPrograms.ForMesh(mesh.Vertices, needs) : TileGroundProgram.Plain;
+            var needs = _nativeRenderer is { } native
+                ? native.Assets.GroundLayerPrograms(new(material.ListIndex, Splat: false))
+                : material.ListIndex < _tileGroundMaterials.Count ? _tileGroundMaterials[material.ListIndex]?.LayerPrograms : null;
+            TileGroundProgram program = needs is null ? TileGroundProgram.Plain : TileGroundPrograms.ForMesh(mesh.Vertices, needs);
             return LoadMeshInternal(mesh, null, tileGroundMaterial: material.ListIndex, tileGroundProgram: program);
         }
 
         /// <summary>Number of tile-ground material slots still holding a live material. For tests.</summary>
         internal int LiveTileGroundMaterialCount
         {
-            get { int n = 0; foreach (var m in _tileGroundMaterials) if (m != null) n++; return n; }
+            get
+            {
+                if (_nativeRenderer is { } native) return native.Assets.GroundCount(splat: false);
+                int n = 0; foreach (var m in _tileGroundMaterials) if (m != null) n++; return n;
+            }
         }
 
         /// <summary>The program a loaded tile-ground mesh draws with. For tests.</summary>

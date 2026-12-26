@@ -33,7 +33,15 @@ namespace KhaozEngine.Render3D
         {
             if (layers.Count != SplatMaterialConfig.LayerCount)
                 throw new ArgumentException($"a splat material needs exactly {SplatMaterialConfig.LayerCount} layers, got {layers.Count}.", nameof(layers));
-            var model = LoadModel;
+            if (_nativeRenderer is not null)
+            {
+                RefuseNestedUpload("Scene3D.LoadSplatMaterial");
+                var uniforms = SplatMaterialConfig.BuildParams(layers, triplanarSharpness, projection, baseSpecStrength);
+                var source = GroundSource.Splat(width, height, layers, in uniforms, sampler ?? TerrainSamplerConfig.Default);
+                return new(LoadNativeGround(in source, splat: true));
+            }
+
+            var model = _model;
             uint w = (uint)width, h = (uint)height, mips = SplatMaterialConfig.MipLevelCount(width, height);
             // Both arrays, uploaded and mipped in one transient list, and freed TOGETHER if that list is refused
             // mid-frame: two 5-layer mipped arrays are the most expensive thing a refusal could have stranded
@@ -53,9 +61,6 @@ namespace KhaozEngine.Render3D
             var entry = new SplatMaterialEntry(albedo, normal, ubo, set, ownedSampler);
             int slot = _splatMaterials.Count;
             _splatMaterials.EnsureCapacity(slot + 1);
-            if (_nativeRenderer is { } native)
-                MirrorSplatMaterial(native.Assets, slot, entry,
-                    GroundSource.Splat(width, height, layers, in data, sampler ?? TerrainSamplerConfig.Default));
             _splatMaterials.Add(entry);
             return new SplatMaterialHandle(slot);
         }
@@ -77,23 +82,27 @@ namespace KhaozEngine.Render3D
         internal byte[] ReadSplatAlbedoMip(SplatMaterialHandle h, int mipLevel, int arrayLayer, out int width, out int height)
         {
             if (!h.IsValid) throw new ArgumentException("splat material handle is Invalid.", nameof(h));
-            var m = _splatMaterials[h.ListIndex] ?? throw new ArgumentException("splat material is not loaded (already unloaded).", nameof(h));
-            var tex = m.AlbedoArray;
+            if (_nativeRenderer is { } native)
+                return ReadNativeSplatAlbedo(native.Assets, h, mipLevel, arrayLayer, out width, out height);
+            var tex = _splatMaterials[h.ListIndex]?.AlbedoArray
+                ?? throw new ArgumentException("splat material is not loaded (already unloaded).", nameof(h));
             if (mipLevel < 0 || (uint)mipLevel >= tex.MipLevels)
                 throw new ArgumentOutOfRangeException(nameof(mipLevel), $"mip {mipLevel} out of range (texture has {tex.MipLevels} levels).");
             if (arrayLayer < 0)
                 throw new ArgumentOutOfRangeException(nameof(arrayLayer));
             width = Math.Max(1, (int)tex.Width >> mipLevel);
             height = Math.Max(1, (int)tex.Height >> mipLevel);
-            return _nativeRenderer is { } native
-                ? ReadNativeSplatAlbedo(native.Assets, h.ListIndex, mipLevel, arrayLayer, new byte[width * height * 4])
-                : GpuReadback.ToRgbaMip(_gd, tex, (uint)mipLevel, (uint)arrayLayer, width, height);
+            return GpuReadback.ToRgbaMip(_gd, tex, (uint)mipLevel, (uint)arrayLayer, width, height);
         }
 
         /// <summary>Number of splat-material slots still holding a live material (loaded and not yet unloaded). For tests.</summary>
         internal int LiveSplatMaterialCount
         {
-            get { int n = 0; foreach (var m in _splatMaterials) if (m != null) n++; return n; }
+            get
+            {
+                if (_nativeRenderer is { } native) return native.Assets.GroundCount(splat: true);
+                int n = 0; foreach (var m in _splatMaterials) if (m != null) n++; return n;
+            }
         }
 
         // Splat-terrain pass: same uploaded instance buffer, the dedicated 5-layer texture-array pipeline. Nothing

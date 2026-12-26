@@ -61,7 +61,7 @@ namespace KhaozEngine.Render3D
             _distortionRenderer = construction.Own(new Rendering.DistortionRenderer(gd, _retired));
             _sky = construction.Own(new Rendering.SkyRenderer(gd, _res.ColorDepthFB.Outputs, _atmosphere.Bindings));
             _starfield = construction.Own(new Rendering.StarfieldRenderer(gd, _res.ColorDepthFB.Outputs));
-            _water = construction.Own(CreateWaterRenderer(gd, _res.ColorDepthFB.Outputs, _model));
+            _water = construction.Own(CreateWaterRenderer(gd));
             _depthLines = construction.Own(new Rendering.DepthLineRenderer(gd, _res.ColorDepthFB.Outputs));
             _overlayMeshes = construction.Own(new Rendering.OverlayMeshRenderer(gd, _res.ModelFB.Outputs, _retired));
             _silhouettes = construction.Own(new Rendering.SilhouetteRenderer(gd, _res.ModelFB.Outputs, _retired));

@@ -32,11 +32,6 @@ public sealed partial class NativeRendererGroundTests
         var (expected, actual) = (managed.LoadSplatMaterial(width, height, layers), native.LoadSplatMaterial(width, height, layers));
         var unsupported = Assert.Throws<NativeRendererException>(() => native.DebugReadSplatAlbedoMip(actual, 0, 0, out _, out _));
         Assert.Equal(NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged, unsupported.Reason);
-        // Only the managed half of the native scene changes.
-        for (uint layer = 0; layer < layers.Count; layer++)
-            device.UpdateTexture(native.SplatArrayForTests(actual, normals: false), new byte[width * height * 4], 0, 0,
-                (uint)width, (uint)height, mipLevel: 0, arrayLayer: layer);
-
         int levels = (int)SplatMaterialConfig.MipLevelCount(width, height);
         foreach (int level in new[] { 0, levels / 2, levels - 1 })
             foreach (int layer in new[] { 0, layers.Count / 2, layers.Count - 1 })

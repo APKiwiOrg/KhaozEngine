@@ -104,7 +104,9 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
         var noise = new Random(7);
         using var gpu = OpenCandidate();
         var device = gpu.GpuDevice;
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Native);
+        var outputs = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
+        using var scene = new Scene3D(device, outputs, renderer: RendererKind.Native);
+        using var control = new Scene3D(device, outputs, renderer: RendererKind.Managed);
         var (material, managed) = family == "splat" ? LoadSplat() : LoadRelief();
 
         foreach (var (part, across, down) in new[] { (NativeSceneAssets.GroundPart.Albedo, width, height),
@@ -128,19 +130,22 @@ public sealed partial class NativeRendererGroundTests(ITestOutputHelper output)
 
         (GroundSlot, Func<bool, IGpuTexture>) LoadRelief()
         {
-            var loaded = scene.LoadTileGroundMaterial(width, height,
-                [.. Enumerable.Range(0, layers).Select(_ => new TileGroundLayerImage
-                {
-                    AlbedoRgba = Noise(width, height), SurfaceRgba = Noise(surfaceWidth, surfaceHeight), NormalMapped = true,
-                })], surfaceWidth, surfaceHeight);
-            return (new(loaded.ListIndex, Splat: false), surface => scene.TileGroundArrayForTests(loaded, surface));
+            var images = Enumerable.Range(0, layers).Select(_ => new TileGroundLayerImage
+            {
+                AlbedoRgba = Noise(width, height), SurfaceRgba = Noise(surfaceWidth, surfaceHeight), NormalMapped = true,
+            }).ToArray();
+            var loaded = scene.LoadTileGroundMaterial(width, height, images, surfaceWidth, surfaceHeight);
+            var expected = control.LoadTileGroundMaterial(width, height, images, surfaceWidth, surfaceHeight);
+            return (new(loaded.ListIndex, Splat: false), surface => control.TileGroundArrayForTests(expected, surface));
         }
 
         (GroundSlot, Func<bool, IGpuTexture>) LoadSplat()
         {
-            var loaded = scene.LoadSplatMaterial(width, height, [.. Enumerable.Range(0, layers).Select(_ => new SplatLayerImage
-                { AlbedoRgba = Noise(width, height), NormalRgba = Noise(surfaceWidth, surfaceHeight) })]);
-            return (new(loaded.ListIndex, Splat: true), normals => scene.SplatArrayForTests(loaded, normals));
+            var images = Enumerable.Range(0, layers).Select(_ => new SplatLayerImage
+                { AlbedoRgba = Noise(width, height), NormalRgba = Noise(surfaceWidth, surfaceHeight) }).ToArray();
+            var loaded = scene.LoadSplatMaterial(width, height, images);
+            var expected = control.LoadSplatMaterial(width, height, images);
+            return (new(loaded.ListIndex, Splat: true), normals => control.SplatArrayForTests(expected, normals));
         }
 
         byte[] Noise(int across, int down)

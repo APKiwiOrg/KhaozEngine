@@ -22,7 +22,7 @@ namespace KhaozEngine.Render3D
             try
             {
                 if (alphaCutoff > 0f && cutoutAlbedo is not null)
-                    shadowCutout = LoadModel.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
+                    shadowCutout = _model.ShadowMap.CreateCutoutMaterialSet(cutoutAlbedo);
                 outlineNormals ??= OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32);
                 GroundUploadStreams upload = tileGroundMaterial >= 0
                     ? ExactGroundMeshReuse.Compact(mesh.Vertices, outlineNormals, mesh.Indices32)

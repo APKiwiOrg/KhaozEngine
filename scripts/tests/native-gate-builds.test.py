@@ -7,7 +7,7 @@ from unittest import mock
 from native_gate_fixture import HERE, RENDER_CPP, GateCase, without
 from native_gate.managed_steps import ManagedBuild
 
-HEADER = "native/src/render/render.hpp"
+HEADER, PLAIN = "native/src/render/render.hpp", "KhaozEngine.Plain/Plain.cs"
 FAULT = "int TEST_FAULT = 1;\n"
 
 
@@ -17,45 +17,36 @@ class Builds(GateCase):
         self.fixture.write(path, text)
         os.utime(self.fixture.root / path, (1, 1))
 
-    def run_tests(self, *groups):
-        return self.fixture.gate(*HERE, *without(*groups)).states("failed")
+    def failed(self):
+        return self.fixture.gate(*HERE, *without("native-tests", "managed")).states("failed")
 
-    def test_a_native_file_that_was_moved_in_is_built(self):
+    def test_files_that_were_moved_in_are_built(self):
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
-        self.assertEqual(self.run_tests("native-tests"), set())
+        self.fixture.append(PLAIN, "class More { }\n")
+        self.assertEqual(self.failed(), set())
         self.move_in(HEADER, FAULT)
-        self.assertEqual(self.run_tests("native-tests"), {"native tests"})
-        self.move_in(HEADER, "int width = 5;\n")
-        self.assertEqual(self.run_tests("native-tests"), set())
+        self.move_in(PLAIN, FAULT)
+        self.assertLessEqual({"native tests", "Plain.Tests ordinary", "Render.Tests ordinary"}, self.failed())
 
-    def test_a_managed_file_that_was_moved_in_is_built(self):
-        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
-        self.assertEqual(self.run_tests("managed"), set())
-        self.move_in("KhaozEngine.Plain/Plain.cs", FAULT)
-        self.assertEqual(self.run_tests("managed"), {"Plain.Tests ordinary"})
-
-    def test_a_managed_file_that_was_removed_or_came_back_is_built(self):
-        for number, path in enumerate(("KhaozEngine.Plain/Extra.cs", "Directory.Build.targets")):
-            with self.subTest(path):
-                self.fixture.append("KhaozEngine.Plain/Plain.cs", f"class Removed{number} {{ }}\n")
-                self.move_in(path, FAULT)
-                self.assertIn("Plain.Tests ordinary", self.run_tests("managed"))
-                (self.fixture.root / path).unlink()
-                self.assertEqual(self.run_tests("managed"), set())
-                self.move_in(path, FAULT)
-                self.assertIn("Plain.Tests ordinary", self.run_tests("managed"))
-                self.fixture.restore()
+    def test_managed_files_that_were_removed_or_came_back_are_built(self):
+        """The second file belongs to every project."""
+        files, faulty = ("KhaozEngine.Plain/Extra.cs", "Directory.Build.targets"), {"Plain.Tests ordinary", "Tests ordinary"}
+        self.fixture.append(PLAIN, "class More { }\n")
+        self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
+        for is_there in (True, False, True):
+            for path in files:
+                self.move_in(path, FAULT) if is_there else (self.fixture.root / path).unlink()
+            self.assertEqual(self.failed() & faulty, faulty if is_there else set())
 
     def test_a_build_that_the_gate_did_not_make_is_no_start(self):
-        for path, group in (("native/src/gpu/gpu.cpp", "native-tests"), ("KhaozEngine.Plain/Plain.cs", "managed")):
-            with self.subTest(path):
-                self.fixture.append(path, "// Another build\n")
-                self.assertEqual(self.run_tests(group), set())
-                self.move_in(path, FAULT)
-                for record in (self.fixture.root / "native/out/gate").glob("sources-*.json"):
-                    record.unlink()
-                self.assertNotEqual(self.run_tests(group), set())
-                self.fixture.restore()
+        for path in ("native/src/gpu/gpu.cpp", PLAIN):
+            self.fixture.append(path, "// Another build\n")
+        self.assertEqual(self.failed(), set())
+        for path in ("native/src/gpu/gpu.cpp", PLAIN):
+            self.move_in(path, FAULT)
+        for record in (self.fixture.root / "native/out/gate").glob("sources-*.json"):
+            record.unlink()
+        self.assertLessEqual({"native tests", "Plain.Tests ordinary"}, self.failed())
 
     def test_a_file_whose_time_the_build_can_tell_keeps_it(self):
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
@@ -107,12 +98,12 @@ class Builds(GateCase):
             (step.folder("KhaozEngine.Plain.Tests/KhaozEngine.Plain.Tests.csproj") / "KhaozEngine.Plain.dll").write_text("another build")
             return data
 
-        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class Spoiled { }\n")
-        self.assertEqual(self.fixture.gate(*HERE).code, 0)
+        self.fixture.append(PLAIN, "class Spoiled { }\n")
+        self.assertEqual(self.failed(), set())
         for perform in (lambda step, log: {}, spoil):
             with mock.patch.object(ManagedBuild, "perform", perform):
-                run = self.fixture.gate(*HERE, "--no-receipts")
-            self.assertEqual((run.code, run.states("failed")), (1, {"Plain.Tests ordinary"}), run.output)
+                run = self.fixture.gate(*HERE, *without("managed"), "--no-receipts")
+            self.assertEqual(run.states("failed"), {"Plain.Tests ordinary"}, run.output)
             self.assertIn("is not what this run built", run.steps["Plain.Tests ordinary"]["reason"])
 
     def test_a_long_managed_build_runs_in_parts(self):

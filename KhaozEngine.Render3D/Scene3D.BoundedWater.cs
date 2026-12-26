@@ -29,14 +29,18 @@ public sealed partial class Scene3D
         if (!_slots.IsValid(mesh.Index, mesh.Generation)) throw new ArgumentException("Water requires a live mesh handle.", nameof(mesh));
         if (_meshes[mesh.Index] is not { } value || value.Bounds.Min.Y != value.Bounds.Max.Y)
             throw new ArgumentException("Water requires a planar mesh.", nameof(mesh));
-        _water.RegisterBoundedDomain(mesh, clipData.Span);
+        if (_nativeRenderer?.Assets.TryLoadWaterDomain(mesh, clipData.Span) != true)
+            _water.RegisterBoundedDomain(mesh, clipData.Span);
     }
+    // The managed domain of a mesh the native renderer does not hold keeps its surface queued, and the frame refuses it.
+    bool HasWaterDomain(MeshHandle mesh) =>
+        _nativeRenderer?.Assets.HasWaterDomain(mesh) == true || _water.HasBoundedDomain(mesh);
     public void DrawWater(in WaterSurfaceMesh surface)
     {
         ArgumentNullException.ThrowIfNull(surface.Look);
         if (_nativeRenderer is not null && _framePrepared)
             throw new InvalidOperationException("Queue water before Scene3D.PrepareFrame().");
-        if (!_slots.IsValid(surface.Mesh.Index, surface.Mesh.Generation) || !_water.HasBoundedDomain(surface.Mesh))
+        if (!_slots.IsValid(surface.Mesh.Index, surface.Mesh.Generation) || !HasWaterDomain(surface.Mesh))
             throw new ArgumentException("Water requires a published mesh and its original domain.", nameof(surface));
         ValidateWaterTransform(surface.LocalTransform);
         _boundedWater.Add(surface);
@@ -62,19 +66,23 @@ public sealed partial class Scene3D
         return CollectionsMarshal.AsSpan(_waterDemand);
     }
     void ForgetWaterAndInteriorRelevance(MeshHandle mesh) { _water.ForgetBoundedDomain(mesh); _interiorRelevance.Forget(mesh); }
-    void RenderWater(IGpuCommandList cl, Matrix4x4 vp, Matrix4x4 displayVp, Vector3 eye, ref float waterSyncMs)
+    ReadOnlySpan<BoundedWaterDraw> ResolveBoundedWater()
     {
-        if (_waterPlanes.Count == 0 && _boundedWater.Count == 0) return;
         _boundedWaterDraws.Clear();
         foreach (var surface in _boundedWater)
         {
-            if (!_slots.IsValid(surface.Mesh.Index, surface.Mesh.Generation) || !_water.HasBoundedDomain(surface.Mesh))
+            if (!_slots.IsValid(surface.Mesh.Index, surface.Mesh.Generation) || !HasWaterDomain(surface.Mesh))
                 throw new InvalidOperationException("A queued water resource was released before recording.");
             var mesh = _meshes[surface.Mesh.Index]!.Value;
             _boundedWaterDraws.Add(new(surface, mesh.Vb, mesh.Ib, mesh.IndexCount, mesh.IndexFormat, mesh.Bounds.Min.Y));
         }
+        return CollectionsMarshal.AsSpan(_boundedWaterDraws);
+    }
+    void RenderWater(IGpuCommandList cl, Matrix4x4 vp, Matrix4x4 displayVp, Vector3 eye, ref float waterSyncMs)
+    {
+        if (_waterPlanes.Count == 0 && _boundedWater.Count == 0) return;
         _water.Draw(cl, _res, RelativeWaterPlanes(), vp, displayVp, Post.LightDirection, Post.LightColor, eye,
-            Post.Water, Post.Sky, EffectTimeSeconds, _frameOrigin, Post.Atmosphere.Enabled, CollectionsMarshal.AsSpan(_boundedWaterDraws),
+            Post.Water, Post.Sky, EffectTimeSeconds, _frameOrigin, Post.Atmosphere.Enabled, ResolveBoundedWater(),
             WaterColumnPacking.NoisePhase(_currentFrameView.FrameIndex, _resolveThisRender));
         _frameStats.DrawCalls += (_waterPlanes.Count > 0 ? 1 : 0) + _boundedWater.Count;
         if (EnableTiming) waterSyncMs = (float)_water.LastOceanCost.StallMs;

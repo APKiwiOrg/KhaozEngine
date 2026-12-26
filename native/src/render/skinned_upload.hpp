@@ -7,7 +7,12 @@
 
 namespace khaoz::render {
 
+struct skinned_mesh_view;
+
 inline constexpr uint32_t skin_palette_bytes = KHAOZ_RENDER_MAX_SKIN_BONES * sizeof(khaoz_render_bone_matrix);
+
+// Draws the rest vertices, which the bound program deforms.
+void draw_rest(const gfx::recorder& commands, const skinned_mesh_view& mesh);
 
 class skinned_upload final : public recording_pass {
   public:
@@ -20,13 +25,11 @@ class skinned_upload final : public recording_pass {
     void discard() noexcept override;
     void abandon() noexcept override;
 
-    // The first slot of each buffer, which a draw moves with its dynamic offset.
+    // The first slot of a buffer, which a draw moves with its dynamic offset.
     [[nodiscard]] gfx::resource_binding header() const noexcept {
         return {headers_.buffer().id(), 0, sizeof(skin_header_slot)};
     }
-    [[nodiscard]] gfx::resource_binding palette() const noexcept {
-        return {palettes_.buffer().id(), 0, skin_palette_bytes};
-    }
+    [[nodiscard]] gfx::set_handle palette_set(pass_context& context, gfx::layout_handle layout) const;
 
   private:
     static constexpr uint32_t minimum_slots = 8;

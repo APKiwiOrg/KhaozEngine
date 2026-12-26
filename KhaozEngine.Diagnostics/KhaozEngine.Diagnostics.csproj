@@ -17,6 +17,8 @@
     <InternalsVisibleTo Include="KhaozEngine.App" />
     <InternalsVisibleTo Include="KhaozEngine.Gui" />
     <InternalsVisibleTo Include="KhaozEngine.Foundation.Tests" />
+    <!-- GameApp's startup message names the crash file of the exception that ends the process. -->
+    <InternalsVisibleTo Include="KhaozEngine.Game" />
     <!-- GameApp's arming decision is tested where GameApp lives, and driving the ARMED path (rather than a
          plain Write) is what proves a head's own Install survived. CrashReport.OnCrash is that seam. -->
     <InternalsVisibleTo Include="KhaozEngine.Game.Tests" />

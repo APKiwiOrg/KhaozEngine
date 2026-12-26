@@ -114,7 +114,8 @@ internal static class MapWaterReferenceCases
 
         ["scene-limits-met"] = () => Portal() with { Preparing = new(MaxSelectedResources: 14, MaxPatchScopes: 8, MaxPreparedFaces: 100) },
         ["selected-resources-over"] = () => Portal() with { Preparing = new(MaxSelectedResources: 13) },
-        ["patch-scopes-over"] = () => Portal() with { Preparing = new(MaxPatchScopes: 7) },
+        ["patch-scopes-over"] = () => Portal() with { Preparing = new(MaxPatchScopes: 4) },
+        ["patch-scopes-spared-by-sharing"] = () => Portal() with { Preparing = new(MaxPatchScopes: 7) },
         ["prepared-faces-over"] = () => Portal() with { Preparing = new(MaxPreparedFaces: 99) },
     };
 

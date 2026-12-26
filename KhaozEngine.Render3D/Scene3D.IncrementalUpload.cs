@@ -13,6 +13,7 @@ public sealed partial class Scene3D
     readonly Dictionary<SceneResourceHandle, SceneResourceUpload> _sceneResources = new();
     readonly HashSet<SceneResourceUpload> _sceneUploads = new();
     readonly HashSet<MeshHandle> _publishedResourceMeshes = new();
+    readonly SceneUploadGpu _uploads;
     bool _sceneResourcesDisposed;
 
     /// <summary>Measure complete aligned GPU storage, mip chains and preparation/staging peaks without factories
@@ -174,7 +175,7 @@ public sealed partial class Scene3D
         SceneResourceUpload? upload = null;
         try
         {
-            upload = new SceneResourceUpload(this, _gd, data, demand, reservation);
+            upload = new SceneResourceUpload(this, _uploads, data, demand, reservation);
             _sceneUploads.Add(upload);
             upload.Prepare();
             return upload;

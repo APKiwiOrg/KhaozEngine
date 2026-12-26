@@ -638,6 +638,143 @@ internal static class TileOracleProvenance
         },
     };
 
+    internal static object GroundChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.LatticeSources.Contains(pin) || SourceInventory.CellSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the cell steps with the known unloaded regions of the lattice steps before their regions, then region x, z and plane queries that every world answers",
+            "CornerHeightCm and TryReadCornerHeight -> the frozen copies in latticeOracle, asked for each corner in both modes",
+            "TryDescribe, LatticePosition, GetUnderlay and GetSettings -> the frozen copies in cellsOracle, asked for each cell",
+            "GetOverlay, GetOverlayShape and GetOverlayRotation of a cell that draws nothing -> a lookup in the same layers",
+            "RegionCoord.OriginX and OriginZ -> key times 64, a halo cell outside the signed 32-bit range -> a clear row",
+        },
+    };
+
+    internal static object WaterChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WaterSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialAntiTiling.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialFeather.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/GroundMaterialSteep.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-materials -> u32 operation, then counted catalogs of counted materials, each optional text and scalar behind a u32 flag",
+            "Command payload of build-water -> the one of waterOracle, under an operation of this family",
+            "GroundMaterial, GroundMaterialFeather and GroundMaterialSteep -> Material, a missing record -> a clear flag and no values",
+            "TileWorldCatalogs.Materials -> its entries, taken by ascending key, with the source and the file flag of each",
+            "Collect -> the frozen copy in waterOracle, each answer behind its origin, with the surface before the rectangle range",
+            "RegionCoord.OriginX and OriginZ -> key times 64",
+        },
+    };
+
+    internal static object WalkChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.WalkSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileWalkSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, the worlds of the walk row steps, then region x, z and plane queries that every world answers",
+            "Walk rows -> the rows of walkRowsOracle, asked for one region at a time, with the fields in the order of the channel and an absent one as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps, local anchor -> not in O, the exact tile difference from that origin",
+            "Reach -> not in O, the valid rows of every resident region whose box meets the region, by region x, then z",
+            "Box -> not in O, the extents and the yaw axes that Covers undoes, added up from the nearer and the farther end of each mesh axis in doubles",
+        },
+    };
+
+    internal static object ObjectChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileObjectPlacement.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileObject.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-objects -> u32 operation, the worlds of the placement steps, then region x, z and plane queries that every world answers. A key above 65535 is a code point of two units",
+            "Command payload of build-archetypes -> u32 operation, then counted catalogs of counted archetypes, each text and tag list behind a u32 flag",
+            "Command payload of describe-world -> u32 operation, then counted worlds: plane count, tile size, plane height, the residents and the unloaded regions",
+            "TileObjectPlacement -> the frozen placement of placementOracle, asked for one slot at a time with the origin of its region, and an absent field as zero",
+            "RegionCoord.OriginX and OriginZ -> key times 64, which wraps",
+            "TileWorldCatalogs.Archetypes -> its entries by ordinal comparison of the lookup key, without the empty key that Archetype refuses, with the source and the file flag of each",
+            "TileWorldDocument.Regions and UnloadedRegionHashes -> their keys by z, then x",
+        },
+    };
+
+    internal static object Cover => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CoverSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileTriangulation.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileGroundTriangles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Heights.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldDocument.Tiles.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileLayers.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload -> u32 operation, then counted worlds: a world of the placement steps, the collision kind and tags of each archetype, the tags of each object, materials as key, id and kind, unloaded regions and foliage layers. Queries of region x and z, layer, smooth normals, world x and z follow, which every world answers",
+            "TileWorldDocument -> the 16 tiles around a point with their corner heights, from the frozen copies in latticeOracle and cellsOracle",
+            "TileFoliageSurface.IndexObjects and TileCoverObjectIndex.Capture -> one look at every object for each question, without the sets of tiles and the door list",
+            "TileFootprint.Of and Rotated -> copies, TileRect -> far edges in 64 bits, where it throws past the last tile, TileOverlayShape and TileSettings -> their numbers",
+            "TileFoliageSurface.SampleDetailed and its rules, TileGroundMesher.CornerNormal -> copies over plain values, TileTriangulation and TileGroundTriangles -> copies, so that a project without the native bridge can compile them",
+            "Vector2 of a point inside a tile -> Plan, GroundMaterialKind -> the list of the water keys, TileFoliageRejection -> Reason with the same numbers",
+            "ArgumentException for a point that is not finite left out, InvalidOperationException for a point without a triangle -> fields 900 and 901",
+        },
+    };
+
+    internal static object CoverChannels => new
+    {
+        sources = SourceInventory.Sources.Where(pin => SourceInventory.CoverChannelSources.Contains(pin) ||
+            pin.Path.EndsWith("/TileFoliageLayer.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldCatalogs.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoverObjectIndex.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileFoliageSurface.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileWorldSpace.cs", StringComparison.Ordinal) ||
+            pin.Path.EndsWith("/TileCoords.cs", StringComparison.Ordinal))
+            .Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        substitutions = new[]
+        {
+            "Command payload of build-cover -> u32 operation, then counted worlds: a world of coverOracle, the seed, spacing, scales, root offset and counted models of each layer, and whether the captured build gives other rows. Queries of region x and z, smooth normals and a quality follow, which every world answers",
+            "Command payload of lay-lattice -> u32 operation, then counted rows of region x and z, tile size and spacing",
+            "Command payload of transform-cover -> u32 operation, then counted rows of position, normal, scale and yaw with the 16 elements that .NET 10 made of them on macOS with ARM64",
+            "TileCoverBuildInput.Generate -> each layer over the frozen sample of coverOracle, GroundCoverBatch -> the rows of its instances with their layer, model, normal, scale and yaw instead of the matrix",
+            "TileCoverBuildInput.Capture -> the objects cut to one tile outside the region, and the doors that reach it",
+            "GroundCoverDistribution.Run -> copies of its area, lattice, limit and scan. The observer is left out",
+            "GroundCoverCandidateEvaluator.Decide -> the arithmetic of native/src/worlddata/terrain/cover.cpp, with the managed SurfaceTransform copied",
+            "ArgumentException of an area, an address or the limit -> state 2, an area without a width or a depth -> state 1",
+            "A turned element of a matrix -> whether it is within three steps of the scale of the held one, and natively within one",
+        },
+    };
+
+    internal static object Interiors => new
+    {
+        sources = SourceInventory.CollectorSources.Select(pin => new { path = pin.Path, blob = pin.Blob }),
+        excerpts = SourceInventory.CollectorExcerpts.Select(part => new { path = part.Path, first = part.First.Trim(), lines = part.Lines, sha256 = part.Sha256 }),
+        substitutions = new[]
+        {
+            "Command payload of collect-interiors -> u32 operation, then counted worlds: a world of the placement steps, then collision kind, record id key and mesh key of each archetype. Counted mesh sets of counted meshes follow, each with its key, positions and indices, then windows as mesh set, least x and z, cell size and cells, which every world answers",
+            "Command payload of fill-interior -> u32 operation, the worlds of the cells steps, then the seeds as x, z and plane, which every world answers",
+            "TileWorldInteriors.Collect, CellSizeFor and LastIssues -> called as they are, over a live document and catalogs of the payload. Generation refuses a checkout in which one of the sources is not the pinned one, an excerpt is another one or a live row does not keep what it is given. The rest of TileWorldDocument.cs and TileWorldCatalogs.cs is that of the checkout",
+            "ITileMeshGeometry -> the mesh set of the window, so that a mesh can change without an edit of the document",
+            "TileWorldIssue -> code, tile, and the object id and archetype from the start of the message",
+            "TileInteriorFill.Rebuild -> a copy over the settings of plain regions that reads the seed itself, with its tiles as runs along x",
+            "Exceptions of GetSettings -> the reason and the region of the native refusal",
+        },
+    };
+
     internal static object PublicationContract => new
     {
         sources = SourceInventory.Sources.Where(pin => pin.Path.EndsWith("/TileWorldDocument.cs", StringComparison.Ordinal) ||

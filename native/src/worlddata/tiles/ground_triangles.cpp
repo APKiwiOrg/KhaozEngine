@@ -45,11 +45,6 @@ std::int32_t wrap_subtract(std::int32_t left, std::int32_t right) noexcept {
     return std::bit_cast<std::int32_t>(static_cast<std::uint32_t>(left) - static_cast<std::uint32_t>(right));
 }
 
-tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept {
-    const bool east = corner == Se || corner == Ne, north = corner == Nw || corner == Ne;
-    return {wrap_add(tile.x, east ? 1 : 0), wrap_add(tile.z, north ? 1 : 0), tile.plane};
-}
-
 vec3 place_corner(const fp::FpScope& scope, tile_coord corner, float height_metres, tile_origin origin) noexcept {
     const auto east = static_cast<float>(wrap_subtract(corner.x, origin.x));
     const auto north = static_cast<float>(wrap_subtract(corner.z, origin.z));
@@ -59,29 +54,52 @@ vec3 place_corner(const fp::FpScope& scope, tile_coord corner, float height_metr
 
 /// Resolves a label from the positions of its ends. A corner is taken as it stands, so tiles that share it agree.
 template <class Corner> vec3 place_point(lattice_point point, Corner corner) {
-    const auto midpoint = [&](lattice_point from, lattice_point to) {
-        const vec3 a = corner(from), b = corner(to);
-        return vec3{(a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F, (a.z + b.z) * 0.5F};
-    };
+    const auto [first, second] = ends_of(point);
+    const vec3 a = corner(first);
+    if (first == second)
+        return a;
+    const vec3 b = corner(second);
+    return {(a.x + b.x) * 0.5F, (a.y + b.y) * 0.5F, (a.z + b.z) * 0.5F};
+}
+
+} // namespace
+
+lattice_ends ends_of(lattice_point point) noexcept {
     switch (point) {
     case MidS:
-        return midpoint(Sw, Se);
+        return {Sw, Se};
     case MidE:
-        return midpoint(Se, Ne);
+        return {Se, Ne};
     case MidN:
-        return midpoint(Nw, Ne);
+        return {Nw, Ne};
     case MidW:
-        return midpoint(Sw, Nw);
+        return {Sw, Nw};
     case Sw:
     case Se:
     case Nw:
     case Ne:
         break;
     }
-    return corner(point);
+    return {point, point};
 }
 
-} // namespace
+tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept {
+    const bool east = corner == Se || corner == Ne, north = corner == Nw || corner == Ne;
+    return {wrap_add(tile.x, east ? 1 : 0), wrap_add(tile.z, north ? 1 : 0), tile.plane};
+}
+
+tile_shape read_tile_shape(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                           product_outcome& outcome) {
+    tile_shape shape{};
+    auto& corners = shape.corners;
+    for (const auto corner : {Sw, Se, Nw, Ne})
+        corners.at(static_cast<std::size_t>(corner)) = legacy_corner(scope, view, corner_tile(tile, corner), outcome);
+    shape.authored.shape = tile_value(view, tile, overlay_shape_layer, outcome);
+    shape.authored.raw_rotation = tile_value(view, tile, overlay_rotation_layer, outcome);
+    shape.split_sw_ne = split_sw_ne(
+        {corners[0].height_cm, corners[1].height_cm, corners[2].height_cm, corners[3].height_cm}, shape.authored);
+    return shape;
+}
 
 bool split_sw_ne(corner_heights_cm corners, cell_cut authored) noexcept {
     if (authored.shape == tile_cut::DiagonalHalf)
@@ -116,18 +134,14 @@ cell_desc describe_ground(const fp::FpScope& scope, const product_view& view, ti
             return cell;
     }
 
-    std::array<corner_sample, 4> corners{};
-    for (const auto corner : {Sw, Se, Nw, Ne})
-        corners.at(static_cast<std::size_t>(corner)) = legacy_corner(scope, view, corner_tile(tile, corner), outcome);
-    cell.authored_shape = tile_value(view, tile, overlay_shape_layer, outcome);
-    cell.raw_rotation = tile_value(view, tile, overlay_rotation_layer, outcome);
+    const auto shape = read_tile_shape(scope, view, tile, outcome);
+    cell.authored_shape = shape.authored.shape;
+    cell.raw_rotation = shape.authored.raw_rotation;
     cell.overlay = tile_value(view, tile, overlay_layer, outcome);
     if (outcome.failed())
         return {};
 
-    cell.split_sw_ne =
-        split_sw_ne({corners[0].height_cm, corners[1].height_cm, corners[2].height_cm, corners[3].height_cm},
-                    {cell.authored_shape, cell.raw_rotation});
+    cell.split_sw_ne = shape.split_sw_ne;
     cell.effective_cut = cell.overlay == 0 ? tile_cut::Full : cell.authored_shape;
     std::array<lattice_triangle, 4> triangles{};
     cell.triangle_count = triangulate({cell.effective_cut, cell.raw_rotation}, cell.split_sw_ne, triangles);
@@ -135,7 +149,7 @@ cell_desc describe_ground(const fp::FpScope& scope, const product_view& view, ti
 
     const auto vertex = [&](lattice_point label) {
         return ground_vertex{label, place_point(label, [&](lattice_point corner) {
-                                 const auto metres = corners.at(static_cast<std::size_t>(corner)).height_metres;
+                                 const auto metres = shape.corners.at(static_cast<std::size_t>(corner)).height_metres;
                                  return place_corner(scope, corner_tile(tile, corner), metres, origin);
                              })};
     };
@@ -149,9 +163,7 @@ cell_desc describe_ground(const fp::FpScope& scope, const product_view& view, ti
 cell_desc describe_ground(const fp::FpScope& scope, const version& snapshot, tile_coord tile, bool include_no_draw,
                           std::span<ground_triangle, 4> into, product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
-    const auto region = region_of(tile.x, tile.z);
-    const tile_origin origin{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge),
-                             view.geometry.tile_size};
+    const auto origin = region_origin(view, region_of(tile.x, tile.z));
     return describe_ground(scope, view, tile, include_no_draw, origin, into, outcome);
 }
 

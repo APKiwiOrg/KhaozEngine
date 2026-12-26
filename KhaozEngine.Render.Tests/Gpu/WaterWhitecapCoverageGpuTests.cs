@@ -88,7 +88,7 @@ namespace KhaozEngine.Tests.Gpu
         static byte[] Render(FlyCamera3D camera, float time)
         {
             MeshHandle seabed = default;
-            return Render3DSnapshot.Capture(W, H,
+            return SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(SeaHalfExtent * 2f + 400f, 1f));

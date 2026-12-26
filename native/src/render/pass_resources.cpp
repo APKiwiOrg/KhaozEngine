@@ -61,11 +61,6 @@ void pass_resources::release_sets_without(std::string_view name, uint64_t resour
     std::erase_if(sets_, [=](const auto& set) { return set->name == name && !binds(*set, resource); });
 }
 
-void pass_resources::release_sets_except(std::string_view name, std::span<const gfx::resource_binding> bindings) {
-    std::erase_if(sets_,
-                  [=](const auto& set) { return set->name == name && !std::ranges::equal(set->bindings, bindings); });
-}
-
 void pass_resources::release_sets_naming(std::span<const uint64_t> resources) {
     std::erase_if(sets_, [resources](const auto& set) {
         return std::ranges::any_of(resources, [&set](uint64_t resource) { return binds(*set, resource); });

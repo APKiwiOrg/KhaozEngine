@@ -23,7 +23,7 @@ public sealed unsafe class TileGroundRayParityTests
     public void EqualCrossingVisitsZFirst()
     {
         var document = new TileWorldDocument();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var underlay = document.GetOrCreateRegion(default).Planes[0].UnderlayOrAlloc();
         foreach (var (x, z) in new[] { (10, 11), (21, 10), (30, 10) }) underlay[z * TileRegion.Size + x] = 9;
 
@@ -44,7 +44,7 @@ public sealed unsafe class TileGroundRayParityTests
     public void RaysFollowTheLivePickAcrossCutsAndSeams()
     {
         var document = new TileWorldDocument { PlaneCount = 2, TileSize = 1.3f };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         foreach (var key in (RegionCoord[])[new(-1, 0), default])
         {
             var plane = document.GetOrCreateRegion(key).Planes[0];

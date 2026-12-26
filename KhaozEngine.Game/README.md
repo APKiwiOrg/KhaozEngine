@@ -162,6 +162,16 @@ it comes from the finalizer thread at a collection and is not the process dying.
 wire `KhaozEngine.Diagnostics.CrashHandler` for the richer `game.log` path. See
 [docs/USING-KHAOZENGINE.md](../docs/USING-KHAOZENGINE.md) "Game head build settings".
 
+**A start that fails.** When the window or the graphics device can't be created and the process ends because of it,
+`GameApp` shows the player one error box of the operating system, after the crash file is written. The box says what is
+wrong (the graphics driver, missing game files, or a general text), what helps and where the crash file is. The texts are
+the `startup.failure.*` keys of `StartupFailureStrings`, resolved through `LocalizationContext.Catalog` with an English
+fallback like `BootStrings`. Linux has its own keys for the graphics driver. A game that catches the failure and goes on,
+a CI run, a run with `KE_MAX_FRAMES` or `KE_AUTOMATION=1`, a run without a desktop and a run whose output goes to a file, a pipe or a socket show
+nothing. The box does not keep the lock of `SingleInstance`. `GameAppOptions.SuppressStartupFailureMessage = true` turns
+it off (default off). See [docs/USING-KHAOZENGINE.md](../docs/USING-KHAOZENGINE.md) "When the window or the graphics can't
+start" for each case and for Linux.
+
 **Point-space UI pass** (since 10.12.0, for DPI-aware crisp UI): `GameApp` exposes a per-frame
 point-space `Ui` (a `UiViewport`) and `UiPointer` (a `Pointer` mapped through it), plus a new virtual
 `OnDrawUi(SpriteBatch batch)` that runs in a SECOND draw pass after `OnDraw2D` each frame, with the batch

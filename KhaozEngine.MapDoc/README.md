@@ -357,9 +357,10 @@ first read, and the compile refuses only when a cell's own view reads that file 
 acquires its own effective surface view and records its own witness.
 Cells can share a resolved product when the owners, native queries, declarations and query limits
 match. The product also checks any tiled payloads read during resolution before reuse.
-A shared query or product adds nothing to `MaxPatchScopes` or `MaxPreparedFaces`. The preparation allowance can
-reclaim what is shared, and later cells then acquire and count again. A compile that stays within the two limits goes on
-to completion or to a later refusal, which can name another limit.
+A shared query or product adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or the `MaxSourceUtf8Bytes` of a
+foliage context profile. The preparation allowance can reclaim what is shared, and later cells then acquire and
+count again. A compile that stays within these limits goes on to completion or to a later refusal, which can name
+another limit.
 
 ## Frame-local compiled geometry
 

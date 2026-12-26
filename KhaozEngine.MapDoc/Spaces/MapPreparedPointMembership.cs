@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Linq;
 using System.Threading;
-using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Storage;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -13,12 +12,14 @@ namespace KhaozEngine.MapDoc.Spaces;
 internal sealed class MapPreparedPointMembership
 {
     readonly MapScopedSurfaces _view;
+    readonly MapPreparedFoliageMembership? _store;
     readonly Prism?[] _rooms;
     ConcurrentDictionary<(string Owner, string Role), MapOccupiedBoundary>? _boundaries;
 
-    internal MapPreparedPointMembership(MapScopedSurfaces view, MapTopologyRecord[] records)
+    internal MapPreparedPointMembership(MapScopedSurfaces view, MapTopologyRecord[] records, MapPreparedFoliageMembership? store = null)
     {
         _view = view;
+        _store = store;
         Records = new(records);
         _rooms = new Prism?[Records.Prisms.Length];
     }
@@ -33,12 +34,11 @@ internal sealed class MapPreparedPointMembership
     internal bool Contains(int index, MapExactXz point)
     {
         MapPrismGeometry.CheckPointBudget(_view, Records.Prisms[index]);
-        return Room(index).Polygon.Value.Contains(point);
+        return (_store?.Polygon(_view, Records.Prisms[index]) ?? Room(index).Polygon.Value).Contains(point);
     }
 
-    internal MapOccupiedBoundary Boundary(string owner, string role) => MapSceneAdmission.Current is not null
-        ? MapOccupiedPartitions.Boundary(_view, owner, role)
-        : LazyInitializer.EnsureInitialized(ref _boundaries).GetOrAdd((owner, role),
+    internal MapOccupiedBoundary Boundary(string owner, string role) => _store?.Boundary(_view, owner, role) ??
+        LazyInitializer.EnsureInitialized(ref _boundaries).GetOrAdd((owner, role),
             static (key, view) => MapOccupiedPartitions.Boundary(view, key.Owner, key.Role), _view);
 
     Prism Room(int index) => Volatile.Read(ref _rooms[index]) ?? CreateRoom(index);
@@ -91,9 +91,4 @@ internal readonly struct MapMembershipPointRecords
     internal MapSpaceDoc[] Spaces { get; }
     internal long PrismVertices { get; }
     internal string? Refusal { get; }
-}
-
-internal sealed class MapMembershipPreparationWork
-{
-    internal bool EveryPrismForTests { get; init; }
 }

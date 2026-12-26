@@ -1463,8 +1463,8 @@ limits. A window context retains its admitted inputs and never reconstructs a pa
 Prepared foliage clearance shares each cardinal cell centre's eligibility across candidates within a chunk and its
 rim, including refusals. Concurrent evaluations use the same prepared outcomes and still test doors at the exact point.
 Prepared point membership reuses the scope's record lists and compiles room polygons only when a query reaches them.
-It materializes fragment digests on demand where no scene workspace allowance applies. Foliage preparation with a
-byte ledger uses the point kernel without retaining extra room geometry.
+It materializes point fragment digests on demand. Native foliage charges its room cache to chunk workspace before
+retaining it and releases the cache when a required allocation needs the allowance or the chunk finishes.
 
 Only `MapFoliageStatus.Complete` publishes usable samples. MissingSupport, Unavailable, PartialResidency, Ambiguous,
 CapacityExceeded, NotRepresentable and Invalid refuse without truncation, a substituted floor or budget inflation.

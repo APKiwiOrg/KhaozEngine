@@ -11,17 +11,18 @@ internal static class MapFoliagePreparedAnswers
 {
     static readonly JsonSerializerOptions Options = new() { IncludeFields = true, Converters = { new FloatBits() } };
 
-    internal static void Compare(PlantCase plants, MapFoliageLimits exact, MapFoliageLimits? prepared = null)
+    internal static void Compare(PlantCase plants, MapFoliageEvaluationWork exact)
     {
         var context = plants.Capture();
-        byte[] before = Answer(exact);
-        Assert.Equal(before, Answer(prepared));
+        byte[] before;
+        using (exact.ObserveForTests()) before = Answer();
+        Assert.Equal(before, Answer());
 
-        byte[] Answer(MapFoliageLimits? limits)
+        byte[] Answer()
         {
             var rows = new List<(MapFoliageDecision Decision, MapFoliageSurfacePoint? Surface)>();
-            var result = MapFoliageDistribution.Query(context, plants.Layer, plants.Area, limits,
-                row => rows.Add((row, row.Surface)));
+            var result = MapFoliageDistribution.Query(context, plants.Layer, plants.Area,
+                observe: row => rows.Add((row, row.Surface)));
             return JsonSerializer.SerializeToUtf8Bytes(new { Result = result, Rows = rows.ToArray() }, Options);
         }
     }

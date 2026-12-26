@@ -12,14 +12,15 @@ internal sealed partial class MapPreparationLedger
     /// <summary>The originating fields of <see cref="Remaining"/>: the root allowance's origins and every open window.</summary>
     internal CapacityDemandOrigin[] RemainingOrigins()
     {
-        var origins = new List<CapacityDemandOrigin>(CapacityDemandDiagnostics.Origins(source, limitName, allowance, LiveBytes));
+        var origins = new List<CapacityDemandOrigin>(CapacityDemandDiagnostics.Origins(source, limitName, allowance, LiveBytes - (_optional?.Bytes ?? 0)));
         for (var window = _window; window is not null; window = window.Parent)
-            origins.Add(new(window.LimitName, window.Total, window.Allowance, window));
+            origins.Add(new(window.LimitName, window.RequiredTotal, window.Allowance, window));
         return origins.ToArray();
     }
 
     internal bool CheckDemand(decimal bytes, bool refused, [CallerMemberName] string site = "")
     {
+        MakeRoom(bytes);
         ObserveDemand(bytes, bytes, _window, null, null, site);
         return refused;
     }

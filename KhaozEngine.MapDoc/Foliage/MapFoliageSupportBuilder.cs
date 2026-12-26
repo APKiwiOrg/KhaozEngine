@@ -17,7 +17,7 @@ namespace KhaozEngine.MapDoc.Foliage;
 /// corners and normals, then the binding's prepared selection. Every charge is counted before its allocation.</summary>
 internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnlyDictionary<string, MapPaintRegionSet> paint,
     IReadOnlyList<MapSurfaceRef> declared, MapFoliageLayer layer, MapFoliageChunkKey chunk, MapFoliageLimits limits,
-    IReadOnlyDictionary<MapFoliageChunkKey, string>? densityDigests)
+    IReadOnlyDictionary<MapFoliageChunkKey, string>? densityDigests, MapPreparedFoliageMembership? membership = null)
 {
     readonly List<string> _parts = new();
     long _faces;
@@ -55,7 +55,7 @@ internal sealed class MapFoliageSupportBuilder(MapScopedSurfaces view, IReadOnly
         }
         var grids = floors.Select(s => Grid(s, min, max)).ToArray();
         _support = MapSupportPreparation.PrepareFoliage(view,
-            limits.ChargePreparation is null && limits.MembershipWork is not { EveryPrismForTests: true });
+            limits.ChargePreparation is null && MapFoliageEvaluationWork.Current is not { EveryPrismForTests: true }, membership);
         // A Surface binding owns every present cell of its surface, a logical fallback cell through its compatibility tag.
         if (binding.Kind == MapSupportBindingKind.Surface)
             foreach (MapFoliageSupportCell cell in grids.SelectMany(g => g.Cells.Values)) cell.Select(cell.Fallback ? FallbackOwner(cell) : bound!);

@@ -26,7 +26,8 @@ public static partial class MapFoliageDistribution
             var range = MapFoliageLatticeRange.Of(area.MinX, area.MinZ, area.MaxX, area.MaxZ, layer.Spacing);
             if (DemandDiagnostics.Check(context, "MapFoliageInstanceDistribution.MaxCandidates.1", "MaxCandidates", 0, (decimal)range.Count, admitted.MaxCandidates, range.Count > admitted.MaxCandidates, CapacityDemandLifetime.Cumulative, allowanceSource: admitted)) throw Refuse(MapFoliageStatus.CapacityExceeded, "chunk candidates");
             instances = new(layer.Id, layer.Policy, chunk, admitted);
-            var evaluation = new Evaluation(context, layer, admitted, meter);
+            using var membership = Spaces.MapPreparedFoliageMembership.Begin();
+            var evaluation = new Evaluation(context, layer, admitted, meter, membership: membership);
             Scan(evaluation, range, area, static _ => true, null, instances);
             string digest = KnownOffRaster(layer, area) ? MapFoliageDependencies.OffRaster(layer, chunk) : evaluation.Digest(chunk);
             return instances.Freeze(digest, meter.Work());

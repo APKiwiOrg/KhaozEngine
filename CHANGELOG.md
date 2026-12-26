@@ -68,7 +68,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   before, because an effective acquisition charges metadata checks only for the cells it visits. A map that still refuses
   can now name a later reason.
 - Prepared map foliage reuses cardinal clearance outcomes within each chunk, including at holes and on the chunk rim.
-- Prepared point membership reuses room geometry and defers fragment identities for callers that need them.
+- Prepared point and column membership reuse room geometry. Native foliage charges its room cache to chunk workspace
+  and releases it when a required allocation needs that allowance.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.

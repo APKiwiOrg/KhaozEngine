@@ -24,12 +24,12 @@ public static class MapFoliageClearance
  => Prepare((IMapFoliageInputs)context, layer, chunk, limits);
 
     internal static MapPreparedFoliageClearance Prepare(IMapFoliageInputs context, MapFoliageLayer layer,
-        MapFoliageChunkKey chunk, MapFoliageLimits limits)
+        MapFoliageChunkKey chunk, MapFoliageLimits limits, MapPreparedFoliageMembership? membership = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(layer);
         ArgumentNullException.ThrowIfNull(limits);
-        var support = MapFoliageSupport.Prepare(context, layer, chunk, limits);
+        var support = MapFoliageSupport.Prepare(context, layer, chunk, limits, membership);
         MapFoliageWork work = support.Work;
         var parts = new List<string>(support.DependencyParts);
         var entries = new List<MapPreparedFoliageClearance.Entry>();
@@ -172,10 +172,7 @@ public sealed class MapPreparedFoliageClearance
     public IReadOnlyList<string> DependencyParts { get; }
     public MapFoliageRect Bounds { get; }
 
-    public MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ) =>
-        Evaluate(point, worldX, worldZ, null);
-
-    internal MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ, MapFoliageCardinalWork? cardinalWork)
+    public MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ)
     {
         ArgumentNullException.ThrowIfNull(point);
         if (!float.IsFinite(worldX) || !float.IsFinite(worldZ)) throw new ArgumentException("clearance coordinates must be finite");
@@ -197,7 +194,7 @@ public sealed class MapPreparedFoliageClearance
             }
             float density = point.Density;
             // DoorFactor is applied first. Surviving doors multiply by one, then the four cardinal rim factors apply.
-            float factor = Edge(point, worldX, worldZ, cardinalWork);
+            float factor = Edge(point, worldX, worldZ);
             density *= factor;
             return point with { Reason = factor <= 0 ? MapFoliageReason.EdgeZero : MapFoliageReason.Accepted, Density = Math.Clamp(density, 0f, 1f) };
         }
@@ -240,11 +237,12 @@ public sealed class MapPreparedFoliageClearance
         return canonical == surface;
     }
 
-    float Edge(MapFoliageSurfacePoint point, float x, float z, MapFoliageCardinalWork? cardinalWork)
+    float Edge(MapFoliageSurfacePoint point, float x, float z)
     {
         if (_layer.EdgeFade <= 0 || Grid(point) is not { } grid) return 1;
         var (cx, cz, fx, fz) = grid.Locate(x, z);
         float cell = grid.Surface.Frame.CellUnitMetres.Exact().ToSingle() * (float)(grid.Kernel?.Transform.Scale ?? 1);
+        var observed = MapFoliageEvaluationWork.Current;
         float factor = 1f;
         Neighbour(cx - 1, cz, fx * cell);
         Neighbour(cx + 1, cz, (1f - fx) * cell);
@@ -254,11 +252,11 @@ public sealed class MapPreparedFoliageClearance
 
         void Neighbour(long nx, long nz, float distance)
         {
-            var slot = cardinalWork is { EveryNeighbourForTests: true } ? default : MapFoliageCardinalSlots.Find(grid, nx, nz);
+            observed?.Neighbours.Add((grid, nx, nz));
+            var slot = observed is { EveryNeighbourForTests: true } ? default : MapFoliageCardinalSlots.Find(grid, nx, nz);
             int outcome = slot.Cell?.Cardinal.Read(slot.Index) ?? 0;
             if (outcome == 0)
             {
-                cardinalWork?.Check();
                 outcome = CheckNeighbour(grid, nx, nz);
                 if (slot.Cell is { } cell) cell.Cardinal.Publish(slot.Index, outcome);
             }

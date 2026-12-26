@@ -30,7 +30,7 @@ public sealed class MapMembershipResult
         {
             var current = Volatile.Read(ref _fragment);
             if (current is not null || _fragmentPart is not { } part) return current;
-            // The result was resolved outside scene admission, so reading its identity owns no scene workspace.
+            // A deferred identity has no scene workspace owner after the query.
             using var suspension = MapSceneAdmission.Current is null ? null : MapSceneAdmission.Suspend();
             var fragment = MapOccupiedPartitions.Fragment(part.SpaceId, part.LowerBoundary!, part.UpperBoundary!, part.Path);
             return Interlocked.CompareExchange(ref _fragment, fragment, null) ?? fragment;
@@ -70,16 +70,19 @@ public sealed class MapSpaceMembership
     readonly MapScopedSurfaces _view;
     readonly Func<MapTopologyRecord[]>? _preparedRecords;
     readonly Lazy<MapPreparedPointMembership>? _pointMembership;
+    readonly MapPreparedFoliageMembership? _store;
     public MapSpaceMembership(MapScopedSurfaces scoped)
     {
         ArgumentNullException.ThrowIfNull(scoped);
         _view = scoped;
     }
 
-    internal MapSpaceMembership(MapScopedSurfaces scoped, Func<MapTopologyRecord[]> records, bool reuseMembership) : this(scoped)
+    internal MapSpaceMembership(MapScopedSurfaces scoped, Func<MapTopologyRecord[]> records, bool reuseMembership,
+        MapPreparedFoliageMembership? store) : this(scoped)
     {
         _preparedRecords = records;
-        if (reuseMembership) _pointMembership = new(() => new(scoped, records()));
+        _store = store;
+        if (reuseMembership && store is null) _pointMembership = new(() => new(scoped, records()));
     }
 
     internal MapMembershipObservation Query(MapFramePoint point, MapSpaceMembershipScratch scratch) => scratch.Query(_view, point);
@@ -192,7 +195,9 @@ public sealed class MapSpaceMembership
                 : new MapRefinementLimits(MaxContextPatches: budgets.MaxCandidatePatches, MaxContextFaces: budgets.MaxInspectedFaces);
             var bounds = supplied is null ? new MapSpacePointBounds(_view, limits, work) : new(supplied, limits);
             if (DemandDiagnostics.IsObserved) DeriveContext(limits, budgets);
-            var invariant = supplied is not null && !column ? _pointMembership?.Value : null;
+            var invariant = supplied is null ? null : _store is not null
+                ? _store.Get(_view, _preparedRecords!.Invoke())
+                : MapSceneAdmission.Current is null ? _pointMembership?.Value : null;
             var records = invariant?.Records ?? new(_preparedRecords?.Invoke() ?? MapSpaceGeometry.Records(_view).OrderBy(r => r.Id, StringComparer.Ordinal).ToArray());
             if (records.Refusal is { } refusal) return Failure(MapMembershipStatus.MissingGeometry, refusal);
             var prisms = records.Prisms;
@@ -327,7 +332,7 @@ public sealed class MapSpaceMembership
             }
             if (nested)
             {
-                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms))
+                foreach (var occupied in MapOccupiedPartitions.At(_view, xz, canonical, prisms, invariant))
                 {
                     var space = records.Spaces.First(s => s.Id == occupied.SpaceId);
                     Collect(space, occupied);

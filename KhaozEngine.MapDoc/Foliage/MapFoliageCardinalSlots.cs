@@ -40,11 +40,3 @@ internal struct MapFoliageCardinalSlots(int slotCell)
         return default;
     }
 }
-
-internal sealed class MapFoliageCardinalWork
-{
-    long _checks;
-    internal bool EveryNeighbourForTests { get; init; }
-    internal long Checks => Interlocked.Read(ref _checks);
-    internal void Check() => Interlocked.Increment(ref _checks);
-}

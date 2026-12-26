@@ -1,5 +1,6 @@
 using System.Linq;
 using KhaozEngine.MapDoc.Foliage;
+using KhaozEngine.MapDoc.Scene;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc.Foliage;
@@ -16,7 +17,7 @@ public sealed class MapFoliageCardinalTests
     [InlineData("turned-neighbour")]
     public void SharedOutcomes_MatchEveryDecisionAndSample(string name) =>
         MapFoliagePreparedAnswers.Compare(MapFoliageReferenceCases.All[name](),
-            new() { CardinalWork = new() { EveryNeighbourForTests = true } });
+            new() { EveryNeighbourForTests = true });
 
     [Theory]
     [InlineData(0.125f, 1.5f)]
@@ -32,45 +33,34 @@ public sealed class MapFoliageCardinalTests
         var sample = prepared.Support.Sample(x, z);
         Assert.Equal((MapFoliageStatus.Complete, MapFoliageReason.Accepted), (sample.Status, sample.Reason));
 
-        var refused = prepared.Evaluate(sample, x, z, new() { EveryNeighbourForTests = true });
+        MapFoliageSurfacePoint refused;
+        using (new MapFoliageEvaluationWork { EveryNeighbourForTests = true }.ObserveForTests())
+            refused = prepared.Evaluate(sample, x, z);
         Assert.Equal((MapFoliageStatus.Unavailable, MapFoliageReason.Refused), (refused.Status, refused.Reason));
         Assert.Equal(refused, prepared.Evaluate(sample, x, z));
         Assert.Equal(refused, prepared.Evaluate(sample, x, z));
     }
 
     [Fact]
-    [Trait("Issue", "2291")]
-    public void CardinalChecks_ScaleWithDistinctCellsAtBothDensities()
+    public void WarmNeighbours_DoNotNeedTheColdWorkspace()
     {
-        var fixture = MapFoliageReferenceCases.All["chunk-border"]().Capture();
+        var fixture = MapFoliageReferenceCases.WorkCase(0.5f, roomBound: false).Capture();
         var layer = fixture.Foliage!.Layers.Single();
-        var cells = Enumerable.Range(1, 4).SelectMany(z => Enumerable.Range(1, 4).Select(x => (X: x, Z: z))).ToArray();
-        var neighbours = cells.SelectMany(c => new[] { (c.X - 1, c.Z), (c.X + 1, c.Z), (c.X, c.Z - 1), (c.X, c.Z + 1) })
-            .ToHashSet();
-
-        long sparse = Checks(false);
-        long dense = Checks(true);
-        Assert.Equal(neighbours.Count, sparse);
-        Assert.Equal(sparse, dense);
-
-        long Checks(bool twice)
-        {
-            var work = new MapFoliageCardinalWork();
-            var prepared = MapFoliageClearance.Prepare(fixture, layer, new(0, 0), new());
-            Assert.Equal(MapFoliageStatus.Complete, prepared.Status);
-            foreach (var (x, z) in cells)
-            {
-                Evaluate(x + 0.125f, z + 0.125f);
-                if (twice) Evaluate(x + 0.75f, z + 0.75f);
-            }
-            return work.Checks;
-
-            void Evaluate(float x, float z)
-            {
-                var point = prepared.Support.Sample(x, z);
-                Assert.Equal((MapFoliageStatus.Complete, MapFoliageReason.Accepted), (point.Status, point.Reason));
-                Assert.Equal(MapFoliageStatus.Complete, prepared.Evaluate(point, x, z, work).Status);
-            }
-        }
+        var prepared = MapFoliageClearance.Prepare(fixture, layer, new(0, 0), new());
+        const float x = 2.5f, z = 2.5f;
+        var point = prepared.Support.Sample(x, z);
+        Assert.Equal(MapFoliageReason.Accepted, point.Reason);
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 0));
+        MapSceneCapacityException before;
+        using (admission.Enter()) before = Assert.Throws<MapSceneCapacityException>(() => prepared.Evaluate(point, x, z));
+        var warm = prepared.Evaluate(point, x, z);
+        using var active = admission.Enter();
+        Assert.Equal(MapFoliageReason.Accepted, warm.Reason);
+        Assert.Equal(warm, prepared.Evaluate(point, x, z));
+        using var forceCold = new MapFoliageEvaluationWork { EveryNeighbourForTests = true }.ObserveForTests();
+        var after = Assert.Throws<MapSceneCapacityException>(() => prepared.Evaluate(point, x, z));
+        Assert.Equal(nameof(MapSceneLimits.MaxPreparedBytes), before.LimitName);
+        Assert.True(before.Requested > before.Allowance);
+        Assert.Equal((before.Requested, before.Allowance), (after.Requested, after.Allowance));
     }
 }

@@ -21,7 +21,7 @@ public sealed class MapFoliagePreparedMembershipTests
     [InlineData("turned-room")]
     public void PreparedRooms_MatchEveryDecisionAndSample(string name) =>
         MapFoliagePreparedAnswers.Compare(MapFoliageReferenceCases.All[name](),
-            new() { MembershipWork = new() { EveryPrismForTests = true } });
+            new() { EveryPrismForTests = true });
 
     [Fact]
     public void PreparedRooms_PublicPointQueryAgreesIncludingFragment()
@@ -60,15 +60,16 @@ public sealed class MapFoliagePreparedMembershipTests
         var exact = new MapSpaceMembership(view);
         var portal = Point(3f, 8.5f, 3f);
         var beyond = Point(3f, 8.5f, 3.25f);
-        long before = MapPrismGeometry.ThreadCompiledPolygons;
+        var observed = new MapFoliageEvaluationWork();
+        using var observation = observed.ObserveForTests();
         Assert.Equal(MapMembershipStatus.Resolved, Query(portal).Status);
-        Assert.Equal(0, MapPrismGeometry.ThreadCompiledPolygons - before);
+        Assert.Equal(0, observed.PolygonCompiles);
         var failure = Query(beyond);
         Assert.Equal(MapMembershipStatus.MissingGeometry, failure.Status);
-        Assert.Equal(1, MapPrismGeometry.ThreadCompiledPolygons - before);
+        Assert.Equal(1, observed.PolygonCompiles);
         Assert.Equal(failure.Status, Query(beyond).Status);
         Assert.Equal(MapMembershipStatus.Resolved, Query(portal).Status);
-        Assert.Equal(1, MapPrismGeometry.ThreadCompiledPolygons - before);
+        Assert.Equal(1, observed.PolygonCompiles);
         Assert.Equal(exact.QueryExact(beyond).Status, failure.Status);
         Assert.Equal(exact.QueryExact(portal).Fragment, Query(portal).Fragment);
 
@@ -76,42 +77,86 @@ public sealed class MapFoliagePreparedMembershipTests
     }
 
     [Fact]
-    public void PreparedRooms_KeepTheSceneDigestAdmission()
+    public void SuppliedColumn_ReusesRoomGeometryAndPreservesItsFragments()
     {
         var (view, prepared, bounds) = Prepare(MapFoliageReferenceCases.All["nested-and-adjoining-rooms"]());
         var point = Point(2.5f, 2, 2.5f);
         var exact = new MapSpaceMembership(view);
-        var resolved = prepared.Membership.QueryExact(point, bounds, [], out _);
-        Assert.Equal(MapMembershipStatus.Resolved, resolved.Status);
+        var framed = MapEffectiveGeometry.Presentation(view, point);
+        var baseline = exact.Column(framed, point, bounds, out var expected);
+        Assert.Equal(MapMembershipStatus.Resolved, baseline.Status);
+        Assert.NotEmpty(expected);
+        var observed = new MapFoliageEvaluationWork();
+        using var observation = observed.ObserveForTests();
+        Verify();
+        int first = observed.PolygonCompiles;
+        Assert.True(first > 0);
+        Verify();
+        Assert.Equal(first, observed.PolygonCompiles);
 
-        using var scope = new MapSceneAdmission(new(MaxPreparedBytes: 0)).Enter();
-        Assert.NotNull(resolved.Fragment);
-        var expected = Assert.Throws<MapSceneCapacityException>(() => exact.QueryExact(point, bounds, [], out _));
-        var actual = Assert.Throws<MapSceneCapacityException>(() => prepared.Membership.QueryExact(point, bounds, [], out _));
-        Assert.Equal(nameof(MapSceneLimits.MaxPreparedBytes), actual.LimitName);
-        Assert.Equal((expected.Requested, expected.Allowance), (actual.Requested, actual.Allowance));
+        void Verify()
+        {
+            Assert.Equal(baseline.Status, prepared.Membership.Column(framed, point, bounds, out var actual).Status);
+            Assert.Equal(expected.Select(Identity), actual.Select(Identity));
+        }
+
+        static object Identity(MapSpaceBoundsPart p) => new { p.SpaceId, p.Owner, p.Lower, p.Upper, p.Portal, p.Fragment };
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
     [Trait("Issue", "2291")]
-    public void RoomCompiles_ScaleWithTheRoomsInView(bool sceneAdmission)
+    public void SupportAndRoomWork_StaysBoundedAtBothDensities(bool roomBound)
     {
-        var (view, prepared, bounds) = Prepare(MapFoliageReferenceCases.All["nested-and-adjoining-rooms"]());
-        var rooms = MapSpaceGeometry.Records(view).OfType<MapPrismDomain>().ToArray();
-        Assert.NotEmpty(rooms);
-        var admission = sceneAdmission ? new MapSceneAdmission(new()) : null;
-        using var scope = admission?.Enter();
-        using var preparation = admission?.BeginPreparation();
-        long before = MapPrismGeometry.ThreadCompiledPolygons;
-        Assert.Equal(MapMembershipStatus.Resolved, Query(2.5f, 2.5f).Status);
-        Assert.Equal(rooms.Length, MapPrismGeometry.ThreadCompiledPolygons - before);
-        for (int cell = 1; cell < 7; cell++)
-            Assert.Equal(MapMembershipStatus.Resolved, Query(cell + 0.25f, 2.25f).Status);
-        Assert.Equal(rooms.Length, MapPrismGeometry.ThreadCompiledPolygons - before);
+        var sparse = Run(0.5f);
+        var dense = Run(0.25f);
+        Assert.True(dense.AskedPoints > sparse.AskedPoints);
+        Assert.Equal(sparse.Neighbours.Count, dense.Neighbours.Count);
+        Assert.Equal(sparse.PolygonCompiles, dense.PolygonCompiles);
 
-        MapMembershipResult Query(float x, float z) => prepared.Membership.QueryExact(Point(x, 2, z), bounds, [], out _);
+        MapFoliageEvaluationWork Run(float spacing)
+        {
+            var plants = MapFoliageReferenceCases.WorkCase(spacing, roomBound);
+            int rooms = plants.World.Document.Surfaces.Patches.Values.SelectMany(p => p.Records).OfType<MapPrismDomain>().Count();
+            var observed = new MapFoliageEvaluationWork();
+            using var scope = observed.ObserveForTests();
+            var result = MapFoliageDistribution.Query(plants.Capture(), plants.Layer, plants.Area);
+            Assert.Equal(MapFoliageStatus.Complete, result.Status);
+            Assert.NotEmpty(result.Batches.SelectMany(batch => batch.Samples));
+            Assert.NotEmpty(observed.Neighbours);
+            Assert.InRange(observed.Selections, observed.AskedPoints, observed.AskedPoints + observed.Neighbours.Count);
+            Assert.InRange(observed.PolygonCompiles, 1, rooms);
+            return observed;
+        }
+    }
+
+    [Fact]
+    public void RequiredWorkspace_ReclaimsChargedRoomGeometry()
+    {
+        var (view, _, bounds) = Prepare(MapFoliageReferenceCases.All["nested-and-adjoining-rooms"]());
+        var admission = new MapSceneAdmission(new());
+        using var active = admission.Enter();
+        using var window = admission.LimitPreparation(128 * 1024);
+        using var store = MapPreparedFoliageMembership.Begin();
+        var prepared = new MapPreparedSupport(view, store: store);
+        var observed = new MapFoliageEvaluationWork();
+        using var observation = observed.ObserveForTests();
+
+        var point = Point(2.5f, 2, 2.5f);
+        Assert.Equal(MapMembershipStatus.Resolved, prepared.Membership.QueryExact(point, bounds, [], out _).Status);
+        Assert.True(admission.WorkspaceBytes > 0);
+        long required = admission.RemainingPreparedBytes;
+        using (var scratch = admission.Workspace())
+        {
+            scratch.Reserve(required);
+            Assert.Equal(required, admission.WorkspaceBytes);
+        }
+        Assert.Equal(0, admission.WorkspaceBytes);
+        int compiled = observed.PolygonCompiles;
+        Assert.Equal(MapMembershipStatus.Resolved, prepared.Membership.QueryExact(point, bounds, [], out _).Status);
+        Assert.True(observed.PolygonCompiles > compiled);
+        Assert.Equal(0, admission.WorkspaceBytes);
     }
 
     static (MapScopedSurfaces View, MapPreparedSupport Support, MapBoundFaceContext Bounds) Prepare(

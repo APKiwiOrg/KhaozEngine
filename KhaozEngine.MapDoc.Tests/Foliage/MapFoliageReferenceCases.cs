@@ -113,6 +113,10 @@ internal static class MapFoliageReferenceCases
     static RoomSpec[] NestedRooms(float closetTop) =>
         [new("hall", "outside", Box(1, 1, 5, 5)), new("closet", "hall", Box(2, 2, 3, 4), closetTop), new("store", "outside", Box(5, 1, 7, 5))];
 
+    internal static PlantCase WorkCase(float spacing, bool roomBound) =>
+        new(Yard(roomBound ? In("room", 1.2f, 1, 1) : On("yard"), 0, 0, 8, 8, edge: 0.5f,
+            indoors: false, spacing: spacing, rooms: [new("room", "outside", Box(0, 0, 8, 8))]), new(0, 0, 8, 8));
+
     // The chunk [80, 88) reads to x 123.01, inside the 10 m cell [120, 130]. Its ceiling patch from x 128 is reached
     // through that cell's bound only.
     static PlantCase BoundPastTheWindow() => new(Hall(Metre, 7, 0, 14, 1, 80, 0), new(80, 1, 82, 2));

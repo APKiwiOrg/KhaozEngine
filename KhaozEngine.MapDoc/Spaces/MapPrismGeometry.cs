@@ -13,9 +13,6 @@ namespace KhaozEngine.MapDoc.Spaces;
 /// <summary>Compiles room polygons with the shared R4 world-edge ownership and R5 point-freeze policy.</summary>
 public static class MapPrismGeometry
 {
-    [ThreadStatic] static long t_compiledPolygons;
-    internal static long ThreadCompiledPolygons => t_compiledPolygons;
-
     public static MapWaterDomain Compile(MapScopedSurfaces view, MapPrismDomain domain)
     {
         ArgumentNullException.ThrowIfNull(view);
@@ -42,7 +39,7 @@ public static class MapPrismGeometry
 
     internal static MapWaterDomain CompilePolygon(MapScopedSurfaces view, MapPrismDomain domain)
     {
-        t_compiledPolygons++;
+        if (Foliage.MapFoliageEvaluationWork.Current is { } observed) observed.PolygonCompiles++;
         var local = MapWaterDomain.Compile(domain.Footprint);
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Record, domain.Id);
         if (kernel is null) return local;

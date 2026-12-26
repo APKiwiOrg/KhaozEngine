@@ -105,7 +105,8 @@ public static partial class MapFoliageDistribution
         long initialBytes = budget.Bytes - 256;
         MapFoliageWork initial = meter.Work();
         bool offRaster = KnownOffRaster(layer, Rectangle(layer, chunk));
-        var evaluation = new Evaluation(context, layer, limits, meter);
+        using var membership = Spaces.MapPreparedFoliageMembership.Begin();
+        var evaluation = new Evaluation(context, layer, limits, meter, membership: membership);
         var samples = new List<MapFoliageSample>();
         Scan(evaluation, range, area, charge => !DemandDiagnostics.Check(meter, "MapFoliageDistribution.MaxSamples.1", "MaxSamples", meter.Samples - previousSamples, 1, limits.MaxSamples, !(meter.Samples - previousSamples < limits.MaxSamples), CapacityDemandLifetime.Cumulative, allowanceSource: limits) && budget.TryRetain(charge), row =>
         {
@@ -181,7 +182,7 @@ public static partial class MapFoliageDistribution
     /// <summary>Shared candidate-to-sample sink for generation and reconciliation. Prepared entries have FIFO ownership
     /// and are charged against a shared block budget on both proposals before preparation or retention.</summary>
     internal sealed class Evaluation(IMapFoliageInputs context, MapFoliageLayer layer, MapFoliageLimits limits, Meter meter,
-        Reconciliation? reconciliation = null)
+        Reconciliation? reconciliation = null, Spaces.MapPreparedFoliageMembership? membership = null)
     {
         readonly GroundCoverCandidateEvaluator _evaluator = GroundCoverDistribution.Prepare(new()
         {
@@ -217,7 +218,8 @@ public static partial class MapFoliageDistribution
                 }
                 var key = new MapFoliageChunkKey(ChunkIndex(layer, c.WorldX, true), ChunkIndex(layer, c.WorldZ, false));
                 Prepared prepared = Get(key);
-                point = prepared.Clearance.Evaluate(prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ), c.WorldX, c.WorldZ, limits.CardinalWork);
+                if (MapFoliageEvaluationWork.Current is { } observed) observed.AskedPoints++;
+                point = prepared.Clearance.Evaluate(prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ), c.WorldX, c.WorldZ);
                 if (point.Status != MapFoliageStatus.Complete) throw Refuse(point.Status, "candidate support or clearance");
                 return point.Reason == MapFoliageReason.OutsideDomain ? new(null) : new(new GroundCoverSample(point.Height, point.Normal, point.Density));
             });
@@ -268,7 +270,7 @@ public static partial class MapFoliageDistribution
                     MapDemandOrigins.InheritFoliage(scoped, limits, "MaxFaces");
                 }
             }
-            var clearance = MapFoliageClearance.Prepare(context, layer, key, scoped);
+            var clearance = MapFoliageClearance.Prepare(context, layer, key, scoped, membership);
             meter.Preparation(clearance.Work);
             if (clearance.Status != MapFoliageStatus.Complete) throw Refuse(clearance.Status, clearance.Detail ?? "preparation");
 

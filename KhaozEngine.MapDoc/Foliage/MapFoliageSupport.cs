@@ -62,7 +62,7 @@ public static class MapFoliageSupport
  => Prepare((IMapFoliageInputs)context, layer, chunk, limits);
 
     internal static MapPreparedFoliageSupport Prepare(IMapFoliageInputs context, MapFoliageLayer layer, MapFoliageChunkKey chunk,
-        MapFoliageLimits limits)
+        MapFoliageLimits limits, MapPreparedFoliageMembership? membership = null)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(layer);
@@ -85,7 +85,7 @@ public static class MapFoliageSupport
         }
         catch (Exception error) when (Classify(error) is { } status)
         { return MapPreparedFoliageSupport.Refused(layer, chunk, status, NoWork with { PrepareScopes = 1 }, error.Message); }
-        return Prepare(view, paint, declared, layer, chunk, limits, context.DensityDigests(layer)).WithAssets(context.Assets);
+        return Prepare(view, paint, declared, layer, chunk, limits, context.DensityDigests(layer), membership).WithAssets(context.Assets);
     }
 
     // The closure iteration is shared by metadata acquisition and retained generation inputs.
@@ -186,12 +186,12 @@ public static class MapFoliageSupport
     /// surfaces. The public entry acquires all three from the captured context.</summary>
     internal static MapPreparedFoliageSupport Prepare(MapScopedSurfaces view, IReadOnlyDictionary<string, MapPaintRegionSet> paint,
         IReadOnlyList<MapSurfaceRef> declared, MapFoliageLayer layer, MapFoliageChunkKey chunk, MapFoliageLimits limits,
-        IReadOnlyDictionary<MapFoliageChunkKey, string>? densityDigests = null)
+        IReadOnlyDictionary<MapFoliageChunkKey, string>? densityDigests = null, MapPreparedFoliageMembership? membership = null)
     {
         ArgumentNullException.ThrowIfNull(view);
         ArgumentNullException.ThrowIfNull(paint);
         ArgumentNullException.ThrowIfNull(declared);
-        var builder = new MapFoliageSupportBuilder(view, paint, declared, layer, chunk, limits, densityDigests);
+        var builder = new MapFoliageSupportBuilder(view, paint, declared, layer, chunk, limits, densityDigests, membership);
         try { return builder.Build(); }
         catch (MapFoliageRefusal refusal)
         { return MapPreparedFoliageSupport.Refused(layer, chunk, refusal.Status, builder.Work(), refusal.Message); }

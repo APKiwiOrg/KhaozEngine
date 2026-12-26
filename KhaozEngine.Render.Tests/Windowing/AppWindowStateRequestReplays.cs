@@ -10,7 +10,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("state-outside-exit")]
@@ -50,7 +50,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("state-minimized-bounds")]
     [InlineData("state-minimized-apply")]
     public Task Native_requests_on_a_maximized_or_minimized_window_take_effect(string scenario) => Run(scenario);
+}
 
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayStateRequest(string scenario)
     {
         var calls = new List<string>();

@@ -9,7 +9,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests
 {
     [NativeTheory]
     [InlineData("restore-monitor")]
@@ -21,7 +21,10 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("restore-returns-maximized")]
     [InlineData("restore-wayland")]
     public Task Native_restore_settles_before_the_window_takes_its_place(string scenario) => Run(scenario);
+}
 
+public sealed partial class AppWindowDisposalTests
+{
     internal static unsafe void ReplayRestore(string scenario)
     {
         using var window = CreateWindow("restore replay",

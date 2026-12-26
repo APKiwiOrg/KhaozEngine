@@ -4387,6 +4387,16 @@ replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real dr
 Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
 first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
 includes it.
+The host state replay and the Direct3D 11 case stay in the serial `NativeDeviceLifecycle` collection. The other window
+replays start a child on a driver that opens no window and change nothing in the test host, so `AppWindowReplayTests` runs
+beside other test classes.
+
+A child that needs a given native library, or none, starts from a read-only copy of the test output. Cases that run at
+the same time share one copy per library, and the last one to finish removes them. Give a class with several such cases
+`IClassFixture<NativeTestStage>`, which keeps its copies until the class ends. Without it each case makes its own. A test
+host holds a lock on an `.owner` file beside each copy. A copy whose lock is free was left by a crashed or cancelled run,
+and the next host that makes a copy removes it. On macOS and Linux a child that writes beside its assemblies fails. Windows
+only protects the files already there. Have a child write to a temporary directory of its own.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping

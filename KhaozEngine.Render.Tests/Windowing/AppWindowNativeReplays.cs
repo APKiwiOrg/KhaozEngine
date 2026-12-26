@@ -13,7 +13,7 @@ using static KhaozEngine.Tests.Windowing.PlatformReplayProcess;
 
 namespace KhaozEngine.Tests.Windowing;
 
-public partial class InputAccumulatorTests
+public partial class InputAccumulatorTests : IClassFixture<NativeTestStage>
 {
     [NativeTheory]
     [InlineData("focus")]
@@ -196,7 +196,7 @@ public partial class InputAccumulatorTests
     }
 }
 
-public sealed partial class InputAccumulatorPointsTests
+public sealed partial class InputAccumulatorPointsTests : IClassFixture<NativeTestStage>
 {
     [NativeFact]
     public Task Native_capture_anchors_hit_testing_and_resets_motion_at_transitions() => Run("capture", "dummy");
@@ -363,7 +363,7 @@ public partial class GamepadStateTests
     }
 }
 
-public sealed partial class AppWindowDisposalTests
+public sealed partial class AppWindowReplayTests : IClassFixture<NativeTestStage>
 {
     [NativeTheory]
     [InlineData("fullscreen-windowed")]
@@ -388,6 +388,37 @@ public sealed partial class AppWindowDisposalTests
     [InlineData("fullscreen-declined-engine")]
     public Task Native_fullscreen_reports_actual_mode_and_restores_geometry(string scenario) => Run(scenario);
 
+    [NativeFact]
+    public Task Native_clipboard_registration_belongs_to_the_latest_live_owner() => Run("clipboard");
+
+    [NativeFact]
+    public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
+
+    [NativeTheory]
+    [InlineData("disposal-close-retry")]
+    [InlineData("disposal-close-failure")]
+    [InlineData("disposal-window-leased")]
+    [InlineData("disposal-window-leased-vulkan")]
+    public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
+
+    [NativeTheory]
+    [InlineData("disposal-from-prepare")]
+    [InlineData("disposal-from-record")]
+    [InlineData("disposal-from-filter")]
+    public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
+
+    [NativeTheory]
+    [InlineData("shipping", false)]
+    [InlineData("shipping-window-gone", true)]
+    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver(string scenario, bool fixture) =>
+        Run(scenario, fixture: fixture);
+
+    [NativeFact]
+    public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
+}
+
+public sealed partial class AppWindowDisposalTests
+{
     internal static void ReplayNativeFullscreen(WindowMode previous, bool resizeBeforeEntry = false,
         bool overrideSize = true, bool overridePosition = true)
     {
@@ -572,9 +603,6 @@ public sealed partial class AppWindowDisposalTests
         Assert.Equal(3, step);
     }
 
-    [NativeFact]
-    public Task Native_clipboard_registration_belongs_to_the_latest_live_owner() => Run("clipboard");
-
     internal static void ReplayNativeClipboard()
     {
         using var first = CreateWindow("first clipboard owner");
@@ -591,28 +619,6 @@ public sealed partial class AppWindowDisposalTests
         second.Dispose();
         Assert.False(ClipboardInterop.ReadRegisteredText().Produced);
     }
-
-    [NativeFact]
-    public Task Native_disposal_is_owner_bound_and_last_window_shuts_down_the_session() => Run("disposal");
-
-    [NativeTheory]
-    [InlineData("disposal-close-retry")]
-    [InlineData("disposal-close-failure")]
-    [InlineData("disposal-window-leased")]
-    [InlineData("disposal-window-leased-vulkan")]
-    public Task Native_disposal_reports_gpu_close_outcome_and_retains_only_pending_windows(string scenario) => Run(scenario);
-
-    [NativeTheory]
-    [InlineData("disposal-from-prepare")]
-    [InlineData("disposal-from-record")]
-    [InlineData("disposal-from-filter")]
-    public Task Native_disposal_refuses_frame_callbacks_before_teardown(string scenario) => Run(scenario);
-
-    [NativeTheory]
-    [InlineData("shipping", false)]
-    [InlineData("shipping-window-gone", true)]
-    public Task Shipping_native_provider_refuses_presentation_on_the_offscreen_driver(string scenario, bool fixture) =>
-        Run(scenario, fixture: fixture);
 
     internal static void ReplayNativeDisposal()
     {
@@ -724,9 +730,6 @@ public sealed partial class AppWindowDisposalTests
             window.Close();
         }
     }
-
-    [NativeFact]
-    public Task Native_loop_services_input_while_minimized_and_resizes_before_rendering_again() => Run("drawable");
 
     internal static void ReplayNativeHandleRefusal(bool fixture)
     {

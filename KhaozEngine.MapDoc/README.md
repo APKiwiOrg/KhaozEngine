@@ -687,6 +687,7 @@ ties closed. Each body reports its deepest bed, bounds, status, `MapWaterWork` a
 medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices, footprint cells, bound faces, pair
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
+A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.
 Under a scene admission, water compilation releases each body's workspace and each consumed bound context
 before advancing. Only the escaping compiled body inventory remains charged. Effective water validation

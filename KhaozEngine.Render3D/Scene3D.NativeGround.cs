@@ -21,7 +21,9 @@ public sealed partial class Scene3D
     {
         // Native submits a list of its own, which the register of open recordings does not see.
         if (GpuRecording.OpenOwner(_gd) is { } owner)
-            throw new GpuNestedRecordingException(owner, "Scene3D.DebugReadSplatAlbedoMip");
+            throw new GpuNestedRecordingException(GpuNestedRecordingRefusal.RecordingAlreadyOpen,
+                GpuNestedRecordingException.BuildMessage(owner, "Scene3D.DebugReadSplatAlbedoMip"))
+            { Owner = owner, Attempted = "Scene3D.DebugReadSplatAlbedoMip" };
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(arrayLayer, SplatMaterialConfig.LayerCount);
         assets.ReadGroundAlbedo(new(slot, Splat: true), mipLevel, arrayLayer, pixels);
         return pixels;

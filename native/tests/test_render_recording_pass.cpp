@@ -182,10 +182,12 @@ struct recording_fixture {
 
 TEST_SUITE("RenderRecordingPass") {
     TEST_CASE("Each production pass belongs to a timing group") {
-        const frame_recording recording{khaoz_render_renderer_desc{.host_color_count = 1,
-                                                                   .host_color_formats = {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
-                                                                   .host_depth_format = KHAOZ_RENDER_NO_DEPTH,
-                                                                   .host_sample_count = 1}};
+        khaoz_render_renderer_desc description{};
+        description.host_color_count = 1;
+        description.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+        description.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
+        description.host_sample_count = 1;
+        const frame_recording recording{description};
         CHECK(recording.all_passes_have_timing_groups());
     }
 

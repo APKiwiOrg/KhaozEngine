@@ -683,6 +683,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_renderer_fault_receipt_requires_each_scenario(self):
         suite = "managed-gpu-render-faults"
         cases = [
+            *(
+                "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests."
+                f"CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt(renderer: {renderer}, disableTimestamps: {disabled})"
+                for renderer in ("Managed", "Native") for disabled in (False, True)
+            ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."

@@ -1517,6 +1517,11 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        *(
+            "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests.CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt"
+            f"(renderer: {renderer}, disableTimestamps: {disabled})"
+            for renderer in ("Managed", "Native") for disabled in (False, True)
+        ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",

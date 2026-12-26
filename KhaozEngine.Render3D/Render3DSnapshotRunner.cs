@@ -27,7 +27,7 @@ internal static class Render3DSnapshotRunner
 
     internal static void Capture(int width, int height, Action<Scene3D> setup,
         Action<Scene3D, int> drawFrame, int frames, Action<int, Render3DCapture> onFrame,
-        int firstReadbackFrame, ShadowSettings? shadows, bool finalFrameOnly = false)
+        int firstReadbackFrame, ShadowSettings? shadows, bool measureGpuTime, bool finalFrameOnly = false)
     {
         RendererKind? request = RendererSelection.ReadRequest(null);
         RendererSelection.RequireManagedForGoldenBake(request);
@@ -52,6 +52,12 @@ internal static class Render3DSnapshotRunner
         using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
         using var scene = new Scene3D(gd, framebuffer.Outputs, shadows, renderer: renderer);
         using IGpuCommandList commands = factory.CreateCommandList();
+        var tail = commands as IGpuCommandListTimestampEnd;
+        bool timeCapture = measureGpuTime && firstReadbackFrame < frames && gd.Capabilities.SupportsTimestamps
+            && gd.Capabilities.SupportsCompletionFences && tail is not null;
+        using IGpuTimestampPool? pool = timeCapture ? factory.CreateTimestampPool(2) : null;
+        using IGpuFence? completion = timeCapture ? factory.CreateFence() : null;
+        var timing = pool is not null ? new SnapshotGpuTiming(pool, completion!, tail!) : null;
         try
         {
             setup(scene);
@@ -63,13 +69,23 @@ internal static class Render3DSnapshotRunner
                 // immediate context, and PrepareFrame also advances pending temporal diagnostics. The capture
                 // owns its image size, so bound water targets are prepared at that size.
                 scene.PrepareFrame(width, height);
+                bool timed = false;
                 using (GpuRecording.Open(gd, commands, "Render3DSnapshot.Capture"))
+                {
+                    timed = frame >= firstReadbackFrame && timing?.Begin(commands) == true;
                     scene.RenderInternal(commands, width, height, framebuffer);
-                gd.Submit(commands);
+                    if (timed) timing!.End();
+                }
+                if (timed) gd.Submit(commands, completion!);
+                else gd.Submit(commands);
                 FrameRecorded?.Invoke(scene.LastFrameRenderer);
                 if (frame < firstReadbackFrame) continue;
                 byte[] rgba = GpuReadback.ToRgba(gd, target, width, height);
-                onFrame(frame, new Render3DCapture(rgba, width, height, gd.Backend));
+                onFrame(frame, new Render3DCapture(rgba, width, height, gd.Backend)
+                {
+                    Renderer = scene.LastFrameRenderer,
+                    GpuTimeMs = timed ? timing!.Resolve() : null,
+                });
             }
         }
         finally

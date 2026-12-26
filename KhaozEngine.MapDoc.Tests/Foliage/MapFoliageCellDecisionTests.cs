@@ -61,20 +61,23 @@ public sealed class MapFoliageCellDecisionTests
     }
 
     [Theory]
-    [InlineData("chunk-border", 8f, 8f)]
-    [InlineData("negative-coordinates", -1f, -1f)]
-    [InlineData("room-wall-line", 2.5f, 3f)]
-    [InlineData("portal-line", 3.5f, 3f)]
-    [InlineData("opening-and-link", 3f, 5f)]
-    [InlineData("seam-line", 2f, 4f)]
-    [InlineData("far-from-origin", 32000.5f, -31999.5f)]
-    [InlineData("tiny-coordinates", 0f, 1f)]
-    public void PreparedSample_MatchesAtLinesCornersAndAdjacentFloats(string name, float x, float z)
+    [InlineData("chunk-border", 8f, 8f, false)]
+    [InlineData("negative-coordinates", -1f, -1f, true)]
+    [InlineData("room-wall-line", 2.5f, 3f, true)]
+    [InlineData("portal-line", 3.5f, 3f, true)]
+    [InlineData("opening-and-link", 3f, 5f, true)]
+    [InlineData("seam-line", 2f, 4f, true)]
+    [InlineData("far-from-origin", 32000.5f, -31999.5f, true)]
+    [InlineData("tiny-coordinates", 0f, 1f, true)]
+    public void PreparedSample_MatchesAtLinesCornersAndAdjacentFloats(string name, float x, float z, bool excluded)
     {
         var plants = MapFoliageReferenceCases.All[name]();
         var context = plants.Capture();
         var layer = MapFoliageDistribution.Layer(context, plants.Layer);
         var supports = new Dictionary<MapFoliageChunkKey, MapPreparedFoliageSupport>();
+        var warm = new MapFoliageEvaluationWork();
+        var exact = new MapFoliageEvaluationWork { EveryCellForTests = true };
+        using var observing = warm.ObserveForTests();
         foreach (float px in Adjacent(x))
         foreach (float pz in Adjacent(z))
         {
@@ -82,10 +85,51 @@ public sealed class MapFoliageCellDecisionTests
                 MapFoliageDistribution.ChunkIndex(layer, pz, false));
             if (!supports.TryGetValue(key, out var support))
                 supports.Add(key, support = MapFoliageSupport.Prepare(context, layer, key, new()));
-            var warm = support.Sample(px, pz);
-            using var exact = new MapFoliageEvaluationWork { EveryCellForTests = true }.ObserveForTests();
-            Assert.Equal(PointBits(support.Sample(px, pz)), PointBits(warm));
+            var first = support.Sample(px, pz);
+            var second = support.Sample(px, pz);
+            using var cold = exact.ObserveForTests();
+            var expected = PointBits(support.Sample(px, pz));
+            Assert.Equal(expected, PointBits(first));
+            Assert.Equal(expected, PointBits(second));
         }
+        Assert.True(exact.Selections > 0);
+        Assert.Equal(!excluded, warm.CellHits > 0);
+        if (excluded) Assert.Equal(2 * exact.Selections, warm.Selections);
+    }
+
+    [Theory]
+    [InlineData(16, 16, false, 19f, 17.5f, 0, 0, true)]
+    [InlineData(16, 16, false, 19f, 17.5f, -1, 0, false)]
+    [InlineData(16, 16, false, 19f, 19f, 0, 0, true)]
+    [InlineData(16, 16, false, 19f, 19f, 1, -1, false)]
+    [InlineData(-8, -8, false, -5f, -5f, 0, 0, true)]
+    [InlineData(-8, -8, false, -5f, -5f, -1, 1, false)]
+    [InlineData(16, 16, true, 19f, 19f, 0, -1, true)]
+    [InlineData(16, 16, true, 19f, 19f, 0, 0, true)]
+    [InlineData(16, 16, true, 19f, 19f, 0, 1, false)]
+    [InlineData(32000, -32000, false, 32003f, -31997f, 0, 0, true)]
+    [InlineData(32000, -32000, false, 32003f, -31997f, 0, -1, false)]
+    [InlineData(-2, 0, false, 0f, 1.5f, 1, 0, true)]
+    [InlineData(-2, 0, false, 0f, 1.5f, -1, 0, false)]
+    public void PreparedSample_ReusesExactlyTheCellThatOwnsTheBoundaryPoint(int minX, int minZ, bool negativeRows,
+        float lineX, float lineZ, int stepX, int stepZ, bool belongsToWarmCell)
+    {
+        var support = Prepare(MapFoliageReferenceCases.FlatCellCase(minX, minZ, negativeRows));
+        var warm = new MapFoliageEvaluationWork();
+        using var observing = warm.ObserveForTests();
+        float insideZ = MathF.Floor(lineZ) + (negativeRows ? -0.25f : 0.25f);
+        Assert.Equal(MapFoliageStatus.Complete, support.Sample(lineX + 0.25f, insideZ).Status);
+        Assert.Equal(1, warm.CellChecks.GetValueOrDefault(MapFoliageCellCheck.Constant));
+        float x = Step(lineX, stepX), z = Step(lineZ, stepZ);
+        var actual = support.Sample(x, z);
+        Assert.Equal(MapFoliageStatus.Complete, actual.Status);
+        Assert.Equal(belongsToWarmCell ? 1 : 0, warm.CellHits);
+        Assert.Equal(belongsToWarmCell ? 1 : 2, warm.Selections);
+        using var exact = new MapFoliageEvaluationWork { EveryCellForTests = true }.ObserveForTests();
+        Assert.Equal(PointBits(support.Sample(x, z)), PointBits(actual));
+
+        static float Step(float value, int step) => step == 0 ? value : value == 0
+            ? MathF.ScaleB(step, -61) : step < 0 ? MathF.BitDecrement(value) : MathF.BitIncrement(value);
     }
 
     [Fact]
@@ -199,6 +243,69 @@ public sealed class MapFoliageCellDecisionTests
         Assert.True(admission.WorkspaceBytes < before);
         Assert.Equal(PointBits(point), PointBits(support.Sample(17.5f, 17.5f)));
         Assert.Equal(2, observed.Selections);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HeldWorkspacePressureReclaimsCellsBeforeWarmedMembership(bool evictMembership)
+    {
+        var plants = MapFoliageReferenceCases.CellWorkCase(0.5f, room: false, bySpace: true);
+        foreach (var patch in plants.World.Document.Surfaces.Patches.Values) Array.Clear(patch.Heights);
+        FoliageFixtures.Rehash(plants.World.Document);
+        var context = plants.Capture();
+        Assert.Equal(Run(everyCell: true), Run(everyCell: false));
+
+        (object First, object Second) Run(bool everyCell)
+        {
+            var work = new MapFoliageEvaluationWork { EveryCellForTests = everyCell };
+            using var observed = work.ObserveForTests();
+            var admission = new MapSceneAdmission(new());
+            using var active = admission.Enter();
+            using var window = admission.LimitPreparation(admission.RemainingPreparedBytes);
+            using var preparing = admission.BeginPreparation();
+            using var membership = MapPreparedFoliageMembership.Begin();
+            var support = MapFoliageSupport.Prepare(context, MapFoliageDistribution.Layer(context, plants.Layer), First, new(), membership);
+            var first = support.Sample(17.25f, 17.25f);
+            Assert.Equal(MapFoliageStatus.Complete, first.Status);
+            Assert.Equal("outside", first.OccupiedSpaceId);
+            if (!everyCell) Assert.Equal(1, work.CellChecks.GetValueOrDefault(MapFoliageCellCheck.Constant));
+
+            var boundaries = new List<long>();
+            using var scratch = admission.Workspace();
+            scratch.Reserve(admission.RemainingPreparedBytes - (evictMembership ? 0 : 4096));
+            if (evictMembership) scratch.Release(8192);
+            admission.AllocationAdmitted = boundaries.Add;
+            var second = support.Sample(17.75f, 17.75f);
+            Assert.Equal(MapFoliageStatus.Complete, second.Status);
+            Assert.Equal(2, work.Selections);
+            Assert.Equal(evictMembership, boundaries.Contains(8192));
+            return (PointBits(first), PointBits(second));
+        }
+    }
+
+    [Theory]
+    [InlineData(384, true)]
+    [InlineData(700, false)]
+    public void MembershipGrowthDiscardsCellsBeforeTestingItsRoomAllowance(long growth, bool fits)
+    {
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 1024));
+        using var window = admission.LimitPreparation(896);
+        var acquisition = admission.ObserveAcquisition();
+        using var stage = acquisition.Enter(MapAcquisitionStage.Scene);
+        bool droppedRooms = false, droppedCells = false;
+        using var workspace = admission.OptionalWorkspace(() => droppedRooms = true)!;
+        Assert.True(workspace.TryReserve(256));
+        Assert.True(workspace.TryReserveCells(512, () => droppedCells = true));
+        Assert.Equal(fits, workspace.TryReserve(growth));
+        Assert.True(droppedCells);
+        Assert.False(droppedRooms);
+        Assert.False(workspace.TryReserveCells(1, () => { }));
+        Assert.Equal(256 + (fits ? growth : 0), admission.WorkspaceBytes);
+        Assert.Equal(admission.WorkspaceBytes, window.BindingForTests.Live);
+        Assert.Equal(896, admission.RemainingPreparedBytes);
+        Assert.Equal(768, admission.PeakBytes);
+        Assert.Equal(admission.PeakBytes, acquisition.Stages[MapAcquisitionStage.Scene].WorkspaceHighWater);
     }
 
     static MapPreparedFoliageSupport Prepare(PlantCase plants)

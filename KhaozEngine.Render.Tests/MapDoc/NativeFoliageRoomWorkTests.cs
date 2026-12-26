@@ -5,6 +5,7 @@ using KhaozEngine.MapDoc.Foliage;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
+using KhaozEngine.Terrain;
 using Xunit;
 
 namespace KhaozEngine.Tests.MapDoc;
@@ -17,20 +18,44 @@ public sealed partial class NativeMapFoliageTests
     [Trait("Issue", "2291")]
     public void NativeGeneration_OnlySelectionsInTouchedRoomCellsGrowWithDensity(bool room)
     {
-        var sparse = Run(0.5f);
-        var dense = Run(0.25f);
-        int extra = dense.Selections - sparse.Selections;
-        Assert.Equal(room, extra > 0);
-        Assert.InRange(extra, 0, dense.AskedPoints - sparse.AskedPoints - 1);
+        int sparse = Run(0.5f);
+        int dense = Run(0.25f);
+        if (room) Assert.True(dense > sparse);
+        else Assert.Equal(sparse, dense);
 
-        MapFoliageEvaluationWork Run(float spacing)
+        int Run(float spacing)
         {
             using var fixture = new Fixture(roomSpacing: spacing, cellWork: true, smallRoom: room);
+            var layer = MapFoliageDistribution.Layer(fixture.Context, "cover");
+            var area = MapFoliageDistribution.Rectangle(layer, new(0, 0));
+            var range = MapFoliageLatticeRange.Of(area.MinX, area.MinZ, area.MaxX, area.MaxZ, layer.Spacing);
+            var evaluator = GroundCoverDistribution.Prepare(new()
+            {
+                Seed = layer.Seed,
+                Spacing = layer.Spacing,
+                Models = layer.Models.Select(m => new GroundCoverModel(m.AssetId, m.Weight)).ToArray(),
+            });
+            var cells = (from z in Enumerable.Range(range.MinZ, range.MaxZ - range.MinZ + 1)
+                from x in Enumerable.Range(range.MinX, range.MaxX - range.MinX + 1)
+                let point = evaluator.Candidate(x, z)
+                where point.WorldX >= area.MinX && point.WorldX < area.MaxX &&
+                    point.WorldZ >= area.MinZ && point.WorldZ < area.MaxZ
+                let u = MapFoliageSupport.RasterCoordinate(point.WorldX, layer.OriginX, layer.CellSize)
+                let v = MapFoliageSupport.RasterCoordinate(point.WorldZ, layer.OriginZ, layer.CellSize)
+                where u >= 0 && u <= layer.Width - 1 && v >= 0 && v <= layer.Depth - 1
+                select ((int)MathF.Floor(point.WorldX), (int)MathF.Floor(point.WorldZ))).ToArray();
+            var bounds = MapSpaceGeometry.Records(fixture.Scene.SurfaceView).OfType<MapPrismDomain>().SingleOrDefault()?.Footprint.Rects.Single();
+            bool TouchesRoom((int X, int Z) cell) => bounds is { } r &&
+                cell.X <= r.MaxX && cell.X + 1 >= r.MinX && cell.Z <= r.MaxZ && cell.Z + 1 >= r.MinZ;
+
             var warm = new MapFoliageEvaluationWork();
             var cold = new MapFoliageEvaluationWork { EveryCellForTests = true };
             Assert.Equal(Prepare(cold), Prepare(warm));
-            Assert.True(warm.Selections < cold.Selections);
-            return warm;
+            Assert.NotEmpty(cells);
+            Assert.Empty(warm.Neighbours);
+            Assert.Equal(cells.Length, cold.Selections);
+            Assert.Equal(cells.Count(TouchesRoom) + cells.Where(c => !TouchesRoom(c)).Distinct().Count(), warm.Selections);
+            return warm.Selections;
 
             (string Render, string Upload) Prepare(MapFoliageEvaluationWork work)
             {

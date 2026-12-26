@@ -136,6 +136,17 @@ internal static class MapFoliageReferenceCases
         return new(Planted(set, On("yard"), 0, 0, 8, 8), new(0, 0, 8, 8));
     }
 
+    internal static PlantCase FlatCellCase(int minX, int minZ, bool negativeRows)
+    {
+        const int size = 8;
+        var set = new MapSurfaceSet();
+        var frame = Metre with { RowDirection = negativeRows ? MapRowDirection.NegativeZ : MapRowDirection.PositiveZ };
+        int firstRow = negativeRows ? -minZ - size : minZ;
+        WaterFixtures.Surface(set, "yard", MapSurfaceRole.SupportFloor, frame, minX, firstRow, minX + size, firstRow + size, (_, _) => 0);
+        Own(set, "outside", "yard");
+        return new(Planted(set, On("yard"), minX, minZ, size, size), new(minX, minZ, minX + size, minZ + size));
+    }
+
     internal static PlantCase CellTopologyCase(string topology)
     {
         var world = Yard(On("yard"), 16, 16, 24, 24, holes: topology == "opening" ? [(19, 19)] : null);

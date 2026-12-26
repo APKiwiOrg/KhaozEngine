@@ -55,25 +55,68 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         return _optional = new(this, _window, discard);
     }
 
-    void MakeRoom(decimal bytes)
+    void MakeRoom(decimal bytes) => MakeRoom(bytes, _window);
+
+    void MakeRoom(decimal bytes, Window? start, Window? stop = null, bool chargeRoot = true)
     {
-        if (_optional is { Bytes: > 0 } store && bytes > Remaining - store.Bytes)
-            store.Dispose();
+        if (bytes <= 0 || _optional is not { Bytes: > 0 } store || Fits()) return;
+        store.DropCells();
+        if (!Fits()) store.Dispose();
+
+        bool Fits()
+        {
+            if (chargeRoot && bytes > allowance - WorkspaceBytes - RetainedBytes - _external) return false;
+            for (var view = start; view != stop; view = view!.Parent)
+                if (bytes > view!.Allowance - view.Total) return false;
+            return true;
+        }
     }
 
-    internal sealed class OptionalWorkspace(MapPreparationLedger ledger, Window? window, Action discard) : IDisposable
+    internal sealed class OptionalWorkspace(MapPreparationLedger ledger, Window? window, Action discardMembership) : IDisposable
     {
+        long _cellBytes;
+        Action? _discardCells;
+        bool _cellsReserved;
         internal long Bytes { get; private set; }
         internal bool Active => ReferenceEquals(ledger._optional, this);
+
         internal bool TryReserve(long bytes)
         {
-            if (bytes < 0 || !Active || !ReferenceEquals(ledger._window, window) ||
-                bytes > ledger.Remaining - Bytes) return false;
+            if (!CanReserve(bytes)) return false;
+            if (bytes > ledger.Remaining - Bytes) DropCells();
+            if (bytes > ledger.Remaining - Bytes) return false;
+            Reserve(bytes);
+            return true;
+        }
+
+        internal bool TryReserveCells(long bytes, Action discardCells)
+        {
+            if (_cellsReserved || !CanReserve(bytes) || bytes > ledger.Remaining - Bytes) return false;
+            _cellsReserved = true;
+            _cellBytes = bytes;
+            _discardCells = discardCells;
+            Reserve(bytes);
+            return _discardCells is not null;
+        }
+
+        bool CanReserve(long bytes) => bytes >= 0 && Active && ReferenceEquals(ledger._window, window);
+
+        void Reserve(long bytes)
+        {
             Bytes += bytes;
             Adjust(window, bytes);
             ledger.Observe();
             ledger.Notify();
-            return true;
+        }
+
+        internal void DropCells()
+        {
+            if (_discardCells is not { } drop) return;
+            long bytes = _cellBytes;
+            _discardCells = null;
+            _cellBytes = 0;
+            drop();
+            Release(bytes);
         }
 
         internal void Release(long bytes)
@@ -94,7 +137,8 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         public void Dispose()
         {
             if (!Active) return;
-            discard();
+            DropCells();
+            discardMembership();
             Adjust(window, -Bytes);
             Bytes = 0;
             ledger._optional = null;
@@ -151,7 +195,6 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
     { RetainedBytes -= bytes; _workspaceBytes += bytes; }
     internal void Reattribute(Window? source, Window? destination, long bytes)
     {
-        if (_optional is { Bytes: > 0 } store) store.Dispose();
         Window? binding = null, stop = null;
         for (var view = destination; view is not null; view = view.Parent)
         {
@@ -161,6 +204,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
             if (covered) { stop = view; break; }
             if (binding is null || view.Remaining < binding.Remaining) binding = view;
         }
+        MakeRoom(bytes, destination, stop, chargeRoot: false);
         bool refused = binding is not null && bytes > binding.Remaining;
         Request(0, bytes, destination, stop, refused);
         if (refused) throw new MapSceneCapacityException(binding!.Capacity(bytes));
@@ -214,7 +258,7 @@ internal sealed partial class MapPreparationLedger(long allowance, string limitN
         }
         internal IDisposable ReferenceUntil(long bytes, Window? stop)
         {
-            if (_owner._optional is { Bytes: > 0 } store) store.Dispose();
+            _owner.MakeRoom(bytes, this, stop, chargeRoot: false);
             Window? binding = null;
             for (var view = this; view != stop; view = view!.Parent)
                 if (binding is null || view!.Remaining < binding.Remaining) binding = view;

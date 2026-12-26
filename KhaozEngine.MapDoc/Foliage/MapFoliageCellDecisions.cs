@@ -15,7 +15,7 @@ internal sealed class MapFoliageCellDecisions(MapFoliageSupportGrid grid, MapFol
     internal readonly record struct Decision(MapFoliageCellCheck Check, string? Space);
     internal readonly record struct Probe(MapFoliageSupportGrid? Grid, long X, long Z, MapFoliageSupportCell? Cell, Decision Decision);
 
-    readonly ConcurrentDictionary<MapFoliageSupportCell, Decision> _decisions = new();
+    readonly ConcurrentDictionary<MapFoliageSupportCell, Decision> _decisions = new(concurrencyLevel: 1, capacity: grid.Cells.Count);
 
     internal static MapFoliageCellDecisions? Create(MapPreparedSupport support, MapBoundFaceContext context,
         MapFoliageSupportGrid grid, MapSupportBinding binding, MapExactRect window,
@@ -28,7 +28,7 @@ internal sealed class MapFoliageCellDecisions(MapFoliageSupportGrid grid, MapFol
         if (membership is not null && !membership.KeepCells(owner, bytes)) return null;
         var proof = MapFoliageCellProof.Create(support, context, grid, binding, window);
         if (proof is not null) return new(grid, proof);
-        membership?.ReleaseCells(owner, bytes);
+        membership?.ReleaseCells();
         return null;
     }
 

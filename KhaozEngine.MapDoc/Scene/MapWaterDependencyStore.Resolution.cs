@@ -21,7 +21,7 @@ internal sealed partial class MapWaterDependencyStore
         _allNativeQueriesKept = _workspace is { Active: true };
     }
 
-    void RecordQuery(MapPatchKey key)
+    internal void RecordQuery(MapPatchKey key)
     {
         if (!_allNativeQueriesKept) return;
         int capacity = _queried?.Capacity ?? 0;

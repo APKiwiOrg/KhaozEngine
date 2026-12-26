@@ -76,6 +76,24 @@ public sealed class NativeMapSinkReleaseTests
     }
 
     [Fact]
+    public void ReferencePublishedAgainAfterItsRelease_NeedsANewAcceptance()
+    {
+        using var host = new NativeUploadTestScene();
+        var sink = new MapScene3DSink(host.Scene);
+        var resource = Light("lamp", 1);
+        var released = Publish(sink, resource);
+        sink.AcceptReferences([resource.Reference]);
+        sink.Release(released);
+        var pending = Publish(sink, resource);
+        sink.Register(resource);
+
+        sink.Declare([], new Dictionary<MapResourceReference, MapRenderHandle>());
+
+        Refused(sink, resource);
+        sink.Release(pending);
+    }
+
+    [Fact]
     public void RemovedWindow_ReleasesItsHandlesAndTheOtherWindowStillDraws()
     {
         using var host = new NativeUploadTestScene();

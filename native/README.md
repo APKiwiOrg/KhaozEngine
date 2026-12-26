@@ -1790,9 +1790,10 @@ and then the anchor itself. A record writes it once for each batch it draws or c
 Every record writes its own, a later view of the same frame included, because a uniform buffer has a segment for each
 submission in flight and a second one would read an old one. Diagnostic 76 holds the blocks a record wrote.
 
-Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
-submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
-renderer uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch placed in the scene goes up while
+the first view that submits it is prepared, and the first record with a row of it in view or casting names its bytes,
+because the managed renderer uploads it there. A refused record leaves them to the next one. A staged batch counts none
+there, because its host counted the bytes of every write. Diagnostics 69 and 70 hold the uploaded slots and
 one row a draw.
 
 The casting patches draw into the cascades after the rigid casters of all cascades and before the skins the vertex shader
@@ -2030,9 +2031,9 @@ The key is a number the scene gives its batches in turn.
 A batch can stand at an anchor of three whole coordinates in metres. A flag says so, its plants are then relative to the
 anchor, and a batch without the flag that states one is refused. The block of 256 bytes that tells the anchor to the
 shaders and the set that binds it leave with the batch.
-Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
+Render3D creates a placed batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
-their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
+their rows for the lamps come from those transforms in a later record, once their meshes are there. A placed batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
@@ -2059,7 +2060,7 @@ upload in a frame, because the host already counted the bytes of each update. A 
 refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
 vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
 ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a
-rigid mesh or the levels of a texture back, whichever way it was made.
+rigid mesh, the plants of a published foliage batch or the levels of a texture back, whichever way it was made.
 
 A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
 every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the

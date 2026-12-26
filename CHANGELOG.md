@@ -118,7 +118,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and skinned motion, temporal antialiasing (Fine and Display history detail, the upscaling presets, sharpening, the
   material mip bias, pixel counts and the History, Disocclusion, Reactive and Shimmer debug views),
   dissolving rigid instances and their shadows, props, splat terrain and its shadow rule, tile ground with and without
-  relief, foliage batches that cast no shadow, the interior cut, skinned meshes with GPU or CPU skinning, their key and
+  relief, foliage with its shadows, the interior cut, skinned meshes with GPU or CPU skinning, their key and
   point shadows and their motion, silhouettes and target outlines of rigid and skinned meshes, water planes with
   procedural waves or the FFT ocean on the flat, focused and clipmap grids and bounded water surfaces, with
   bound optics fields, bathymetry, column light, the refracted light on rigid and skinned receivers below
@@ -174,12 +174,15 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   outline of a mesh the native renderer does not hold refuses the frame, as a draw of that mesh does.
 - Splat and tile ground materials, `Scene3D.InteriorCut` and foliage batches load natively on a native scene.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
-  foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
-  in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
-  error and is tried again. Plants that cast draw into the cascades and the faces of point lights.
+  batch of `Scene3D.CreateFoliageBatch` goes up when the first view that submits it is prepared, and
+  `Scene3D.LastFoliageStats` names its bytes in the first recorded view that draws it. If the device has no room for it,
+  it stays out of the frame with a logged error and is tried again. Plants that cast draw into the cascades and the faces
+  of point lights.
 - `Scene3D.PrepareResourceUpload` makes everything of an upload in the native renderer alone on a native scene, with the
   updates and the bytes of the managed renderer. That is rigid meshes with their maps, ground and water domains, and
-  foliage, which `DrawPreparedFoliage` draws at its anchor. A texture unloaded while a mesh still names it returns its
+  foliage, which `DrawPreparedFoliage` draws at its anchor. `Advance` returns the bytes of that foliage, and
+  `LastFoliageStats` does not name them again. An upload the device refuses throws from the call that asked, returns its
+  reservation and is for the host to prepare again. A texture unloaded while a mesh still names it returns its
   reservation with that mesh. `NativeRendererFeature.ProgressiveUpload` keeps its number and no frame is refused for it.
 - A native frame asks the camera for its position and direction and the screen transition for its state once, before its
   view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
@@ -258,9 +261,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   change for raw callers.
 - The assets ABI makes a texture, a texture array, a material of either kind, a rigid mesh or a foliage batch over many
   calls with `khaoz_assets_staged_begin`, `_write`, `_submit`, `_ready` and `_publish`. `khaoz_assets_stream_read` reads a
-  texture or a rigid mesh back. Reasons 57 and 58 are `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`.
-  `NativeRendererAssetKind.Transfer`, nine values of `NativeRendererAssetField` from `Kind` to `Anchor` and
-  `NativeRendererException.AssetStream` name what was refused.
+  texture, a rigid mesh or the plants of a foliage batch back. Reasons 57 and 58 are
+  `NativeRendererRefusal.AssetIncomplete` and `AssetSubmitted`. `NativeRendererAssetKind.Transfer`, nine values of
+  `NativeRendererAssetField` from `Kind` to `Anchor` and `NativeRendererException.AssetStream` name what was refused.
 - Fixed the bloom bright pass reading stale or uninitialised mips when
   `PixelPostProcessSettings.MipFilterFixedInternalDownscale` was on, in both renderers. The Render3D
   shader bundle hash changed.

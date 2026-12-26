@@ -404,7 +404,8 @@ typedef struct khaoz_assets_write_desc {
 typedef struct khaoz_assets_publish_desc {
     uint32_t size;                             /* sizeof(khaoz_assets_publish_desc), in bytes. */
     uint32_t version;                          /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    uint64_t caller_key;                       /* The nonzero identity of the asset, or zero for a material. */
+    uint64_t caller_key;                       /* The nonzero identity of the asset, or zero for a material that */
+                                               /* is no ground material. */
     khaoz_render_resource_token references[4]; /* The material of a mesh, the albedo, normal, roughness and */
                                                /* emissive textures of a material, or the albedo and surface of a */
                                                /* ground material. Zero past them. */
@@ -586,8 +587,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_publish(khaoz_renderer_tok
                                                               const khaoz_assets_publish_desc* desc,
                                                               khaoz_render_refusal* refusal);
 
-/* Synchronous readback of one stream of a live rigid mesh, or of the TEXELS of a live texture from its base level */
-/* down. The size has to be exact. */
+/* Synchronous readback of one stream of a live rigid mesh, of the INSTANCES of a published foliage batch, or of the */
+/* TEXELS of a live texture from its base level down. The size has to be exact. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_stream_read(khaoz_renderer_token renderer,
                                                            khaoz_render_resource_token asset, uint32_t stream,
                                                            void* bytes, uint32_t byte_count,

@@ -79,8 +79,9 @@ Skinned draws and their shadows dissolve natively on these outputs too.
 silhouettes and rigid target outlines. A field that the GPU refuses fails `PrepareFrame`, and the last recorded one stays
 loaded with its window.
 A `FoliageBatch` draws and casts natively on these outputs, motion included, and `LastFoliageStats` reports the same
-workload as managed. `DrawPreparedFoliage` does the same with foliage from a published resource. A
-batch that the GPU has no room for is logged and left out of the frame, and the next `PrepareFrame` tries it again.
+workload as managed. A batch that the GPU has no room for is logged and left out of the frame, and the next
+`PrepareFrame` tries it again. `DrawPreparedFoliage` does the same with foliage from a published resource, which went up
+with the updates of its upload. An upload that the GPU refuses throws, and the host prepares it again.
 Call `PrepareFrame(width, height)` before opening the host command list, then record against that viewport.
 The first sized native preparation of a `Begin` captures the view, settings and queued inputs and
 sets `Camera.AspectRatio`, matching managed sizing. It hands `IRenderOriginAware.RenderOrigin` on

@@ -235,11 +235,17 @@ public sealed partial class NativeMapPlanReuseTests(ITestOutputHelper output)
 
         void RepeatBinding(MapRenderResidency residency)
         {
-            Assert.NotEmpty(Assert.Single(residency.AcceptedPlans).PayloadResources);
+            var resources = Assert.Single(residency.AcceptedPlans).PayloadResources;
+            Assert.NotEmpty(resources);
+            Assert.DoesNotContain(resources, resource => resource.Payload is MapFoliageResource);
+            long pendingBinding = 1024L + 128L * resources.Count;
             long payload = residency.Lifetime.CpuBytes;
             for (int i = 0; i < 10; i++)
             {
+                long before = residency.Lifetime.CpuBytes;
                 residency.SetWindows([b]);
+                scheduler.RunAll();
+                Assert.Equal(before + pendingBinding, residency.Lifetime.CpuBytes);
                 ResidencyFixture.Complete(residency, scheduler);
                 Assert.Equal(1, residency.LastBuildReceipt!.KeptAreas);
                 Assert.Equal(payload + 1024, residency.Lifetime.CpuBytes);

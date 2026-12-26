@@ -68,7 +68,7 @@ public sealed unsafe class TileBakeParityTests
         var live = TileCollisionBaker.Bake(document, catalogs);
 
         Baked held;
-        using (document.NativeMirror)
+        using (document.StartNativeMirror())
         using (var read = Read(document, catalogs))
             held = new(Bake(read, out _));
         ulong token = held.Token;
@@ -93,7 +93,7 @@ public sealed unsafe class TileBakeParityTests
     public void EveryKindAndTurnAlongTheSeamsMatchesTheLiveBake()
     {
         var document = Seams(out var catalogs);
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var live = TileCollisionBaker.Bake(document, catalogs);
         Assert.Equal(0x1ff, Capture(live).Flags.Aggregate(0, (bits, tile) => bits | tile));
         using var read = Read(document, catalogs);
@@ -143,7 +143,7 @@ public sealed unsafe class TileBakeParityTests
         const int last = int.MaxValue / Size;
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         using var first = Read(document, catalogs);
         using var before = new Baked(Bake(first, out _));
         var held = before.Copy();

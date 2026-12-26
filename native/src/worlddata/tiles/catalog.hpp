@@ -5,7 +5,11 @@
 #include "manifest_text.hpp"
 #include "read_types.hpp"
 
+#include <cstddef>
+#include <functional>
 #include <map>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace khaoz::fp {
@@ -31,9 +35,6 @@ struct catalog_steep {
     std::uint16_t material = 0;
     std::optional<float> from_degrees, to_degrees;
 };
-
-// NOLINTNEXTLINE(performance-enum-size): collision refusals retain the caller's full TileCollisionKind value.
-enum class collision_kind : std::int32_t { none, solid, wall, wall_corner, diagonal };
 
 struct catalog_material {
     std::uint16_t key = 0;
@@ -77,7 +78,7 @@ struct catalog_data {
     std::vector<catalog_material> materials;
     std::vector<catalog_archetype> archetypes;
     std::map<std::uint16_t, std::size_t> material_index;
-    std::unordered_map<std::u16string, std::size_t> archetype_index;
+    std::unordered_map<std::u16string, std::size_t, ordinal_hash, std::equal_to<>> archetype_index;
 };
 
 struct catalog_block final : block {

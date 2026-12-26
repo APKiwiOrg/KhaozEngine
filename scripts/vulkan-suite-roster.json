@@ -962,6 +962,8 @@
         "KhaozEngine.Tests.WorldData.TileMeshParityTests.WholeRegionMeshMatchesTheLiveBuildAcrossItsSeams",
         "KhaozEngine.Tests.WorldData.TileMovementParityTests.DestinationWallStopsAnOtherwiseOpenStep",
         "KhaozEngine.Tests.WorldData.TileMovementParityTests.EachFlagNearABodyAnswersAsTheLiveMap",
+        "KhaozEngine.Tests.WorldData.TileNativeOwnerTests.AReopenedDocumentStartsAgain",
+        "KhaozEngine.Tests.WorldData.TileNativeOwnerTests.TheCopyEndsWithItsLastLease",
         "KhaozEngine.Tests.WorldData.TileOracleTests.W0cWitnessMatchesFrozenRows",
         "KhaozEngine.Tests.WorldData.TileOrdinalTests.NativeMemberFoldMatchesOrdinalIgnoreCaseForEveryScalar",
         "KhaozEngine.Tests.WorldData.TilePatchTests.EqualGenerationsAndEqualCatalogsDoNotSubstituteForRetainedOwner",
@@ -990,6 +992,12 @@
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.FailedRebakesKeepThePriorMapThatTheLiveOneHasHalfChanged",
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.RebakeTouchesOnlyTheRequestedPlaneOfExistingKeys",
         "KhaozEngine.Tests.WorldData.TileRebakeParityTests.ReplayedOperationsGiveTheLiveOrderThroughAnEarlierFreeSlot",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.AChangedCatalogRefusesTheOldBinding",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.AFailedCallThrowsAndTheNextLeaseFinishesIt",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.ALeaseSurvivesEditsAndRelease",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.ASecondDisposeLeavesTheNextLeaseAlone",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.AWorldThatCannotBeCopiedSaysWhy",
+        "KhaozEngine.Tests.WorldData.TileRendererLeaseTests.HoldingTheNewestLeaseCopiesNothingAndAnEditPublishesOnce",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.AdoptionKeepsOmittedDeletionAndSupersedingUnloadOnTheirOwnSerials",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.FullAdoptionReleasesIndependentRowsAndOrderAfterScopedChanges",
         "KhaozEngine.Tests.WorldData.TileResidencyTests.IncompleteInventoryCannotAdoptResidentOrder",
@@ -1058,7 +1066,8 @@
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_anchors_hit_testing_and_resets_motion_at_transitions",
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_refusal_preserves_live_uncaptured_input",
         "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_gestures_follow_focus_order_and_window_ownership",
-        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches"
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches",
+        "KhaozEngine.Tests.Windowing.SystemMessageBoxTests.Native_message_box_carries_its_text_or_says_why_not"
       ]
     },
     {

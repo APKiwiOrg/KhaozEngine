@@ -80,7 +80,8 @@ internal static class RendererPerfMarkdown
             foreach (var (name, metric) in new[] { ("logical buffers", memory.LogicalBufferBytes), ("logical textures", memory.LogicalTextureBytes),
                 ("committed", memory.CommittedBytes), ("resident", memory.ResidentBytes), ("budget", memory.BudgetBytes),
                 ("staging", memory.StagingCapacityBytes), ("history", memory.HistoryPayloadBytes), ("scratch", memory.ScratchPayloadBytes),
-                ("peak logical", memory.PeakLogicalPayloadBytes), ("live resources", memory.LiveResourceCount) })
+                ("peak logical", memory.PeakLogicalPayloadBytes), ("live resources", memory.LiveResourceCount),
+                ("live allocations", memory.LiveAllocationCount) })
                 text.Append("\nNative ").Append(name).Append(": ").Append(Native(metric)).Append('\n');
         foreach (var reference in summary.References.OrderBy(p => p.Key, StringComparer.Ordinal))
         {

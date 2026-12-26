@@ -152,13 +152,24 @@ internal static class WaterOracle
         for (int i = 0; i < scenes.Length; i++)
         {
             Cells world = ReadWorld(input, ref at);
-            var materials = new Material[Next(input, ref at)];
-            for (int row = 0; row < materials.Length; row++) materials[row] = new(Next(input, ref at), Next(input, ref at), Next(input, ref at));
-            var unloaded = new Key[Next(input, ref at)];
-            for (int key = 0; key < unloaded.Length; key++) unloaded[key] = Coord(input, ref at);
-            scenes[i] = new(world, materials, unloaded);
+            Material[] materials = ReadMaterials(input, ref at);
+            scenes[i] = new(world, materials, ReadUnloaded(input, ref at));
         }
         return scenes;
+    }
+
+    internal static Material[] ReadMaterials(in TileCommand input, ref int at)
+    {
+        var materials = new Material[Next(input, ref at)];
+        for (int row = 0; row < materials.Length; row++) materials[row] = new(Next(input, ref at), Next(input, ref at), Next(input, ref at));
+        return materials;
+    }
+
+    internal static Key[] ReadUnloaded(in TileCommand input, ref int at)
+    {
+        var unloaded = new Key[Next(input, ref at)];
+        for (int key = 0; key < unloaded.Length; key++) unloaded[key] = Coord(input, ref at);
+        return unloaded;
     }
 
     private static TileRow[] Answer(Scene scene, uint operation, in TileCommand input, ref int at)

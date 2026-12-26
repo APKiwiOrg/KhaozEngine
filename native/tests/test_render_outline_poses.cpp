@@ -24,6 +24,9 @@ constexpr uint64_t unposable_mesh = 9;
 constexpr uint64_t gone = 99;
 constexpr uint32_t body_bones = 2;
 constexpr uint32_t limb_bones = 3;
+// At file scope, because MSVC finds no constant of a function in a default initializer of its local struct.
+constexpr uint32_t crowded_parts = 512;
+constexpr uint32_t crowded_groups = 1024; // Which ask for one pose more than a buffer of 8192-byte palettes takes.
 
 rest_vertex vertex_at(float x, std::array<float, 4> bones) {
     rest_vertex vertex{};
@@ -190,29 +193,27 @@ TEST_SUITE("RenderOutlinePoses") {
     }
 
     TEST_CASE("EveryPoseOfAGroupFitsTheBufferOfItsArm") {
-        constexpr uint32_t shared = 512;
-        constexpr uint32_t rows = 1024; // Which ask for one pose more than a buffer of 8192-byte palettes takes.
         struct shared_packet {
             khaoz_render_packet_header header{KHAOZ_RENDER_PACKET_VERSION, sizeof(header), sizeof(shared_packet), 4};
             std::array<khaoz_render_packet_block, 4> blocks{{
                 {KHAOZ_RENDER_BLOCK_FRAME_VIEW, offsetof(shared_packet, view), sizeof(view), 1, sizeof(view), 0},
-                {KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS, offsetof(shared_packet, groups), sizeof(groups), rows,
+                {KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS, offsetof(shared_packet, groups), sizeof(groups), crowded_groups,
                  sizeof(khaoz_render_outline_group), 0},
-                {KHAOZ_RENDER_BLOCK_OUTLINE_PARTS, offsetof(shared_packet, parts), sizeof(parts), shared,
+                {KHAOZ_RENDER_BLOCK_OUTLINE_PARTS, offsetof(shared_packet, parts), sizeof(parts), crowded_parts,
                  sizeof(khaoz_render_outline_part), 0},
                 {KHAOZ_RENDER_BLOCK_OUTLINE_BONES, offsetof(shared_packet, bones), sizeof(bones), body_bones,
                  sizeof(khaoz_render_bone_matrix), 0},
             }};
             khaoz_render_frame_view view{};
-            std::array<khaoz_render_outline_group, rows> groups{};
-            std::array<khaoz_render_outline_part, shared> parts{};
+            std::array<khaoz_render_outline_group, crowded_groups> groups{};
+            std::array<khaoz_render_outline_part, crowded_parts> parts{};
             std::array<khaoz_render_bone_matrix, body_bones> bones{};
         };
         const large_mesh mesh;
         const auto packet = std::make_unique<shared_packet>();
         packet->parts.fill(skin(body, {0, body_bones}));
         for (auto& group : packet->groups)
-            group.part_count = shared;
+            group.part_count = crowded_parts;
         frame_packet decoded;
         khaoz_render_refusal refusal{};
         const auto reads = [&] {
@@ -221,12 +222,12 @@ TEST_SUITE("RenderOutlinePoses") {
         CHECK_FALSE(reads());
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_BLOCK_COUNT);
         CHECK(refusal.block_kind == KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS);
-        CHECK(refusal.descriptor_value == rows - 1);
-        CHECK(refusal.expected == shared - 1);
-        CHECK(refusal.actual == shared);
-        packet->groups.back().part_count = shared - 1;
+        CHECK(refusal.descriptor_value == crowded_groups - 1);
+        CHECK(refusal.expected == crowded_parts - 1);
+        CHECK(refusal.actual == crowded_parts);
+        packet->groups.back().part_count = crowded_parts - 1;
         CHECK(reads());
-        packet->groups.back().part_count = shared;
+        packet->groups.back().part_count = crowded_parts;
         packet->parts.front() = dissolved(packet->parts.front());
         CHECK(reads());
 
@@ -239,9 +240,9 @@ TEST_SUITE("RenderOutlinePoses") {
             group.first_part = 1;
             group.part_count = 1;
         }
-        CHECK_FALSE(check(rows - 1).has_value());
-        const auto deformed = check(rows).value_or(outline_room_failure{});
-        CHECK(deformed.group == rows - 1);
+        CHECK_FALSE(check(crowded_groups - 1).has_value());
+        const auto deformed = check(crowded_groups).value_or(outline_room_failure{});
+        CHECK(deformed.group == crowded_groups - 1);
         CHECK(deformed.expected == large_mesh::vertex_count - 1);
         CHECK(deformed.actual == large_mesh::vertex_count);
     }

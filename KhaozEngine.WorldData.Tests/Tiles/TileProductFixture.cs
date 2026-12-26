@@ -149,7 +149,7 @@ internal static class TileProductFixture
         foreach (var region in control.Regions.Values) published.AttachRegion(region);
         foreach (var (key, hash) in control.UnloadedRegionHashes) published.UnloadedRegionHashes.Add(key, hash);
         published.SetClearance(control.Clearance);
-        using var mirror = published.NativeMirror;
+        using var mirror = published.StartNativeMirror();
 
         AssertSame(Answer(published, control, controlCatalogs), Answer(subject, subject, subjectCatalogs));
         Assert.Null(control.TileTracking);

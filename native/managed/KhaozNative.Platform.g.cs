@@ -584,6 +584,10 @@ internal static unsafe partial class KhaozNative
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_platform_window_display(khaoz_platform_window* window, [NativeTypeName("uint32_t")] uint display_id, [NativeTypeName("char *")] sbyte* name, [NativeTypeName("uint32_t")] uint capacity, khaoz_platform_display* display);
 
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_platform_message_box_show([NativeTypeName("const char *")] sbyte* title, [NativeTypeName("const char *")] sbyte* text, khaoz_platform_result* result);
+
     [NativeTypeName("#define KHAOZ_PLATFORM_RECORD_VERSION 1u")]
     public const uint KHAOZ_PLATFORM_RECORD_VERSION = 1U;
 }

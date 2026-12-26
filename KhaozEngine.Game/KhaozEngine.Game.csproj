@@ -18,6 +18,8 @@
          above. -->
     <ProjectReference Include="../KhaozEngine.App/KhaozEngine.App.csproj" />
     <ProjectReference Include="../KhaozEngine.Diagnostics/KhaozEngine.Diagnostics.csproj" />
+    <!-- The startup failure message asks Platform for the desktop session and the standard streams, direct for the same reason. -->
+    <ProjectReference Include="../KhaozEngine.Platform/KhaozEngine.Platform.csproj" />
     <!-- Turn-key GameApp.JobScheduler (client-side multi-core ECS scaling): IJobScheduler/ThreadPoolJobScheduler
          live in KhaozEngine.Simulation, a zero-dependency leaf, so this reference is acyclic. Already reachable
          transitively via Foundation -> Ecs -> Simulation for a Game2D/Game3D umbrella consumer. This makes it

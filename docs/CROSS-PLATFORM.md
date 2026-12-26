@@ -727,6 +727,11 @@ tree yet, dispatch Product CI on the branch and wait for it first. A failing par
 `native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
 difference images, and `crash-sequence-*` when the test host died.
 
+A Windows part's artifact also has `windows-vulkan-provider.json`: the SHA-256 of the staged library and of the
+driver, the pinned driver version and compiler, and the device names its test hosts printed. A passing suite still
+fails the part when the library beside the test host is not the staged one or a device is not from the pinned
+compiler.
+
 The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden

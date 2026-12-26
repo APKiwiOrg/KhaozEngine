@@ -1636,8 +1636,12 @@ jobs:
               --results-directory TestResults 2>&1 | tee TestResults/suite-output.log || exit $?
             if [ -n "$KE_TEST_SHARD" ]; then part=(--native-part "$KE_TEST_SHARD"); fi
             python3 -B native/scripts/check-required-tests.py "TestResults/$receipt" \
-              --suite "$KE_TEST_LEG-renderer" "${part[@]}"
-            exit $?
+              --suite "$KE_TEST_LEG-renderer" "${part[@]}" || exit $?
+            if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
+              python3 -B scripts/native_renderer_provider.py TestResults/windows-vulkan-provider.json \
+                TestResults/suite-output.log KhaozEngine.Render.Tests/bin/Release/net10.0 || exit $?
+            fi
+            exit 0
           fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
@@ -2092,6 +2096,7 @@ jobs:
           path: |
             TestResults/native-renderer-${{ matrix.backend }}.trx
             TestResults/suite-output.log
+            TestResults/windows-vulkan-provider.json
           retention-days: 7
           if-no-files-found: ignore
 

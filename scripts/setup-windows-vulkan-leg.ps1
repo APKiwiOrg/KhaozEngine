@@ -56,6 +56,10 @@ if ($Validation) {
 $library = (Resolve-Path -LiteralPath "$env:KhaozNativeLibPath/khaoz_native.dll").ProviderPath
 python -B scripts/vulkan-suite-evidence.py stage $library --rid win-x64
 Get-Content $manifest
+$driverDigest = (Get-FileHash $driver).Hash.ToLowerInvariant()
+@{ library = (Get-FileHash $library).Hash.ToLowerInvariant(); driver = $driverDigest
+    driver_version = $pin.driver_version; compiler = $pin.compiler } |
+    ConvertTo-Json | Out-File -FilePath TestResults/windows-vulkan-provider.json -Encoding utf8NoBOM
 if (-not $Evidence) { return }
 
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * `
@@ -67,7 +71,7 @@ cl.exe /nologo /std:c++20 /EHsc /W4 /WX /LD /I native/third_party/vulkan-headers
     "/Fo$Destination/vulkan-suite-loader.obj" scripts/vulkan-suite-loader.cpp /link "/OUT:$audit"
 
 $receipt = 'TestResults/profile.json'
-@{ driver = (Get-FileHash $driver).Hash.ToLowerInvariant(); loader = (Get-FileHash $loader).Hash.ToLowerInvariant()
+@{ driver = $driverDigest; loader = (Get-FileHash $loader).Hash.ToLowerInvariant()
     driver_version = $pin.driver_version; compiler = $pin.compiler } |
     ConvertTo-Json | Out-File -FilePath $receipt -Encoding utf8NoBOM
 "VULKAN_SUITE_NATIVE=$library", "VULKAN_SUITE_PROFILE=$receipt", 'VULKAN_SUITE_PYTHON=python',

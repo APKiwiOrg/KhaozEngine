@@ -1,5 +1,6 @@
 """Offline checks of the workflow lines that run the native renderer in CI."""
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -73,6 +74,40 @@ class ValidationTierTests(unittest.TestCase):
             with self.subTest(leg=entry["leg"], part=entry["shard"]):
                 self.assertTrue(asserted[entry["leg"]])
                 self.assertEqual("strict", evaluate(expression, matrix_context(entry)))
+
+
+def provider_part(root, library="staged", device="llvmpipe (LLVM 1.2.3, 256 bits)"):
+    """A Windows part's setup record, its test host library and the device line of its output."""
+    host = root / "KhaozEngine.Render.Tests/bin/Release/net10.0/runtimes/win-x64/native"
+    host.mkdir(parents=True)
+    (host / "khaoz_native.dll").write_bytes(library.encode())
+    results = root / "TestResults"
+    results.mkdir(exist_ok=True)
+    record = {"library": hashlib.sha256(b"staged").hexdigest(), "compiler": "LLVM 1.2.3"}
+    (results / "windows-vulkan-provider.json").write_text(json.dumps(record), encoding="utf-8")
+    return "" if device is None else f"  KE_NATIVE_RENDERER_DEVICE {device}\n"
+
+
+class ProviderRecordTests(unittest.TestCase):
+    def test_a_windows_part_refuses_another_library_or_driver_and_records_its_device(self):
+        for label, part, status in (
+            ("staged", {}, 0),
+            ("another library", {"library": "rebuilt"}, 1),
+            ("another driver", {"device": "llvmpipe (LLVM 9.9.9, 256 bits)"}, 1),
+            ("no device", {"device": None}, 1),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "TestResults").mkdir()
+                (root / "TestResults/suite-output.log").write_text(provider_part(root, **part), encoding="utf-8")
+                run = subprocess.run(
+                    [sys.executable, "-B", str(ROOT / "scripts/native_renderer_provider.py"),
+                     "TestResults/windows-vulkan-provider.json", "TestResults/suite-output.log",
+                     "KhaozEngine.Render.Tests/bin/Release/net10.0"], cwd=root, capture_output=True, text=True)
+                self.assertEqual(status, run.returncode, run.stderr)
+                record = json.loads((root / "TestResults/windows-vulkan-provider.json").read_text(encoding="utf-8"))
+                self.assertEqual(part.get("device", "llvmpipe (LLVM 1.2.3, 256 bits)"),
+                                 record["devices"][0] if record["devices"] else None)
 
 
 @unittest.skipUnless(shutil.which("pwsh"), "PowerShell is not installed")

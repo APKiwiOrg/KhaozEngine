@@ -21,6 +21,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 {
     const string NativeScene = "native-scene";
     static readonly Color HudGreen = new(0, 1, 0), HudBlue = new(0, 0, 1);
+    // The first frame after a resize is laid out for the new size and drawn into the old extent. The HUD's eighths are
+    // whole pixels of both on every display scale, because these sizes in points divide by eight.
+    static readonly (int Width, int Height)[] ResizeSteps =
+        [(WindowSceneHost.Width, WindowSceneHost.Height), (144, 112), (64, 48)];
     static ReadOnlySpan<byte> GreenPixel => [0, 255, 0, 255];
     static ReadOnlySpan<byte> SurvivorPixel => [255, 0, 255, 255];
 
@@ -98,7 +102,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
             "resize" => (run, _) =>
             {
                 int frame = 0;
-                foreach (var (width, height) in new[] { (WindowSceneHost.Width, WindowSceneHost.Height), (144, 108), (64, 48) })
+                foreach (var (width, height) in ResizeSteps)
                 {
                     window.Resize(width, height);
                     window.ServiceWindow();
@@ -127,7 +131,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
         var native = Draw(fixture, window, RendererKind.Native, steps, host);
         if (scenario == "lifetime") (managed, native) = ([leaving[0], .. managed], [leaving[1], .. native]);
         CompareFrames($"window_{scenario}_{host}", managed, native);
-        if (scenario == "resize") Assert.Equal(3, managed.Select(frame => frame.Width).Distinct().Count());
+        if (scenario == "resize") AssertResizedExtents(managed, window.FramebufferWidth / window.WindowWidth);
         if (scenario == "preview")
         {
             AssertPreview(managed[^1], previews[0]);
@@ -158,6 +162,10 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
             PairedPixelComparison.AssertWithinBar(managed[i].Digest, native[i].Digest, managed[i].Rgba, native[i].Rgba,
                 managed[i].Width, managed[i].Height, $"{name}_{i}", "metal-window", GoldenCompare.EvidenceDir(), new ChildOutput());
     }
+
+    static void AssertResizedExtents(IReadOnlyList<WindowPixels> frames, int scale)
+        => Assert.Equal(ResizeSteps.SelectMany((size, step) => new[] { ResizeSteps[Math.Max(step - 1, 0)], size }),
+            frames.Select(frame => (frame.Width / scale, frame.Height / scale)));
 
     static Rect HudClip(int width, int height) => new(width / 8, height / 8, width / 4, height / 4);
 

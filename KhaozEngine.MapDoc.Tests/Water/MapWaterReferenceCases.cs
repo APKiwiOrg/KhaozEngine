@@ -29,7 +29,7 @@ internal sealed record WaterCase(NativeSceneFixture World, float MinX, float Min
     /// <summary>A patch whose stored payload is gone.</summary>
     internal MapPatchKey? Lost { get; init; }
 
-    internal WaterAnswer Compile()
+    internal WaterAnswer Compile(bool reuseDependencies = true, MapSceneAdmission? admission = null)
     {
         WorldFrame frame = WorldFrame.Nearest(MinX, MinZ);
         Vector2 origin = new Vector2(frame.X, frame.Z) * WorldFrame.Grid;
@@ -40,8 +40,8 @@ internal sealed record WaterCase(NativeSceneFixture World, float MinX, float Min
         MapSceneSourceResult captured = MapSceneSource.Capture(source, World.Assets);
         MapScopedSceneResult acquired = (captured.Source ?? throw new InvalidOperationException("water reference capture refused: " + captured.Status)).Acquire(scope);
         if (acquired.Scene is null) return new(acquired.Status, acquired.Findings, acquired.Capacity, acquired.Witness, null);
-        using IDisposable? preparing = Preparing is null ? null : new MapSceneAdmission(Preparing).Enter();
-        MapScopedWaterResult water = MapWaterScopedCompiler.Compile(acquired.Scene, CellMetres, Compiling);
+        using IDisposable? preparing = (admission ?? (Preparing is { } limits ? new MapSceneAdmission(limits) : null))?.Enter();
+        MapScopedWaterResult water = MapWaterScopedCompiler.Compile(acquired.Scene, CellMetres, Compiling, reuseDependencies);
         return new(water.Status, water.Findings, water.Capacity, water.RequestedWitness, water);
     }
 
@@ -120,6 +120,13 @@ internal static class MapWaterReferenceCases
 
     static WaterCase Portal() => new(World(WaterFixtures.SeaConnectedCave(-5f)), 7, -3, 9, -1);
     static WaterCase PortalWithin(MapWaterCompileLimits limits) => Portal() with { Compiling = limits };
+    internal static WaterCase RepeatedBorder()
+    {
+        var world = Coast(Third, 0, 12, 196);
+        WaterFixtures.Surface(world.Document.Surfaces, "side-floor", MapSurfaceRole.SupportFloor, Third, 0, 130, 12, 138, (_, _) => -500);
+        FoliageFixtures.Rehash(world.Document);
+        return new(world, .25f, 40.25f, 3.75f, 45.75f);
+    }
 
     static NativeSceneFixture World(MapDocument document) => new(document, WaterFixtures.Assets());
     static NativeSceneFixture World(PrefabFixture fixture) => new(fixture.Document, fixture.Assets);

@@ -44,14 +44,13 @@ public sealed class MapWaterDependencyReuseTests
     [Trait("Issue", "1659")]
     public void SamePatch_IsAcquiredOnce(bool tiled, int side)
     {
-        using var fixture = NativeSceneFixtures.Create("water-notch");
-        var body = fixture.Document.Water!.Bodies[0];
-        fixture.Document.Water.Bodies[0] = body with { Domain = body.Domain with { Rects = [new(0, 0, 2, 2)] } };
+        using var fixture = FullSquare();
         var scene = NativeSceneFixtures.Open(fixture, tiled).Acquire(NativeSceneFixtures.WaterWindow()).Scene!;
-        using var result = CompileCounted(scene, 2f / side, true, out long reads);
+        using var result = CompileCounted(scene, 2f / side, out long reads, out long resolutions);
         Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
         Assert.Equal(side * side, result.Cells.Count);
         Assert.Equal(scene.SurfaceView.Witness.Present.Count, reads);
+        Assert.Equal(1, resolutions);
     }
 
     [Fact]
@@ -64,24 +63,62 @@ public sealed class MapWaterDependencyReuseTests
         var data = source.Data;
         var wrapped = new MapSceneSurfaceSource(data.Surfaces, data.NativeRefs.Keys.ToHashSet(StringComparer.Ordinal), data.Surfaces.Surfaces);
         var scene = new MapSceneSource(data with { Surfaces = wrapped }).Acquire(scope).Scene!;
-        using var result = CompileCounted(scene, 1, true, out long reads);
+        using var result = CompileCounted(scene, 1, out long reads, out long resolutions);
         Assert.Equal(MapSceneStatus.CompleteForScope, result.Status);
         Assert.Equal(result.Cells.Count, reads);
+        Assert.Equal(result.Cells.Count, resolutions);
         Assert.True(reads > 1);
     }
 
+    [Fact]
+    [Trait("Issue", "1659")]
+    public void PriorSavingsCanReachALaterUnavailableCellWithoutChangingItsWitness()
+    {
+        var (exact, _, scopes) = CompileWithRoofChange("view-deleted", reuse: false);
+        using var exactOwner = exact;
+        var (earlier, _, _) = CompileWithRoofChange("view-deleted", reuse: false, scopes - 1);
+        using var earlierOwner = earlier;
+        var (actual, _, _) = CompileWithRoofChange("view-deleted", reuse: true, scopes - 1);
+        using var actualOwner = actual;
+
+        Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), earlier.Capacity?.LimitName);
+        Assert.Equal(MapSceneStatus.Incomplete, exact.Status);
+        Assert.Contains(new MapSceneResourceKey("Patch", "hall-floor/0/0"), exact.AcquiredCellWitness.Unavailable);
+        Equal(exact, actual);
+    }
+
+    internal static NativeSceneFixture FullSquare()
+    {
+        var fixture = NativeSceneFixtures.Create("water-notch");
+        var body = fixture.Document.Water!.Bodies[0];
+        fixture.Document.Water.Bodies[0] = body with { Domain = body.Domain with { Rects = [new(0, 0, 2, 2)] } };
+        return fixture;
+    }
+
     static (MapScopedWaterResult Water, long Reads) WithChangedRoof(string change, bool reuse)
+    {
+        var (water, reads, _) = CompileWithRoofChange(change, reuse);
+        return (water, reads);
+    }
+
+    static (MapScopedWaterResult Water, long Reads, int Scopes) CompileWithRoofChange(string change, bool reuse,
+        int? maxPatchScopes = null)
     {
         using var reference = MapWaterReferenceCases.All["roof-patch-lost-over-the-slot"]();
         var source = NativeSceneFixtures.Open(reference.World, tiled: true);
         var scope = NativeSceneFixtures.WaterWindow(1, 5, .75f, .25f);
         var scene = source.Acquire(scope).Scene!;
-        var admission = new MapSceneAdmission(new());
+        var limits = new MapSceneLimits();
+        var admission = new MapSceneAdmission(limits with { MaxPatchScopes = maxPatchScopes ?? limits.MaxPatchScopes });
         var diagnostics = admission.ObserveAcquisition();
         int cells = 0;
         diagnostics.Boundary = boundary =>
         {
-            if (boundary is not { Stage: MapAcquisitionStage.Dependency, Entering: true } || ++cells != 2) return;
+            if (boundary is { Stage: MapAcquisitionStage.Dependency, Entering: true }) cells++;
+            if (cells != 2) return;
+            if (change == "view-deleted" && boundary is { Stage: MapAcquisitionStage.NativeInput, Entering: false })
+                SurfaceStorageFixtures.DeletePayload(reference.World.StorageDirectories[0], new("hall-floor", 0, 0));
+            if (boundary is not { Stage: MapAcquisitionStage.Dependency, Entering: true }) return;
             string path = SurfaceStorageFixtures.PayloadPath(reference.World.StorageDirectories[0], reference.Lost!.Value);
             if (change == "deleted") File.Delete(path);
             else if (change == "resized") File.AppendAllText(path, " ");
@@ -94,20 +131,31 @@ public sealed class MapWaterDependencyReuseTests
             }
         };
         using var active = admission.Enter();
-        return (MapWaterScopedCompiler.Compile(scene, 2, null, reuse), NativeReads(diagnostics));
+        return (MapWaterScopedCompiler.Compile(scene, 2, null, reuse), NativeReads(diagnostics), admission.PatchScopes);
     }
 
-    static MapScopedWaterResult CompileCounted(MapScopedScene scene, float metres, bool reuse, out long reads)
+    static MapScopedWaterResult CompileCounted(MapScopedScene scene, float metres, out long reads, out long resolutions)
     {
         var admission = new MapSceneAdmission(new());
         var diagnostics = admission.ObserveAcquisition();
+        long resolved = 0;
+        long? reusedWorkspace = null;
+        int dependencies = 0;
+        diagnostics.Boundary = boundary =>
+        {
+            if (boundary is { Stage: MapAcquisitionStage.ResolverGeometry, Entering: true }) resolved++;
+            if (boundary is not { Stage: MapAcquisitionStage.Dependency, Entering: true } || ++dependencies < 2) return;
+            reusedWorkspace ??= boundary.WorkspaceBytes;
+            Assert.Equal(reusedWorkspace.Value, boundary.WorkspaceBytes);
+        };
         using var active = admission.Enter();
-        var result = MapWaterScopedCompiler.Compile(scene, metres, null, reuse);
+        var result = MapWaterScopedCompiler.Compile(scene, metres);
         reads = NativeReads(diagnostics);
+        resolutions = resolved;
         return result;
     }
 
-    static long NativeReads(MapAcquisitionDiagnostics diagnostics) =>
+    internal static long NativeReads(MapAcquisitionDiagnostics diagnostics) =>
         diagnostics.Callers.GetValueOrDefault(MapAcquisitionCaller.NativeKey)?.Scopes ?? 0;
 
     internal static void Equal(MapScopedWaterResult exact, MapScopedWaterResult actual)
@@ -126,7 +174,7 @@ public sealed class MapWaterDependencyReuseTests
     static void EqualCells(IReadOnlyList<MapWaterResourceCell> exact, IReadOnlyList<MapWaterResourceCell> actual) =>
         Assert.Equal(exact.Select(c => (c.Key, c.PayloadDigest)), actual.Select(c => (c.Key, c.PayloadDigest)));
 
-    static void EqualWitness(MapSceneWitness exact, MapSceneWitness actual)
+    internal static void EqualWitness(MapSceneWitness exact, MapSceneWitness actual)
     {
         Assert.Equal(exact with { Required = actual.Required, Present = actual.Present, KnownEmpty = actual.KnownEmpty, Unavailable = actual.Unavailable }, actual);
         Assert.Equal(exact.Required.AsEnumerable(), actual.Required);

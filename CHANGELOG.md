@@ -73,7 +73,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
-- Scoped water compilation reuses complete native patch queries across cells while retaining each cell's own witness.
+- Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
 - Lower workspace demand in roof discovery and native foliage can let a map fit `MaxPreparedBytes` or a preparation window
   such as `MaxPlanBytes` and continue to completion or reach a later refusal.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded

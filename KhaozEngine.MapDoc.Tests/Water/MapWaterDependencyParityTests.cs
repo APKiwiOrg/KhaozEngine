@@ -1,0 +1,128 @@
+using System;
+using System.Linq;
+using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Water;
+using KhaozEngine.Tests.MapDoc.Scene;
+using Xunit;
+
+namespace KhaozEngine.Tests.MapDoc.Water;
+
+public sealed class MapWaterDependencyParityTests
+{
+    [Theory]
+    [MemberData(nameof(MapWaterReferenceTests.Cases), MemberType = typeof(MapWaterReferenceTests))]
+    public void ReferenceAnswersMatchWithAndWithoutAvailableWorkspace(string name)
+    {
+        using var exactCase = MapWaterReferenceCases.All[name]();
+        var limits = exactCase.Preparing ?? new();
+        var measured = new MapSceneAdmission(limits);
+        using var exact = exactCase.Compile(reuseDependencies: false, measured);
+        using var actualCase = MapWaterReferenceCases.All[name]();
+        using var actual = actualCase.Compile();
+        using var tightCase = MapWaterReferenceCases.All[name]();
+        var tight = new MapSceneAdmission(limits with { MaxPreparedBytes = measured.PeakBytes });
+        using var pressured = tightCase.Compile(admission: tight);
+
+        if (name == "patch-scopes-over")
+        {
+            Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), exact.Capacity?.LimitName);
+            using var controlCase = MapWaterReferenceCases.All[name]();
+            using var control = controlCase.Compile(false, new(limits with { MaxPatchScopes = limits.MaxPatchScopes + 1 }));
+            Equal(control, actual);
+            Equal(pressured.Capacity?.LimitName == nameof(MapSceneLimits.MaxPatchScopes) ? exact : control, pressured);
+            return;
+        }
+
+        Equal(exact, actual);
+        Equal(exact, pressured);
+    }
+
+    [Fact]
+    [Trait("Issue", "1659")]
+    public void ReturningAcrossAPatchBorderReusesVerifiedQueriesAndResolvesTheChangedInput()
+    {
+        using var exactCase = MapWaterReferenceCases.RepeatedBorder();
+        using var exact = exactCase.Compile(reuseDependencies: false);
+        using var actualCase = MapWaterReferenceCases.RepeatedBorder();
+        var admission = new MapSceneAdmission(new());
+        var diagnostics = admission.ObserveAcquisition();
+        int resolutions = 0;
+        diagnostics.Boundary = b => { if (b is { Stage: MapAcquisitionStage.ResolverGeometry, Entering: true }) resolutions++; };
+        using var actual = actualCase.Compile(admission: admission);
+
+        Assert.Equal(MapSceneStatus.CompleteForScope, exact.Status);
+        Equal(exact, actual);
+        Assert.Equal(2, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        Assert.Equal(4, resolutions);
+    }
+
+    [Fact]
+    [Trait("Issue", "1659")]
+    public void RequiredPreparationCanReclaimAnInUseWaterStore()
+    {
+        using var fixture = MapWaterDependencyReuseTests.FullSquare();
+        var scene = NativeSceneFixtures.Open(fixture, false).Acquire(NativeSceneFixtures.WaterWindow()).Scene!;
+        var baseline = new MapSceneAdmission(new());
+        using var exact = Compile(scene, baseline, reuse: false);
+        var fitted = new MapSceneAdmission(new(MaxPreparedBytes: baseline.PeakBytes));
+        using var justFits = Compile(scene, fitted, reuse: true);
+
+        Assert.Equal(MapSceneStatus.CompleteForScope, exact.Status);
+        MapWaterDependencyReuseTests.Equal(exact, justFits);
+        Assert.InRange(fitted.PeakBytes, 1, baseline.PeakBytes);
+
+        var pressure = new MapSceneAdmission(new());
+        var diagnostics = pressure.ObserveAcquisition();
+        long queriesBeforePressure = 0;
+        int dependencies = 0;
+        diagnostics.Boundary = boundary =>
+        {
+            if (boundary is not { Stage: MapAcquisitionStage.Dependency, Entering: true } || ++dependencies != 3) return;
+            queriesBeforePressure = MapWaterDependencyReuseTests.NativeReads(diagnostics);
+            using var competingPreparation = pressure.Workspace();
+            competingPreparation.Reserve(pressure.RemainingPreparedBytes);
+        };
+        using var pressured = Compile(scene, pressure, reuse: true);
+        MapWaterDependencyReuseTests.Equal(exact, pressured);
+        Assert.Equal(1, queriesBeforePressure);
+        Assert.Equal(dependencies - 1, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        Assert.Equal(0, pressure.WorkspaceBytes);
+
+        static MapScopedWaterResult Compile(MapScopedScene scene, MapSceneAdmission admission, bool reuse)
+        {
+            using var entered = admission.Enter();
+            return MapWaterScopedCompiler.Compile(scene, .5f, null, reuse);
+        }
+    }
+
+    [Fact]
+    [Trait("Issue", "1659")]
+    public void AnExistingOptionalWorkspaceKeepsWaterOnTheExactPath()
+    {
+        using var fixture = MapWaterDependencyReuseTests.FullSquare();
+        var scene = NativeSceneFixtures.Open(fixture, false).Acquire(NativeSceneFixtures.WaterWindow()).Scene!;
+        var admission = new MapSceneAdmission(new());
+        var diagnostics = admission.ObserveAcquisition();
+        bool discarded = false;
+        using var existing = admission.OptionalWorkspace(() => discarded = true)!;
+        Assert.True(existing.TryReserve(128));
+        using var entered = admission.Enter();
+        using var water = MapWaterScopedCompiler.Compile(scene, .5f);
+
+        Assert.Equal(MapSceneStatus.CompleteForScope, water.Status);
+        Assert.True(water.Cells.Count > 1);
+        Assert.Equal(water.Cells.Count, MapWaterDependencyReuseTests.NativeReads(diagnostics));
+        Assert.False(discarded);
+    }
+
+    static void Equal(WaterAnswer exact, WaterAnswer actual)
+    {
+        Assert.Equal(exact.Status, actual.Status);
+        Assert.Equal(exact.Capacity, actual.Capacity);
+        Assert.Equal(exact.Findings.AsEnumerable(), actual.Findings);
+        MapWaterDependencyReuseTests.EqualWitness(exact.Requested, actual.Requested);
+        if (exact.Water is { } water)
+            MapWaterDependencyReuseTests.Equal(water, Assert.IsType<MapScopedWaterResult>(actual.Water));
+        else Assert.Null(actual.Water);
+    }
+}

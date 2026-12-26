@@ -174,9 +174,16 @@ internal static class MapSceneAcquisition
             acquiredNative.Patches.Clear(); acquiredNative.Refs.Clear();
             // Foliage has already acquired its complete native read closure. Resolve those admitted payloads directly,
             // so preparation never re-enters storage or spends one point query's page allowance over the whole closure.
-            var product = MapEffectiveResolutionKernel.Resolve(input, data.Assets, foliageRequest is null ? nativeSource : null,
-                queryLimits: scope.Surfaces.Limits);
-            if (product.PreparationOwnership is { } productOwner) inputPreparation.Export(productOwner, preparation);
+            var resolutionStore = selectedFoliage.Length == 0 ? waterDependencies : null;
+            var product = resolutionStore?.BorrowResolution(owners, nativeDeclared, scope.Surfaces.Limits, preparation);
+            if (product is null)
+            {
+                using var stamps = resolutionStore?.CaptureResolutionPayloads();
+                product = MapEffectiveResolutionKernel.Resolve(input, data.Assets, foliageRequest is null ? nativeSource : null,
+                    queryLimits: scope.Surfaces.Limits);
+                resolutionStore?.RememberResolution(owners, nativeDeclared, scope.Surfaces.Limits, product, stamps);
+                if (product.PreparationOwnership is { } productOwner) inputPreparation.Export(productOwner, preparation);
+            }
             input.Surfaces.Patches.Clear(); input.Surfaces.Refs.Clear();
             inputPreparation.Dispose();
             inputDiagnostics?.Dispose();
@@ -261,6 +268,7 @@ internal static class MapSceneAcquisition
         IReadOnlySet<MapPatchKey> needed, MapSceneAdmission admission, MapQueryLimits queries, MapWaterDependencyStore? dependencies = null)
     {
         using var preparation = admission.BeginPreparation();
+        dependencies?.BeginNativePass();
         preparation.Reserve(128);
         var surfaces = new MapSurfaceSet();
         var refs = new HashSet<string>(StringComparer.Ordinal);
@@ -269,9 +277,11 @@ internal static class MapSceneAcquisition
             if (surfaces.Patches.ContainsKey(key)) continue;
             using var queryPreparation = admission.BeginPreparation();
             var view = dependencies?.BorrowNative(key, queries, queryPreparation);
+            using var diagnostics = view is null
+                ? admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeQuery, MapAcquisitionCaller.NativeKey) : null;
             if (view is null)
             {
-                using var diagnostics = admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeQuery, MapAcquisitionCaller.NativeKey);
+                dependencies?.ForgetResolution();
                 using var stamps = dependencies?.CapturePayloads();
                 view = AcquireNativeKey(data, key, admission, queries);
                 if (view.Status == MapAcquireStatus.Complete) dependencies?.RememberNative(key, queries, view, stamps);

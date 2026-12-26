@@ -352,6 +352,8 @@ During one compile, neighboring cells can reuse complete native patch queries ag
 scene. Tiled queries check the file stamps of every payload they read and repeat acquisition if a stamp
 differs. The preparation allowance can reclaim these saved queries. Each canonical cell acquires its
 own effective surface view and records its own witness.
+Cells can share a resolved product when the owners, native queries, declarations and query limits
+match. The product also checks any tiled payloads read during resolution before reuse.
 
 ## Frame-local compiled geometry
 

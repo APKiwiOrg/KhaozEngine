@@ -180,6 +180,8 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
     [InlineData("trail fog")]
     [InlineData("trail rendering")]
     [InlineData("textured fog")]
+    [InlineData("collision overlay")]
+    [InlineData("textured billboards")]
     [InlineData("fog horizon")]
     [InlineData("beam over temporal sky")]
     public void EffectFixturesHoldOnNative(string fixture)
@@ -189,6 +191,23 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
         Environment.SetEnvironmentVariable(renderer, "native");
         try
         {
+            if (fixture == "collision overlay")
+            {
+                new CollisionOverlayGoldenTests().Golden3D_CollisionOverlay_AllShapeKinds();
+                return;
+            }
+            if (fixture == "textured billboards")
+            {
+                var tests = new TexturedBillboardGpuTests();
+                tests.TexturedBillboard_samples_the_selected_sheet_cell();
+                tests.TexturedBillboard_tint_multiplies_the_sampled_texel();
+                tests.TexturedBillboard_additive_is_brighter_than_alpha_over_a_lit_mesh();
+                tests.TexturedBillboard_in_front_of_a_mesh_occludes_it();
+                tests.Mesh_occludes_a_textured_billboard_behind_it();
+                tests.Invalid_texture_handle_draws_nothing();
+                tests.Begin_clears_the_textured_billboard_queue();
+                return;
+            }
             if (fixture == "trail rendering")
             {
                 var trails = new Scene3DTrailRenderGpuTests();

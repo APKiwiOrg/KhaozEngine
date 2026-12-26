@@ -1202,8 +1202,8 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
-/* Required for display and textured billboards, beams, trails and overlay meshes. The caller retains the cached display
- * basis. */
+/* Required for billboard, beam, trail and overlay mesh rows. */
+/* The caller retains the cached display basis across views. */
 typedef struct khaoz_render_effect_settings {
     float camera_forward[3];        /* Raw forward of this view. */
     uint32_t billboard_basis_valid; /* 1 after the first additive billboard or first recorded billboard view. */

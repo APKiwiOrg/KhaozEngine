@@ -697,7 +697,10 @@ The workflow's `renderer` input defaults to `managed`, which runs the existing m
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+backend-specific frame contracts. Effects cases compare packet digests, overlay slot payloads,
+textured billboard runs and pixels. They cover 4x MSAA, temporal motion, a far render origin and
+six frames that combine the effects. The texture lifetime checks include unloading a billboard texture
+between preparation and recording and while the pass is idle. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and

@@ -236,7 +236,7 @@ namespace KhaozEngine.Render3D.Rendering
         }
 
         public ModelRenderer(IGpuDevice gd, GpuOutputDescription modelOutputs, int shadowMapResolution,
-            int shadowCascadeCount, GpuRetireQueue retired, AtmosphereBindings atmosphere,
+            int shadowCascadeCount, GpuRetireQueue retired, AtmosphereBindings? atmosphere,
             int materialAnisotropy = MaxMaterialAnisotropy)
             : this(gd, modelOutputs, shadowMapResolution, shadowCascadeCount, retired, atmosphere, materialAnisotropy,
                 ownsRetired: false)

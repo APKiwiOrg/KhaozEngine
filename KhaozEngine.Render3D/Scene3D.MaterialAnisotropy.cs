@@ -10,7 +10,7 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     /// <summary>The material sampler setting in use after the last frame boundary.</summary>
-    public int EffectiveMaterialAnisotropy => _model.MaterialAnisotropy;
+    public int EffectiveMaterialAnisotropy { get; private set; }
 
     /// <summary>The current sampler replacement refusal, cleared when the request changes.</summary>
     public Exception? MaterialAnisotropyFailure { get; private set; }
@@ -25,18 +25,26 @@ public sealed partial class Scene3D
         MaterialAnisotropyFailure = null;
         if (requested == EffectiveMaterialAnisotropy) return;
 
-        var liveSets = new List<IGpuResourceSet>();
-        CollectLiveMaterialSets(liveSets);
         try
         {
-            MaterialAnisotropyFailure = _model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets,
-                PublishMaterialSampler);
+            if (_model is { } model)
+            {
+                var liveSets = new List<IGpuResourceSet>();
+                CollectLiveMaterialSets(liveSets);
+                MaterialAnisotropyFailure = model.ReplaceMaterialSampler(requested, liveSets, CommitMaterialSets,
+                    PublishMaterialSampler);
+            }
+            else PublishMaterialSampler(requested);
         }
         catch (NativeRendererException failure) when (CanRetainSampler(failure))
         {
             MaterialAnisotropyFailure = failure;
         }
-        if (MaterialAnisotropyFailure is null) return;
+        if (MaterialAnisotropyFailure is null)
+        {
+            EffectiveMaterialAnisotropy = requested;
+            return;
+        }
 
         _failedMaterialAnisotropy = requested;
         _shadowReconfigureLogger.Error(

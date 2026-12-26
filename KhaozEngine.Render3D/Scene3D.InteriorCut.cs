@@ -30,7 +30,7 @@ public sealed partial class Scene3D
         if (!disposal.Release("pointShadowBorrower", () => _pointShadows?.Dispose())) return;
         _pointShadows = null;
         // External material sets also name model-owned layouts, buffers, maps and samplers.
-        _pointShadowOwnersReleased = shadowReceiversReleased && disposal.Release("model", _model.Dispose);
+        _pointShadowOwnersReleased = shadowReceiversReleased && disposal.Release("model", () => _model?.Dispose());
     }
 
     void PrepareInteriorCut()

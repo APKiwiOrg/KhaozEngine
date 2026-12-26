@@ -33,6 +33,7 @@ namespace KhaozEngine.Render3D
         {
             if (layers.Count != SplatMaterialConfig.LayerCount)
                 throw new ArgumentException($"a splat material needs exactly {SplatMaterialConfig.LayerCount} layers, got {layers.Count}.", nameof(layers));
+            var model = LoadModel;
             uint w = (uint)width, h = (uint)height, mips = SplatMaterialConfig.MipLevelCount(width, height);
             // Both arrays, uploaded and mipped in one transient list, and freed TOGETHER if that list is refused
             // mid-frame: two 5-layer mipped arrays are the most expensive thing a refusal could have stranded
@@ -43,12 +44,12 @@ namespace KhaozEngine.Render3D
             var data = SplatMaterialConfig.BuildParams(layers, triplanarSharpness, projection, baseSpecStrength);
             // The material's OWN uniform buffer, holding these params alone and written once, here. The frame
             // uniforms are not in it: the pipeline reads those from the renderer's shared block at set 0 (#604).
-            var ubo = _model.CreateSplatParamsUbo(in data);
+            var ubo = model.CreateSplatParamsUbo(in data);
 
             // A material that overrides the sampler gets its own (owned, disposed with the material); otherwise the
             // set binds the renderer's shared default sampler and nothing extra is owned here.
-            IGpuSampler? ownedSampler = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
-            var set = _model.CreateTrackedSplatMaterialSet(ubo, albedo, normal, ownedSampler);
+            IGpuSampler? ownedSampler = sampler.HasValue ? model.CreateTerrainSampler(sampler.Value) : null;
+            var set = model.CreateTrackedSplatMaterialSet(ubo, albedo, normal, ownedSampler);
             var entry = new SplatMaterialEntry(albedo, normal, ubo, set, ownedSampler);
             int slot = _splatMaterials.Count;
             _splatMaterials.EnsureCapacity(slot + 1);
@@ -66,6 +67,14 @@ namespace KhaozEngine.Render3D
         /// detailed) or empty (near-black), which is how a broken GPU mip generation shows up. Requires a mappable
         /// device, and not on the per-frame path.</summary>
         public byte[] DebugReadSplatAlbedoMip(SplatMaterialHandle h, int mipLevel, int arrayLayer, out int width, out int height)
+        {
+            if (_nativeRenderer is not null)
+                throw new NativeRendererException(NativeRendererRefusal.SplatAlbedoReadbackRequiresManaged,
+                    "The public splat albedo readback requires the managed renderer.");
+            return ReadSplatAlbedoMip(h, mipLevel, arrayLayer, out width, out height);
+        }
+
+        internal byte[] ReadSplatAlbedoMip(SplatMaterialHandle h, int mipLevel, int arrayLayer, out int width, out int height)
         {
             if (!h.IsValid) throw new ArgumentException("splat material handle is Invalid.", nameof(h));
             var m = _splatMaterials[h.ListIndex] ?? throw new ArgumentException("splat material is not loaded (already unloaded).", nameof(h));

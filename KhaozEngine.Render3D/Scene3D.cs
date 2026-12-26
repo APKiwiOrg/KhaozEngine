@@ -26,27 +26,27 @@ namespace KhaozEngine.Render3D
     {
         readonly IGpuDevice _gd;
         readonly GpuOutputDescription _targetOutput;
-        readonly ModelRenderer _model;
-        readonly PixelPostProcess _post;
-        readonly LineRenderer _lines;
-        readonly Rendering.DepthLineRenderer _depthLines;
-        readonly FillRenderer _fills;
-        readonly BillboardRenderer _billboards;
-        readonly TransitionRenderer _transitions;
-        readonly TexturedBillboardRenderer _texBillboards;
-        readonly BeamRenderer _beams;
-        readonly TrailRenderer _trails;
-        readonly Rendering.GroundDecalRenderer _decalRenderer;
-        readonly Rendering.ParticleRenderer _particleRenderer;
-        readonly Rendering.DistortionRenderer _distortionRenderer;
-        readonly Rendering.SkyRenderer _sky;
-        readonly Rendering.StarfieldRenderer _starfield;
-        readonly Rendering.WaterRenderer _water;
-        readonly Rendering.OverlayMeshRenderer _overlayMeshes;
-        readonly Rendering.SilhouetteRenderer _silhouettes;
-        readonly Rendering.TargetOutlineRenderer _targetOutlines;
-        readonly RenderResources _res;
-        // Slot-indexed GPU mesh storage parallel to _slots; a freed slot's entry is null until reused.
+        ModelRenderer _model = null!;
+        readonly PixelPostProcess _post = null!;
+        readonly LineRenderer _lines = null!;
+        readonly Rendering.DepthLineRenderer _depthLines = null!;
+        readonly FillRenderer _fills = null!;
+        readonly BillboardRenderer _billboards = null!;
+        readonly TransitionRenderer _transitions = null!;
+        readonly TexturedBillboardRenderer _texBillboards = null!;
+        readonly BeamRenderer _beams = null!;
+        readonly TrailRenderer _trails = null!;
+        readonly Rendering.GroundDecalRenderer _decalRenderer = null!;
+        readonly Rendering.ParticleRenderer _particleRenderer = null!;
+        readonly Rendering.DistortionRenderer _distortionRenderer = null!;
+        readonly Rendering.SkyRenderer _sky = null!;
+        readonly Rendering.StarfieldRenderer _starfield = null!;
+        Rendering.WaterRenderer _water = null!;
+        readonly Rendering.OverlayMeshRenderer _overlayMeshes = null!;
+        readonly Rendering.SilhouetteRenderer _silhouettes = null!;
+        Rendering.TargetOutlineRenderer _targetOutlines = null!;
+        readonly RenderResources _res = null!;
+        // Slot-indexed GPU mesh storage parallel to _slots. A freed slot's entry is null until reused.
         readonly List<Mesh?> _meshes = new();
         readonly MeshSlotMap _slots = new();
         // Bound once here (not rebuilt per call) so RenderInternal's per-frame ApplyAlphaCutoffs costs no closure

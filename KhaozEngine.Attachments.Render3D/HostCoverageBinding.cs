@@ -13,6 +13,7 @@ public sealed class HostCoverageBinding : IDisposable
     readonly Skeleton _skeleton;
     readonly MotionKey _actor;
     readonly SkinnedHostCoverage? _host;
+    readonly CoverageFailure? _admissionFailure;
     readonly Matrix4x4[] _palette;
     EquipmentSnapshot[] _equipment = [];
     CoverageCommandPose[] _commands = [];
@@ -32,7 +33,10 @@ public sealed class HostCoverageBinding : IDisposable
         _palette = new Matrix4x4[skeleton.BoneCount];
         if (_resourceOwner is not null)
         {
-            var host = _scene!.CreateHostCoverage(skeleton, hosts, table);
+            SkinnedHostCoverage host;
+            try { host = _scene!.CreateHostCoverage(skeleton, hosts, table); }
+            catch (CoverageFrameStateException error) when (error.Reason == CoverageFailureCode.UnsupportedAdapter)
+            { _admissionFailure = error.Failure; return; }
             try { host.BindActor(actorKey); }
             catch { host.Dispose(); throw; }
             _host = host;
@@ -49,6 +53,7 @@ public sealed class HostCoverageBinding : IDisposable
     public bool TrySetEquipment(ReadOnlySpan<CoveredAttachmentInstance> equipment, out CoverageFailure failure)
     {
         RequireLive();
+        if (_admissionFailure is { } admission) { failure = admission; return false; }
         if (!equipment.IsEmpty && (_resourceOwner is null || !ReferenceEquals(_scene!.CoverageResourceOwner, _resourceOwner)))
             return Refuse(CoverageFailureCode.UnsupportedAdapter, 0, 0, out failure);
         if (equipment.Length > EquipmentCoverageDefinition.MaxCommands)
@@ -122,6 +127,7 @@ public sealed class HostCoverageBinding : IDisposable
     {
         RequireLive();
         frame = default;
+        if (_admissionFailure is { } admission) { failure = admission; return false; }
         if (_host is not null && _host.IsPreparedThisFrame)
             return Refuse(CoverageFailureCode.StaleFrame, 0, 0, out failure);
         _preparedCount = 0;

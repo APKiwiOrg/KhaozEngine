@@ -22659,7 +22659,7 @@ not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
 with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial`, `Scene3D.DebugReadShadowMap`,
-`Scene3D.DebugReadSplatAlbedoMip`, any
+`Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
 submits). Move the call into the pre-record phase. A one-level `LoadTexture` opens no list and is unaffected.

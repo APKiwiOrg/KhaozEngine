@@ -61,10 +61,14 @@ public sealed partial class Scene3D
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
         int index = _slots.Alloc(out int generation, meshOrder);
+        bool extended = _nativeRenderer is null
+            ? _model.UsesExtendedMaterial(material)
+            : nativeUpload.Gap == NativeResourceGap.None && nativeUpload.Ground is null &&
+              NativeSceneAssets.UsesExtendedMaterial(nativeUpload.Maps);
         var mesh = new Mesh(vertices, normals, indices, source.IndexCount, source.IndexFormat, source.Bounds,
             material, outline, splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout,
             source.OpaqueFoliage && material is null && (_nativeRenderer is null || !nativeUpload.BindsMaterial) && alphaCutoff == 0f,
-            tileGroundProgram);
+            tileGroundProgram, extended);
         try
         {
             _coverageUploads.Add((index, generation), source.Coverage);
@@ -82,7 +86,12 @@ public sealed partial class Scene3D
             throw;
         }
     }
-    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip) => _water.RegisterPublishedDomain(mesh, clip);
+    internal void PublishWaterDomain(MeshHandle mesh, IGpuBuffer clip)
+    {
+        _managedWaterDomains.EnsureCapacity(_managedWaterDomains.Count + 1);
+        _water.RegisterPublishedDomain(mesh, clip);
+        _managedWaterDomains.Add(mesh);
+    }
     internal void DetachUploadedResource(MeshHandle mesh, FoliageBatch? foliage)
     {
         if (mesh.Generation > 0 && _slots.IsValid(mesh.Index, mesh.Generation))
@@ -121,13 +130,13 @@ public sealed partial class Scene3D
         TerrainSamplerConfig? sampler, List<IDisposable> owner, bool reusableSlot, IGpuTexture? surface = null,
         TileGroundProgram[]? layerPrograms = null, GroundSource? native = null)
     {
-        IGpuSampler? selected = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
+        IGpuSampler? selected = sampler.HasValue ? LoadModel.CreateTerrainSampler(sampler.Value) : null;
         if (selected is not null) owner.Add(selected);
-        var set = selected is null ? _model.CreateTileGroundMaterialSet(ubo, albedo)
-            : _model.CreateTileGroundMaterialSet(ubo, albedo, selected);
+        var set = selected is null ? LoadModel.CreateTileGroundMaterialSet(ubo, albedo)
+            : LoadModel.CreateTileGroundMaterialSet(ubo, albedo, selected);
         owner.Add(set);
         IGpuResourceSet? reliefSet = surface is null ? null
-            : _model.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
+            : LoadModel.CreateTileGroundReliefMaterialSet(ubo, albedo, surface, selected);
         if (reliefSet is not null) owner.Add(reliefSet);
         var entry = new TileGroundMaterialEntry(albedo, ubo, set, selected, surface, reliefSet, layerPrograms);
         // Only upload-owned slots are reusable. Legacy handles keep their historical indices, including

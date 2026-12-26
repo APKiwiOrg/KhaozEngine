@@ -88,8 +88,8 @@ public sealed partial class Scene3D
 
         TextureHandle handle = LoadTexture(image.Rgba, image.Width, image.Height);
         image.Source?.ReleaseAfterUpload();
-        IGpuTexture texture = _textures[handle.ListIndex]!;
-        var entry = new ResidentTexture(handle, identity, ChainBytes(texture.Width, texture.Height, texture.MipLevels))
+        uint mips = TextureMipPolicy.Full.LevelsFor(image.Width, image.Height);
+        var entry = new ResidentTexture(handle, identity, ChainBytes((uint)image.Width, (uint)image.Height, mips))
         {
             References = 1,
         };

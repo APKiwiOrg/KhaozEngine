@@ -11,19 +11,16 @@ namespace KhaozEngine.Render3D;
 public sealed partial class Scene3D
 {
     ShadowCascadeCounts _nativeCascadeSpanCounts;
-    ShadowLayoutRequest? _nativeShadowLayout;
-
-    ShadowLayoutRequest NativeShadowLayout => _nativeShadowLayout ??
-        new(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount);
+    ShadowLayoutRequest _nativeShadowLayout;
 
     ShadowLayoutReplacementResult ReplaceNativeShadowLayout(NativeSceneRenderer renderer, int resolution, int cascadeCount)
     {
-        var active = NativeShadowLayout;
+        var active = _nativeShadowLayout;
         if (active.Resolution == resolution && active.CascadeCount == cascadeCount)
             return ShadowLayoutReplacementResult.Unchanged;
         bool replaced = renderer.ConfigureShadowLayout(resolution, cascadeCount);
         if (replaced) _nativeShadowLayout = new(resolution, cascadeCount);
-        active = NativeShadowLayout;
+        active = _nativeShadowLayout;
         Post.Quality.Shadows.CommitAtlas();
         Post.Quality.Shadows.CommitAtlasReplacement(active.Resolution, active.CascadeCount);
         return replaced ? ShadowLayoutReplacementResult.Replaced : ShadowLayoutReplacementResult.Failed;
@@ -50,7 +47,7 @@ public sealed partial class Scene3D
         }
         var layout = _nativeRenderer is null
             ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
-            : NativeShadowLayout;
+            : _nativeShadowLayout;
         var shadow = new khaoz_render_shadow_settings
         {
             requested_mode = (uint)shadows.Mode,

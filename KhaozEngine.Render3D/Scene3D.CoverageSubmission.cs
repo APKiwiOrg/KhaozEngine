@@ -78,6 +78,7 @@ public sealed partial class Scene3D
     {
         RequireCoverageThread();
         ObjectDisposedException.ThrowIf(_disposalComplete, this);
+        if (_nativeRenderer is not null) return UnsupportedCoverage();
         foreach (var owner in _coverageHosts) if (owner.Actor == actor) return owner.Request.Failure;
         return new(CoverageFailureCode.IdentityMismatch, null, 0, 0, 0, 0);
     }

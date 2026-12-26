@@ -399,6 +399,10 @@ the public equipment or geometry refusal family. Coverage requires rigid command
 material slice of their complete displayed solid. Uncommanded skinned parts retain the existing
 host inverse-bind and garment palette checks.
 
+On a native scene, including one wrapped by the tile world adapter, `TrySetEquipment` and
+`TryPrepare` return `CoverageFailureCode.UnsupportedAdapter`. Submit the ordinary skinned host
+with the empty token that `TryPrepare` returns.
+
 Create one `HostCoverageBinding(scene, skeleton, hosts, actorKey, table)` per actor incarnation.
 The host handles must be issued by that exact scene and include every annotated material slice.
 The host, semantic map, fixed refinement and arithmetic digests must match the table.

@@ -15,6 +15,11 @@ public sealed partial class Scene3D
     {
         RequireCoverageThread();
         uint commandId = commands.IsEmpty ? 0 : commands[0].CommandId;
+        if (_nativeRenderer is not null)
+        {
+            failure = UnsupportedCoverage(equipmentInstanceId, commandId);
+            return false;
+        }
         SkinnedHostCoverage? owner = null;
         foreach (var host in _coverageHosts) if (host.Actor == actorKey) owner = host;
         if (_disposalComplete || _coverageArena.Generation == 0 || _framePrepared || actorKey.IsNone || equipmentInstanceId == 0 || owner is null)

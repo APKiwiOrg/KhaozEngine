@@ -24,46 +24,46 @@ namespace KhaozEngine.Render3D
             if (!drained) disposal.ThrowIfFailed();
             // Optical fields retire into the queue before it flushes. Sharing the stage keeps later ordinals stable.
             // A retirement.<n> failure is therefore either the optical field invalidation or the queue flush.
-            if (!disposal.Release("retirement", () => { _water.Optics.Dispose(); DisposeCoverage(); _retired.Dispose(); })) disposal.ThrowIfFailed();
+            if (!disposal.Release("retirement", () => { _water?.Optics.Dispose(); DisposeCoverage(); _retired.Dispose(); })) disposal.ThrowIfFailed();
             DisposalSafeForDependants = true;
             _disposalComplete = true;
             bool Release(string kind, Action? release) => disposal.Release(kind, release);
             DisposeFoliage(disposal);
-            Release("post", _post.Dispose);
-            Release("lines", _lines.Dispose);
-            Release("depthLines", _depthLines.Dispose);
-            Release("fills", _fills.Dispose);
-            Release("billboards", _billboards.Dispose);
-            Release("transitions", _transitions.Dispose);
-            Release("texBillboards", _texBillboards.Dispose);
-            Release("beams", _beams.Dispose);
-            Release("trails", _trails.Dispose);
-            Release("decalRenderer", _decalRenderer.Dispose);
-            Release("particleRenderer", _particleRenderer.Dispose);
-            Release("distortionRenderer", _distortionRenderer.Dispose);
-            Release("sky", _sky.Dispose);
-            Release("starfield", _starfield.Dispose);
+            Release("post", () => _post?.Dispose());
+            Release("lines", () => _lines?.Dispose());
+            Release("depthLines", () => _depthLines?.Dispose());
+            Release("fills", () => _fills?.Dispose());
+            Release("billboards", () => _billboards?.Dispose());
+            Release("transitions", () => _transitions?.Dispose());
+            Release("texBillboards", () => _texBillboards?.Dispose());
+            Release("beams", () => _beams?.Dispose());
+            Release("trails", () => _trails?.Dispose());
+            Release("decalRenderer", () => _decalRenderer?.Dispose());
+            Release("particleRenderer", () => _particleRenderer?.Dispose());
+            Release("distortionRenderer", () => _distortionRenderer?.Dispose());
+            Release("sky", () => _sky?.Dispose());
+            Release("starfield", () => _starfield?.Dispose());
             Release("water", () =>
             {
-                try { _water.Dispose(drained); }
+                try { _water?.Dispose(drained); }
                 finally
                 {
                     try { _waterColumnColor?.Dispose(); }
                     finally { _waterCaustics?.Dispose(); }
                 }
             });
-            Release("overlayMeshes", _overlayMeshes.Dispose);
-            Release("silhouettes", _silhouettes.Dispose);
-            Release("targetOutlines", _targetOutlines.Dispose);
-            Release("res", _res.Dispose);
+            Release("overlayMeshes", () => _overlayMeshes?.Dispose());
+            Release("silhouettes", () => _silhouettes?.Dispose());
+            Release("targetOutlines", () => _targetOutlines?.Dispose());
+            Release("res", () => _res?.Dispose());
             // Match the external shadow receivers defined by CollectLiveMaterialSets.
             bool shadowReceiversReleased = true;
             foreach (var m in _meshes)
                 if (m is { } mesh)
                 {
-                    Release("meshVb", mesh.Vb.Dispose);
-                    Release("meshOutlineNormalVb", mesh.OutlineNormalVb.Dispose);
-                    Release("meshIb", mesh.Ib.Dispose);
+                    Release("meshVb", () => mesh.Vb?.Dispose());
+                    Release("meshOutlineNormalVb", () => mesh.OutlineNormalVb?.Dispose());
+                    Release("meshIb", () => mesh.Ib?.Dispose());
                     shadowReceiversReleased &= Release("meshMaterialSet", () => mesh.MaterialSet?.Dispose());
                     Release("meshOutlineMaterialSet", () => mesh.OutlineMaterialSet?.Dispose());
                     Release("meshShadowCutoutSet", () => mesh.ShadowCutoutSet?.Dispose());
@@ -103,7 +103,7 @@ namespace KhaozEngine.Render3D
             DisposeMotionVectorsView(disposal);
             DisposePointShadowResources(disposal, shadowReceiversReleased);
             DisposeTemporalResolve(disposal);
-            if (_pointShadowOwnersReleased) Release("atmosphere", _atmosphere.Dispose);
+            if (_pointShadowOwnersReleased) Release("atmosphere", () => _atmosphere?.Dispose());
             disposal.ThrowIfFailed();
         }
     }

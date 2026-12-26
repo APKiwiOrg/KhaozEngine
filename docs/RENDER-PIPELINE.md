@@ -13,6 +13,12 @@ supported native features, post filter order, grade fallback and frame lifecycle
 [native packet contract](../native/README.md#render-domain) covers the wire layouts, recording
 order and diagnostics.
 
+A native `Scene3D` owns its CPU submission state, native renderer and retirement queue. Standalone
+retirement creates its command list only when it submits its first batch. Legacy convenience loads still
+create managed asset copies and their required binding owners on demand. The preview host allocates
+its own offscreen output. Native equipment coverage reports `UnsupportedAdapter` before allocating
+carry resources or staging equipment. The ordinary skinned host still draws.
+
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
 waves or the FFT ocean, on either grid, at the same point of the frame, after the ground decals and before the scene color
 resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy, dims the

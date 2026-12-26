@@ -9,6 +9,7 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    readonly HashSet<MeshHandle> _managedWaterDomains = new();
     readonly List<WaterSurfaceMesh> _boundedWater = new();
     readonly List<BoundedWaterDraw> _boundedWaterDraws = new();
     readonly List<WaterPlane> _waterDemand = new();
@@ -29,12 +30,14 @@ public sealed partial class Scene3D
         if (!_slots.IsValid(mesh.Index, mesh.Generation)) throw new ArgumentException("Water requires a live mesh handle.", nameof(mesh));
         if (_meshes[mesh.Index] is not { } value || value.Bounds.Min.Y != value.Bounds.Max.Y)
             throw new ArgumentException("Water requires a planar mesh.", nameof(mesh));
-        if (_nativeRenderer?.Assets.TryLoadWaterDomain(mesh, clipData.Span) != true)
-            _water.RegisterBoundedDomain(mesh, clipData.Span);
+        if (_nativeRenderer?.Assets.TryLoadWaterDomain(mesh, clipData.Span) == true) return;
+        _managedWaterDomains.EnsureCapacity(_managedWaterDomains.Count + 1);
+        LoadWater.RegisterBoundedDomain(mesh, clipData.Span);
+        _managedWaterDomains.Add(mesh);
     }
     // The managed domain of a mesh the native renderer does not hold keeps its surface queued, and the frame refuses it.
     bool HasWaterDomain(MeshHandle mesh) =>
-        _nativeRenderer?.Assets.HasWaterDomain(mesh) == true || _water.HasBoundedDomain(mesh);
+        _nativeRenderer?.Assets.HasWaterDomain(mesh) == true || _managedWaterDomains.Contains(mesh);
     public void DrawWater(in WaterSurfaceMesh surface)
     {
         ArgumentNullException.ThrowIfNull(surface.Look);
@@ -65,7 +68,11 @@ public sealed partial class Scene3D
         foreach (var surface in _boundedWater) _waterDemand.Add(new(0, 0, 0, 0, look: surface.Look));
         return CollectionsMarshal.AsSpan(_waterDemand);
     }
-    void ForgetWaterAndInteriorRelevance(MeshHandle mesh) { _water.ForgetBoundedDomain(mesh); _interiorRelevance.Forget(mesh); }
+    void ForgetWaterAndInteriorRelevance(MeshHandle mesh)
+    {
+        if (_managedWaterDomains.Remove(mesh)) _water.ForgetBoundedDomain(mesh);
+        _interiorRelevance.Forget(mesh);
+    }
     ReadOnlySpan<BoundedWaterDraw> ResolveBoundedWater()
     {
         _boundedWaterDraws.Clear();

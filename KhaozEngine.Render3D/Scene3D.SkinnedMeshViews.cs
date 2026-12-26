@@ -84,7 +84,7 @@ public sealed partial class Scene3D
     {
         var view = new SkinnedMeshEntry(vertexBuffer, indexBuffer, viewMesh.Indices32.Length, viewMesh.IndexFormat,
             entry.MaterialSet, entry.SkinnedMaterialSet, entry.OutlineMaterialSet, entry.AlphaCutoff, viewMesh,
-            in bounds, viewOf: source.Index, viewDisplacement: viewDisplacement);
+            in bounds, viewOf: source.Index, viewDisplacement: viewDisplacement, extendedMaterial: entry.ExtendedMaterial);
         SkinnedMeshHandle handle = PublishNativeSkinView(StoreSkinnedEntry(view, viewMesh.Vertices), source);
         _skinnedLiveViews[source.Index] = _skinnedLiveViews.GetValueOrDefault(source.Index) + 1;
         return handle;

@@ -27,11 +27,21 @@ The default is `Managed`. This selection is separate from the GPU backend choice
 another provider with `Native` selected raises `NativeRendererException` with
 `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend.
 
+`DebugReadSplatAlbedoMip` raises `NativeRendererException` with
+`SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.
+
+A native scene starts with its native renderer, CPU scene state and a retirement queue. It leaves managed
+scene targets and draw renderers unallocated. Legacy convenience loads still upload their managed copies and
+create the material owners they need on first use. A preview still owns its output texture, framebuffer and
+command list.
+
 The native path sends the scene inputs through the [native packet contract](../native/README.md#render-domain).
 The facade supplies main-pass visibility using the scene's frustum culling.
 With culling enabled, offscreen casters keep their instance rows and skip main-pass draws.
 Stale meshes also keep their instance rows and skip draws.
-Overlays, silhouettes, outlines, foliage and coverage require live meshes to contribute feature bits.
+Overlays, silhouettes, outlines and foliage require live meshes to contribute feature bits.
+Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter` on native scenes. Submit the ordinary
+host draw with an empty coverage token. The attachment and tile world bindings return the same failure.
 Rigid and skinned draws take clustered point lights and point shadows natively through both HDR and LDR.
 Point shadow requests carry their map from the next `Begin`, after a warm-up frame. `PointLightClusters`
 reports the last recorded grid and `ResolvedPointShadows` reports the live atlas layout and any degradation.
@@ -202,7 +212,7 @@ hex-tiled. When native refuses the material, the managed half is freed too and t
 unloaded keeps casting and draws nothing on either renderer.
 
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
-caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
+caller gave or the shared one.
 
 Textures with other mip policies still load through their existing path. The native asset lookup records them as
 unsupported for the frame recording path.
@@ -263,7 +273,7 @@ frame's set of unported features, including packet settings and gaps reported by
 when only a silhouette or a target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
 temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: coverage, particles, billboards, beams, trails, overlay meshes and the
+a frame contains still can be: particles, billboards, beams, trails, overlay meshes and the
 asset gaps above. A mesh, ground or foliage from an admitted upload is no such gap.
 Display fills and depth-tested debug lines draw natively. Ground telegraphs and screen-space distortion
 also draw natively.

@@ -276,12 +276,16 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(96, 64)]
-    public void AFailedFirstPreparationLeavesTheCutForItsRetry(int width, int height)
+    [InlineData("failed preparation")]
+    [InlineData("handed back")]
+    public void ACutCountsForTheFirstViewThatCarriesIt(string request)
     {
+        const int width = 96, height = 64;
         using var gpu = OpenCandidate();
-        PairedRendererParity.Run(gpu.GpuDevice, "motion_failed_preparation", width, height, scene =>
+        bool handedBack = request == "handed back";
+        PairedRendererParity.Run(gpu.GpuDevice, "motion_cut_" + request.Replace(' ', '_'), width, height, scene =>
         {
+            if (handedBack) scene.RenderOrigin = new Vector3(4, 0, 0);
             scene.Post.UseSmoothPreset();
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             scene.Post.RenderScale = RenderScale.MatchViewport;
@@ -293,20 +297,36 @@ public sealed class NativeRendererMotionTests(ITestOutputHelper output)
             return frame =>
             {
                 scene.Draw(new RigidInstanceDraw(mesh, Matrix4x4.CreateTranslation(frame, 0, 0)) { Motion = MotionKey.From(5) });
+                bool native = scene.LastFrameRenderer == RendererKind.Native;
+                if (handedBack)
+                {
+                    // The camera asks for the cut after native wrote the packet, so the next frame carries it.
+                    if (frame == 2 && !native) scene.CameraCut();
+                    var camera = frame == 1 ? new HandedBackCamera(scene.Camera) : null;
+                    if (camera is not null && native)
+                        camera.HandedBack = () =>
+                        {
+                            camera.HandedBack = null;
+                            scene.CameraCut();
+                        };
+                    scene.CameraOverride = camera;
+                    return;
+                }
                 if (frame != 1) return;
                 scene.CameraCut();
-                if (scene.LastFrameRenderer != RendererKind.Native) return;
+                if (!native) return;
                 scene.ScreenTransition = new FailingTransition();
                 Assert.Throws<InvalidOperationException>(() => scene.PrepareFrame(width, height));
                 scene.ScreenTransition = null;
             };
-        }, output, compareGolden: false, frames: 3, compareEveryFrame: true,
+        }, output, compareGolden: false, frames: 4, compareEveryFrame: true,
             compareUploads: (managed, native, trace) =>
             {
                 Compare(managed, native, trace);
                 var state = native.LastTemporalDiagnostics;
-                Assert.Equal(state.FrameIndex == 3, state.HistoryValid);
-                if (state.FrameIndex == 2) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
+                int cut = handedBack ? 3 : 2;
+                Assert.Equal(state.FrameIndex > 1 && state.FrameIndex != cut, state.HistoryValid);
+                if (state.FrameIndex == cut) Assert.Equal(TemporalResetReason.CameraCutRequested, state.LastReset);
             });
         CheckValidation(gpu.GpuDevice);
     }

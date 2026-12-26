@@ -12,6 +12,7 @@ namespace KhaozEngine.Render3D
         public void Dispose()
         {
             _nativeRenderer?.Dispose();
+            _nativeRenderer?.Assets.RetireLeases(_retired);
             // Drain in-flight GPU work before destroying anything because uploads or draws may still be queued on
             // the device's async submission thread (Mesa lavapipe can segfault on destroyed resources).
             DisposeShadowReconfiguration();

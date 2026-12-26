@@ -365,7 +365,7 @@ public sealed class NativeFramePacketTests
 
         void FillSkins()
         {
-            skins.Begin(composed, cpuSkinning: false);
+            skins.Begin(composed);
             for (int i = 0; i < 8; i++)
                 skins.Add(new SkinnedSceneInstances.Instance(default, Matrix4x4.Identity, Color.White, Material.None), 0, 2, false, false);
         }

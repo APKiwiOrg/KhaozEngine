@@ -85,7 +85,9 @@ struct storage_renderer {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         khaoz::gpu::test::ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 
@@ -308,6 +310,9 @@ TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::t
     packet.point_cluster_view.has_inverse = 1;
     khaoz_render_water_look look{};
     look.underwater_sunlight = 1;
+    look.underwater_caustics = 1;
+    look.caustic_strength = 1.0F;
+    packet.water.light_direction[1] = -1.0F;
     packet.water_looks = std::as_bytes(std::span{&look, 1});
     std::array<khaoz_render_water_plane, 40> planes{};
     for (auto& plane : planes) {
@@ -349,6 +354,7 @@ TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::t
     prepare(1);
     watch_allocations = false;
     CHECK(watched_count == 0);
+    CHECK(frames.current().images.caustics.slots.size() == 1);
     CHECK(image()[cluster] == 1);
     CHECK(image()[first_number + 1] == 0);
 }

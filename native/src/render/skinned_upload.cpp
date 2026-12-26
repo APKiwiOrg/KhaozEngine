@@ -1,5 +1,6 @@
 #include "skinned_upload.hpp"
 
+#include "buffer_limits.hpp"
 #include "renderer_state.hpp"
 
 #include <algorithm>
@@ -35,8 +36,8 @@ void skinned_upload::record(pass_context& context) {
     upload(context.commands, headers_.buffer(), skins.headers);
     upload(context.commands, palettes_.buffer(), palette_image_);
     // Managed counts what a slot carries, and writes no header for a skin only a shadow map sees.
-    context.result.skinned_upload_bytes = static_cast<uint32_t>(skins.bones.size() * sizeof(khaoz_render_bone_matrix)) +
-                                          skins.drawn_count * static_cast<uint32_t>(sizeof(skin_header));
+    add_bytes(context.result.skinned_upload_bytes, skins.bones.size() * sizeof(khaoz_render_bone_matrix) +
+                                                       uint64_t{skins.drawn_count} * sizeof(skin_header));
 }
 
 gfx::set_handle skinned_upload::palette_set(pass_context& context, gfx::layout_handle layout) const {

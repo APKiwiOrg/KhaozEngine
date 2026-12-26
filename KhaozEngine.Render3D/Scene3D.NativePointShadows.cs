@@ -12,6 +12,7 @@ public sealed partial class Scene3D
 {
     static readonly float PointShadowProjectionScale = PointShadowMath.FaceProjection(1f).M11;
     khaoz_render_point_shadow_layout _lastNativePointShadowLayout;
+    bool _nativePointShadowsEnabled;
 
     static khaoz_render_point_shadow_settings PackPointShadowSettings(PointShadowSettings settings) => new()
     {
@@ -40,10 +41,11 @@ public sealed partial class Scene3D
     void ApplyNativePointShadowLayout(NativeSceneRenderer native, PointShadowSettings settings)
     {
         var layout = native.BeginPointShadows(PackPointShadowSettings(settings));
-        PublishNativePointShadowLayout(in layout, settings.Enabled);
+        _nativePointShadowsEnabled = settings.Enabled;
+        PublishNativePointShadowLayout(in layout);
     }
 
-    void PublishNativePointShadowLayout(in khaoz_render_point_shadow_layout layout, bool enabled)
+    void PublishNativePointShadowLayout(in khaoz_render_point_shadow_layout layout)
     {
         long bytesPerRow = 6L * layout.face_resolution * layout.face_resolution * 9L;
         string? reason = null;
@@ -54,7 +56,7 @@ public sealed partial class Scene3D
                 : DescribeNativePointShadowRefusal(in layout);
         }
         _lastNativePointShadowLayout = layout;
-        _resolvedPointShadows = new(enabled && layout.base_rows != 0, (int)layout.face_resolution,
+        _resolvedPointShadows = new(_nativePointShadowsEnabled && layout.base_rows != 0, (int)layout.face_resolution,
             (int)layout.base_rows, layout.failure != 0, reason,
             bytesPerRow * layout.base_rows, (int)layout.transient_rows, bytesPerRow * layout.transient_rows);
         if (layout.log_refusal != 0 && reason is not null) ReportNativePointShadowRefusal(reason);
@@ -109,7 +111,7 @@ public sealed partial class Scene3D
         khaoz_render_point_shadow_layout layout = default;
         if (CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT,
                 MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref layout, 1))) != 0)
-            PublishNativePointShadowLayout(in layout, Post.Quality.Shadows.PointShadows.Enabled);
+            PublishNativePointShadowLayout(in layout);
         khaoz_render_point_shadow_diagnostics result = default;
         CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW,
             MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref result, 1)));

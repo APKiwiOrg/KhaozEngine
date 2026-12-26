@@ -18,7 +18,7 @@ public sealed partial class Scene3D
         AddGeometryFeatures(ref features);
         AddEffectFeatures(ref features);
         ulong lookKey = PacketGradeLook?.PacketKey ?? 0;
-        var environment = NativeEnvironmentPacket.Capture(Post, ToRender(ActiveCamera.Eye).Y + _frameOrigin.Y);
+        var environment = NativeEnvironmentPacket.Capture(Post, ToRender(_packetEye).Y + _frameOrigin.Y);
         return (CaptureNativeFrameSettings(aa, mipDownsample, lookKey, in environment), features);
     }
 
@@ -39,7 +39,7 @@ public sealed partial class Scene3D
             Supersampling);
         features.AddWhen(mipDownsample, MipDownsample);
         features.AddWhen(PacketDebugView() != SceneDebugView.None, NativeRendererFeature.DebugView);
-        features.AddWhen(_requestLitVisibility, LitVisibility);
+        features.AddWhen(_requestLitVisibility || DeclareLitVisibilityForTests, LitVisibility);
     }
 
     void AddLightingFeatures(ref NativeFrameFeatures features)
@@ -73,8 +73,8 @@ public sealed partial class Scene3D
     {
         AddSkinnedFeatures(ref features);
         features.AddWhen(HasLiveCoverage(), Coverage);
-        features.AddWhen(HasLiveFoliage(_foliageDraws) || HasLiveFoliage(_foliageShadowDraws), Foliage);
-        features.AddWhen(InteriorCut is not null, NativeRendererFeature.InteriorCut);
+        AddFoliageFeatures(ref features);
+        features.AddWhen(_viewInteriorCut is not null, NativeRendererFeature.InteriorCut);
 
         var items = _instances.Items;
         for (int i = 0; i < items.Count; i++)
@@ -84,15 +84,12 @@ public sealed partial class Scene3D
                 _meshes[instance.Mesh.Index] is not { } mesh) continue;
 
             features.AddWhen(instance.Dissolving, Dissolve);
-            var gap = NativeResource(instance.Mesh).Gap;
-            features.AddResourceGap(gap);
-            if (gap == NativeResourceGap.ManagedRenderer)
-            {
-                features.AddWhen(mesh.SplatMaterial >= 0, Splat);
-                features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
-                features.AddWhen(mesh.SplatMaterial >= 0 || mesh.TileGroundMaterial >= 0, Terrain);
-            }
-            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            var resource = NativeResource(instance.Mesh);
+            features.AddResourceGap(resource.Gap);
+            features.AddWhen(mesh.SplatMaterial >= 0, Splat);
+            features.AddWhen(mesh.SplatMaterial >= 0, Terrain);
+            features.AddWhen(mesh.TileGroundMaterial >= 0, TileGround);
+            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
         }
     }
 
@@ -107,9 +104,10 @@ public sealed partial class Scene3D
 
             // Every live skin declares this, and native refuses only what it cannot draw from its own packet rows.
             features.Add(Skinning);
-            features.AddResourceGap(NativeResource(instance.Mesh).Gap);
+            var resource = NativeResource(instance.Mesh);
+            features.AddResourceGap(resource.Gap);
             features.AddWhen(instance.Dissolving, Dissolve);
-            features.AddWhen(_model.UsesExtendedMaterial(mesh.MaterialSet), MaterialMaps);
+            features.AddWhen(UsesExtendedMaterial(in resource, mesh.MaterialSet), MaterialMaps);
         }
     }
 
@@ -134,6 +132,7 @@ public sealed partial class Scene3D
     {
         features.AddWhen(_decals.Count > 0, GroundDecals);
         features.AddWhen(_waterPlanes.Count > 0 || _boundedWater.Count > 0, Water);
+        foreach (var surface in _boundedWater) features.AddResourceGap(NativeResource(surface.Mesh).Gap);
         features.AddWhen(_particleSprites.Count > 0, Particles);
         features.AddWhen(_distortionSprites.Count > 0, Distortion);
         features.AddWhen(_billboardAdditive.Count > 0 || _billboardAlphaItems.Count > 0, DisplayBillboards);
@@ -141,18 +140,10 @@ public sealed partial class Scene3D
         features.AddWhen(_beamItems.Count > 0, Beams);
         features.AddWhen(_trailItems.Count > 0, Trails);
         features.AddWhen(HasLiveOverlayMeshes(), OverlayMeshes);
-        features.AddWhen(HasLiveSilhouettes(), Silhouettes);
-        features.AddWhen(HasLiveTargetOutlines(), TargetOutlines);
+        AddHighlightFeatures(ref features);
         features.AddWhen(_fillVerts.Count > 0, DisplayFills);
         features.AddWhen(_depthLineVerts.Count > 0, DepthLines);
-        features.AddWhen(ScreenTransition is { IsActive: true }, NativeRendererFeature.Transition);
-    }
-
-    bool HasLiveFoliage(List<FoliageDraw> draws)
-    {
-        foreach (var draw in draws)
-            if (FoliageDrawValid(draw)) return true;
-        return false;
+        features.AddWhen(_packetTransition is { active: not 0 }, NativeRendererFeature.Transition);
     }
 
     bool HasLiveOverlayMeshes()
@@ -162,27 +153,28 @@ public sealed partial class Scene3D
         return false;
     }
 
-    bool HasLiveSilhouettes()
+    void AddHighlightFeatures(ref NativeFrameFeatures features)
     {
         foreach (var draw in _silhouetteDraws)
-            if (HasLiveMesh(draw.Mesh)) return true;
-        return false;
-    }
-
-    bool HasLiveTargetOutlines()
-    {
+        {
+            if (!HasLiveMesh(draw.Mesh)) continue;
+            features.Add(Silhouettes);
+            features.AddResourceGap(NativeResource(draw.Mesh).Gap);
+        }
         foreach (var group in _meshOutlineGroups)
             foreach (var part in group.Parts)
             {
-                bool live = part.Kind == MeshOutlinePartKind.Rigid
-                    ? HasLiveMesh(part.Mesh)
-                    : _skinnedSlots.IsValid(part.SkinnedMesh.Index, part.SkinnedMesh.Generation)
-                        && _skinnedMeshes[part.SkinnedMesh.Index] is not null;
-                if (live) return true;
+                bool rigid = part.Kind == MeshOutlinePartKind.Rigid;
+                if (!(rigid ? HasLiveMesh(part.Mesh) : HasLiveSkin(part.SkinnedMesh))) continue;
+                features.Add(TargetOutlines);
+                bool dissolved = part.DissolveComplement ? part.Dissolve <= 0f : part.Dissolve >= 1f;
+                if (!dissolved) features.AddResourceGap((rigid ? NativeResource(part.Mesh) : NativeResource(part.SkinnedMesh)).Gap);
             }
-        return false;
     }
 
     bool HasLiveMesh(MeshHandle mesh) =>
         _slots.IsValid(mesh.Index, mesh.Generation) && _meshes[mesh.Index] is not null;
+
+    bool HasLiveSkin(SkinnedMeshHandle mesh) =>
+        _skinnedSlots.IsValid(mesh.Index, mesh.Generation) && _skinnedMeshes[mesh.Index] is not null;
 }

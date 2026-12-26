@@ -42,6 +42,7 @@ class point_shadow_atlases {
     }
     [[nodiscard]] point_shadow_face_ring& faces() const noexcept { return *faces_; }
     [[nodiscard]] const point_shadow_pipelines& pipelines() const noexcept { return pipelines_; }
+    void bind_interior(pass_context& context) { pipelines_.bind_interior(context); }
     bool ensure_faces(uint32_t rows);
     [[nodiscard]] const auto& recorded_layout() const noexcept { return recorded_; }
     [[nodiscard]] bool face_status_changed() const noexcept { return face_status_changed_; }

@@ -13,7 +13,7 @@ namespace KhaozEngine.Tests.TileWorld;
 /// readbacks hold the two claims the grid is too coarse to state on its own: the wall face is rock although its
 /// foot corners voted grass, and the face carries the checker up its height rather than one row of it smeared into
 /// streaks (https://github.com/APKiwiOrg/KhaozEngine/issues/1289). Skipped unless KE_GPU_TESTS=1.</summary>
-public sealed class SteepWallGoldenTests
+public sealed class SteepWallGoldenTests(SteepWallGoldenTests.Shot shot) : IClassFixture<SteepWallGoldenTests.Shot>
 {
     const int Width = 320;
     const int Height = 240;
@@ -35,8 +35,12 @@ public sealed class SteepWallGoldenTests
         scene.Post.LightDirection = new Vector3(0.6f, -0.7f, -0.3f);
     };
 
-    // One capture serves all three rows. The scene is static, so a second render would only repeat the first.
-    static readonly Lazy<byte[]> Shot = new(Capture);
+    /// <summary>One capture serves all three rows. The scene is static, so a second render would only repeat the first.</summary>
+    public sealed class Shot
+    {
+        readonly Lazy<byte[]> _rgba = new(Capture);
+        internal byte[] Rgba => _rgba.Value;
+    }
 
     static byte[] Capture()
     {
@@ -46,7 +50,7 @@ public sealed class SteepWallGoldenTests
             GroundMaterials = TileGroundMaterials.Build(catalogs, SteepWallTestData.Load),
         };
         TileWorldDocument doc = SteepWallTestData.World();
-        return TileWorldSnapshot.CapturePerspective(
+        return SkinnedFixturePreview.Snapshot(Width, Height, trace => TileWorldSnapshot.CapturePerspective(
             doc,
             catalogs,
             new GreyboxMeshResolver(doc.TileSize, doc.PlaneHeight),
@@ -55,13 +59,13 @@ public sealed class SteepWallGoldenTests
             Width,
             Height,
             options: options,
-            configureScene: Configure);
+            configureScene: trace + Configure));
     }
 
     [GpuFact]
     public void Golden3D_TileWorld_SteepWall()
     {
-        GoldenCompare.AssertOrUpdate("tileworld_steep_wall", Shot.Value, Width, Height);
+        GoldenCompare.AssertOrUpdate("tileworld_steep_wall", shot.Rgba, Width, Height);
     }
 
     /// <summary>The middle of the face is rock. Its foot corners voted grass, so without the companion half of
@@ -69,7 +73,7 @@ public sealed class SteepWallGoldenTests
     [GpuFact]
     public void The_wall_face_renders_its_steep_companion()
     {
-        byte[] rgba = Shot.Value;
+        byte[] rgba = shot.Rgba;
         Vector3 mean = Vector3.Zero;
         int count = 0;
         for (int y = Height * 42 / 100; y < Height * 58 / 100; y++)
@@ -93,7 +97,7 @@ public sealed class SteepWallGoldenTests
     [GpuFact]
     public void The_wall_face_is_not_streaked()
     {
-        byte[] rgba = Shot.Value;
+        byte[] rgba = shot.Rgba;
         int top = Height * 30 / 100, bottom = Height * 65 / 100;
         var luma = new float[bottom - top];
         float lo = float.MaxValue, hi = float.MinValue;

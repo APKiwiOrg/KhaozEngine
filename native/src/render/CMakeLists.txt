@@ -10,6 +10,7 @@ add_library(khaoz_render_objects OBJECT
     billboard_images.cpp
     asset_staging.cpp
     asset_store.cpp
+    asset_textures.cpp
     assets_abi.cpp
     cascade_depth_routes.cpp
     cascade_foliage.cpp

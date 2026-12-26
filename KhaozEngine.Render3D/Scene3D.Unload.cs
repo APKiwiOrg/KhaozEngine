@@ -127,6 +127,7 @@ namespace KhaozEngine.Render3D
         public void UnloadTexture(TextureHandle h)
         {
             if (_disposalComplete) return;
+            if (h.IsValid && NativeTextureToken(h) != 0) _nativeRenderer!.RequireOwnerThread();
             if (ReleaseMaterialTexture(h)) return;
             RetireTexture(h);
         }

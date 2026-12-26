@@ -8,7 +8,7 @@ namespace KhaozEngine.Render3D.Internal;
 
 internal sealed unsafe partial class NativeRendererHandle
 {
-    internal ulong BeginTexture(int width, int height)
+    internal ulong BeginTexture(uint key, int width, int height, uint levels)
     {
         var texture = new khaoz_assets_texture_desc
         {
@@ -17,7 +17,8 @@ internal sealed unsafe partial class NativeRendererHandle
             width = checked((uint)width),
             height = checked((uint)height),
             format = (uint)khaoz_gpu_pixel_format.KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-            mip_policy = (uint)khaoz_assets_mip_policy.KHAOZ_ASSETS_MIPS_FULL,
+            level_count = levels,
+            caller_key = key,
             pixel_bytes = checked((uint)width * (uint)height * 4),
         };
         return BeginStaged(khaoz_assets_kind.KHAOZ_ASSETS_TEXTURE, new() { texture = &texture });

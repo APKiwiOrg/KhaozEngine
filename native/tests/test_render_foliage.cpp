@@ -374,9 +374,10 @@ TEST_SUITE("RenderAssets") {
                                                   1,
                                                   1,
                                                   KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-                                                  KHAOZ_ASSETS_MIPS_NONE,
+                                                  1,
                                                   texel.data(),
-                                                  sizeof(texel)};
+                                                  sizeof(texel),
+                                                  1};
             khaoz_render_resource_token texture{};
             ok(khaoz_assets_texture_create(scene.renderer, &image, &texture, nullptr));
             auto key = first_mesh_key;

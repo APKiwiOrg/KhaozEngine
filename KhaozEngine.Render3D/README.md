@@ -152,8 +152,8 @@ command list, framebuffer and submission. If managed draws follow on the same li
 framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
-With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
-or `TextureMipPolicy.None` to the native renderer. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
+With the native renderer selected, `LoadTexture` uploads RGBA8 textures with the same mip count as
+managed for `Full`, `None` and `AtlasGrid`. Rigid `LoadMesh` accepts a single albedo, `SurfaceMaps` or decoded
 `GltfMaterialMaps`. At `Begin`, real maps adopt `Post.Quality.MaterialAnisotropy` together.
 A replacement allocation failure keeps the previous sets and logs once. Check
 `Scene3D.EffectiveMaterialAnisotropy` and `Scene3D.MaterialAnisotropyFailure` for the active
@@ -171,7 +171,8 @@ loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing 
 The last reference retires the native texture through the host-aware queue.
 A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
-A texture unloaded ahead of its dependent meshes stays resident until those meshes retire, and with it
+Texture unload removes its packet key immediately. A texture unloaded ahead of its dependent meshes
+stays resident until those meshes retire, and with it
 the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
 
 `LoadSkinnedMesh` uploads a native skin with its maps. Both `CreateSkinnedMeshView` overloads share
@@ -214,7 +215,6 @@ keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` uploads its five albedo and normal layers and packed params with the supplied sampler
 or the shared one.
 
-Other mip policies reserve a texture handle on a native scene and are reported as unsupported when a frame uses them.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,
 and supports solid, starfield, stylized sky and physical atmosphere backgrounds. Atmosphere refreshes

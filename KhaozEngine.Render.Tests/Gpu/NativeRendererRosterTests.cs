@@ -70,6 +70,7 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
     [InlineData("model")]
     [InlineData("bounded water")]
     [InlineData("silhouette")]
+    [InlineData("overlay")]
     [InlineData("outline")]
     [InlineData("skinned outline")]
     public void AssetGapRefusesItsFirstRecord(string drawnAs)
@@ -86,11 +87,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
             if (drawnAs == "bounded water")
                 scene.LoadWaterDomain(mesh, WaterSurfaceDomain.Encode([Vector2.Zero, Vector2.UnitX, Vector2.UnitY]));
             skin = scene.LoadSkinnedMesh(tube, atlas);
+            scene.UnloadTexture(atlas);
         }, (scene, _) =>
         {
             if (drawnAs == "model") scene.Draw(mesh, Matrix4x4.Identity);
             else if (drawnAs == "bounded water") scene.DrawWater(new WaterSurfaceMesh(mesh, default, Matrix4x4.Identity, new WaterLook()));
             else if (drawnAs == "silhouette") scene.DrawMeshSilhouette(mesh, Matrix4x4.Identity, Color.White, .1f);
+            else if (drawnAs == "overlay") scene.DrawOverlayMesh(mesh, Matrix4x4.Identity);
             else if (drawnAs == "outline") scene.DrawMeshOutline(mesh, Matrix4x4.Identity, Color.White, 2f);
             else scene.DrawSkinnedOutline(skin, tube.RestPose, Matrix4x4.Identity, Color.White, 2f);
         }, shadows: null, Feature.Texture);

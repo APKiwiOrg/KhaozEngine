@@ -20,15 +20,16 @@ using namespace khaoz::render::test;
 constexpr std::array<uint32_t, 8> rgba{0xffce4517, 0xffce4517, 0xffce4517, 0xffce4517,
                                        0xffce4517, 0xffce4517, 0xffce4517, 0xffce4517};
 
-khaoz_assets_texture_desc image(uint32_t policy = KHAOZ_ASSETS_MIPS_FULL) {
+khaoz_assets_texture_desc image(uint32_t levels = 3) {
     return {sizeof(khaoz_assets_texture_desc),
             KHAOZ_ASSETS_DESCRIPTOR_VERSION,
             4,
             2,
             KHAOZ_GPU_FORMAT_RGBA8_UNORM,
-            policy,
+            levels,
             rgba.data(),
-            sizeof(rgba)};
+            sizeof(rgba),
+            1};
 }
 
 namespace gfx = khaoz::render::gfx;
@@ -63,18 +64,17 @@ void expect_texel(khaoz::render::renderer_state& state, uint32_t binding, gfx::p
 void check_textures(const assets_fixture& scene) {
     auto& state = resolve(scene.renderer);
     const auto renderer = scene.renderer;
-    for (const auto policy : {KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIPS_FULL}) {
-        const auto desc = image(policy);
+    for (const auto levels : {1U, 2U, 3U}) {
+        const auto desc = image(levels);
         khaoz_render_resource_token token{};
         ok(khaoz_assets_texture_create(renderer, &desc, &token, nullptr));
         const auto view = present(state.assets.texture(token));
-        const auto levels = policy == KHAOZ_ASSETS_MIPS_FULL ? 3 : 1;
         CHECK(view.description.mip_levels == levels);
         const auto level_zero = read_texels(state.gpu, view.image, view.description, {0, 4});
         CHECK(std::ranges::equal(level_zero, std::as_bytes(std::span{rgba})));
         if (levels > 1) {
-            const auto last_mip = read_texels(state.gpu, view.image, view.description, {2, 4});
-            CHECK(std::ranges::equal(last_mip, std::as_bytes(std::span{rgba}).first<4>()));
+            const auto last_mip = read_texels(state.gpu, view.image, view.description, {levels - 1, 4});
+            CHECK(std::ranges::equal(last_mip, std::as_bytes(std::span{rgba}).first(last_mip.size())));
         }
         ok(khaoz_assets_release(renderer, token, nullptr));
         expect_stale_release(scene, KHAOZ_ASSETS_TEXTURE, token);
@@ -96,7 +96,7 @@ void check_materials(const assets_fixture& scene, bool metal) {
     const auto renderer = scene.renderer;
     const auto reflected = rigid_reflection();
     register_rigid(renderer, metal, reflected);
-    const auto desc = image(KHAOZ_ASSETS_MIPS_NONE);
+    const auto desc = image(1);
     khaoz_render_resource_token texture{}, material{};
     ok(khaoz_assets_texture_create(renderer, &desc, &texture, nullptr));
     const auto material_desc = material_request(texture, .5F);
@@ -488,7 +488,7 @@ TEST_SUITE("RenderAssets") {
         CHECK(asset_store::material_sampling(0, true).filter == gfx::sampler_filter::linear);
         CHECK(asset_store::material_sampling(16, false).filter == gfx::sampler_filter::linear);
     }
-    TEST_CASE("ValidTexturePublishesAndReleaseInvalidatesItsGeneration") {
+    TEST_CASE("TextureUnpublishRemovesOnlyItsOwnKeyAndReleaseInvalidatesItsToken") {
         khaoz::gpu::test::headless device;
         {
             const assets_fixture scene(device.id);
@@ -496,15 +496,33 @@ TEST_SUITE("RenderAssets") {
             const auto full = image();
             ok(khaoz_assets_texture_create(scene.renderer, &full, &original, nullptr));
             CHECK(original != 0);
+            auto& store = resolve(scene.renderer).assets;
+            const auto original_image = present(store.texture(original)).image;
+            CHECK(store.texture_for_packet(full.caller_key).id() == original_image.id());
+            khaoz_render_refusal refusal{};
+            khaoz_render_resource_token replacement{};
+            CHECK(khaoz_assets_texture_create(scene.renderer, &full, &replacement, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == full.caller_key);
+            CHECK(replacement == 0);
+
+            ok(khaoz_assets_texture_unpublish(scene.renderer, original, nullptr));
+            CHECK(store.texture_for_packet(full.caller_key).id() == 0);
+            CHECK(present(store.texture(original)).image.id() == original_image.id());
+            const auto none = image(1);
+            ok(khaoz_assets_texture_create(scene.renderer, &none, &replacement, nullptr));
+            CHECK(replacement != original);
+            const auto replacement_image = present(store.texture(replacement)).image;
             uint32_t completed{};
             ok(khaoz_gpu_device_wait(device.id, UINT64_MAX, &completed, nullptr));
             REQUIRE(completed == 1);
             ok(khaoz_assets_release(scene.renderer, original, nullptr));
-            khaoz_render_resource_token replacement{};
-            const auto none = image(KHAOZ_ASSETS_MIPS_NONE);
-            ok(khaoz_assets_texture_create(scene.renderer, &none, &replacement, nullptr));
-            CHECK(replacement != original);
-            khaoz_render_refusal refusal{};
+            CHECK(store.texture_for_packet(full.caller_key).id() == replacement_image.id());
+            const auto mesh_kind_token = khaoz::render::next_asset_token(KHAOZ_ASSETS_MESH);
+            CHECK(khaoz_assets_texture_unpublish(scene.renderer, mesh_kind_token, &refusal) == KHAOZ_ERROR_WRONG_KIND);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_KIND);
+            CHECK(refusal.actual == mesh_kind_token);
             CHECK(khaoz_assets_release(scene.renderer, original, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
             CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
             CHECK(refusal.actual == original);
@@ -548,9 +566,17 @@ TEST_SUITE("RenderAssets") {
                     desc.format = KHAOZ_GPU_FORMAT_R32_FLOAT;
                     field = KHAOZ_ASSETS_FORMAT;
                 }
-                SUBCASE("policy") {
-                    desc.mip_policy = UINT32_MAX;
-                    field = KHAOZ_ASSETS_MIP_POLICY;
+                SUBCASE("zero levels") {
+                    desc.level_count = 0;
+                    field = KHAOZ_ASSETS_LEVEL_COUNT;
+                }
+                SUBCASE("levels beyond the chain") {
+                    ++desc.level_count;
+                    field = KHAOZ_ASSETS_LEVEL_COUNT;
+                }
+                SUBCASE("zero caller key") {
+                    desc.caller_key = 0;
+                    field = KHAOZ_ASSETS_CALLER_KEY;
                 }
                 SUBCASE("pixels") {
                     desc.pixels = nullptr;

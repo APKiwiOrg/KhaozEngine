@@ -88,6 +88,14 @@ khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token rendere
     return create(renderer, KHAOZ_ASSETS_TEXTURE, desc, texture, refusal, &asset_store::create_texture);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_texture_unpublish(khaoz_renderer_token renderer,
+                                                       khaoz_render_resource_token texture,
+                                                       khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_TEXTURE}, refusal,
+                       [&](asset_store& assets) { assets.unpublish_texture(texture); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_material_create(khaoz_renderer_token renderer,
                                                      const khaoz_assets_material_desc* desc,
                                                      khaoz_render_resource_token* material,

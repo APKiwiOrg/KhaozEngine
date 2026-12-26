@@ -182,19 +182,28 @@ TEST_SUITE("RenderStagedGround") {
             CHECK(array_refuses([](auto& desc) { desc.supplied_levels = 1, desc.image_count = 2; },
                                 KHAOZ_ASSETS_SUPPLIED_LEVELS) == values{3, 1});
             // The bytes of these pass 64 bits in the layers, in the one level and in the sum of two.
-            const auto huge = [](uint32_t width, uint32_t height, uint32_t levels, uint32_t layers) {
+            struct array_size {
+                uint32_t width;
+                uint32_t height;
+                uint32_t levels;
+                uint32_t layers;
+            };
+            const auto huge = [](array_size size) {
                 return [=](auto& desc) {
-                    desc.width = width;
-                    desc.height = height;
-                    desc.level_count = desc.supplied_levels = levels;
-                    desc.layer_count = layers;
-                    desc.image_count = layers * levels;
+                    desc.width = size.width;
+                    desc.height = size.height;
+                    desc.level_count = desc.supplied_levels = size.levels;
+                    desc.layer_count = size.layers;
+                    desc.image_count = size.layers * size.levels;
                 };
             };
             constexpr uint32_t side = 1U << 31U;
-            CHECK(array_refuses(huge(side / 2, side / 2, 1, 4), KHAOZ_ASSETS_LAYER_COUNT) == values{3, 4});
-            CHECK(array_refuses(huge(side, side, 1, 1), KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
-            CHECK(array_refuses(huge(side, side - 1, 2, 1), KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
+            CHECK(array_refuses(huge({.width = side / 2, .height = side / 2, .levels = 1, .layers = 4}),
+                                KHAOZ_ASSETS_LAYER_COUNT) == values{3, 4});
+            CHECK(array_refuses(huge({.width = side, .height = side, .levels = 1, .layers = 1}),
+                                KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
+            CHECK(array_refuses(huge({.width = side, .height = side - 1, .levels = 2, .layers = 1}),
+                                KHAOZ_ASSETS_LAYER_COUNT) == values{0, 1});
 
             const auto albedo = create_array(renderer, {.layers = 2});
             const auto plain = ground_request(ground_key, albedo);

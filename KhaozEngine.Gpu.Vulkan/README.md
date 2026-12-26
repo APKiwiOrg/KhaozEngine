@@ -113,6 +113,9 @@ pairs that require matched `AppWindow` receipts. Public registration selects the
 [Gate 3 receipt](../docs/CROSS-PLATFORM.md#gate-3-receipt) binds the Windows packed golden,
 Showcase and presentation results to those package bytes.
 
+Draws and dispatches ignore slots whose pipeline set layout has no bindings. An empty slot splits
+the descriptor bind run and keeps its recorded set for a later pipeline that needs it.
+
 Creation runs on the thread that owns the window, and present, resize and close run on the thread that
 created the device. `AppWindow` uses one thread for all of them. With vsync on, a late frame is shown at once
 where the driver offers `FIFO_RELAXED`, which can tear. With vsync off the backend takes mailbox, then

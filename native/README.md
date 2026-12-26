@@ -4787,7 +4787,8 @@ separate reference to the checked module so the runtime can release a losing con
 
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. An unset
-`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+`KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
+has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.

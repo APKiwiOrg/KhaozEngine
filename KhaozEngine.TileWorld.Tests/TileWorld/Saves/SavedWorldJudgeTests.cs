@@ -10,6 +10,7 @@ using Xunit.Abstractions;
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
 /// <summary>Every file of every save against the frozen engine, as Fixtures/SavedWorlds/README.md explains.</summary>
+[Trait("Category", "Native")]
 public sealed class SavedWorldJudgeTests(ITestOutputHelper output)
 {
     static readonly string Fixtures = Path.Combine(AppContext.BaseDirectory, "Fixtures", "SavedWorlds");

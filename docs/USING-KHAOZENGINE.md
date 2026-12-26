@@ -22659,19 +22659,17 @@ shape it needs (a per-device budget, or an explicit escape naming the backend yo
 not a switch, and there is nowhere to flip it today.
 
 The exception is what you now get for calling one of these mid-frame, on every backend: `Scene3D.LoadTexture`
-with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial`, `Scene3D.DebugReadShadowMap`,
+with mips, `Scene3D.LoadSplatMaterial`, `Scene3D.LoadTileGroundMaterial` with mips, `Scene3D.DebugReadShadowMap`,
 `Scene3D.DebugReadSplatAlbedoMip` on the managed renderer, any
 `GpuReadback` entry point, `Render2DSurface.CaptureToTexture` / `CaptureToRgba`, `Render3DPreview.Capture`,
 `Render3DPreview.ReadbackRgba`, and `Scene3D.Begin` on a device with GPU completion fences (its retire barrier
-submits). Move the call into the pre-record phase. A one-level `LoadTexture` opens no list and is unaffected.
+submits). Move the call into the pre-record phase. A one-level `LoadTexture` or `LoadTileGroundMaterial`
+opens no list and can run inside recording.
 
-Two things about recovering from it. The refusal frees whatever the call had already built (the texture, the two
-splat arrays, the tile-ground albedo array, the offscreen target, the barrier's fence), so catching it and moving
-the call leaks nothing even
-if the same call is retried every frame. And **`Scene3D.Begin`'s refusal is data-dependent while the rest are
-not**: its retire barrier only runs on a `Begin` that follows a retirement, so a host that begins the scene from
-inside the frame's recording boots perfectly clean and throws on the first mesh unload, potentially minutes in.
-Do not read a clean boot as proof the phase is right.
+The caller owns no resources from a refused load. If native ground loading reaches a GPU refusal after
+allocating resources, the scene queues them for retirement. Managed loading releases allocations on failure.
+`Scene3D.Begin` only runs its retire barrier after a retirement. A host that begins the scene inside the
+frame's recording can therefore run until the first mesh unload before it sees a refusal.
 
 Two limits, both deliberate. Calling `IGpuCommandList.Begin` directly is still legal and unwatched, so a
 consumer's own list gets whatever its backend does. And the register is per DEVICE, not per thread, because the

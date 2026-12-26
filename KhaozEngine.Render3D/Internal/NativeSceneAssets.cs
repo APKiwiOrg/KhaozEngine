@@ -54,6 +54,8 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         catch { renderer.ReleaseAsset(token); throw; }
     }
 
+    internal int LiveTextureCount => _textures.Count;
+
     internal ulong TextureToken(int slot) => _textures.TryGetValue(slot, out var texture) ? texture.Token : 0;
 
     internal void Publish(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)

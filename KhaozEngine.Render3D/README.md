@@ -675,12 +675,11 @@ golden bake requires the managed renderer.
     material, re-uploaded whole every frame, which is what #727 unfolded. Tile ground CASTS shadows, like a model
     mesh and unlike the splat terrain.
   - **Lifetime.** The material is owned by the scene, shared by every mesh drawn with it, and unloading a mesh does
-    not free it. `LoadTileGroundMaterial` builds its mip chain on a command list of its own, so it refuses
-    mid-frame with `GpuNestedRecordingException` (load once per view construction or catalog change). Every
-    argument and relief refusal is raised before anything exists, and the relief rules run on every set, so a
-    layer's refusal never depends on what the other layers carry. When the backend refuses a resource partway (an
-    array, the params buffer or its write, the sampler or either set), the load frees everything it made before
-    that refusal propagates, so the caller owns nothing after a throw and can retry.
+    not free it. A mipmapped `LoadTileGroundMaterial` builds its chain on a command list of its own, so it
+    refuses inside recording with `GpuNestedRecordingException`. A one-level load opens no command list.
+    Every argument and relief refusal is raised before allocation. If the backend refuses a resource partway,
+    the native scene sends the resources it created to its retirement queue. A managed scene frees those
+    resources before the refusal propagates. The caller owns nothing after the throw and can retry.
     `UnloadTileGroundMaterial` retires the whole bundle (the arrays, UBO, resource sets and any owned sampler) as ONE
     resource through the scene's `GpuRetireQueue`, so it never drains the device.
 - `Render3DPreview(AppWindow, width, height)` - live render-to-texture: render a model into a sampleable
@@ -2880,8 +2879,8 @@ Its earlier position-copy hash workspace fits within the non-overlapping per-ver
 
 `SceneResourceAccess(scene)` resolves published mesh handles through `MeshOf` and submits rigid descriptors
 through `DrawResourceAnchored`. It replaces only the mesh. Water uses the same published mesh and its retained
-original domain. Publishing a native water domain also initializes the renderer's shared neutral colour texture,
-so the first draw and later frames upload no resource data. Frame uniforms remain dynamic.
+original domain, whose data is uploaded before drawing. The native renderer initializes its shared neutral
+colour texture in the first water pass. Frame uniforms remain dynamic.
 `SceneGroundMaterialData` binds terrain through the shared tile-ground material and mesh path.
 An empty light registration owns no mesh bytes and never resolves as a mesh. Unready, released, foreign-scene
 and non-mesh handles refuse. A mesh returned by `MeshOf` is borrowed, so release it through `ReleaseResource`.

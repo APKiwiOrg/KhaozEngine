@@ -66,6 +66,29 @@ public sealed class NativeRendererUploadTests(ITestOutputHelper output)
         CheckValidation(device);
     }
 
+    [NativeRendererCandidateTheory]
+    [InlineData(false, 3)]
+    [InlineData(true, 1)]
+    public void DirectTextureUploadPublishesTheRequestedMipChain(bool oneLevel, int levels)
+    {
+        using var gpu = OpenCandidate();
+        var device = gpu.GpuDevice;
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Native);
+        const int side = 4;
+        byte[] pixels = new byte[side * side * 4];
+        Array.Fill(pixels, (byte)255);
+
+        var texture = scene.LoadTexture(pixels, side, side, oneLevel ? TextureMipPolicy.None : TextureMipPolicy.Full);
+        Assert.Equal(1, scene.LiveTextureCount);
+        var chain = new byte[Enumerable.Range(0, levels).Sum(level => (side >> level) * (side >> level) * 4)];
+        scene.ReadNativeTexture(texture, chain);
+        Assert.All(chain, value => Assert.Equal(255, value));
+
+        scene.UnloadTexture(texture);
+        Assert.Equal(0, scene.LiveTextureCount);
+        CheckValidation(device);
+    }
+
     static void CompareStreams(Scene3D native, MeshHandle mesh, GltfMesh source, byte[] domain)
     {
         Compare(KHAOZ_ASSETS_STREAM_VERTICES, MemoryMarshal.AsBytes(source.Vertices.AsSpan()));

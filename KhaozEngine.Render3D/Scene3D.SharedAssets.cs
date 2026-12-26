@@ -119,8 +119,9 @@ namespace KhaozEngine.Render3D
         public bool UnloadSharedTexture(string key)
         {
             ArgumentNullException.ThrowIfNull(key);
-            if (!_sharedTextures.Remove(key, out TextureHandle h)) return false;
+            if (!_sharedTextures.TryGetValue(key, out TextureHandle h)) return false;
             UnloadTexture(h);
+            _sharedTextures.Remove(key);
             return true;
         }
     }

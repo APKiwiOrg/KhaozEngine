@@ -314,7 +314,9 @@ window again, because only a preparation notices a changed manifest or a missing
 while foliage storage is only partly resident.
 Kept plans add no work to `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` or foliage context
 limits. Their live payload and replacement binding still count against `MaxResidentCpuBytes`. Publication releases
-the temporary registration rows and foliage part lists. The accepted view stays charged until it retires.
+the temporary registration rows and foliage part lists. The accepted view stays charged until it retires. A kept
+window therefore holds 1,024 bytes more than one prepared anew, and a borrowed footprint holds 256 bytes more once its
+first owner has gone. A replacement that fits `MaxResidentCpuBytes` with less room than that can be refused.
 
 `MaxQueuedBytes` bounds the queued jobs' byte allowances and their preparation ledgers, alongside
 `MaxPreparedBytes` and the per-window `MaxPlanBytes`. A job charges `MaxResidentCpuBytes` as it admits live

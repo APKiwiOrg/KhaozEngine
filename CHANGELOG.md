@@ -78,8 +78,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Map residency charges live preparation and decode against `MaxResidentCpuBytes` before allocation. A
   replacement can fit the resident ceiling and publish or reach a later refusal.
 - Unchanged resident map windows keep their accepted CPU plans and GPU handles during replacement.
-  Only new or changed windows consume `MaxPlanBytes`, `MaxSelectedResources`, `MaxPatchScopes`,
-  `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+  Only new or changed windows consume `MaxPlanBytes`, `MaxPreparedBytes`, `MaxQueuedBytes`, `MaxSelectedResources`,
+  `MaxPatchScopes`, `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+  A map can now fit one of these limits or `MaxResidentCpuBytes` and continue to publication or a later refusal.
 - Placement batches share CPU mesh and material payloads by asset, tier and part. A map can fit
   `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
   and continue to publication or a later refusal.

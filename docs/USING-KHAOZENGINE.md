@@ -4878,8 +4878,9 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 `MapScene3DSink` and typed registration/frame inputs. One owner spans all intersecting memberships,
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
-With an unchanged resident source, overlapping windows keep their accepted plans and GPU handles across
-`SetWindows`. Publication gives their resources the new epoch. Only new or changed plans consume preparation
+Overlapping windows keep their accepted plans and GPU handles across `SetWindows` when scope and limits match and
+source, closure, proofs and policy are the same objects. A new policy object prepares every window again, and so does a
+map opened with `MapDocumentSource.OpenTiled`. Publication gives kept resources the new epoch. Only new or changed plans consume preparation
 allowances, including `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` and foliage context limits.
 The accepted payload stays resident and the lower preparation demand reduces peak CPU bytes.
 Repeated placements share their decoded CPU mesh and material maps within each batch. Their lower

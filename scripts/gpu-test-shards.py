@@ -495,7 +495,9 @@ def cmd_expand(_args):
     legs = json.load(sys.stdin)
     event = planned_event()
     bake = os.environ.get("BAKE", "") == "true"
-    renderer = os.environ.get("RENDERER", "managed") if event == "workflow_dispatch" else "managed"
+    # The ordinary suite draws with the engine default, so the schedule adds the paired rows and the native roster.
+    renderer = (os.environ.get("RENDERER", "managed") if event == "workflow_dispatch"
+                else "both" if event == "schedule" else "managed")
     if renderer not in ("managed", "native", "both"):
         fail(f"unsupported renderer: {renderer}")
     if bake and renderer != "managed":

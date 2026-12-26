@@ -68,7 +68,7 @@ check "merge group shards Metal only" "6 metal-native
 metal-native $scheduled 0" "$(expand merge_group false '')"
 check "dispatch shards every leg" "33 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
 $all none 1" "$(expand workflow_dispatch false '')"
-check "schedule matches dispatch" "33 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
+check "the schedule adds the eight native renderer parts of each Vulkan leg" "49 metal-native,direct3d11-native,vulkan-native,windows-vulkan-native
 $all none 1" "$(expand schedule false '')"
 check "a bake shards nothing and leaves out the Windows Vulkan leg" "3 none
 direct3d11-native,metal-native,vulkan-native none 0" "$(expand workflow_dispatch true '')"
@@ -97,7 +97,7 @@ providers() { # event, bake. Echoes "<leg> <provider> <receipt>" per leg, then t
   python3 - "$OUTFILE" <<'PY'
 import json, sys
 lines = dict(line.split("=", 1) for line in open(sys.argv[1]).read().splitlines())
-rows = json.loads(lines["matrix"])["include"] + json.loads(lines["sync"])
+rows = [row for row in json.loads(lines["matrix"])["include"] + json.loads(lines["sync"]) if not row.get("nativeRenderer")]
 assert not any(row["providerSuffix"] for row in rows), "a stock job keeps its plain name"
 print(*sorted({f'{row["leg"]}:{row["provider"] or "-"}:{"receipt" if row["vulkanEvidence"] or row["metalEvidence"] else "-"}' for row in rows}),
       lines["gpu-rids"], lines["candidate"], lines["metal_candidate"])
@@ -107,9 +107,11 @@ stock='metal-native:stock:- vulkan-native:stock:- windows-vulkan-native:stock'
 for event in pull_request push merge_group; do
   check "$event runs the stock provider from verified libraries" "$stock:- [\"osx-arm64\",\"linux-x64\",\"win-x64\"] false false" "$(providers $event false)"
 done
-for event in schedule workflow_dispatch; do
-  check "$event runs the stock provider, with a receipt on Windows" \
-    "direct3d11-native:-:- $stock:receipt [\"osx-arm64\",\"win-x64\",\"linux-x64\"] false false" "$(providers $event false)"
+# The native renderer jobs of the schedule bring the candidate libraries.
+for event in schedule:true workflow_dispatch:false; do
+  check "${event%:*} runs the stock provider, with a receipt on Windows" \
+    "direct3d11-native:-:- $stock:receipt [\"osx-arm64\",\"win-x64\",\"linux-x64\"] ${event#*:} ${event#*:}" \
+    "$(providers "${event%:*}" false)"
 done
 check "a bake writes the goldens of the stock provider" \
   'direct3d11-native:-:- metal-native:stock:- vulkan-native:stock:- ["osx-arm64","linux-x64"] false false' "$(providers workflow_dispatch true)"
@@ -196,7 +198,7 @@ check "a pull request runs the same three legs" \
 check "a dispatch can pick the Windows Vulkan leg alone" \
   '10 windows-vulkan-native windows-vulkan-native windows-vulkan-native ["win-x64"]' "$(called_legs windows-vulkan-native workflow_dispatch)"
 check "the schedule adds the Direct3D 11 leg" \
-  '33 direct3d11-native,metal-native,vulkan-native,windows-vulkan-native direct3d11-native,metal-native,vulkan-native,windows-vulkan-native metal-native,direct3d11-native,vulkan-native,windows-vulkan-native ["osx-arm64","win-x64","linux-x64"]' \
+  '50 direct3d11-native,metal-native,vulkan-native,windows-vulkan-native direct3d11-native,metal-native,vulkan-native,windows-vulkan-native metal-native,direct3d11-native,vulkan-native,windows-vulkan-native ["osx-arm64","win-x64","linux-x64"]' \
   "$(called_legs all schedule)"
 
 echo "expand: native renderer dispatch"

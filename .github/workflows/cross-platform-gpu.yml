@@ -249,7 +249,7 @@ on:
         type: string
         default: ''
       renderer:
-        description: 'Run the managed suite, the headless C++ candidate renderer tests, or both.'
+        description: 'managed: the ordinary suite, which draws with the default renderer. native: the headless native renderer tests. Or both.'
         type: choice
         default: managed
         options: [managed, native, both]
@@ -480,6 +480,9 @@ jobs:
           #
           # `fullSuite` says when a leg runs. `landing`: every trigger, in full on landings. `scheduled`: every
           # trigger, in full on the schedule and a dispatch. `weekly`: the schedule and a dispatch only, in full.
+          #
+          # A Direct3D 11 device has no native renderer token, so this leg is the one full suite of the managed 3D
+          # renderer. Removing that backend needs a new home for the suite, or removes managed 3D with it.
           #
           # direct3d11-native is the engine's own native D3D11 backend (decision T5), the only one for that API
           # since 18.0.0. It is `weekly` because Windows defaults to Vulkan. It ran beside a Veldrid incumbent leg on the same runner and the same tier until

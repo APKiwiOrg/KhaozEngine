@@ -115,6 +115,8 @@ khaoz_render_record_results frame_recording::record(renderer_state& renderer, co
     for (std::size_t i = 0; i < passes_.size(); ++i)
         if (steps[i].access.active)
             passes_[i]->publish();
+        else
+            passes_[i]->sit_out();
     history_ = std::move(history);
     display_ = std::move(display);
     temporal_ = temporal;

@@ -38,6 +38,7 @@ class point_shadow_foliage {
     void begin_rows() noexcept { runs_.clear(); }
     // Joins the plants a light sees to runs of neighbours with one mesh. The light is its row of the packet.
     [[nodiscard]] row add_row(std::span<const uint32_t> numbers, uint32_t light);
+    [[nodiscard]] const khaoz_render_foliage_point_run& call(std::size_t run) const noexcept { return runs_[run].call; }
     void prepare(pass_context& context);
     // Writes the batches that are not on the device yet, or stand there relative to another origin.
     void upload_plants(pass_context& context);

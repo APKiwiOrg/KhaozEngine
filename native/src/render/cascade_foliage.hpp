@@ -37,6 +37,8 @@ class cascade_foliage {
     void draw(pass_context& context, uint32_t cascade);
     void keep_calls(pass_context& context) const;
     void publish() noexcept;
+    // A kept set holds its texture, so nothing keeps one while the sun casts no shadow.
+    void forget_cutouts() noexcept { cutouts_.clear(); }
     void discard() noexcept;
     void abandon() noexcept;
 

@@ -173,8 +173,12 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   `NativeRendererAssetKind.TextureArray`, `GroundMaterial`, `InteriorField` and `FoliageBatch` name a refused one. A
   foliage batch goes up when the first view that submits it is prepared, and `Scene3D.LastFoliageStats` names its bytes
   in the first recorded view that draws it. A batch the device has no room for stays out of the frame with a logged
-  error and is tried again. A batch with a casting instance or one published with a scene resource still refuses the
-  frame as `NativeRendererFeature.Foliage`.
+  error and is tried again. Plants that cast draw into the cascades and the faces of point lights. A batch published with
+  a scene resource still refuses the frame as `NativeRendererFeature.Foliage`.
+- `Scene3D.PrepareResourceUpload` makes a rigid mesh with its maps and its water domain in the native renderer alone on a
+  native scene, with the updates and the bytes of the managed renderer. A texture unloaded while a mesh still names it
+  returns its reservation with that mesh. An upload with ground or foliage of its own keeps the managed copy, and drawing
+  it refuses the frame.
 - A native frame asks the camera for its position and direction and the screen transition for its state once, before its
   view is captured, and draws what the scene held then, also when the camera changes the scene as it gets its render
   origin back, or a synchronous log sink when it hears of a failed upload. A camera cut requested that late applies to

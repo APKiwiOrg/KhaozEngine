@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Numerics;
+using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
@@ -67,8 +68,14 @@ public sealed partial class NativeScreenEffectsFaultTests
             var result = (byte[])[.. rig.Pixels(), .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(Map().AsSpan())];
             // The buffer of the resting plants leaves with their batch.
             bed.Clear();
+            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             SettleOn(rig, () => bed.Draw(casting: false, planted: false));
             if (renderer == RendererKind.Native && lamp) Assert.Equal(live - 2, rig.LiveBuffers());
+            // The sun went out while the cutout still cast, and nothing keeps its texture then, neither the managed nor the native one.
+            uint images = rig.Live().Images;
+            bed.Unload();
+            SettleOn(rig, () => bed.Draw(casting: false, planted: false));
+            if (renderer == RendererKind.Native) Assert.Equal(images - 2, rig.Live().Images);
             rig.Close();
             return result;
 
@@ -85,13 +92,49 @@ public sealed partial class NativeScreenEffectsFaultTests
         }
     }
 
+    // The rows of the view name both batches before those of the casters name them again.
+    [NativeRendererFaultTheory]
+    [InlineData(48)]
+    public void ARefusedCastingBatchIsTriedOnceInAFrame(int extent)
+    {
+        const int plants = 3;
+        using var gpu = NativeRendererParityTests.OpenCandidate();
+        using var rig = new Rig(gpu, extent);
+        var scene = rig.Scene;
+        scene.Camera.Frame(new Vector3(0f, .3f, 0f), new Vector3(3f, 1.5f, 3f));
+        var blade = scene.LoadMesh(MeshPrimitives.Tile(.12f, 1f));
+        FoliageBatch[] beds = [.. new[] { -.4f, .4f }.Select(along => scene.CreateFoliageBatch([.. Enumerable.Range(0, plants).Select(plant =>
+            new FoliageInstance(blade, Matrix4x4.CreateTranslation(.5f * plant + .1f, 0f, along), 0f, CastsShadows: true))], patchSize: 100f))];
+
+        int told = 0;
+        using (var logs = new LogManager(new LoggerOptions { Synchronous = true, Sinks = { GpuValidationConsoleLogging.Recent, new ErrorSink(() => told++) } }))
+        using (Log.Use(logs))
+        {
+            scene.Begin();
+            DrawAll();
+            rig.Control(DelayBufferFailure);
+            rig.RecordView();
+        }
+        Assert.Equal((1, 1, plants * 96L), (told, scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
+        rig.Record(_ => DrawAll());
+        Assert.Equal((2, plants * 96L), (scene.LastFoliageStats.SubmittedPatches, scene.LastFoliageStats.InstanceUploadBytes));
+        rig.Close();
+
+        void DrawAll()
+        {
+            foreach (var bed in beds)
+                Assert.Equal(plants, scene.DrawFoliage(bed, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f }));
+        }
+    }
+
     /// <summary>The same solid and cut out plants in two batches, of which one casts.</summary>
     sealed class FlowerBed
     {
         internal const int Patches = 2;
 
         readonly Scene3D _scene;
-        readonly MeshHandle _floor;
+        readonly MeshHandle _floor, _cutout;
+        readonly Scene3D.TextureHandle _band;
         readonly FoliageBatch _silent, _casting;
 
         internal FlowerBed(Scene3D scene)
@@ -103,12 +146,12 @@ public sealed partial class NativeScreenEffectsFaultTests
             _floor = scene.LoadMesh(MeshPrimitives.Tile(8f, .1f));
             const int texels = AlphaCutoutShadowGpuTests.TexN;
             var solid = scene.LoadMesh(MeshPrimitives.Tile(.3f, .9f));
-            var cutout = scene.LoadMesh(MeshPrimitives.Plane(.8f, .8f), new Scene3D.SurfaceMaps(
-                scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels), alphaCutoff: .5f));
+            _band = scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels);
+            _cutout = scene.LoadMesh(MeshPrimitives.Plane(.8f, .8f), new Scene3D.SurfaceMaps(_band, alphaCutoff: .5f));
             _silent = Planted(false);
             _casting = Planted(true);
 
-            FoliageBatch Planted(bool casts) => scene.CreateFoliageBatch([.. new[] { solid, cutout }.SelectMany((mesh, row) =>
+            FoliageBatch Planted(bool casts) => scene.CreateFoliageBatch([.. new[] { solid, _cutout }.SelectMany((mesh, row) =>
                 Enumerable.Range(0, 3).Select(plant => new FoliageInstance(mesh,
                     Matrix4x4.CreateTranslation(.7f * plant + .1f, .1f + .5f * row, .6f * row + .1f), .3f * plant, CastsShadows: casts)))], patchSize: 100f);
         }
@@ -124,6 +167,12 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             _silent.Dispose();
             _casting.Dispose();
+        }
+
+        internal void Unload()
+        {
+            _scene.UnloadMesh(_cutout);
+            _scene.UnloadTexture(_band);
         }
     }
 }

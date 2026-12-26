@@ -2004,7 +2004,8 @@ call hands over the whole batch, and nothing in it says who packed the bytes. Na
 past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
 The key is a number the scene gives its batches in turn.
 Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
-buffer is the only copy from there, so whatever native derives from the plants it derives in the create call. A batch
+buffer and the transforms of the casting plants are the only copies from there, so whatever native derives from the plants
+it derives in the create call. A batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one

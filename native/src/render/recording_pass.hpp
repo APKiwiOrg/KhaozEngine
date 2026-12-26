@@ -51,6 +51,8 @@ class recording_pass {
     virtual void bind_shared_rows(pass_context&) {}
     virtual void record(pass_context& context) = 0;
     virtual void publish() noexcept {}
+    // Takes the place of publish in a record that the pass has no part in.
+    virtual void sit_out() noexcept {}
     virtual void discard() noexcept {}
     virtual void abandon() noexcept = 0;
 

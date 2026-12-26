@@ -1,3 +1,6 @@
+#include "render/asset_checks.hpp"
+#include "render/foliage_pass.hpp"
+#include "render/frame_recording.hpp"
 #include "render/frustum_planes.hpp"
 #include "render/point_shadow_casters.hpp"
 #include "render_assets_fixture.hpp"
@@ -21,6 +24,8 @@ using namespace khaoz::render::test;
 
 constexpr uint64_t shrub = first_mesh_key;
 constexpr uint64_t fern = first_mesh_key + 1;
+constexpr uint64_t turf = first_mesh_key + 2;
+constexpr uint64_t moss = first_mesh_key + 3;
 constexpr float infinite = std::numeric_limits<float>::infinity();
 constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
 constexpr std::array<float, 16> identity{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
@@ -57,24 +62,28 @@ struct planting {
     }
 };
 
-// Two triangle meshes that span one unit around their origin, and the batches a case plants.
+// Triangle meshes that span one unit around their origin, one of them ground, and the batches a case plants.
 class grove {
   public:
     explicit grove(khaoz_gpu_handle device) : scene_(device) {
         register_rigid(scene_.renderer, false, rigid_reflection());
         const auto material_desc = material_request();
-        khaoz_render_resource_token material{};
-        ok(khaoz_assets_material_create(scene_.renderer, &material_desc, &material, nullptr));
+        ok(khaoz_assets_material_create(scene_.renderer, &material_desc, &material_, nullptr));
+        grow(shrub);
+        grow(fern);
+        grow(turf, KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT);
+    }
+
+    void grow(uint64_t key, uint32_t program = KHAOZ_ASSETS_PROGRAM_MODEL) const {
         std::array<std::array<float, 16>, 3> corners{};
         corners[0][0] = corners[0][1] = corners[0][2] = -0.5F;
         corners[1][0] = corners[1][1] = corners[1][2] = 0.5F;
-        for (const auto key : {shrub, fern}) {
-            auto desc = mesh_request(material);
-            desc.vertices = corners.data();
-            desc.caller_key = key;
-            khaoz_render_resource_token mesh{};
-            ok(khaoz_assets_mesh_create(scene_.renderer, &desc, &mesh, nullptr));
-        }
+        auto desc = mesh_request(program == KHAOZ_ASSETS_PROGRAM_MODEL ? material_ : 0);
+        desc.vertices = corners.data();
+        desc.program = program;
+        desc.caller_key = key;
+        khaoz_render_resource_token mesh{};
+        ok(khaoz_assets_mesh_create(scene_.renderer, &desc, &mesh, nullptr));
     }
 
     khaoz_render_resource_token plant(const planting& plants) {
@@ -105,10 +114,13 @@ class grove {
         return {row, batch, present(assets().plant_mesh(batch.patches[plants.patch].mesh_key))};
     }
 
-    [[nodiscard]] asset_store& assets() const { return resolve(scene_.renderer).assets; }
+    [[nodiscard]] uint64_t newest_key() const { return key_; }
+    [[nodiscard]] renderer_state& renderer() const { return resolve(scene_.renderer); }
+    [[nodiscard]] asset_store& assets() const { return renderer().assets; }
 
   private:
     assets_fixture scene_;
+    khaoz_render_resource_token material_{};
     uint64_t key_{};
 };
 
@@ -141,9 +153,33 @@ class lamp {
         return {seen, casters_.foliage().add_row(numbers, 0).count};
     }
 
+    // Where the draws of the last row start in the buffer of their batch.
+    std::vector<uint32_t> starts(std::size_t draws) {
+        std::vector<uint32_t> first;
+        for (std::size_t draw = 0; draw < draws; ++draw)
+            first.push_back(casters_.foliage().call(draw).first_instance);
+        return first;
+    }
+
   private:
     point_shadow_source source_{};
     point_shadow_casters casters_;
+};
+
+// Notes whether a frame has plants to upload.
+class foliage_probe final : public recording_pass {
+  public:
+    foliage_probe() : recording_pass(recording_slot::after_opaque) {}
+
+    pass_access access(const pass_context&) const override { return {}; }
+    void prepare(pass_context& context) override { found = uploads_.access(context).active; }
+    void record(pass_context&) override {}
+    void abandon() noexcept override {}
+
+    bool found{};
+
+  private:
+    foliage_upload uploads_;
 };
 
 } // namespace
@@ -263,6 +299,62 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(light.row(scene, plants, {.center = {2, 0, 0}, .radius = 20, .near_radius = 1}) == row{6, 4});
             CHECK(light.row(scene, plants, {.center = {50, 0, 0}, .radius = 20}) == row{0, 0});
             CHECK(light.row(scene, {}, wide) == row{0, 0});
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("APatchWithoutAPlantMeshTakesNoRoomAndDrawsNothing") {
+        khaoz::gpu::test::headless device;
+        {
+            grove scene{device.id};
+            planting mixed;
+            mixed.casting(shrub, {0, 1}).casting(turf, {2}).casting(moss, {3}).casting(shrub, {4});
+            const auto batch = scene.plant(mixed);
+            lamp light;
+            const point_shadow_shape wide{.center = {2, 1, 0}, .radius = 20};
+            using row = std::array<std::size_t, 2>;
+            using places = std::vector<uint32_t>;
+            const std::array shrubs{scene.submit(batch, {0, 2}), scene.submit(batch, {3, 1})};
+            CHECK(light.row(scene, shrubs, wide) == row{3, 1});
+            CHECK(light.starts(1) == places{0});
+            // The moss gets its mesh after its batch, and then stands between the shrubs.
+            scene.grow(moss);
+            const std::array plants{shrubs[0], scene.submit(batch, {2, 1}), shrubs[1]};
+            CHECK(light.row(scene, plants, wide) == row{4, 3});
+            CHECK(light.starts(3) == places{0, 2, 3});
+
+            auto passes = pass_list{};
+            passes.push_back(std::make_unique<foliage_probe>());
+            const auto& probe = static_cast<const foliage_probe&>(*passes.back());
+            const khaoz_render_renderer_desc desc{sizeof(desc),
+                                                  KHAOZ_RENDER_DESCRIPTOR_VERSION,
+                                                  device.id,
+                                                  KHAOZ_GPU_BACKEND_VULKAN,
+                                                  1,
+                                                  {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
+                                                  KHAOZ_RENDER_NO_DEPTH,
+                                                  1,
+                                                  0,
+                                                  0};
+            frame_recording recording{desc, std::move(passes), {}};
+            const auto list = scene.renderer().gpu.create_commands();
+            const gfx::recorder commands{scene.renderer().gpu.borrow(), list.borrow()};
+            const auto draws = [&](uint32_t patch) {
+                prepared_frame frame;
+                frame.newest_asset = newest_asset();
+                frame.view.internal_width = frame.view.internal_height = 4;
+                frame.images.foliage.draws.push_back(shrubs[0].row);
+                frame.images.foliage.draws[0].batch_key = scene.newest_key();
+                frame.images.foliage.draws[0].patch = patch;
+                commands.begin();
+                static_cast<void>(recording.record(scene.renderer(), frame, list.borrow(), {}));
+                commands.end();
+                scene.renderer().gpu.submit(list.borrow());
+                REQUIRE(scene.renderer().gpu.drain());
+                return probe.found;
+            };
+            CHECK(draws(0));
+            CHECK_FALSE(draws(1));
         }
         device.verify_and_close();
     }

@@ -67,6 +67,6 @@ internal sealed class NativeFoliage
         MemoryMarshal.Write(MemoryMarshal.AsBytes((Span<float>)row.bounds_min), bounds.Min);
         MemoryMarshal.Write(MemoryMarshal.AsBytes((Span<float>)row.bounds_max), bounds.Max);
         rows.Add(row);
-        if (batch.Pending is not null && (_unloaded.Count == 0 || _unloaded[^1] != batch)) _unloaded.Add(batch);
+        if (batch.Pending is not null && !_unloaded.Contains(batch)) _unloaded.Add(batch);
     }
 }

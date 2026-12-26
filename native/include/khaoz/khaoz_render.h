@@ -74,7 +74,18 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_SKIN_BONE_INDEX = 48,
     KHAOZ_RENDER_REASON_WATER_DISC_COUNT = 49,
     KHAOZ_RENDER_REASON_WATER_ROW = 50,
-    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51
+    KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT = 51,
+    /* Descriptor_value is the outline group, expected the part count of the packet and actual the end of its range. */
+    KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE = 52,
+    /* Descriptor_value is a skinned outline part. In block_kind OUTLINE_PARTS its bone count is refused, as in */
+    /* SKIN_BONE_COUNT, and in OUTLINE_BONES its range, as in SKIN_BONE_RANGE. */
+    KHAOZ_RENDER_REASON_OUTLINE_PART_BONES = 53,
+    /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
+    KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
+    /* expected is the patch count of the row's live batch. */
+    KHAOZ_RENDER_REASON_FOLIAGE_PATCH = 99,
+    /* A row draws at least one instance. expected is what the patch holds, or one for a row that asks for none. */
+    KHAOZ_RENDER_REASON_FOLIAGE_COUNT = 100
 };
 
 enum khaoz_render_feature {
@@ -162,7 +173,17 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS = 32,
     KHAOZ_RENDER_BLOCK_PREVIOUS_BONES = 33,
     KHAOZ_RENDER_BLOCK_WATER_BATHYMETRY = 34,
-    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35
+    KHAOZ_RENDER_BLOCK_WATER_OPTICS = 35,
+    KHAOZ_RENDER_BLOCK_WATER_CAUSTIC_VIEW = 36,
+    KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
+    KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
+    KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
+    KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
+    KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
+    KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_UNIFORMS = 70,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS = 71,
+    KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS = 72
 };
 
 enum khaoz_render_rigid_flags {
@@ -195,7 +216,7 @@ typedef struct khaoz_render_shadow_settings {
     uint32_t cascade_count;
     uint32_t cascade_culling;
     int32_t cull_merge_gap;
-    uint32_t terrain_casts_shadows;
+    uint32_t terrain_casts_shadows; /* Lets splat ground cast, also for point lights without a shadow mode. */
     uint32_t fused_transforms;
     float near_distance;
     float max_distance;
@@ -374,6 +395,12 @@ typedef struct khaoz_render_point_cluster_diagnostics {
     float far_depth;
 } khaoz_render_point_cluster_diagnostics;
 
+enum khaoz_render_renderer_flags {
+    /* Keeps a copy of what the last record uploaded, for the diagnostic kinds that name this flag. Without it those */
+    /* kinds have no payload and a record allocates nothing for its diagnostics. */
+    KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS = 1u << 0u
+};
+
 typedef struct khaoz_render_renderer_desc {
     uint32_t size;
     uint32_t version;
@@ -383,6 +410,8 @@ typedef struct khaoz_render_renderer_desc {
     uint32_t host_color_formats[KHAOZ_RENDER_MAX_HOST_COLORS]; /* Ordered khaoz_gpu_pixel_format values. */
     uint32_t host_depth_format;                                /* khaoz_gpu_pixel_format or KHAOZ_RENDER_NO_DEPTH. */
     uint32_t host_sample_count;
+    uint32_t flags; /* KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS or zero. */
+    uint32_t reserved;
 } khaoz_render_renderer_desc;
 
 /* Little-endian and IEEE 754 binary32. The block table starts immediately after the header. */
@@ -755,6 +784,17 @@ enum khaoz_render_water_parts {
     KHAOZ_RENDER_WATER_BOUNDED = 1u << 8u
 };
 
+/* The sea all water with FFT waves draws, or all zero without one. Its waves follow the frame's effect time. */
+typedef struct khaoz_render_water_ocean {
+    uint64_t spectrum_key;  /* The caller key of a water spectrum. */
+    float choppiness;       /* Not negative. */
+    float depth_metres;     /* Zero or less means deep water. */
+    float foam_gain;        /* Not negative. */
+    float foam_bias;        /* The Jacobian under which foam grows. */
+    float foam_dissipation; /* Not negative, per second. */
+    uint32_t reserved;
+} khaoz_render_water_ocean;
+
 /* The reflected palette is present whatever the background draws. Disc directions are unit vectors to the body. */
 /* Invert the jittered raster view-projection before GPU clip correction. */
 typedef struct khaoz_render_water_settings {
@@ -774,6 +814,7 @@ typedef struct khaoz_render_water_settings {
     int32_t clipmap_ring_cells; /* As requested. The renderer rounds it to a ring it can build. */
     float clipmap_geomorph_band;
     uint32_t reserved;
+    khaoz_render_water_ocean ocean;
 } khaoz_render_water_settings;
 
 enum khaoz_render_water_wave_source { KHAOZ_RENDER_WATER_PROCEDURAL = 0, KHAOZ_RENDER_WATER_FFT_OCEAN = 1 };
@@ -834,6 +875,11 @@ typedef struct khaoz_render_water_look {
     /* Nonzero dims the key light on lit receivers in the body, by absorption or by the extinction of column light. */
     uint32_t underwater_sunlight;
     float underwater_penumbra_per_metre;
+    /* Nonzero with a positive strength and procedural waves throws moving bands of light on lit receivers below. */
+    uint32_t underwater_caustics;
+    float caustic_strength;
+    float surf_breaker_index; /* Wave height over water depth where a crest breaks. */
+    uint32_t reserved;
 } khaoz_render_water_look;
 
 #define KHAOZ_RENDER_WATER_NO_FOCUS 0xffffffffu
@@ -843,6 +889,7 @@ typedef struct khaoz_render_water_look {
 #define KHAOZ_RENDER_WATER_GRID_SLICE_BYTES 112908u
 #define KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS 10u
 #define KHAOZ_RENDER_WATER_CLIPMAP_VERTEX_BYTES 28u
+#define KHAOZ_RENDER_WATER_CAUSTIC_SLOT_BYTES 256u
 
 /* The centre is absolute. A plane drawn through the focused grid names its row of focus axes, and one drawn */
 /* through the clipmap grid carries its level count. A plane that uses neither carries zero levels. */
@@ -857,6 +904,16 @@ typedef struct khaoz_render_water_plane {
     uint32_t has_floor;
     uint32_t reserved;
 } khaoz_render_water_plane;
+
+/* A bounded surface draws the flat mesh of its key inside the water domain that mesh holds. */
+/* Both matrices map between mesh space and render-relative space. */
+typedef struct khaoz_render_water_surface {
+    uint64_t mesh_key;
+    float local_to_render[16];
+    float render_to_local[16]; /* The inverse as the producer computed it. */
+    float surface_y;           /* The still water height, relative to the render origin. */
+    uint32_t look;
+} khaoz_render_water_surface;
 
 /* Grid line positions relative to the render origin, concentrated around the eye. */
 typedef struct khaoz_render_water_focus_axes {
@@ -879,6 +936,106 @@ typedef struct khaoz_render_water_optics {
     float size[2]; /* Positive. */
     uint32_t reserved;
 } khaoz_render_water_optics;
+
+/* Finds the water at the bottom of the screen, from which the caustic window reaches forward. Invert the unjittered */
+/* view-projection before GPU clip correction. Without an inverse the window starts below the eye. */
+typedef struct khaoz_render_water_caustic_view {
+    float inverse_view_projection[16];
+    uint32_t has_inverse;
+    uint32_t reserved;
+} khaoz_render_water_caustic_view;
+
+/* Where the interior field of the view lies. Every length is relative to the render origin, and the cells per side */
+/* come from the field, so a view whose field is gone cuts nothing. A key stands for one place in the world. A field */
+/* that moves needs a new key, or the shadows that are kept hold the cut of the place before. */
+typedef struct khaoz_render_interior_cut {
+    uint64_t field_key;        /* The caller key of an interior field. */
+    float window_min[2];       /* X and Z of the corner of the first cell. */
+    float inverse_cell_size;   /* Cells per metre. */
+    float base_height;         /* The height of code zero. */
+    float inverse_height_step; /* Codes per metre. */
+    uint32_t reserved;
+} khaoz_render_interior_cut;
+
+/* What the vertices of one submission of foliage read. The previous lanes hold the submission of the frame before, */
+/* or this one again when there was none, and zero in a view that writes no motion. A record that reads no history */
+/* puts this submission in them. */
+typedef struct khaoz_render_foliage_uniforms {
+    float focus_radius[4]; /* The focus and the draw radius. */
+    float density[4];      /* The density near and far, then where thinning ends and how wide it is. */
+    float fade_wind[4];    /* The band in which one instance fades, then the strength, speed and frequency of wind. */
+    float wind_time[4];    /* The direction of the wind along X and Z, its clock and the band of the outer fade. */
+    float interactors[16]; /* The position and radius of each. */
+    float strengths[4];
+    /* Blade pixels under which wind stops, metres per internal pixel at clip w 1, the same a frame before, zero. */
+    float wind_fade[4];
+    float agitation[4];
+    float previous_focus[4]; /* W is the clock of the wind. */
+    float previous_interactors[16];
+    float previous_strengths[4];
+    float previous_agitation[4];
+} khaoz_render_foliage_uniforms;
+
+enum khaoz_render_foliage_flags {
+    KHAOZ_RENDER_FOLIAGE_ANCHORED = 1u << 0u, /* The instances stand in the space of an anchor. */
+    KHAOZ_RENDER_FOLIAGE_UNCULLED = 1u << 1u  /* The camera's frustum does not take it out. */
+};
+
+/* A prefix of one patch as one submission draws it. The bounds are absolute. The view culls the sphere around their */
+/* center, and one that is not finite stays. */
+typedef struct khaoz_render_foliage_draw {
+    uint64_t batch_key; /* The caller key of a foliage batch. A key without a live batch draws nothing. */
+    uint32_t patch;     /* A row of that batch's patches. */
+    uint32_t instance_count;
+    uint32_t uniform_slot; /* A row of the foliage uniforms. */
+    uint32_t flags;        /* khaoz_render_foliage_flags. */
+    float bounds_min[3];
+    float bounds_max[3];
+    float cull_radius;
+    uint32_t reserved;
+} khaoz_render_foliage_draw;
+
+/* An inverted hull. The transform is absolute, and the width pushes the vertices out along the outline normals. */
+typedef struct khaoz_render_silhouette {
+    uint64_t mesh_key;
+    float transform[16];
+    float color[4];
+    float width;    /* World units. */
+    uint32_t flags; /* KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS or zero. */
+} khaoz_render_silhouette;
+
+/* What hides the border of a target outline. */
+enum khaoz_render_outline_occlusion { KHAOZ_RENDER_OUTLINE_SCENE_DEPTH = 0, KHAOZ_RENDER_OUTLINE_NOT_OCCLUDED = 1 };
+
+enum khaoz_render_outline_part_kind { KHAOZ_RENDER_OUTLINE_RIGID = 0, KHAOZ_RENDER_OUTLINE_SKINNED = 1 };
+
+/* One border around the union of its parts, which are a range of the outline part rows. */
+typedef struct khaoz_render_outline_group {
+    float color[4];
+    float width; /* Display pixels. */
+    uint32_t occlusion;
+    uint32_t first_part;
+    uint32_t part_count;
+    /* The base 2 logarithm of the larger ratio of an internal extent to its display extent, negative when upscaled. */
+    float internal_to_display_log2;
+    uint32_t reserved;
+} khaoz_render_outline_group;
+
+/* A part of an outlined target. The mesh key is one of a rigid or of a skinned mesh, after the part's kind. */
+typedef struct khaoz_render_outline_part {
+    uint64_t mesh_key;
+    int64_t anchor_x;
+    int64_t anchor_y;
+    int64_t anchor_z;
+    float transform[16]; /* Absolute, or relative to the anchor with KHAOZ_RENDER_RIGID_ANCHORED. */
+    float dissolve;
+    float dissolve_complement;
+    uint32_t kind;
+    uint32_t flags; /* Of KHAOZ_RENDER_RIGID_ANCHORED and, for a rigid part, KHAOZ_RENDER_RIGID_CUT_INSIDE_INTERIORS. */
+    /* The pose of a skinned part in the outline bones, whatever pose its body draws with. Zero for a rigid part. */
+    uint32_t first_bone;
+    uint32_t bone_count;
+} khaoz_render_outline_part;
 
 enum khaoz_render_quality_flags {
     KHAOZ_RENDER_QUALITY_FXAA = 1u << 0u,
@@ -1072,25 +1229,42 @@ enum khaoz_render_image_kind {
     /* The 64-byte vertices of those skins in row order, and a 128-byte rigid instance per skin, when the CPU does. */
     KHAOZ_RENDER_IMAGE_DEFORMED_VERTICES = 37,
     KHAOZ_RENDER_IMAGE_DEFORMED_INSTANCES = 38,
-    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39, /* A 1280-byte slot per queued plane. A culled plane's slot is zero. */
+    /* A 1280-byte slot per queued plane, then one per bounded surface. A culled plane's slot is zero. */
+    KHAOZ_RENDER_IMAGE_WATER_SLOTS = 39,
     KHAOZ_RENDER_IMAGE_WATER_QUADS = 40,
     KHAOZ_RENDER_IMAGE_WATER_GRIDS = 41,
     /* A record count per cluster, 32 record numbers per cluster and the 48-byte records. */
-    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42
+    KHAOZ_RENDER_IMAGE_WATER_VOLUMES = 42,
+    KHAOZ_RENDER_IMAGE_SILHOUETTES = 43,        /* A 256-byte slot per queued hull. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_PARTS = 44,      /* A 256-byte slot per drawn part, in submission order. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_COMPOSITES = 45, /* 48 bytes per group that draws a part. */
+    /* An 8192-byte slot per drawn skinned part, in order: its bones, then identities. Empty with cpu_skinning. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_PALETTES = 46,
+    /* A 256-byte slot per body with a caustic layer, in queue order, and the 12-byte patches of their light sheets. */
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_SLOTS = 47,
+    KHAOZ_RENDER_IMAGE_WATER_CAUSTIC_INSTANCES = 48,
+    /* The 64-byte vertices of the drawn skinned parts in part order. Empty without cpu_skinning. */
+    KHAOZ_RENDER_IMAGE_OUTLINE_VERTICES = 49,
+    /* A 256-byte slot per bounded surface with its two matrices, of which the shader reads 128 bytes. */
+    KHAOZ_RENDER_IMAGE_WATER_SURFACE_TRANSFORMS = 50,
+    /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
+    KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
+    /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */
+    KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89
 };
 
 enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_DIRECTIONAL_SHADOW = 1,
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,
-    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3,
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_DEPTH_IMAGE = 2,   /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_CASCADE_RECEIVER_TAIL = 3, /* Needs KEEPS_UPLOADS. */
     /* One uint32_t with the allocated scene raster attachment sample count. */
     KHAOZ_RENDER_DIAGNOSTIC_SCENE_RASTER_SAMPLES = 4,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_CLUSTERS = 5,
     KHAOZ_RENDER_DIAGNOSTIC_COLOR_GRADE_FAILURE = 6,
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW = 7,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9,
-    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_FACES = 8,     /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_RECEIVERS = 9, /* Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LIGHTS = 10,   /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SHADOW_LAYOUT = 11,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_COUNTS = 12,
     KHAOZ_RENDER_DIAGNOSTIC_ATMOSPHERE_TRANSMITTANCE = 13,
@@ -1103,27 +1277,87 @@ enum khaoz_render_diagnostic_kind {
     KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_COUNTS = 20,
     /* One uint32_t with the clipmap grids a view with water built. A view without water has none. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_REBUILDS = 21,
-    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. */
+    /* The 28-byte vertices and the uint32_t indices of those grids, in queue order. Both need KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_VERTICES = 22,
     KHAOZ_RENDER_DIAGNOSTIC_WATER_CLIPMAP_INDICES = 23,
     /* One khaoz_render_water_column. A view without a plane that lights the column has none. */
     KHAOZ_RENDER_DIAGNOSTIC_WATER_COLUMN = 24,
     /* A 256-byte slot per cascade and kept skin, cascade by cascade, when the vertex shader deforms a caster. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_SKIN_SLOTS = 25,
     /* A 256-byte slot per kept skin, when a point shadow row draws one that the vertex shader deforms. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS = 26,
     /* The r32 depths of the cascade atlas as it stands. Reading waits for the GPU, so submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS = 27,
     /* What the record uploaded as the last pose of the kept skins, relative to this render origin. An 8448-byte */
     /* slot per skin with its world and then its bones, when the vertex shader deforms and the view writes motion. */
+    /* Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_PALETTES = 28,
-    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. */
+    /* The same as the 12-byte position of each deformed vertex, when the CPU deforms. Needs KEEPS_UPLOADS. */
     KHAOZ_RENDER_DIAGNOSTIC_PREVIOUS_SKIN_POSITIONS = 29,
     /* The rg16 float motion of each internal pixel. A view that writes none has none. Submit the list first. */
     KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET = 30,
+    /* The r8 coverage of the last outline group of the record, at the internal size. A record without one has none. */
+    /* Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_COVERAGE = 31,
     /* One khaoz_render_water_volumes, all zero without a body that dims its receivers. */
-    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES = 32,
+    /* One khaoz_render_water_caustics. A view without a body that opts in to caustics has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS = 33,
+    /* The rgba16 atlases of the caustics as they stand, once a record has drawn them: where the light of each */
+    /* 0.125 m of a surface lands, and how dense it is. Reading waits for the GPU, so submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_FIELD = 34,
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTIC_MAP = 35,
+    /* The rgba16 image the water samples for the FFT ocean as it stands, once a record has evolved one: an array */
+    /* with the displacement of each cascade, then the slope, foam and Jacobian of each. The rows of a layer come */
+    /* with those of its smaller levels, which only the clipmap grid asks for. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_MAP = 36,
+    /* One float of foam per texel of each cascade, accumulated over the recorded frames. */
+    KHAOZ_RENDER_DIAGNOSTIC_WATER_OCEAN_FOAM = 37,
+    /* The rg16 float coverage and the r32 depth of what the scene leaves visible of the last group it can hide. */
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE = 38,
+    KHAOZ_RENDER_DIAGNOSTIC_OUTLINE_VISIBLE_DEPTH = 39,
+    /* A khaoz_render_ground_draw per ground run in draw order. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_GROUND_DRAWS = 64,
+    /* The scene color at the internal size, after a multisample resolve and before a temporal one, with any smaller */
+    /* levels. Submit the list first. */
+    KHAOZ_RENDER_DIAGNOSTIC_SCENE_COLOR = 65,
+    /* One khaoz_render_foliage_stats. A view that sees no foliage has none. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE = 68,
+    /* The uploaded 512-byte slots, those past the last submission included. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_SLOTS = 69,
+    /* A khaoz_render_foliage_call per draw, in order. Needs KEEPS_UPLOADS. */
+    KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE_CALLS = 70
 };
+
+/* A run of ground as the record bound it. */
+typedef struct khaoz_render_ground_draw {
+    uint64_t mesh_key;
+    uint64_t material_key; /* The caller key of the ground material. */
+    uint32_t program;      /* khaoz_assets_program. */
+    uint32_t instance_count;
+} khaoz_render_ground_draw;
+
+typedef struct khaoz_render_foliage_stats {
+    uint32_t patch_count;          /* Patches that were drawn, with one draw each. */
+    uint32_t uniform_upload_bytes; /* Of every slot the buffer holds, used or not. */
+    uint64_t instance_count;
+    uint64_t instance_upload_bytes; /* Of the batches that no record before this one saw. */
+    uint64_t triangle_count;
+    uint32_t reads_history; /* Whether the previous lanes went up as submitted. */
+    uint32_t reserved;
+} khaoz_render_foliage_stats;
+
+typedef struct khaoz_render_foliage_call {
+    uint64_t batch_key;
+    uint32_t patch;
+    uint32_t first_instance;
+    uint32_t instance_count;
+    uint32_t index_count;
+    uint32_t slot_offset; /* The dynamic offset of its uniforms, in bytes. */
+    uint32_t opaque;      /* Whether its mesh draws without a texture, a cutoff and a tangent basis. */
+} khaoz_render_foliage_call;
 
 /* How a record made the scene color before water readable. */
 enum khaoz_render_water_column_path {
@@ -1132,7 +1366,7 @@ enum khaoz_render_water_column_path {
 };
 
 typedef struct khaoz_render_water_column {
-    uint32_t planes; /* Queued planes whose look lights the column, seen or not. */
+    uint32_t planes; /* Queued planes, seen or not, and bounded surfaces whose look lights the column. */
     uint32_t path;
 } khaoz_render_water_column;
 
@@ -1143,6 +1377,19 @@ typedef struct khaoz_render_water_volumes {
     uint32_t reference_count;
     uint32_t overflowed_cluster_count;
 } khaoz_render_water_volumes;
+
+/* Queued bodies whose look opts in to caustics, seen or not. */
+typedef struct khaoz_render_water_caustics {
+    uint32_t opted_in_planes;
+    uint32_t drawn_planes;    /* Bodies with a layer. */
+    uint32_t ocean_planes;    /* Bodies without procedural waves, which never get one. */
+    uint32_t overflow_planes; /* Bodies in the window that found all four layers taken. */
+    uint32_t layers;
+    uint32_t reserved;
+    /* What the lit receivers read: the corner of the window, its reciprocal extent and the layers of the atlas. */
+    /* All zero when the record drew no caustics or had no cluster image. */
+    float receiver_window[4];
+} khaoz_render_water_caustics;
 
 typedef struct khaoz_render_atmosphere_counts {
     uint32_t static_builds;
@@ -1193,8 +1440,9 @@ typedef struct khaoz_render_history_detail_failure {
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
-    /* Rigid and skinned geometry, decals, ambient occlusion, background, distortion sprites, display lines, one */
-    /* for a queue of water planes, and the outline and resolve draws of a temporal resolve. */
+    /* Rigid and skinned geometry, foliage, silhouettes, target outlines with their masks, decals, ambient occlusion, */
+    /* background, distortion sprites, display lines, one for a queue of water planes, three for each body with a */
+    /* caustic layer, and the outline and resolve draws of a temporal resolve. */
     uint32_t scene_draw_count;
     uint32_t drawn_rigid_instance_count;   /* Instances submitted to indexed draws. */
     uint32_t visible_rigid_instance_count; /* Main-pass visibility includes retained stale keys. */
@@ -1206,7 +1454,8 @@ typedef struct khaoz_render_record_results {
     uint32_t drawn_skinned_instance_count; /* Skins submitted to indexed draws of the view and of each cascade. */
     /* Bones of every kept skin, a 128-byte header of each drawn one, and 64 bytes for each caster in each cascade, */
     /* or 160 for a dissolving one. Point shadow slots are not counted. A view that keeps a skin and writes motion */
-    /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms. */
+    /* adds 8448 bytes for each slot its buffer of last poses holds, used or not. Zero when the CPU deforms, and */
+    /* UINT32_MAX for more bytes than 32 bits name. */
     uint32_t skinned_upload_bytes;
     /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
     /* that writes motion. Zero when the vertex shader deforms. */
@@ -1332,12 +1581,23 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* shadow blobs (20), ground decals (21) and their settings (22), ambient occlusion (23), temporal resolve */
 /* settings (24), skinned rows (25), the bone palette they index (26), skinning settings (27), water settings (28), */
 /* looks (29), planes (30), focus axes (31), prior skinned submissions missing a successful record (32) and the */
-/* bones they index (33), a bathymetry (34) and optics bindings (35). */
-/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. */
+/* bones they index (33), a bathymetry (34), optics bindings (35), the view of the caustics (36), bounded water */
+/* surfaces (61), an interior cut (62), foliage uniforms (70), the patches drawn with them (71) and those that cast */
+/* a shadow (72). */
+/* A bathymetry key without a live field counts as none, and a plane whose optics key has none is not drawn. Nor is */
+/* a bounded surface whose mesh is gone or holds no domain. Ocean water whose spectrum key has no live spectrum */
+/* refuses the record with KHAOZ_ASSETS_REASON_STALE. An interior cut whose field key has no live field, or */
+/* whose window is not finite, cuts nothing. Nor is a patch drawn whose batch or mesh is gone. */
 /* Each water plane names a row of looks and, where it uses them, of focus axes and optics. Prepare refuses a missing */
 /* row with WATER_ROW, more than MAX_SKY_DISCS reflected discs with WATER_DISC_COUNT, more than */
 /* WATER_CLIPMAP_MAX_LEVELS levels with WATER_LEVEL_COUNT and more planes than a clipmap buffer holds at their */
-/* largest grid with BLOCK_COUNT. */
+/* largest grid with BLOCK_COUNT. BLOCK_COUNT also refuses more bounded surfaces, or parts of outline groups, than */
+/* still fit the buffer their slots go to, the first outline group whose drawn skins find no room for their poses, */
+/* and the first skin in view or casting that finds none for its slot of 8448 bytes, whether a shadow map keeps the */
+/* caster or not. Both count in slots, or with CPU skinning in deformed vertices. descriptor_value names the skin or */
+/* group, expected what still fits and actual what it asks for. */
+/* A foliage row past the uniforms of the packet is refused with FOLIAGE_SLOT, one past the patches of its live batch */
+/* with FOLIAGE_PATCH and one without instances, or with more than its patch holds, with FOLIAGE_COUNT. */
 /* Kind 19 replays the entire eligible generation from the preceding Begin when a packet was dropped, */
 /* refused or followed by further submissions. Eligibility is fixed at draw submission. */
 /* Kinds 32 and 33 do the same for skinned draws. Each stream is replayed on its own, so a packet carries the one */
@@ -1359,8 +1619,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_program_resolve(khaoz_renderer_to
 /* PointLights (16) requires */
 /* a nonempty light stream. Supply the backend-corrected raster inverse, the camera forward and the fused */
 /* policy in kind 13. For perspective supply log(far / near) and 23 interior split depths. An absent inverse */
-/* selects complete-list lighting. A look that dims lit receivers needs kind 13 too, with or without lights, and */
-/* dims none without its inverse. Kind 15 owns the point shadow enable flag, layout, filter and budgets. */
+/* selects complete-list lighting. A look that dims lit receivers or throws caustics on them needs kind 13 too, */
+/* with or without lights, and reaches none without its inverse. Kind 15 owns the point shadow enable flag, */
+/* layout, filter and budgets. */
 /* A nonzero light shadow mode with that flag set implies PointShadows (17). */
 /* In shadow settings, supply the active split depths for each possible live cascade count and the hold angle */
 /* from the last held direction in the directional diagnostic. Use positive infinity to adopt immediately. */
@@ -1382,13 +1643,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token rend
 /* its uploads differ. */
 /* PACKED_IMAGE_KIND, PACKED_IMAGE_CAPACITY and FRAME_NOT_PREPARED set renderer and device. */
 /* They carry the requested kind in descriptor_value. PACKED_IMAGE_CAPACITY sets expected to the required */
-/* bytes and actual to the supplied capacity (zero for null), and still returns the image size. */
+/* bytes and actual to the supplied capacity (zero for null), and still returns the image size. An image larger */
+/* than 32 bits can name is refused that way too, and returns zero. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token renderer, void* destination,
                                                                  uint32_t capacity, uint32_t* size, uint32_t kind,
                                                                  khaoz_render_refusal* refusal);
 
 /* Copies diagnostics from the last successful record on the renderer's creating thread. */
-/* Pass a null destination with zero capacity to query the size. An absent payload has size zero. */
+/* Pass a null destination with zero capacity to query the size. An absent payload has size zero, and so has an */
+/* upload that the renderer was not asked to keep. */
 /* Atmosphere LUTs return packed RGBA16F rows only when atmosphere was enabled in the last successful record. */
 /* Submit that list before requesting the texels. Texel copies require a live device. The size query and */
 /* capacity check use the recorded metadata and can run after device loss or teardown. */
@@ -1417,10 +1680,15 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* admit it. Call khaoz_render_begin_point_shadows at the frame boundary to adopt prior demand. */
 /* A shadow blob that keeps a visible radius and alpha implies BlobShadows (15) and a nonempty ground decal */
 /* block implies GroundDecals (18). Both need decal settings with a defined quality. */
-/* Water planes or any water part imply Water (19). It is native with WATER_PLANES, WATER_CLIPMAP, */
-/* WATER_COLUMN_LIGHT, WATER_OPTICS, WATER_BATHYMETRY and WATER_VOLUMES as the only parts, procedural waves in */
-/* every look a plane names, and either focus axes or clipmap levels for each plane whose swell displaces it. The */
-/* looks decide which bodies dim their lit receivers, so WATER_VOLUMES asks for nothing more. */
+/* Water planes, bounded surfaces or any water part imply Water (19). It is native with WATER_PLANES whenever planes */
+/* are queued, WATER_BOUNDED whenever surfaces are, WATER_OCEAN whenever the look of either has FFT waves, and either */
+/* focus axes or clipmap levels for each plane whose waves displace it. WATER_CLIPMAP also gives the ocean maps their */
+/* smaller levels, so a view whose only ocean is bounded sets it to get them. The looks of planes decide which bodies */
+/* dim their lit receivers, so WATER_VOLUMES asks for nothing more. Bounded surfaces draw last and are never culled. */
+/* The record of ocean water evolves the one sea of the renderer, seen or not. Its foam grows over the time since */
+/* the last recorded ocean, at most 0.1 seconds, and a refused record leaves that time where it was. The foam is */
+/* written in place, so a host that submits the list of such a record has grown it by one step. */
+/* Foliage rows imply Foliage (36). It is native without casters and without an anchored row. */
 /* Temporal render_scale only sets size. QUALITY_MOTION selects single-sample rigid motion and implies */
 /* Temporal (10). The first view of a frame with QUALITY_TEMPORAL_RESOLVE resolves, and is native with */
 /* a fused or split entry and one sample. A split entry also needs a device with five color attachments, */

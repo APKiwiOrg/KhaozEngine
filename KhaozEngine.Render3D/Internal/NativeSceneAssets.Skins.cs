@@ -21,6 +21,8 @@ internal sealed partial class NativeSceneAssets
         internal bool IsView { get; init; }
     }
 
+    internal static ulong MeshKey(MeshHandle handle) => ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
+
     internal static ulong SkinKey(SkinnedMeshHandle handle) =>
         ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
 

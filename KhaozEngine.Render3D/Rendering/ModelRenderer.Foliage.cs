@@ -108,6 +108,7 @@ internal sealed partial class ModelRenderer
 
     internal IGpuResourceLayout FoliageLayout => _foliageLayout!;
     internal IGpuResourceSet FoliageSet => _foliageSet!;
+    internal IGpuBuffer? FoliageUniformBuffer => _foliageUbo;
 
     IGpuPipeline? _foliagePipeline;
     IGpuShaderSet? _foliageShaders;

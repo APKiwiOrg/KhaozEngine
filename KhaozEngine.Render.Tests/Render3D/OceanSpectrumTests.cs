@@ -1,7 +1,11 @@
 using System;
+using System.Linq;
 using System.Numerics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
+using KhaozEngine.Render3D.Rendering;
 using Xunit;
 
 namespace KhaozEngine.Tests.Render3D
@@ -272,6 +276,38 @@ namespace KhaozEngine.Tests.Render3D
 
             Assert.Equal(a, b);
             Assert.NotEqual(a, c);
+        }
+
+        [Fact]
+        public void TheKeyOfANativeBakeChangesWithExactlyTheValuesTheFieldReads()
+        {
+            FieldInfo[] values = typeof(WaterSeaState).GetFields(BindingFlags.Public | BindingFlags.Instance);
+            string[] Moves<T>(Func<WaterSeaState, T> read) => [.. values.Where(value =>
+            {
+                var sea = Sea();
+                value.SetValue(sea, value.GetValue(sea) switch
+                {
+                    float number => number + 0.25f,
+                    int number => number / 2,
+                    Vector2 => Vector2.One,
+                    Vector3 => Vector3.One,
+                    var other => throw new NotSupportedException($"{value.Name} is a {other?.GetType()}"),
+                });
+                return !Equals(read(Sea()), read(sea));
+            }).Select(value => value.Name)];
+
+            string[] baked = Moves(Field);
+            Assert.Contains(nameof(WaterSeaState.DepthMetres), baked);
+            Assert.Equal(baked, Moves(sea => NativeOceanBake.Of(sea).Key));
+
+            static string Field(WaterSeaState sea)
+            {
+                int side = OceanFftProducer.ClampResolution(sea.CascadeResolution), texels = side * side;
+                var waves = new Vector4[texels * sea.CascadeCount];
+                for (int cascade = 0; cascade < sea.CascadeCount; cascade++)
+                    OceanSpectrum.BuildInitialSpectrum(sea, cascade, side, waves.AsSpan(cascade * texels, texels));
+                return Convert.ToHexString(MemoryMarshal.AsBytes(waves.AsSpan()));
+            }
         }
 
         [Fact]

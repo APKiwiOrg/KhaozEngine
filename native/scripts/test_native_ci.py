@@ -604,6 +604,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                 'preset: Performance, entry: "fused", outline: False',
                                 'preset: Native, entry: "fine", outline: True',
                                 'preset: Quality, entry: "fine", outline: False')),
+            *(f"KhaozEngine.Tests.Gpu.NativeRendererCharacterTests.ACharacterSceneMatchesManagedOnEveryFrame({arguments})"
+              for arguments in ('image: "resolved", cpuSkinning: False', 'image: "resolved", cpuSkinning: True',
+                                'image: "msaa", cpuSkinning: False')),
+            *("KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests.CastingSkinsMatchManagedMapsAndPixels"
+              f'(row: "combined", cpuSkinning: {cpu})' for cpu in ("False", "True")),
         ]
         self.assertEqual(CHECK_RESULTS(results(suite, cases), suite), len(cases))
         for missing in cases:
@@ -621,7 +626,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 554), ("vulkan-native-renderer", 555)):
+        for suite, expected_count in (("metal-native-renderer", 885), ("vulkan-native-renderer", 886)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -667,8 +672,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-                f'ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4))
+                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
+                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
             ),
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
@@ -734,6 +739,42 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f"ARefusedVolumeUploadKeepsTheRecordedLightAndTheRetryDraws(later: {later})" for later in ("False", "True")
             ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedCausticGrowthKeepsTheRecordedAtlasesAndTheRetryDraws(later: {later}, fault: {fault}, creations: {creations})"
+                for later, faults in (("False", ((110, 2), (114, 3), (111, 4), (112, 3))), ("True", ((110, 2), (114, 3), (111, 4))))
+                for fault, creations in faults
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedCausticAtlasLeavesWithAViewThatDrawsNone(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ASubmittedRefusalLeavesNoCausticAtlasThatNoRecordDrew(bodies: {bodies})" for bodies in (1, 6)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedOceanShapeKeepsTheRecordedSeaAndTheRetryMatchesManaged(later: {later}, fault: {fault}, creations: {creations})"
+                for later in ("False", "True")
+                for fault, creations in ((110, 2), (114, 3), (111, 4), (112, 2))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "ARefusedSpectrumKeepsTheRecordedSeaAndAReplacedOneOutlivesItsFrames(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARecordRefusedAfterTheKernelsCostsTheFoamOneStepOnlyWhenItIsSubmitted(submitted: {submitted})"
+                for submitted in ("True", "False")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"OnlyManagedDrainsTheDeviceForAnOcean(renderer: {renderer})" for renderer in ("Managed", "Native")
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedWaterDomainLeavesItsMeshWithoutOneAndTheRetryLoads(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedSurfaceResourceKeepsTheRecordedFrameAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+                f"creations: {creations})" for later, faults in (("False", ((114, 2), (111, 3), (112, 1))), ("True", ((114, 2), (111, 3))))
+                for fault, creations in faults
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ADomainSetLeavesWithTheFirstFrameThatDoesNotReadTheDomain(extent: 48)",
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
             'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',
@@ -789,6 +830,46 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
                 for frame, cpu, buffers, sets, pipelines in (
                     ("first", "False", 1, 3, 2), ("first", "True", 1, 1, 2), ("grown", "False", 1, 1, 0), ("grown", "True", 2, 0, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedHighlightLeavesNothingBehindAndTheRetryDraws"
+                f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
+                for frame, buffers, images, sets, pipelines in (
+                    ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'ARefusedInteriorSetKeepsTheRecordedCutAndTheRetryDraws(next: "{following}", sets: {sets})'
+                for following, sets in (("first", 7), ("another", 6), ("none", 6))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AnInteriorFieldLivesAsLongAsManagedKeepsIt(extent: 48)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
+                for motion, sets in (("False", 1), ("True", 2))
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
+                f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
+                for motion, held, wanted, buffers, sets, pipelines in (
+                    ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
+                    ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"ABatchTheDeviceHasNoRoomForStaysOutUntilTheNextFrame(creation: {creation})" for creation in (1, 2)
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
+                f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
+                for frame, cpu, sets, pipelines in (
+                    ("first", "False", 2, 2), ("first", "True", 1, 0), ("grown", "False", 2, 0), ("grown", "True", 1, 0))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."

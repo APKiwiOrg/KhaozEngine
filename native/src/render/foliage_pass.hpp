@@ -1,0 +1,70 @@
+#pragma once
+
+#include "foliage_images.hpp"
+#include "p1_recording_passes.hpp"
+#include "staged_buffer.hpp"
+
+#include <array>
+#include <vector>
+
+namespace khaoz::render {
+
+class foliage_batch_store;
+
+// Uploads the uniform slots before any pass that draws foliage.
+class foliage_upload final : public recording_pass {
+  public:
+    foliage_upload() : recording_pass(recording_slot::frame_begin) {}
+
+    [[nodiscard]] pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void record(pass_context& context) override;
+    void publish() noexcept override;
+    void discard() noexcept override;
+    void abandon() noexcept override { slots_.abandon(); }
+
+    // The slot a dynamic offset selects.
+    [[nodiscard]] gfx::resource_binding slot_binding() const noexcept;
+
+  private:
+    [[nodiscard]] uint64_t claim_instances(pass_context& context);
+
+    staged_buffer slots_{{sizeof(foliage_slot), 4, gfx::buffer_usage::uniform}};
+    std::vector<foliage_slot> image_;
+    // The batches whose instances this record is the first to count, given back when it is refused.
+    foliage_batch_store* batches_{};
+    std::vector<resource_token> claims_;
+};
+
+// Creates the pipelines that the foliage of this frame draws with.
+void reserve_foliage_pipelines(pass_context& context);
+
+// Draws the visible patches over the targets of the opaque pass, one draw each in submission order.
+class foliage_pass final : public recording_pass {
+  public:
+    foliage_pass(const p1_frame_upload& buffers, const foliage_upload& uploads)
+        : recording_pass(recording_slot::opaque), buffers_(buffers), uploads_(uploads) {}
+
+    [[nodiscard]] pass_access access(const pass_context& context) const override;
+    void prepare(pass_context& context) override;
+    void bind_shared_rows(pass_context& context) override;
+    void record(pass_context& context) override;
+    void abandon() noexcept override {}
+
+  private:
+    struct program {
+        const frame_pipeline* pipeline{};
+        gfx::set_handle slots;
+        gfx::set_handle motion; // Empty in a frame that writes no motion.
+    };
+
+    const p1_frame_upload& buffers_;
+    const foliage_upload& uploads_;
+    // The textured program, then the opaque one. A program that nothing draws has no pipeline.
+    std::array<program, 2> programs_{};
+    gfx::framebuffer_handle framebuffer_;
+    gfx::set_handle opaque_set_;
+    std::vector<khaoz_render_foliage_call> calls_;
+};
+
+} // namespace khaoz::render

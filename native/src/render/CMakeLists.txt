@@ -17,6 +17,9 @@ add_library(khaoz_render_objects OBJECT
     directional_shadow_casters.cpp
     directional_shadow_pass.cpp
     environment_images.cpp
+    foliage_batches.cpp
+    foliage_images.cpp
+    foliage_pass.cpp
     frame_feature_admission.cpp
     frame_output_signature.cpp
     frame_packers.cpp
@@ -30,9 +33,21 @@ add_library(khaoz_render_objects OBJECT
     gfx/recorder.cpp
     ground_decal_images.cpp
     ground_decal_pass.cpp
+    ground_materials.cpp
+    ground_pass.cpp
+    interior_cut_image.cpp
+    interior_cut_pass.cpp
+    interior_fields.cpp
     lighting_clusters.cpp
     material_sets.cpp
+    mesh_water_domain.cpp
     motion_poses.cpp
+    outline_images.cpp
+    outline_masks.cpp
+    outline_pass.cpp
+    outline_pose_buffers.cpp
+    outline_poses.cpp
+    outline_rows.cpp
     pass_resources.cpp
     p1_display_lines.cpp
     p1_post_passes.cpp
@@ -48,12 +63,20 @@ add_library(khaoz_render_objects OBJECT
     temporal_resolve_images.cpp
     temporal_resolve_passes.cpp
     temporal_state.cpp
+    texture_arrays.cpp
+    water_bounded_draws.cpp
+    water_bounded_images.cpp
+    water_caustic_images.cpp
+    water_caustic_plan.cpp
     water_clipmap.cpp
     water_clipmap_buffers.cpp
+    water_caustic_pass.cpp
     water_column_copy.cpp
     water_fields.cpp
     water_images.cpp
+    water_ocean_pass.cpp
     water_pass.cpp
+    water_surface_window.cpp
     water_volume_bounds.cpp
     water_volume_clusters.cpp
     point_caster_index.cpp
@@ -81,6 +104,9 @@ add_library(khaoz_render_objects OBJECT
     rigid_binding_table.cpp
     rigid_packer.cpp
     rigid_resources.cpp
+    rigid_run_draws.cpp
+    silhouette_images.cpp
+    silhouette_pass.cpp
     skin_deform.cpp
     skin_motion_upload.cpp
     skin_pass.cpp
@@ -90,7 +116,8 @@ add_library(khaoz_render_objects OBJECT
     skinned_packer.cpp
     skinned_rows.cpp
     skinned_upload.cpp
-    staged_buffer.cpp)
+    staged_buffer.cpp
+    transparent_model_pipeline.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -100,6 +127,8 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     directional_shadow_casters.cpp point_cluster_grid.cpp point_cluster_ranges.cpp point_light_clusters.cpp
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
+    water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
+    silhouette_images.cpp outline_images.cpp foliage_images.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -112,11 +141,16 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_directional_cascades.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_environment_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_foliage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_frame_outputs.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gfx.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_ground_decals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_ground_materials.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_highlights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_interior_cut.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_generations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_material_packet.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_outline_poses.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_packet.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_point_lights.cpp"
@@ -154,8 +188,12 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)
     khaoz_add_doctest(render.Cpu.GroundDecals 3 --test-suite=RenderGroundDecals)
+    khaoz_add_doctest(render.Cpu.Highlights 7 --test-suite=RenderHighlights)
+    khaoz_add_doctest(render.Cpu.InteriorCut 1 --test-suite=RenderInteriorCut)
+    khaoz_add_doctest(render.Cpu.Foliage 3 --test-suite=RenderFoliage)
+    khaoz_add_doctest(render.Cpu.OutlinePoses 6 --test-suite=RenderOutlinePoses)
     khaoz_add_doctest(render.Cpu.AmbientOcclusion 4 --test-suite=RenderAmbientOcclusion)
-    khaoz_add_doctest(render.Cpu.Water 10 --test-suite=RenderWater)
+    khaoz_add_doctest(render.Cpu.Water 15 --test-suite=RenderWater)
     khaoz_add_doctest(render.Cpu.PointLights 4 --test-suite=RenderPointLights)
     khaoz_add_doctest(render.Cpu.PointShadows 4 --test-suite=RenderPointShadows)
     khaoz_add_doctest(render.Cpu.DirectionalCascades 5 --test-suite=RenderDirectionalCascades)
@@ -169,20 +207,22 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.TargetPipelines 12 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 3 ${portable} --test-suite=RenderMaterialGenerations)
-        khaoz_add_doctest(render.Device.RecordingPass 4 ${portable} --test-suite=RenderRecordingPass)
+        khaoz_add_doctest(render.Device.RecordingPass 6 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 2 ${portable} --test-suite=RenderPointCasterIndex)
         khaoz_add_doctest(render.Device.PointFaceRing 1 ${portable} --test-suite=RenderPointFaceRing)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass
             render.Device.PointCasterIndex render.Device.PointFaceRing PROPERTIES LABELS gpu-driver)
 
-        khaoz_add_doctest(render.Device.Assets 13 ${portable} --test-suite=RenderAssets)
-        khaoz_add_doctest(render.Device.SkinnedAssets 4 ${portable} --test-suite=RenderSkinnedAssets)
-        set_tests_properties(render.Device.Assets render.Device.SkinnedAssets PROPERTIES LABELS gpu-driver)
+        khaoz_add_doctest(render.Device.Assets 18 ${portable} --test-suite=RenderAssets)
+        khaoz_add_doctest(render.Device.SkinnedAssets 5 ${portable} --test-suite=RenderSkinnedAssets)
+        khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
+        set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
+            PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
             --test-suite=RenderFrameStorage)
-        khaoz_add_doctest(render.Device.Gfx 9 ${portable} --test-suite=RenderGfx)
+        khaoz_add_doctest(render.Device.Gfx 10 ${portable} --test-suite=RenderGfx)
         khaoz_add_doctest(render.Device.Programs 7 ${portable} --test-suite=RenderPrograms)
         khaoz_add_doctest(render.Device.Resources 2 ${portable} --test-suite=RenderResources)
         set_tests_properties(render.Device.Lifetime render.Device.FramePacket render.Device.FrameStorage render.Device.Gfx
@@ -202,7 +242,7 @@ if(BUILD_TESTING)
             khaoz_add_doctest(render.Metal.Assets 3 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
-            khaoz_add_doctest(render.Metal.Gfx 6 --test-suite=RenderGfxMetal)
+            khaoz_add_doctest(render.Metal.Gfx 7 --test-suite=RenderGfxMetal)
             set_tests_properties(render.Metal.Gfx PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
         endif()

@@ -304,6 +304,40 @@ void check_dynamic_offsets_in_a_later_set(dispatch_pipelines& pipelines) {
     }
 }
 
+void check_packed_readback(const gfx::device& gpu) {
+    constexpr std::array<uint8_t, 2> shades{40, 200};
+    constexpr gfx::texture_desc chain{.width = 4,
+                                      .height = 2,
+                                      .format = gfx::pixel_format::rgba8_unorm,
+                                      .usage = gfx::texture_usage::sampled | gfx::texture_usage::generate_mipmaps,
+                                      .mip_levels = 3,
+                                      .array_layers = static_cast<uint32_t>(shades.size()),
+                                      .is_array = true};
+    const auto image = gpu.create_texture(chain);
+    std::vector<uint8_t> expected;
+    for (uint32_t layer = 0; layer < shades.size(); ++layer) {
+        const std::vector<uint8_t> base(size_t{chain.width} * chain.height * 4, shades[layer]);
+        gpu.upload_texture(image.borrow(), {.width = chain.width, .height = chain.height, .array_layer = layer},
+                           std::as_bytes(std::span{base}));
+        // Four by two, two by one and one texel.
+        expected.insert(expected.end(), size_t{8 + 2 + 1} * 4, shades[layer]);
+    }
+    constexpr std::array<uint32_t, 3> words{7, 11, 13};
+    const auto cells = gpu.create_buffer(sizeof(words), gfx::buffer_usage::structured_write);
+    gpu.upload_buffer(cells.borrow(), 0, std::as_bytes(std::span{words}));
+
+    const auto commands = gpu.create_commands();
+    const gfx::recorder record{gpu.borrow(), commands.borrow()};
+    record.begin();
+    record.generate_mipmaps(image.borrow());
+    record.end();
+    gpu.submit(commands.borrow());
+
+    CHECK(gfx::read_rgba(gpu, image.borrow(), chain) == expected);
+    const auto bytes = gfx::read_buffer(gpu, cells.borrow(), sizeof(words));
+    CHECK(std::ranges::equal(std::as_bytes(std::span{bytes}), std::as_bytes(std::span{words})));
+}
+
 #if defined(__APPLE__)
 struct validated_metal_device {
     khaoz_gpu_handle id{};
@@ -345,6 +379,12 @@ TEST_SUITE("RenderGfx") {
     TEST_CASE("PreservingResolveLeavesTheMultisampleSourceAvailable") {
         headless host;
         check_preserving_resolve(gfx::device{gfx::device_handle{host.id}});
+        host.verify_and_close();
+    }
+
+    TEST_CASE("ReadbackPacksEveryLevelOfEachLayerInTurnAndWholeBuffers") {
+        headless host;
+        check_packed_readback(gfx::device{gfx::device_handle{host.id}});
         host.verify_and_close();
     }
 
@@ -534,6 +574,12 @@ TEST_SUITE("RenderGfxMetal") {
         const validated_metal_device host;
         REQUIRE(host.validation_armed);
         check_preserving_resolve(gfx::device{gfx::device_handle{host.id}});
+    }
+
+    TEST_CASE("ReadbackPacksEveryLevelOfEachLayerInTurnAndWholeBuffers") {
+        const validated_metal_device host;
+        REQUIRE(host.validation_armed);
+        check_packed_readback(gfx::device{gfx::device_handle{host.id}});
     }
 
     TEST_CASE("ReadbackAfterADeviceLossIsRefusedAlthoughMetalStillMaps") {

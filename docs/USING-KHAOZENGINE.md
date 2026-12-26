@@ -708,8 +708,8 @@ window.Run(
 Name the arguments. Both are `Action<Frame>`, so swapping them compiles and silently moves every draw outside
 the frame's command list.
 
-**Why it exists.** Existing producers can submit work through their own command lists. The FFT ocean retains
-that schedule. Opening a producer list while the host list is recording is the nested recording the seam
+**Why it exists.** Existing producers can submit work through their own command lists. The FFT ocean of the managed
+renderer retains that schedule. Opening a producer list while the host list is recording is the nested recording the seam
 refuses on every backend. Prepare before the host opens its list. Dependent storage-buffer dispatches can now
 share one list without a drain, but that guarantee does not change existing producer submission patterns.
 
@@ -735,10 +735,11 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 **3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
 `Render3DSurface` constructor. The
 [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. Of the water features below,
-the native renderer draws `WaterPlane` surfaces with procedural waves on either grid, with or without a bound
-optics field and `Post.Water.Bathymetry`, with `WaterColumnLight` and `UnderwaterSunlight`, and refuses the rest. See the
-[native packet contract](../native/README.md#render-domain) for raw frame inputs.
+native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
+with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
+`FoliageBatch` without a casting instance. A mesh from a progressive upload still refuses the frame, and so does foliage
+that casts or was published with a resource. See the [native packet contract](../native/README.md#render-domain) for raw
+frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game
@@ -4454,7 +4455,7 @@ cl.Begin();
 // ... record the scene, submit cl
 ```
 
-  Some existing producers use a command list of their own. The FFT ocean's priming pass retains that
+  Some existing producers use a command list of their own. The priming pass of the managed FFT ocean retains that
   schedule, even though dependent buffer dispatches can now share one list without a drain. Opening one while the frame's list is recording is not harmless: with Direct3D11 in
   immediate-context mode a command list IS the device's immediate context, so opening one resets the state the
   frame's list believes is still bound and the device faults a few draws later (issue #423). With the no-argument
@@ -4470,6 +4471,10 @@ cl.Begin();
   the loop's pre-record phase instead (`AppWindow.Run`'s `onPrepare`, or `GameApp.OnPrepareWorld` - see "The
   frame's pre-record phase" above), and the surface's own call then finds the frame prepared and no-ops. `GameApp3D`
   already does this, so a game on it needs no change.
+
+  **`Render3DSurface.Render` leaves the window bound.** The native renderer records into the frame's list on its own
+  and the list then no longer knows its target, so the surface binds the window's framebuffer again. The first 2D draw
+  of a host needs no bind of its own.
 
   **A `Scene3D` records ONCE per `Begin`.** Recording consumes the prepared frame, so a host that wants the same
   scene recorded twice (two viewports, a split screen, a preview beside the world) calls `Begin` again and re-queues
@@ -6553,12 +6558,17 @@ the native renderer, which allocates while it records. GPU allocation failures a
       rather than off the scene's own default - the producer bakes when any queued plane's effective wave source is
       `FftOcean` (a plane may override its own source via `WaterLook`, above) and stays idle when none do, so a
       scene defaulting to `Procedural` with one ocean plane still gets a real ocean and a scene defaulting to
-      `FftOcean` with every plane overridden away from it pays for none. When it runs it costs exactly one GPU
-      stall whatever the cascade count and resolution, measured at about 0.3 ms on Metal at the defaults and under
-      1 ms at resolution 256. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
+      `FftOcean` with every plane overridden away from it pays for none. On the managed renderer the first frame of a
+      sea, a changed sea and a frame more than 0.1 s from the predicted time cost one GPU stall whatever the cascade
+      count and resolution, measured at about 0.3 ms on Metal at the defaults and under 1 ms at resolution 256. The
+      native renderer never stalls for it. Changing any sea-state field rebuilds the initial spectrum once, on the CPU; the
       per-frame cost does not depend on it.
     - **Deterministic.** The same seed at the same elapsed time produces bitwise-identical maps, so a frozen-time
       frame is reproducible and testable.
+    - **The wave clock is `EffectTimeSeconds`.** The native renderer draws the waves of exactly that time. The managed one
+      prepares them a frame ahead and assumes the last step repeats, but at most 0.1 s. So in the second frame of a run, after
+      an uneven step and at steps above 0.1 s it can show them up to 0.1 s off. Foam grows over the drawn frames on both
+      and by at most 0.1 s per frame.
     - **The sampling frame** (since 16.5.0) is a second group on the same `WaterSeaState`, all opt-in and all
       defaulting to the exact identity, so a scene that sets none of it renders byte-identically to 16.4.0. It
       changes only WHERE each world position reads the cascade maps, never the spectrum or the maps themselves, so
@@ -23401,6 +23411,8 @@ The rigid `DrawMeshOutlineDissolved(group, mesh, world, dissolve, dissolveComple
 cutInsideInteriors)` overload applies the field to both full and visible coverage masks in either occlusion
 mode. Its border follows the cut boundary. Existing overloads forward false, and skinned outlines remain
 uncut. The view forwards the individual layer's flag but explicitly leaves merged HLOD outlines uncut.
+The native renderer draws silhouettes and groups of rigid and skinned parts, those of props among them, and cuts them as
+the managed one does.
 The cut-aware outline and silhouette defaults on `ITileWorldScene` forward to their old methods, keeping
 custom implementations compatible.
 

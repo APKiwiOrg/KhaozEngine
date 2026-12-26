@@ -39,7 +39,7 @@ namespace KhaozEngine.Tests.Gpu
                 + "model pass's own attachment rather than the previous frame's resolve, which is the whole fault "
                 + "being pinned");
 
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             Scene3D scene = preview.Scene;
             MeshHandle floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
             SkinnedGltfMesh character = Character();
@@ -61,9 +61,8 @@ namespace KhaozEngine.Tests.Gpu
             });
 
             // Removing the character exposes the floor where a stale normal tag would suppress the blob.
-            preview.Capture(s => Standing(s, floor));
+            byte[] rgba = preview.Capture(s => Standing(s, floor));
 
-            byte[] rgba = preview.ReadbackRgba();
             int behind = SampleGray(rgba, Behind);
             int beside = SampleGray(rgba, Beside);
             int outside = SampleGray(rgba, Outside);

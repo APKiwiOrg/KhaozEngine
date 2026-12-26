@@ -14,15 +14,15 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal NativeSceneAssets Assets { get; }
     internal ulong Token => _renderer.Token;
 
-    internal NativeSceneRenderer(IGpuDevice device, GpuOutputDescription targetOutput)
+    internal NativeSceneRenderer(IGpuDevice device, GpuOutputDescription targetOutput, bool keepUploads)
     {
-        _renderer = NativeRendererHandle.Create(device, targetOutput);
+        _renderer = NativeRendererHandle.Create(device, targetOutput, keepUploads);
         try { Assets = new NativeSceneAssets(_renderer); }
         catch { _renderer.Dispose(); throw; }
     }
 
     (int Width, int Height) _viewport;
-    bool _hasRecordedFrame, _carriesBathymetry;
+    bool _hasRecordedFrame, _carriesBathymetry, _carriesOcean;
 
     internal ulong? LastPacketDigest { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
@@ -55,17 +55,21 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal int CopyPointShadowAtlas(bool transient, Span<byte> destination) =>
         _renderer.CopyPointShadowAtlas(transient, destination);
 
-    internal void Prepare(in FrameView view, in NativeFrameViewInputs inputs,
+    internal void Write(in FrameView view, in NativeFrameViewInputs inputs,
         IReadOnlyList<SceneInstances.Instance> instances, NativeRigidVisibility visibility,
         in NativeFrameSettings settings, NativeFrameFeatures features, ReadOnlySpan<LineRenderer.LineVertex> lines,
         ReadOnlySpan<ModelRenderer.PointLightData> lights, in khaoz_render_point_cluster_view pointClusterView,
-        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water)
-    {
-        var packet = _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
+        NativeScreenEffects effects, NativeGroundDecals decals, NativeWater water) =>
+        _writer.Write(in view, in inputs, instances, visibility, in settings, features, lines,
             lights, in pointClusterView, effects, decals, water);
-        var prepared = _renderer.Prepare(packet);
+
+    /// <summary>Prepares the packet that was written last.</summary>
+    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water)
+    {
+        var prepared = _renderer.Prepare(_writer.Packet);
         LastPacketDigest = prepared.packet_digest;
         _carriesBathymetry = water.HasBathymetry;
+        _carriesOcean = water.HasOcean;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }
@@ -89,7 +93,9 @@ internal sealed class NativeSceneRenderer : IDisposable
         {
             _hasRecordedFrame = true;
             Assets.CommitGradeLook(retire);
+            Assets.CommitInteriorField(retire);
             if (_carriesBathymetry) Assets.CommitBathymetry(retire);
+            if (_carriesOcean) Assets.CommitOceanSpectrum(retire);
             Assets.ObserveGradeFailure(retire);
         }
         return result;
@@ -110,6 +116,12 @@ internal sealed class NativeSceneRenderer : IDisposable
 
     internal bool TryReadWaterVolumes(out khaoz_render_water_volumes volumes) =>
         _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_VOLUMES, out volumes);
+
+    internal bool TryReadWaterCaustics(out khaoz_render_water_caustics caustics) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_WATER_CAUSTICS, out caustics);
+
+    internal bool TryReadFoliage(out khaoz_render_foliage_stats foliage) =>
+        _renderer.TryReadRecorded(khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_FOLIAGE, out foliage);
 
     internal int CopyPackedImage(khaoz_render_image_kind kind, Span<byte> destination) =>
         _renderer.CopyPackedImage(kind, destination);

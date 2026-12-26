@@ -14,10 +14,18 @@ supported native features, post filter order, grade fallback and frame lifecycle
 order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
-waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
-resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy and
-dims the lit receivers under water. It refuses a frame that uses the FFT ocean, caustics or bounded water.
+waves or the FFT ocean, on either grid, at the same point of the frame, after the ground decals and before the scene color
+resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy, dims the
+lit receivers under water and throws the caustics of procedural bodies on them. Bounded water draws after the planes.
 Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
+Ground draws natively after the rigid meshes, as in the managed renderer: first splat terrain, then tile ground in all
+three programs. Splat terrain casts into the cascades and the lamps only while the scene lets it, in both renderers.
+Mesh silhouettes draw at the same point of the frame, after the opaque copy and before the depth and normal resolve.
+Target outlines of rigid and skinned parts draw over the displayed image and under the lines, as in the managed renderer.
+A prop is a rigid mesh per material part in both renderers, and a silhouette uses the normals joined across its parts.
+An interior cut reaches the same draws in both: rigid colour and motion, both shadow maps, silhouettes and rigid outlines.
+Foliage batches that cast no shadow draw natively after the ground, one draw for each visible patch in the managed
+order. Casting batches and prepared foliage are managed only.
 
 ## The flow
 
@@ -92,7 +100,12 @@ Factories load the bundled program and binding table for the selected backend.
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
 sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
 `OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass
-writes the map that the water draw samples on the same list.
+writes the map that the water draw samples on the same list. Its row pass writes the rows of the next frame into a second
+work buffer, for a time it predicts from the last step, and the first frame waits for rows of its own. It has to,
+because its schedule was built when no list could order a dispatch behind the one it reads, and it is frozen as it is. The
+native renderer writes and reads its rows in the frame that draws them, with one work buffer: the row dispatch, the column
+dispatch, the map levels and then the water, all in the frame's list and for the frame's own time. The C++ GPU library
+derives the barriers between them, so nothing waits and an uneven step cannot show the waves of another time.
 
 ```mermaid
 flowchart LR

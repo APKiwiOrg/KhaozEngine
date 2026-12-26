@@ -1,7 +1,12 @@
 #pragma once
 
+#include "asset_checks.hpp"
+#include "foliage_batches.hpp"
+#include "ground_materials.hpp"
+#include "interior_fields.hpp"
 #include "khaoz/khaoz_assets.h"
 #include "mesh_bounds.hpp"
+#include "outline_mesh_lookup.hpp"
 #include "rigid_material_image.hpp"
 #include "rigid_resources.hpp"
 #include "skin_deform.hpp"
@@ -14,6 +19,7 @@
 namespace khaoz::render {
 
 struct mesh_view {
+    resource_token token;
     gfx::buffer_handle vertices;
     gfx::buffer_handle outline_normals;
     gfx::buffer_handle indices;
@@ -23,8 +29,18 @@ struct mesh_view {
     rigid_material_image material;
     mesh_shadow_bounds shadow_bounds;
     gfx::texture_handle albedo;
+    // The area its bounded water covers, or no resource.
+    gfx::resource_binding water_domain;
+    // Takes the place of the material set and its albedo in a ground mesh.
+    ground_surface ground;
+    // Foliage over it reads no texture, cutoff or tangent basis.
+    bool opaque_foliage{};
 
     [[nodiscard]] bool cuts_out_shadow() const noexcept { return material.alpha_cutoff > 0.0F && albedo.id() != 0; }
+    // Splat ground is terrain, with or without its material. Every other mesh always casts.
+    [[nodiscard]] bool casts_shadows(bool terrain_casts) const noexcept {
+        return terrain_casts || ground.program != KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT;
+    }
 };
 
 struct skinned_mesh_view {
@@ -38,6 +54,9 @@ struct skinned_mesh_view {
     uint32_t bone_count;
     mesh_shadow_bounds bounds;
     const rest_pose* rest; // Lives as long as the mesh.
+    gfx::texture_handle albedo;
+
+    [[nodiscard]] bool cuts_out() const noexcept { return alpha_cutoff > 0.0F && albedo.id() != 0; }
 };
 
 struct texture_view {
@@ -47,8 +66,22 @@ struct texture_view {
 
 class asset_store {
   public:
+    // While it lives a packet key finds only a mesh, skin or foliage batch that stood when its frame was packed. The
+    // key can have moved to another one since, whose counts the frame never saw.
+    class packet_hold {
+      public:
+        packet_hold(asset_store& assets, uint64_t newest) noexcept : assets_(assets) { assets.packet_newest_ = newest; }
+        ~packet_hold() { assets_.packet_newest_ = asset_generation_mask; }
+        packet_hold(const packet_hold&) = delete;
+        packet_hold& operator=(const packet_hold&) = delete;
+
+      private:
+        asset_store& assets_;
+    };
+
     asset_store(gfx::device gpu, program_table& programs, rigid_resources& rigid)
-        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu) {}
+        : gpu_(gpu), programs_(programs), rigid_(rigid), skinned_sets_(gpu), water_fields_(gpu), interior_fields_(gpu),
+          ground_(gpu, programs), foliage_(gpu) {}
 
     void initialize();
     void abandon() noexcept;
@@ -67,22 +100,45 @@ class asset_store {
     resource_token create_water_bathymetry(const khaoz_assets_water_bathymetry_desc& desc) {
         return water_fields_.create(desc);
     }
+    resource_token create_water_spectrum(const khaoz_assets_water_spectrum_desc& desc) {
+        return water_fields_.create(desc);
+    }
     [[nodiscard]] water_field_store& water_fields() noexcept { return water_fields_; }
+    resource_token create_interior_field(const khaoz_assets_interior_field_desc& desc) {
+        return interior_fields_.create(desc);
+    }
+    [[nodiscard]] interior_field_store& interior_fields() noexcept { return interior_fields_; }
+    resource_token create_texture_array(const khaoz_assets_texture_array_desc& desc) {
+        return ground_.arrays().create(desc);
+    }
+    resource_token create_ground_material(const khaoz_assets_ground_material_desc& desc) {
+        return ground_.create(desc, rigid_.bindings());
+    }
+    [[nodiscard]] ground_material_store& ground() noexcept { return ground_; }
+    resource_token create_foliage_batch(const khaoz_assets_foliage_batch_desc& desc) { return foliage_.create(desc); }
+    [[nodiscard]] foliage_batch_store& foliage() noexcept { return foliage_; }
     resource_token create_material(const khaoz_assets_material_desc& desc);
     resource_token create_mesh(const khaoz_assets_mesh_desc& desc);
     resource_token create_skinned_mesh(const khaoz_assets_skinned_mesh_desc& desc);
     void set_skinned_bounds(resource_token token, mesh_shadow_bounds bounds);
     resource_token set_anisotropy(int32_t requested);
     void unpublish_mesh(resource_token token);
+    void attach_water_domain(resource_token mesh, const void* domain, uint32_t bytes);
     void release(resource_token token);
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<mesh_view> mesh(resource_token token) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh_for_packet(uint64_t caller_key) const;
     [[nodiscard]] std::optional<skinned_mesh_view> skinned_mesh(resource_token token) const;
+    [[nodiscard]] foliage_batch_view foliage_for_packet(uint64_t caller_key) const noexcept;
     [[nodiscard]] std::optional<texture_view> texture(resource_token token) const;
+    [[nodiscard]] outline_mesh_lookup outline_meshes(skinned_mesh_lookup skins) const noexcept;
     [[nodiscard]] static gfx::sampler_desc material_sampling(int32_t requested, bool supported) noexcept;
 
   private:
+    [[nodiscard]] bool in_packet(resource_token token) const noexcept {
+        return (token & asset_generation_mask) <= packet_newest_;
+    }
+
     using image_owner = gfx::owned_handle<gfx::object_kind::texture>;
     using buffer_owner = gfx::owned_handle<gfx::object_kind::buffer>;
     using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
@@ -122,6 +178,10 @@ class asset_store {
         size_t references{};
 
         [[nodiscard]] bool has_map() const noexcept;
+        // Neither a map, a cutoff nor a glow.
+        [[nodiscard]] bool plain() const noexcept {
+            return !has_map() && alpha_cutoff == 0.0F && params.borrow().id() == 0;
+        }
         [[nodiscard]] bool has_skin() const noexcept { return sets.skinned.borrow().id() != 0; }
     };
 
@@ -130,10 +190,14 @@ class asset_store {
         buffer_owner outline_normals;
         buffer_owner indices;
         resource_token material;
+        uint32_t program;
         uint64_t caller_key;
         uint32_t index_count;
         gfx::index_format index_format;
         mesh_shadow_bounds shadow_bounds;
+        bool opaque_foliage;
+        buffer_owner water_domain{};
+        uint32_t water_domain_bytes{};
     };
 
     struct skinned_mesh_entry {
@@ -158,6 +222,7 @@ class asset_store {
 
     [[nodiscard]] buffer_owner upload(gfx::buffer_usage usage, const void* bytes, uint32_t size) const;
     [[nodiscard]] rigid_material_bindings material_bindings(const material_entry& material) const;
+    [[nodiscard]] gfx::texture_handle albedo_of(const material_entry& material) const;
     [[nodiscard]] material_sets create_material_sets(const material_entry& material, gfx::sampler_handle sampler,
                                                      const rigid_binding_table& bindings);
     [[nodiscard]] sampler_owner create_material_sampler(int32_t requested) const;
@@ -192,6 +257,10 @@ class asset_store {
     std::map<uint64_t, resource_token> skin_keys_;
     std::map<resource_token, sampling_retirement> retired_sampling_;
     water_field_store water_fields_;
+    interior_field_store interior_fields_;
+    ground_material_store ground_;
+    foliage_batch_store foliage_;
+    uint64_t packet_newest_{asset_generation_mask};
 };
 
 } // namespace khaoz::render

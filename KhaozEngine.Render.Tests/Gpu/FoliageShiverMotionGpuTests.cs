@@ -44,13 +44,15 @@ public sealed class FoliageShiverMotionGpuTests
             scene.Camera.Zoom = n == 0 ? 1f : 1.2f;
             scene.DrawFoliage(batch, Vector3.Zero, settings, [new FoliageInteractor(Vector3.Zero, 2f, 1f, n == 0 ? .2f : 1f)]);
         }
-        fx.Frame(Draw);
+        void Frame() => SkinnedFixturePreview.Observe(fx.Device, fx.Scene, Width, Height, () => fx.Frame(Draw));
+
+        Frame();
         FrameView then = fx.Scene.CurrentFrameView;
         var last = fx.Scene.FoliageUniformsForTests[0];
-        fx.Frame(Draw);
+        Frame();
         FrameView now = fx.Scene.CurrentFrameView;
         var current = fx.Scene.FoliageUniformsForTests[0];
-        Assert.NotNull(fx.Scene.PreviousFrameView);
+        Assert.True(fx.Scene.LastTemporalDiagnostics.HistoryValid);
         Assert.Equal(.2f, current.PrevAgitation.X);
         Assert.NotEqual(last.WindFade.Y, current.WindFade.Y);
         var instance = new ModelRenderer.FoliageInstanceData
@@ -72,7 +74,7 @@ public sealed class FoliageShiverMotionGpuTests
             previousClip[i] = Vector4.Transform(new Vector4(before, 1f), then.ViewProjection);
         }
         Vector2 Expected(int x, int y) => ExpectedMotion(x, y, rasterClip, currentClip, previousClip, Width, Height);
-        int drawn = MotionExpectation.AssertDrawnPixels(fx.Scene.ReadMotionTargetForTests(), Expected, .05f);
+        int drawn = MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(fx.Scene), Expected, .05f);
         Assert.True(drawn > 100, $"only {drawn} pixels drew");
     }
 

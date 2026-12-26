@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -43,9 +44,13 @@ constexpr float anchor_relative(int64_t anchor, float origin, float local) noexc
     return static_cast<float>((static_cast<double>(anchor) - static_cast<double>(origin)) + static_cast<double>(local));
 }
 
-// MathF.Min and MathF.Max return a NaN operand where the std forms can drop it.
-inline float managed_min(float left, float right) noexcept { return left < right || std::isnan(left) ? left : right; }
-inline float managed_max(float left, float right) noexcept { return left > right || std::isnan(left) ? left : right; }
+// Math.Min and Math.Max of .NET return a NaN operand where the std forms can drop it.
+template <std::floating_point Real> Real managed_min(Real left, Real right) noexcept {
+    return left < right || std::isnan(left) ? left : right;
+}
+template <std::floating_point Real> Real managed_max(Real left, Real right) noexcept {
+    return left > right || std::isnan(left) ? left : right;
+}
 
 // System.Single.Equals, for which NaN equals NaN.
 inline bool managed_equal(float left, float right) noexcept {

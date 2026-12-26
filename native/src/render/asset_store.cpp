@@ -3,9 +3,9 @@
 #include "asset_checks.hpp"
 #include "directional_cascade_math.hpp"
 #include "gfx/readback.hpp"
-#include "gfx/recorder.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -35,6 +35,18 @@ mesh_shadow_bounds shadow_bounds(const khaoz_assets_mesh_desc& desc) {
     return {(min + max) * 0.5F, cascade_length(max - min) * 0.5F};
 }
 
+bool has_tangents(const khaoz_assets_mesh_desc& desc) {
+    constexpr std::size_t tangent = 12 * sizeof(float);
+    const auto* bytes = static_cast<const std::byte*>(desc.vertices);
+    for (uint32_t i = 0; i < desc.vertex_count; ++i) {
+        std::array<float, 4> value{};
+        std::memcpy(value.data(), bytes + std::size_t{i} * desc.vertex_stride + tangent, sizeof(value));
+        if (std::ranges::any_of(value, [](float lane) { return lane != 0.0F; }))
+            return true;
+    }
+    return false;
+}
+
 } // namespace
 
 void asset_store::initialize() {
@@ -48,6 +60,7 @@ void asset_store::abandon() noexcept {
         entry.vertices.abandon();
         entry.outline_normals.abandon();
         entry.indices.abandon();
+        entry.water_domain.abandon();
     }
     for (auto& [token, entry] : skins_) {
         entry.vertices.abandon();
@@ -68,6 +81,9 @@ void asset_store::abandon() noexcept {
     for (auto& [_, entry] : grade_looks_)
         entry.atlas.abandon();
     water_fields_.abandon();
+    interior_fields_.abandon();
+    ground_.abandon();
+    foliage_.abandon();
     skinned_sets_.abandon();
     material_sampler_.abandon();
 }
@@ -84,6 +100,9 @@ void asset_store::clear_completed() noexcept {
     grade_keys_.clear();
     grade_looks_.clear();
     water_fields_.clear();
+    interior_fields_.clear();
+    ground_.clear();
+    foliage_.clear();
     const auto sampler = std::move(material_sampler_);
 }
 
@@ -94,9 +113,8 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
                   desc.format);
     require_field(desc.mip_policy <= KHAOZ_ASSETS_MIPS_NONE, KHAOZ_ASSETS_MIP_POLICY, KHAOZ_ASSETS_MIPS_NONE,
                   desc.mip_policy);
-    const uint64_t texels = uint64_t{desc.width} * desc.height;
-    const auto required = texels > UINT64_MAX / 4u ? UINT64_MAX : texels * 4u;
-    require_stream(desc.pixels, desc.pixel_bytes, required, KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_PIXEL_BYTES);
+    require_stream(desc.pixels, desc.pixel_bytes, packed_rgba8(desc.width, desc.height), KHAOZ_ASSETS_PIXELS,
+                   KHAOZ_ASSETS_PIXEL_BYTES);
 
     const auto levels =
         desc.mip_policy == KHAOZ_ASSETS_MIPS_NONE ? 1u : std::bit_width(std::max(desc.width, desc.height));
@@ -107,16 +125,8 @@ resource_token asset_store::create_texture(const khaoz_assets_texture_desc& desc
     const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE);
     auto image = gpu_.create_texture(description);
     gpu_.upload_texture(image.borrow(), {desc.width, desc.height}, byte_span(desc.pixels, desc.pixel_bytes));
-    if (levels > 1) {
-        const auto commands = gpu_.create_commands();
-        const gfx::recorder record{gpu_.borrow(), commands.borrow()};
-        record.begin();
-        record.generate_mipmaps(image.borrow());
-        record.end();
-        gpu_.submit(commands.borrow());
-        if (!gpu_.drain())
-            throw asset_failure{KHAOZ_ERROR_FAULTED, KHAOZ_ASSETS_REASON_GPU_FAILURE, "The mip upload did not drain"};
-    }
+    if (levels > 1)
+        generate_levels(gpu_, image.borrow());
     textures_.emplace(token, texture_entry{std::move(image), description});
     return token;
 }
@@ -227,7 +237,12 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                    KHAOZ_ASSETS_OUTLINE_NORMALS, KHAOZ_ASSETS_OUTLINE_BYTES);
     require_indices({desc.indices, desc.index_count, desc.index_bytes, desc.index_format});
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
-    auto& material = require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL)->second;
+    require_field(desc.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, desc.reserved);
+    const bool ground = desc.program != KHAOZ_ASSETS_PROGRAM_MODEL;
+    if (ground)
+        ground_.require_program({.material = desc.material, .program = desc.program});
+    else
+        require_entry(materials_, desc.material, KHAOZ_ASSETS_MATERIAL);
     const auto token = next_asset_token(KHAOZ_ASSETS_MESH);
     const auto [key_entry, inserted] = mesh_keys_.try_emplace(desc.caller_key, token);
     if (!inserted)
@@ -237,16 +252,20 @@ resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
                             {0, desc.caller_key}};
 
     try {
+        const bool opaque_foliage = !ground && materials_.at(desc.material).plain() && !has_tangents(desc);
         meshes_.emplace(token, mesh_entry{upload(gfx::buffer_usage::vertex, desc.vertices, desc.vertex_bytes),
                                           upload(gfx::buffer_usage::vertex, desc.outline_normals, desc.outline_bytes),
                                           upload(gfx::buffer_usage::index, desc.indices, desc.index_bytes),
-                                          desc.material, desc.caller_key, desc.index_count,
-                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc)});
+                                          desc.material, desc.program, desc.caller_key, desc.index_count,
+                                          static_cast<gfx::index_format>(desc.index_format), shadow_bounds(desc),
+                                          opaque_foliage});
     } catch (...) {
         mesh_keys_.erase(key_entry);
         throw;
     }
-    ++material.references;
+    // Ground may outlive its material, so its meshes do not hold it.
+    if (!ground)
+        ++materials_.at(desc.material).references;
     return token;
 }
 
@@ -334,11 +353,13 @@ void asset_store::release_material(resource_token token) {
 void asset_store::release_mesh(resource_token token) {
     const auto found = require_live_entry(token, meshes_);
     auto& entry = found->second;
+    entry.water_domain.reset();
     entry.indices.reset();
     entry.outline_normals.reset();
     entry.vertices.reset();
     forget_key(entry, token);
-    --materials_.at(entry.material).references;
+    if (entry.program == KHAOZ_ASSETS_PROGRAM_MODEL)
+        --materials_.at(entry.material).references;
     meshes_.erase(found);
 }
 
@@ -380,7 +401,16 @@ void asset_store::release(resource_token token) {
         return release_skinned_mesh(token);
     case KHAOZ_ASSETS_WATER_OPTICS:
     case KHAOZ_ASSETS_WATER_BATHYMETRY:
+    case KHAOZ_ASSETS_WATER_SPECTRUM:
         return water_fields_.release(token);
+    case KHAOZ_ASSETS_INTERIOR_FIELD:
+        return interior_fields_.release(token);
+    case KHAOZ_ASSETS_TEXTURE_ARRAY:
+        return ground_.arrays().release(token);
+    case KHAOZ_ASSETS_GROUND_MATERIAL:
+        return ground_.release(token);
+    case KHAOZ_ASSETS_FOLIAGE_BATCH:
+        return foliage_.release(token);
     default:
         throw asset_failure{token == 0 ? KHAOZ_ERROR_STALE_HANDLE : KHAOZ_ERROR_WRONG_KIND,
                             token == 0 ? KHAOZ_ASSETS_REASON_STALE : KHAOZ_ASSETS_REASON_KIND,
@@ -394,22 +424,51 @@ std::optional<mesh_view> asset_store::mesh(resource_token token) const {
     if (found == meshes_.end())
         return std::nullopt;
     const auto& mesh = found->second;
+    mesh_view view{token,
+                   mesh.vertices.borrow(),
+                   mesh.outline_normals.borrow(),
+                   mesh.indices.borrow(),
+                   mesh.index_count,
+                   mesh.index_format,
+                   {},
+                   {},
+                   mesh.shadow_bounds,
+                   {},
+                   {mesh.water_domain.borrow().id(), 0, mesh.water_domain_bytes},
+                   {}};
+    if (mesh.program != KHAOZ_ASSETS_PROGRAM_MODEL) {
+        view.ground = ground_.surface({.material = mesh.material, .program = mesh.program});
+        return view;
+    }
     const auto& material = materials_.at(mesh.material);
-    const auto albedo = material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
-    return mesh_view{mesh.vertices.borrow(),
-                     mesh.outline_normals.borrow(),
-                     mesh.indices.borrow(),
-                     mesh.index_count,
-                     mesh.index_format,
-                     material.sets.rigid.handle.borrow(),
-                     {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides},
-                     mesh.shadow_bounds,
-                     albedo};
+    view.material_set = material.sets.rigid.handle.borrow();
+    view.material = {material.emissive, material.alpha_cutoff, material.sets.rigid.overrides};
+    view.albedo = albedo_of(material);
+    view.opaque_foliage = mesh.opaque_foliage;
+    return view;
+}
+
+gfx::texture_handle asset_store::albedo_of(const material_entry& material) const {
+    return material.maps[0] == 0 ? gfx::texture_handle{} : textures_.at(material.maps[0]).image.borrow();
 }
 
 std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const {
     const auto found = mesh_keys_.find(caller_key);
-    return found == mesh_keys_.end() ? std::nullopt : mesh(found->second);
+    return found == mesh_keys_.end() || !in_packet(found->second) ? std::nullopt : mesh(found->second);
+}
+
+foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {
+    const auto batch = foliage_.published(caller_key);
+    return in_packet(batch.token) ? batch : foliage_batch_view{};
+}
+
+outline_mesh_lookup asset_store::outline_meshes(skinned_mesh_lookup skins) const noexcept {
+    return {this,
+            [](const void* store, uint64_t key) {
+                const auto mesh = static_cast<const asset_store*>(store)->mesh_for_packet(key);
+                return mesh ? std::optional{mesh->material.alpha_cutoff} : std::nullopt;
+            },
+            skins};
 }
 
 std::optional<texture_view> asset_store::texture(resource_token token) const {

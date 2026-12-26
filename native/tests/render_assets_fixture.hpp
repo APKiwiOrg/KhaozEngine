@@ -23,7 +23,9 @@ struct assets_fixture {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         ok(khaoz_render_renderer_create(&desc, &renderer, nullptr));
     }
     ~assets_fixture() { khaoz_render_renderer_destroy(renderer, nullptr); }
@@ -170,7 +172,9 @@ inline khaoz_assets_mesh_desc mesh_request(khaoz_render_resource_token material,
             3,
             wide ? static_cast<const void*>(indices32.data()) : static_cast<const void*>(indices16.data()),
             static_cast<uint32_t>(wide ? sizeof(indices32) : sizeof(indices16)),
-            format};
+            format,
+            KHAOZ_ASSETS_PROGRAM_MODEL,
+            0};
 }
 
 constexpr auto rest_vertices = [] {

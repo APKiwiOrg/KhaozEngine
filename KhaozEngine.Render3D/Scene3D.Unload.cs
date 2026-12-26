@@ -92,6 +92,7 @@ namespace KhaozEngine.Render3D
         public void UnloadSplatMaterial(SplatMaterialHandle h)
         {
             if (_disposalComplete || !h.IsValid || h.ListIndex >= _splatMaterials.Count) return;
+            _nativeRenderer?.Assets.RetireGround(new(h.ListIndex, Splat: true), _retired);
             // A null slot (already unloaded) is retired as nothing: the queue ignores it, so there is no guard here.
             _retired.Retire(_splatMaterials[h.ListIndex]);
             _splatMaterials[h.ListIndex] = null;
@@ -107,6 +108,7 @@ namespace KhaozEngine.Render3D
         public void UnloadTileGroundMaterial(TileGroundMaterialHandle h)
         {
             if (_disposalComplete || !h.IsValid || h.ListIndex >= _tileGroundMaterials.Count) return;
+            _nativeRenderer?.Assets.RetireGround(new(h.ListIndex, Splat: false), _retired);
             // A null slot (already unloaded) is retired as nothing: the queue ignores it, so there is no guard here.
             _retired.Retire(_tileGroundMaterials[h.ListIndex]);
             _tileGroundMaterials[h.ListIndex] = null;

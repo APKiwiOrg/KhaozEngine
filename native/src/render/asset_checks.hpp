@@ -13,18 +13,26 @@ namespace khaoz::render {
 inline constexpr auto asset_token_tag = uint64_t{0xa0};
 inline constexpr auto asset_token_shift = 56u;
 
-inline resource_token next_asset_token(khaoz_assets_kind kind) {
-    constexpr auto maximum_generation = (uint64_t{1} << asset_token_shift) - 1u;
+inline constexpr auto asset_generation_mask = (uint64_t{1} << asset_token_shift) - 1u;
+
+inline std::atomic_uint64_t& next_asset_generation() noexcept {
     static std::atomic_uint64_t generation{1};
-    const auto value = generation.fetch_add(1, std::memory_order_relaxed);
-    if (value > maximum_generation)
+    return generation;
+}
+
+// The generation of the asset that was made last, whatever its kind.
+inline uint64_t newest_asset() noexcept { return next_asset_generation().load(std::memory_order_relaxed) - 1; }
+
+inline resource_token next_asset_token(khaoz_assets_kind kind) {
+    const auto value = next_asset_generation().fetch_add(1, std::memory_order_relaxed);
+    if (value > asset_generation_mask)
         throw std::bad_alloc{};
     return ((asset_token_tag | static_cast<uint64_t>(kind)) << asset_token_shift) | value;
 }
 
 inline uint32_t asset_kind(resource_token token) noexcept {
     const auto tag = token >> asset_token_shift;
-    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_WATER_BATHYMETRY)
+    if (tag <= asset_token_tag || tag > asset_token_tag + KHAOZ_ASSETS_FOLIAGE_BATCH)
         return 0;
     return static_cast<uint32_t>(tag - asset_token_tag);
 }
@@ -84,6 +92,11 @@ inline void require_indices(const index_stream& stream) {
     const auto width = stream.format == KHAOZ_GPU_INDEX_UINT16 ? sizeof(uint16_t) : sizeof(uint32_t);
     require_stream(stream.data, stream.bytes, uint64_t{stream.count} * width, KHAOZ_ASSETS_INDICES,
                    KHAOZ_ASSETS_INDEX_BYTES);
+}
+
+inline uint64_t packed_rgba8(uint32_t width, uint32_t height) noexcept {
+    const auto texels = uint64_t{width} * height;
+    return texels > UINT64_MAX / 4u ? UINT64_MAX : texels * 4u;
 }
 
 inline std::span<const std::byte> byte_span(const void* data, uint32_t bytes) {

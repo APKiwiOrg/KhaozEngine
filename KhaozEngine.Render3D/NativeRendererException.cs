@@ -75,6 +75,11 @@ public enum NativeRendererAssetKind : uint
     SkinnedMesh,
     WaterOptics,
     WaterBathymetry,
+    WaterSpectrum = 9,
+    InteriorField = 10,
+    TextureArray = 11,
+    GroundMaterial,
+    FoliageBatch = 13,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
@@ -104,6 +109,28 @@ public enum NativeRendererAssetField : uint
     Source,
     Bounds,
     Mode,
+    CascadeCount = 25,
+    LayerCount,
+    LevelCount,
+    SuppliedLevels,
+    ImageCount,
+    Params,
+    ParamsBytes,
+    SamplerFilter,
+    Program = 33,
+    Instances = 34,
+    InstanceCount,
+    InstanceBytes,
+    Patches,
+    PatchCount,
+    PatchBytes,
+    PatchMesh,
+    PatchRange,
+    PatchValue,
+    PatchFlags = 43,
+    Reserved = 44,
+    Family = 45,
+    Surface,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

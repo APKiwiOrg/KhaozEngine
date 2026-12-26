@@ -14,9 +14,6 @@ internal enum NativeResourceGap
     ManagedRenderer,
     StaleMesh,
     Texture,
-    Prop,
-    Splat,
-    TileGround,
     ProgressiveUpload,
 }
 
@@ -34,10 +31,12 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         internal bool Unloaded { get; set; }
     }
 
-    readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap);
+    readonly record struct MeshAsset(ulong Mesh, ulong Material, TextureAsset?[] Textures, NativeResourceGap Gap,
+        bool WaterDomain = false);
 
+    // Ground is the slot of a ground material, or null for a mesh with maps.
     internal readonly record struct MeshUpload(GroundUploadStreams Streams, ushort[]? Indices16, GpuIndexFormat Format,
-        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap);
+        Scene3D.SurfaceMaps Maps, NativeResourceGap Gap, GroundSlot? Ground = null, TileGroundProgram Program = default);
 
     internal void LoadTexture(int slot, byte[] rgba, int width, int height, TextureMipPolicy policy)
     {
@@ -59,16 +58,13 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     MeshAsset BuildMesh(MeshHandle handle, in MeshUpload upload, float alphaCutoff, GpuRetireQueue retired)
     {
         if (upload.Gap != NativeResourceGap.None) return new(0, 0, [], upload.Gap);
+        if (upload.Ground is { } ground) return BuildGroundMesh(handle, in upload, ground);
         if (!TryResolveMaps(upload.Maps, out var textures)) return new(0, 0, [], NativeResourceGap.Texture);
         ulong material = CreateMaterial(textures, upload.Maps.EmissiveFactor, alphaCutoff);
         try
         {
-            ReadOnlySpan<byte> indices = upload.Indices16 is null
-                ? MemoryMarshal.AsBytes(upload.Streams.Indices.AsSpan())
-                : MemoryMarshal.AsBytes(upload.Indices16.AsSpan());
-            ulong key = ((ulong)(uint)handle.Generation << 32) | (uint)handle.Index;
-            ulong mesh = renderer.CreateMesh(key, material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
-                upload.Format, indices);
+            ulong mesh = renderer.CreateMesh(MeshKey(handle), material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
+                upload.Format, IndexBytes(in upload));
             KeepTextures(textures);
             return new(mesh, material, textures, NativeResourceGap.None);
         }
@@ -78,6 +74,10 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
             throw;
         }
     }
+
+    static ReadOnlySpan<byte> IndexBytes(in MeshUpload upload) => upload.Indices16 is null
+        ? MemoryMarshal.AsBytes(upload.Streams.Indices.AsSpan())
+        : MemoryMarshal.AsBytes(upload.Indices16.AsSpan());
 
     bool TryResolveMaps(in Scene3D.SurfaceMaps maps, out TextureAsset?[] textures)
     {
@@ -182,7 +182,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         catch (Exception error)
         {
             _preparedGrade = _preparedGrade with { Failure = error };
-            ReportGradeFailure(error);
+            _unreported.Add(GradeFailure(error));
         }
     }
 
@@ -198,7 +198,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         if (token == 0 || renderer.ReadRecordedGradeFailure() is not { } failure) return;
         _preparedGrade = _recordedGrade = _recordedGrade with { Token = 0, Failure = failure };
         RetireGradeLook(token, retire);
-        ReportGradeFailure(failure);
+        Report(GradeFailure(failure));
     }
 
     void RetireGradeLook(ulong token, GpuRetireQueue retire)
@@ -208,17 +208,7 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
         retire.Retire(new AssetRetirement(renderer, token));
     }
 
-    static void ReportGradeFailure(Exception failure)
-    {
-        try
-        {
-            Log.For<NativeSceneAssets>().Error($"Could not prepare the colour grade. {failure.Message}");
-        }
-        catch
-        {
-            // A caller-supplied clock can throw while reporting.
-        }
-    }
+    static string GradeFailure(Exception failure) => $"Could not prepare the colour grade. {failure.Message}";
 
     internal bool ReadGradeAtlas(Span<byte> destination)
     {
@@ -230,11 +220,14 @@ internal sealed partial class NativeSceneAssets(NativeRendererHandle renderer)
     internal void Clear()
     {
         _meshes.Clear();
+        _grounds.Clear();
         _skins.Clear();
         _textures.Clear();
         _recordedGrade = _preparedGrade = default;
         ClearOptics();
-        _recordedBathymetry = _preparedBathymetry = default;
+        _bathymetry.Clear();
+        _spectrum.Clear();
+        _interiorField.Clear();
     }
 
     sealed class AssetRetirement(NativeRendererHandle owner, ulong token, ulong material = 0) : IDisposable

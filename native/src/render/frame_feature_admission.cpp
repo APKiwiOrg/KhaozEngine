@@ -30,6 +30,8 @@ template <decal_stage Stage> bool draws_decals(const prepared_frame& frame) noex
     return has_decals<Stage>(frame) && frame.images.decals.supported;
 }
 
+bool has_silhouettes(const prepared_frame& frame) noexcept { return !frame.images.silhouettes.meshes.empty(); }
+
 bool requests_ambient_occlusion(const prepared_frame& frame) noexcept {
     return frame.images.ambient_occlusion.requested;
 }
@@ -145,6 +147,15 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.water.queued; },
         .producer = "water.surface",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.water.supported; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SILHOUETTES,
+                       .implied_by = has_silhouettes,
+                       .producer = "outline.silhouette and outline.silhouette-motion",
+                       .available_for = has_silhouettes},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_TARGET_OUTLINES,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.outlines.queued; },
+        .producer = "The outline mask programs and outline.composite",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.outlines.supported; }},
     frame_feature_rule{
         .feature = KHAOZ_RENDER_FEATURE_SKY,
         .implied_by =
@@ -187,12 +198,25 @@ constexpr std::array frame_feature_rules{
         .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; },
         .producer = "The skinned programs, or the rigid ones over a CPU deform",
         .available_for = [](const prepared_frame& frame) noexcept { return frame.images.skins.live_count != 0; }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_SPLAT, .producer = "ground.splat"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TERRAIN,
+                       .producer = "ground.splat and the terrain rule of both shadow maps"},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TILE_GROUND,
+                       .producer = "ground.tile, ground.relief and ground.relief-hex"},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_FOLIAGE,
+        .implied_by = [](const prepared_frame& frame) noexcept { return frame.images.foliage.queued; },
+        .producer = "foliage.lit and foliage.opaque",
+        .available_for = [](const prepared_frame& frame) noexcept { return frame.images.foliage.supported; }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_MATERIAL_MAPS,
                        .producer = "model.rigid and model.skinned material bindings",
                        .available_for =
                            [](const prepared_frame& frame) noexcept {
                                return !frame.images.rigid.materials.empty() || frame.images.skins.live_count != 0;
                            }},
+    frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_INTERIOR_CUT,
+                       .producer =
+                           "The dissolving programs of both shadow maps, model.rigid and the highlight programs"},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_DISSOLVE,
                        .producer =
                            "model.rigid, model.skinned-dissolve and the dissolving programs of both shadow maps"},

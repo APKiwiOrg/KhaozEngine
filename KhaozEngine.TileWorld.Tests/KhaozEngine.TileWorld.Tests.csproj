@@ -18,6 +18,7 @@
   <ItemGroup>
     <None Include="Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../native/tests/fixtures/tiles/format1/**" LinkBase="Fixtures/format1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../native/tests/fixtures/saved-worlds/**" LinkBase="Fixtures/NativeSavedWorlds" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <Import Project="../test-shared/AllocationMeasurement.props" />
   <Import Project="../KhaozEngine.TestSupport.Native/StageNativeTestAssets.targets" />

@@ -133,8 +133,8 @@ internal static partial class SaveScripts
         Case("other ways to name the folder", c =>
         {
             TileWorldDocument doc = Four();
-            c.Watch("with a separator at the end", "world", () => TileWorldFile.Save(doc, c.World + Path.DirectorySeparatorChar));
-            c.Watch("from the current folder", "world", () => TileWorldFile.Save(doc, Path.GetRelativePath(Directory.GetCurrentDirectory(), c.World)));
+            c.Watch("with a separator at the end", "world", () => TileWorldFile.Save(doc, c.World + Path.DirectorySeparatorChar), saved: doc);
+            c.Watch("from the current folder", "world", () => TileWorldFile.Save(doc, Path.GetRelativePath(Directory.GetCurrentDirectory(), c.World)), saved: doc);
             c.Save("deep", doc, folder: "not/made/yet");
         });
     }

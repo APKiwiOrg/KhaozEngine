@@ -52,14 +52,14 @@ internal sealed partial class SaveCase
     }
 
     public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null) =>
-        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked);
+        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc);
 
     public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
-        Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)));
+        Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)), saved: prefab);
 
     /// <summary>Runs a save and records its answer and each file: new, written, left alone or deleted. Every file gets the
     /// same old time first, so the clock has no say.</summary>
-    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null)
+    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null, object? saved = null)
     {
         string root = Folder(folder);
         var before = new HashSet<string>(StringComparer.Ordinal);
@@ -70,6 +70,8 @@ internal sealed partial class SaveCase
             _known.Remove(file.FullName);
             file.LastWriteTimeUtc = Old;
         }
+        Action<Exception?>? ended = _receipt.Observer?.Invoke(new($"{_key}/{step}", root, saved));
+        Exception? refusal = null;
         using (blocked?.Invoke())
         {
             try
@@ -77,7 +79,11 @@ internal sealed partial class SaveCase
                 save();
                 Answer(step, "saved");
             }
-            catch (Exception thrown) { Refused(step, thrown); }
+            catch (Exception thrown)
+            {
+                refusal = thrown;
+                Refused(step, thrown);
+            }
         }
         FileSystemInfo[] after = Entries(root);
         HashSet<string?> filled = [.. after.Select(entry => Path.GetDirectoryName(entry.FullName))];
@@ -98,6 +104,7 @@ internal sealed partial class SaveCase
             _known.Remove(gone);
             Answer($"{step}/{Relative(root, gone)}", "deleted");
         }
+        ended?.Invoke(refusal);
     }
 
     /// <summary>Records what a load says, and whether the loaded world saves to the same files.</summary>

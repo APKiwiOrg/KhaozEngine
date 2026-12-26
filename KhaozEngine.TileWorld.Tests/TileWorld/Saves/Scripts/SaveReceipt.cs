@@ -7,6 +7,9 @@ using System.Text;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
+/// <summary>A save that is about to start: the key of its answer, its folder, and the world or the prefab that it saves.</summary>
+internal sealed record StartedSave(string Key, string Folder, object? Saved);
+
 /// <summary>The answers of one run over saved worlds. A key answers once. Several cases can add at a time.</summary>
 internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
 {
@@ -17,6 +20,9 @@ internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
     readonly List<string> _unavailable = [];
 
     public IReadOnlyDictionary<string, string> Answers => _answers;
+
+    /// <summary>Sees every save before it starts. What it gives back runs after the save, with why it was refused or null.</summary>
+    public Func<StartedSave, Action<Exception?>>? Observer { get; init; }
 
     /// <summary>Cases that this system cannot build. The rows below them stay open.</summary>
     public IReadOnlyList<string> Unavailable => _unavailable;

@@ -2991,6 +2991,14 @@ for what no file can hold, such as a number that is not finite, whose field name
 the next load would refuse, such as an object outside its region, has the reason and the
 identifiers of that load. A refused write leaves the sizes zero.
 
+[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
+publishes the document after every save of the judge's scripts, writes each region, the manifest
+and each prefab, and compares them with the files of the save. Its diagnostic does the same with
+every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
+world of those tests, because native builds do not see the managed fixtures. A managed test keeps
+both equal.
+
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
 file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers

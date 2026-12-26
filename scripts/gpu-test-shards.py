@@ -527,6 +527,9 @@ def cmd_expand(_args):
             entry = dict(leg, provider="stock" if windows_vulkan else "candidate", vulkanEvidence=vulkan,
                          metalEvidence=metal, providerSuffix="-native-renderer", nativeRenderer=True,
                          primary="", nativeContracts=False)
+            if not metal:
+                # The roster asserts an armed layer on every C++ Vulkan device, whatever the leg's managed tier is.
+                entry["vulkanValidation"] = "strict"
             parts = [""] if metal else [name for name, _ in NATIVE_RENDERER_PARTS]
             native_renderers.extend(dict(entry, shard=part) for part in parts)
             if not metal:

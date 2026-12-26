@@ -120,7 +120,7 @@
 #   * The WINDOWS Vulkan leg (windows-vulkan-native, jobs `windows-latest / vulkan-native / ...`) has the tier of the
 #     Linux one: the golden subset on push, pull request and merge group, the full suite on the schedule and by
 #     dispatch. The lavapipe it runs on is pinned in scripts/windows-vulkan-leg-driver.json. The receipt of a full
-#     suite proves the provider, driver and library of every test host. It arms no validation layer, see
+#     suite proves the provider, driver and library of every test host. Its managed shards arm no validation layer, see
 #     docs/CROSS-PLATFORM.md. It verifies the vulkan-native goldens and never writes them, so a bake dispatch
 #     leaves it out.
 #   * The Vulkan SYNC-VALIDATION job (1x, gpu-vulkan-sync below) is the second validation tier, and it
@@ -515,8 +515,8 @@ jobs:
           #
           # `vulkanValidation` is the tier this leg's FULL suite gates at, and only the full suite: the
           # push-path golden subset runs with validation off, because that path is the fast signal and
-          # the layer is expensive. Empty means the leg installs no layer at all, which is every leg but
-          # the Linux vulkan-native. `sync`, the second tier, is not a value here: it runs a different SUITE on a
+          # the layer is expensive. Empty means the leg's managed suite installs no layer at all, which is every leg
+          # but the Linux vulkan-native. The planner arms `strict` on the native renderer entries of both Vulkan legs. `sync`, the second tier, is not a value here: it runs a different SUITE on a
           # different trigger, so it is the separate gpu-vulkan-sync job rather than a second Linux leg.
           # `metal-native` is the engine's own native Metal backend (decision M-T6), and the only macOS leg
           # since 18.0.0. It ran beside a Veldrid incumbent Metal leg on the same runner image and the same
@@ -880,8 +880,8 @@ jobs:
       # unsharded run, which keeps every artifact name that run had before #1438.
       SHARD_SUFFIX: ${{ matrix.shard != '' && format('-{0}', matrix.shard) || '' }}
       # WHETHER THIS RUN ACTUALLY ARMS A VALIDATION TIER, as ONE expression with three readers, for the reason
-      # Two conditions have to hold together and they come from different places: the leg must HAVE a tier (matrix.vulkanValidation, which
-      # is vulkan-native alone) and this trigger must be one that runs the FULL suite, because the push-path
+      # Two conditions have to hold together and they come from different places: the entry must HAVE a tier (matrix.vulkanValidation, which
+      # is the Linux vulkan-native leg and every Vulkan native renderer entry) and this trigger must be one that runs the FULL suite, because the push-path
       # golden subset deliberately runs with validation off.
       #
       # SPLITTING THEM IS THE BUG THIS REPLACES. The layer install used to be gated on the leg column alone, so
@@ -1235,9 +1235,11 @@ jobs:
         shell: pwsh
         env:
           EVIDENCE: ${{ matrix.vulkanEvidence }}
+          VALIDATION: ${{ env.VULKAN_VALIDATION_ARMED }}
         run: |
           scripts/tests/windows-vulkan-drivers.test.ps1
-          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence:($env:EVIDENCE -eq 'true')
+          scripts/setup-windows-vulkan-leg.ps1 "$env:RUNNER_TEMP/windows-vulkan" -Evidence:($env:EVIDENCE -eq 'true') `
+              -Validation:([bool]$env:VALIDATION)
       - name: Prepare Vulkan provider evidence
         if: matrix.vulkanEvidence && runner.os == 'Linux'
         uses: ./.github/actions/vulkan-suite-setup
@@ -1634,8 +1636,12 @@ jobs:
               --results-directory TestResults 2>&1 | tee TestResults/suite-output.log || exit $?
             if [ -n "$KE_TEST_SHARD" ]; then part=(--native-part "$KE_TEST_SHARD"); fi
             python3 -B native/scripts/check-required-tests.py "TestResults/$receipt" \
-              --suite "$KE_TEST_LEG-renderer" "${part[@]}"
-            exit $?
+              --suite "$KE_TEST_LEG-renderer" "${part[@]}" || exit $?
+            if [ "$KE_TEST_LEG" = windows-vulkan-native ]; then
+              python3 -B scripts/native_renderer_provider.py TestResults/windows-vulkan-provider.json \
+                TestResults/suite-output.log KhaozEngine.Render.Tests/bin/Release/net10.0 || exit $?
+            fi
+            exit 0
           fi
           if [ -n "$KE_VULKAN_SUITE_EVIDENCE" ]; then mkdir -p "$KE_VULKAN_SUITE_EVIDENCE"; fi
           read -r -a build_args <<< "$KE_TEST_BUILD_ARGS"
@@ -2090,6 +2096,7 @@ jobs:
           path: |
             TestResults/native-renderer-${{ matrix.backend }}.trx
             TestResults/suite-output.log
+            TestResults/windows-vulkan-provider.json
           retention-days: 7
           if-no-files-found: ignore
 

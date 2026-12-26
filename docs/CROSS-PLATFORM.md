@@ -299,7 +299,8 @@ The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decod
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
 Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
-renderer in code, so a change of the engine default does not change what either measures.
+renderer in code, so a change of the engine default does not change what either measures. An ordinary bench
+writes the value it set as the first line of `bench-output.log`.
 
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
@@ -705,19 +706,32 @@ C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplemen
 
 Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
 that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
-Unsharded, the Windows entry would come close to or pass the job's 330 minute limit, because its lavapipe runs the
-render rows about three times slower than the one on Linux. Each part checks its own share of the leg's roster.
+Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
+times slower than the one on Linux, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). By the same two factors the longest part takes about two hours
+of test time there, which is an estimate from Linux timings. Each part checks its own share of the leg's roster.
 The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
 case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
 `windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
 Windows roster by name, with its reason.
 
-The Linux entry runs the candidate library of the `vulkan-stage` job under `strict` validation. The Windows entry
-takes what the [Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run,
-the pinned lavapipe and the device pin, with no validation layer. Where no Product CI run has the committed native
+Both Vulkan entries run under `strict` validation, which the planner sets, because their rosters assert an armed
+layer on every C++ Vulkan device. A validation error latches in the device and fails the rows that assert none. No
+log scan covers the `strict` tier on either system.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job. The Windows entry takes what the
+[Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run, the pinned
+lavapipe and the device pin. It also installs the Vulkan SDK that
+`native/probes/window-system/setup-windows.ps1` pins and registers its validation layer in the 64-bit registry,
+because an elevated loader ignores `VK_LAYER_PATH`. A missing layer ends the job before the suite. Where no Product CI run has the committed native
 tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
 `native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
 difference images, and `crash-sequence-*` when the test host died.
+
+A Windows part's artifact also has `windows-vulkan-provider.json`: the SHA-256 of the staged library and of the
+driver, the pinned driver version and compiler, and the device names its test hosts printed. A passing suite still
+fails the part when the library beside the test host is not the staged one or a device is not from the pinned
+compiler.
 
 The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
@@ -2272,7 +2286,8 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
-reads, and the receipt refuses every device that reports another version or compiler. The window-system
+reads, and the suite receipt of a full-suite shard refuses every device that reports another version or compiler. A
+[native renderer part](#native-3d-renderer-checks) refuses another compiler and records the version. The window-system
 probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -2294,13 +2309,14 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
-week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
-and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
+legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
+when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 

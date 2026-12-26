@@ -353,8 +353,8 @@ scene. A tiled query keeps a stamp of every payload file it read, which is its e
 write time. A later cell repeats the acquisition when a stamp differs, so a file that is gone or changed gets
 the same answer as in a fresh read. The stamp does not show a file damaged in place with the same length and
 time, or a read permission lost between two cells. The shared query then keeps the content it verified at the
-first read, and the compile refuses only when a cell's own view reads that file again. Each canonical cell
-acquires its own effective surface view and records its own witness.
+first read. Any later read of that file can still refuse. Each canonical cell acquires its own effective
+surface view and records its own witness.
 Cells can share a resolved product when the owners, native queries, declarations and query limits
 match. The product also checks any tiled payloads read during resolution before reuse.
 A shared query or product adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or the `MaxSourceUtf8Bytes` of a
@@ -695,6 +695,7 @@ medium and the patches it read. `MapWaterCompileLimits` bounds pieces, vertices,
 checks and triangles. `MaxBoundCells` caps the cumulative bound-lattice slot and cell candidates before reads and
 sweeps, including absent, empty, skipped and face-free candidates. Negative limits throw at compile entry.
 A single full-slot footprint in a frame and bounds group supplies one rectangle directly and still counts every cell.
+A slot that starts at the lowest `Int64` row takes the row merge, which keeps that row as a rectangle of its own.
 Incomplete geometry remains explicit, and a capacity refusal keeps its counted work and no regions.
 Under a scene admission, water compilation releases each body's workspace and each consumed bound context
 before advancing. Only the escaping compiled body inventory remains charged. Effective water validation

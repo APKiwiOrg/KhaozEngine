@@ -83,6 +83,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Placement batches share CPU mesh and material payloads by asset, tier and part. A map can fit
   `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
   and continue to publication or a later refusal.
+- Windows and roof cohorts can share identical footprint polygons across acquired scopes. The lower
+  preparation charge can fit the plan, prepared, queued build or resident CPU byte ceiling and
+  proceed to publication or a later refusal.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

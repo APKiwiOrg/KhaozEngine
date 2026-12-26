@@ -1027,9 +1027,9 @@ Exact polygons, triangles, face keys and cells live in frozen column pages. Sixt
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match
 rank and precision refusals. They allocate no geometry and make no admission calls.
-Matching footprint geometry can share physical pages within an admission attempt. Its full key includes source and
-generation, closure, record and lattice versions, effective instance path, exact pose, lattice, ordered slots and
-compilation policy. Equal counts never establish identity. Selected cell products and 32-byte frozen bound rows remain
+Matching footprint polygons share physical pages across window and roof cohort scopes. The key uses source generation,
+closure, footprint record and its version, lattice patch, frame, effective surface pose and ordered slots.
+Cell polygons use these lattice coordinates to form horizontal corners. Selected cell products and 32-byte frozen bound rows remain
 private to their view. Bound status, failure detail, compatibility and opening side tables are fully inventoried.
 Each buffer owns its mutable stamps, active rows and fixed-limb registers. Retiring one buffer preserves every other lease.
 The final footprint lease releases its page receipts, window attribution and cache entry together.

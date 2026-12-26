@@ -1,4 +1,5 @@
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Tests.MapDoc.Scene;
@@ -108,4 +109,54 @@ public sealed class NativeMembershipResidencySettlementTests
     static long ActiveCpu(MapRenderSourceState state, MapRenderResidency residency, int imported = 0) =>
         SourceCpu(state) + 512 + imported * 512L +
         NativeMembershipResidencyInventory.Preparation(residency.AcceptedPlans, MembershipAdmissionFixtures.Cells);
+
+    [Fact]
+    public void RecenteredArea_BorrowsAWindowFootprintAcrossDifferentCapturedViews()
+    {
+        using var native = MembershipAdmissionFixtures.Create();
+        var closure = NativeRenderAssetFixtures.Presentation();
+        native.Document.NativeAssets = closure.Roots.ToList();
+        native.Document.NumericIdHighWaterMark = 1;
+        native.Document.Placements = [new MapPlacement { Id = "c-only", AssetId = "object", Kind = "invented",
+            NumericId = 1, X = 40, Y = 1, Z = 2 }];
+        using var fixture = new ResidencyFixture(native.Document, closure);
+        var a = NativePresentationFixtures.Scope;
+        var b = a with { MotionPaddingMetres = 1 };
+        var c = a with { DrawBounds = a.DrawBounds with { MaxX = 48 } };
+        var state = fixture.State(a, b);
+        var scheduler = new ResidencyScheduler();
+        long coldPeak;
+        using (var cold = new MapRenderResidency(state with { Windows = [c] }, new ResidencyDevice { UploadCpuBytes = 0 },
+            new(MaxPlanBytes: 67108864), scheduler))
+        {
+            ResidencyFixture.Complete(cold, scheduler);
+            coldPeak = cold.LastBuildReceipt!.PeakPreparedBytes;
+        }
+        using var residency = new MapRenderResidency(state, new ResidencyDevice { UploadCpuBytes = 0 },
+            new(MaxPlanBytes: coldPeak, MaxDisposalsPerUpdate: 64), scheduler);
+        ResidencyFixture.Complete(residency, scheduler);
+        var original = residency.AcceptedPlans[1];
+        Audit();
+
+        residency.SetWindows([b, c]);
+        ResidencyFixture.Complete(residency, scheduler);
+        var incoming = residency.AcceptedPlans[1];
+        Assert.NotEqual(original.Scene.SurfaceView.Witness.SnapshotId, incoming.Scene.SurfaceView.Witness.SnapshotId);
+        Assert.Same(original.Inventory, residency.AcceptedPlans[0].Inventory);
+        Assert.Equal(1, incoming.RoofEvaluation.Counts.FootprintCacheHits);
+        Audit();
+
+        residency.SetWindows([c]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Assert.Same(incoming.Inventory, Assert.Single(residency.AcceptedPlans).Inventory);
+        Assert.Equal(1, Assert.Single(residency.AcceptedPlans).RoofEvaluation.Counts.FootprintCacheHits);
+        Audit();
+        residency.SetWindows([]);
+        ResidencyFixture.Complete(residency, scheduler);
+        Audit();
+        Assert.Equal(SourceCpu(state), residency.Lifetime.CpuBytes);
+
+        void Audit() => Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [state], residency.AcceptedPlans),
+            residency.Lifetime.CpuBytes);
+    }
 }

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Render3D;
@@ -18,6 +19,9 @@ public sealed class NativeRoofSharedMembershipAdmissionTests
     public void MatchingPlanAndTwoRoofCohorts_KeepSharedMembershipAdmitted()
     {
         using var fixture = Create();
+        fixture.Document.Placements.Add(new MapPlacement { Id = "window-only", AssetId = "object",
+            Kind = "invented", NumericId = 3, X = -8, Y = 1, Z = -2 });
+        fixture.Document.NumericIdHighWaterMark = 3;
         var state = fixture.State(NativePresentationFixtures.Scope);
         var admission = new MapSceneAdmission(new());
         using var active = admission.Enter();
@@ -31,6 +35,7 @@ public sealed class NativeRoofSharedMembershipAdmissionTests
             using var cells = MapPlacementCellInventory.Capture(scene, routing);
             var cohorts = cells.Cells.Where(c => c.RoofEvaluation is not null).ToArray();
             Assert.Equal(2, cohorts.Length);
+            Assert.All(cohorts, c => Assert.NotEqual(scene.SurfaceView.Witness.SnapshotId, c.Scene.SurfaceView.Witness.SnapshotId));
             main = MapRoofEvaluationBuffer.Prepare(scene, admission).Buffer!;
             Assert.Equal(0, cohorts[0].RoofEvaluation!.Counts.FootprintCacheHits);
             Assert.Equal(1, cohorts[1].RoofEvaluation!.Counts.FootprintCacheHits);
@@ -45,7 +50,7 @@ public sealed class NativeRoofSharedMembershipAdmissionTests
                 Assert.Equal(shared, c.RoofEvaluation.Counts.SharedCapacityBytes);
             });
             // Two cell entries reach the same footprint. The collector owns it only once.
-            Assert.Equal(128 + 64 * 2 + cohorts.Sum(c => c.RetainedBytes) - shared,
+            Assert.Equal(128 + 64 * cells.Cells.Count + cells.Cells.Sum(c => c.RetainedBytes) - shared,
                 cells.PreparationOwnership!.Bytes);
             Assert.Equal(0, admission.WorkspaceBytes);
         }

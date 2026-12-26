@@ -13662,8 +13662,10 @@ it for posed surfaces than for unposed ones. A preparation whose workspace fits 
 refusal, which can name another limit.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
-Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,
-instance path, exact transform, lattice, ordered slots and compilation policy. Cells and frozen bound rows remain
+Footprint polygons share across acquired scopes when source generation, closure, footprint record and its version,
+lattice patch, frame, effective surface pose and ordered slots agree. `FootprintCacheHits` counts these matches.
+The lower preparation charge can fit `MaxPreparedBytes`, `MaxPlanBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` and proceed to publication or a later refusal. Cells and frozen bound rows remain
 private to each view, as do query registers and stamps. Cells outside footprints still prepare eagerly for indoor and
 portal consumers. Queries never grow geometry or request capacity.
 Buffer `RetainedBytes` is reachable inventory, including shared and borrowed obligations. Its sum across buffers can

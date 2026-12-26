@@ -1,0 +1,62 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace KhaozEngine.Tests.TileWorld.Saves;
+
+/// <summary>The answers of one run over saved worlds. A key answers once. Several cases can add at a time.</summary>
+internal sealed class SaveReceipt(Action<string, byte[]>? keep = null)
+{
+    /// <summary>The last part of a key whose answer belongs to one operating system.</summary>
+    public const string OwnSystem = "@system";
+
+    readonly SortedDictionary<string, string> _answers = new(StringComparer.Ordinal);
+    readonly List<string> _unavailable = [];
+
+    public IReadOnlyDictionary<string, string> Answers => _answers;
+
+    /// <summary>Cases that this system cannot build. The rows below them stay open.</summary>
+    public IReadOnlyList<string> Unavailable => _unavailable;
+
+    public void Add(string key, string answer)
+    {
+        lock (_answers)
+            if (!_answers.TryAdd(Escape(key), Escape(answer))) throw new InvalidOperationException($"{key} is answered twice");
+    }
+
+    public void CannotAnswer(string key) => _unavailable.Add(Escape(key));
+
+    public string Digest(byte[] bytes)
+    {
+        string hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        keep?.Invoke(hash, bytes);
+        return hash;
+    }
+
+    /// <summary>What a fixture holds: every row, but one digest for each step of a walk.</summary>
+    public static SortedDictionary<string, string> ForFixture(IReadOnlyDictionary<string, string> answers)
+    {
+        var rows = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        foreach (var step in answers.Where(row => !row.Key.EndsWith("/" + OwnSystem, StringComparison.Ordinal)).GroupBy(FixtureKey, StringComparer.Ordinal))
+            rows.Add(step.Key, step.Key.StartsWith("walks/", StringComparison.Ordinal)
+                ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Concat(step.Select(row => $"{row.Key}\t{row.Value}\n")))))[..32]
+                : step.Single().Value);
+        return rows;
+    }
+
+    static string FixtureKey(KeyValuePair<string, string> row) =>
+        row.Key.StartsWith("walks/", StringComparison.Ordinal) ? string.Join('/', row.Key.Split('/').Take(3)) : row.Key;
+
+    static string Escape(string text)
+    {
+        var escaped = new StringBuilder(text.Length);
+        foreach (char c in text)
+            if (c == '\\') escaped.Append(@"\\");
+            else if (c is >= ' ' and < '\u007f') escaped.Append(c);
+            else escaped.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:x4}");
+        return escaped.ToString();
+    }
+}

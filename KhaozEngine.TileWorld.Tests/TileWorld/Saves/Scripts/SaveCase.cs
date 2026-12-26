@@ -1,0 +1,160 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using KhaozEngine.TileWorld;
+
+namespace KhaozEngine.Tests.TileWorld.Saves;
+
+/// <summary>One script over folders of its own. It records what each save leaves on the disk.</summary>
+internal sealed partial class SaveCase
+{
+    static readonly DateTime Old = new(2001, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+
+    readonly SaveReceipt _receipt;
+    readonly string _key, _root;
+    readonly Dictionary<string, string> _known = new(StringComparer.Ordinal); // What a file holds, as long as its old time stands.
+
+    int _loads;
+
+    SaveCase(SaveReceipt receipt, string key, string root) => (_receipt, _key, _root) = (receipt, key, root);
+
+    public static void Run(SaveReceipt receipt, string scratch, string key, Action<SaveCase> script)
+    {
+        string root = Path.Combine(scratch, Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try { script(new SaveCase(receipt, key, root)); }
+        catch (Exception thrown) { receipt.Add($"{key}/script stopped", SaveRefusal.Describe(thrown, root)); }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); }
+            catch (Exception held) when (SaveRefusal.IsSystem(held)) { } // The owner of the scratch folder clears it too.
+        }
+    }
+
+    public string World => Folder("world");
+
+    public string Folder(string name) => Path.Combine(_root, name);
+
+    public string RegionFile(int rx, int rz, string folder = "world") => TileWorldFile.RegionPath(Folder(folder), new RegionCoord(rx, rz));
+
+    public string Manifest(string folder = "world") => TileWorldFile.ManifestPath(Folder(folder));
+
+    public void Answer(string step, string answer) => _receipt.Add($"{_key}/{step}", answer);
+
+    /// <summary>Runs an edit. Only a refusal gets a row, the save after it shows the rest.</summary>
+    public void Try(string step, Action edit)
+    {
+        try { edit(); }
+        catch (Exception thrown) { Refused($"{step}/edit", thrown); }
+    }
+
+    public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null) =>
+        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked);
+
+    public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
+        Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)));
+
+    /// <summary>Runs a save and records its answer and each file: new, written, left alone or deleted. Every file gets the
+    /// same old time first, so the clock has no say.</summary>
+    public void Watch(string step, string folder, Action save, Func<IDisposable>? blocked = null)
+    {
+        string root = Folder(folder);
+        var before = new HashSet<string>(StringComparer.Ordinal);
+        foreach (FileInfo file in Entries(root).OfType<FileInfo>())
+        {
+            before.Add(file.FullName);
+            if (file.LastWriteTimeUtc == Old) continue;
+            _known.Remove(file.FullName);
+            file.LastWriteTimeUtc = Old;
+        }
+        using (blocked?.Invoke())
+        {
+            try
+            {
+                save();
+                Answer(step, "saved");
+            }
+            catch (Exception thrown) { Refused(step, thrown); }
+        }
+        FileSystemInfo[] after = Entries(root);
+        HashSet<string?> filled = [.. after.Select(entry => Path.GetDirectoryName(entry.FullName))];
+        foreach (FileSystemInfo entry in after)
+        {
+            string name = $"{step}/{CallName().Replace(Relative(root, entry.FullName), ".one-call.tmp")}";
+            if (entry is not FileInfo file)
+            {
+                if (!filled.Contains(entry.FullName)) Answer(name + "/", "empty folder");
+                continue;
+            }
+            bool left = file.LastWriteTimeUtc == Old;
+            if (!left || !_known.ContainsKey(file.FullName)) _known[file.FullName] = Described(File.ReadAllBytes(file.FullName));
+            Answer(name, $"{(!before.Remove(file.FullName) ? "new" : left ? "left" : "written")} {_known[file.FullName]}");
+        }
+        foreach (string gone in before)
+        {
+            _known.Remove(gone);
+            Answer($"{step}/{Relative(root, gone)}", "deleted");
+        }
+    }
+
+    /// <summary>Records what a load says, and whether the loaded world saves to the same files.</summary>
+    public void Load(string step, string folder = "world")
+    {
+        try
+        {
+            TileWorldDocument doc = TileWorldFile.Load(Folder(folder));
+            string again = Folder($"again {_loads++}");
+            TileWorldFile.Save(doc, again, force: true);
+            Answer(step, $"loads {TileWorldHash.OfWorld(doc)}, saved again {Difference(Folder(folder), again)}");
+        }
+        catch (Exception thrown) { Refused(step, thrown); }
+    }
+
+    public void LoadPrefab(string step, string name = "prefab.json")
+    {
+        try
+        {
+            TilePrefab prefab = TilePrefabFile.Load(Path.Combine(Folder("prefabs"), name));
+            SavePrefab($"{step}, saved again", prefab, "again-" + name);
+        }
+        catch (Exception thrown) { Refused(step, thrown); }
+    }
+
+    void Refused(string step, Exception thrown)
+    {
+        Answer(step, SaveRefusal.Describe(thrown, _root));
+        if (SaveRefusal.IsSystem(thrown)) Answer($"{step}/{SaveReceipt.OwnSystem}", thrown.GetType().Name);
+    }
+
+    string Difference(string first, string second)
+    {
+        var left = Names(first);
+        string[] other = [.. left.Union(Names(second)).Order(StringComparer.Ordinal).Where(name => Content(first, name) != Content(second, name))];
+        return other.Length == 0 ? "the same" : "differs in " + string.Join(", ", other.Select(name => $"{name} ({Content(second, name)})"));
+    }
+
+    string Content(string root, string name)
+    {
+        string path = Path.Combine(root, name);
+        return File.Exists(path) ? Described(File.ReadAllBytes(path)) : "no file";
+    }
+
+    string Described(byte[] bytes) => string.Create(CultureInfo.InvariantCulture, $"{bytes.Length} {_receipt.Digest(bytes)}");
+
+    static FileSystemInfo[] Entries(string root)
+    {
+        FileSystemInfo[] found = Directory.Exists(root) ? new DirectoryInfo(root).GetFileSystemInfos("*", SearchOption.AllDirectories) : [];
+        foreach (FileSystemInfo entry in found) entry.Refresh(); // Windows lists the times of a folder's own table, which can lag.
+        return found;
+    }
+
+    static string[] Names(string root) => [.. Entries(root).OfType<FileInfo>().Select(file => Relative(root, file.FullName)).Order(StringComparer.Ordinal)];
+
+    static string Relative(string root, string path) => Path.GetRelativePath(root, path).Replace('\\', '/');
+
+    [GeneratedRegex(@"\.[0-9a-f]{32}\.tmp$", RegexOptions.CultureInvariant)]
+    private static partial Regex CallName();
+}

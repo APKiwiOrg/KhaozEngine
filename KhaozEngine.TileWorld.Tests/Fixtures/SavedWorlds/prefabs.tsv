@@ -1,0 +1,76 @@
+prefabs/made by hand/a folder below	saved
+prefabs/made by hand/a folder below/a/b/deep.json	new 118 884d03754bd6ff2e3bd5c89ca141768353cae527702413e83138e7ce668dc9db
+prefabs/made by hand/a folder below/again-prefab.json	left 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505
+prefabs/made by hand/a folder below/prefab.json	left 599 620cd700c16f4bd0d1ed17bfe14c26375adfc434d0da69bf14b1b0ba70bf7a00
+prefabs/made by hand/empty	saved
+prefabs/made by hand/empty loaded	refused TileWorldException Height=0 PrefabName= Reason=PrefabSizeNonPositive SourceName=/prefabs/prefab.json Width=0
+prefabs/made by hand/empty/prefab.json	new 114 475734a810a8df7e1152b65e10927c434047dc94eb8711b56ee745ecfe0168bd
+prefabs/made by hand/no prefab/edit	refused ArgumentNullException ParamName=prefab
+prefabs/made by hand/null lists	saved
+prefabs/made by hand/null lists loaded, saved again	saved
+prefabs/made by hand/null lists loaded, saved again/again-prefab.json	new 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505
+prefabs/made by hand/null lists loaded, saved again/prefab.json	left 76 4fb00b2e7ce89c505fac7d6b6b11b917b0ea3bf5f72c875256cf317a27d033e9
+prefabs/made by hand/null lists/prefab.json	written 76 4fb00b2e7ce89c505fac7d6b6b11b917b0ea3bf5f72c875256cf317a27d033e9
+prefabs/made by hand/null planes/edit	refused ArgumentNullException ParamName=source
+prefabs/made by hand/odd numbers	saved
+prefabs/made by hand/odd numbers loaded	refused TileWorldException Height=2147483647 PrefabName=odd Reason=PrefabSizeNonPositive SourceName=/prefabs/prefab.json Width=-1
+prefabs/made by hand/odd numbers/again-prefab.json	left 124 7291b474dad7d92784dee30d917f964489930ea4e9142818d274d308d5ffa505
+prefabs/made by hand/odd numbers/prefab.json	written 599 620cd700c16f4bd0d1ed17bfe14c26375adfc434d0da69bf14b1b0ba70bf7a00
+prefabs/only what was written/derived heights	saved
+prefabs/only what was written/derived heights/prefab.json	written 308 91b7776721b9b3553d015c2b8297fe06cb7288ed1ef42954e08d78b38d76b1e6
+prefabs/only what was written/loaded, saved again	saved
+prefabs/only what was written/loaded, saved again/again-prefab.json	new 308 91b7776721b9b3553d015c2b8297fe06cb7288ed1ef42954e08d78b38d76b1e6
+prefabs/only what was written/loaded, saved again/prefab.json	left 308 91b7776721b9b3553d015c2b8297fe06cb7288ed1ef42954e08d78b38d76b1e6
+prefabs/only what was written/no derived heights	saved
+prefabs/only what was written/no derived heights/prefab.json	written 182 c6c65c48e27203bb9c8dfee82e7dafa4c32cdc6438e29eb27a313d024b646a82
+prefabs/only what was written/no objects, no markers	saved
+prefabs/only what was written/no objects, no markers/prefab.json	new 237 d84707388cf1665d222d4958782f8d8aa887989b8d55b8307a4b1afec67580d6
+prefabs/stopped/a folder where the file has to go	refused by the system
+prefabs/stopped/a folder where the file has to go/prefab.json.tmp	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb
+prefabs/stopped/a folder where the file has to go/prefab.json/	empty folder
+prefabs/stopped/a folder where the first copy has to go	refused by the system
+prefabs/stopped/a folder where the first copy has to go/prefab.json	left 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb
+prefabs/stopped/a folder where the first copy has to go/prefab.json.tmp/	empty folder
+prefabs/stopped/after it is gone	saved
+prefabs/stopped/after it is gone/prefab.json	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb
+prefabs/stopped/after it is gone/prefab.json.tmp	deleted
+prefabs/stopped/first	saved
+prefabs/stopped/first/prefab.json	new 131 63ca93bdbd4c27341c0bb1966c55cc054cb1f58c94488654012c8da312b9c3a3
+prefabs/stopped/loaded, saved again	saved
+prefabs/stopped/loaded, saved again/again-prefab.json	new 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb
+prefabs/stopped/loaded, saved again/prefab.json	left 132 12284200512056a5f2e4b6ffb9fd61231d29a3f2fad12853bd1d2891d1a419fb
+prefabs/stopped/loaded, saved again/prefab.json.tmp/	empty folder
+prefabs/taken, turned, placed/loaded, saved again	saved
+prefabs/taken, turned, placed/loaded, saved again/again-prefab.json	new 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/loaded, saved again/prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/placed	saved
+prefabs/taken, turned, placed/placed at the edge	saved
+prefabs/taken, turned, placed/placed at the edge/regions/r_0_0.json	left 132484 2dd7b338a3109a5b3879adbead8ac334ba5b52a7381402b31912f1bc533292b3
+prefabs/taken, turned, placed/placed at the edge/regions/r_1_0.json	written 124638 98b4955c1833c03bc762fd0b61bbb52b634f2074e22fb205febc923d73df7186
+prefabs/taken, turned, placed/placed at the edge/world.json	written 2213 50245cf9dd289618978642ce00a66406aca5e4738e584cf92d69ff740f01bdfe
+prefabs/taken, turned, placed/placed outside	saved
+prefabs/taken, turned, placed/placed outside/edit	refused TileWorldException Reason=RegionMissing Region=(2, 0) TileX=128 TileZ=23
+prefabs/taken, turned, placed/placed outside/regions/r_0_0.json	left 132484 2dd7b338a3109a5b3879adbead8ac334ba5b52a7381402b31912f1bc533292b3
+prefabs/taken, turned, placed/placed outside/regions/r_1_0.json	left 124638 98b4955c1833c03bc762fd0b61bbb52b634f2074e22fb205febc923d73df7186
+prefabs/taken, turned, placed/placed outside/world.json	written 2213 50245cf9dd289618978642ce00a66406aca5e4738e584cf92d69ff740f01bdfe
+prefabs/taken, turned, placed/placed/regions/r_0_0.json	written 132484 2dd7b338a3109a5b3879adbead8ac334ba5b52a7381402b31912f1bc533292b3
+prefabs/taken, turned, placed/placed/regions/r_1_0.json	left 91384 8c7c08a4a219a6002fbc6d314bca66b2d1625ea661cc3de8f385e707e395b0ca
+prefabs/taken, turned, placed/placed/world.json	written 2213 1f7bd31f64c6eab0d7bfdd143ff6b233c65d960aa0d29237aa7a4fd77078bd78
+prefabs/taken, turned, placed/taken	saved
+prefabs/taken, turned, placed/taken/prefab.json	new 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 1	saved
+prefabs/taken, turned, placed/turned 1/again-prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 1/prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 1/turned-1.json	new 23692 57134798e19ce566e42b0635ecd3b38da9964bb5f6dab1bc6c8989ce23603c29
+prefabs/taken, turned, placed/turned 2	saved
+prefabs/taken, turned, placed/turned 2/again-prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 2/prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 2/turned-1.json	left 23692 57134798e19ce566e42b0635ecd3b38da9964bb5f6dab1bc6c8989ce23603c29
+prefabs/taken, turned, placed/turned 2/turned-2.json	new 24838 1d0b8a524c7793e7b0866af4a0592f9fad16dcc0cd350b3be7997c05b6ce62c6
+prefabs/taken, turned, placed/turned 3	saved
+prefabs/taken, turned, placed/turned 3/again-prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 3/prefab.json	left 22336 3af29bfd587ef57a3115d6281ac222356aa6fcb2c6ed2c892a3b1ed77375e9fb
+prefabs/taken, turned, placed/turned 3/turned-1.json	left 23692 57134798e19ce566e42b0635ecd3b38da9964bb5f6dab1bc6c8989ce23603c29
+prefabs/taken, turned, placed/turned 3/turned-2.json	left 24838 1d0b8a524c7793e7b0866af4a0592f9fad16dcc0cd350b3be7997c05b6ce62c6
+prefabs/taken, turned, placed/turned 3/turned-3.json	new 23393 eff05b064e2125e45e1e556eb04108bb3accb7148528a0f48ffbcac0ce674231
+prefabs/taken, turned, placed/world loaded	loads e7eae3bb855c705848a829565f971f6356b346ad7f3d84046a92d67da6d92b98, saved again the same

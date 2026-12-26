@@ -1,0 +1,635 @@
+rare/float/-0/cell, spacing and weight	saved
+rare/float/-0/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=-0 LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/-0/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-0/cell, spacing and weight/world.json	written 900 b1268e095783d32d31df3895f94d48a2faa2b01645bf3bd1115f7baefedae060
+rare/float/-0/cell/edit	refused TileClearanceArgumentException CellSize=-0 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/-0/clearance	saved
+rare/float/-0/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-0/clearance/world.json	written 1147 963522544aaad6b90cda2752527aeaaac6bf306781b637ef51726e11e189700a
+rare/float/-0/loaded	loads c079424989302db393d70c562ceb9ad070852ad848359c37ad56686e2f4409bb, saved again the same
+rare/float/-0/origin and root	saved
+rare/float/-0/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-0/origin and root/world.json	written 900 b1268e095783d32d31df3895f94d48a2faa2b01645bf3bd1115f7baefedae060
+rare/float/-0/plane height	saved
+rare/float/-0/plane height loaded	loads 25213a9aac90926ba76165c929862d319b2e275bc1e21a36e1733d1114c9e421, saved again the same
+rare/float/-0/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-0/plane height/world.json	written 396 93391c2a738108b9952ee17f4e2a9c2a5291d126e7038416628a58f30669f6f0
+rare/float/-0/scales, door and fade	saved
+rare/float/-0/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=-0 ScaleMin=-0
+rare/float/-0/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-0/scales, door and fade/world.json	written 900 b1268e095783d32d31df3895f94d48a2faa2b01645bf3bd1115f7baefedae060
+rare/float/-0/tile size	saved
+rare/float/-0/tile size loaded	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=-0
+rare/float/-0/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/-0/tile size/world.json	new 396 c14e7320a398f5d7ab0409856501500a1982bb6046fab353b81bbdf398c7a821
+rare/float/-1/cell, spacing and weight	saved
+rare/float/-1/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=-1 LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/-1/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-1/cell, spacing and weight/world.json	written 900 226e7c45fc465f0d3b63a06b9dd9c46c7d9dc2d59227ff2ac1ec3ecebf6e5dd7
+rare/float/-1/cell/edit	refused TileClearanceArgumentException CellSize=-1 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/-1/clearance	saved
+rare/float/-1/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-1/clearance/world.json	written 900 226e7c45fc465f0d3b63a06b9dd9c46c7d9dc2d59227ff2ac1ec3ecebf6e5dd7
+rare/float/-1/loaded	loads f2f082e05354079a79e9388ab88f45506c4515a0670a70f1b55e976dd1047a37, saved again the same
+rare/float/-1/origin and root	saved
+rare/float/-1/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-1/origin and root/world.json	written 900 226e7c45fc465f0d3b63a06b9dd9c46c7d9dc2d59227ff2ac1ec3ecebf6e5dd7
+rare/float/-1/plane height	saved
+rare/float/-1/plane height loaded	loads 05692d31a6d701fd6df42b470728a5d2a56508c85ad4070fcd40a44b07fc600f, saved again the same
+rare/float/-1/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-1/plane height/world.json	written 396 96146e973dd34314f7f7550aa49d9f4df8fff96df8817661649f2b6b255bd2ea
+rare/float/-1/scales, door and fade	saved
+rare/float/-1/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=-1 ScaleMin=-1
+rare/float/-1/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-1/scales, door and fade/world.json	written 900 226e7c45fc465f0d3b63a06b9dd9c46c7d9dc2d59227ff2ac1ec3ecebf6e5dd7
+rare/float/-1/tile size	saved
+rare/float/-1/tile size loaded	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=-1
+rare/float/-1/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/-1/tile size/world.json	new 396 154df56dc0140b6fbd53bef0d7869f56cabf414985112e254ff709e5d08b580c
+rare/float/-1/tolerance/edit	refused TileClearanceArgumentException Reason=ClearanceToleranceInvalid RuleName=a Tolerance=-1
+rare/float/-3.4028235E+38/cell, spacing and weight	saved
+rare/float/-3.4028235E+38/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=-3.4028235E+38 LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/-3.4028235E+38/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-3.4028235E+38/cell, spacing and weight/world.json	written 936 1d3aae9db22ead5aab6bbf04ea07eeb1e30c31a804b5dc390a9bcde1a54a0dba
+rare/float/-3.4028235E+38/cell/edit	refused TileClearanceArgumentException CellSize=-3.4028235E+38 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/-3.4028235E+38/clearance	saved
+rare/float/-3.4028235E+38/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-3.4028235E+38/clearance/world.json	written 936 1d3aae9db22ead5aab6bbf04ea07eeb1e30c31a804b5dc390a9bcde1a54a0dba
+rare/float/-3.4028235E+38/loaded	loads 183e3ab6cb04208240b5f60b79c22302e5061967018a18b8c1c0775b35f6ae6b, saved again the same
+rare/float/-3.4028235E+38/origin and root	saved
+rare/float/-3.4028235E+38/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-3.4028235E+38/origin and root/world.json	written 936 1d3aae9db22ead5aab6bbf04ea07eeb1e30c31a804b5dc390a9bcde1a54a0dba
+rare/float/-3.4028235E+38/plane height	saved
+rare/float/-3.4028235E+38/plane height loaded	loads f44fd873e9f31ca15f1a54a7f69d0a6b9d1b4cccd0a5469197f180293a2859f4, saved again the same
+rare/float/-3.4028235E+38/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-3.4028235E+38/plane height/world.json	written 408 adb17ac73b25395742a93e2cb63f1ed29a1fa40c4b02feaeea1748c0d10ed7a6
+rare/float/-3.4028235E+38/scales, door and fade	saved
+rare/float/-3.4028235E+38/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=-3.4028235E+38 ScaleMin=-3.4028235E+38
+rare/float/-3.4028235E+38/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/-3.4028235E+38/scales, door and fade/world.json	written 936 1d3aae9db22ead5aab6bbf04ea07eeb1e30c31a804b5dc390a9bcde1a54a0dba
+rare/float/-3.4028235E+38/tile size	saved
+rare/float/-3.4028235E+38/tile size loaded	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=-3.4028235E+38
+rare/float/-3.4028235E+38/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/-3.4028235E+38/tile size/world.json	new 408 e49ad49b3410c90a345c409976702334f74b4fa12d736cd5582887e893414821
+rare/float/-3.4028235E+38/tolerance/edit	refused TileClearanceArgumentException Reason=ClearanceToleranceInvalid RuleName=a Tolerance=-3.4028235E+38
+rare/float/0.1/cell, spacing and weight	saved
+rare/float/0.1/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.1/cell, spacing and weight/world.json	written 1389 b31e00b17eed713364ed23ffea74738f1e04070c7c5dd91f37d0f06ff40c966b
+rare/float/0.1/clearance	saved
+rare/float/0.1/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.1/clearance/world.json	written 2123 1262ce4a93bb36ac2a549ef32f865c63d5f9b361bd63d4d7c029f3a443ff0b3f
+rare/float/0.1/loaded	loads 63ad13945bbc15564f4e67550a0f7012dcf1608cf2d229d62efbca44e8e45df4, saved again the same
+rare/float/0.1/origin and root	saved
+rare/float/0.1/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.1/origin and root/world.json	written 905 daad147d04df068602c04460ee170e7de1d2fb7ecb07cdaf740132f26841ae66
+rare/float/0.1/plane height	saved
+rare/float/0.1/plane height loaded	loads 7511f4d6a437b8b6cf561349d9e0e2b1a54300c235efb399273487102868e766, saved again the same
+rare/float/0.1/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.1/plane height/world.json	written 397 8b39e6644ad5df471732d215c932ec73a026904e974737a8d9becaf7fe316301
+rare/float/0.1/scales, door and fade	saved
+rare/float/0.1/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.1/scales, door and fade/world.json	written 1875 f10b5cd76e8cd3e0d89601c2d004e22a90a8d03e8a07b7929a5a690886e3a6b5
+rare/float/0.1/tile size	saved
+rare/float/0.1/tile size loaded	loads 6c8e2c61e74719e499217f9c9e2618c8c10f5d40c384bbdb774042a354e34d59, saved again the same
+rare/float/0.1/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/0.1/tile size/world.json	new 397 4e9c0eaf3e0db7e6f93b8d678e5f8632c2c894e2656ae78fd5030a8e113bf011
+rare/float/0.33333334/cell, spacing and weight	saved
+rare/float/0.33333334/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.33333334/cell, spacing and weight/world.json	written 1431 3a624ff995ad4cc79f898660b8ff6c64a8eb6ebec558904025e4207c50d418a7
+rare/float/0.33333334/clearance	saved
+rare/float/0.33333334/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.33333334/clearance/world.json	written 2207 a3f5d99d14db312d535c61d3b5f862233cfa7ec82f5e17cd977abcf8780b2726
+rare/float/0.33333334/loaded	loads 5bfbc16a1c29d8a6f9fa8311e142b9f04a838c03b23b2119e1595404c3689779, saved again the same
+rare/float/0.33333334/origin and root	saved
+rare/float/0.33333334/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.33333334/origin and root/world.json	written 926 416bbb6428809b9db025f78e1042118387c20d0b3305f9fbedaa3543f8a0f267
+rare/float/0.33333334/plane height	saved
+rare/float/0.33333334/plane height loaded	loads cf07b11ba3ac9ba19a4a8bb25fe3d3d4cdbf1dc293eee1d91092d3a86e5f4031, saved again the same
+rare/float/0.33333334/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.33333334/plane height/world.json	written 404 5d445087785411768c37528ddbd66a4b65b02a13a0b0176eea7459b7f4969226
+rare/float/0.33333334/scales, door and fade	saved
+rare/float/0.33333334/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0.33333334/scales, door and fade/world.json	written 1945 24b5b48a8f0bbbf3d70a4142cf3ed95d2822260f03b01ed2a616baedaa40a006
+rare/float/0.33333334/tile size	saved
+rare/float/0.33333334/tile size loaded	loads 4b647c3c9a8ad30e65edb8409f902c6b136c232038a3e743ea4c16c77beb8996, saved again the same
+rare/float/0.33333334/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/0.33333334/tile size/world.json	new 404 1bcc0024238fa000f2fd51b975e1a5250de8598b055e5e1b71839b7dfe4d3d01
+rare/float/0/cell, spacing and weight	saved
+rare/float/0/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=0 LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/0/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0/cell, spacing and weight/world.json	written 899 c8aedf9f6336a2f37605c647500359aaea02875e9fde82cdba2ceee0856708da
+rare/float/0/cell/edit	refused TileClearanceArgumentException CellSize=0 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/0/clearance	saved
+rare/float/0/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0/clearance/world.json	written 1145 4add6c5ada6d06d97b15accb625cdcc3987751367551ee3db80ea6a8bc227408
+rare/float/0/loaded	loads 8682629ab5f2a959cdd2af15a8b66cd0d23fb0ac1071bd9050998f00827843aa, saved again the same
+rare/float/0/origin and root	saved
+rare/float/0/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0/origin and root/world.json	written 899 c8aedf9f6336a2f37605c647500359aaea02875e9fde82cdba2ceee0856708da
+rare/float/0/plane height	saved
+rare/float/0/plane height loaded	loads fe0e6a8058428a25e1a7b9760a540e8cb112ef4e97c30387ebb1eeebff0be788, saved again the same
+rare/float/0/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0/plane height/world.json	written 395 257e64f21147f0ceb7e6bcdf64acea3e26764887483e0bce1c0923a06a0f4cab
+rare/float/0/scales, door and fade	saved
+rare/float/0/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=0 ScaleMin=0
+rare/float/0/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/0/scales, door and fade/world.json	written 899 c8aedf9f6336a2f37605c647500359aaea02875e9fde82cdba2ceee0856708da
+rare/float/0/tile size	saved
+rare/float/0/tile size loaded	refused TileWorldException Field=tileSize Reason=ManifestTileSizeInvalid SourceName=/world/world.json TileSize=0
+rare/float/0/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/0/tile size/world.json	new 395 865ac5b99c2b97adb8659453766e8cd700de21ca9dc390e5ff03f26d94d06bec
+rare/float/1.1754944E-38/cell, spacing and weight	saved
+rare/float/1.1754944E-38/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.1754944E-38/cell, spacing and weight/world.json	written 1449 03689465144afc94d42308076a0e02c12fb261e946d4c59f667250ea07abe059
+rare/float/1.1754944E-38/cell/edit	refused TileClearanceArgumentException CellSize=1.1754944E-38 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/1.1754944E-38/clearance	saved
+rare/float/1.1754944E-38/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.1754944E-38/clearance/world.json	written 2233 9f9914975043068c4566125007cde163736095d0ccb2f416c8ac91aa20798925
+rare/float/1.1754944E-38/loaded	loads cd9f740716b1b42204e1a241c9bcdebb181cf8f6e438e4808381f64a66712067, saved again the same
+rare/float/1.1754944E-38/origin and root	saved
+rare/float/1.1754944E-38/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.1754944E-38/origin and root/world.json	written 935 b8554e27d4c871b6dcdae756baaafa5662c0150a8a74157cc38f1049725b5c39
+rare/float/1.1754944E-38/plane height	saved
+rare/float/1.1754944E-38/plane height loaded	loads 39ca8d00c6e26275b8a222dedbb0efa6f04dbf20f0c0e77d5a1412ee5f9c2983, saved again the same
+rare/float/1.1754944E-38/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.1754944E-38/plane height/world.json	written 407 5ec3161e2d360c96a61c058720cf1336d3888a67fce7e08395f537362bf6dd17
+rare/float/1.1754944E-38/scales, door and fade	saved
+rare/float/1.1754944E-38/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.1754944E-38/scales, door and fade/world.json	written 1975 f3b5ae215f94b3b9df9aeff987d26844de059931c22e16918d4c92f5ddbf8652
+rare/float/1.1754944E-38/tile size	saved
+rare/float/1.1754944E-38/tile size loaded	loads d6423c5989d5ad5180a9b0ef7088f4b5241254fc35abfe83791dbd0b50528236, saved again the same
+rare/float/1.1754944E-38/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/1.1754944E-38/tile size/world.json	new 407 6cddc7b0cf63de6681e76c562ae53331609c5f49350a4cb75432702748c0d7d8
+rare/float/1.5E-10/cell, spacing and weight	saved
+rare/float/1.5E-10/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.5E-10/cell, spacing and weight/world.json	written 1413 31b418fa9c1206f69dd009c0a40b5832c21d1153a90e52c6edd21dd239c6b788
+rare/float/1.5E-10/cell/edit	refused TileClearanceArgumentException CellSize=1.5E-10 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/1.5E-10/clearance	saved
+rare/float/1.5E-10/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.5E-10/clearance/world.json	written 2167 a894eea561147b948372e4b5d902db509b87db2fc41158e037c2ea58d529d7f3
+rare/float/1.5E-10/loaded	loads 9651e229028e5f9b7a521a1174e57c59c2854c37caef480f138ff6b88d112966, saved again the same
+rare/float/1.5E-10/origin and root	saved
+rare/float/1.5E-10/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.5E-10/origin and root/world.json	written 917 db383df351e744980697da823d0b94e3913986c84595b22e42bd4e5085c1abf9
+rare/float/1.5E-10/plane height	saved
+rare/float/1.5E-10/plane height loaded	loads 10b8aad9208a0dabb8c97250b68207745e4904de5b08d994de0b999433f9d274, saved again the same
+rare/float/1.5E-10/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.5E-10/plane height/world.json	written 401 3005fd73349b3ecd1c83603320aec02e82c6921f4b30b739ded79bd93690b16f
+rare/float/1.5E-10/scales, door and fade	saved
+rare/float/1.5E-10/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1.5E-10/scales, door and fade/world.json	written 1915 19c43193dc7c4b3ac6e2c081507fa8c9e0cd6ee70fa3b590ac46cd8b8dcfd2ed
+rare/float/1.5E-10/tile size	saved
+rare/float/1.5E-10/tile size loaded	loads c220231c1a69b9bb89cf4b9e0ba8f716a9673151b5a1dfdb333ee1dd06ce39be, saved again the same
+rare/float/1.5E-10/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/1.5E-10/tile size/world.json	new 401 faba69b3d73abc8907bb7ba5f7e39669378ae2a9263cc8fb216d0c9feee3a0a5
+rare/float/1/cell, spacing and weight	saved
+rare/float/1/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1/cell, spacing and weight/world.json	written 1377 8b6cd3295f24df0a28542d92661a7654b21d5c092cd573a9c3590053097b35d8
+rare/float/1/clearance	saved
+rare/float/1/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1/clearance/world.json	written 2099 2118d34d8ea208c7c03949f5cc27ef1d3b7fab4665c81273822b9000c66efc42
+rare/float/1/loaded	loads 6d75ae648cb09f9db4c913640e40f75b87b6a90d15007f44408f8a1577e2677f, saved again the same
+rare/float/1/origin and root	saved
+rare/float/1/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1/origin and root/world.json	written 899 b032cc8838027b6e9b621d3e0591d32cc677c2f48a549d5b567e6ba8fa81cbdb
+rare/float/1/plane height	saved
+rare/float/1/plane height loaded	loads 8b7a742a9000f5bc0d9d858d79d64a366c0554b2c4bbb1367493f99bbdb42291, saved again the same
+rare/float/1/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1/plane height/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/1/scales, door and fade	saved
+rare/float/1/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1/scales, door and fade/world.json	written 1855 646ab12533540ad829d71ee64fc83bbe90dc2b145bce87cf655bffd7e1ee6dcf
+rare/float/1/tile size	saved
+rare/float/1/tile size loaded	loads 29b92e15f109c0b8361731454acfc89c6addff986f85ea673f87936c3b4ef0cc, saved again the same
+rare/float/1/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/1/tile size/world.json	new 395 e77944ef04971886b828007909abc8060c43e054fd32e9a6da3361378b9ab998
+rare/float/123456.79/cell, spacing and weight	saved
+rare/float/123456.79/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/123456.79/cell, spacing and weight/world.json	written 1425 1b7af9689d8b43af7e0d7c35f41718476589d378a173111b07c7cc5ff3aeba4a
+rare/float/123456.79/cell/edit	refused TileClearanceArgumentException CellSize=123456.79 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/123456.79/clearance	saved
+rare/float/123456.79/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/123456.79/clearance/world.json	written 2189 004288da51068934f869eef505cc5318f476f7fb1dde92d16bace645ab50b2d9
+rare/float/123456.79/loaded	loads d3928d8cf623ef2a980e64c072b4a02f386b2386880a931b975ebd09f4dfc95a, saved again the same
+rare/float/123456.79/origin and root	saved
+rare/float/123456.79/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/123456.79/origin and root/world.json	written 923 1ed6d90e2dfab532c1584db6ce185abfedea0d6e984a7920ee1289d3d97877aa
+rare/float/123456.79/plane height	saved
+rare/float/123456.79/plane height loaded	loads 6e91167b35dfbdcbf5b72f6039e87040ff5a55a85a8c68fd6851b5caae8bb970, saved again the same
+rare/float/123456.79/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/123456.79/plane height/world.json	written 403 39cbd49f376765a110ee6b49f30da511b6e55dec073e9c186318ee38f5031db3
+rare/float/123456.79/scales, door and fade	saved
+rare/float/123456.79/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/123456.79/scales, door and fade/world.json	written 1935 557b80eccff930563a4ac7124ca6396d9a17e1cfa52a71cdd98dc137fc0544ab
+rare/float/123456.79/tile size	saved
+rare/float/123456.79/tile size loaded	loads 04f6a74824698bdfae0f180f431bd249553d14bacef027506a7186a5e2c5c824, saved again the same
+rare/float/123456.79/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/123456.79/tile size/world.json	new 403 5205a93f5b13f63988b664d288d344e86bb07e5d644bb6d170422bc507865d93
+rare/float/16777216/cell, spacing and weight	saved
+rare/float/16777216/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/16777216/cell, spacing and weight/world.json	written 1419 ab5d18043860a976a232d46075bd4b09979de8e5342115e1921a465d834840d4
+rare/float/16777216/cell/edit	refused TileClearanceArgumentException CellSize=16777216 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/16777216/clearance	saved
+rare/float/16777216/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/16777216/clearance/world.json	written 2178 1b2959061c8fa1c844aa365b090c9b0e7a388d636faabfae4baba812367c1daf
+rare/float/16777216/loaded	loads e806161ec703e1109013cbf97b6c0931e2f599492b4451dda668668b12ec82a0, saved again the same
+rare/float/16777216/origin and root	saved
+rare/float/16777216/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/16777216/origin and root/world.json	written 920 8206a978d1b2838551684eef239b525cb558355d80a486ecdbafc4e559308bbd
+rare/float/16777216/plane height	saved
+rare/float/16777216/plane height loaded	loads c7e9c862941994dd43129e0e6dab0d6348164697f5dba7a6fc077cb2e40f4863, saved again the same
+rare/float/16777216/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/16777216/plane height/world.json	written 402 958a47d0ea351feaa19a88f5397dd9df4a809dd00f59f3d64a7e3cdcc7d79d85
+rare/float/16777216/scales, door and fade	saved
+rare/float/16777216/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/16777216/scales, door and fade/world.json	written 1925 3d1d9333495b0702a75a0b001bd6d5eedcf60c09ffa0551f970501e30a7f5034
+rare/float/16777216/tile size	saved
+rare/float/16777216/tile size loaded	loads 5ff18d267a94085bbad6cc5a68393a6403025a6f172ea21ee8bd733573afdef3, saved again the same
+rare/float/16777216/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/16777216/tile size/world.json	new 402 e3fffad33f3d74e76843d8d951f046ac8e50c3231000fa2a50b493d912860cba
+rare/float/1E+21/cell, spacing and weight	saved
+rare/float/1E+21/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E+21/cell, spacing and weight/world.json	written 1401 e656569e1f594913105ea1b34e10e85f9684e2863d2a3c25299800058ad45585
+rare/float/1E+21/cell/edit	refused TileClearanceArgumentException CellSize=1E+21 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/1E+21/clearance	saved
+rare/float/1E+21/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E+21/clearance/world.json	written 2145 1f0d091787ae1fe847892e23a23b379bde5c3e6f99471ed70d5efa6f274233f0
+rare/float/1E+21/loaded	loads ad427149b9b4dc8415089cd3b91c539d42551afd321b12904fdfffd79223b062, saved again the same
+rare/float/1E+21/origin and root	saved
+rare/float/1E+21/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E+21/origin and root/world.json	written 911 cb702b1302e928dee685aa5cdf19ac07dc83a110c3c6fee6243c78c1eb37c6fe
+rare/float/1E+21/plane height	saved
+rare/float/1E+21/plane height loaded	loads ddb3c5ff5876ebaee2597ff475e97818034f93a894d56a255eb7f673c9af5070, saved again the same
+rare/float/1E+21/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E+21/plane height/world.json	written 399 c1890edae4f92c1a6fb2e3c90b617121007939c6f5123d19d3b632337e2056f2
+rare/float/1E+21/scales, door and fade	saved
+rare/float/1E+21/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E+21/scales, door and fade/world.json	written 1895 cbb01ed93b4338eee525670aea6ee62cb69944790927121e928b8a41c007e033
+rare/float/1E+21/tile size	saved
+rare/float/1E+21/tile size loaded	loads 4b967472415cff5752b39d00f1666704650a2daf1f8229937dfff37e2316456f, saved again the same
+rare/float/1E+21/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/1E+21/tile size/world.json	new 399 9c88ee4d570a812f1afec3e0a76a3b480b418ad2c32ff3b06c9db8a7372145fc
+rare/float/1E-07/cell, spacing and weight	saved
+rare/float/1E-07/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E-07/cell, spacing and weight/world.json	written 1401 fede73ec529ab7ebe8cf5bdb621d3c109243611fa68745842ab6fc0a72a2292b
+rare/float/1E-07/cell/edit	refused TileClearanceArgumentException CellSize=1E-07 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/1E-07/clearance	saved
+rare/float/1E-07/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E-07/clearance/world.json	written 2145 cd7281357fd1b796d1a72db80482df54d9b32163fffb3a64b2e2c5c631b05856
+rare/float/1E-07/loaded	loads 7336e34af90712633440c49a6c7dc52095e8fd096e02475138b02f950019f832, saved again the same
+rare/float/1E-07/origin and root	saved
+rare/float/1E-07/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E-07/origin and root/world.json	written 911 bc44f568d0d6b7b46556a327aa5a95dcd155cada432bb299a1f4024f64cb7d80
+rare/float/1E-07/plane height	saved
+rare/float/1E-07/plane height loaded	loads f0ddbbd2c2fea982f8dc963a66813f99ecc3225834fdc54ac1a026dfb79bf7cb, saved again the same
+rare/float/1E-07/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E-07/plane height/world.json	written 399 633ef21ab5182e50775a5817d65f80d5f3ceab0bbee3718fbf427e0b0a696b26
+rare/float/1E-07/scales, door and fade	saved
+rare/float/1E-07/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/1E-07/scales, door and fade/world.json	written 1895 c2aa40e75dcd292fc9d622ff61885d2b1b42abbef791a16ebe0e59ff30ef7d31
+rare/float/1E-07/tile size	saved
+rare/float/1E-07/tile size loaded	loads 036a7bd3213c3c6f0c8b9669a82602c793ea5254bd99d75bf98cf2cebdf5b7ce, saved again the same
+rare/float/1E-07/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/1E-07/tile size/world.json	new 399 43a6e87816d2efa71d0d74f6163701271bf6868e142fdb1d61c198f94036afb9
+rare/float/3.4028235E+38/cell, spacing and weight	saved
+rare/float/3.4028235E+38/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/3.4028235E+38/cell, spacing and weight/world.json	written 1449 cffc34bbc58b8aca200ba85bcdc4b581704f1019088cb31dae648001e79550da
+rare/float/3.4028235E+38/cell/edit	refused TileClearanceArgumentException CellSize=3.4028235E+38 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/3.4028235E+38/clearance	saved
+rare/float/3.4028235E+38/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/3.4028235E+38/clearance/world.json	written 2233 ccbe244614bbd09c2f7cd4d7dcdf52d7daaaeeb08e508a2513fba108a0133cf1
+rare/float/3.4028235E+38/loaded	loads 1ce2e85d21dafe0ff85363630195cf6c0faeb77e1e042530a84d2657f398db8b, saved again the same
+rare/float/3.4028235E+38/origin and root	saved
+rare/float/3.4028235E+38/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/3.4028235E+38/origin and root/world.json	written 935 7c28b987b8cb27230d7d873d2658731ff85312d224fc2ff815aecc8f6f4bdb2f
+rare/float/3.4028235E+38/plane height	saved
+rare/float/3.4028235E+38/plane height loaded	loads 96454bb18105efe2917a7ce06aa87c4dfa1448c77c3045b4ad4026cc277b9e51, saved again the same
+rare/float/3.4028235E+38/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/3.4028235E+38/plane height/world.json	written 407 edd74e9fb2c9d6d07f3eed8740db75047fcc5a4de13af65dc28dfcb24dc29a8d
+rare/float/3.4028235E+38/scales, door and fade	saved
+rare/float/3.4028235E+38/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/3.4028235E+38/scales, door and fade/world.json	written 1975 29af27eadda6c70de71b8745dc882dba5de311bd18503afa5e999449f931f5c7
+rare/float/3.4028235E+38/tile size	saved
+rare/float/3.4028235E+38/tile size loaded	loads 71544a0b45bf3fc702c511ba4a5eca23ff66d4bd9d616907f4b9c6952d7f6839, saved again the same
+rare/float/3.4028235E+38/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/3.4028235E+38/tile size/world.json	new 407 106745bcbaf2e3b71a9196db2fade90edfb18cac75eaf1efefac3e5cef11a4ed
+rare/float/9.999999E+20/cell, spacing and weight	saved
+rare/float/9.999999E+20/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/9.999999E+20/cell, spacing and weight/world.json	written 1443 03a3aaade9f2f6ddbb8743fbf182b4e19275cc4ea3b63a52066944a1175cf8e2
+rare/float/9.999999E+20/cell/edit	refused TileClearanceArgumentException CellSize=9.999999E+20 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/9.999999E+20/clearance	saved
+rare/float/9.999999E+20/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/9.999999E+20/clearance/world.json	written 2222 ce26979db09375c5cbc5d7547e67d05c9600f460a260114740624f6efeebf273
+rare/float/9.999999E+20/loaded	loads 4d093fde93e04c4a462d0cd4bba460d5e1255fca6d96b877a77baeeff13b7050, saved again the same
+rare/float/9.999999E+20/origin and root	saved
+rare/float/9.999999E+20/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/9.999999E+20/origin and root/world.json	written 932 46c55df346e15b7f013d3e9abe70ca8e2e2fe53bf78fb4dc0b49c8876003cb4f
+rare/float/9.999999E+20/plane height	saved
+rare/float/9.999999E+20/plane height loaded	loads d80c48e3626e8cd1a5bb04e8e6395d3a723f8e6504bd4a7651c3a11023f72a11, saved again the same
+rare/float/9.999999E+20/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/9.999999E+20/plane height/world.json	written 406 2d3b59273b790a13cad339909ced3b8f2a8728be6279aabd3eb427290d08c5b0
+rare/float/9.999999E+20/scales, door and fade	saved
+rare/float/9.999999E+20/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/9.999999E+20/scales, door and fade/world.json	written 1965 8a801e057343fa55e05497dfc1e56e0f6c79229299805bc36e1fd983acee2c1b
+rare/float/9.999999E+20/tile size	saved
+rare/float/9.999999E+20/tile size loaded	loads 7fafdb874348b9cfa3c5264b5813cb04a7be2957de6d5c4f6cfc14a560c8f2ef, saved again the same
+rare/float/9.999999E+20/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/9.999999E+20/tile size/world.json	new 406 27c8158fcedf30e45facdc69effa5aa13fd76bf474c4708234f9687c827bf58c
+rare/float/a high NaN/cell, spacing and weight	saved
+rare/float/a high NaN/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=NaN LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/a high NaN/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/a high NaN/cell, spacing and weight/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/a high NaN/cell/edit	refused TileClearanceArgumentException CellSize=NaN Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/a high NaN/clearance	saved
+rare/float/a high NaN/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/a high NaN/clearance/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/a high NaN/loaded	loads 8b7a742a9000f5bc0d9d858d79d64a366c0554b2c4bbb1367493f99bbdb42291, saved again the same
+rare/float/a high NaN/origin and root	saved
+rare/float/a high NaN/origin and root/edit	refused TileFoliageArgumentException LayerId=a OriginX=NaN OriginZ=NaN Reason=FoliageOriginNonFinite
+rare/float/a high NaN/origin and root/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/a high NaN/origin and root/world.json	new 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/a high NaN/plane height	refused ArgumentException
+rare/float/a high NaN/plane height loaded	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
+rare/float/a high NaN/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/a high NaN/scales, door and fade	saved
+rare/float/a high NaN/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=NaN ScaleMin=NaN
+rare/float/a high NaN/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/a high NaN/scales, door and fade/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/a high NaN/tile size	refused ArgumentException
+rare/float/a high NaN/tile size loaded	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
+rare/float/a high NaN/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/a high NaN/tolerance/edit	refused TileClearanceArgumentException Reason=ClearanceToleranceInvalid RuleName=a Tolerance=NaN
+rare/float/infinity/cell, spacing and weight	saved
+rare/float/infinity/cell, spacing and weight/edit	refused TileFoliageArgumentException CellSize=Infinity LayerId=b Reason=FoliageCellSizeInvalid
+rare/float/infinity/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/cell, spacing and weight/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/infinity/cell/edit	refused TileClearanceArgumentException CellSize=Infinity Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/infinity/clearance	saved
+rare/float/infinity/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/clearance/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/infinity/loaded	loads 8b7a742a9000f5bc0d9d858d79d64a366c0554b2c4bbb1367493f99bbdb42291, saved again the same
+rare/float/infinity/origin and root	saved
+rare/float/infinity/origin and root/edit	refused TileFoliageArgumentException LayerId=a OriginX=Infinity OriginZ=-Infinity Reason=FoliageOriginNonFinite
+rare/float/infinity/origin and root/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/origin and root/world.json	new 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/infinity/plane height	refused ArgumentException
+rare/float/infinity/plane height loaded	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
+rare/float/infinity/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/scales, door and fade	saved
+rare/float/infinity/scales, door and fade/edit	refused TileFoliageArgumentException LayerId=c Reason=FoliageScaleRangeInvalid ScaleMax=Infinity ScaleMin=Infinity
+rare/float/infinity/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/infinity/scales, door and fade/world.json	written 395 bd6162b0b14dff3930f6b9149e7e99f46227bc309e158ae296111e3ea52c235e
+rare/float/infinity/tile size	refused ArgumentException
+rare/float/infinity/tile size loaded	refused TileWorldException Reason=ManifestReadFailed SourceName=/world/world.json caused by the system
+rare/float/infinity/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/infinity/tolerance/edit	refused TileClearanceArgumentException Reason=ClearanceToleranceInvalid RuleName=a Tolerance=Infinity
+rare/float/smallest/cell, spacing and weight	saved
+rare/float/smallest/cell, spacing and weight/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/smallest/cell, spacing and weight/world.json	written 1401 6d9949c04323f3a230e8316f0b23b77c2e4322f24c71b05956a1b5f5a1f4c0fb
+rare/float/smallest/cell/edit	refused TileClearanceArgumentException CellSize=1E-45 Maximum=1 Minimum=0.02 Reason=ClearanceCellSizeOutsideRange
+rare/float/smallest/clearance	saved
+rare/float/smallest/clearance/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/smallest/clearance/world.json	written 2145 521f85e7a60f8803bc17b3819b751a64e87365fb12a6da4869ce465d6d4e63f9
+rare/float/smallest/loaded	loads 59abdfe0e101c18c4292240dab75d50a0f85302d50e5e9401f978ab455b9d43b, saved again the same
+rare/float/smallest/origin and root	saved
+rare/float/smallest/origin and root/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/smallest/origin and root/world.json	written 911 93bf7c496b14894388032c7837fa475083fe406b81f92d56416c72d48433f0c9
+rare/float/smallest/plane height	saved
+rare/float/smallest/plane height loaded	loads 2f9b9150b32ada991d7a2e7ab1876ac83dd8a60e99103920ebafbd9d9348403c, saved again the same
+rare/float/smallest/plane height/regions/r_0_0.json	written 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/smallest/plane height/world.json	written 399 fcc25b90a897233e8cf60a169c9304d8731efdce3b19c80a5f6dd25d145a3b3d
+rare/float/smallest/scales, door and fade	saved
+rare/float/smallest/scales, door and fade/regions/r_0_0.json	left 10992 9cc8d000548856eacb1371b6882dd0df3cbac11ec9494d0055799b793529cd5b
+rare/float/smallest/scales, door and fade/world.json	written 1895 5cb2b276038b331eb98cf431edd4e884ad91140cfa8c36f9699872d453a5a4b1
+rare/float/smallest/tile size	saved
+rare/float/smallest/tile size loaded	loads d131452d87bd12291ca50ac25b95ff985db296bfefe8cd7e31456737c0427993, saved again the same
+rare/float/smallest/tile size/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/float/smallest/tile size/world.json	new 399 1e3bba76bf1564d1d99f4b4daac1a9ba1aa3e40502f632bc76863d8a806dd80f
+rare/foliage integers/loaded	loads 865e06410c2638541f1970dc8f3394bdc20f715902cd3e6261003de400241bde, saved again the same
+rare/foliage integers/saved	saved
+rare/foliage integers/saved/regions/r_0_0.json	new 57 51357c71a0c15127fbabdd00c884c10788ab045b0299a3a438af3444a615b910
+rare/foliage integers/saved/world.json	new 1582 1c6fe5f09cb58db771491ecfcbdd95ebc27866e15556d2a6d447e937fa15b230
+rare/integers/-1	saved
+rare/integers/-1 loaded	loads c735d527489fd0f0ecaae06604b444b434cda2760758baaece0b965602dcaeef, saved again the same
+rare/integers/-1/regions/r_0_0.json	written 123 48ae30edad749e4abac1e2515f85b649684709f5260c20d75c363a3c7179b526
+rare/integers/-1/world.json	written 396 8622642bc09aef5aaa91c8582d15301fb4a48b30e2542ecba821f061a3b4f664
+rare/integers/-9223372036854775808	saved
+rare/integers/-9223372036854775808 loaded	loads a0ec9c05923eb06f849f1d09abeb1fccbe53d3cfa8a04683499036d78b50d7c4, saved again the same
+rare/integers/-9223372036854775808/regions/r_0_0.json	written 141 59b7bb7750060af946d04459d196c3de01eff4f710cd6c158a022ab191a2ce69
+rare/integers/-9223372036854775808/world.json	written 414 263fe64d3452c79291f2b0768ca79f7f10a45c4128a3b044efba2d6b5f149b37
+rare/integers/0	saved
+rare/integers/0 loaded	loads 73ddfabd15c5931185104bd5994331ab1bc01f62f6aff8379f05f4aaa4c427e4, saved again the same
+rare/integers/0/regions/r_0_0.json	new 122 633a8536235b09c273e9337374d36a1265bc5ee218054597d9a638c8d1017695
+rare/integers/0/world.json	new 395 7c695681c218de891a6687b847efc9c0be262e808550498f0dd23fc36035e479
+rare/integers/9007199254740993	saved
+rare/integers/9007199254740993 loaded	loads 4c24f03b689df59709f634e9277ede01be6f60bc9b556901d585f58741800bfd, saved again the same
+rare/integers/9007199254740993/regions/r_0_0.json	written 137 e5f0211de16b2f273a76f119b426617b72fd01b2f75383917ad23a47d108a44e
+rare/integers/9007199254740993/world.json	written 410 b29f5a08dddb746bdfb52bc1f6981a59c5340f241ede74ad185834fdcdbba711
+rare/integers/9223372036854775807	saved
+rare/integers/9223372036854775807 loaded	loads 717fb504e38042485ad2eea0d95e92634fa1c414cbd097c9383f30f1792cfd86, saved again the same
+rare/integers/9223372036854775807/regions/r_0_0.json	written 140 d7382de3be6b544d2040163286898983a4662333361972b99535f5a688ad7dbf
+rare/integers/9223372036854775807/world.json	written 413 7544072124bed13dce65d909fc9c9bbcde29739ce1106f5c529c8645780b4d46
+rare/integers/past the last id	saved
+rare/integers/past the last id/regions/r_0_0.json	written 225 6173c972c3b5f8cfe810b90b30637e8921fbc0c09fa62da8dd83d105fd3665b8
+rare/integers/past the last id/world.json	written 414 ba10b48688d3b4c9725828d00b146ba2c37bf6d941c3d25fa3dcdd71f588c5c9
+rare/layers/0 values/loaded	loads d36506afc91582070932c74ec74bf927c75e91dab9091a86b5ee99c97c39deac, saved again the same
+rare/layers/0 values/saved	saved
+rare/layers/0 values/saved/regions/r_0_0.json	new 62 11db7333570ddbbb9dc9e6cb2efc443df21aae6ae96bf4f24988c21852aa6193
+rare/layers/0 values/saved/world.json	new 398 32ca4762e5d74b96cb3e63f06031c38f6219e79bc1baebb9f1f3c0b77f93a41b
+rare/layers/1 values/loaded	refused TileWorldException ActualByteCount=2 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json
+rare/layers/1 values/saved	saved
+rare/layers/1 values/saved/regions/r_0_0.json	new 112 e88460650e277180cbe3352d09d061d22818883c553194a8e1abfafec4478721
+rare/layers/1 values/saved/world.json	new 398 fd70451727f5153c7349a77905474c30cd102863d35d24457053deeaad6075e8
+rare/layers/4095 values/loaded	refused TileWorldException ActualByteCount=8190 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json
+rare/layers/4095 values/saved	saved
+rare/layers/4095 values/saved/regions/r_0_0.json	new 27400 3bb1744ffc43eb0efcbf2355055305c8ac5aa59686b8132d0d28bd948c587d4a
+rare/layers/4095 values/saved/world.json	new 398 3f8591c60093361cfa6ca48a73e4168833d03de76997b035e67f48d340e2b9e1
+rare/layers/4097 values/loaded	refused TileWorldException ActualByteCount=8194 ExpectedByteCount=8192 LayerName=heights Plane=0 Reason=LayerByteCountMismatch SourceName=/world/regions/r_0_0.json
+rare/layers/4097 values/saved	saved
+rare/layers/4097 values/saved/regions/r_0_0.json	new 27420 af095b12e67b0a280b8bf814602feab90ab2640a5a613ab583f705f4c4b3b8ad
+rare/layers/4097 values/saved/world.json	new 398 c31a08f02777cec861fff7253499937ee95ed0b0c719e53717b75dd0d9c09ae0
+rare/layers/all the same/loaded	loads 6050f870a93e640de8d92e0afad81c6cb3041206dc2f540c7e793847afde9fc3, saved again the same
+rare/layers/all the same/saved	saved
+rare/layers/all the same/saved/regions/r_0_0.json	new 60250 41f754990230827e884fe89cc53d096b6ac4b4a7ba255656af60bd68673c0f17
+rare/layers/all the same/saved/world.json	new 398 6c4708ac410d03bce796b1ded3c875c1f7583bd7a8923bf5ec08db1065bdff30
+rare/layers/all zero/loaded	loads 19d71f5f34e38f717a8d6c22db2e72b3880eee1fd3670ab273ccad7779fec774, saved again the same
+rare/layers/all zero/saved	saved
+rare/layers/all zero/saved/regions/r_0_0.json	new 10996 d2be2c6692b0defa8636edc43aa82b1e2679ca37e948c8caf0db4f7b3738fec4
+rare/layers/all zero/saved/world.json	new 398 90c0cf83099f71021a3aa2fea30ff99ce293adf6a616949d8242658a498c1988
+rare/layers/every height/loaded	loads 4324cd34f4d5024748e0da27ab43a719b034644f9ae3007c356fcdaadedd0caf, saved again the same
+rare/layers/every height/saved	saved
+rare/layers/every height/saved/regions/r_0_0.json	new 11426 55d0e8b922d0049a2b12a7dab21d7370cb19eb6412c90dd33f5e89e3935f36fb
+rare/layers/every height/saved/world.json	new 398 623cd8c4733c2cb538a5adfbf333b314e28054642574030ed3611ed32fcf3fe4
+rare/layers/only above/loaded	loads 831ddd46cd74a2f9d4eb4115b30152ba78d60d900c2fd96893578b6744f10681, saved again the same
+rare/layers/only above/saved	saved
+rare/layers/only above/saved/regions/r_0_0.json	new 5544 dfe6a19b5b752674c6bc968dd77b1ea90d408e0d03bb5fc76bef8eedc4457898
+rare/layers/only above/saved/world.json	new 398 5643d98501254710cfc2c68863c5d95cd3c2edee873087bee3a692ed6c219532
+rare/layers/only the first/loaded	loads 4cedbe2c1371e2f79155c4c84247a666d2edddf80b87087bc2ba972d00f817db, saved again the same
+rare/layers/only the first/saved	saved
+rare/layers/only the first/saved/regions/r_0_0.json	new 38346 2e932aba24bdce5c2113588edfffacb51e60c96636327aa5ac28fbe0347e7836
+rare/layers/only the first/saved/world.json	new 398 e3d762c004a23b547e34860849664e6c804328413072052f942f648965875aa4
+rare/layers/only the last/loaded	loads 42f9f499b20d62485136e7840197e6600996111cb4924fa094dfd544125f8258, saved again the same
+rare/layers/only the last/saved	saved
+rare/layers/only the last/saved/regions/r_0_0.json	new 38346 4480a80d36e3c1e9f3134d20a06d1efa72c0163c56abc559efe5fd2c5d00d902
+rare/layers/only the last/saved/world.json	new 398 e62debf2b0dcadda7880531e3f47ff34080f0f7e8d0a9c4ac0fa1e6c3abcca39
+rare/rotations/loaded	loads 63f0ce8a2980df2218a2e2c070799ca1bfe874eb185ba4165705be4d67218cfa, saved again the same
+rare/rotations/saved	saved
+rare/rotations/saved/regions/r_0_0.json	new 473 79884e5bfb61fbc7b8d601559d65f631d89cee29511223eaf53bd0f00c6236cb
+rare/rotations/saved/world.json	new 395 1b3bb4132f921a74fa44fe31d3e2bfd47873990f23d52dd16523c6b99adce315
+rare/text/a high half alone/loaded	loads 1a9afe50d0a34722ad53ef0626ac52171967aeebcabdeb0459709abf5651951a, saved again the same
+rare/text/a high half alone/prefab	saved
+rare/text/a high half alone/prefab loaded, saved again	saved
+rare/text/a high half alone/prefab loaded, saved again/again-prefab.json	new 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a high half alone/prefab loaded, saved again/prefab.json	left 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a high half alone/prefab/prefab.json	new 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a high half alone/saved	saved
+rare/text/a high half alone/saved/regions/r_0_0.json	new 221 642b5ad49c1431388020fc373b68c9035649c7b426e6c1701fe70cad6aff27ae
+rare/text/a high half alone/saved/world.json	new 1391 70d3e8e0403c8bccd9388971960c17b8de3a2a7ab43efd3e230bba86ceec7490
+rare/text/a high half at the end/loaded	loads 6781734a18116c6af5eafeb14fe66c74c5dfcbaddb0c944455d24c48def477c7, saved again the same
+rare/text/a high half at the end/prefab	saved
+rare/text/a high half at the end/prefab loaded, saved again	saved
+rare/text/a high half at the end/prefab loaded, saved again/again-prefab.json	new 410 dedfed3b07c57568faad9c57895e70ba0783f35bb84746887ae672335c7fcb0b
+rare/text/a high half at the end/prefab loaded, saved again/prefab.json	left 410 dedfed3b07c57568faad9c57895e70ba0783f35bb84746887ae672335c7fcb0b
+rare/text/a high half at the end/prefab/prefab.json	new 410 dedfed3b07c57568faad9c57895e70ba0783f35bb84746887ae672335c7fcb0b
+rare/text/a high half at the end/saved	saved
+rare/text/a high half at the end/saved/regions/r_0_0.json	new 216 05ca71d9b99e632598c852014167d3aefc333000654b4c6f250ea9aab93e907d
+rare/text/a high half at the end/saved/world.json	new 1379 144ffe70316051bc8da3e57bf2d852cad949072bfcd8db00df5029ed813e818d
+rare/text/a low half alone/loaded	loads 1a9afe50d0a34722ad53ef0626ac52171967aeebcabdeb0459709abf5651951a, saved again the same
+rare/text/a low half alone/prefab	saved
+rare/text/a low half alone/prefab loaded, saved again	saved
+rare/text/a low half alone/prefab loaded, saved again/again-prefab.json	new 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a low half alone/prefab loaded, saved again/prefab.json	left 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a low half alone/prefab/prefab.json	new 414 55acd650271fad4ef017ba775929eda0c4872b771740d6d44f371653dfc14c9c
+rare/text/a low half alone/saved	saved
+rare/text/a low half alone/saved/regions/r_0_0.json	new 221 642b5ad49c1431388020fc373b68c9035649c7b426e6c1701fe70cad6aff27ae
+rare/text/a low half alone/saved/world.json	new 1391 70d3e8e0403c8bccd9388971960c17b8de3a2a7ab43efd3e230bba86ceec7490
+rare/text/cjk/loaded	loads e7505052b62c850550ed48160eb6f56838107512bd346bf0a7186bdca18789e3, saved again the same
+rare/text/cjk/prefab	saved
+rare/text/cjk/prefab loaded, saved again	saved
+rare/text/cjk/prefab loaded, saved again/again-prefab.json	new 454 697e638b3f996a46fb193424bc17eb085df60f4044de5e459e5171d4e1f2a5c4
+rare/text/cjk/prefab loaded, saved again/prefab.json	left 454 697e638b3f996a46fb193424bc17eb085df60f4044de5e459e5171d4e1f2a5c4
+rare/text/cjk/prefab/prefab.json	new 454 697e638b3f996a46fb193424bc17eb085df60f4044de5e459e5171d4e1f2a5c4
+rare/text/cjk/saved	saved
+rare/text/cjk/saved/regions/r_0_0.json	new 271 9cf74985a2922fd6b0d9a4129ae02b92c16a1ef442edc068d05d2282fe748f1d
+rare/text/cjk/saved/world.json	new 1511 a45a6b47469b7c284e801076ced0546fd1fdcd6848a80b54cdc9f90083dd4d69
+rare/text/controls/loaded	loads 104e2be991e85abd3137fcfe662efd85aa087210f952cb8310dc9338e1bf3fec, saved again the same
+rare/text/controls/prefab	saved
+rare/text/controls/prefab loaded, saved again	saved
+rare/text/controls/prefab loaded, saved again/again-prefab.json	new 1074 c2f2918ece56f0ffbc737b64c404325859faf7a0dd6814169f65100d4a5d9931
+rare/text/controls/prefab loaded, saved again/prefab.json	left 1074 c2f2918ece56f0ffbc737b64c404325859faf7a0dd6814169f65100d4a5d9931
+rare/text/controls/prefab/prefab.json	new 1074 c2f2918ece56f0ffbc737b64c404325859faf7a0dd6814169f65100d4a5d9931
+rare/text/controls/saved	saved
+rare/text/controls/saved/regions/r_0_0.json	new 1046 97aa6eba3b38772e29893cca7aab66f61c81240b22cb696af0144f02535b087a
+rare/text/controls/saved/world.json	new 3371 9d1c275863d38d3117174bc8620d62b3ba9ceff335d3046e5a7419362d905b30
+rare/text/delete and high controls/loaded	loads 269429a99e9659111365acd9d5372be5ba589b4b546578428fdac8462a71510c, saved again the same
+rare/text/delete and high controls/prefab	saved
+rare/text/delete and high controls/prefab loaded, saved again	saved
+rare/text/delete and high controls/prefab loaded, saved again/again-prefab.json	new 478 6ee955638b9f9c63a83ecb9358b6232f0a6bd7290ec175c05b3f6e2de53c4659
+rare/text/delete and high controls/prefab loaded, saved again/prefab.json	left 478 6ee955638b9f9c63a83ecb9358b6232f0a6bd7290ec175c05b3f6e2de53c4659
+rare/text/delete and high controls/prefab/prefab.json	new 478 6ee955638b9f9c63a83ecb9358b6232f0a6bd7290ec175c05b3f6e2de53c4659
+rare/text/delete and high controls/saved	saved
+rare/text/delete and high controls/saved/regions/r_0_0.json	new 301 f89b0f377bb54752dfc00f41dcdc86a8a4b607e49ee40779fb3c094caade2af8
+rare/text/delete and high controls/saved/world.json	new 1583 c26928792f8200b357c37fe55ff9fc7a079b67136a00cc1e45403193fb9b354f
+rare/text/emoji/loaded	loads cda28c385ec6f49cf3fa1ca15c0fccc50dbd3b6c6d8ee21671efa4e437fea9e1, saved again the same
+rare/text/emoji/prefab	saved
+rare/text/emoji/prefab loaded, saved again	saved
+rare/text/emoji/prefab loaded, saved again/again-prefab.json	new 554 a23026cd19557c43ca909ffb80c589b1a1edd7c27ffb19e6b81ae1cf7f76f5c6
+rare/text/emoji/prefab loaded, saved again/prefab.json	left 554 a23026cd19557c43ca909ffb80c589b1a1edd7c27ffb19e6b81ae1cf7f76f5c6
+rare/text/emoji/prefab/prefab.json	new 554 a23026cd19557c43ca909ffb80c589b1a1edd7c27ffb19e6b81ae1cf7f76f5c6
+rare/text/emoji/saved	saved
+rare/text/emoji/saved/regions/r_0_0.json	new 396 feb7ad2e548952341d61b0caf530ececde037aa1e53d08dd9dffeaf8bd085bc1
+rare/text/emoji/saved/world.json	new 1811 cd2270f4f3815b23218a2d9e1949d77b40b7e309f362570db86902100253c947
+rare/text/halves the wrong way round/loaded	loads 672bfd458b41ace2c44081f17a4078eb6f8164a136c1d10509623739209a68b5, saved again the same
+rare/text/halves the wrong way round/prefab	saved
+rare/text/halves the wrong way round/prefab loaded, saved again	saved
+rare/text/halves the wrong way round/prefab loaded, saved again/again-prefab.json	new 430 82741a7b091afb9a9cf5957a36ca48e2c8973971f14997aa5e356267b46bc0a8
+rare/text/halves the wrong way round/prefab loaded, saved again/prefab.json	left 430 82741a7b091afb9a9cf5957a36ca48e2c8973971f14997aa5e356267b46bc0a8
+rare/text/halves the wrong way round/prefab/prefab.json	new 430 82741a7b091afb9a9cf5957a36ca48e2c8973971f14997aa5e356267b46bc0a8
+rare/text/halves the wrong way round/saved	saved
+rare/text/halves the wrong way round/saved/regions/r_0_0.json	new 241 2f829a0af1832049e4bc9fedb5b5f8d1eafde50eed1a17c9e6e09ec84778045e
+rare/text/halves the wrong way round/saved/world.json	new 1439 ce926c7ee60de5a0fd3e454810667246cd5e2cf5688345ca7f53879471374d66
+rare/text/latin/loaded	loads 7027a39e212dc5ed60736586b39722c8b407d9f0b280c14da87b54f6ad274799, saved again the same
+rare/text/latin/prefab	saved
+rare/text/latin/prefab loaded, saved again	saved
+rare/text/latin/prefab loaded, saved again/again-prefab.json	new 510 c22e0471f87ed372838958c3e1606dc80ba69b9a9e58dd8e0cd8e6957a7435cc
+rare/text/latin/prefab loaded, saved again/prefab.json	left 510 c22e0471f87ed372838958c3e1606dc80ba69b9a9e58dd8e0cd8e6957a7435cc
+rare/text/latin/prefab/prefab.json	new 510 c22e0471f87ed372838958c3e1606dc80ba69b9a9e58dd8e0cd8e6957a7435cc
+rare/text/latin/saved	saved
+rare/text/latin/saved/regions/r_0_0.json	new 341 2825e90360ad1d597080ce75b227a9ec5b254c1781ebd99b08fb7e8b9a649af9
+rare/text/latin/saved/world.json	new 1679 26fd1eb85e78b9e5617dcfccb6b67cb547ee2a82ae9a5f5607a4bb55015a90b3
+rare/text/long/loaded	loads 782b61796260b51ebbcc3beeadad591b5328115466814d3e8b1a5374a3503c36, saved again the same
+rare/text/long/mesh root/edit	refused TileClearanceArgumentException MeshRoot=90000 letters a6e1c16434598612f1c6dbf4f6a8577e922ff4da1a7b28208a77c78d144c0dac Reason=ClearanceMeshRootBackslash
+rare/text/long/prefab	saved
+rare/text/long/prefab loaded, saved again	saved
+rare/text/long/prefab loaded, saved again/again-prefab.json	new 936382 f8d4bb8a685396dc101ea0dab71757d8068f48767ca5726f4123b63242426b85
+rare/text/long/prefab loaded, saved again/prefab.json	left 936382 f8d4bb8a685396dc101ea0dab71757d8068f48767ca5726f4123b63242426b85
+rare/text/long/prefab/prefab.json	new 936382 f8d4bb8a685396dc101ea0dab71757d8068f48767ca5726f4123b63242426b85
+rare/text/long/saved	saved
+rare/text/long/saved/regions/r_0_0.json	new 1170181 4c7e36e57de1e7ab1fd501356db2afe30917b807522eae8f464efce3860a37bf
+rare/text/long/saved/world.json	new 2575299 e94274bd9e6590f89e2a60a87384b34cde7664f7ce0de453a7c00bf096a9958f
+rare/text/noncharacters/loaded	loads eb8e65f29c3869f04c99274ff8d5cb5880f08b94690a4dcc810783e8530e5c7d, saved again the same
+rare/text/noncharacters/prefab	saved
+rare/text/noncharacters/prefab loaded, saved again	saved
+rare/text/noncharacters/prefab loaded, saved again/again-prefab.json	new 478 a25d30a7a23b2a4f5e43db3ab7e564bd280dda932c0d3f1bdbd657944e3c752a
+rare/text/noncharacters/prefab loaded, saved again/prefab.json	left 478 a25d30a7a23b2a4f5e43db3ab7e564bd280dda932c0d3f1bdbd657944e3c752a
+rare/text/noncharacters/prefab/prefab.json	new 478 a25d30a7a23b2a4f5e43db3ab7e564bd280dda932c0d3f1bdbd657944e3c752a
+rare/text/noncharacters/saved	saved
+rare/text/noncharacters/saved/regions/r_0_0.json	new 301 e1707393efead485e9c1e68fa724e9831ae0645f133794bb0420510667bdf6b9
+rare/text/noncharacters/saved/world.json	new 1583 e76d876ff06e92e6a951dd2d944b68449e520d113a4b5a68b480fd7a0bf09e10
+rare/text/nothing/empty	saved
+rare/text/nothing/empty/regions/r_0_0.json	new 179 bf9c50ce702786d25eb355be6a03a5443376a099c41464eacb0b2d04e8730198
+rare/text/nothing/empty/world.json	new 516 81449d0e0750a182abf2590e126006556ef2e1026d7c0e837cb749a297d901b2
+rare/text/nothing/null	saved
+rare/text/nothing/null loaded	refused TileWorldException Field=id Reason=ManifestIdMissing SourceName=/world/world.json
+rare/text/nothing/null/regions/r_0_0.json	written 223 65f22b3bf58dfff211bc112ecc75755e83eb889c20428ed029025d6065687400
+rare/text/nothing/null/world.json	written 493 2e81ac7462ec4c3c893868da64942cc1ed01f80740c74476fca8806120ef42c3
+rare/text/one letter/loaded	loads c23a6c8c7a23c31bad3e54d42e0c702ad24672b7a2bab19f319d4e6dacb5a292, saved again the same
+rare/text/one letter/prefab	saved
+rare/text/one letter/prefab loaded, saved again	saved
+rare/text/one letter/prefab loaded, saved again/again-prefab.json	new 386 855ed58944c55bd73969964e3e391c743bdf7452dcaf7e98558000e5ba8c13d5
+rare/text/one letter/prefab loaded, saved again/prefab.json	left 386 855ed58944c55bd73969964e3e391c743bdf7452dcaf7e98558000e5ba8c13d5
+rare/text/one letter/prefab/prefab.json	new 386 855ed58944c55bd73969964e3e391c743bdf7452dcaf7e98558000e5ba8c13d5
+rare/text/one letter/saved	saved
+rare/text/one letter/saved/regions/r_0_0.json	new 186 01416b606cc71e83dfb084476b5863cb17ca496a34eb2228a77dc5101966a47d
+rare/text/one letter/saved/world.json	new 1307 e0be95e8ad8382a3c7ac42a829a4b63a4a1f8d05d77b07c567c3da3fcabf2755
+rare/text/quotes and markup/loaded	loads 1070f5f02174ef9fff3b08accca69bfa9e780f95828ee263dfec6ca394f73f60, saved again the same
+rare/text/quotes and markup/prefab	saved
+rare/text/quotes and markup/prefab loaded, saved again	saved
+rare/text/quotes and markup/prefab loaded, saved again/again-prefab.json	new 562 215cc871be6b2bcc89bbbd4b5ed49dc1ff988927f1bbabc993a7f7cf89940b9a
+rare/text/quotes and markup/prefab loaded, saved again/prefab.json	left 562 215cc871be6b2bcc89bbbd4b5ed49dc1ff988927f1bbabc993a7f7cf89940b9a
+rare/text/quotes and markup/prefab/prefab.json	new 562 215cc871be6b2bcc89bbbd4b5ed49dc1ff988927f1bbabc993a7f7cf89940b9a
+rare/text/quotes and markup/saved	saved
+rare/text/quotes and markup/saved/regions/r_0_0.json	new 406 8fb22a1b23ad2030829641319993947fd0d1a4fb9c2498f5570e118562cc050a
+rare/text/quotes and markup/saved/world.json	new 1835 9b4f3e70e8d4c03a3ff3a197e6bd2a1eedb93f4dad1bddf3beabcc0386cefa89
+rare/text/right to left/loaded	loads 59690bcad2938efa8f8a8841cbe662b3ee30309529aa1852d1a3a199fcfec163, saved again the same
+rare/text/right to left/prefab	saved
+rare/text/right to left/prefab loaded, saved again	saved
+rare/text/right to left/prefab loaded, saved again/again-prefab.json	new 454 94be7b98f337fa392acd6f85223b95dbf6aff00b5f8780ff6fc5fd1fee336898
+rare/text/right to left/prefab loaded, saved again/prefab.json	left 454 94be7b98f337fa392acd6f85223b95dbf6aff00b5f8780ff6fc5fd1fee336898
+rare/text/right to left/prefab/prefab.json	new 454 94be7b98f337fa392acd6f85223b95dbf6aff00b5f8780ff6fc5fd1fee336898
+rare/text/right to left/saved	saved
+rare/text/right to left/saved/regions/r_0_0.json	new 271 ee5b8f615e04a31f9f37f23f11a5dd2e20e78fff2b1b39d970e6be860cbb2cdb
+rare/text/right to left/saved/world.json	new 1511 4641f7871cfa6ce759ccd748998ec72e13e879abe27f41e747904e0153267263
+rare/text/slashes/loaded	loads a0c0e6e449fddb402924289a476e959b6f7298a11c3cb83ca01783b7f62322e6, saved again the same
+rare/text/slashes/mesh root/edit	refused TileClearanceArgumentException MeshRoot=\\a\\\\b/c Reason=ClearanceMeshRootRooted
+rare/text/slashes/prefab	saved
+rare/text/slashes/prefab loaded, saved again	saved
+rare/text/slashes/prefab loaded, saved again/again-prefab.json	new 422 aac557584a4ab27f9254922b1b2c5f72c76805b5903ec5a274408f8a0710ec16
+rare/text/slashes/prefab loaded, saved again/prefab.json	left 422 aac557584a4ab27f9254922b1b2c5f72c76805b5903ec5a274408f8a0710ec16
+rare/text/slashes/prefab/prefab.json	new 422 aac557584a4ab27f9254922b1b2c5f72c76805b5903ec5a274408f8a0710ec16
+rare/text/slashes/saved	saved
+rare/text/slashes/saved/regions/r_0_0.json	new 231 b68fded016f46ac6634604eb80eaeaa9903c34dbd20ae8e5666bdb0e20fc9a6e
+rare/text/slashes/saved/world.json	new 1409 0f938fe87d12df81b4f461b0eb3af15feef9d5b2584c54d3f5907fa42a561082
+rare/text/spaces and separators/loaded	loads c1a079f4e46ac8a487f3d28b62e7a4863d1fb30ffd031fd5f94ca0d14f8f7efa, saved again the same
+rare/text/spaces and separators/prefab	saved
+rare/text/spaces and separators/prefab loaded, saved again	saved
+rare/text/spaces and separators/prefab loaded, saved again/again-prefab.json	new 510 c1d27137180b37ccd74c5806115801401c4867869e008e9172e828674d95c6e7
+rare/text/spaces and separators/prefab loaded, saved again/prefab.json	left 510 c1d27137180b37ccd74c5806115801401c4867869e008e9172e828674d95c6e7
+rare/text/spaces and separators/prefab/prefab.json	new 510 c1d27137180b37ccd74c5806115801401c4867869e008e9172e828674d95c6e7
+rare/text/spaces and separators/saved	saved
+rare/text/spaces and separators/saved/regions/r_0_0.json	new 341 8664c4a182d80849ed623dd53620256b0de7bf71d746a039d9c023be252e9d75
+rare/text/spaces and separators/saved/world.json	new 1679 64e93b8892f524d6fd3c307d58d83a88f26d7e4d1c1cf150ee3214aa67c5e23b
+rare/text/two names that become one/loaded	loads 9ea1a65d76888a57c5974646e8a96cf09f5e69783aad9e7814be493416a520ec, saved again differs in world.json (480 82247777278972628b168d328beb7de3fb3eadd3932fedd9b2ef6226bafd9471)
+rare/text/two names that become one/saved	saved
+rare/text/two names that become one/saved/regions/r_0_0.json	new 138 830c48a674e6a7cf39697b8eb62af4f0ca92b876298ed4315e5276cd7bcbc5df
+rare/text/two names that become one/saved/world.json	new 563 443884dec61e251fbfad21afe74a9fd6c68f72ff6ad29f1aef4c8e9a96a333c4

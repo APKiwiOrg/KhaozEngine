@@ -1,0 +1,286 @@
+refused/a marker that is null/into a new folder	refused NullReferenceException
+refused/a marker that is null/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/a marker that is null/over the last save	refused NullReferenceException
+refused/a marker that is null/over the last save, all	refused NullReferenceException
+refused/a marker that is null/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a marker that is null/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/a marker that is null/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a marker that is null/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a marker that is null/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/a marker that is null/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a marker that is null/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/a marker that is null/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a marker that is null/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a marker that is null/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/a marker that is null/repaired	saved
+refused/a marker that is null/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/a marker that is null/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/a marker that is null/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/a marker that is null/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/a marker that is null/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/a marker that is null/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/an object that is null/into a new folder	refused NullReferenceException
+refused/an object that is null/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/an object that is null/over the last save	refused NullReferenceException
+refused/an object that is null/over the last save, all	refused NullReferenceException
+refused/an object that is null/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/an object that is null/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/an object that is null/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/an object that is null/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/an object that is null/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/an object that is null/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/an object that is null/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/an object that is null/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/an object that is null/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/an object that is null/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/an object that is null/repaired	saved
+refused/an object that is null/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/an object that is null/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/an object that is null/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/an object that is null/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/an object that is null/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/an object that is null/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/arguments/a blank folder name	refused ArgumentException ParamName=directory
+refused/arguments/a file where the folder has to go/edit	refused by the system
+refused/arguments/an empty folder name	refused ArgumentException ParamName=directory
+refused/arguments/no folder	refused ArgumentNullException ParamName=directory
+refused/arguments/no world	refused ArgumentNullException ParamName=doc
+refused/fewer planes than the regions/into a new folder	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=1 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/fewer planes than the regions/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/fewer planes than the regions/over the last save	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=1 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/fewer planes than the regions/over the last save, all	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=1 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/fewer planes than the regions/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/fewer planes than the regions/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/fewer planes than the regions/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/fewer planes than the regions/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/fewer planes than the regions/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/fewer planes than the regions/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/fewer planes than the regions/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/fewer planes than the regions/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/fewer planes than the regions/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/fewer planes than the regions/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/fewer planes than the regions/repaired	saved
+refused/fewer planes than the regions/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/fewer planes than the regions/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/fewer planes than the regions/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/fewer planes than the regions/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/fewer planes than the regions/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/fewer planes than the regions/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/foliage above the last plane/into a new folder	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/foliage above the last plane/loaded	loads 82231492919eba56de2855713d0179ce67530a5e06698e21f3b72a911f50fee0, saved again the same
+refused/foliage above the last plane/over the last save	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/foliage above the last plane/over the last save, all	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/foliage above the last plane/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/foliage above the last plane/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/foliage above the last plane/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/foliage above the last plane/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/foliage above the last plane/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/foliage above the last plane/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/foliage above the last plane/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/foliage above the last plane/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/foliage above the last plane/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/foliage above the last plane/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/foliage above the last plane/repaired	saved
+refused/foliage above the last plane/repaired/regions/	empty folder
+refused/foliage above the last plane/repaired/regions/r_-1_0.json	deleted
+refused/foliage above the last plane/repaired/regions/r_0_0.json	deleted
+refused/foliage above the last plane/repaired/regions/r_0_1.json	deleted
+refused/foliage above the last plane/repaired/regions/r_1_0.json	deleted
+refused/foliage above the last plane/repaired/world.json	written 1519 bedd94af1554e4d238eed93c8b75dcc49dbf32e051a95d157ade24519f2300eb
+refused/foliage above the last plane/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/marker above the last plane/into a new folder	refused TileWorldException MarkerName=marker -1 0 0 Plane=2147483647 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker above the last plane/over the last save	refused TileWorldException MarkerName=marker -1 0 0 Plane=2147483647 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker above the last plane/over the last save, all	refused TileWorldException MarkerName=marker -1 0 0 Plane=2147483647 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker above the last plane/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker above the last plane/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker above the last plane/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker above the last plane/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker above the last plane/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker above the last plane/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker above the last plane/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker above the last plane/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker above the last plane/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker above the last plane/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker above the last plane/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/marker below the ground/into a new folder	refused TileWorldException MarkerName=marker -1 0 0 Plane=-1 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker below the ground/over the last save	refused TileWorldException MarkerName=marker -1 0 0 Plane=-1 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker below the ground/over the last save, all	refused TileWorldException MarkerName=marker -1 0 0 Plane=-1 PlaneCount=2 Reason=RegionMarkerPlaneOutsideRange Region=(-1, 0)
+refused/marker below the ground/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker below the ground/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker below the ground/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker below the ground/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker below the ground/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker below the ground/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker below the ground/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker below the ground/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker below the ground/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker below the ground/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker below the ground/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/marker beside its region/into a new folder	refused TileWorldException MarkerName=marker -1 0 0 Reason=RegionMarkerOutsideBounds Region=(-1, 0) Tile=(0, 46, p1)
+refused/marker beside its region/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again differs in world.json (2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae)
+refused/marker beside its region/over the last save	refused TileWorldException MarkerName=marker -1 0 0 Reason=RegionMarkerOutsideBounds Region=(-1, 0) Tile=(0, 46, p1)
+refused/marker beside its region/over the last save, all	refused TileWorldException MarkerName=marker -1 0 0 Reason=RegionMarkerOutsideBounds Region=(-1, 0) Tile=(0, 46, p1)
+refused/marker beside its region/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker beside its region/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker beside its region/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker beside its region/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker beside its region/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker beside its region/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker beside its region/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/marker beside its region/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker beside its region/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker beside its region/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/marker beside its region/repaired	saved
+refused/marker beside its region/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/marker beside its region/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/marker beside its region/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/marker beside its region/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/marker beside its region/repaired/world.json	written 2820 1fe349b1be17c81095f0526bcde5d35660c89ff805975bd9614b72cbd2c84f51
+refused/marker beside its region/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/more planes than the regions/into a new folder	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=3 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/more planes than the regions/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/more planes than the regions/over the last save	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=3 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/more planes than the regions/over the last save, all	refused TileWorldException ActualPlaneCount=2 ExpectedPlaneCount=3 Reason=RegionPlaneCountMismatch Region=(0, 0)
+refused/more planes than the regions/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/more planes than the regions/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/more planes than the regions/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/more planes than the regions/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/more planes than the regions/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/more planes than the regions/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/more planes than the regions/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/more planes than the regions/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/more planes than the regions/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/more planes than the regions/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/more planes than the regions/repaired	saved
+refused/more planes than the regions/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/more planes than the regions/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/more planes than the regions/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/more planes than the regions/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/more planes than the regions/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/more planes than the regions/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/no plane/into a new folder	refused TileFoliageArgumentException LayerId=grass Plane=0 PlaneCount=0 Reason=FoliagePlaneOutsideWorld
+refused/no plane/over the last save	refused TileFoliageArgumentException LayerId=grass Plane=0 PlaneCount=0 Reason=FoliagePlaneOutsideWorld
+refused/no plane/over the last save, all	refused TileFoliageArgumentException LayerId=grass Plane=0 PlaneCount=0 Reason=FoliagePlaneOutsideWorld
+refused/no plane/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/no plane/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/no plane/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/no plane/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/no plane/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/no plane/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/no plane/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/no plane/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/no plane/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/no plane/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/no plane/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/object above the last plane/into a new folder	refused TileWorldException ArchetypeId=crate ObjectId=19 Plane=2 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 1)
+refused/object above the last plane/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/object above the last plane/over the last save	refused TileWorldException ArchetypeId=crate ObjectId=19 Plane=2 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 1)
+refused/object above the last plane/over the last save, all	refused TileWorldException ArchetypeId=crate ObjectId=19 Plane=2 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 1)
+refused/object above the last plane/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object above the last plane/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object above the last plane/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object above the last plane/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object above the last plane/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object above the last plane/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object above the last plane/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object above the last plane/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object above the last plane/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object above the last plane/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object above the last plane/repaired	saved
+refused/object above the last plane/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object above the last plane/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/object above the last plane/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object above the last plane/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object above the last plane/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/object above the last plane/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/object below the ground/into a new folder	refused TileWorldException ArchetypeId=corner ObjectId=1 Plane=-1 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 0)
+refused/object below the ground/over the last save	refused TileWorldException ArchetypeId=corner ObjectId=1 Plane=-1 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 0)
+refused/object below the ground/over the last save, all	refused TileWorldException ArchetypeId=corner ObjectId=1 Plane=-1 PlaneCount=2 Reason=RegionObjectPlaneOutsideRange Region=(0, 0)
+refused/object below the ground/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object below the ground/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object below the ground/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object below the ground/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object below the ground/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object below the ground/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object below the ground/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object below the ground/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object below the ground/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object below the ground/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object below the ground/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/object beside its region/into a new folder	refused TileWorldException ArchetypeId=wall ObjectId=7 Reason=RegionObjectOutsideBounds Region=(1, 0) Tile=(63, 32, p0)
+refused/object beside its region/loaded	loads 1952b7eda6ac4763d1a3d7524b990117888ea047bff0a85f8f9c7dfc8a954ada, saved again the same
+refused/object beside its region/over the last save	refused TileWorldException ArchetypeId=wall ObjectId=7 Reason=RegionObjectOutsideBounds Region=(1, 0) Tile=(63, 32, p0)
+refused/object beside its region/over the last save, all	refused TileWorldException ArchetypeId=wall ObjectId=7 Reason=RegionObjectOutsideBounds Region=(1, 0) Tile=(63, 32, p0)
+refused/object beside its region/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object beside its region/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object beside its region/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object beside its region/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object beside its region/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object beside its region/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object beside its region/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object beside its region/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object beside its region/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object beside its region/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object beside its region/repaired	saved
+refused/object beside its region/repaired/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object beside its region/repaired/regions/r_0_0.json	written 51450 d36ce30d415bea260ebf1a1716f05fd9764cab0e05be8a0812a057df7ff9606d
+refused/object beside its region/repaired/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object beside its region/repaired/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object beside its region/repaired/world.json	written 2821 85c0e37966634c02ca834fb54858314927d384f9be8d194999b8373bb0bfe0ae
+refused/object beside its region/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/object north of its region/into a new folder	refused TileWorldException ArchetypeId=corner ObjectId=1 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(5, 64, p0)
+refused/object north of its region/over the last save	refused TileWorldException ArchetypeId=corner ObjectId=1 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(5, 64, p0)
+refused/object north of its region/over the last save, all	refused TileWorldException ArchetypeId=corner ObjectId=1 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(5, 64, p0)
+refused/object north of its region/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object north of its region/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object north of its region/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object north of its region/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object north of its region/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object north of its region/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/object north of its region/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/object north of its region/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/object north of its region/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/object north of its region/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/object north of its region/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/several faults in a region, objects first/into a new folder	refused TileWorldException ArchetypeId=fence ObjectId=2 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(99, 11, p9)
+refused/several faults in a region, objects first/over the last save	refused TileWorldException ArchetypeId=fence ObjectId=2 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(99, 11, p9)
+refused/several faults in a region, objects first/over the last save, all	refused TileWorldException ArchetypeId=fence ObjectId=2 Reason=RegionObjectOutsideBounds Region=(0, 0) Tile=(99, 11, p9)
+refused/several faults in a region, objects first/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults in a region, objects first/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults in a region, objects first/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults in a region, objects first/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults in a region, objects first/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults in a region, objects first/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults in a region, objects first/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults in a region, objects first/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults in a region, objects first/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults in a region, objects first/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults in a region, objects first/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/several faults, foliage first/into a new folder	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/several faults, foliage first/over the last save	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/several faults, foliage first/over the last save, all	refused TileFoliageArgumentException LayerId=high Plane=1 PlaneCount=1 Reason=FoliagePlaneOutsideWorld
+refused/several faults, foliage first/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults, foliage first/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults, foliage first/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults, foliage first/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults, foliage first/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults, foliage first/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults, foliage first/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults, foliage first/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults, foliage first/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults, foliage first/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults, foliage first/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same
+refused/several faults, the first region added/into a new folder	refused TileWorldException MarkerName=marker 1 0 0 Reason=RegionMarkerOutsideBounds Region=(1, 0) Tile=(0, 1, p1)
+refused/several faults, the first region added/over the last save	refused TileWorldException MarkerName=marker 1 0 0 Reason=RegionMarkerOutsideBounds Region=(1, 0) Tile=(0, 1, p1)
+refused/several faults, the first region added/over the last save, all	refused TileWorldException MarkerName=marker 1 0 0 Reason=RegionMarkerOutsideBounds Region=(1, 0) Tile=(0, 1, p1)
+refused/several faults, the first region added/over the last save, all/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults, the first region added/over the last save, all/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults, the first region added/over the last save, all/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults, the first region added/over the last save, all/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults, the first region added/over the last save, all/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults, the first region added/over the last save/regions/r_-1_0.json	left 67886 ff53f3540e3221f54db8cdd1a8491b8f38308b480125ef1526cc356075ca5350
+refused/several faults, the first region added/over the last save/regions/r_0_0.json	left 51450 8a458528275b4f6a786e110854d401a31b061d332248c374d946c114559a6cd4
+refused/several faults, the first region added/over the last save/regions/r_0_1.json	left 53219 d36a7082b9f19258f88b277ae658f4005faa0618e471f2ae62515750f2a031e3
+refused/several faults, the first region added/over the last save/regions/r_1_0.json	left 67954 7d566f3333dd5c5b5787c3fe311dcda270df7c65c36997785e729f81e52c2ae1
+refused/several faults, the first region added/over the last save/world.json	left 2821 73a46a51912f56e97b538cdbe3fe878e3d417808f241310c211e33311f8b286b
+refused/several faults, the first region added/still loads	loads c634c1dfaebaa7e760393124cc5c996448118a76673dd63ec980e32f2d980882, saved again the same

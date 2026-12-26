@@ -95,7 +95,7 @@ void point_shadow_foliage::add_plants(point_caster_index& index) {
 point_shadow_foliage::caster point_shadow_foliage::at(uint32_t number) const noexcept {
     const auto& plant = plants_[number - first_number_];
     const auto& patch = patches_[plant.patch];
-    return {patch.patch().mesh_key, patch.batch.rest->plants()[plant.index]};
+    return {patch.mesh.token, patch.batch.rest->plants()[plant.index]};
 }
 
 point_shadow_foliage::row point_shadow_foliage::add_row(std::span<const uint32_t> numbers, uint32_t light) {

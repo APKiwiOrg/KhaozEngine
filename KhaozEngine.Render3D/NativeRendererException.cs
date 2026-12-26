@@ -140,6 +140,7 @@ public enum NativeRendererAssetField : uint
     Bytes,
     ByteCount,
     Reference,
+    WaterDomainBytes,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>

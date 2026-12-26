@@ -19,7 +19,7 @@ void require_key(const khaoz_assets_publish_desc& desc, bool named) {
 } // namespace
 
 resource_token asset_store::begin_staged(const khaoz_assets_staged_desc& desc) {
-    require_field(desc.kind == KHAOZ_ASSETS_MESH || desc.water_domain_bytes == 0, KHAOZ_ASSETS_VERTEX_BYTES, 0,
+    require_field(desc.kind == KHAOZ_ASSETS_MESH || desc.water_domain_bytes == 0, KHAOZ_ASSETS_WATER_DOMAIN_BYTES, 0,
                   desc.water_domain_bytes);
     switch (desc.kind) {
     case KHAOZ_ASSETS_TEXTURE:
@@ -86,7 +86,7 @@ resource_token asset_store::begin_mesh(const khaoz_assets_mesh_desc& desc, uint3
     mesh.streams.push_back({KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, desc.outline_bytes});
     mesh.streams.push_back({KHAOZ_ASSETS_STREAM_INDICES, desc.index_bytes});
     if (water_domain_bytes != 0) {
-        static_cast<void>(water_domain_triangles(water_domain_bytes));
+        static_cast<void>(water_domain_triangles(water_domain_bytes, KHAOZ_ASSETS_WATER_DOMAIN_BYTES));
         mesh.streams.push_back({KHAOZ_ASSETS_STREAM_WATER_DOMAIN, water_domain_bytes});
     }
     for (auto& stream : mesh.streams)

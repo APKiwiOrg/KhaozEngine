@@ -94,7 +94,8 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_OFFSET = 49,
     KHAOZ_ASSETS_BYTES = 50,
     KHAOZ_ASSETS_BYTE_COUNT = 51,
-    KHAOZ_ASSETS_REFERENCE = 52
+    KHAOZ_ASSETS_REFERENCE = 52,
+    KHAOZ_ASSETS_WATER_DOMAIN_BYTES = 53 /* Of a staged mesh. The call that attaches a domain names VERTEX_BYTES. */
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */

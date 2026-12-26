@@ -75,6 +75,7 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_BYTES = 50,
     KHAOZ_ASSETS_BYTE_COUNT = 51,
     KHAOZ_ASSETS_REFERENCE = 52,
+    KHAOZ_ASSETS_WATER_DOMAIN_BYTES = 53,
 }
 
 internal enum khaoz_assets_reason

@@ -37,8 +37,6 @@ class cascade_foliage {
     void draw(pass_context& context, uint32_t cascade);
     void keep_calls(pass_context& context) const;
     void publish() noexcept;
-    // A kept set holds its texture, so nothing keeps one while the sun casts no shadow.
-    void forget_cutouts() noexcept { cutouts_.clear(); }
     void discard() noexcept;
     void abandon() noexcept;
 
@@ -49,14 +47,6 @@ class cascade_foliage {
         gfx::set_handle slots;
     };
 
-    // Outlives the record that made it while a cutout with this albedo casts.
-    struct cutout {
-        uint64_t albedo;
-        gfx::owned_handle<gfx::object_kind::resource_set> set;
-        bool used;
-        bool recorded;
-    };
-
     void use_program(pass_context& context, const mesh_view& mesh);
 
     const foliage_upload& uploads_;
@@ -65,7 +55,6 @@ class cascade_foliage {
     std::array<frustum_planes, KHAOZ_RENDER_MAX_CASCADES> volumes_{};
     // The solid program, then the one that cuts out. A program that nothing draws has no pipeline.
     std::array<program, 2> programs_{};
-    std::vector<cutout> cutouts_;
     std::vector<khaoz_render_foliage_call> calls_;
     bool casts_{};
     bool holds_{}; // The atlas shows plants.

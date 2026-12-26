@@ -3,6 +3,7 @@
 #include "render/frame_recording.hpp"
 #include "render/frustum_planes.hpp"
 #include "render/point_shadow_casters.hpp"
+#include "render/point_shadow_schedule.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <doctest/doctest.h>
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <limits>
+#include <map>
 #include <span>
 #include <vector>
 
@@ -74,16 +76,23 @@ class grove {
         grow(turf, KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT);
     }
 
-    void grow(uint64_t key, uint32_t program = KHAOZ_ASSETS_PROGRAM_MODEL) const {
+    void grow(uint64_t key, uint32_t program = KHAOZ_ASSETS_PROGRAM_MODEL, std::array<float, 3> tip = {}) {
         std::array<std::array<float, 16>, 3> corners{};
         corners[0][0] = corners[0][1] = corners[0][2] = -0.5F;
         corners[1][0] = corners[1][1] = corners[1][2] = 0.5F;
+        std::ranges::copy(tip, corners[2].begin());
         auto desc = mesh_request(program == KHAOZ_ASSETS_PROGRAM_MODEL ? material_ : 0);
         desc.vertices = corners.data();
         desc.program = program;
         desc.caller_key = key;
-        khaoz_render_resource_token mesh{};
-        ok(khaoz_assets_mesh_create(scene_.renderer, &desc, &mesh, nullptr));
+        ok(khaoz_assets_mesh_create(scene_.renderer, &desc, &meshes_[key], nullptr));
+    }
+
+    // Another outline in the same bounds takes over the key.
+    void reshape(uint64_t key) {
+        ok(khaoz_assets_mesh_unpublish(scene_.renderer, meshes_.at(key), nullptr));
+        ok(khaoz_assets_release(scene_.renderer, meshes_.at(key), nullptr));
+        grow(key, KHAOZ_ASSETS_PROGRAM_MODEL, {0.5F, -0.5F, 0});
     }
 
     khaoz_render_resource_token plant(const planting& plants) {
@@ -121,6 +130,7 @@ class grove {
   private:
     assets_fixture scene_;
     khaoz_render_resource_token material_{};
+    std::map<uint64_t, khaoz_render_resource_token> meshes_;
     uint64_t key_{};
 };
 
@@ -130,6 +140,7 @@ class lamp {
     lamp() {
         source_.light.shadow_mode = KHAOZ_RENDER_POINT_SHADOW_STATIC;
         source_.light.position_radius[3] = 6.0F;
+        history_.slots.install(1);
     }
 
     uint64_t signature(const grove& scene, std::span<const casting_patch> plants) {
@@ -153,6 +164,18 @@ class lamp {
         return {seen, casters_.foliage().add_row(numbers, 0).count};
     }
 
+    // The rows that one more record draws again.
+    std::size_t redrawn(const grove& scene, std::span<const casting_patch> plants) {
+        khaoz_render_point_shadow_settings settings{};
+        settings.enabled = 1;
+        settings.static_budget = 1;
+        casters_.collect({}, plants, scene.assets(), {});
+        schedule_.prepare(history_, {}, settings, std::span{&source_, 1}, casters_, 0, {});
+        schedule_.finish();
+        history_ = schedule_.history();
+        return schedule_.rows().size();
+    }
+
     // Where the draws of the last row start in the buffer of their batch.
     std::vector<uint32_t> starts(std::size_t draws) {
         std::vector<uint32_t> first;
@@ -164,6 +187,8 @@ class lamp {
   private:
     point_shadow_source source_{};
     point_shadow_casters casters_;
+    point_shadow_schedule schedule_;
+    point_shadow_history history_;
 };
 
 // Notes whether a frame has plants to upload.
@@ -315,12 +340,12 @@ TEST_SUITE("RenderPointCasterIndex") {
             using row = std::array<std::size_t, 2>;
             using places = std::vector<uint32_t>;
             const std::array shrubs{scene.submit(batch, {0, 2}), scene.submit(batch, {3, 1})};
-            CHECK(light.row(scene, shrubs, wide) == row{3, 1});
+            REQUIRE(light.row(scene, shrubs, wide) == row{3, 1});
             CHECK(light.starts(1) == places{0});
             // The moss gets its mesh after its batch, and then stands between the shrubs.
             scene.grow(moss);
             const std::array plants{shrubs[0], scene.submit(batch, {2, 1}), shrubs[1]};
-            CHECK(light.row(scene, plants, wide) == row{4, 3});
+            REQUIRE(light.row(scene, plants, wide) == row{4, 3});
             CHECK(light.starts(3) == places{0, 2, 3});
 
             auto passes = pass_list{};
@@ -386,6 +411,16 @@ TEST_SUITE("RenderPointCasterIndex") {
             CHECK(known(planted(shrub, {1, next_up(2), 50}, 0.25F), 3) != still);
             CHECK(known(planted(fern, {1, 2, 50}, 0.25F), 3) != still);
             CHECK(light.signature(scene, {}) != still);
+
+            const auto redrawn = [&] {
+                const auto patch = scene.submit(calm, {0, 3});
+                return light.redrawn(scene, std::span{&patch, 1});
+            };
+            REQUIRE(redrawn() == 1);
+            CHECK(redrawn() == 0);
+            scene.reshape(shrub);
+            CHECK(redrawn() == 1);
+            CHECK(redrawn() == 0);
         }
         device.verify_and_close();
     }

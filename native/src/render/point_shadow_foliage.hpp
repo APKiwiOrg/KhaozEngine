@@ -23,7 +23,7 @@ class point_shadow_foliage {
 
     // All that the map of a light knows of a plant.
     struct caster {
-        uint64_t mesh_key;
+        resource_token mesh; // Not its key, which can move to another mesh between two records.
         const plant_transform& transform;
     };
 

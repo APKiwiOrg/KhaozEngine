@@ -160,7 +160,7 @@ The last reference retires the native texture through the host-aware queue.
 A mirrored mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
 A texture unloaded ahead of its dependent meshes stays resident until those meshes retire, and with it
-the reservation of the admitted upload that made it. The managed renderer destroys such a texture at once.
+the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.
 
 `LoadSkinnedMesh` and both `CreateSkinnedMeshView` overloads mirror a skinned mesh with its maps, and its
 views share its vertices and material as they do in the managed renderer. A load that native refuses
@@ -203,8 +203,8 @@ unloaded keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
 caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
 
-Textures with other mip policies and progressive
-uploads still load through their existing paths.
+Textures with other mip policies and admitted uploads of ground or prepared foliage
+still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
 The native frame draws rigid and skinned meshes with material maps and directional cascaded shadows,

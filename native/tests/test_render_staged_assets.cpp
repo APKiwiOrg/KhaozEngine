@@ -454,7 +454,10 @@ TEST_SUITE("RenderStagedAssets") {
             CHECK(mesh_refuses([](auto& desc, auto&) { desc.program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE; },
                                KHAOZ_ASSETS_PROGRAM) == values{0, KHAOZ_ASSETS_PROGRAM_GROUND_TILE});
             CHECK(mesh_refuses([](auto&, auto& staged) { staged.water_domain_bytes = 60; },
-                               KHAOZ_ASSETS_VERTEX_BYTES) == values{64, 60});
+                               KHAOZ_ASSETS_WATER_DOMAIN_BYTES) == values{64, 60});
+            auto wet = request(KHAOZ_ASSETS_TRANSFER);
+            wet.water_domain_bytes = 64;
+            CHECK(begin_refuses(wet, KHAOZ_ASSETS_WATER_DOMAIN_BYTES) == values{0, 64});
             auto surface = material_request();
             auto staged = request(KHAOZ_ASSETS_MATERIAL);
             staged.material = &surface;

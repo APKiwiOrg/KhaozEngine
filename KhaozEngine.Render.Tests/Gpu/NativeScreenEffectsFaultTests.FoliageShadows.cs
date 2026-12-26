@@ -58,7 +58,8 @@ public sealed partial class NativeScreenEffectsFaultTests
             if (renderer == RendererKind.Native)
             {
                 if (!refuse) Assert.Equal(new(0, (uint)buffers, (uint)sets, (uint)pipelines), made);
-                Assert.Equal((objects with { DescriptorSets = objects.DescriptorSets + (uint)sets }, live + (uint)buffers),
+                // The set of the cutout leaves with its record.
+                Assert.Equal((objects with { DescriptorSets = objects.DescriptorSets + (lamp ? 0u : (uint)sets - 1) }, live + (uint)buffers),
                     (rig.Live(), rig.LiveBuffers()));
             }
             Assert.Equal(lamp ? (0, FlowerBed.Patches * 6) : (FlowerBed.Patches * 2, 0),
@@ -68,14 +69,8 @@ public sealed partial class NativeScreenEffectsFaultTests
             var result = (byte[])[.. rig.Pixels(), .. System.Runtime.InteropServices.MemoryMarshal.AsBytes(Map().AsSpan())];
             // The buffer of the resting plants leaves with their batch.
             bed.Clear();
-            scene.Post.Quality.Shadows.Mode = ShadowMode.Off;
             SettleOn(rig, () => bed.Draw(casting: false, planted: false));
             if (renderer == RendererKind.Native && lamp) Assert.Equal(live - 2, rig.LiveBuffers());
-            // The sun went out while the cutout still cast, and nothing keeps its texture then, neither the managed nor the native one.
-            uint images = rig.Live().Images;
-            bed.Unload();
-            SettleOn(rig, () => bed.Draw(casting: false, planted: false));
-            if (renderer == RendererKind.Native) Assert.Equal(images - 2, rig.Live().Images);
             rig.Close();
             return result;
 
@@ -133,8 +128,7 @@ public sealed partial class NativeScreenEffectsFaultTests
         internal const int Patches = 2;
 
         readonly Scene3D _scene;
-        readonly MeshHandle _floor, _cutout;
-        readonly Scene3D.TextureHandle _band;
+        readonly MeshHandle _floor;
         readonly FoliageBatch _silent, _casting;
 
         internal FlowerBed(Scene3D scene)
@@ -146,12 +140,12 @@ public sealed partial class NativeScreenEffectsFaultTests
             _floor = scene.LoadMesh(MeshPrimitives.Tile(8f, .1f));
             const int texels = AlphaCutoutShadowGpuTests.TexN;
             var solid = scene.LoadMesh(MeshPrimitives.Tile(.3f, .9f));
-            _band = scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels);
-            _cutout = scene.LoadMesh(MeshPrimitives.Plane(.8f, .8f), new Scene3D.SurfaceMaps(_band, alphaCutoff: .5f));
+            var cutout = scene.LoadMesh(MeshPrimitives.Plane(.8f, .8f), new Scene3D.SurfaceMaps(
+                scene.LoadTexture(AlphaCutoutShadowGpuTests.CenterBandAlbedo(), texels, texels), alphaCutoff: .5f));
             _silent = Planted(false);
             _casting = Planted(true);
 
-            FoliageBatch Planted(bool casts) => scene.CreateFoliageBatch([.. new[] { solid, _cutout }.SelectMany((mesh, row) =>
+            FoliageBatch Planted(bool casts) => scene.CreateFoliageBatch([.. new[] { solid, cutout }.SelectMany((mesh, row) =>
                 Enumerable.Range(0, 3).Select(plant => new FoliageInstance(mesh,
                     Matrix4x4.CreateTranslation(.7f * plant + .1f, .1f + .5f * row, .6f * row + .1f), .3f * plant, CastsShadows: casts)))], patchSize: 100f);
         }
@@ -167,12 +161,6 @@ public sealed partial class NativeScreenEffectsFaultTests
         {
             _silent.Dispose();
             _casting.Dispose();
-        }
-
-        internal void Unload()
-        {
-            _scene.UnloadMesh(_cutout);
-            _scene.UnloadTexture(_band);
         }
     }
 }

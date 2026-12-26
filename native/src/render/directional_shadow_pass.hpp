@@ -27,7 +27,6 @@ class directional_shadow_pass final : public recording_pass {
     void bind_shared_rows(pass_context& context) override;
     void record(pass_context& context) override;
     void publish() noexcept override;
-    void sit_out() noexcept override { foliage_.forget_cutouts(); }
     void discard() noexcept override;
     void abandon() noexcept override;
     void configure(renderer_state& renderer, const khaoz_render_shadow_layout& layout);

@@ -70,7 +70,9 @@ void staged_asset_store::write(resource_token token, const khaoz_assets_write_de
 
     const auto bytes = byte_span(range.bytes, range.byte_count);
     if (stream->name == KHAOZ_ASSETS_STREAM_WATER_DOMAIN)
-        require_water_domain_header(water_domain_triangles(static_cast<uint32_t>(stream->size)), bytes, range.offset);
+        require_water_domain_header(
+            water_domain_triangles(static_cast<uint32_t>(stream->size), KHAOZ_ASSETS_WATER_DOMAIN_BYTES), bytes,
+            range.offset);
     if (stream->name == KHAOZ_ASSETS_STREAM_PARAMS)
         require_glow(bytes, range.offset, asset.material);
     if (stream->name == KHAOZ_ASSETS_STREAM_TEXELS)

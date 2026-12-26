@@ -181,6 +181,43 @@ public sealed unsafe class NativeResidencyFaultTests
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }
 
+    // No view follows the release, so nothing that only a later record drops may hold an image whose bytes are given back.
+    [NativeRendererFaultTheory]
+    [InlineData(4)]
+    public void PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(uint images)
+    {
+        using var faulty = new FaultyDevice();
+        using (var uploads = new Uploads(faulty, RendererKind.Native))
+        using (var commands = faulty.Device.Factory.CreateCommandList())
+        {
+            var scene = uploads.Scene;
+            scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
+            var box = scene.LoadMesh(MeshPrimitives.Box());
+            // The first frame makes what every frame needs.
+            Submit(() => { });
+            uint idle = faulty.Live().Images;
+
+            var resource = uploads.Load(UploadStage.ModelData);
+            var plants = scene.CreateFoliageBatch([new(scene.ResourceMesh(resource), Matrix4x4.Identity, 0f, CastsShadows: true)]);
+            Submit(() => scene.DrawFoliage(plants, Vector3.Zero, new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f }));
+            Assert.True(scene.FoliageShadowDrawCalls > 0);
+            Assert.Equal(idle + images, faulty.Live().Images);
+
+            plants.Dispose();
+            scene.ReleaseResource(resource);
+            uploads.Settle();
+            Assert.Equal((1, idle), (uploads.Reservation.ReleaseCount, faulty.Live().Images));
+
+            void Submit(Action draw)
+            {
+                using var finished = faulty.Device.Factory.CreateFence();
+                uploads.Submit(commands, finished, () => { scene.Draw(box, Matrix4x4.CreateTranslation(0f, -1f, 0f)); draw(); });
+                uploads.Settle();
+            }
+        }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
     // The fixture lets the frame finish at the first wait for the device, so its fence tells whether there was one.
     [NativeRendererFaultTheory]
     [InlineData("skin")]

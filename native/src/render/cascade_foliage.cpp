@@ -28,8 +28,6 @@ void cascade_foliage::prepare(pass_context& context, const cascade_fits& fits, c
     casts_ = !patches.empty();
     calls_.clear();
     programs_ = {};
-    for (auto& kept : cutouts_)
-        kept.used = false;
     if (!casts_)
         return;
     const auto& view = context.frame.view;
@@ -60,19 +58,13 @@ void cascade_foliage::use_program(pass_context& context, const mesh_view& mesh) 
             std::array{gfx::resource_binding{buffer_.buffer().id(), 0, sizeof(foliage_cascade_slot)}});
         used.slots = context.targets.resource_set(name, used.pipeline->layout(1), std::array{uploads_.slot_binding()});
     }
-    if (!cuts)
-        return;
     const auto albedo = mesh.albedo.id();
-    if (const auto kept = std::ranges::find(cutouts_, albedo, &cutout::albedo); kept != cutouts_.end()) {
-        kept->used = true;
-        return;
-    }
-    cutouts_.push_back(
-        {albedo,
-         context.renderer.gpu.create_set(
-             used.pipeline->layout(2), std::array{gfx::resource_binding{albedo},
-                                                  gfx::resource_binding{context.renderer.rigid.linear_sampler().id()}}),
-         true, false});
+    if (cuts && !context.foliage_cutouts.contains(albedo))
+        context.foliage_cutouts.emplace(
+            albedo, context.renderer.gpu.create_set(
+                        used.pipeline->layout(2),
+                        std::array{gfx::resource_binding{albedo},
+                                   gfx::resource_binding{context.renderer.rigid.linear_sampler().id()}}));
 }
 
 void cascade_foliage::upload_slots(pass_context& context) const {
@@ -107,7 +99,7 @@ void cascade_foliage::draw(pass_context& context, uint32_t cascade) {
         commands.set_resource_set(0, used.cascades, cascade * cascade_depth_slot_bytes);
         commands.set_resource_set(1, used.slots, offset);
         if (index != 0)
-            commands.set_resource_set(2, std::ranges::find(cutouts_, mesh.albedo.id(), &cutout::albedo)->set.borrow());
+            commands.set_resource_set(2, context.foliage_cutouts.at(mesh.albedo.id()).borrow());
         commands.set_vertex_buffer(0, mesh.vertices);
         commands.set_vertex_buffer(1, batch.instances);
         commands.set_index_buffer(mesh.indices, mesh.index_format);
@@ -135,20 +127,10 @@ void cascade_foliage::keep_calls(pass_context& context) const {
 void cascade_foliage::publish() noexcept {
     holds_ = casts_;
     buffer_.publish();
-    std::erase_if(cutouts_, [](const cutout& kept) { return !kept.used; });
-    for (auto& kept : cutouts_)
-        kept.recorded = true;
 }
 
-void cascade_foliage::discard() noexcept {
-    buffer_.discard();
-    std::erase_if(cutouts_, [](const cutout& kept) { return !kept.recorded; });
-}
+void cascade_foliage::discard() noexcept { buffer_.discard(); }
 
-void cascade_foliage::abandon() noexcept {
-    buffer_.abandon();
-    for (auto& kept : cutouts_)
-        kept.set.abandon();
-}
+void cascade_foliage::abandon() noexcept { buffer_.abandon(); }
 
 } // namespace khaoz::render

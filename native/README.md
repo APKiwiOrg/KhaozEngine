@@ -1788,16 +1788,17 @@ casting patch, and once more in the view after the last one left. As with skins,
 
 A lamp sees the casting plants where they were planted, as rigid casters. The create call of a batch keeps their
 transforms, so nothing about them crosses with a packet. A still row is keyed after its rigid casters by the mesh and the
-exact transform of each plant the light reaches, so wind, walkers and motion leave it alone, and a density that shows
-another number of them does not. Each patch counts once with the longest range that was submitted. In a face the plants
+exact transform of each plant the light reaches. Wind, walkers and motion therefore leave it alone, and a density that
+shows another number of them does not. The mesh counts by its token, so a key that moved to another mesh draws the row
+again. Rigid casters count by their key alone. Each patch counts once with the longest range that was submitted. In a face the plants
 follow the rigid spans and precede the skins, with the program of solid casters, and neighbours of one mesh share a draw.
 They never count as movers, so a transient row holds none.
 
 The plants of a batch take 128 bytes each in one buffer of their own, relative to the render origin. It is made and
-written in the first record that draws a point row while the batch casts, written again only when the origin moved, and
-dropped with the batch. A plant whose mesh is not there at that time takes no room. Refusing the buffer, like any other
-resource of the casting plants, refuses the record as the managed renderer does, and the maps and what is known about them
-stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
+written in the first record that draws a point row while the batch casts, and dropped with the batch. It is written again
+when the origin moved, when a mesh came after its batch and its plants take their room, and after a record that wrote it
+was refused. A plant whose mesh is not there yet takes no room. Refusing the buffer, like any other resource of the casting
+plants, refuses the record as the managed renderer does, and the maps and what is known about them stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
 they stand in, in one pass over all of them, and a light only looks into the columns it reaches.
 
 Recorded diagnostic 71 counts what cast. 72 and 73 hold the cascade slots and one row a draw, 74 the plants written for
@@ -2004,8 +2005,8 @@ call hands over the whole batch, and nothing in it says who packed the bytes. Na
 past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
 The key is a number the scene gives its batches in turn.
 Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
-buffer and the transforms of the casting plants are the only copies from there, so whatever native derives from the plants
-it derives in the create call. A batch
+buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
+their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
@@ -2022,7 +2023,7 @@ there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to
 anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
 one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
 list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
-`khaoz_assets_staged_publish` gives a mesh or a material its key and references. A stream that is not finished is
+`khaoz_assets_staged_publish` gives a mesh its key and its material, and a material its textures. A stream that is not finished is
 refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
 vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
 ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a

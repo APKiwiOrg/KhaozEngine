@@ -101,8 +101,8 @@ khaoz_assets_ground_material_desc ground_request(uint64_t key, khaoz_render_reso
 }
 
 khaoz_assets_ground_material_desc splat_request(uint64_t key, khaoz_render_resource_token albedo,
-                                                khaoz_render_resource_token normals) {
-    auto desc = ground_request(key, albedo, normals);
+                                                khaoz_render_resource_token normal_map) {
+    auto desc = ground_request(key, albedo, normal_map);
     desc.family = KHAOZ_ASSETS_FAMILY_SPLAT;
     desc.params_bytes = KHAOZ_ASSETS_GROUND_SPLAT_PARAMS_BYTES;
     return desc;

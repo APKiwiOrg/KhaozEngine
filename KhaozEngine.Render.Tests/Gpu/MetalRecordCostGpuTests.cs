@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -91,8 +92,7 @@ namespace KhaozEngine.Tests.Gpu
             // [SupportedOSPlatformGuard] and everything below records against macOS-only members.
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             using IGpuTexture target = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));

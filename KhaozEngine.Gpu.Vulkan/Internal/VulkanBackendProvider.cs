@@ -5,9 +5,9 @@ using KhaozEngine.Diagnostics;
 namespace KhaozEngine.Gpu.Vulkan.Internal
 {
     /// <summary>
-    /// The engine's native Vulkan backend as the GPU seam sees it. Registered by
-    /// <see cref="KhaozEngineVulkan.Register"/> and consumed only through <see cref="IGpuBackendProvider"/>, so
-    /// nothing outside this package ever names a Silk.NET type.
+    /// The managed Vulkan backend as the GPU seam sees it. Created by
+    /// <see cref="KhaozEngineVulkan.CreateControl"/> for comparison and consumed only through
+    /// <see cref="IGpuBackendProvider"/>, so nothing outside this package ever names a Silk.NET type.
     /// <para>
     /// THE PROBE AND BOTH CREATION PATHS ARE REAL. <see cref="IsSupported"/> resolves a loader, creates a
     /// throwaway instance and reads every physical device against section 5.2's requirements.
@@ -86,15 +86,14 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // IsSupported deliberately does NOT read it. That answer is already cached above this type by
         // GpuBackendSelector.IsBackendSupported, so a second cache would buy nothing, and the probe's own
         // stability across two real calls is a property a test asserts through this method.
-        readonly Lazy<string?> _machineAnswer = new(Ask, LazyThreadSafetyMode.ExecutionAndPublication);
+        readonly Lazy<VulkanMissingRequirement?> _machineAnswer = new(Ask, LazyThreadSafetyMode.ExecutionAndPublication);
 
         /// <inheritdoc/>
         public bool IsSupported()
         {
-            string? missing = Ask();
-            if (missing is null) return true;
+            if (Ask() is not { } missing) return true;
 
-            log.Info($"The native Vulkan backend is not available on this machine: {missing}.");
+            log.Info(UnavailableDescription(missing.Text));
             return false;
         }
 
@@ -104,8 +103,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // THE MACHINE IS ASKED BEFORE ANYTHING NATIVE IS CREATED, for the same reason the headless path asks:
             // a machine that cannot run this backend must refuse with a NotSupportedException naming what it is
             // missing, so the creation path can catch it, WARN and fall back.
-            string? missing = _machineAnswer.Value;
-            RequireMachineSupportForTests(missing);
+            RequireMachineSupportForTests(_machineAnswer.Value);
 
             return VulkanGpuDevice.CreateForWindow(request);
         }
@@ -131,11 +129,13 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             // THE MACHINE IS ASKED BEFORE ANYTHING NATIVE IS CREATED. A machine that cannot run this backend must
             // refuse with a NotSupportedException naming what it is missing, so the creation path can catch it,
             // WARN and fall back, and so the reader is told whether to install something or to file a bug.
-            string? missing = _machineAnswer.Value;
-            RequireMachineSupportForTests(missing);
+            RequireMachineSupportForTests(_machineAnswer.Value);
 
             return VulkanGpuDevice.CreateHeadless();
         }
+
+        internal static string UnavailableDescription(string missing)
+            => $"The native Vulkan backend is not available on this machine: {missing.TrimEnd('.')}.";
 
         // The probe with the swallow the provider contract demands, in ONE place now that two members need it.
         // Deliberately broad, and the contract requires it: this probe must NEVER throw, because a probe that
@@ -143,7 +143,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // that consume it. Everything under it is a loader resolving native entry points, so the failure can be
         // anything from a DllNotFoundException to an EntryPointNotFoundException out of a driver that exports
         // less than its version claims.
-        static string? Ask()
+        static VulkanMissingRequirement? Ask()
         {
             try
             {
@@ -151,15 +151,16 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
             }
             catch (Exception ex)
             {
-                return "the native Vulkan support probe could not answer at all (it threw "
-                    + ex.GetType().Name + ": " + ex.Message + "), which is the same answer as no";
+                return new(VulkanBackendCreationRefusal.MachineUnsupported,
+                    "the native Vulkan support probe could not answer at all (it threw "
+                    + ex.GetType().Name + ": " + ex.Message + "), which is the same answer as no");
             }
         }
 
         // The machine policy consumes the probe's value, without requiring a native device in tests.
-        internal static void RequireMachineSupportForTests(string? missing)
+        internal static void RequireMachineSupportForTests(VulkanMissingRequirement? missing)
         {
-            if (missing is not null) throw ThisMachineCannot(missing);
+            if (missing is { } requirement) throw ThisMachineCannot(requirement);
         }
 
         // The MACHINE-level refusal, and it quotes the probe's own sentence rather than paraphrasing it, so the
@@ -168,13 +169,9 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         // must be tellable apart from a refusal about the PACKAGE (a window kind with no surface extension is the
         // one left, now that every work-breakdown row has landed and no member refuses by naming one) and from
         // GpuBackendProviderMissingException, which is about the WIRING. That three-way split is decision V-I4.
-        internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(string missing)
-            => new(VulkanBackendCreationRefusal.MachineUnsupported, "The native Vulkan backend cannot create a device on this machine: " + missing
-                + ". This is a statement about the MACHINE rather than about the package, which returns a real "
-                + "device on both its headless and its windowed path wherever the probe answers yes. It is the "
-                + "same question GpuBackendSelector.IsBackendSupported answers without creating anything, asked "
-                + "here so a machine that cannot run the backend refuses instead of failing partway into "
-                + "creation.")
-            { MissingRequirement = missing, Probe = "GpuBackendSelector.IsBackendSupported", DriverPackage = missing.Contains(VulkanSupportProbe.NoDriverInstalled, StringComparison.Ordinal) ? "mesa-vulkan-drivers" : null };
+        internal static VulkanBackendCreationUnsupportedException ThisMachineCannot(VulkanMissingRequirement missing)
+            => new(missing.Reason, VulkanDriverRemedy.Append(
+                "The native Vulkan backend cannot create a device on this machine: " + missing.Text))
+            { MissingRequirement = missing.Text, Probe = "GpuBackendSelector.IsBackendSupported", DriverPackage = missing.DriverPackage };
     }
 }

@@ -1,7 +1,6 @@
 using System;
 using System.Threading;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Native.Interop;
@@ -29,7 +28,7 @@ public sealed partial class CandidateTests
         var settings = controlProvider.ResolveHeadlessSettings(capture);
         using var control = controlProvider.CreateHeadless(settings).Device;
         var adapter = Assert.IsAssignableFrom<IGpuDeviceDiagnosticConfiguration>(control).DiagnosticConfiguration.AdapterKey;
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         using var candidate = provider.CreateHeadless(settings.WithAdapter(adapter)).Device;
         var request = VulkanPipelineDiagnostics.MaximumRequest;
         if (invalidAttempts)
@@ -155,7 +154,7 @@ public sealed partial class CandidateTests
     static CppGpuDevice OpenWithExecutableFixture(CandidateFixture fixture, CandidateFixture.Command command)
     {
         fixture.Invoke(command);
-        var provider = Assert.IsAssignableFrom<IGpuHeadlessDiagnosticProvider>(KhaozEngineVulkan.CreateCandidate());
+        IGpuHeadlessDiagnosticProvider provider = new CppVulkanProvider();
         return Assert.IsType<CppGpuDevice>(provider.CreateHeadless(provider.ResolveHeadlessSettings(new(true, false))).Device);
     }
 }

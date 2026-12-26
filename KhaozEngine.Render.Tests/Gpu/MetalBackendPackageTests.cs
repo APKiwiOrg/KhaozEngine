@@ -2,6 +2,7 @@ using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -233,43 +234,33 @@ namespace KhaozEngine.Tests.Gpu
         }
     }
 
-    /// <summary>
-    /// That the test process actually has the REAL native Metal provider registered, through
-    /// <c>KhaozEngine.TestSupport.Gpu/MetalBackendRegistration.cs</c>, which this assembly calls from the thin
-    /// module initializer in <c>MetalBackendRegistrationInitializer.cs</c>. Attribute-gated tests register through
-    /// <c>GpuTestGate</c>. These rows are exactly why the initializer remains: they carry no <c>[GpuFact]</c>, so a
-    /// filtered run of them alone never touches that gate.
-    /// <para>
-    /// In the non-parallel collection because it reads the process-wide registry, which the Direct3D 11
-    /// append-audit rows temporarily empty. Worth asserting at all because the registration is invisible: no GPU
-    /// test runs on this backend yet, so nothing else in the suite fails if it silently stops happening.
-    /// </para>
-    /// </summary>
+    /// <summary>What the stock registration and the control factory hand out. <c>MetalSuiteSelectionTests</c> holds which one a test process runs.</summary>
     [Collection("GraphicsBackendGlobalState")]
     public sealed class MetalBackendRegistrationTests
     {
+        /// <summary>A repeated startup call seats the same C++ provider.</summary>
         [Fact]
-        public void TheTestAssembly_RegistersTheRealNativeBackend()
+        public void Register_SeatsOneCppProvider_HoweverOftenItIsCalled()
         {
-            Assert.True(GpuBackendProviders.IsRegistered(KhaozEngineMetal.MetalNativeKind));
-
-            IGpuBackendProvider provider = GpuBackendProviders.Require(KhaozEngineMetal.MetalNativeKind);
-            Assert.Same(typeof(KhaozEngineMetal).Assembly, provider.GetType().Assembly);
-        }
-
-        /// <summary>
-        /// A repeated startup call is harmless, which matters because "call it once at startup" is advice rather
-        /// than something the type system enforces, and a game with two entry points can easily call it twice.
-        /// </summary>
-        [Fact]
-        public void Register_IsIdempotent()
-        {
+            using var scope = new BackendProviderScope(KhaozEngineMetal.MetalNativeKind, provider: null);
+            KhaozEngineMetal.Register();
             IGpuBackendProvider first = GpuBackendProviders.Require(KhaozEngineMetal.MetalNativeKind);
+            Assert.IsType<CppMetalProvider>(first);
 
             KhaozEngineMetal.Register();
             KhaozEngineMetal.Register();
 
             Assert.Same(first, GpuBackendProviders.Require(KhaozEngineMetal.MetalNativeKind));
+        }
+
+        [Fact]
+        public void CreateControl_ReturnsTheManagedProvider_AndRegistersNothing()
+        {
+            using var scope = new BackendProviderScope(KhaozEngineMetal.MetalNativeKind, provider: null);
+
+            Assert.IsType<MetalBackendProvider>(KhaozEngineMetal.CreateControl());
+
+            Assert.False(GpuBackendProviders.IsRegistered(KhaozEngineMetal.MetalNativeKind));
         }
 
         /// <summary>

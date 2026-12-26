@@ -32,7 +32,7 @@ internal sealed unsafe partial class CppMetalFactory
         khaoz_gpu_refusal refusal;
         ulong result;
         int status = khaoz_gpu_texture_create(owner, &desc, &result, &refusal);
-        Check(status, in refusal, command, nameof(d), "texture");
+        device.Check(status, in refusal, command, nameof(d), "texture");
         return new CppMetalTexture(device, result, in d);
     }
 
@@ -66,7 +66,7 @@ internal sealed unsafe partial class CppMetalFactory
         }
         if ((khaoz_gpu_reason)refusal.reason == KHAOZ_GPU_REASON_SAMPLER_FILTER)
             throw new ArgumentOutOfRangeException(nameof(d), d.Filter, NativeGpuApi.Message(command));
-        Check(status, in refusal, command, nameof(d), "sampler");
+        device.Check(status, in refusal, command, nameof(d), "sampler");
         return new CppMetalSampler(device, handle, shared);
     }
 }

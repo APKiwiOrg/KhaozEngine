@@ -228,8 +228,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         }
 
         /// <summary>
-        /// Store <paramref name="blob"/>, best effort. Returns whether it landed, for a test and for a diagnostic
-        /// line, and never throws.
+        /// Store <paramref name="blob"/>, best effort. Returns whether it landed and never throws. A refusal
+        /// without a <paramref name="failure"/> means the header names another device.
         /// <para>
         /// WRITTEN TO A PROCESS-UNIQUE TEMPORARY NAME IN THE SAME DIRECTORY AND MOVED INTO PLACE, so a reader
         /// either sees the whole entry or no entry. A plain write leaves a truncated file behind when the process
@@ -238,13 +238,15 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// the same device's cache cannot overwrite each other's partial file.
         /// </para>
         /// <para>
-        /// A BLOB THAT DOES NOT VALIDATE IS NOT WRITTEN. That never happens with a blob the driver just handed
-        /// back, and refusing it here means the corruption test cannot pass by writing a file the read side would
-        /// then reject.
+        /// A BLOB THAT DOES NOT VALIDATE IS NOT WRITTEN. Mesa lavapipe 26.2.4 to 26.2.6 reports 20 of the 32
+        /// header bytes it wrote, and the read side would reject such a file.
         /// </para>
         /// </summary>
-        internal bool TryWrite(ReadOnlySpan<byte> blob)
-            => Validate(blob, _identity) && GpuDiskCache.TryWriteAtomic(Path, blob);
+        internal bool TryWrite(ReadOnlySpan<byte> blob, out Exception? failure)
+        {
+            failure = null;
+            return Validate(blob, _identity) && GpuDiskCache.TryWriteAtomic(Path, blob, out failure);
+        }
 
         /// <summary>
         /// Delete the entry, best effort, and never throw. A file that was never there is not a failure.

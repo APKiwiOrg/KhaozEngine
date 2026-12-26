@@ -46,6 +46,12 @@ bool SDLCALL PostedInput::stamp(void* userdata, SDL_Event* event) noexcept {
     case SDL_EVENT_MOUSE_WHEEL:
         event->wheel.reserved = modifiers(SDL_GetModState());
         break;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        event->tfinger.reserved = modifiers(SDL_GetModState());
+        break;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         event->window.reserved = modifiers(SDL_GetModState());
@@ -73,6 +79,11 @@ uint32_t PostedInput::restore(SDL_Event& event) const {
         return event.button.reserved;
     case SDL_EVENT_MOUSE_WHEEL:
         return event.wheel.reserved;
+    case SDL_EVENT_FINGER_DOWN:
+    case SDL_EVENT_FINGER_MOTION:
+    case SDL_EVENT_FINGER_UP:
+    case SDL_EVENT_FINGER_CANCELED:
+        return event.tfinger.reserved;
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
     case SDL_EVENT_WINDOW_FOCUS_LOST:
         return event.window.reserved;

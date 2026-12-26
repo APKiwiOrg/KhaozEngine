@@ -8,9 +8,9 @@ namespace {
 
 template <class F>
 khaoz_status with_render(khaoz_gpu_handle owner, khaoz_gpu_handle commands, khaoz_gpu_refusal* refusal, F body) {
-    return with_device(owner, refusal, [&](auto& device) {
+    return with_work(owner, refusal, [&](auto& device) {
         const auto list = list_for(owner, commands);
-        auto& work = list->require_recording(commands);
+        auto& work = require_live_recording(device, *list, commands);
         body(device, work);
     });
 }

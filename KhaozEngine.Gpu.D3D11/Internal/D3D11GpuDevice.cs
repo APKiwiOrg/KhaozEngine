@@ -416,6 +416,9 @@ namespace KhaozEngine.Gpu.D3D11.Internal
             _rings.BeginFrame();
         }
 
+        /// <summary>The <c>HRESULT</c> of the last windowed present, which <see cref="Present"/> reads for a lost device only.</summary>
+        internal int? LastPresentResultForTests => _swapchain?.LastPresentResult;
+
         /// <summary>
         /// Whether presentation syncs to the vertical blank. On Direct3D 11 this is an ARGUMENT of
         /// <c>Present</c>, so the setter reconfigures nothing: there is no swapchain to recreate, none to leak,

@@ -201,7 +201,7 @@ class WindowReceiptTests(unittest.TestCase):
 
     def test_vulkan_requires_one_maintenance_present_fence(self):
         field = ("started", "adapter", "vulkan", "presentation", "deviceFeatures")
-        self.assert_refuses_changes("VULKAN_PRESENT_FENCE", ((field, 0x0f), (field, 0x3f)), "linux-x64-wayland")
+        self.assert_refuses_changes("VULKAN_PRESENT_FENCE", ((field, 0x0f), (field, 0x3f), (field, 0x4f)), "linux-x64-wayland")
         receipt, expected = self.fixture("linux-x64-wayland")
         receipt["started"]["adapter"]["vulkan"]["presentation"]["deviceFeatures"] = 0x2f
         check_window_receipt(receipt, 0, *expected)
@@ -406,6 +406,8 @@ class ManifestImageTests(unittest.TestCase):
                                      VK_DRIVER_FILES=str(self.parent_icd()), KE_PACKED_LAVAPIPE_FILES=str(files),
                                      LD_LIBRARY_PATH=str(self.search))
 
+        windows = {}
+
         def launch(work):
             evidence = work / "evidence"
             probes(evidence, "linux-x64", identity)
@@ -420,6 +422,8 @@ class ManifestImageTests(unittest.TestCase):
                 else:
                     raw.update(session=env["KE_PACKED_SESSION"], icd=env.get("VK_DRIVER_FILES"),
                                loader=env.get("KHAOZ_NATIVE_VULKAN_LOADER"))
+                    if "DISPLAY" in env:
+                        windows[scenario] = env["KE_WINDOW_PROVIDER"]
                     if scenario.startswith("presentation-"):
                         selected = Path(env["KE_PACKED_WINDOW_DRIVER"])
                         self.assertEqual(driver, selected)
@@ -450,6 +454,8 @@ class ManifestImageTests(unittest.TestCase):
             with self.subTest(stock=stock), patch.object(packed_gpu_window, "STOCK_HOST", stock):
                 evidence = launch(self.root / stock)
                 self.assertEqual(provider, read_json(evidence / "presentation-refused.json")["presentation"]["provider"])
+                self.assertEqual(dict.fromkeys(("missing-driver-window", "presentation-headless", "presentation-refused"),
+                                               provider), windows)
         for variant, entries in (("missing-driver", [manifest]), ("missing-manifest", [driver]),
                                  ("ambiguous", [manifest, driver, self.search / name])):
             with self.subTest(variant=variant):

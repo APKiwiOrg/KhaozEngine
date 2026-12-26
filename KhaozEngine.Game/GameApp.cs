@@ -66,11 +66,7 @@ namespace KhaozEngine.Game
         readonly int? _jobSchedulerDegreeOfParallelism;
         IJobScheduler? _jobScheduler;
 
-        // Single-instance guard (opt-in, GameAppOptions.SingleInstance): the acquired lock is kept alive for
-        // the process lifetime and released in Dispose. The listener thread polls it for a foreground request
-        // from a losing second launch and only sets a flag - the actual AppWindow.RequestForeground() call
-        // happens on the main thread inside Run's frame callback below, since GLFW itself is not thread-safe
-        // for that call.
+        // The process keeps the lock until Dispose. The listener thread only sets a flag, because a window takes calls on its own thread.
         ISingleInstanceLock? _singleInstanceLock;
         Thread? _singleInstanceListener;
         volatile bool _foregroundRequested;
@@ -162,16 +158,11 @@ namespace KhaozEngine.Game
             // plain windowed app never touches the state.
             if (options.WindowMode != WindowMode.Windowed) _window.WindowMode = options.WindowMode;
 
-            // Runtime window/taskbar icon (Windows/Linux; no-op on macOS where GLFW ignores window icons). Applied
-            // while the window is still hidden so the Windows taskbar button - created when we Show() below - is
-            // born with this icon rather than GLFW's generic default.
+            // Before Show(), because Windows creates the taskbar button with the icon the window has then.
             var icons = ResolveWindowIcons(options);
             if (icons.Length > 0) _window.SetIcon(icons);
 
-            // macOS Dock / Cmd-Tab icon: GLFW cannot set it and an unbundled dotnet-run app has no .app icns, so
-            // drive NSApplication.setApplicationIconImage from the same icon PNG. Only the single-PNG
-            // WindowIconPath case is covered (NSImage decodes PNG); a WindowIcons-only (already-decoded RGBA)
-            // config leaves the Dock icon untouched. Runs after the window ctor, so the shared NSApplication exists.
+            // SetIcon does nothing on macOS. The Dock icon needs the encoded PNG, so WindowIcons alone cannot set it.
             if (OperatingSystem.IsMacOS() && !string.IsNullOrEmpty(options.WindowIconPath)
                 && System.IO.File.Exists(options.WindowIconPath))
                 _window.SetMacDockIcon(System.IO.File.ReadAllBytes(options.WindowIconPath));
@@ -281,7 +272,7 @@ namespace KhaozEngine.Game
             return icons;
         }
 
-        /// <summary>The underlying window (owns the GPU device, the Silk.NET/GLFW window, and the raw frame loop).</summary>
+        /// <summary>The window, which owns the GPU device and the frame loop.</summary>
         protected AppWindow Window => _window;
         /// <summary>The game clock (pause / time-scale over the raw frame delta). Updated each frame before <see cref="OnUpdate"/>.</summary>
         protected GameClock Clock => _clock;
@@ -297,10 +288,7 @@ namespace KhaozEngine.Game
         protected Pointer UiPointer => _uiPointer;
         /// <summary>This frame's raw input snapshot (for custom needs / 3D picking).</summary>
         protected InputState Input => _input;
-        /// <summary>Gamepad rumble OUTPUT seam (see <see cref="KhaozEngine.Windowing.Rumble.IRumble"/>): sustained
-        /// <see cref="KhaozEngine.Windowing.Rumble.IRumble.SetRumble"/> or fire-and-forget
-        /// <see cref="KhaozEngine.Windowing.Rumble.IRumble.Pulse"/>; the loop ticks decay/auto-stop. A backend/pad with
-        /// no motors (the current GLFW backend) is a graceful no-op, so call it unconditionally.</summary>
+        /// <summary>The gamepad rumble output, which is safe to call on a host or a pad without motors.</summary>
         protected KhaozEngine.Windowing.Rumble.IRumble Rumble => _window.Rumble;
         /// <summary>Request or release pointer capture for mouse-look (see <see cref="AppWindow.SetPointerCaptured"/>).
         /// Applies next frame, only while focused, and a focus loss needs a false then true renewal to capture again.</summary>

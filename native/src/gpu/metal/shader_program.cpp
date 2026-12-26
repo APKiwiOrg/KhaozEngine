@@ -121,9 +121,7 @@ khaoz_gpu_handle device::create_shader_program(khaoz_gpu_handle owner, khaoz_gpu
     if (!active)
         refuse(KHAOZ_ERROR_STALE_HANDLE, KHAOZ_GPU_REASON_STALE, "The Metal device is closing", owner);
     const auto pool = NS::TransferPtr(NS::AutoreleasePool::alloc()->init());
-    route().require_live();
     auto program = programs_.load(adapter(), request);
-    route().require_live();
     return registry().add(owner, kind, program);
 }
 

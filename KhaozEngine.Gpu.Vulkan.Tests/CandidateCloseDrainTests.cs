@@ -43,7 +43,7 @@ public sealed partial class CandidateTests
 
     [NativeFact]
     [Trait("VulkanFixture", "Required")]
-    public void CloseDrainPreservesOrdinaryDeviceLoss()
+    public void CloseDrainAfterADeviceLossEndsQuietly()
     {
         using var fixture = new CandidateFixture();
         using var device = Assert.IsType<CppGpuDevice>(Open());
@@ -53,10 +53,10 @@ public sealed partial class CandidateTests
         commands.Begin();
         commands.End();
         fixture.Invoke(CandidateFixture.Command.LoseNextSubmit);
-        Assert.Throws<VulkanResultException>(() => device.Submit(commands));
+        device.Submit(commands);
+        Assert.True(device.Diagnostics.IsDeviceLost);
 
-        var failure = Assert.Throws<VulkanResultException>(drain.DrainForClose);
-        Assert.Equal(VulkanResultRefusal.CandidateDeviceLost, failure.Reason);
-        Assert.False(((IGpuCloseOutcome)failure).CloseInconclusive);
+        drain.DrainForClose();
+        device.DrainForClose(0);
     }
 }

@@ -49,8 +49,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             ReadConfigurationBack(device, _out);
         }
@@ -65,8 +64,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             if (!MetalDormancy.NativeDeviceAvailable(_out)) return;
 
-            using GpuDeviceContext context = GpuDeviceContext.CreateHeadless(GpuBackendKind.MetalNative);
-            var device = (MetalGpuDevice)context.GpuDevice;
+            using var device = (MetalGpuDevice)KhaozEngineMetal.CreateControl().CreateHeadless().Device;
 
             AcquireAndPresentOnce(device, _out);
         }

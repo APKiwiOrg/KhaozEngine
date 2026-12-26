@@ -22,6 +22,8 @@ PROVIDERS = {
     "control": ("VulkanBackendProvider", "VulkanGpuDevice"),
     "candidate": ("CppVulkanProvider", "CppGpuDevice"),
 }
+# A run without a provider variable registers the C++ provider like the candidate, only nobody asked for it.
+PROVIDERS["stock"] = PROVIDERS["candidate"]
 PACKAGES = ["mesa-vulkan-drivers", "libvulkan1", "vulkan-validationlayers"]
 ROSTER = Path(__file__).with_name("vulkan-suite-roster.json")
 SHARDS = runpy.run_path(str(Path(__file__).resolve().with_name("gpu-test-shards.py")))
@@ -97,6 +99,22 @@ def observations(directory, provider, digest, validation, hosts, problems):
     return records
 
 
+def stock_hosts(rows, inventory, witnesses, problems):
+    """The hosts that ignore the provider variable, each with the provider its witness test printed."""
+    hosts = []
+    for assembly in sorted({assembly for assembly, _, _, _ in inventory} & set(witnesses)):
+        witness = witnesses[assembly]
+        ran = [row for row in rows if row["assembly"] == assembly]
+        seen = {name for row in ran if (row["method"], row["outcome"]) == (witness, "Passed")
+                for name in row["stock_providers"]}
+        selected = any((name, method) == (assembly, witness) for name, method, _, _ in inventory)
+        if selected and seen != {PROVIDERS["stock"][0]}:
+            problems.append("STOCK_HOST_PROVIDER_UNPROVEN")
+        hosts.append({"assembly": assembly, "provider": " ".join(sorted(seen)) or None,
+                      "outcomes": dict(Counter(row["outcome"] for row in ran))})
+    return hosts
+
+
 def pinned_driver(devices):
     """Whether every device of the Windows leg came from the lavapipe build its setup pins."""
     versions = {device.get("driver_version") for entry in devices
@@ -108,6 +126,7 @@ def pinned_driver(devices):
 def receipt(provider, directory, results, discovery, digest, validation, scope, roster, *, differential=False,
             windows=sys.platform == "win32", leg=LINUX):
     problems = []
+    implementation = "candidate" if provider == "stock" else provider
     inventory = discoveries(discovery)
     assemblies = {row[0].casefold(): row[0] for row in inventory} if windows else None
     rows = list(result_rows(sorted(results.glob("*.trx")), assemblies=assemblies))
@@ -122,19 +141,15 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
     discovered_assemblies = {assembly for assembly, _, _, _ in inventory}
     hosts = discovered_assemblies & set(roster["gpu_hosts"])
     hosts.update(assembly for assembly, _ in declared)
-    control_only = set(roster.get("control_only_hosts", []))
-    hosts -= control_only
+    stock = roster.get("stock_hosts", {})
+    hosts -= set(stock)
     devices = observations(directory, provider, digest, validation, hosts, problems)
     if leg == WINDOWS and not pinned_driver(devices):
         problems.append("PINNED_DRIVER_MISMATCH")
-    if any(device["assembly"] in control_only for device in devices) or any(
-            row["hosts"] for row in rows if row["assembly"] in control_only):
-        problems.append("CONTROL_ONLY_HOST_INSTRUMENTED")
-    consumer_hosts = [
-        {"assembly": assembly, "provider": "control",
-         "outcomes": dict(Counter(row["outcome"] for row in rows if row["assembly"] == assembly))}
-        for assembly in sorted(control_only & discovered_assemblies)
-    ]
+    if any(device["assembly"] in stock for device in devices) or any(
+            row["hosts"] for row in rows if row["assembly"] in stock):
+        problems.append("STOCK_HOST_INSTRUMENTED")
+    consumer_hosts = stock_hosts(rows, inventory, stock, problems)
     host_keys = {(device["assembly"], device["host"].rsplit("-", 1)[1]) for device in devices}
     missing_hosts = [row["test"] for row in rows if row["assembly"] in hosts and row["outcome"] != "NotExecuted"
                      and (len(row["hosts"]) != 1 or (row["assembly"], row["hosts"][0]) not in host_keys)]
@@ -165,7 +180,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
 
     if any(not row.get("assembly") for row in roster["skips"]):
         problems.append("SKIP_APPROVAL_ASSEMBLY_MISSING")
-    allowed = skip_approvals(roster["skips"], {None, provider})
+    allowed = skip_approvals(roster["skips"], {None, implementation})
     allowed_cases = compiler_skip_approvals(roster["skips"], devices) if windows else set()
     skipped = [{key: row[key] for key in ("assembly", "test", "method", "reason")}
                for row in rows if row["outcome"] == "NotExecuted"]
@@ -178,7 +193,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         devices, rows, provider, roster.get("known_control_findings", []))
     if errors:
         problems.append("VALIDATION_ERRORS")
-    rules = roster.get("parity_families", []) if provider == "candidate" else []
+    rules = roster.get("parity_families", []) if implementation == "candidate" else []
     refusals, unattributed, failures = classify(rows, rules, roster.get("shared_shader_helpers", []))
     cases = {}
     if differential:
@@ -187,7 +202,7 @@ def receipt(provider, directory, results, discovery, digest, validation, scope, 
         except (ValueError, TypeError, KeyError) as error:
             problems.append("CASE_OUTCOME_UNPROVEN")
             cases["case_outcome_error"] = str(error)
-    return {**cases, "provider": provider, "devices": devices, "control_only_hosts": consumer_hosts, "discovered": sum(inventory.values()),
+    return {**cases, "provider": provider, "devices": devices, "stock_hosts": consumer_hosts, "discovered": sum(inventory.values()),
             "executed": totals["Passed"] + totals["Failed"], "outcomes": dict(totals), "census": census,
             "required_capabilities": {"completion_fences": True, "sample_mask": 5},
             "unproven_result_hosts": missing_hosts, "missing_required": sorted(missing),
@@ -229,8 +244,8 @@ def main():
         else:
             stage_hosts(args.library, args.checkout, args.rid)
         return 0
-    if (args.provider == "candidate") != bool(args.library):
-        parser.error("A verified library is required for the candidate")
+    if (args.provider != "control") != bool(args.library):
+        parser.error("A verified library is required for the C++ provider")
     digest = hashlib.sha256(args.library.read_bytes()).hexdigest() if args.library else None
     test_exit = args.differential_test_exit
     result = receipt(args.provider, args.observations, args.results, args.discovery, digest,
@@ -251,7 +266,7 @@ def main():
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Vulkan {args.provider} {args.validation}: {result['outcomes']}, "
           f"{result['validation_errors']} errors, {len(result['refusals'])} classified refusals")
-    if args.provider == "candidate":
+    if args.provider != "control":
         print(f"Parity families {result['parity_family_counts']}, owners {result['parity_owner_counts']}")
     for problem in result["problems"]:
         print(f"::error::{problem}")

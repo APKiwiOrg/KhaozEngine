@@ -31,7 +31,7 @@ void device::resolve(resolve_recording recording, const khaoz_gpu_texture_resolv
     const auto source = texture_for(recording.owner, request.source);
     const auto destination = texture_for(recording.owner, request.destination);
     const auto list = list_for(recording.owner, recording.commands);
-    auto& work = list->require_recording(recording.commands);
+    auto& work = require_live_recording(*this, *list, recording.commands);
     work.finish();
 
     const auto desc = NS::TransferPtr(MTL::RenderPassDescriptor::alloc()->init());

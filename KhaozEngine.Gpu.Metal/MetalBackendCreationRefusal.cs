@@ -21,10 +21,8 @@ public enum MetalBackendCreationRefusal
     EligibleDeviceMissing,
     /// <summary>Refuses a Metal device that cannot create its native command queue.</summary>
     CommandQueueUnavailable,
-    /// <summary>The Metal candidate cannot create a swapchain for the requested window.</summary>
+    /// <summary>The Metal backend cannot create a swapchain for the requested window.</summary>
     CandidateHeadlessOnly,
-    /// <summary>The Metal candidate can open only the system default adapter.</summary>
-    CandidateDefaultAdapterOnly,
     /// <summary>The loaded native library does not contain the Metal backend.</summary>
     CandidateUnavailable,
     /// <summary>Cocoa admission must run on the AppKit main thread.</summary>
@@ -37,4 +35,8 @@ public enum MetalBackendCreationRefusal
     PlatformWindowLeaseUnavailable,
     /// <summary>The Cocoa presentation target already belongs to a live GPU device.</summary>
     PresentationTargetInUse,
+    /// <summary>Refuses creation when the shared native runtime cannot load with the required ABI.</summary>
+    NativeLibraryUnavailable,
+    /// <summary>Refuses frozen diagnostic settings that name another Metal device.</summary>
+    PinnedAdapterUnavailable,
 }

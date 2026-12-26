@@ -21,8 +21,8 @@ can absorb another contributor's staged files. Never use the shared stash for wo
 
 ## Engine code and test contracts
 
-- `AppWindow` in `KhaozEngine.Windowing` is the only class that touches Silk.NET or GLFW input
-  statics. All other code reads the immutable `InputState` snapshot through `InputManager` and
+- `AppWindow` in `KhaozEngine.Windowing` is the only class that touches a window host's raw
+  input. All other code reads the immutable `InputState` snapshot through `InputManager` and
   `Pointer`. Hit testing uses their bounds helpers.
 - Render resource creation failures propagate when the frame needs the resource to draw. An optional tier
   or reconfiguration with a correct working image tries its own creation at one boundary, releases the
@@ -491,8 +491,11 @@ The non-gating hosted CPU rebase diagnostic is scheduled against main and dispat
 measurement, fixed 3x verdict and deterministic suite split are documented in
 [`RENDERER-PERFORMANCE.md`](RENDERER-PERFORMANCE.md#hosted-physics-rebase-diagnostic).
 
-The engine's GPU matrix uses hosted `metal-native`, `direct3d11-native`, `vulkan-native` and
-`windows-vulkan-native` legs.
+The engine's GPU matrix uses hosted `metal-native`, `vulkan-native`, `windows-vulkan-native` and
+`direct3d11-native` legs. The first three run on pull requests, merge groups and selected pushes. Direct3D 11
+runs weekly and by dispatch. FXC validation of the shaders runs beside the Windows leg in a job of its own.
+The Vulkan and Metal legs test the provider that `Register()` seats, on the verified library of a Product CI
+run, and fail without that library. Bakes use the same provider.
 Goldens are backend-family artifacts. A new or changed golden must be baked by the relevant CI leg.
 Plain `dotnet test` skips GPU facts. A local GPU proof sets `KE_GPU_TESTS=1` and confirms zero skipped
 render tests. [`CROSS-PLATFORM.md`](CROSS-PLATFORM.md) owns the full matrix contract.

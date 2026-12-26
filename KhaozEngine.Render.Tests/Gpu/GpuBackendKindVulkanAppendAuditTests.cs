@@ -276,9 +276,9 @@ namespace KhaozEngine.Tests.Gpu
         /// <para>
         /// THE ANSWER INVERTED IN 18.0.0. Until then the fallback target was the Veldrid incumbent, so a native
         /// request always had somewhere to go and this row asserted "never its own fallback" on every OS. With
-        /// the incumbent deleted the target is the probe itself, so on LINUX a
+        /// the incumbent deleted the target is the probe itself, so on Linux and Windows a
         /// <see cref="GpuBackendKind.VulkanNative"/> request is its own fallback and correctly gets a hard
-        /// failure rather than a retry onto the backend that just refused. Elsewhere it still routes through the
+        /// failure rather than a retry onto the backend that just refused. On macOS it still routes through the
         /// functional probe. What decision V-I4 is about survives unchanged: a machine failure reports
         /// <see cref="GpuBackendSource.FallbackAfterFailure"/> and a missing REGISTRATION throws.
         /// </para>
@@ -289,7 +289,7 @@ namespace KhaozEngine.Tests.Gpu
             foreach (OSPlatformKind os in Enum.GetValues<OSPlatformKind>())
             {
                 bool isOwnFallback = GpuBackendSelector.ProbeOS(os) == GpuBackendKind.VulkanNative;
-                Assert.Equal(isOwnFallback, os is OSPlatformKind.Linux or OSPlatformKind.Unknown);
+                Assert.Equal(isOwnFallback, os is not OSPlatformKind.MacOS);
             }
         }
 

@@ -71,6 +71,7 @@ khaoz_status khaoz::vulkan::legacy::sampler_create(khaoz_gpu_handle owner, const
     return vulkan::with_device(owner, refusal, [&](auto& device, auto& lock) {
         gpu::output(id) = 0;
         const auto& request = gpu::descriptor(desc);
+        device.require_live();
         *id = vulkan::publish_child(
             device, lock, std::make_shared<vulkan::sampler>(device, request),
             [&](const auto& child) { return gpu::registry().add(owner, KHAOZ_GPU_KIND_SAMPLER, child); });

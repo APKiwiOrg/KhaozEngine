@@ -14,20 +14,20 @@ makes the code readable. Nothing selects it any more.
 > capability read, the device-loss latch and the debug-layer pump. Everything the sixteen rows before it built is
 > joined up and reachable.
 >
-> **THE DEFAULT ON WINDOWS SINCE 17.40.0.** The OS probe answers `GpuBackendKind.Direct3D11Native` there now, so a
-> game gets it without naming anything. The flip was taken by DECISION on 2026-08-22, ahead of the
-> field-evidence gates the rollout still had open, and the dated addendum in section 17 of the design records
-> which of them remain open as issues. Since 18.0.0 the `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas
+> **A CHOICE ON WINDOWS, NOT THE DEFAULT.** The OS probe answers `GpuBackendKind.VulkanNative` there. A game
+> gets this backend from a stored preference of `Direct3D11Native`, and a player or tester from
+> `KE_GRAPHICS_BACKEND=d3d11-native`, which is also the way back for a PC whose driver cannot run Vulkan 1.3.
+> Nothing falls back to it. The `KhaozEngine.Game2D` and `KhaozEngine.Game3D` umbrellas
 > carry this package, and `AppWindow` plus both snapshot hosts call
-> `GpuBackends.RegisterResolvedIfUnregistered()`, so a repinned game needs no new call. A game that
-> references `KhaozEngine.Gpu` outside the umbrellas still calls `KhaozEngineD3D11.Register()` itself, and a
-> default with nothing registered throws `GpuBackendProviderMissingException` rather than falling back to
-> anything. `GpuBackendKind.Direct3D11` named the Veldrid backend that 18.0.0 deleted and is a RETIRED token
+> `GpuBackends.RegisterResolvedIfUnregistered()`, which registers it when it is the stored or pinned choice.
+> A stored choice that cannot run falls back to Vulkan with a WARN. A game that
+> references `KhaozEngine.Gpu` outside the umbrellas calls `KhaozEngineD3D11.Register()` itself.
+> `GpuBackendKind.Direct3D11` named the Veldrid backend that 18.0.0 deleted and is a RETIRED token
 > now: a `KE_GRAPHICS_BACKEND=d3d11` token or a stored user preference is redirected onto `Direct3D11Native`
-> with a WARN, and naming the kind in code throws `GpuBackendRetiredException`.
+> with a WARN, and naming the kind in code throws `GpuBackendRetiredException`. The redirected preference
+> reports `FallbackAfterFailure`, so a game that clears its setting on that report starts on Vulkan next time.
 >
-> It is also still reachable by naming it anywhere: `KE_GRAPHICS_BACKEND=direct3d11-native`, or an
-> explicit `GpuBackendKind.Direct3D11Native`. The `direct3d11-native` CI leg exists now and is blocking: it
+> The `direct3d11-native` CI leg exists now and is blocking: it
 > verifies the `direct3d11-native` goldens on a pinned WARP adapter and runs the WARP parity `[GpuFact]` on
 > its full-suite triggers. Its first recorded evidence, and the five rollout gates that decide the default flip,
 > are https://github.com/APKiwiOrg/KhaozEngine/issues/460, where gate M1 is still open. What was checked before that leg existed still holds
@@ -58,12 +58,11 @@ registered throws `GpuBackendProviderMissingException` naming the line that fixe
 another backend. A run that quietly used a backend other than the one it was ASKED for would report its frame
 times, its telemetry session header and its golden images under the wrong name.
 
-Since 17.40.0 the case where nobody named it is different, because the OS probe answers `Direct3D11Native` on
-Windows, and since 18.0.0 nobody has to make the call: the `Game2D` and `Game3D` umbrellas carry this package,
-and `AppWindow` plus both snapshot hosts call `GpuBackends.RegisterResolvedIfUnregistered()` before they
-create anything. A default with no provider registered at all throws `GpuBackendProviderMissingException` too,
-since `GpuBackendSource.DefaultProviderMissing` was retired at 18.0.0 with the backend it used to fall back to
-and nothing produces it any more. A stored PREFERENCE with no provider is the one case that still falls back,
+A game on the `Game2D` or `Game3D` umbrella does not have to make the call for a stored or pinned choice:
+`AppWindow` and both snapshot hosts call `GpuBackends.RegisterResolvedIfUnregistered()` before they
+create anything. A settings screen that offers Direct3D 11 to a player who runs Vulkan calls
+`KhaozEngineD3D11.Register()` first, because `SupportedBackends()` lists registered kinds only.
+A stored PREFERENCE with no provider is the one case that falls back,
 because a settings file outlives the build that wrote it.
 
 ## What the machine probe checks
@@ -1165,12 +1164,19 @@ and its info-queue pump (decision G4, below). One variable, two effects, deliber
 present at sync interval 1 or 0 with no other throttling. Flipping vsync live reconfigures nothing, because on
 Direct3D 11 the interval is an argument of `Present`, so there is no swapchain to recreate and none to leak.
 
-There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. The
-swapchain is the ONE area of this backend that no automated test anywhere can see: the goldens are headless, the
-shape tests are device-free, and the WARP leg never presents. A flip model is therefore validated only by a human
+There is deliberately no flip model, no `ALLOW_TEARING`, no waitable frame-latency object and no pacing. One
+automated test presents through this swapchain, `Direct3D11_follows_an_SDL_window_through_its_life`, in the hosted
+Windows native build, whose log names the adapter. It takes a real SDL window through a resize, borderless and
+exclusive fullscreen, a minimize and the close. After each step it reads the backbuffer size, and unless the window
+is minimized it waits for a present that answers `S_OK`. An occluded present answers a different success code and
+does not count. The test never sees the picture on the screen. A flip model is therefore validated only by a human
 looking at a window, which is exactly the evidence class that produced the Windows black screen and the fork's
 resize hazard, so all of it is one sequenced follow-up with its own manual validation. Do not modernise the
 description in place.
+
+The swapchain stays windowed on both window hosts. Exclusive fullscreen is a display mode change and a borderless
+window that GLFW or SDL makes, so DXGI never owns the screen and nothing has to leave fullscreen before the
+swapchain is released.
 
 **That costs one measurement, and this is where the caveat is recorded so a soak capture is not misread.**
 Because v1 carries the incumbent's blit present path unchanged, it CANNOT discriminate whether the blit model is
@@ -1220,7 +1226,7 @@ takes its own reference on the render target view and keeps it after the wrapper
 immune by accident, because it reset the context state at the end of every submit, while R3 puts this backend's
 one `ClearState` at the head of a replay instead, so the last frame's targets are still bound when a resize
 applies at the present boundary. That half is not device-free testable, because a fake surface has no context to
-inspect, and its evidence is a real window resize on the WARP leg.
+inspect, and its evidence is the real window resize in the hosted test above.
 
 **`IGpuSwapchainCapture` needs no usage change here.** The back buffer is created `RenderTargetOutput`, which is
 already a `CopyResource` source, so `SwapchainCopySourceRequested` is stored and does nothing,
@@ -1322,10 +1328,10 @@ pins cannot fail to resolve on a machine whose factory enumerates no software ad
 decides over a list of descriptions and flags, so it is device-free tested, and only the enumeration and the
 `IDXGIFactory6` query are Windows-only.
 
-The reason it exists is CI integrity. The Windows golden leg runs on WARP only because `windows-latest` carries
-no hardware adapter and DXGI falls back, so a runner image that grew a paravirtual adapter would silently change
-the rasterizer the 36 committed goldens are compared on, and the failure would arrive as a diff on unrelated
-goldens with nothing naming the cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
+The reason it exists is CI integrity. The Direct3D 11 golden leg pins WARP. Without the pin DXGI would pick the
+adapter, so a runner image that grew a paravirtual one would silently change the rasterizer the 36 committed
+goldens are compared on, and the failure would arrive as a diff on unrelated goldens with nothing naming the
+cause. `DXGI_ADAPTER_FLAG_SOFTWARE` is recorded in the telemetry session header
 as `softwareAdapter`, read off the CREATED device rather than off the choice, so it is right on every path,
 including DXGI's own pick where nothing in the engine chose the adapter.
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/dispatch.hpp"
+#include "gpu/memory_ledger.hpp"
 
 #include <Metal/Metal.hpp>
 #include <array>
@@ -48,6 +49,7 @@ struct buffer {
     std::atomic_size_t readbacks{};
     std::optional<byte_range> host_write;
     std::vector<const byte_range*> texture_writes;
+    gpu::memory_lease memory;
 };
 
 struct buffer_use {
@@ -67,6 +69,9 @@ struct buffer_address {
 };
 
 bool overlaps(byte_range left, byte_range right) noexcept;
+inline bool covers(byte_range outer, byte_range inner) noexcept {
+    return inner.offset >= outer.offset && inner.end() <= outer.end();
+}
 void require_map_closed(std::optional<uint32_t> existing, map_request requested);
 void require_gpu_access(const buffer_use& use);
 void require_aligned(buffer_address address);

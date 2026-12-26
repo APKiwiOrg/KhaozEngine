@@ -1,6 +1,8 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
 using KhaozEngine.Gpu.Vulkan.Internal;
+using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 
 namespace KhaozEngine.Probes.VulkanWindow;
 
@@ -20,11 +22,12 @@ readonly record struct SmokeClose(bool Closed, SmokeFailure? Error, SmokeFailure
 {
     internal int ExitCode => Error is null && CleanupError is null && Closed ? 0 : 1;
 
-    internal static SmokeClose Read(bool validationClosed, VulkanGpuDevice? managed, Exception? cleanupError = null,
+    internal static SmokeClose Read(bool validationClosed, IGpuDevice? device, Exception? cleanupError = null,
         SmokeFailure? bodyError = null)
     {
         SmokeFailure? cleanup = cleanupError is null ? null : SmokeFailure.FromException("close", cleanupError);
-        if (managed?.ObservedDeviceLoss is { } loss)
+        var observed = device is CppGpuDevice cpp ? cpp.ObservedDeviceLoss : (device as VulkanGpuDevice)?.ObservedDeviceLoss;
+        if (observed is { } loss)
         {
             var deviceLoss = new SmokeFailure("close", loss.Call, loss.ResultCode, "VulkanDeviceLost");
             return new(false, bodyError ?? deviceLoss, cleanup, bodyError is null ? null : deviceLoss);

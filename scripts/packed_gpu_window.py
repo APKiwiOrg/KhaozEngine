@@ -29,7 +29,7 @@ PROFILES = {
 # Each window host and the KE_WINDOW_PROVIDER value that selects it.
 WINDOW_HOSTS = {"silk": "silk", "sdl": "native"}
 # The host AppWindow opens when the variable is unset, which is the one Gate 3 qualifies.
-STOCK_HOST = "silk"
+STOCK_HOST = "sdl"
 VULKAN_SURFACE = 0x01
 VULKAN_PLATFORM_SURFACES = {"Win32": 0x02, "X11": 0x04, "Wayland": 0x08}
 VULKAN_SYNC_VALIDATION = 0x10

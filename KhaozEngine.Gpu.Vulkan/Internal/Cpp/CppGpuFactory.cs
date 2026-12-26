@@ -20,7 +20,7 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
         };
         ulong handle;
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_buffer_create(device.Handle, &desc, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
+        device.Check(khaoz_gpu_buffer_create(device.Handle, &desc, &handle, &refusal), in refusal, nameof(CreateBuffer), nameof(d));
         return new CppGpuBuffer(device, handle, d.SizeInBytes);
     }
 
@@ -28,7 +28,7 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
     {
         ulong handle;
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_commands_create(device.Handle, &handle, &refusal), in refusal, nameof(CreateCommandList));
+        device.Check(khaoz_gpu_commands_create(device.Handle, &handle, &refusal), in refusal, nameof(CreateCommandList));
         return new CppGpuCommands(device, handle);
     }
 
@@ -36,7 +36,7 @@ internal sealed unsafe partial class CppGpuFactory(CppGpuDevice device) : IGpuRe
     {
         ulong handle;
         khaoz_gpu_refusal refusal;
-        Check(khaoz_gpu_fence_create(device.Handle, &handle, &refusal), in refusal, nameof(CreateFence));
+        device.Check(khaoz_gpu_fence_create(device.Handle, &handle, &refusal), in refusal, nameof(CreateFence));
         return new CppGpuFence(device, handle);
     }
 

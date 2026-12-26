@@ -56,6 +56,7 @@ struct window_frames {
     std::optional<uint32_t> format;
     bool invalidated{};
     bool surface_lost{};
+    const char* unreported_surface_loss{};
     bool capture_supported{};
     bool present_signal_queued{};
     std::atomic_bool close_pending{};

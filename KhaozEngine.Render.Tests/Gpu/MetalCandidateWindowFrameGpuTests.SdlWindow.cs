@@ -96,7 +96,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
     [SupportedOSPlatform("macos")]
     static void VerifySdlControlResize()
     {
-        KhaozEngineMetal.Register();
+        using var control = new BackendProviderScope(GpuBackendKind.MetalNative, KhaozEngineMetal.CreateControl());
         using var app = new AppWindow("Hidden SDL Metal control", 64, 48, PresentMode.Vsync, FrameCap.Auto,
             GpuBackendKind.MetalNative, focusOnLaunch: false);
         var framebuffer = Assert.IsAssignableFrom<IGpuFramebuffer>(Assert.IsType<MetalGpuDevice>(app.GpuDevice).SwapchainFramebuffer);

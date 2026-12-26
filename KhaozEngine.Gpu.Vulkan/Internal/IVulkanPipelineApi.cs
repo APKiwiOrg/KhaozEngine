@@ -40,13 +40,8 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
         /// than an error: the whole path is best-effort (V-S7).</returns>
         ulong CreateCache(ReadOnlySpan<byte> seed);
 
-        /// <summary>
-        /// <c>vkGetPipelineCacheData</c>, in its two-call form (ask the size, then fill a buffer).
-        /// </summary>
-        /// <returns>The blob to persist, or an empty array when the call failed or the cache is empty. Never
-        /// null, and never a partially filled buffer: a driver that grew the cache between the two calls yields
-        /// nothing rather than a truncated blob.</returns>
-        byte[] ReadCacheData(ulong cache);
+        /// <summary>One <c>vkGetPipelineCacheData</c>. An empty target only asks for the size, and null is a lost device.</summary>
+        VulkanPipelineCacheRead? ReadCacheData(ulong cache, Span<byte> target);
 
         /// <summary><c>vkDestroyPipelineCache</c>. Terminal, and skipped on a dead device like every other destroy
         /// in this package.</summary>

@@ -95,7 +95,7 @@ internal static class RendererPerfEntrypoint
             }
 
             // Assembly references alone do not run the test-support module initializers.
-            if (manifest.Execution.Backend == "vulkan") KhaozEngine.Gpu.Vulkan.KhaozEngineVulkan.Register();
+            if (manifest.Execution.Backend == "vulkan") RendererPerfProviders.RegisterVulkan();
             else KhaozEngine.Gpu.D3D11.KhaozEngineD3D11.Register();
             budget.Check("renderer.settings.before");
             settings = GpuDeviceContext.ResolveHeadlessDiagnosticSettings(backendKind, new(false, false));

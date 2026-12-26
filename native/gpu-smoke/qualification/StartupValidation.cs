@@ -41,7 +41,7 @@ public sealed record StartupValidation(bool ApiRequested, bool ApiArmed, uint? E
     static StartupValidation ReadMetal(CppMetalDevice device)
     {
         string deviceClass = device.ObservedIdentity.DeviceClass
-            ?? throw new InvalidOperationException("The Metal candidate did not report its device class.");
+            ?? throw new InvalidOperationException("The native Metal backend did not report its device class.");
         var actual = MetalValidation.ClassifyDevice(deviceClass);
         var launch = MetalValidationReader.Current();
         bool debugDevice = actual == MetalDeviceClass.Debug;

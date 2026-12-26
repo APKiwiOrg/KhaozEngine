@@ -47,13 +47,6 @@ inline void check(VkResult result, driver_call call, khaoz_gpu_reason reason = K
     gpu::refuse_driver(KHAOZ_ERROR_INTERNAL, reason, call.diagnostic, result, call.name);
 }
 
-inline void require_unfaulted(VkResult result) {
-    if (result == VK_ERROR_DEVICE_LOST)
-        gpu::refuse_driver(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_LOST, "The GPU device is lost", result);
-    if (result != VK_SUCCESS)
-        gpu::refuse(KHAOZ_ERROR_FAULTED, KHAOZ_GPU_REASON_DEVICE_STATE, "A previous GPU submit has an unknown outcome");
-}
-
 template <class T, class Create> void create_handle(T& handle, Create create, driver_call call) {
     T pending{};
     check(create(&pending), call);

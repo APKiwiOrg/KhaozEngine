@@ -2,7 +2,6 @@ using System;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan;
-using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 
@@ -13,10 +12,11 @@ static class Program
     static int Main(string[] args)
     {
         bool physical = args is [_, _, _, "--physical"];
-        if ((!physical && args.Length != 3) || args.Length < 3 || args[0] is not ("managed" or "cpp")
+        bool presentIdle = args is ["cpp", _, _, "--present-idle"];
+        if ((!physical && !presentIdle && args.Length != 3) || args.Length < 3 || args[0] is not ("managed" or "cpp")
             || args[1] is not ("X11" or "Wayland" or "Win32"))
         {
-            Console.Error.WriteLine("Usage: VulkanWindowSmoke managed|cpp X11|Wayland|Win32 RECEIPT [--physical]");
+            Console.Error.WriteLine("Usage: VulkanWindowSmoke managed|cpp X11|Wayland|Win32 RECEIPT [--physical|--present-idle]");
             return 2;
         }
         var logger = new LoggerOptions { Synchronous = true, MinimumLevel = LogLevel.Warn };
@@ -34,7 +34,7 @@ static class Program
             receipt.Error = close.Error;
             receipt.CleanupError = close.CleanupError;
             receipt.DeviceLoss = close.DeviceLoss;
-            return close.ExitCode != 0 || physical || receipt.WindowHost != "sdl" ? close.ExitCode : RunSuccessor();
+            return close.ExitCode != 0 || physical || presentIdle || receipt.WindowHost != "sdl" ? close.ExitCode : RunSuccessor();
         }
         finally { ReceiptFile.Save(args[2], receipt); }
 
@@ -43,9 +43,9 @@ static class Program
             Console.WriteLine("operation=open");
             receipt.LoadedNative = NativeImage.Read();
             if (args[0] == "cpp")
-                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, new CppVulkanProvider(qualifyWindows: true));
-            else
                 KhaozEngineVulkan.Register();
+            else
+                GpuBackendProviders.Register(GpuBackendKind.VulkanNative, KhaozEngineVulkan.CreateControl());
             return OpenWindow();
         }
 
@@ -65,12 +65,25 @@ static class Program
                 ReceiptFile.Save(args[2], receipt);
                 return null;
             }
+            if (presentIdle)
+            {
+                new PresentIdleSmoke(window, receipt.PresentIdle = [], Begin).Run();
+                Begin("close");
+                ReceiptFile.Save(args[2], receipt);
+                return null;
+            }
             smoke = WindowSmoke.Transitions(window, receipt, minimize);
             var work = smoke.Run();
             operation = "close";
             // The SDL window has to close while its work runs, so that receipt is written after the close.
             if (work is null) ReceiptFile.Save(args[2], receipt);
             return work;
+        }
+
+        void Begin(string phase)
+        {
+            operation = phase;
+            Console.WriteLine($"operation={phase}");
         }
 
         int RunSuccessor()

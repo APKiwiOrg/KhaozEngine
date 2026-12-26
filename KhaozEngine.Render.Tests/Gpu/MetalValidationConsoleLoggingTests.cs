@@ -1,9 +1,11 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Metal.Internal.ObjC;
 using Xunit;
 
@@ -79,6 +81,24 @@ namespace KhaozEngine.Tests.Gpu
             var entry = Assert.Single(sink.Entries);
             Assert.Equal("MetalGpuDevice", entry.Category);
             Assert.Equal(LogLevel.Info, entry.Level);
+        }
+
+        [Fact]
+        public void TheDeviceLogOfEachMetalBackendReachesTheConsoleAndTheRecording()
+        {
+            string[] sources = [CppMetalProvider.DeviceLog.Category, Log.For<MetalGpuDevice>().Category];
+            var console = new InMemorySink();
+            var recorded = new StringWriter();
+            using var recording = new MetalValidationRecording(recorded, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            LoggerOptions options = BuildMetalOptions(console);
+            options.Sinks.Add(recording);
+            using var manager = new LogManager(options);
+
+            foreach (string source in sources) manager.GetLogger(source).Info("opened");
+
+            Assert.Equal(sources, console.Entries.Select(entry => entry.Category));
+            Assert.Equal(sources, recorded.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => JsonDocument.Parse(line).RootElement.GetProperty("category").GetString()));
         }
 
         /// <summary>
@@ -254,6 +274,6 @@ namespace KhaozEngine.Tests.Gpu
 
         static LoggerOptions BuildMetalOptions(ILogSink destination)
             => GpuValidationConsoleLogging.BuildOptions(
-                destination, new[] { MetalValidationConsoleLogging.CategoryPrefix });
+                destination, MetalValidationRecording.CategoryPrefixes);
     }
 }

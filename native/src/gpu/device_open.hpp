@@ -2,6 +2,8 @@
 
 #include "khaoz/khaoz_gpu.h"
 
+#include <optional>
+
 namespace khaoz::gpu {
 
 inline constexpr uint32_t default_frames_in_flight = 3;
@@ -34,6 +36,7 @@ khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::devi
 #if defined(__APPLE__)
 namespace khaoz::metal {
 khaoz_gpu_handle open_gpu_device(const khaoz_gpu_device_desc& request, gpu::device_open_options options);
-void destroy_gpu_device(khaoz_gpu_handle owner);
+// The loss the close met, if any. The released token can no longer report it.
+std::optional<khaoz_gpu_refusal> destroy_gpu_device(khaoz_gpu_handle owner);
 } // namespace khaoz::metal
 #endif

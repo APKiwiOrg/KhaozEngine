@@ -82,15 +82,15 @@ internal static class MapFoliageReferenceCases
         ["legacy-by-surface"] = () => new(Planted(LegacyExteriorFixtures.Row("tagged").Surfaces, On("plane-0"), 0, -2, 5, 3, edge: 0.25f), new(0, -1, 4.5f, 0)),
         ["legacy-absent-cell"] = () => new(Planted(LegacyExteriorFixtures.Row("hole").Surfaces, In("world", 7, 8, 1), 0, -2, 5, 3), new(1, -1, 4, 0)),
 
-        ["solid-owner"] = () => Cleared(new(1.5f, -3.5f, 3.5f, -1.5f), FoliageFixtures.SurfaceLayer),
-        ["door-mask-and-roof"] = () => Cleared(new(0, -4, 4, 0), FoliageFixtures.BridgeLayer),
+        ["solid-and-roof-owners"] = () => Cleared(new(1.5f, -3.5f, 3.5f, -1.5f), FoliageFixtures.SurfaceLayer),
+        ["door-mask-and-room"] = () => Cleared(new(0, -4, 4, 0), FoliageFixtures.BridgeLayer),
         ["upper-room-by-space"] = () => Cleared(new(0.5f, -2, 3.5f, -0.5f), FoliageFixtures.RoomLayer),
         ["mask-on-a-cave-floor"] = () => Cleared(new(0, -1.5f, 1.5f, 0), FoliageFixtures.CaveLayer),
 
         ["turned-footprint"] = () => TurnedCave(On("a/flooded-floor")),
         ["turned-footprint-by-space"] = () => TurnedCave(In("a/flooded", -49.8f, 1, 1)),
         ["turned-room"] = TurnedRoom,
-        ["turned-neighbour"] = () => new(FoliageFixtures.YawedNeighbour(), new(95, -15, 96, -13)) { Turned = true },
+        ["turned-neighbour"] = () => new(FoliageFixtures.YawedNeighbour(), new(95, -15, 96, -13)),
 
         ["zero-density"] = () => new(Yard(In("outside", 1.2f, 1, 1), 0, 0, 6, 6, density: (x, _) => (byte)(x < 12 ? 0 : 240)), new(2, 2, 4, 3)),
         ["ambiguous-at-zero-density"] = () => new(Slabs(0), new(0, 0, 1, 1)),

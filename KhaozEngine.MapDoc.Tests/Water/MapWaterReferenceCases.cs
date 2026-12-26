@@ -25,8 +25,8 @@ internal sealed record WaterCase(NativeSceneFixture World, float MinX, float Min
     internal MapWaterCompileLimits? Compiling { get; init; }
     internal MapQueryLimits Reading { get; init; } = new();
     internal MapSceneLimits? Preparing { get; init; }
-    /// <summary>A water body stands under a yaw.</summary>
-    internal bool Turned { get; init; }
+    /// <summary>The id of the water body that stands under a yaw.</summary>
+    internal string? TurnedBody { get; init; }
     /// <summary>A patch whose stored payload is gone.</summary>
     internal MapPatchKey? Lost { get; init; }
 
@@ -80,7 +80,7 @@ internal static class MapWaterReferenceCases
         ["room-boundary"] = () => new(RoomBoundary(), 3, -3, 5, -1),
         ["portal"] = Portal,
         ["horizontal-opening"] = () => new(World(WaterFixtures.SinkholeCave(-5f)), 3, -3, 5, -1),
-        ["turned-cave"] = () => new(World(PrefabFixtures.TangentWater()), 11, -7, 13, -5) { Turned = true },
+        ["turned-cave"] = () => new(World(PrefabFixtures.TangentWater()), 11, -7, 13, -5) { TurnedBody = "a/lake" },
 
         ["motion-padding"] = () => new(NativeSceneFixtures.Create("water-bent-one"), 0, 0, 2, 1) { Padding = 1 },
 

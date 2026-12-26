@@ -22,8 +22,8 @@ class directional_shadow_pass final : public recording_pass {
   public:
     directional_shadow_pass(const p1_frame_upload& buffers, const skin_uploads& skins,
                             const interior_cut_pass& interiors, const foliage_upload& foliage)
-        : recording_pass(recording_slot::before_opaque), buffers_(buffers), interiors_(interiors), skins_(skins),
-          foliage_(foliage) {}
+        : recording_pass(recording_slot::before_opaque, timing_group::shadow_depth), buffers_(buffers),
+          interiors_(interiors), skins_(skins), foliage_(foliage) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

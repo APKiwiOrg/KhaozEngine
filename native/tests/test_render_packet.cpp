@@ -343,7 +343,7 @@ TEST_SUITE("RenderPacket") {
             record.recorded_draw_count = 1;
             khaoz_render_refusal refusal{};
             REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepare, &refusal) == KHAOZ_OK);
-            CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+            CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &record, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
             CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
             CHECK(refusal.feature == feature);
             CHECK(refusal.renderer == renderer.id);
@@ -368,7 +368,7 @@ TEST_SUITE("RenderPacket") {
         REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
         khaoz_render_record_results record{};
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &record, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
     }
 
@@ -410,7 +410,7 @@ TEST_SUITE("RenderPacket") {
         khaoz_render_record_results results{};
         khaoz_render_refusal refusal{};
         ok(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr));
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
         CHECK(refusal.feature == static_cast<uint32_t>(feature));
         CHECK(refusal.renderer == renderer.id);
@@ -503,7 +503,7 @@ TEST_SUITE("RenderPacket") {
         REQUIRE(khaoz_render_prepare(renderer.id, &packet, sizeof(packet), &prepared, nullptr) == KHAOZ_OK);
         khaoz_render_record_results results{};
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_UNSUPPORTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FEATURE_UNPORTED);
         CHECK(refusal.feature == feature);
     }
@@ -929,7 +929,7 @@ TEST_SUITE("RenderPacket") {
         results.recorded_pass_count = 1;
         results.recorded_draw_count = 1;
         khaoz_render_refusal refusal{};
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &results, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
         CHECK(refusal.feature == 0);
         CHECK(refusal.renderer == renderer.id);
@@ -944,7 +944,7 @@ TEST_SUITE("RenderPacket") {
         CHECK(khaoz_render_prepare(renderer.id, nullptr, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_OUTPUT_REQUIRED);
         CHECK(refusal.renderer == renderer.id);
-        CHECK(khaoz_render_record(renderer.id, 0, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, nullptr, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_OUTPUT_REQUIRED);
         CHECK(refusal.renderer == renderer.id);
     }
@@ -960,7 +960,7 @@ TEST_SUITE("RenderPacket") {
             CHECK(refusal.device == expected.device);
 
             khaoz_render_record_results recorded{};
-            CHECK(khaoz_render_record(token, 0, 0, &recorded, &refusal) == expected.status);
+            CHECK(khaoz_render_record(token, 0, 0, 0, &recorded, &refusal) == expected.status);
             CHECK(refusal.reason == expected.reason);
             CHECK(refusal.renderer == token);
             CHECK(refusal.device == expected.device);
@@ -1013,7 +1013,7 @@ TEST_SUITE("RenderDeviceLoss") {
         khaoz_render_record_results recorded{};
         recorded.recorded_pass_count = 1;
         recorded.recorded_draw_count = 1;
-        CHECK(khaoz_render_record(renderer.id, 0, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
+        CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
         CHECK(refusal.reason == KHAOZ_RENDER_REASON_DEVICE_UNAVAILABLE);
         CHECK(refusal.device == device);
         CHECK(refusal.renderer == renderer.id);

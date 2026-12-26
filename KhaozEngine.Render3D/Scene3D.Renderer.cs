@@ -194,6 +194,7 @@ public sealed partial class Scene3D
         native.RequirePreparedViewport(_framePrepared, width, height);
         LastFrameRenderer = RendererKind.Native;
         bool later = _viewRecordedThisFrame;
+        bool measureTiming;
         var saved = new NativeViewState(this, later ? ActiveCamera : _preparedOriginCamera);
         try
         {
@@ -204,7 +205,8 @@ public sealed partial class Scene3D
                 Camera.AspectRatio = (float)width / height;
                 if (_preparedOriginCamera is not null) ApplyOriginToCamera(_preparedOriginCamera);
             }
-            failure = native.Record(commands, target, _retired);
+            measureTiming = EnableTiming;
+            failure = native.Record(commands, target, _retired, measureTiming);
         }
         catch
         {
@@ -223,6 +225,13 @@ public sealed partial class Scene3D
         NativeEnvironmentPacket.PublishLighting(Post, in _preparedNativeEnvironment);
         PublishNativeAmbientOcclusionRefusal(native);
         PublishNativeFrameStats(native, failure.RecordResults);
+        if (measureTiming)
+        {
+            var time = failure.RecordResults.pass_timings;
+            const double nsPerMs = 1_000_000d;
+            _passTimingsMs = new((float)(time.shadow_depth_ns / nsPerMs), (float)(time.model_ns / nsPerMs),
+                (float)(time.transparents_ns / nsPerMs), (float)LastWaterStats.OceanStallMs, (float)(time.post_ns / nsPerMs));
+        }
         return true;
     }
 

@@ -86,9 +86,9 @@ internal sealed class NativeSceneRenderer : IDisposable
     internal NativeRendererException CreateLaterWaterRefusal() => _renderer.CreateRefusal(
         NativeRendererRefusal.LaterWaterView, "Draw one view with water in each Begin.", NativeRendererFeature.Water);
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, GpuRetireQueue retire, bool measureTiming)
     {
-        var result = _renderer.Record(commands, target);
+        var result = _renderer.Record(commands, target, measureTiming);
         if (result.Status == 0)
         {
             _hasRecordedFrame = true;

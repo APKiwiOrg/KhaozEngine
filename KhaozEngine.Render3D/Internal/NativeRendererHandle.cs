@@ -152,7 +152,7 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
         return checked((int)size);
     }
 
-    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target)
+    internal NativeRenderFailure Record(IGpuCommandList commands, IGpuFramebuffer target, bool measureTiming = false)
     {
         ObjectDisposedException.ThrowIf(IsClosed, this);
         ulong list = BorrowToken(commands, nameof(commands));
@@ -167,7 +167,8 @@ internal sealed unsafe partial class NativeRendererHandle : SafeHandle
             };
         khaoz_render_record_results results;
         khaoz_render_refusal refusal;
-        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, &results, &refusal);
+        uint flags = measureTiming ? (uint)khaoz_render_record_flags.KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS : 0;
+        int status = KhaozNative.khaoz_render_record(Token, list, framebuffer, flags, &results, &refusal);
         (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
         GC.KeepAlive(commands);
         GC.KeepAlive(target);

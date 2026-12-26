@@ -7,6 +7,7 @@
 #include "post_chain_targets.hpp"
 #include "recorded_frame_diagnostics.hpp"
 #include "recording_slots.hpp"
+#include "recording_timing.hpp"
 
 namespace khaoz::render {
 
@@ -38,10 +39,12 @@ struct pass_context {
 
 class recording_pass {
   public:
-    explicit recording_pass(recording_slot slot) : slot_(slot) {}
+    explicit recording_pass(recording_slot slot, timing_group timing = timing_group::none)
+        : slot_(slot), timing_(timing) {}
     virtual ~recording_pass() = default;
 
     [[nodiscard]] recording_slot slot() const noexcept { return slot_; }
+    [[nodiscard]] timing_group timing() const noexcept { return timing_; }
     [[nodiscard]] virtual pass_access access(const pass_context& context) const = 0;
     virtual void prepare(pass_context& context) = 0;
     // Builds the sets that hold shared set 0 rows in another order, after every active pass has published its rows.
@@ -53,6 +56,7 @@ class recording_pass {
 
   private:
     recording_slot slot_;
+    timing_group timing_;
 };
 
 using pass_list = std::vector<std::unique_ptr<recording_pass>>;

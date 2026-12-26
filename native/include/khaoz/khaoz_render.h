@@ -1539,6 +1539,16 @@ typedef struct khaoz_render_history_detail_failure {
     uint32_t gpu_reason; /* Nested khaoz_gpu_reason, or zero. */
 } khaoz_render_history_detail_failure;
 
+enum khaoz_render_record_flags { KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS = 1u };
+
+/* CPU wall time in nanoseconds. A group outside the recording is zero. */
+typedef struct khaoz_render_pass_timings {
+    uint64_t shadow_depth_ns;
+    uint64_t model_ns;
+    uint64_t transparents_ns;
+    uint64_t post_ns;
+} khaoz_render_pass_timings;
+
 typedef struct khaoz_render_record_results {
     uint32_t recorded_pass_count;
     uint32_t recorded_draw_count;
@@ -1562,6 +1572,7 @@ typedef struct khaoz_render_record_results {
     /* Deformed vertices and an instance of every kept skin, and 12 bytes a vertex for its last position in a view */
     /* that writes motion. Zero when the vertex shader deforms. */
     uint64_t skinned_stream_upload_bytes;
+    khaoz_render_pass_timings pass_timings; /* Zero without KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS. */
 } khaoz_render_record_results;
 
 enum khaoz_render_program_options { KHAOZ_RENDER_PROGRAM_EAGER = 1u };
@@ -1809,7 +1820,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_r
 /* RECORD_GPU_FAILURE identifies the renderer and device, carries the GPU reason in descriptor_value, */
 /* and stores the target and command list tokens in expected and actual. Results are zeroed on refusal. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz_gpu_handle host_command_list,
-                                                      khaoz_gpu_handle host_target,
+                                                      khaoz_gpu_handle host_target, uint32_t flags,
                                                       khaoz_render_record_results* results,
                                                       khaoz_render_refusal* refusal);
 

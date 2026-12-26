@@ -238,7 +238,7 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
           KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
     khaoz_render_record_results record{};
-    CHECK(khaoz_render_record(renderer.id, 0, 0, &record, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+    CHECK(khaoz_render_record(renderer.id, 0, 0, 0, &record, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
     CHECK(refusal.reason == KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED);
 
     allocation_packet baseline;

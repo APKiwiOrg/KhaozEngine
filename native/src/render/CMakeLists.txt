@@ -226,7 +226,7 @@ if(BUILD_TESTING)
 
         khaoz_add_doctest(render.Device.TargetPipelines 12 ${portable} --test-suite=RenderTargetPipelines)
         khaoz_add_doctest(render.Device.MaterialGenerations 3 ${portable} --test-suite=RenderMaterialGenerations)
-        khaoz_add_doctest(render.Device.RecordingPass 6 ${portable} --test-suite=RenderRecordingPass)
+        khaoz_add_doctest(render.Device.RecordingPass 7 ${portable} --test-suite=RenderRecordingPass)
         khaoz_add_doctest(render.Device.PointCasterIndex 6 ${portable} --test-suite=RenderPointCasterIndex)
         khaoz_add_doctest(render.Device.PointFaceRing 1 ${portable} --test-suite=RenderPointFaceRing)
         set_tests_properties(render.Device.TargetPipelines render.Device.MaterialGenerations render.Device.RecordingPass

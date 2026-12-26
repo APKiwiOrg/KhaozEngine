@@ -14875,7 +14875,9 @@ is used only for comparisons, including streaming reconstruction, ordered catalo
 scheme 2 world, catalog and combined identities, and the
 [derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
 water and clearance.
-Games continue to read and edit the managed document, and every public query answers from it.
+Games continue to read and edit the managed document, and every public query answers from it. The
+[layers](../KhaozEngine.TileWorld/README.md#layers) of its regions are memory of that library, so the first tile that is
+written or loaded needs it. [Migrating from arrays](#migrate-tile-layers-from-arrays) is at the end of this section.
 [Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
 ```csharp
@@ -15280,6 +15282,42 @@ visible point. The original overload remains inactive. `view.PickObjects` suppli
 the opted-in union and the scene's current frame automatically, so cut branches do not catch a click through a doorway. The camera probe
 applies the same field to opted-in object intervals after inflating their boxes by its sphere radius, including
 a start inside that inflated box, so invisible branches do not shorten the camera boom.
+
+### Migrate tile layers from arrays
+
+The six layers of a `TilePlaneData` (`Heights`, `Underlay`, `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings`)
+are `TileLayer<T>` instead of arrays. Their values live in native memory. Files, hashes, identities and answers stay the
+same, and so does everything about objects and markers. A prefab keeps its arrays. A game that only uses the
+document's getters and setters has nothing to change, apart from the rows on other threads and on the native library.
+
+| Change | What to do |
+| --- | --- |
+| The type | Compile again. Reading and writing by index, `foreach` and LINQ stay. Set a layer from an array with `new TileLayer<short>(values)` and get an array with `ToArray()` or `CopyTo` |
+| A type test through `object` | It still compiles and is false from now on, for example `value is short[]` or `Assert.IsType<short[]>(plane.Heights)`. The compiler does not show these places, so search for them. Test for `TileLayer<short>` |
+| A default for a missing layer | `plane.Heights ?? new short[n]` does not compile. Write `plane.Heights?.ToArray() ?? new short[n]` |
+| Array functions | `Array.Fill`, `Clone`, ranges, spans and `ref` access do not work on a layer. Take `ToArray()`, change it and make a new layer |
+| Loops of every frame | `foreach` over a layer allocates nothing, as over an array. LINQ, and a walk through `IEnumerable<T>` or another interface, allocates a small enumerator |
+| The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
+| Saving, as before | A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` yourself before a normal save |
+| Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
+| Other threads | A thread that read an array while another one wrote it got the old or the new value. With a layer that is not allowed, because a write can move the layer to other memory. Give the reading thread a copy, for example `ToArray()`. That includes a `TileWorldMapSource` and a `TileGroundSampler`: both read the live document and already asked for no edit meanwhile. Several threads may read one document as long as nobody writes, trims or saves it |
+| Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
+| The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
+
+```csharp
+// Before: plane.Heights = heights;                 The world and the caller shared one array.
+plane.Heights = heights is null ? null : new TileLayer<short>(heights);
+
+// Compiles with arrays and with layers, for code that has to build against both engines.
+plane.Heights = values is null ? null : [.. values];
+
+// Before: Array.Fill(plane.Settings!, (byte)0);
+plane.Settings = new TileLayer<byte>(TileRegion.TileCount);
+region.Dirty = true;
+```
+
+Keep the null outside of the constructor. A null array makes a layer of length zero, and that is not the same as a layer
+that is not authored. The [TileWorld README](../KhaozEngine.TileWorld/README.md#layers) has the rules of a layer.
 
 ---
 

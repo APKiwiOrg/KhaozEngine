@@ -25,7 +25,7 @@ public sealed unsafe class TileCellsParityTests
         var document = new TileWorldDocument();
         using var mirror = document.StartNativeMirror();
         var plane = document.GetOrCreateRegion(default).Planes[0];
-        Array.Fill(plane.UnderlayOrAlloc(), (ushort)9);
+        plane.UnderlayOrAlloc().Fill((ushort)9);
         foreach (int at in (int[])[half, full])
         {
             plane.HeightsOrAlloc()[at + 1] = 30;
@@ -236,7 +236,7 @@ public sealed unsafe class TileCellsParityTests
             Assert.Equal(ground.Length, planes.Length);
             for (int i = 0; i < planes.Length; i++)
             {
-                planes[i].Heights = region.Planes[i].Heights;
+                planes[i].Heights = region.Planes[i].Heights is { } heights ? new(heights) : null;
                 planes[i].Underlay = Layer(ground[i].Underlay, value => (ushort)value);
                 planes[i].Overlay = Layer(ground[i].Overlay, value => (ushort)value);
                 planes[i].OverlayShape = Layer(ground[i].Shape, value => (byte)value);
@@ -248,7 +248,8 @@ public sealed unsafe class TileCellsParityTests
         document.PlaneHeight = world.Heights.PlaneHeight;
         document.TileSize = world.Heights.TileSize;
 
-        static T[]? Layer<T>(int[]? values, Converter<int, T> narrow) => values is null ? null : Array.ConvertAll(values, narrow);
+        static TileLayer<T>? Layer<T>(int[]? values, Converter<int, T> narrow) where T : unmanaged, IEquatable<T> =>
+            values is null ? null : new(Array.ConvertAll(values, narrow));
         static RegionCoord Key(LatticeOracle.Key key) => new(key.Rx, key.Rz);
     }
 }

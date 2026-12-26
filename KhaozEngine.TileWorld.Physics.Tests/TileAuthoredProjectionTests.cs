@@ -130,7 +130,7 @@ public sealed class TileAuthoredProjectionTests
             Assert.Equal(words.Word(), regions[i].Planes.Length);
             foreach (var plane in regions[i].Planes)
             {
-                plane.Heights = words.Layer();
+                plane.Heights = words.Layer() is { } heights ? new(heights) : null;
                 for (int layer = 0; layer < 5; layer++) Assert.Null(words.Layer());
             }
         }

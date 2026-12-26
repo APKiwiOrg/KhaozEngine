@@ -524,6 +524,25 @@ TEST_CASE("PatchOutputsRespectEveryRowAndCanonicalSpan" * doctest::test_suite("t
         CHECK(publication.lineage == 0);
         CHECK(refusal.present == 0x73);
     }
+    SUBCASE("last table of planes") {
+        alignas(khaoz_tiles_shared_plane) std::array<std::byte, sizeof(khaoz_tiles_shared_plane)> storage{};
+        storage.fill(std::byte{0x52});
+        const auto before = storage;
+        void* data = storage.data();
+        desc.tag = KHAOZ_TILES_SHARED_LIVE;
+        fixture.rows.back().planes = static_cast<const khaoz_tiles_shared_plane*>(data);
+        fixture.rows.back().plane_count = 1;
+        SUBCASE("under the publication") {
+            CHECK(apply(static_cast<khaoz_tiles_publication_info*>(data)) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.present == 0);
+        }
+        SUBCASE("under the refusal") {
+            CHECK(khaoz_tiles_apply_patch(0, &desc, &publication, static_cast<khaoz_tiles_refusal*>(data)) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(publication.lineage == 0);
+        }
+        CHECK(storage == before);
+    }
     SUBCASE("last canonical") {
         void* data = &publication.lineage;
         fixture.rows.back().canonical = static_cast<const uint8_t*>(data);

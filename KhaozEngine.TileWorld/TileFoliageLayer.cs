@@ -1,6 +1,6 @@
 using System;
+using System.Collections;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 
 namespace KhaozEngine.TileWorld;
@@ -15,8 +15,8 @@ public sealed class TileFoliageLayer
     public const int MaxDensitySamples = 16_777_216;
 
     readonly byte[] _density;
-    readonly ReadOnlyCollection<TileFoliageArchetype> _archetypes;
-    readonly ReadOnlyCollection<ushort> _allowedUnderlays;
+    readonly Rules<TileFoliageArchetype> _archetypes;
+    readonly Rules<ushort> _allowedUnderlays;
 
     public string Id { get; }
     public int Plane { get; }
@@ -53,8 +53,8 @@ public sealed class TileFoliageLayer
         ScaleMin = row.ScaleMin;
         ScaleMax = row.ScaleMax;
         RootOffset = row.RootOffset;
-        _archetypes = Array.AsReadOnly(row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToArray());
-        _allowedUnderlays = Array.AsReadOnly(row.AllowedUnderlays!.ToArray());
+        _archetypes = new(row.Archetypes.Select(a => new TileFoliageArchetype(a.Id, a.Weight)).ToArray());
+        _allowedUnderlays = new(row.AllowedUnderlays!.ToArray());
         ExcludeIndoors = row.ExcludeIndoors;
         ExcludeSolidObjects = row.ExcludeSolidObjects;
         DoorClearance = row.DoorClearance;
@@ -124,13 +124,14 @@ public sealed class TileFoliageLayer
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageEdgeFadeInvalid, InvalidMessage("edge fade must be finite and non-negative"), null)
             { LayerId = id, EdgeFade = edgeFade };
 
-        TileFoliageArchetype[] modelRows = archetypes.ToArray();
-        if (modelRows.Length == 0)
+        // Copied before the checks, so the rows that pass them are the rows that stay.
+        var modelRows = new Rules<TileFoliageArchetype>(archetypes.ToArray());
+        if (modelRows.Count == 0)
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageArchetypesEmpty, InvalidMessage("at least one archetype is required"), null)
-            { LayerId = id, ArchetypeCount = modelRows.Length };
+            { LayerId = id, ArchetypeCount = modelRows.Count };
         float totalWeight = 0f;
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        for (int index = 0; index < modelRows.Length; index++)
+        for (int index = 0; index < modelRows.Count; index++)
         {
             TileFoliageArchetype row = modelRows[index];
             if (string.IsNullOrWhiteSpace(row.Id))
@@ -148,7 +149,7 @@ public sealed class TileFoliageLayer
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageTotalWeightNonFinite, InvalidMessage("archetype weights exceed the supported total"), null)
             { LayerId = id, TotalWeight = totalWeight };
 
-        ushort[] materialRows = allowedUnderlays?.Distinct().OrderBy(x => x).ToArray() ?? Array.Empty<ushort>();
+        var materialRows = new Rules<ushort>(allowedUnderlays?.Distinct().OrderBy(x => x).ToArray() ?? []);
         if (materialRows.Contains((ushort)0))
             throw new TileFoliageArgumentException(TileWorldRefusal.FoliageUnderlayVoid, InvalidMessage("underlay id 0 is void and cannot accept foliage"), null)
             { LayerId = id, MaterialId = 0 };
@@ -166,8 +167,8 @@ public sealed class TileFoliageLayer
         ScaleMin = scaleMin;
         ScaleMax = scaleMax;
         RootOffset = rootOffset;
-        _archetypes = Array.AsReadOnly(modelRows);
-        _allowedUnderlays = Array.AsReadOnly(materialRows);
+        _archetypes = modelRows;
+        _allowedUnderlays = materialRows;
         ExcludeIndoors = excludeIndoors;
         ExcludeSolidObjects = excludeSolidObjects;
         DoorClearance = doorClearance;
@@ -182,6 +183,9 @@ public sealed class TileFoliageLayer
         return _density[z * Width + x];
     }
 
+    /// <summary>All samples, without a copy. Nobody may write to them.</summary>
+    internal byte[] Density => _density;
+
     /// <summary>Returns a detached row-major density copy. X advances within each Z row.</summary>
     public byte[] CopyDensity() => (byte[])_density.Clone();
 
@@ -192,4 +196,19 @@ public sealed class TileFoliageLayer
 
     internal static string InvalidMessage(string detail) => $"Invalid foliage layer: {detail}.";
     internal static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+    // The read-only collections of the framework all have a way back to their array, and ToArray hands its array to the
+    // collection it copies. A published header rests on these rows.
+    sealed class Rules<T>(T[] rows) : IReadOnlyList<T>
+    {
+        readonly T[] _rows = [.. rows];
+
+        public int Count => _rows.Length;
+        public T this[int index] => _rows[index];
+        public IEnumerator<T> GetEnumerator()
+        {
+            foreach (T row in _rows) yield return row;
+        }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

@@ -3276,21 +3276,29 @@ tile read beside its native counterpart, on a generated world or on the world fo
 with `DOTNET_TieredCompilation=0`. Its rows go to the test output, or to the folder that `M5_WORKLOAD_OUT` names, which
 must not hold a finished run. There they get the name `tile-reads.tsv` only after every answer of both sides has matched,
 so a failed run leaves `tile-reads.tsv.partial`. The columns are the case, the side, the part, the calls, the total
-microseconds, the nanoseconds per call, the managed bytes that the calling thread allocated, and the microseconds of an
-equal measurement just before, which also compiled the code. The two times show how far a row can be trusted. The part is
-`open` for opening a read, `kernel` for the native call and its public answer on a read that is already open, and `whole`
-for the public operation, which on the native side also opens the read. A native `whole` finds a current copy of the
-world, with two exceptions. The rebake opens the first read after an edit, so it copies the world again. The clearance
-check starts without a copy, makes one and ends it. Any other operation that finds no copy also pays the `open` row for
-the first of a document. A case that managed code cannot call says `not there`.
+microseconds and the nanoseconds per call of the fastest of seven equal measurements, the managed bytes that the calling
+thread allocated in it, and the microseconds of the measurement before the seven, which also compiled the code. A busy
+machine slows whole runs, so compare two builds in turn and over several runs. The part is `open` for opening a read,
+`kernel` for the native call and its public answer on a read that is already open, and `whole` for the public operation,
+which on the native side also opens the read. With thousands of questions such a native `whole` row asks each eighth of
+them. It finds a current copy of the world, with two exceptions. The rebake opens the first read after an edit, so it
+publishes the edited region. The clearance check starts without a copy, makes one and ends it. Any other operation that
+finds no copy also pays the `open` row for the first of a document. A case that managed code cannot call says `not there`.
+
+The rows after the clearance check come from [TileEditWorkload](../KhaozEngine.WorldData.Tests/Tiles/TileEditWorkload.cs) and
+have no counterpart to compare with. They are what a change costs: a value of a layer by index and through `foreach`, the
+first write to a layer that the last publication shares and the writes after it, one step of an editor stroke with its
+rebakes, without and with a publication, the interiors of the world, a region from its file, and the opens after a region
+came or went and beside the largest foliage raster. A world without a room gets its lowest storeys made indoors for the
+interiors.
 
 The folder also gets the measured world, so that a native program can load the same one. A world without a clearance rule
 is measured with a made-up one, and the exported header holds it. `header.rows`, `catalog.rows` and one `region-NNN.rows`
-for each region hold the bytes that `TilePatchWriter` sends as the header, the catalog and the rows of a full patch. The
-canonical region text is left out, because only identity reads need it. The index `world.tsv` has one tab-separated
-record per line: `tile_size`, `plane_height` and `planes` with their value, `header` and `catalog` with file and byte
-count, and one `region` per resident, in the order of the patch, with file, byte count, x and z. The folder is as private
-as its world.
+for each region hold the header, the catalog and the rows of a full `KHAOZ_TILES_TRUSTED_LIVE` patch. The rows have the
+layers in them, which `TilePatchWriter` names by token instead. The canonical region text is left out, because only
+identity reads need it. The index `world.tsv` has one tab-separated record per line: `tile_size`, `plane_height` and
+`planes` with their value, `header` and `catalog` with file and byte count, and one `region` per resident, in the order of
+the patch, with file, byte count, x and z. The folder is as private as its world.
 
 The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
 that folder and builds every channel of one region on plane 0, the world description, the interiors of the world and an
@@ -3454,7 +3462,7 @@ requirements. The scheme spells nonfinite numbers independently of the JSON writ
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
-file names, source bytes, patch rows, canonical bytes, map flags and hash text. Destination buffers
+file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers
 must also be disjoint from one another. An overlap returns `KHAOZ_ERROR_INVALID_ARGUMENT`
 and leaves the shared storage untouched. Disjoint valid output records are still cleared,
 including counts, digests and refusals.
@@ -4242,7 +4250,7 @@ load. The native writer takes the new publication's lineage from the registered 
 Replaying a patch with both fields zero after a live publication returns
 `KHAOZ_TILES_STALE_BASE`. A current nonzero base with missing lineage, or a foreign
 lineage, returns `KHAOZ_TILES_WRONG_LINEAGE`.
-Region ordinals count resident upserts in enumeration order.
+Region ordinals count upserted and retained residents in enumeration order.
 The live header lists hashes only for unloaded regions and carries a copy of the
 streaming source's marker index. Reloading a region requires a resident upsert
 and an explicit removal of its source hash in the same patch. A source-only deletion
@@ -4279,7 +4287,8 @@ without a row is published as an edit. A staged row or listed hash the batch lea
 or a resident row whose projection keeps instead of upserting, gets the same refusal and
 coordinate, and the generation stays where it was. An acknowledged entry that keeps both
 actions, or any action that clears a resident the image still holds, is an invalid entry and
-fails with an argument error instead.
+fails with an argument error instead. A resident that the batch names without an entry goes as
+retained when [nothing in it changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends).
 The journal and the adopted image share one immutable comparison index.
 [Managed comparison reads](../KhaozEngine.TileWorld/README.md#managed-comparison-reads)
 retain the committed version through lease capture and repair.
@@ -4293,6 +4302,43 @@ new batch.
 The native writer stages the complete patch before creating drafts and publishes data,
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
+
+A layer can be in native memory before a patch names it. `khaoz_tiles_layer_create` makes a buffer of elements with one
+or two bytes, zeroed or with a copy of the given values, and returns its token and the address of its values. Every
+length is allowed whose bytes fit 32 bits, and a layer without elements has an address as well. The caller may write
+through the address until the first patch that names the token. After that nobody may write it, not even while the token
+lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
+unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives, and a token that nobody
+released lives through the exit handlers of the process. A thread that still reads then reads the values.
+Every layer of a managed tile document is such a buffer, see the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
+
+`khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The
+buffer stays with the versions that share it and goes with its last holder. A token that is zero, was released or was
+never handed out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`.
+`khaoz_tiles_layer_usage` counts the living buffers of the process, their bytes and their holders. A token is one holder,
+and so is each layer of a stored region. Versions that share the whole region count once.
+
+The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
+hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane
+instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
+fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
+A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
+layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
+other row of a patch has a table. The managed writer of a live document always sends the second kind.
+
+A patch takes its own share of each buffer while it reads the records, before it stages anything. A release beside a
+running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
+token that a patch names until the call returns. An invalid record makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even
+beside a stale token. Only a patch that is otherwise valid is stale. Another family, lineage or base is refused before the
+records are read, and a contradiction with the base after them.
+
+`KHAOZ_TILES_RETAIN` says that a region is resident in the base and has not changed. Only a patch of all residents on a
+nonzero base can say it, in either kind of patch. The row has its ordinal and a cause that counts for nothing. It has no
+rows, no canonical bytes, no table and no source action. The base has to cover the whole region. A scoped patch covers
+only the regions it names, so no other region can be retained on top of it. A region that the base does not cover returns
+`KHAOZ_TILES_INCOMPLETE_SCOPE` with the coordinate. A retained region counts as a resident in the order, against a header
+that lists it as unloaded and against a source hash that nobody removed. Its body, its canonical digest and their
+generations stay, and its coverage is what a full copy of the same content would get.
 
 `khaoz_tiles_check_admission` checks a single lease against the document's read lineage
 and the operation's dependencies. A scoped refresh withdraws global access even if
@@ -4326,6 +4372,17 @@ Acquiring a lease and swapping the current version share a mutex. Building a ver
 and releasing retired blocks take place outside that mutex. The internal
 `khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
 stamps to native consumers.
+
+A tile region keeps each layer of a plane in a counted [buffer](src/worlddata/tiles/layer.hpp). Versions between which the
+region did not change hold the same buffers, and a draft of a region starts with those of the stored one. No version
+changes one. An edited layer is a new buffer, so an older version keeps the values it was published with. The last holder
+frees a buffer, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
+different things.
+
+A patch that sends the layers of a region as bytes brings all of them in new buffers, and one that names tokens shares the
+buffers of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
+generation. Two layers in one buffer are equal without a look at their values. When the region is unchanged or nothing is
+published, the patch leaves no holder behind.
 
 Change sets report net changes in block key order. Each row carries the kind in the
 requested direction and the generation and cause of the latest change to that key.
@@ -4536,7 +4593,7 @@ The region and generation reads check this before any build, for every region th
 If one is not readable, the whole read is refused with the key of the first such region by signed `rx`, then `rz`.
 So one bad region never hides behind a partial result, and nothing of that read is cached. The managed read is less
 strict and throws only when it reaches the bad value. No load produces such a region. Only code that changes the
-managed document directly can make one, with a layer array that is too short, a null object or a higher `PlaneCount`
+managed document directly can make one, with a layer that is too short, a null object or a higher `PlaneCount`
 after the regions exist.
 
 `KHAOZ_OK` means every requested slot in the caller's fixed `tile_region_products` aggregate
@@ -5142,10 +5199,11 @@ that block, and it is listed as resident only.
 
 #### When to open a read
 
-Opening a read of a live document compares the whole world with the last native copy. After any change it copies the
-whole world again, which costs more than a frame can spare in a large world. So a renderer opens a read when its view
-already marks something dirty, on load, unload and `MarkDirty`, and never once per frame. The copy is needed as long
-as TileWorld stores its data in managed arrays.
+Opening a read of a live document compares the whole world with the last native copy. After a change it publishes
+[what changed](../KhaozEngine.TileWorld/README.md#what-a-publication-sends). Each comparison goes over all objects and
+markers of the world. So a renderer opens a read when its view already marks something dirty, on load, unload and
+`MarkDirty`, and never once per frame. The copy is needed as long as TileWorld keeps its regions, objects and markers in
+managed objects.
 
 #### Taking a lease into native code
 

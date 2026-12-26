@@ -11,6 +11,7 @@ internal sealed class TileNativeBridge : IDisposable
 
     private readonly TileNativeWriter _writer = new();
     private readonly TileResidencyJournal _journal;
+    private readonly TileMirrorGates _gates;
     private volatile TilePublication? _published;
     private Pending? _pending;
     private bool _failCapture;
@@ -21,15 +22,17 @@ internal sealed class TileNativeBridge : IDisposable
     internal khaoz_tiles_publication_info PendingForTests => _pending?.Commit.Info ?? default;
     internal void FailNextCaptureForTests() => _failCapture = true;
 
-    internal TileNativeBridge(TileResidencyJournal journal) => _journal = journal;
+    internal TileNativeBridge(TileResidencyJournal journal, TileMirrorGates gates) => (_journal, _gates) = (journal, gates);
 
+    /// <summary>Publishes an image and adopts it. What it still shares with the publication before stays as it is there.</summary>
     internal TilePublication Publish(in TileLiveImage image, in TileJournalBatch batch, ulong expectedBase)
     {
         if (HasPending) throw new TileAdmissionException(KHAOZ_TILES_STALE_BASE);
         ulong revision = _journal.Revision;
         var previous = _published;
         var input = batch with { Previous = previous?.Commit ?? default };
-        var commit = TilePatchWriter.Apply(_writer.Token, image, input, expectedBase);
+        var basis = _gates.CopiesEverything ? null : previous?.Image;
+        var commit = TilePatchWriter.Apply(_writer.Token, image, input, expectedBase, basis, _gates);
         // The native head has advanced. Keep the receipt even if adopting the handle runs out of memory.
         _published = null;
         _pending = new(image, batch, commit, revision, previous);

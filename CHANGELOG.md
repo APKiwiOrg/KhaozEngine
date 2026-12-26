@@ -56,11 +56,32 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   coverage on a retained lease. It reads format 1 manifests, hash-checked region bytes and ordered
   catalog sources. Comparison tests reconstruct streaming worlds and catalogs from retained rows
   and compare scheme 2 identities using canonical resident digests bound to their block revisions.
-  Only comparison tests use the tiles ABI, and no TileWorld read routes through it yet.
+  Comparison tests call this part of the tiles ABI, and TileWorld still loads and saves in C#.
 - The `tiles` ABI also answers what TileWorld derives from a published world: corner, bilinear and drawn heights,
   ground cells, meshes and rays, collision bakes and rebakes, standing, stepping and path searches, object
   placements, walk surfaces, collision boxes, physics rows, water and the clearance check. Comparison tests hold
   each answer against the managed one across edits, saves and reloads. The public TileWorld methods stay managed.
+- **Breaking.** The layers of a tile region are `TileLayer<T>` instead of arrays. `TilePlaneData.Heights`, `Underlay`,
+  `Overlay`, `OverlayShape`, `OverlayRotation` and `Settings` keep their values in native memory. Compile a game again,
+  because an assembly built against the arrays does not load. Reading and writing by index, `foreach` and LINQ stay.
+  Array functions, spans, ranges and `ref` do not work on a layer. `new TileLayer<short>(values)` makes a layer from a
+  copy of an array and `ToArray()` gives an array back. A type test such as `value is short[]` still compiles and is
+  false now. Files, hashes, identities and answers are the same. The first layer of a document needs the native library.
+  See [the migration](docs/USING-KHAOZENGINE.md#migrate-tile-layers-from-arrays).
+  - No other thread may read a layer while the document's thread writes it, not even one value, because a write can move
+    the layer to other memory. Several threads may read a document that nobody writes, trims or saves.
+  - Reading one tile value takes up to 1 ns longer and the ground build of a region about 7 to 15%. A bake without a
+    ground rule of its own takes about a third of the time.
+  - Movement and build snapshots share the layers with the document. A write copies only the layer that it changes.
+  - Making or moving a layer throws `OutOfMemoryException` when there is no memory, and the layer keeps its values.
+- The internal native copy of a tile document publishes only what changed. After an edit of one corner that takes 0.6 ms
+  instead of 33 ms in a world of 30 regions. Public queries still answer in C#. The `tiles` ABI adds
+  `khaoz_tiles_layer_create`, `khaoz_tiles_layer_release` and `khaoz_tiles_layer_usage`, the patch kind
+  `KHAOZ_TILES_SHARED_LIVE` that names layers by token, and `KHAOZ_TILES_RETAIN` for a region that did not change.
+- `TileEditHistory.Undo` and `Redo` keep a step that throws, so it can be tried again. A `CompositeCommand` goes on at the
+  command that threw, and a failed undo drops the redo stack. A `TileEditingDocument` counts such a failure as a change,
+  so `IsDirty` stays true until the next save.
+- A tile setter that throws no longer marks its region as changed.
 - Native code can read a tile region as prepared tables: heights, ground, walk surfaces, reach, water, objects, materials,
   archetypes and ground cover, kept until their inputs change. It can also read the rooms and roofs of the whole world
   and the room around a tile. The interface is internal, for the native renderer, and only tests use it yet.

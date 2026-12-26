@@ -22,8 +22,8 @@ public sealed unsafe class TileDrawnParityTests
         var document = new TileWorldDocument();
         using var mirror = document.StartNativeMirror();
         var plane = document.GetOrCreateRegion(default).Planes[0];
-        Array.Fill(plane.UnderlayOrAlloc(), (ushort)9);
-        Array.Fill(plane.HeightsOrAlloc(), (short)25);
+        plane.UnderlayOrAlloc().Fill((ushort)9);
+        plane.HeightsOrAlloc().Fill((short)25);
         foreach (var (tile, cm) in new[] { (0, 13), (1, 157), (TileRegion.Size, 211), (TileRegion.Size + 1, -42) })
             plane.HeightsOrAlloc()[tile] = (short)cm;
 
@@ -53,7 +53,7 @@ public sealed unsafe class TileDrawnParityTests
                 plane.SettingsOrAlloc()[i] = (byte)(i % 13 == 0 ? TileSettings.NoDraw : TileSettings.Blocked);
             }
         }
-        Array.Fill(document.GetRegion(default)!.Planes[1].UnderlayOrAlloc(), (ushort)4);
+        document.GetRegion(default)!.Planes[1].UnderlayOrAlloc().Fill((ushort)4);
 
         // Quarters of a tile land on the cut edges, the midpoints and the seams between tiles.
         const int steps = 4, columns = 2 * TileRegion.Size * steps, rows = 3 * steps;

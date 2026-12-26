@@ -10,6 +10,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
@@ -110,10 +111,12 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/manifest_foliage.cpp
     tiles/manifest_clearance.cpp
     tiles/manifest_rows.cpp
+    tiles/layer.cpp
     tiles/region.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
     tiles/region_scan.cpp
+    tiles/shared_planes.cpp
     tiles/refusal.cpp
     tiles/tile_math.cpp
     tiles/wire.cpp)
@@ -143,6 +146,7 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_ground_ray_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_identity_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lattice_abi.cpp"
+    "${PROJECT_SOURCE_DIR}/src/abi/tiles_layer_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_lowest_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_map_abi.cpp"
     "${PROJECT_SOURCE_DIR}/src/abi/tiles_mesh_abi.cpp"
@@ -318,6 +322,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_lineage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_contract.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_patch.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_kept_regions.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_product_read.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_facts.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_channels.cpp"
@@ -396,6 +401,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.TilesContract 6 --test-suite=tiles_contract)
     khaoz_add_doctest(worlddata.TilesIdentity 5 --test-suite=tiles_identity)
     khaoz_add_doctest(worlddata.TilesPatch 8 --test-suite=tiles_patch)
+    khaoz_add_doctest(worlddata.TilesKeptRegions 2 --test-suite=tiles_kept_regions)
     khaoz_add_doctest(worlddata.TilesFormat 6 --test-suite=tiles_format)
     khaoz_add_doctest(worlddata.TilesProductRead 14 --test-suite=tiles_product_read)
     khaoz_add_doctest(worlddata.TilesFacts 10 --test-suite=tiles_facts)
@@ -494,7 +500,9 @@ if(BUILD_TESTING)
 
     add_executable(khaoz_native_tiles_allocation_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_shared_patch.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -506,6 +514,12 @@ if(BUILD_TESTING)
         --test-suite=tiles_allocations)
     khaoz_add_doctest(worlddata.TilesFlights 14 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_flights)
+    khaoz_add_doctest(worlddata.TilesLayer 12 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_layer)
+    khaoz_add_doctest(worlddata.TilesLayerAbi 9 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_layer_abi)
+    khaoz_add_doctest(worlddata.TilesSharedPatch 12 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_shared_patch)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

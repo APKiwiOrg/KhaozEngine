@@ -31,7 +31,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
         var document = new TileWorldDocument { PlaneCount = 1 };
         using var mirror = document.StartNativeMirror();
         var region = document.GetOrCreateRegion(default);
-        Array.Fill(region.Planes[0].HeightsOrAlloc(), (short)100);
+        region.Planes[0].HeightsOrAlloc().Fill((short)100);
         (long Id, char Key, int X, int Z, int Rotation)[] listed =
             [(7, 'r', 12, 10, 0), (7, 'p', 12, 10, 1), (3, 'p', 12, 10, 0), (9, 'r', 5, 10, 0), (1, 'p', 20, 4, 0), (-2, 'r', 2, 30, 0)];
         foreach (var (id, key, x, z, rotation) in listed)

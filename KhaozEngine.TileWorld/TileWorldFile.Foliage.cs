@@ -6,7 +6,10 @@ namespace KhaozEngine.TileWorld;
 
 public static partial class TileWorldFile
 {
-    internal static TileFoliageLayerDto FoliageToDto(TileFoliageLayer layer) => new()
+    internal static TileFoliageLayerDto FoliageToDto(TileFoliageLayer layer) => FoliageToDto(layer, layer.CopyDensity());
+
+    /// <summary>The same with density that the caller gives, which saves the copy where nobody keeps the result.</summary>
+    internal static TileFoliageLayerDto FoliageToDto(TileFoliageLayer layer, byte[] density) => new()
     {
         Id = layer.Id,
         Plane = layer.Plane,
@@ -15,7 +18,7 @@ public static partial class TileWorldFile
         CellSize = layer.CellSize,
         Width = layer.Width,
         Height = layer.Height,
-        Density = layer.CopyDensity(),
+        Density = density,
         Seed = layer.Seed,
         Spacing = layer.Spacing,
         ScaleMin = layer.ScaleMin,

@@ -175,8 +175,9 @@ internal sealed class CoverageRecessionNativeScene : IDisposable
             color = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(Width, Height,
                 GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             target = device.Factory.CreateFramebuffer(null, color);
-            Scene = device is CoverageRecessionObservedDevice observer
-                ? observer.Construct(() => new Scene3D(device, target.Outputs)) : new(device, target.Outputs);
+            // Equipment coverage exists on the managed renderer alone.
+            Func<Scene3D> construct = () => new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
+            Scene = device is CoverageRecessionObservedDevice observer ? observer.Construct(construct) : construct();
             Submission = new(device); // F03. Default capacity, one scene-owned aggregate participant for all actors.
             Scene.Post.Starfield = false;
             Scene.Post.RenderScale = RenderScale.MatchViewport;

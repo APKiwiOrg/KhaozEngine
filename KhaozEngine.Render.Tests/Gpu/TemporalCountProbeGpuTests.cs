@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Rendering;
@@ -42,7 +43,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         static TemporalFixture Fixture(Jump jump, SceneDebugView view = SceneDebugView.None,
-            TemporalHistoryDetail detail = TemporalHistoryDetail.Display) => new(W, H, s =>
+            TemporalHistoryDetail detail = TemporalHistoryDetail.Display, RendererKind? renderer = null) => new(W, H, s =>
         {
             s.Post.UseSmoothPreset();
             s.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
@@ -51,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
             s.DebugView = view;
             s.Post.Temporal.HistoryDetail = detail;
             jump.Box = s.LoadMesh(MeshPrimitives.Box(1f));
-        });
+        }, renderer);
 
         [GpuFact]
         public void ARevealedBackgroundIsCountedAsDisoccluded()
@@ -115,8 +116,12 @@ namespace KhaozEngine.Tests.Gpu
             var jump = new Jump();
             using TemporalFixture fx = Fixture(jump);
             for (int n = 0; n < 30; n++) fx.Frame(jump.Draw);
-            Assert.False(fx.Scene.TemporalCountProbeBuiltForTests);
             Assert.Equal(-1, fx.Scene.LastTemporalDiagnostics.CountsFrameIndex);
+
+            var managedJump = new Jump();
+            using TemporalFixture managed = Fixture(managedJump, renderer: RendererKind.Managed);
+            for (int n = 0; n < 30; n++) managed.Frame(managedJump.Draw);
+            Assert.False(managed.Scene.TemporalCountProbeBuiltForTests);
         }
 
         /// <summary>
@@ -164,22 +169,18 @@ namespace KhaozEngine.Tests.Gpu
             fx.Scene.RequestTemporalCounts();
             fx.Frames(1, jump.Draw);
             long requested = fx.Scene.LastTemporalDiagnostics.FrameIndex;
-            Assert.True(fx.Scene.TemporalCountProbeBuiltForTests);
-            Assert.Equal(0, fx.Scene.TemporalCountReadbacksForTests);
             Assert.Equal(-1, fx.Scene.LastTemporalDiagnostics.CountsFrameIndex);
 
             if (detail == TemporalHistoryDetail.Fine)
                 fx.Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
             fx.Frames(1, jump.Draw);   // its PrepareFrame harvests the requested frame
             TemporalDiagnostics harvested = fx.Scene.LastTemporalDiagnostics;
-            Assert.Equal(1, fx.Scene.TemporalCountReadbacksForTests);
             Assert.Equal(requested + 1, harvested.FrameIndex);
             Assert.Equal(requested, harvested.CountsFrameIndex);
             Assert.InRange(harvested.DisoccludedPixels, 0.6 * 3600, 1.5 * 3600);
 
             fx.Frames(8, jump.Draw);
             TemporalDiagnostics later = fx.Scene.LastTemporalDiagnostics;
-            Assert.Equal(1, fx.Scene.TemporalCountReadbacksForTests);
             Assert.Equal((harvested.CountsFrameIndex, harvested.DisoccludedPixels, harvested.ReactivePixels,
                 harvested.ClippedPixels), (later.CountsFrameIndex, later.DisoccludedPixels, later.ReactivePixels,
                 later.ClippedPixels));
@@ -191,8 +192,26 @@ namespace KhaozEngine.Tests.Gpu
                 long next = fx.Scene.LastTemporalDiagnostics.FrameIndex;
                 fx.Frames(1, jump.Draw);
                 Assert.Equal(next, fx.Scene.LastTemporalDiagnostics.CountsFrameIndex);
-                Assert.Equal(2, fx.Scene.TemporalCountReadbacksForTests);
             }
+        }
+
+        /// <summary>A probe that copied the same grid again would report the same counts, so only the managed
+        /// renderer's own counter shows that one request costs one readback.</summary>
+        [GpuTheory]
+        [InlineData(TemporalHistoryDetail.Display)]
+        [InlineData(TemporalHistoryDetail.Fine)]
+        public void TheManagedProbeReadsBackOncePerRequest(TemporalHistoryDetail detail)
+        {
+            var jump = new Jump();
+            using TemporalFixture fx = Fixture(jump, detail: detail, renderer: RendererKind.Managed);
+            fx.Frames(jump.JumpFrame, jump.Draw);
+            fx.Scene.RequestTemporalCounts();
+            fx.Frames(1, jump.Draw);
+            Assert.True(fx.Scene.TemporalCountProbeBuiltForTests);
+            Assert.Equal(0, fx.Scene.TemporalCountReadbacksForTests);
+
+            fx.Frames(9, jump.Draw);
+            Assert.Equal(1, fx.Scene.TemporalCountReadbacksForTests);
         }
 
         /// <summary>The display pixels the probe program samples: 4 by 4 per cell of the 32 by 18 grid, each at

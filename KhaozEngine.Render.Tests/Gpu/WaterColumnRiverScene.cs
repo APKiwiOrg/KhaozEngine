@@ -251,7 +251,8 @@ public sealed class WaterColumnRiverScene : IDisposable
         _size = size;
         if (_scene is not null) return;
         _scene = new Scene3D(device, _target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 2048, ShadowCascadeCount = 1 });
+            new ShadowSettings { ShadowMapResolution = 2048, ShadowCascadeCount = 1 },
+            renderer: RendererKind.Managed);   // the linear colour targets are read back below
         // Keep the temporal river captures on the display-grid history.
         _scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         _plane = _scene.LoadMesh(MeshPrimitives.Plane());

@@ -309,6 +309,7 @@ jobs:
           sh scripts/check-agent-instructions.sh --tree
           sh scripts/check-scratch.sh --tree
           sh scripts/check-fp-control-tests.sh --tree
+          python3 -B scripts/check-managed-renderer-tests.py
           bash scripts/check-doc-versions.sh
       - name: Check out the scope matcher for its fixture
         if: ${{ needs.scope.outputs.full == 'true' || contains(fromJSON(needs.scope.outputs.segments), 'tooling') }}
@@ -334,6 +335,7 @@ jobs:
           sh scripts/tests/check-scratch.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/tests/check-fp-control-tests.test.sh
+          python3 -B scripts/tests/check-managed-renderer-tests.test.py
           sh scripts/tests/check-agent-instructions.test.sh
           sh scripts/tests/ci-prior-gate.test.sh
           python3 -B scripts/tests/ci-prior-pr-verdict.test.py

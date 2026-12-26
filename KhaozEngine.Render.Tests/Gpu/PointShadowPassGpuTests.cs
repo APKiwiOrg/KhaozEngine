@@ -342,7 +342,7 @@ public sealed class PointShadowPassScene : IDisposable
         {
             if (_preview != null) return _preview.Scene;
             _gpu = GpuDeviceContext.CreateHeadless();
-            _preview = new Render3DPreview(_gpu.GpuDevice, Width, Height);
+            _preview = new Render3DPreview(_gpu.GpuDevice, Width, Height, null, RendererKind.Managed);
             // The frame boundary preserves the atlas between direct row draws when its settings match.
             _preview.Scene.Post.Quality.Shadows.PointShadows.FaceResolution = FaceResolution;
             _preview.Scene.Post.Quality.Shadows.PointShadows.MaxShadowedLights = Rows;

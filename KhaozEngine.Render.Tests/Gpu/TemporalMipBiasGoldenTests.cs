@@ -1,5 +1,6 @@
 using System;
 using System.Numerics;
+using KhaozEngine.Gpu;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -94,30 +95,43 @@ namespace KhaozEngine.Tests.Gpu
             return () => scene.Draw(ground, Matrix4x4.Identity);
         }
 
-        /// <summary>The checkerboard converged over <paramref name="frames"/> frames, and the mip bias the last frame
-        /// applied (the frame block's <c>Params.z</c>).</summary>
-        static (byte[] Image, float Bias) Converged(TemporalUpscale preset, float mipBiasOffset, int frames)
+        /// <summary>The checkerboard converged over <paramref name="frames"/> frames.</summary>
+        static byte[] Converged(TemporalUpscale preset, float mipBiasOffset, int frames)
         {
             MeshHandle ground = default;
             using var fx = new TemporalFixture(W, H, s => ground = Setup(s, preset, mipBiasOffset));
             fx.Frames(frames - 1, (s, _) => s.Draw(ground, Matrix4x4.Identity));
-            byte[] image = fx.Frame((s, _) => s.Draw(ground, Matrix4x4.Identity));
-            return (image, BitConverter.ToSingle(fx.Scene.FrameImageForTests.Slice(120, 4)));
+            return fx.Frame((s, _) => s.Draw(ground, Matrix4x4.Identity));
+        }
+
+        // The applied bias is the frame block's Params.z, which only the managed renderer holds.
+        static float ManagedBias(float mipBiasOffset)
+        {
+            MeshHandle ground = default;
+            using var fx = new TemporalFixture(W, H,
+                s => ground = Setup(s, TemporalUpscale.Performance, mipBiasOffset), RendererKind.Managed);
+            fx.Frame((s, _) => s.Draw(ground, Matrix4x4.Identity));
+            return BitConverter.ToSingle(fx.Scene.FrameImageForTests.Slice(120, 4));
+        }
+
+        [GpuFact]
+        public void TheUnbiasedControlAppliesNoBiasAtPerformance()
+        {
+            Assert.NotEqual(0f, ManagedBias(DefaultOffset));
+            Assert.Equal(0f, ManagedBias(CancellingOffset));
         }
 
         [GpuFact]
         public void ACheckerboardAtPerformanceKeepsTheNativeReferencesDetail()
         {
-            var (native, nativeBias) = Converged(TemporalUpscale.Native, DefaultOffset, NativeFrames);
-            var (biased, biasedBias) = Converged(TemporalUpscale.Performance, DefaultOffset, PerformanceFrames);
-            var (unbiased, unbiasedBias) = Converged(TemporalUpscale.Performance, CancellingOffset, PerformanceFrames);
+            byte[] native = Converged(TemporalUpscale.Native, DefaultOffset, NativeFrames);
+            byte[] biased = Converged(TemporalUpscale.Performance, DefaultOffset, PerformanceFrames);
+            byte[] unbiased = Converged(TemporalUpscale.Performance, CancellingOffset, PerformanceFrames);
 
             double cN = TemporalAcceptance.LocalContrast(native, W, H, Band);
             double cB = TemporalAcceptance.LocalContrast(biased, W, H, Band);
             double cU = TemporalAcceptance.LocalContrast(unbiased, W, H, Band);
             double err = TemporalAcceptance.MeanAbsLuma(biased, native, W, Band);
-            output.WriteLine($"HDR off, mip bias applied: native {nativeBias}, Performance biased {biasedBias}, "
-                + $"Performance unbiased {unbiasedBias}");
             output.WriteLine($"band {Band.X0},{Band.Y0} to {Band.X1},{Band.Y1}, local contrast: native {cN:0.0000}, "
                 + $"Performance biased {cB:0.0000} ({cB / cN:0.000} of native, bound {MinDetailKept}), Performance "
                 + $"unbiased {cU:0.0000} ({cU / cB:0.000} of biased, bound {MaxUnbiasedDetailShare}), biased error "
@@ -137,7 +151,6 @@ namespace KhaozEngine.Tests.Gpu
 
             GoldenCompare.AssertOrUpdate(Golden, biased, W, H);
 
-            Assert.Equal(0f, unbiasedBias);
             Assert.True(cB >= MinDetailKept * cN,
                 $"Performance must keep {MinDetailKept:P0} of the native detail: {cB:0.0000} against {cN:0.0000}");
             Assert.True(cU < MaxUnbiasedDetailShare * cB,

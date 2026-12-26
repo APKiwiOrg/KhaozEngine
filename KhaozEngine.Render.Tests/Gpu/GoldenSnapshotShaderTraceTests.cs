@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Internal;
@@ -32,12 +33,16 @@ public sealed class GoldenSnapshotShaderTraceTests(ITestOutputHelper output)
         var trace = new CompiledSceneShaderTrace(selection);
         var expected = MandatoryGraphicsPrograms.Select(id => Render3DShaderBundle.Get(id))
             .ToDictionary(program => (program.Id, program.Variant));
+        string? renderer = Environment.GetEnvironmentVariable("KE_RENDERER");
         try
         {
+            // The trace sees the shaders the managed renderer asks the device for.
+            Environment.SetEnvironmentVariable("KE_RENDERER", "managed");
             trace.Run(new GoldenSnapshotTests(output).Golden3D_TexturedMesh);
         }
         finally
         {
+            Environment.SetEnvironmentVariable("KE_RENDERER", renderer);
             output.WriteLine($"Resolved backend {selection.Backend} ({selection.Source})");
             int sequence = 0;
             foreach (GpuShaderRequest request in trace.Requests)

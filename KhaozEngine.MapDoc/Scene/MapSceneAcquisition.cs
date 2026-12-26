@@ -275,11 +275,19 @@ internal static class MapSceneAcquisition
         foreach (var key in needed.Order())
         {
             if (surfaces.Patches.ContainsKey(key)) continue;
-            using var queryPreparation = admission.BeginPreparation();
-            var view = dependencies?.BorrowNative(key, queries, queryPreparation);
-            using var diagnostics = view is null
+            var kept = dependencies?.FindNative(key, queries);
+            using var diagnostics = kept is null
                 ? admission.AcquisitionDiagnostics?.Enter(MapAcquisitionStage.NativeQuery, MapAcquisitionCaller.NativeKey) : null;
-            if (view is null)
+            using var queryPreparation = admission.BeginPreparation();
+            MapScopedSurfaces view;
+            if (kept is { } borrowed)
+            {
+                // A required reservation can revoke the store while the query is in use.
+                queryPreparation.Reserve(borrowed.Bytes);
+                dependencies!.RecordQuery(key);
+                view = borrowed.View;
+            }
+            else
             {
                 dependencies?.ForgetResolution();
                 using var stamps = dependencies?.CapturePayloads();

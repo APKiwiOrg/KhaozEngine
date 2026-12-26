@@ -182,6 +182,10 @@ loaded with `SurfaceMaps` borrows its maps, so unload the mesh before releasing 
 The last reference retires the native texture through the host-aware queue.
 A native mesh unload removes its packet key on the renderer's owner thread. A native unpublish
 refusal leaves the mesh handle and any shared cache key available for retry.
+A native scene also refuses `PrepareResourceUpload`, `SceneResourceUpload.Advance` and `Dispose`,
+`ReleaseResource`, `LoadSurfaceMaps`, `UnloadSurfaceMaps` and the unload of a material texture on
+another thread. Nothing has changed when it refuses, so the owner thread repeats the call, with the
+same reservation where there is one.
 Texture unload removes its packet key immediately. A texture unloaded ahead of its dependent meshes
 stays resident until those meshes retire, and with it
 the reservation of the admitted upload that made it. The managed renderer queues such a texture for retirement at once.

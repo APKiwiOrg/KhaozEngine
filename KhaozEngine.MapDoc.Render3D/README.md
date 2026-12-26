@@ -309,7 +309,9 @@ until the next update, allowing a completed unpublished generation to be superse
 An unchanged window from a fully resident source keeps its accepted preparation when the scope and limits match
 and the source, closure, proofs and policy are the same objects. The new publication binds its resource references to the new
 epoch and keeps the existing CPU payload and GPU owners. Kept windows use no preparation allowance. New or
-invalidated windows and windows backed by sources that can still read files run through preparation.
+invalidated windows run through preparation. A map opened with `MapDocumentSource.OpenTiled` prepares every
+window again, because only a preparation notices a changed manifest or a missing tile file. The same holds
+while foliage storage is only partly resident.
 Kept plans add no work to `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` or foliage context
 limits. Their live payload and replacement binding still count against `MaxResidentCpuBytes`. Publication releases
 the temporary registration rows and foliage part lists. The accepted view stays charged until it retires.

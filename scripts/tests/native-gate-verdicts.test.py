@@ -38,7 +38,7 @@ class Verdicts(GateCase):
         with mock.patch("native_gate.gate.find_vulkan", return_value=None):
             run = self.fixture.gate(*HERE)
         self.assertEqual((run.code, {name for name in run.steps if name.startswith("Vulkan")}), (3, set()), run.output)
-        self.assertIn("this host has no Vulkan loader, driver and validation layer", run.output)
+        self.assertRegex(run.output, r"left out of this run \(\d\)\n(  .*\n)*  Vulkan suites: this host has no Vulkan loader")
 
     def test_a_host_that_is_no_mac_gives_a_verdict_in_part(self):
         self.fixture.append(RENDER_TESTS, "class More { }\n")

@@ -78,7 +78,9 @@ class Receipts(GateCase):
         self.assertEqual({name for name in self.first.steps if name not in steps}, {"native build", "Vulkan renderer roster"})
 
     def test_a_ci_environment_reads_no_receipt(self):
-        self.assertIn("native-build", self.fixture.gate("--list", GITHUB_ACTIONS="true").output)
+        for _ in range(2):
+            self.build(GITHUB_ACTIONS="true")
+            self.assertTrue(self.fixture.called("cmake"))
 
     def test_a_part_of_an_old_plan_does_not_run(self):
         plans = sorted((self.fixture.root / "native/out/gate/runs").glob("*/plan.json"))

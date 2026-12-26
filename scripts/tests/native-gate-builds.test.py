@@ -35,18 +35,18 @@ class Builds(GateCase):
         self.assertEqual(self.run_tests("managed"), {"Plain.Tests ordinary"})
 
     def test_a_managed_file_that_was_removed_or_came_back_is_built(self):
-        for path, holds in (("KhaozEngine.Plain/Extra.cs", {"Plain.Tests ordinary"}), ("Directory.Build.targets", {"Plain.Tests ordinary"})):
+        for number, path in enumerate(("KhaozEngine.Plain/Extra.cs", "Directory.Build.targets")):
             with self.subTest(path):
-                self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
+                self.fixture.append("KhaozEngine.Plain/Plain.cs", f"class Removed{number} {{ }}\n")
                 self.move_in(path, FAULT)
-                self.assertLessEqual(holds, self.run_tests("managed"))
+                self.assertIn("Plain.Tests ordinary", self.run_tests("managed"))
                 (self.fixture.root / path).unlink()
                 self.assertEqual(self.run_tests("managed"), set())
                 self.move_in(path, FAULT)
-                self.assertLessEqual(holds, self.run_tests("managed"))
+                self.assertIn("Plain.Tests ordinary", self.run_tests("managed"))
                 self.fixture.restore()
 
-    def test_a_file_that_only_got_a_new_time_is_not_built_again(self):
+    def test_a_file_whose_time_the_build_can_tell_keeps_it(self):
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
         self.build()
         before = (self.fixture.root / HEADER).stat().st_mtime_ns
@@ -96,8 +96,9 @@ class Builds(GateCase):
             (step.folder("KhaozEngine.Plain.Tests/KhaozEngine.Plain.Tests.csproj") / "KhaozEngine.Plain.dll").write_text("another build")
             return data
 
-        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
-        for perform in (spoil, lambda step, log: {}):
+        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class Spoiled { }\n")
+        self.assertEqual(self.fixture.gate(*HERE).code, 0)
+        for perform in (lambda step, log: {}, spoil):
             with mock.patch.object(ManagedBuild, "perform", perform):
                 run = self.fixture.gate(*HERE, "--no-receipts")
             self.assertEqual((run.code, run.states("failed")), (1, {"Plain.Tests ordinary"}), run.output)

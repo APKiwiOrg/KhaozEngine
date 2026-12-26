@@ -368,6 +368,7 @@ class GateCase(unittest.TestCase):
         if "native-build" in output:
             self.build("--final" in arguments, **environment)
             output = self.fixture.gate("--list", *arguments, **environment).output
+            self.assertNotIn("native-build", output)
         lines = (re.fullmatch(r"  (.+): (no earlier pass|changed .+|its last output .+|receipts are off)", line) for line in output.splitlines())
         return {line[1]: line[2] for line in lines if line}
 

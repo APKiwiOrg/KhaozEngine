@@ -26,6 +26,8 @@ class Final(GateCase):
         self.assertEqual(self.first.states("passed"), {
             "native build", EXAMPLE, "Vulkan renderer roster", *BUILDS, *DOCUMENTS, *WHOLE_TREE, *ON_NATIVE, *EVERY_SOURCE, *SUITES})
         self.assertNotIn("can miss a test", self.first.output)
+        formatted = (self.fixture.root / self.first.steps["format"]["log"]).read_text()
+        self.assertIn("native/src/gpu/gpu.cpp", formatted)
 
     def test_takes_no_receipt_of_a_working_run(self):
         self.assertIn(self.working.code, (0, WIDE), self.working.output)

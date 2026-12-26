@@ -71,9 +71,9 @@ public sealed class NativeRendererSettingsTests(ITestOutputHelper output)
                 Assert.NotEqual(Capture(settings, SceneDebugView.None).Pixels, pixels);
                 Assert.Contains(Enumerable.Range(1, pixels.Length / 4 - 1),
                     index => !pixels.AsSpan(index * 4, 3).SequenceEqual(pixels.AsSpan(0, 3)));
-                if (view == SceneDebugView.Shimmer)
-                    Assert.Contains(Enumerable.Range(0, pixels.Length / 4), index =>
-                        pixels[index * 4 + 2] - pixels[index * 4] >= ShimmerViewTint.Tinted);
+                if (view is SceneDebugView.Shimmer or SceneDebugView.Reactive or SceneDebugView.Disocclusion)
+                    Assert.Contains(Enumerable.Range(0, pixels.Length / 4),
+                        index => HasMarkerTint(view, pixels.AsSpan(index * 4, 3)));
                 break;
         }
         CheckValidation(gpu.GpuDevice);
@@ -89,6 +89,18 @@ public sealed class NativeRendererSettingsTests(ITestOutputHelper output)
             fixture.Frames(settings.Frames - 1, (_, frame) => draw!(frame));
             return (fixture.Frame((_, frame) => draw!(frame)), fixture.Scene.TemporalHistoryDetailInEffect);
         }
+    }
+
+    static bool HasMarkerTint(SceneDebugView view, ReadOnlySpan<byte> rgb)
+    {
+        int tint = view switch
+        {
+            SceneDebugView.Shimmer => rgb[2] - rgb[0],
+            SceneDebugView.Reactive => Math.Min(rgb[0], rgb[1]) - rgb[2],
+            SceneDebugView.Disocclusion => rgb[0] - Math.Max(rgb[1], rgb[2]),
+            _ => 0,
+        };
+        return tint >= ShimmerViewTint.Tinted;
     }
 
     static Action<int> Stage(Scene3D scene, PairwiseRenderSettings settings)

@@ -23,7 +23,7 @@ class metal_command_witness {
   private:
     void* encoder_;
     void* driver_class_;
-    void* forward_{};
+    void (*forward_)(){};
     uint32_t commands_{};
 };
 

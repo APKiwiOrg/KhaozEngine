@@ -5,6 +5,9 @@
 #include "directional_shadow_casters.hpp"
 #include "recording_pass.hpp"
 
+#include <cstdint>
+#include <map>
+
 namespace khaoz::render {
 
 class interior_cut_pass;
@@ -63,6 +66,7 @@ class directional_shadow_pass final : public recording_pass {
     cascade_depth_routes routes_;
     cascade_skins skins_;
     cascade_foliage foliage_;
+    std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> cutouts_;
     std::optional<cascade_light_basis> held_light_;
     std::optional<cascade_light_basis> pending_light_;
     cascade_fits previous_{};

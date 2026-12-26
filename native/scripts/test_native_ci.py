@@ -92,6 +92,27 @@ def renderer_fault_rows():
     return rows
 
 
+def renderer_part_rows(suite):
+    """The required cases each part's vstest filter selects, on top of the unsplit selection."""
+    planner = str(SCRIPTS.parents[1] / "scripts/gpu-test-shards.py")
+    plan = runpy.run_path(planner)
+
+    def emitted(*part):
+        command = [sys.executable, "-B", planner, "native-renderer-filter", "vulkan-native", *part]
+        return subprocess.check_output(command, text=True).strip()
+
+    selection = f"&({emitted()})"
+    required = REQUIRED_TEST_GATE["REQUIRED"][suite]
+    rows = {}
+    for part, _ in plan["NATIVE_RENDERER_PARTS"]:
+        text = emitted(part)
+        if not text.endswith(selection):
+            raise AssertionError(f"Part {part} does not keep the renderer selection")
+        selected = plan["parse_filter"](text.removesuffix(selection))
+        rows[part] = sorted(row for row in required if selected(row.split("(", 1)[0]))
+    return rows
+
+
 DROPPED_COMPANION = "TileBridgeTests.FailedCaptureCannotServeAnOldMatchOrReplayTheCommittedBase"
 PRODUCT_SEGMENTS = ((14001, 14003), (14100, 14100))
 PRODUCT_STEPS = [
@@ -1590,6 +1611,43 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.subTest(label=label):
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(RENDER_FAULT_SUITE, names, skipped), RENDER_FAULT_SUITE, fault_part=part)
+
+    def test_native_renderer_parts_take_each_required_case_once(self):
+        for suite in ("vulkan-native-renderer", "windows-vulkan-native-renderer"):
+            with self.subTest(suite=suite):
+                rows = renderer_part_rows(suite)
+                self.assertEqual(Counter(REQUIRED_TEST_GATE["REQUIRED"][suite]),
+                                 Counter(row for part in rows.values() for row in part))
+
+    def test_native_renderer_receipt_job_fails_a_case_in_no_part_or_two_and_a_missing_receipt(self):
+        root = SCRIPTS.parents[1]
+        workflow = (root / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
+        upload = workflow.split("- name: Upload native renderer test results\n", 1)[1].split("\n      - ", 1)[0]
+        artifact = upload.split("          name: ", 1)[1].split("\n", 1)[0]
+        verdict = self.workflow_job(workflow, "gpu-native-renderer-receipt")
+        self.assertIn("pattern: native-renderer-tests-${{ matrix.leg }}-*", verdict)
+        command = textwrap.dedent(verdict.split("        run: |\n", 1)[1])
+        suite = "windows-vulkan-native-renderer"
+        rows = renderer_part_rows(suite)
+        first, second = list(rows)[:2]
+        for label, changed, status in (
+            ("complete", {}, 0),
+            ("a case in no part", {first: rows[first][1:]}, 1),
+            ("a case in two parts", {second: [*rows[second], rows[first][0]]}, 1),
+            ("a missing receipt", {first: None}, 1),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / "native").symlink_to(root / "native")
+                for part, names in {**rows, **changed}.items():
+                    if names is None:
+                        continue
+                    name = artifact.replace("${{ matrix.leg }}", "windows-vulkan-native")
+                    folder = Path(directory) / "native-renderer" / name.replace("${{ env.SHARD_SUFFIX }}", f"-{part}")
+                    folder.mkdir(parents=True)
+                    ET.ElementTree(results(suite, names)).write(folder / "native-renderer-vulkan-native.trx")
+                run = subprocess.run(["bash", "-e", "-c", command], cwd=directory, capture_output=True, text=True,
+                                     env={**os.environ, "LEG": "windows-vulkan-native"})
+                self.assertEqual(status, run.returncode, run.stderr)
 
     def test_ci_passed_requires_three_nonempty_successful_renderer_fault_parts(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

@@ -6,6 +6,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -2264,7 +2265,13 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None):
+def native_renderer_planner():
+    """The matrix planner, which owns the parts of the Vulkan native renderer suite."""
+    return runpy.run_path(str(NATIVE.parent / "scripts/gpu-test-shards.py"))
+
+
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
+                  native_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2282,6 +2289,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     required = set(REQUIRED[suite])
     if fault_part is not None:
         required = required_rows_by_part(required)[fault_part]
+    if native_part is not None:
+        part_of = native_renderer_planner()["native_renderer_part"]
+        required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
@@ -2308,6 +2318,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     unexpected = sorted(counts.keys() - required) if fault_part is not None else []
     if unexpected:
         raise ValueError(f"Unexpected cases in renderer fault part {fault_part}: {unexpected}")
+    foreign = sorted(name for name in counts if part_of(name) != native_part) if native_part is not None else []
+    if foreign:
+        raise ValueError(f"Cases of another part in native renderer part {native_part}: {foreign}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:
@@ -2325,6 +2338,15 @@ def check_fault_artifacts(directory):
     )
 
 
+def check_native_artifacts(directory, suite):
+    leg = suite.removesuffix("-renderer")
+    return sum(
+        check_results(ET.parse(Path(directory) / f"native-renderer-tests-{leg}-{part}" /
+                               "native-renderer-vulkan-native.trx").getroot(), suite, native_part=part)
+        for part, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
@@ -2334,9 +2356,16 @@ def main():
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
                         help="renderer fault part, or all when results is the artifact directory")
+    parser.add_argument("--native-part", help="Vulkan native renderer part, or all when results is the artifact directory")
     args = parser.parse_args()
     if args.fault_part and args.suite != RENDER_FAULT_SUITE:
         parser.error(f"--fault-part requires the {RENDER_FAULT_SUITE} suite")
+    if args.native_part:
+        if not args.suite.endswith("vulkan-native-renderer"):
+            parser.error("--native-part requires a Vulkan native renderer suite")
+        parts = [name for name, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]]
+        if args.native_part not in (*parts, "all"):
+            parser.error(f"--native-part takes {', '.join(parts)} or all")
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
@@ -2346,9 +2375,12 @@ def main():
     try:
         if args.fault_part == "all":
             count = check_fault_artifacts(args.results)
+        elif args.native_part == "all":
+            count = check_native_artifacts(args.results, args.suite)
         else:
-            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
-                                  rid=args.rid, require_cocoa=args.require_cocoa, fault_part=args.fault_part)
+            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid,
+                                  require_cocoa=args.require_cocoa, fault_part=args.fault_part,
+                                  native_part=args.native_part)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

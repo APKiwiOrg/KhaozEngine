@@ -53,6 +53,6 @@ internal static class RendererSelection
     {
         if (renderer == RendererKind.Native && Environment.GetEnvironmentVariable("KE_UPDATE_GOLDENS") == "1")
             throw new NativeRendererException(NativeRendererRefusal.GoldenBakeRequiresManaged,
-                "Golden bakes require the managed renderer.");
+                "Golden bakes require the managed renderer. Set KE_RENDERER=managed for a bake.");
     }
 }

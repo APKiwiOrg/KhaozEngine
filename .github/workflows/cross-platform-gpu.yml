@@ -1572,6 +1572,7 @@ jobs:
           # itself checked against, which is what owning a family means. The refusal itself is unchanged and
           # still guards the rule for the next backend that shares rather than owns.
           KE_UPDATE_GOLDENS: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && '1' || '' }}
+          KE_RENDERER: ${{ (github.event_name == 'workflow_dispatch' && inputs.bake) && 'managed' || '' }}
           KE_RENDER_TEST_FILTER: ${{ github.event_name == 'workflow_dispatch' && inputs.renderTestFilter || '' }}
           KE_TEST_FILTER: ${{ matrix.testFilter }}
           # WARP saturates the Windows runner's CPUs. Keep Render.Tests out of the other hosts' pass while

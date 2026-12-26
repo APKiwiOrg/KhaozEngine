@@ -1,3 +1,4 @@
+khaoz_platform_message_box_show
 khaoz_platform_pump
 khaoz_platform_window_clipboard_read
 khaoz_platform_window_clipboard_write

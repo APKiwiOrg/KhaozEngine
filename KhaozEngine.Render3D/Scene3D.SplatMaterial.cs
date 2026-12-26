@@ -49,8 +49,14 @@ namespace KhaozEngine.Render3D
             // set binds the renderer's shared default sampler and nothing extra is owned here.
             IGpuSampler? ownedSampler = sampler.HasValue ? _model.CreateTerrainSampler(sampler.Value) : null;
             var set = _model.CreateTrackedSplatMaterialSet(ubo, albedo, normal, ownedSampler);
-            _splatMaterials.Add(new SplatMaterialEntry(albedo, normal, ubo, set, ownedSampler));
-            return new SplatMaterialHandle(_splatMaterials.Count - 1);
+            var entry = new SplatMaterialEntry(albedo, normal, ubo, set, ownedSampler);
+            int slot = _splatMaterials.Count;
+            _splatMaterials.EnsureCapacity(slot + 1);
+            if (_nativeRenderer is { } native)
+                MirrorSplatMaterial(native.Assets, slot, entry,
+                    GroundSource.Splat(width, height, layers, in data, sampler ?? TerrainSamplerConfig.Default));
+            _splatMaterials.Add(entry);
+            return new SplatMaterialHandle(slot);
         }
 
         /// <summary>Diagnostic: read one mip level (and array layer) of a splat material's ALBEDO texture array back
@@ -70,7 +76,9 @@ namespace KhaozEngine.Render3D
                 throw new ArgumentOutOfRangeException(nameof(arrayLayer));
             width = Math.Max(1, (int)tex.Width >> mipLevel);
             height = Math.Max(1, (int)tex.Height >> mipLevel);
-            return GpuReadback.ToRgbaMip(_gd, tex, (uint)mipLevel, (uint)arrayLayer, width, height);
+            return _nativeRenderer is { } native
+                ? ReadNativeSplatAlbedo(native.Assets, h.ListIndex, mipLevel, arrayLayer, new byte[width * height * 4])
+                : GpuReadback.ToRgbaMip(_gd, tex, (uint)mipLevel, (uint)arrayLayer, width, height);
         }
 
         /// <summary>Number of splat-material slots still holding a live material (loaded and not yet unloaded). For tests.</summary>

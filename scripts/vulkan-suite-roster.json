@@ -1066,13 +1066,17 @@
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_anchors_hit_testing_and_resets_motion_at_transitions",
         "KhaozEngine.Tests.Windowing.InputAccumulatorPointsTests.Native_capture_refusal_preserves_live_uncaptured_input",
         "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_gestures_follow_focus_order_and_window_ownership",
-        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches"
+        "KhaozEngine.Tests.Windowing.InputAccumulatorTests.Native_provider_publishes_ordered_edges_and_recovers_batches",
+        "KhaozEngine.Tests.Windowing.SystemMessageBoxTests.Native_message_box_carries_its_text_or_says_why_not"
       ]
     },
     {
       "assembly": "KhaozEngine.Render.Tests",
       "reason": "Requires the Apple Metal window fixture build and KE_GPU_TESTS=1.",
       "methods": [
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameInAVisibleWindowDrawsNativeLikeManaged",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AGameWithoutASystemWindowDrawsNativeLikeManaged",
+        "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.ANativeSceneInAWindowMatchesTheManagedOne",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowOfALostDeviceReportsOnlyItsCleanupFailure",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowRetainsTheHostUntilNativeCloseFinishes",

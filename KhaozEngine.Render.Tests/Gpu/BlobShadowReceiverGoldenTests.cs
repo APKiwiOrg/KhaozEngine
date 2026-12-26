@@ -34,7 +34,7 @@ namespace KhaozEngine.Tests.Gpu
             MeshHandle floor = default;
             SkinnedMeshHandle box = default;
 
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     floor = scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));

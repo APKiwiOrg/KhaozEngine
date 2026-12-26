@@ -36,7 +36,10 @@ struct skinned_row_failure {
 
 [[nodiscard]] std::size_t skinned_row_count(std::span<const std::byte> rows) noexcept;
 [[nodiscard]] khaoz_render_skinned_instance skinned_row(std::span<const std::byte> rows, std::size_t index) noexcept;
-[[nodiscard]] std::optional<skinned_row_failure>
-check_skinned_rows(std::span<const std::byte> rows, std::size_t palette_bones, skinned_mesh_lookup meshes) noexcept;
+// Finds the first row whose bones do not fit its mesh or the palette, or whose skin no longer fits the buffer of its
+// arm.
+[[nodiscard]] std::optional<skinned_row_failure> check_skinned_rows(std::span<const std::byte> rows,
+                                                                    std::size_t palette_bones,
+                                                                    skinned_mesh_lookup meshes, bool on_cpu) noexcept;
 
 } // namespace khaoz::render

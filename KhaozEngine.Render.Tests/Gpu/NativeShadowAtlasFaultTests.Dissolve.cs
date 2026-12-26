@@ -88,11 +88,19 @@ public sealed partial class NativeShadowAtlasFaultTests
         }
     }
 
-    // Native creates the clear pipeline first and the stand-in for an interior cut before any face set.
+    // Native creates the clear pipeline first. The stand-in for an interior cut and the slot of the skins come before any
+    // face buffer or set, and the skinned pipelines after the rigid ones.
     [NativeRendererFaultTheory]
     [InlineData(DelayPipelineFailure, 3, 2)]
     [InlineData(DelayPipelineFailure, 4, 3)]
+    [InlineData(DelayPipelineFailure, 5, 5)]
+    [InlineData(DelayPipelineFailure, 6, 6)]
+    [InlineData(DelayPipelineFailure, 7, 7)]
     [InlineData(DelayDescriptorFailure, 1, 1)]
+    [InlineData(DelayDescriptorFailure, 2, 2)]
+    [InlineData(DelayDescriptorFailure, 3, 3)]
+    [InlineData(DelayBufferFailure, 1, 1)]
+    [InlineData(DelayBufferFailure, 2, 2)]
     public void ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges(byte fault, int creation, int managedCreation)
     {
         var native = Frames(RendererKind.Native);
@@ -114,6 +122,8 @@ public sealed partial class NativeShadowAtlasFaultTests
             scene.Post.Quality.AntiAliasing = AntiAliasing.Off;
             var floor = scene.LoadMesh(MeshPrimitives.Plane(40f, 40f));
             var box = scene.LoadMesh(MeshPrimitives.Box());
+            var tube = SkinnedMeshBuilder.BuildTube(.4f, 2f, 6, 4, 3, Axis.Y);
+            var skin = scene.LoadSkinnedMesh(tube);
             var frames = new List<(PointFrame, byte[])>();
             Record();
             stage.Arm(fault, renderer == RendererKind.Native ? creation : managedCreation);
@@ -135,6 +145,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                 scene.Draw(wall with { Dissolve = .5f });
                 scene.Draw(new RigidInstanceDraw(box, Matrix4x4.CreateTranslation(-1f, .5f, frames.Count * .3f))
                     { Dissolve = .4f, InvertShadowDissolve = true, ShadowMobility = ShadowCasterMobility.Dynamic });
+                scene.DrawSkinned(new SkinnedInstanceDraw(skin, Matrix4x4.CreateTranslation(.6f, 0f, -1.6f)) { Dissolve = .3f }, tube.RestPose);
                 scene.AddLight(new Vector3(0, 2, 0), Color.White, 12f, PointShadowScene.Intensity, LightShadow.Static(101));
                 byte[] pixels = stage.Record();
                 var work = scene.LastShadowPassDiagnostics;

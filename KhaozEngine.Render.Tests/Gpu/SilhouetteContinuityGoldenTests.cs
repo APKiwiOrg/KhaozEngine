@@ -26,7 +26,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             IReadOnlyList<MeshHandle>? tree = null;
             MeshHandle body = default, hiddenBox = default, wall = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     scene.Post.Starfield = false;

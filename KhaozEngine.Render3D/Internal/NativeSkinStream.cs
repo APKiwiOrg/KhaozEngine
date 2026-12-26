@@ -16,15 +16,13 @@ internal sealed class NativeSkinStream
 
     internal int RowCount => _rows.Count;
     internal int BoneCount { get; private set; }
-    internal khaoz_render_skinning_settings Settings { get; private set; }
 
-    internal void Begin(List<Matrix4x4> composed, bool cpuSkinning)
+    internal void Begin(List<Matrix4x4> composed)
     {
         _rows.Clear();
         _bones.Clear();
         BoneCount = 0;
         _composed = composed;
-        Settings = new() { cpu_skinning = cpuSkinning ? 1u : 0u, fused_transforms = NativeFrameMath.FusedTransforms };
     }
 
     /// <summary>Adds one draw whose composed bones start at <paramref name="firstComposed"/> in the scene's list.</summary>

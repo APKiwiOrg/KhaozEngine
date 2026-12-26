@@ -17,6 +17,7 @@ internal readonly struct NativeFrameSettings
     internal readonly khaoz_render_point_shadow_settings PointShadow;
     internal readonly khaoz_render_environment_settings Environment;
     internal readonly khaoz_render_ambient_occlusion AmbientOcclusion;
+    internal readonly khaoz_render_interior_cut InteriorCut;
     private readonly Color[]? _palette;
 
     internal ReadOnlySpan<Color> Palette => _palette.AsSpan(0,
@@ -27,7 +28,7 @@ internal readonly struct NativeFrameSettings
         in khaoz_render_shadow_capture shadowCapture = default, ulong gradeLookKey = 0,
         in khaoz_render_point_shadow_settings pointShadow = default,
         in khaoz_render_environment_settings environment = default, khaoz_render_quality_flags temporal = 0,
-        in khaoz_render_ambient_occlusion ambientOcclusion = default)
+        in khaoz_render_ambient_occlusion ambientOcclusion = default, in khaoz_render_interior_cut interiorCut = default)
     {
         Post = CapturePost(settings, gradeLookKey);
         _palette = settings.Quantize ? settings.ActivePalette.Colors : null;
@@ -44,6 +45,7 @@ internal readonly struct NativeFrameSettings
         PointShadow = pointShadow;
         Environment = environment;
         AmbientOcclusion = ambientOcclusion;
+        InteriorCut = interiorCut;
     }
 
     internal static bool UsesColorGrade(PixelPostProcessSettings settings) =>
@@ -139,17 +141,6 @@ internal struct NativeFrameFeatures
                 break;
             case NativeResourceGap.Texture:
                 Add(NativeRendererFeature.Texture);
-                break;
-            case NativeResourceGap.Prop:
-                Add(NativeRendererFeature.Prop);
-                break;
-            case NativeResourceGap.Splat:
-                Add(NativeRendererFeature.Splat);
-                Add(NativeRendererFeature.Terrain);
-                break;
-            case NativeResourceGap.TileGround:
-                Add(NativeRendererFeature.TileGround);
-                Add(NativeRendererFeature.Terrain);
                 break;
             case NativeResourceGap.ProgressiveUpload:
                 Add(NativeRendererFeature.ProgressiveUpload);

@@ -23,7 +23,7 @@ public sealed partial class GoldenSnapshotTests
         using var recording = ExpectedSnapshotRenderer is { } expected
             ? new SnapshotRecorderCheck(expected, Math.Max(expected == RendererKind.Native ? 2 : 1, frames))
             : null;
-        byte[] pixels = Render3DSnapshot.Capture(width, height, setup, drawFrame, frames, shadows);
+        byte[] pixels = SkinnedFixturePreview.Snapshot(width, height, setup, drawFrame, frames, shadows);
         recording?.RequireComplete();
         return pixels;
     }

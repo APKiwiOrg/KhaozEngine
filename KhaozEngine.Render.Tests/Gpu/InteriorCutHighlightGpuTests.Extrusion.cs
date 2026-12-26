@@ -55,7 +55,7 @@ public sealed partial class InteriorCutHighlightGpuTests
             Scene.InteriorCut = field;
             Scene.ForceTemporalForTests = temporal;
             Scene.CameraCut();
-            byte[] pixels = Fixture.Frame((s, _) =>
+            byte[] pixels = Capture((s, _) =>
             {
                 if (!draw) return;
                 Matrix4x4 world = Matrix4x4.CreateScale(.02f) * Matrix4x4.CreateTranslation(1, 3.02f, 0);

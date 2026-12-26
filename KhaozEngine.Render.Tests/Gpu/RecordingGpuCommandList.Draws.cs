@@ -23,11 +23,11 @@ namespace KhaozEngine.Tests.Gpu
             NoteVertexSlot(slot, buffer);
         }
         void NoteIndexBuffer(IGpuBuffer buffer) => _currentIndexBuffer = buffer;
-        void NoteIndexedDraw(uint indexCount, uint indexStart, int vertexOffset)
+        void NoteIndexedDraw(uint indexCount, uint indexStart, int vertexOffset, uint instanceCount, uint instanceStart)
         {
             _indexedDraws.Add(new IndexedDraw(indexCount, _currentPipeline, _currentVertexBuffer,
                 _currentIndexBuffer, indexStart, vertexOffset));
-            NoteDrawBindings(indexCount);
+            NoteDrawBindings(indexCount, 0, instanceCount, instanceStart);
         }
         void ClearDraws()
         {

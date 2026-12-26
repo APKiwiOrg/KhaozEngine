@@ -223,7 +223,7 @@ namespace KhaozEngine.Tests.Gpu
             // or not its shadow does.
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             ConfigureShadowScene(preview.Scene);
             MeshHandle floor = preview.Scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
             var limb = new SkinnedLimb(preview.Scene, radius: 0.4f, length: 2.5f, ringSegments: 8, radialSegments: 8,
@@ -239,9 +239,9 @@ namespace KhaozEngine.Tests.Gpu
 
             // Frame 1: the caster-free control. This is what the floor looks like with nothing over it, and it is
             // the picture frames 3 and 4 have to come back to.
-            byte[] empty = Read(gd, preview.Capture(DrawFloor));
+            byte[] empty = preview.Capture(DrawFloor);
             // Frame 2: the caster arrives and casts. Presence alone dirties the pass, so this one always rendered.
-            byte[] cast = Read(gd, preview.Capture(DrawFloorAndLimb));
+            byte[] cast = preview.Capture(DrawFloorAndLimb);
             Assert.True(preview.Scene.LastShadowPassDiagnostics.AnySkinnedCaster);
             Assert.Equal(0, CasterPixels(cast));   // the caster's body is out of frame: only its shadow is here
 
@@ -252,7 +252,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // Frame 3: the caster is gone and NOTHING else changed. Before #23 every dirty input read false here,
             // the pass was skipped, and the atlas still held the caster's shadow: the ghost.
-            byte[] gone = Read(gd, preview.Capture(DrawFloor));
+            byte[] gone = preview.Capture(DrawFloor);
 
             // The symptom first: the ground where the shadow was must be lit again, and no measurable patch of the
             // floor may still be darker than the control.
@@ -273,7 +273,7 @@ namespace KhaozEngine.Tests.Gpu
 
             // Frame 4: still nothing but the floor. The clearing pass committed "no skinned casters", so this one
             // has nothing left to react to and must go back to reusing the atlas - exactly ONE extra render.
-            byte[] settled = Read(gd, preview.Capture(DrawFloor));
+            byte[] settled = preview.Capture(DrawFloor);
             Assert.True(preview.Scene.ShadowPassSkippedLastFrame,
                 "clearing a vanished caster must cost one pass, not turn the dirty-skip off for good");
             Assert.False(preview.Scene.LastShadowPassDiagnostics.Rendered);
@@ -289,7 +289,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             ConfigureShadowScene(preview.Scene);
             MeshHandle floor = preview.Scene.LoadMesh(MeshPrimitives.Tile(10f, 0.1f));
             var limb = new SkinnedLimb(preview.Scene, radius: 0.4f, length: 2.5f, ringSegments: 8, radialSegments: 8,

@@ -22,39 +22,34 @@ namespace KhaozEngine.Render3D;
 public sealed class SceneResourceUpload : IDisposable
 {
     readonly Scene3D _scene;
-    readonly IGpuDevice _device;
+    readonly SceneUploadStage _stage;
     readonly ISceneUploadReservation _reservation;
     readonly SceneUploadLease _lease;
     readonly long _meshOrder;
     SceneUploadData? _data;
     SceneUploadPublication? _publication;
     readonly List<SceneUploadTransfer> _transfers = new();
-    readonly List<IDisposable> _owned = new();
     // The resident textures this upload holds a reference to, and the fills of those still owed writes. The ones it
     // created survive under its reservation until destroyed, so they count in its retained inventory.
     readonly List<Scene3D.TextureHandle> _resident = new();
     readonly List<MaterialTextureFill> _fills = new();
     int _created;
-    IGpuBuffer? _vertices, _normals, _indices, _clip, _foliage, _groundParams, _anchor, _materialParams;
-    Scene3D.TextureHandle _albedo, _normal, _roughness, _emissive;
-    IGpuTexture? _groundAlbedo;
-    IGpuFence? _completion;
-    IGpuCommandList? _barrier;
+    Scene3D.SurfaceMaps _maps;
     int _nextTransfer;
     bool _submitted, _published, _disposed, _retiring, _transferSettled;
     internal bool HoldsInputsForTests => _data is not null;
     internal int TransferCapacityForTests => _transfers.Capacity;
-    internal bool HoldsCompletionResourcesForTests => _barrier is not null || _completion is not null;
-    internal int OwnedCapacityForTests => _owned.Capacity;
+    internal bool HoldsCompletionResourcesForTests => !_retiring && _stage.HoldsCompletion;
+    internal int OwnedCapacityForTests => _stage.Capacity;
     internal MeshHandle PublishedMesh { get; private set; }
     internal FoliageBatch? PublishedFoliage { get; private set; }
     public SceneUploadDemand Demand { get; }
     public ScenePreparedFoliage? PreparedFoliage { get; private set; }
 
-    internal SceneResourceUpload(Scene3D scene, IGpuDevice device, SceneUploadData data,
+    internal SceneResourceUpload(Scene3D scene, SceneUploadGpu gpu, SceneUploadData data,
         SceneUploadDemand demand, ISceneUploadReservation reservation)
     {
-        _scene = scene; _device = device; _data = data; Demand = demand; _reservation = reservation;
+        _scene = scene; _stage = gpu.Open(data); _data = data; Demand = demand; _reservation = reservation;
         _lease = new SceneUploadLease(reservation);
         _meshOrder = data.BorrowMesh is null ? 0 : scene.ReserveMeshOrder();
         if (data.BorrowMesh is { } mesh)
@@ -73,59 +68,48 @@ public sealed class SceneResourceUpload : IDisposable
         maps.Albedo is not null || maps.Normal is not null || maps.Roughness is not null || maps.Emissive is not null ||
         maps.EmissiveFactor != Vector3.Zero;
 
-    bool BindsMaterial => _albedo.IsValid || _normal.IsValid || _roughness.IsValid || _emissive.IsValid || _materialParams is not null;
+    bool BindsMaterial => _maps.Albedo.IsValid || _maps.Normal.IsValid || _maps.Roughness.IsValid || _maps.Emissive.IsValid ||
+        _maps.EmissiveFactor != Vector3.Zero;
 
     internal void Prepare()
     {
         var data = _data!;
         if (data.BorrowMesh is { } mesh)
         {
-            _vertices = Buffer(MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray(), GpuBufferUsage.VertexBuffer);
-            _normals = Buffer(MemoryMarshal.AsBytes(OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32).AsSpan()).ToArray(), GpuBufferUsage.VertexBuffer);
-            _indices = mesh.IndexFormat == GpuIndexFormat.UInt32
-                ? Buffer(MemoryMarshal.AsBytes(mesh.Indices32.AsSpan()).ToArray(), GpuBufferUsage.IndexBuffer)
-                : Buffer(MemoryMarshal.AsBytes(MeshIndices.Narrow(mesh.Indices32).AsSpan()).ToArray(), GpuBufferUsage.IndexBuffer);
+            Stream(SceneUploadStream.Vertices, MemoryMarshal.AsBytes(mesh.Vertices.AsSpan()).ToArray());
+            Stream(SceneUploadStream.OutlineNormals, MemoryMarshal.AsBytes(OutlineNormalBuilder.Build(mesh.Vertices, mesh.Indices32).AsSpan()).ToArray());
+            Stream(SceneUploadStream.Indices, mesh.IndexFormat == GpuIndexFormat.UInt32
+                ? MemoryMarshal.AsBytes(mesh.Indices32.AsSpan()).ToArray()
+                : MemoryMarshal.AsBytes(MeshIndices.Narrow(mesh.Indices32).AsSpan()).ToArray());
             if (data.BorrowMaps is { } maps)
             {
-                _albedo = Resident(maps.Albedo); _normal = Resident(maps.Normal);
-                _roughness = Resident(maps.Roughness); _emissive = Resident(maps.Emissive);
-                if (maps.EmissiveFactor != Vector3.Zero)
-                    _materialParams = Buffer(MaterialParams(maps.EmissiveFactor), GpuBufferUsage.UniformBuffer);
+                _maps = new(Resident(maps.Albedo), Resident(maps.Normal), Resident(maps.Roughness), maps.AlphaCutoff,
+                    Resident(maps.Emissive), maps.EmissiveFactor);
+                if (maps.EmissiveFactor != Vector3.Zero) Stream(SceneUploadStream.Glow, MaterialParams(maps.EmissiveFactor));
             }
-            if (!data.BorrowClipData.IsEmpty) _clip = Buffer(data.BorrowClipData.ToArray(), GpuBufferUsage.StructuredBufferReadOnly, 16);
+            if (!data.BorrowClipData.IsEmpty) Stream(SceneUploadStream.WaterDomain, data.BorrowClipData.ToArray());
             if (data.GroundMaterial is { } ground)
             {
-                _groundAlbedo = Own(_device.Factory.CreateTexture(GpuTextureDescription.Texture2DArray(
-                    (uint)ground.Width, (uint)ground.Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.Sampled,
-                    (uint)ground.BorrowLayers.Count, TileGroundMaterialConfig.MipLevelCount(ground.Width, ground.Height))));
+                _stage.CreateGroundAlbedo(ground.Width, ground.Height, ground.BorrowLayers.Count);
                 for (int i = 0; i < ground.BorrowLayers.Count; i++)
-                    Mips(_groundAlbedo, ground.BorrowLayers[i].AlbedoRgba, ground.Width, ground.Height, (uint)i);
-                _groundParams = Buffer(MemoryMarshal.AsBytes(TileGroundMaterialConfig.BuildParams(
-                    ground.BorrowLayers, ground.BaseSpecularStrength).AsSpan()).ToArray(), GpuBufferUsage.UniformBuffer);
+                    Mips(ground.BorrowLayers[i].AlbedoRgba, ground.Width, ground.Height, (uint)i);
+                Stream(SceneUploadStream.GroundParams, MemoryMarshal.AsBytes(TileGroundMaterialConfig.BuildParams(
+                    ground.BorrowLayers, ground.BaseSpecularStrength).AsSpan()).ToArray());
             }
         }
         if (data.Foliage is { } source)
         {
             PreparedFoliage = _scene.PrepareFoliageUpload(source, Demand);
-            _anchor = Buffer(new byte[256], GpuBufferUsage.UniformBuffer);
+            Stream(SceneUploadStream.FoliageAnchor, new byte[256]);
             if (!PreparedFoliage.BorrowPackedInstances.IsEmpty)
-                _foliage = Buffer(PreparedFoliage.BorrowPackedInstances.ToArray(), GpuBufferUsage.VertexBuffer);
+                Stream(SceneUploadStream.Foliage, PreparedFoliage.BorrowPackedInstances.ToArray());
         }
-        if (_device.Capabilities.SupportsCompletionFences)
-        {
-            _completion = Own(_device.Factory.CreateFence());
-            _barrier = Own(_device.Factory.CreateCommandList());
-        }
+        _stage.OpenCompletion();
         if (_transfers.Count == 0 && _fills.TrueForAll(fill => fill.Written)) CompleteTransfer();
     }
 
-    T Own<T>(T resource) where T : IDisposable { _owned.Add(resource); return resource; }
-    IGpuBuffer Buffer(byte[] bytes, GpuBufferUsage usage, uint stride = 0)
-    {
-        var buffer = Own(_device.Factory.CreateBuffer(new(checked((uint)Scene3D.Align(bytes.Length, 4)), usage, stride)));
-        _transfers.Add(new SceneUploadTransfer(buffer, bytes));
-        return buffer;
-    }
+    void Stream(SceneUploadStream stream, byte[] bytes) =>
+        _transfers.Add(new SceneUploadTransfer(_stage.Create(stream, bytes.Length), bytes));
 
     // A reference to the scene's texture for a map, created by this upload when the scene does not hold its identity.
     Scene3D.TextureHandle Resident(DecodedImage? image)
@@ -145,12 +129,12 @@ public sealed class SceneResourceUpload : IDisposable
     }
 
     // A ground array is never shared, so it writes every level of its chain by bounded rows.
-    void Mips(IGpuTexture texture, byte[] pixels, int width, int height, uint layer)
+    void Mips(byte[] pixels, int width, int height, uint layer)
     {
         uint mip = 0;
         while (true)
         {
-            _transfers.Add(new SceneUploadTransfer(texture, pixels, width, mip++, layer));
+            _transfers.Add(new SceneUploadTransfer(_stage.GroundLevel(width, mip++, layer), pixels, checked(width * 4)));
             if (width == 1 && height == 1) break;
             int w = Math.Max(1, width / 2), h = Math.Max(1, height / 2);
             pixels = SceneUploadMips.Downsample(pixels, width, height, w, h);
@@ -163,19 +147,18 @@ public sealed class SceneResourceUpload : IDisposable
     {
         get
         {
-            if (_disposed || !_submitted || _completion is { Signaled: false }) return false;
+            if (_disposed || !_submitted || !_stage.Completed) return false;
             if (!_transferSettled)
             {
-                // Completion machinery is transfer workspace too. Some backends retain command arrays here.
-                if (_barrier is not null) { _barrier.Dispose(); _owned.Remove(_barrier); _barrier = null; }
-                if (_completion is not null) { _completion.Dispose(); _owned.Remove(_completion); _completion = null; }
+                // Completion machinery is transfer workspace too.
+                _stage.CloseCompletion();
                 ReleaseInputs();
-                int bindings = (_publication?.BindingCount(_albedo.IsValid, BindsMaterial) ?? 0) +
+                int bindings = (_publication?.BindingCount(_maps.Albedo.IsValid, BindsMaterial) ?? 0) +
                     (PreparedFoliage is not null ? 1 : 0);
-                _owned.Capacity = checked(_owned.Count + bindings);
+                _stage.Reserve(bindings);
                 _reservation.TransferCompleted();
-                _reservation.InputsReleased(SceneResourceCpuInventory.Measure(_owned, _publication.HasValue, PreparedFoliage,
-                    bindings, _created));
+                _reservation.InputsReleased(SceneResourceCpuInventory.Measure(checked(_stage.Held + bindings), _publication.HasValue,
+                    PreparedFoliage, _created));
                 _transferSettled = true;
             }
             return true;
@@ -196,7 +179,7 @@ public sealed class SceneResourceUpload : IDisposable
             while (_nextTransfer < _transfers.Count && copied < allowance)
             {
                 var transfer = _transfers[_nextTransfer];
-                long written = transfer.Advance(_device, allowance - copied);
+                long written = transfer.Advance(allowance - copied);
                 copied += written;
                 if (transfer.Finished) _nextTransfer++;
                 else if (written == 0) break;
@@ -207,7 +190,7 @@ public sealed class SceneResourceUpload : IDisposable
                 {
                     while (!fill.Written && copied < allowance)
                     {
-                        long written = fill.Advance(_device, allowance - copied);
+                        long written = fill.Advance(allowance - copied);
                         if (written == 0) break;
                         copied += written;
                     }
@@ -224,46 +207,8 @@ public sealed class SceneResourceUpload : IDisposable
     void CompleteTransfer()
     {
         if (_submitted) return;
-        if (_completion is not null)
-        {
-            List<MaterialTextureFill>? recorded;
-            using (GpuRecording.Open(_device, _barrier!, "Scene3D.ResourceUpload")) recorded = RecordChains(_barrier!);
-            _device.Submit(_barrier!, _completion);
-            MarkSubmitted(recorded);
-        }
-        else
-        {
-            // Without a completion fence a chain still needs a list of its own, and the drain proves it.
-            IGpuCommandList? chains = null;
-            try
-            {
-                if (!_fills.TrueForAll(fill => fill.ChainSubmitted))
-                {
-                    chains = _device.Factory.CreateCommandList();
-                    List<MaterialTextureFill>? recorded;
-                    using (GpuRecording.Open(_device, chains, "Scene3D.ResourceUpload")) recorded = RecordChains(chains);
-                    _device.Submit(chains);
-                    MarkSubmitted(recorded);
-                }
-                if (Demand.TransferBytes > 0 || chains is not null) _device.WaitForIdle();
-            }
-            finally { chains?.Dispose(); }
-        }
+        _stage.Submit(_fills, Demand.TransferBytes > 0);
         _submitted = true;
-    }
-
-    List<MaterialTextureFill>? RecordChains(IGpuCommandList list)
-    {
-        List<MaterialTextureFill>? recorded = null;
-        foreach (MaterialTextureFill fill in _fills)
-            if (fill.RecordGeneration(list)) (recorded ??= new()).Add(fill);
-        return recorded;
-    }
-
-    static void MarkSubmitted(List<MaterialTextureFill>? recorded)
-    {
-        if (recorded is null) return;
-        foreach (MaterialTextureFill fill in recorded) fill.MarkSubmitted();
     }
 
     /// <summary>Publish once, after readiness. Draw submissions can only resolve this accepted handle.</summary>
@@ -275,11 +220,9 @@ public sealed class SceneResourceUpload : IDisposable
         try
         {
             if (_publication is { } mesh)
-                PublishedMesh = _scene.PublishUploadedMesh(mesh, _vertices!, _normals!, _indices!,
-                    _scene.MaterialTextureOf(_albedo), _scene.MaterialTextureOf(_normal), _scene.MaterialTextureOf(_roughness),
-                    _scene.MaterialTextureOf(_emissive), _materialParams, _groundAlbedo, _groundParams, _owned, _meshOrder);
-            if (_clip is not null) _scene.PublishWaterDomain(PublishedMesh, _clip);
-            if (PreparedFoliage is { } prepared) PublishedFoliage = _scene.PublishPreparedFoliage(prepared, _foliage, _anchor!, _owned);
+                PublishedMesh = _stage.PublishMesh(in mesh, in _maps, _meshOrder);
+            _stage.PublishWaterDomain(PublishedMesh);
+            if (PreparedFoliage is { } prepared) PublishedFoliage = _stage.PublishFoliage(prepared);
             handle = _scene.PublishResource(this);
             _reservation.Published(handle);
             _published = true;
@@ -307,32 +250,25 @@ public sealed class SceneResourceUpload : IDisposable
         _scene.DetachUploadedResource(PublishedMesh, PublishedFoliage);
         _publication = null;
         PublishedFoliage = null; PreparedFoliage = null;
-        _scene.RetireUpload(this, new Retirement(_owned, _lease));
+        _scene.RetireUpload(this, new Retirement(_stage, _lease));
         // The sets naming the resident textures are queued above. A texture whose last reference this was retires
         // behind them, and one this upload created settles its lease only once destroyed.
         foreach (Scene3D.TextureHandle texture in _resident) _scene.ReleaseMaterialTexture(texture);
         _resident.Clear(); _fills.Clear();
         ReleaseInputs();
-        _vertices = _normals = _indices = _clip = _foliage = _groundParams = _anchor = _materialParams = null;
-        _albedo = _normal = _roughness = _emissive = default;
-        _groundAlbedo = null;
-        _completion = null; _barrier = null;
+        _maps = default;
     }
     void ReleaseInputs() { _transfers.Clear(); _transfers.Capacity = 0; _data = null; }
-    internal void RebindMaterialSets(Func<IGpuResourceSet, IGpuResourceSet> replacementFor)
-    {
-        for (int i = 0; i < _owned.Count; i++)
-            if (_owned[i] is IGpuResourceSet set) _owned[i] = replacementFor(set);
-    }
-    sealed class Retirement(List<IDisposable> owned, SceneUploadLease lease) : IDisposable
+    internal void RebindMaterialSets(Func<IGpuResourceSet, IGpuResourceSet> replacementFor) => _stage.RebindMaterialSets(replacementFor);
+    sealed class Retirement(SceneUploadStage stage, SceneUploadLease lease) : IDisposable
     {
         bool _disposed;
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            try { for (int i = owned.Count - 1; i >= 0; i--) owned[i].Dispose(); }
-            finally { owned.Clear(); owned.Capacity = 0; lease.Settle(); }
+            try { stage.Dispose(); }
+            finally { lease.Settle(); }
         }
     }
 }

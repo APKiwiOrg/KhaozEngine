@@ -9,15 +9,17 @@ public sealed partial class Scene3D
 
     /// <summary>Live and retired float32 texture and retained CPU payload bytes, plus cumulative successful
     /// optical uploads. Excludes opaque driver overhead and managed headers.</summary>
-    public WaterOpticsStats WaterOpticsStats => _water.Optics.Stats;
+    public WaterOpticsStats WaterOpticsStats => _nativeRenderer?.Assets.OpticsStats ?? _water.Optics.Stats;
 
     /// <summary>Upload an immutable field once and return its scene-owned handle. Recreating a scene requires
     /// explicitly loading retained CPU fields again. Old scene handles cannot be reused.</summary>
-    public WaterOpticsHandle LoadWaterOpticsField(WaterOpticsField field) => _water.Optics.Load(field);
+    public WaterOpticsHandle LoadWaterOpticsField(WaterOpticsField field) =>
+        _nativeRenderer?.Assets.LoadOptics(new(field)) ?? _water.Optics.Load(field);
 
     /// <summary>Upload one immutable certified triangle atlas. Handles use the same scene ownership and
     /// retirement contract as bilinear fields. A triangle binding requires the field's exact size.</summary>
-    public WaterOpticsHandle LoadWaterOpticsTriangles(WaterOpticsTriangleField field) => _water.Optics.LoadTriangles(field);
+    public WaterOpticsHandle LoadWaterOpticsTriangles(WaterOpticsTriangleField field) =>
+        _nativeRenderer?.Assets.LoadOptics(new(field)) ?? _water.Optics.LoadTriangles(field);
 
     /// <summary>Invalidate a field immediately and defer texture destruction through the scene's retirement queue.
     /// Default is a no-op. Foreign, stale and double-released handles throw <see cref="ArgumentException"/> on a
@@ -25,7 +27,8 @@ public sealed partial class Scene3D
     public void UnloadWaterOpticsField(WaterOpticsHandle handle)
     {
         if (_disposalComplete) return;
-        _water.UnloadOpticsField(handle);
+        if (_nativeRenderer is { } native) native.Assets.UnloadOptics(handle, _retired);
+        else _water.UnloadOpticsField(handle);
     }
 
     /// <summary>Certified horizontal procedural swell padding for producer preflight against the effective look.
@@ -67,8 +70,7 @@ public sealed partial class Scene3D
                 nameof(WaterSettings.UnderwaterPenumbraPerMetre));
         if (plane.Optics.IsBound)
         {
-            var payload = _water.Optics.Resolve(plane.Optics.Field).Payload;
-            WaterOpticsCoverage.Validate(plane, settings, payload);
+            WaterOpticsCoverage.Validate(plane, settings, ResolveWaterOptics(plane.Optics.Field));
         }
         _waterPlanes.Add(plane);
     }

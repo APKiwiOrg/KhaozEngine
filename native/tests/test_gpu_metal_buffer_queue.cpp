@@ -50,6 +50,15 @@ TEST_SUITE("GpuMetal") {
         CHECK(actual[1] == changed);
     }
 
+    TEST_CASE("MetalMemoryReportHasNoAllocationCount") {
+        const metal_fixture device;
+        device.buffer(abi_u32(KHAOZ_GPU_BUFFER_VERTEX));
+        auto memory = record<khaoz_gpu_device_memory>();
+        ok(khaoz_gpu_device_read_memory(device.owner, &memory, nullptr));
+        CHECK(memory.resource_count == 1);
+        CHECK(memory.live_allocation_count == KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN);
+    }
+
     TEST_CASE("MetalUniformCopiesUseCapturedSegments") {
         metal_fixture device;
         const auto owner = device.owner;

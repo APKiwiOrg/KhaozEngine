@@ -292,7 +292,7 @@ namespace KhaozEngine.Tests.Gpu
         {
             using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
             IGpuDevice gd = ctx.GpuDevice;
-            using var preview = new Render3DPreview(gd, W, H);
+            using var preview = new SkinnedFixturePreview(gd, W, H);
             var scene = preview.Scene;
             scene.Post.TransparentBackground = false;
             scene.Post.Starfield = false;
@@ -315,9 +315,9 @@ namespace KhaozEngine.Tests.Gpu
             };
 
             scene.UseGpuSkinning = false;
-            byte[] cpu = GpuReadback.ToRgba(gd, preview.Capture(draw).Handle, W, H);
+            byte[] cpu = preview.Capture(draw);
             scene.UseGpuSkinning = true;
-            byte[] gpu = GpuReadback.ToRgba(gd, preview.Capture(draw).Handle, W, H);
+            byte[] gpu = preview.Capture(draw);
 
             Dump(cpu, "gpu-skinning-shadow-cpu.png");
             Dump(gpu, "gpu-skinning-shadow-gpu.png");

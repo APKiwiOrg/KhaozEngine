@@ -354,6 +354,9 @@ typedef struct khaoz_gpu_refusal {
     /* Static UTF-8 operation name when driver_result comes from a native call. Otherwise NULL. */
     const char* driver_call;
     khaoz_gpu_dynamic_offset_refusal dynamic_offset;
+    /* UTF-8 name of a Metal device that could not create its command queue. Otherwise NULL. */
+    /* The library owns the text. It lasts until the calling thread ends or has the next such refusal. */
+    const char* device_name;
 } khaoz_gpu_refusal;
 
 enum khaoz_gpu_validation_mode {
@@ -465,6 +468,9 @@ enum khaoz_gpu_memory_architecture {
     KHAOZ_GPU_MEMORY_DISCRETE = 2
 };
 
+/* The live_allocation_count of a backend that has no such number. */
+#define KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN 0xffffffffu
+
 /* Payload counts what the caller asked for. committed_bytes counts what the driver gave. Never add them. */
 typedef struct khaoz_gpu_device_memory {
     uint32_t size;
@@ -478,7 +484,8 @@ typedef struct khaoz_gpu_device_memory {
     /* Vulkan gives its vkAllocateMemory blocks. Metal gives MTLDevice.currentAllocatedSize. */
     uint64_t committed_bytes;
     uint32_t architecture;
-    uint32_t reserved;
+    /* The vkAllocateMemory blocks behind committed_bytes. Metal has no such number. */
+    uint32_t live_allocation_count;
 } khaoz_gpu_device_memory;
 
 typedef struct khaoz_gpu_device_info_v2 {

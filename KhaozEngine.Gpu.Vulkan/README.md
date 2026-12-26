@@ -377,12 +377,13 @@ source. Logical payload stays counted until native resource retirement. `WaitFor
 payload even when the caller never presents, and also frees dedicated or excess pool chunks retired by those
 destroys. Each pool still keeps its last chunk for reuse. Peak payload and resource count
 exclude backing heaps. Committed bytes count each `vkAllocateMemory` result once, including retained empty
-pool chunks and chunks awaiting retirement, until native release. Driver-owned allocations are outside
-that count. Do not add logical payload and committed bytes.
+pool chunks and chunks awaiting retirement, until native release. `LiveAllocationCount` is the number of
+those results, which the driver caps with `maxMemoryAllocationCount`. Driver-owned allocations are outside
+both. Do not add logical payload and committed bytes.
 
 The C++ backend reports the same fields through one library read. Its payload leaves the count when the library
-frees the resource, after the last submission that uses it. Its committed bytes are the blocks of its Vulkan Memory
-Allocator, which keeps an empty block for reuse.
+frees the resource, after the last submission that uses it. Its committed bytes and its allocation count are the
+blocks of its Vulkan Memory Allocator, which keeps an empty block for reuse.
 
 History and scratch categories, native residency, `VK_EXT_memory_budget` and unified-memory classification
 remain explicitly unavailable. Allocation requirements and heap capacity do not stand in for payload,
@@ -529,7 +530,7 @@ show. The answer is this code's readability and device-free testability plus the
 of [#529](https://github.com/APKiwiOrg/KhaozEngine/issues/529), which is the only instrument in the net that
 sees aliasing and hazard errors. **That linkage is a decision rather than a remark: if the sync-validation gate
 is ever dropped, the VMA decline must be re-argued.** The live and lifetime `vkAllocateMemory` counts the
-allocator keeps are what measurement gate MV6 is settled on, and they are deliberately not on
+allocator keeps are what measurement gate MV6 is settled on. The memory report carries the live one. Neither is on
 `GpuDeviceCounters`, which has no field for them and which the other backends would have nothing to put in.
 
 ## Per-frame memory: the uniform ring

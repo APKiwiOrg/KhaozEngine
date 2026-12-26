@@ -96,6 +96,8 @@ void atmosphere_pass::record(pass_context& context) {
         auto& resources = *resources_;
         next_physical_ = physical_inputs(context.frame.environment.atmosphere);
         if (physical_ != next_physical_) {
+            // The host can submit a refused list, so the tables are unknown until this record publishes.
+            physical_.reset();
             resources.transmittance_draw.record(context);
             resources.multi_scattering_draw.record(context);
             ++next_counts_.static_builds;

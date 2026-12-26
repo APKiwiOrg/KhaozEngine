@@ -314,7 +314,7 @@ void temporal_resolve_pass::record(pass_context& context) {
     const auto& frame = context.frame;
     const auto& packed = frame.images.temporal_resolve;
     const auto uniforms = recorded_uniforms(packed, context.temporal->history_valid != 0, history.visibility());
-    const khaoz_render_temporal_resolve_diagnostics recorded{
+    context.diagnostics.temporal_resolve = {
         .frame_index = context.temporal->frame_index,
         .entry = fine ? static_cast<uint32_t>(KHAOZ_RENDER_TEMPORAL_ENTRY_FUSED) : frame.temporal_resolve.entry,
         .history_valid = context.temporal->history_valid,
@@ -328,7 +328,6 @@ void temporal_resolve_pass::record(pass_context& context) {
         .visibility_ready = uniforms.visibility[2] > 0.0F ? 1U : 0U,
         .previous_jitter = {uniforms.visibility[0], uniforms.visibility[1]},
     };
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_TEMPORAL_RESOLVE, std::as_bytes(std::span{&recorded, 1}));
 
     // A Fine frame drew the visibility store together with its depth.
     if (!fine) {

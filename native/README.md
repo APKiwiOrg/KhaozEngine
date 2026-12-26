@@ -174,6 +174,14 @@ an empty read returns an operation failure. Win32 window icons and class icons
 use individually selected large and small images. The shared class owns independent icon handles so they
 remain valid if the window that set them closes. X11 applies a single size through SDL.
 
+`khaoz_platform_message_box_show` opens an error box with one button around `SDL_ShowSimpleMessageBox` and returns when it
+is closed. It needs no window and starts no platform session, so it can report that neither could be created. Call it on
+the UI owner thread, which is the main thread on macOS. The runtime mutex is free while the box is open, and other
+platform calls on that thread report `KHAOZ_PLATFORM_REASON_OPERATION_IN_PROGRESS`. If no driver can show the box, the
+call reports `KHAOZ_PLATFORM_REASON_OPERATION_FAILED`. The offscreen and dummy drivers never can. On Linux the box is SDL's
+own X11 dialog, on a Wayland desktop through XWayland. That dialog breaks lines only at `\n` and is as wide as the longest
+one, so the caller breaks the text. SDL's Wayland driver only knows `zenity`, which the disabled process backend can't start.
+
 The gamepad sample carries engine button bits and normalized axes. Player slots, deadzones and rumble policy are host-owned.
 
 The owner-thread presentation query borrows a tagged Cocoa window, Win32 window, X11
@@ -672,6 +680,8 @@ handle and the expected and actual identifiers. Vulkan call failures carry the f
 Dynamic-offset alignment and range refusals carry the ring base, range offset, caller offset,
 range length and segment stride in `khaoz_gpu_dynamic_offset_refusal`. Alignment bytes ride
 in the refusal limit. The Vulkan draw path also keeps its original unringed fields.
+A Metal device that cannot create its command queue puts its own name in `device_name`. The library
+owns that text. It lasts until the calling thread ends or has the next such refusal.
 The core thread-local error buffer also carries a human-readable diagnostic.
 
 A device loss ends work without a refusal. The device keeps the first Vulkan call that returned
@@ -705,13 +715,14 @@ asked for, the staging and uniform ring bytes behind them, the peak payload and 
 resource leaves the totals when the library frees it, after the last GPU work that uses it. On Metal the command
 buffer keeps a texture alive for that work, so its bytes can leave at the release. `committed_bytes` is what the
 driver gave: the `vkAllocateMemory` blocks of the allocator on Vulkan and `MTLDevice.currentAllocatedSize` on
-Metal. Do not add the two. The Vulkan allocator shares blocks of up to 64 MiB and keeps one empty block per memory
-type for reuse. Render targets, depth and storage textures from 1 MiB, and every other resource from 16 MiB, get
-their own allocation, which the driver gets back with the resource. When device memory is full, such a target can
-land in slower memory while a shared block still has room. `architecture` says whether Metal memory is
-unified and is unknown on Vulkan. A Vulkan device still answers when its window close gave up or a submit had an
-unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its close has started, also when that
-close gave up.
+Metal. Do not add the two. `live_allocation_count` is the number of those blocks on Vulkan, because drivers cap how
+many can be live. Metal has no such number and gives `KHAOZ_GPU_ALLOCATION_COUNT_UNKNOWN`. The Vulkan allocator shares
+blocks of up to 64 MiB and keeps one empty block per memory type for reuse. Render targets, depth and storage textures
+from 1 MiB, and every other resource from 16 MiB, get their own allocation, which the driver gets back with the
+resource. When device memory is full, such a target can land in slower memory while a shared block still has room.
+`architecture` says whether Metal memory is unified and is unknown on Vulkan. A Vulkan device still answers when its
+window close gave up or a submit had an unknown outcome. A Metal device refuses with `KHAOZ_GPU_REASON_STALE` once its
+close has started, also when that close gave up.
 
 The C++ backend supports buffer and texture upload, copy, staging map and fenced readback.
 Textures can be 2D images, arrays, cubemaps, cube arrays or CPU-mappable staging resources.
@@ -1085,7 +1096,8 @@ When the run also builds native code, `Test: native-gpu-sanitized-linux-x64` run
 own ASan and UBSan library, repeats the C++ backend test against it and keeps its results in
 `vulkan-sanitized-results`. With strict validation the same library then draws real `Scene3D` packets
 through both renderers: the paired parity controls, the six combined rows that resolve with ambient
-occlusion, and the combined point shadow scenario. A run without a native build skips the job.
+occlusion, the combined point shadow scenario, the character scene and the combined casting skins, both
+in each skinning arm. A run without a native build skips the job.
 
 The same job runs the `gpu-driver` CTest roster on the pinned lavapipe driver with ASan, UBSan and
 LeakSanitizer. It checks native host-memory leaks across the same resource lifetimes using only
@@ -1125,7 +1137,18 @@ to preserve byte identity across math runtimes. An absent inverse or invalid gri
 submitted light list. Point shadow settings (kind 15) carry the enable flag, budgets, layout and
 receiver settings. The per-light request fields stay in kind 12. A request with point shadows enabled
 implies feature 17. Supply the managed 90 degree perspective scale in kind 15 for byte-identical face
-matrices across runtimes.
+matrices across runtimes. A frame whose water dims lit receivers or throws caustics on them supplies the
+cluster view too, with or without lights.
+
+A run of a ground mesh draws after all rigid runs in the variant of the output: first the runs of `ground.splat`, then
+those of `ground.tile`, `ground.relief` and `ground.relief-hex`, each group in submission order. It shares the instance
+stream and the visible spans with the rigid runs. Set 0 is one set of nine shared `model.rigid` rows: the frame, the
+point lights and clusters, atmosphere and underwater light. A frame that writes motion takes the motion form of each
+program, whose set 2 is the camera's motion alone, so ground that moves by itself writes the motion of the world. Ground
+ignores dissolve in the main pass and follows it in the shadow maps. Tile ground needs feature 38 and splat ground
+features 37 and 39. Diagnostic kind 64 lists the mesh, the material, the program and the drawn instances of each ground
+run of the last record, for a renderer that keeps its uploads. Kind 65 reads back the scene color of the last record at
+its internal size, after a multisample resolve and before a temporal one.
 
 A frame with skinned draws carries three more blocks. The 160-byte skinned rows (kind 25) hold a skinned
 mesh key, an absolute transform, colors, dissolve values, a motion key, the rigid row's flags and a bone range.
@@ -1164,21 +1187,50 @@ to 127 poses like an identity bone. A weighted vertex whose index is outside 0 t
 refuses a frame that keeps such a skin with `SKIN_BONE_INDEX` before anything is recorded, and names the vertex
 and the mesh. An index is truncated first, and NaN counts as zero.
 
-The buffers of both arms at least double when they grow. A refused growth refuses the record and keeps the
-recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
+The buffers of both arms at least double when they grow, and a growth drops every set that names the replaced buffer.
+A refused growth refuses the record and keeps the recorded buffers. The record results count the drawn skins, their triangles and the skin bytes of the frame. Those
 are 64 for each bone of a kept skin and 128 for each drawn one when the vertex shader deforms, and the whole
 stream and its instances when the CPU does. The skin counts, the upload bytes and the refusals are those of the
 prepared frame. A skin whose mesh is unloaded between prepare and record draws nothing and still counts.
 
-Native does not yet draw a skin into a shadow map or write its motion. A frame with a live skin therefore refuses
-as Skinning (34) before anything is recorded, in both arms, when one of them applies:
+A kept skin that casts draws into the shadow maps in both arms, with its dissolve, complement and shadow inversion.
+The cutoff of its material is ignored there, so a masked skin casts solid.
 
-- a live skin casts and the frame has directional shadow maps or a point shadow request, wherever that skin
-  stands. Outside every map it would still make the managed renderer redraw them
-- the frame writes motion, which temporal frames and the MotionVectors view do
+Every kept caster draws into every cascade. When the vertex shader deforms, the skins follow the rigid casters of all
+cascades with `shadow.cascade-skinned`, `shadow.cascade-skinned-dissolve` or
+`shadow.cascade-skinned-dissolve-inverted`. Each cascade and kept skin has a 256-byte slot in one uniform buffer that
+holds at least eight, and record fills them all before the pass. A solid caster fills 64 bytes of its slot and a
+dissolving one 160, and those are the bytes the record results count. When the CPU deforms, the skins of a cascade
+follow its rigid spans, from the deformed stream and with the rigid program of their cast kind.
 
-Without a shadow map the cast flag changes nothing, so such a frame draws. A skin that is stale at prepare never
-refuses a frame, but an explicit Skinning requirement needs a live one.
+A pose is not part of the caster signature, so the atlas is drawn again in every view with a kept caster, even one
+outside every cascade, and once more in the view after the last one left. Only a successful record moves that state.
+
+In a point shadow row the skins that the light sees follow the rigid spans of each face, with `shadow.point-skinned`
+and its two dissolving forms or, when the CPU deforms, with the rigid point programs. The vertex shader arm has one
+256-byte slot for each kept skin and uploads them once for all faces. A dynamic light draws its skins into its base
+row and a static one into its transient row, which its atlas gains in the frame after the light asked for it. Until
+then the skins go into the base row when a moving rigid caster has that row drawn completely, or when the row still
+holds what moved in an earlier frame. Otherwise they cast from the next frame on. The three pipelines and the first
+slot belong to the atlas, so a refusal of one refuses the layout. A refused growth of the slots refuses the record.
+
+In a view that writes motion, every skin also reads where it was in the last frame. The pose belongs to its motion key:
+the world and the composed bones that the last frame submitted, with the world moved to this frame's render origin. A
+skin without a key or without a last pose, one whose last pose has another bone count and every skin of a view without
+history use their own pose of this frame, which leaves the motion of the camera. The record decides about the history,
+not the preparation.
+
+When the vertex shader deforms, record uploads one 8448-byte slot for each kept skin: the last world and then the bones.
+The skins draw with `model.skinned-motion` or `model.skinned-dissolve-motion` and a fourth set of the motion frame and
+that slot at a dynamic offset. The buffer holds at least eight slots, and the record results count all it holds, as the
+managed renderer uploads. When the CPU deforms, record uploads the last position of each deformed vertex, 12 bytes each,
+into a buffer for at least 4096. It is the third vertex stream of `model.cpu-skinned-motion` and
+`model.cpu-skinned-dissolve-motion`, whose second set is the motion frame. The positions are deformed while recording,
+with the arithmetic of this frame's vertices. Both uploads count as skin bytes. A recorded frame without motion lets go
+of both buffers. Diagnostic kinds 28 and 29 return what was uploaded, and kind 30 reads back the motion target of the
+last recorded view.
+
+A skin that is stale at prepare never refuses a frame, but an explicit Skinning (34) requirement needs a live one.
 
 Environment settings (kind 6) carry the sky anchors, colors and up to eight directional discs.
 For `BACKGROUND_SKY`, set `ENVIRONMENT_SKY`. For `BACKGROUND_ATMOSPHERE`, set both
@@ -1190,7 +1242,7 @@ The physical atmosphere record carries transport settings and the producer's sam
 camera altitude, including the resolved sun and moon, transmission, opacity, fog and lighting.
 The producer evaluates this sample with the managed math before prepare. Native packs the
 384-byte atmosphere and 608-byte sky uniforms and applies the sampled key, ambient and fill before
-recording shadows and rigid shading. The packet includes nine RGB irradiance coefficients for
+recording shadows and the lit draws, rigid and skinned. The packet includes nine RGB irradiance coefficients for
 directional indirect lighting. For directional mode without an atmosphere, block 6 can carry
 authored coefficients even without a sky. Absent or all-zero coefficients in that case select
 ambient RGB divided by the constant basis value 0.282095 in coefficient zero. An active
@@ -1219,8 +1271,8 @@ Each row starts at `(count - 1) * 4` and has `count` active depths. Store the ho
 between the live sun and the direction reported by the last successful directional diagnostic.
 Positive infinity selects immediate adoption when there is no held direction. Render3D computes
 the split depths and angle with the same routines as the managed renderer. The
-opaque pass clears the scene attachments and draws rigid instances that sample the atlas while
-writing the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
+opaque pass clears the scene attachments and draws the rigid instances. The skins follow after the blob shadows.
+Both sample the atlas and write the scene's single-sample or multisample attachments. Atmosphere records its LUTs before
 the directional atlas. It rebuilds transmittance and multiple scattering when the physical
 settings change and draws sky-view on every enabled recording. MSAA resolves raster depth color
 and normals before the far-depth background draw, then resolves scene color after the last
@@ -1232,11 +1284,11 @@ Edge taps compensate for preceding ping writes when reading scene normals and de
 requests mip generation, build the mip chain only on the last written source. The final blit corrects
 the chain's vertical orientation.
 
-For single-sample rigid motion set `QUALITY_MOTION` and supply temporal settings (kind 18).
+For single-sample motion of rigid and skinned draws set `QUALITY_MOTION` and supply temporal settings (kind 18).
 Set `QUALITY_MOTION_VISIBILITY` on devices with at least five color attachments. Motion occupies
 RG16F output 3 and clears both channels to 65504. The optional R8 key visibility output occupies
-slot 4 and clears white. Both use `model.rigid-motion`, with variant `visibility4` for the fifth
-attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
+slot 4 and clears white. Rigid draws use `model.rigid-motion` and skins the motion programs above, with variant
+`visibility4` for the fifth attachment. Debug settings (kind 7) with `DEBUG_MOTION_VECTORS` replace the host image after
 blit and before lines. Temporal sizing on its own remains independent of resolve.
 
 Advance the frame index once per Begin. The primary view fixes the AA mode, debug mode, dimensions
@@ -1257,8 +1309,10 @@ write keys. The last eligible submission wins, including culled draws and exact 
 Only a successful record delivers the packet's submissions. If a frame ended with eligible draws
 that were never recorded, supply its complete eligible stream in kind 19 on the next active Begin.
 This covers a dropped preparation, a refused record and draws submitted after the last recorded
-packet. The primary view and its camera history still come from the last recorded frame. The key
-tables retain their entry and bucket storage across frames. A successful record with motion off
+packet. The skinned rows of such a frame go in kind 32 and the bones they point into in kind 33, by the same
+rules. Rigid and skinned keys are apart, so one key on a rigid draw and on a skin is no collision, and a stale
+mesh key keeps its pose. The primary view and its camera history still come from the last recorded frame. The
+key tables and the bones of each frame retain their storage across frames. A successful record with motion off
 retires the motion uniform, slots and previous matrix buffer together. A refused change retains
 the live buffers and their capacities.
 
@@ -1398,29 +1452,123 @@ reads it again. Ground decals draw after that resolve and the background, and re
 The scene color resolve follows them. Both passes bind the atmosphere uniform, sky view and sampler,
 and the frame block turns fog on when atmosphere is active.
 
+Silhouette rows (kind 37) are 96 bytes in queue order: a mesh key, an absolute transform, the color and the width
+in metres. Silhouettes (27) needs at least one row. Each row owns a 256-byte slot (image kind 43) with the jittered
+raster view-projection and the transform relative to the render origin. A row with the interior flag also carries the
+window of the cut there, which applies to the pushed out position. A row whose mesh is gone keeps its slot and
+draws nothing. Record uploads the slots once, into a buffer that at least doubles when it grows.
+
+The hulls draw in queue order after the opaque copy of a resolving frame, so the resolve sees them as transparent
+content, and before depth and normals resolve. `outline.silhouette` pushes each vertex along the welded normal of its
+mesh and culls front faces, which leaves a rim around the model that wrote the depth. A frame that writes motion uses
+`outline.silhouette-motion`. The draws blend over scene color, test depth without writing it and leave every other
+attachment as the opaque pass wrote it, so the pixels of a rim keep the motion of what is behind it. Any transparent
+draw on the model targets builds its pipeline through the same helper. The managed renderer profiles this stage as
+`effects.silhouettes`.
+
+A target outline takes two blocks, and a third for the poses of skinned parts. Group rows (kind 38) are 40 bytes: the
+color, the width in display pixels, what hides the border, the range of its parts and the base 2 logarithm of how far
+the internal image exceeds the displayed one, which the producer takes so that it matches .NET bit for bit. Part rows
+(kind 39) are 120 bytes: a mesh key, a transform with the exact integer anchor of a rigid row, the dissolve pair, the
+kind of mesh, the interior flag of a rigid part and the bones of a skinned one. Prepare refuses a range that ends
+outside the part rows with `OUTLINE_PART_RANGE` and names the group. Groups can share parts. Each takes a slot of its own
+for every part, and a pose for every skin of them that draws. The first group whose slots, poses or deformed vertices no
+longer fit their buffer is refused with `BLOCK_COUNT`, and so is the first skin, in view or casting, whose pose slot or
+deformed vertices do not fit.
+
+The outline bones (kind 60) are 64-byte matrices, composed like those of the bone palette. They are a stream of their
+own, because an outline keeps the pose its caller gave it, which can differ from the pose of the body, and needs no
+body at all. A skinned part names its range. Prepare refuses a part whose bone count is not that of its mesh, or whose
+range ends outside the stream, with `OUTLINE_PART_BONES` and names the part. It reads neither the count nor the range
+of a part that draws nothing, because the managed renderer drops such a part before it reads the pose. The skinning
+settings (kind 27) choose the arm of a frame for its skins and its outlines together, so they travel with either.
+
+TargetOutlines (28) needs at least one part, and refuses an occlusion value or a kind of part that the header does not
+name. A part whose mesh is gone or that has dissolved completely draws nothing, and a group left without a part costs
+nothing. The parts that draw take consecutive 256-byte slots (image kind 44) in submission order, with the unjittered
+view-projection, because the border goes over the resolved image, and with the window of the interior cut on a part that
+has the flag. Each group that draws has a 48-byte composite
+uniform (kind 45). Record uploads the slots and the poses once, before the first mask.
+
+With GPU skinning each skinned part that draws takes the next 8192-byte palette (image kind 46), whatever slot its
+part has: its bones, then identities. A vertex that names a bone past its mesh therefore stays at rest, which the
+palettes of drawn skins do not promise. With CPU skinning prepare deforms the parts into one stream (image kind 49),
+and each draws from its first vertex. A bone past the mesh is an identity there too, where the managed renderer
+throws, and a bone past `KHAOZ_RENDER_MAX_SKIN_BONES` refuses the record with `SKIN_BONE_INDEX`. The palettes grow
+from four slots and the stream from 256 vertices, both at least doubling, and a refused record keeps the buffers it
+found.
+
+The outlines draw after the blit and the debug view and before the lines, one group after another into the same masks.
+`outline.rigid-full` writes the union of the parts into an R8 image with a depth of its own, and ignores partial
+dissolve. `outline.rigid-visible` then draws the parts again against the depth of the scene, which it only tests, and
+writes what stays visible and how far away it is. A group nothing hides skips that draw. A part with a palette draws
+through `outline.skinned-full` and `outline.skinned-visible` instead, and deformed vertices through the rigid
+programs, so one group can mix them in any order. A part whose material cuts out samples its albedo, any other a white
+texel. `outline.composite` blends the border over the host target from both masks and the resolved depth. With MSAA
+each mask has a multisampled twin and resolves. The coverage images carry mip levels where scene color does, and the
+logarithm picks the level that is as fine as the display.
+
+The masks belong to the frame targets, at the internal size and sample count. The first group that draws makes them, a
+frame without an outline never does, and they leave with the targets. Diagnostic kinds 31, 38 and 39 read back the
+coverage, the visible coverage and the visible depth that the last group of the record left. The managed renderer
+profiles these stages as `outline.uploads`, `outline.mask`, `outline.mask-resolve`, `outline.mask-mips`,
+`outline.visible-mask`, `outline.visible-resolve`, `outline.visible-mips` and `outline.composite`.
+
 Water settings (kind 28) name the parts of the water system a frame uses and carry what its planes
 share: the inverse of the jittered raster view-projection before clip correction, the unnormalized key
 light direction, the reflected sky palette with up to eight discs and the ocean sampling frame. The
-palette travels here because environment settings carry it only for a Sky background, and water
-reflects it over any background. Look rows (kind 29) hold one distinct look each, with its overrides
-applied, and the row index is the look number. Plane rows (kind 30) keep queue order and absolute
-centres. Each names its look and, when it draws through the focused grid, a row of focus axes (kind 31)
-with 97 line positions per axis relative to the render origin. A plane on the clipmap grid carries its
-level count instead, and the settings carry the cell size, ring size and geomorph band all planes share.
-The producer computes the axes, the level counts, the angles and the palette, because their powers,
-logarithms, sines and cosines must match .NET bit for bit. Prepare refuses a plane that names a missing
-row with `WATER_ROW`, more than eight reflected discs with `WATER_DISC_COUNT`, more than ten levels with
-`WATER_LEVEL_COUNT`, and more planes than a 32-bit buffer size can name at their largest grid with
+palette travels here because environment settings carry it only for a Sky background, and water reflects
+it over any background. Look rows (kind 29) hold one distinct look each, with its overrides applied, and
+the row index is the look number. A look that lights the water column also carries the extinction,
+scattering and albedo derived from its color and clarity, so that fit has one implementation, in
+Render3D. It also says whether its bodies dim the key light on the lit receivers inside them, and how far
+the shadow of a caster widens per metre under water. Plane rows (kind 30) keep queue order, absolute centres
+and the absolute floor of the body. A plane without a floor says so in a flag of its own. Each names its look and, when it
+draws through the focused grid, a row of focus axes (kind 31) with 97 line positions per axis relative
+to the render origin. A plane on the clipmap grid carries its level count instead, and the settings
+carry the cell size, ring size and geomorph band all planes share. A frame with a plane whose look has FFT waves
+names the spectrum of its sea there and carries the choppiness, the water depth and the gain, bias and dissipation
+of the foam. A plane with an optics field names a row
+of bindings (kind 35), which holds the key of the field, the absolute corner and reference height of the
+rectangle it covers and its size. The producer computes the axes, the
+level counts, the angles and the palette, because their powers, logarithms, sines and cosines must match
+.NET bit for bit. A bathymetry row (kind 34) names the depth field under the whole view by its key and carries
+its absolute rectangle. A look also carries its caustic opt-in and strength. A frame with a body that takes part in
+the caustics, which needs both and procedural waves, sends the inverse of the unjittered view-projection before clip
+correction (kind 36) and says whether there is one, because .NET inverts a matrix along another path on x64 than
+on arm64. Prepare refuses a plane that names a missing row with `WATER_ROW`, more than eight
+reflected discs with `WATER_DISC_COUNT`, more than ten levels with `WATER_LEVEL_COUNT`, and more planes
+than a 32-bit buffer size can name at their largest grid with `BLOCK_COUNT`. A bounded surface that names a missing
+look is refused with `WATER_ROW` too, and more of them than a 32-bit slot buffer can hold behind the planes with
 `BLOCK_COUNT`.
 
-Water (19) needs at least one plane, and `WATER_PLANES` and `WATER_CLIPMAP` as its only parts. Every look
-must use procedural waves, and a plane whose swell displaces it needs either focus axes or clipmap levels.
-The FFT ocean, optical fields, bathymetry, column light, volume records, caustics and bounded surfaces each
-refuse the frame as Water. Packing subtracts the render origin, skips each plane whose box, grown by the
-reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued plane,
-zero for a skipped one. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of a
-clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
+Water (19) needs at least one plane or bounded surface, and `WATER_PLANES`, `WATER_CLIPMAP`,
+`WATER_COLUMN_LIGHT`, `WATER_OPTICS`, `WATER_BATHYMETRY`, `WATER_VOLUMES`, `WATER_CAUSTICS`, `WATER_OCEAN` and
+`WATER_BOUNDED` as its only parts. Planes need `WATER_PLANES` and bounded surfaces `WATER_BOUNDED`. A body whose look
+has FFT waves needs `WATER_OCEAN`, and a plane with them needs either focus axes or clipmap levels, as one with a
+swell does. The looks of the planes alone decide which bodies dim their receivers and which throw caustics, so
+`WATER_VOLUMES` and `WATER_CAUSTICS` ask for nothing more. Packing subtracts the render origin, skips each plane whose box,
+grown by the reach of its swell, lies outside the unjittered frustum, and writes one 1280-byte slot per queued
+plane, zero for a skipped one. An ocean plane is never skipped, because nothing bounds its waves. A flat plane becomes a quad and a displaced one a 97 by 97 grid or the rings of
+a clipmap. Quads and focused grids take compact slices of their own vertex buffers, while the slot keeps the
 queue index.
+
+Every slot also carries the bathymetry's corner, reciprocal size and texel spacing, with the resolution of the
+live asset. The corner stays absolute, because the shader adds the render origin back before it looks up a depth.
+The rectangle of an optics field moves with the render origin, like the plane, and takes its mode and extent from
+the live asset.
+Shoaling and surf read the field only over the FFT ocean, so procedural water draws the same with and without
+one. The slot of an ocean plane also carries the tile, the slope variance and the mean wave number of each cascade,
+the number of the smallest map level, and the depth its waves break in, which is the significant height over the
+breaker index. A procedural plane beside it has zeros there and reads no map. A bathymetry key without a live field counts as none. A plane whose optics key has none is not drawn, both
+when it was gone at prepare and when it goes before the record. Render3D refuses that frame earlier, with the
+exception the managed renderer throws.
+
+A bounded surface row (kind 61) names a flat mesh and draws inside the domain that mesh holds. It carries the key of
+the mesh, its look, the matrix from mesh space to render-relative space, the inverse as .NET computed it, and the still height of its water. Its uniform slot follows the slots of all queued planes, the unseen
+ones included. Its two matrices take a 256-byte slot of an image of their own (kind 50), of which the shader reads 128
+bytes. A surface counts as a plane does for the ocean, the bathymetry and the color copy of column light. It is no body
+that dims or lights receivers, and it has no optics field.
 
 A clipmap grid is a square of cells at level 0 and one ring for each further level, with twice the cell
 size and a hole where the finer level lies. Each level centres on the eye, clamped into the plane and
@@ -1434,18 +1582,60 @@ plane keeps its grid, and more planes or a larger grid replace the buffers and b
 The water pass runs after the ground decals and before the scene color resolve, so on a resolving
 frame the opaque copy holds no water. `water.surface` blends over scene color with the depth test on
 and depth writes off, and reads the resolved scene depth. `water.clipmap` does the same from a 28-byte
-vertex, and each program is created for the first frame that draws a plane through it. Planes draw in
-queue order through one set per program whose slot is a dynamic uniform. The sets take the frame, cascade
-and atmosphere rows of the rigid set once every pass has published them, and bind black one-texel textures
-for the parts that are off.
+vertex. Both read the scene depth or a bilinear optics field. `water.triangle` and `water.clipmap-triangle`
+have the same vertices and read a triangle field. Each program is created for the first frame that draws a
+plane through it. Planes draw in queue order, and the slot is a dynamic uniform, so planes share one set for
+each program and optics field. A field's set leaves with the first record in which no queued plane names the
+field, and all sets are replaced when a row they share changes. The sets take the frame, cascade and atmosphere
+rows of the rigid set once every pass has published them. They bind the bathymetry when the view has one, the ocean
+map when it has ocean water, and black one-texel textures for the parts that are off.
 `scene_draw_count` rises by one when any plane is queued, as the managed renderer counts the pass, and
-`recorded_draw_count` by one per plane the view reaches.
+`recorded_draw_count` by one per plane the view reaches. Both rise by one per bounded surface.
+
+Bounded surfaces draw after every plane, in queue order, through `water.bounded`. It reads the position of the 64-byte
+model vertex and discards what lies outside the triangles of the domain. Nothing culls them. Set 1 names the buffer of
+the transforms and the domain, once per mesh, and the slot of the surface is its dynamic offset. That set leaves with
+the first record in which no surface names the mesh. A surface whose key has no live mesh or whose mesh has no domain is
+not drawn, and the ones behind it keep their slots.
+
+A look that lights the column composites the bed itself, so it reads scene color while it draws into it.
+Directly before the water pass, a frame with such a plane or bounded surface copies the scene color, whether or not
+the view reaches the plane. With MSAA that is a resolve into the single-sample scene color that preserves
+the multisampled source, which the water still draws into and the final resolve overwrites. Otherwise it
+is a copy of the base level into `water.column-color`, a one-level image of the scene format and
+internal size. The copy belongs to the frame targets, is replaced with them, and leaves with the first
+recorded frame that has no such water. It holds the ground decals, which the opaque copy of a resolving
+frame does not. The column also reads the cascade atlas and the frame block, whose shadow strength is
+zero without a shadow map. Its noise phase is the frame index modulo 64 on a resolving frame and zero on
+any other. Recorded diagnostic 24 holds the number of planes, seen or not, and bounded surfaces that light the
+column, and which of the two copies ran. A view without either has none.
+
+Directly before the water pass, a view with ocean water evolves its sea in the same command list, whether or not
+a plane of it is in view. The list writes the parameter block for the frame's own effect time, dispatches `ocean.row` and
+then `ocean.column`, and the water of the frame reads the result. The GPU library orders the two dispatches and the
+draws, so the ocean needs no list of its own and nothing ever waits for it. `LastWaterStats` therefore never reports a
+stall. The work buffer, the foam, the RGBA16F map with two layers per cascade and the two kernels belong to one shape:
+points per side, cascades and whether `WATER_CLIPMAP` asks for the smaller levels, which bounded water reads too.
+Those live in a second image, because a storage binding covers one level, and the base levels are copied into it before
+the chain is made. A new shape creates
+all of it first, starts without foam and replaces the old one when its record succeeds. A new spectrum of the same
+shape gets a set of its own and keeps the foam. A view without an ocean keeps everything, and a renderer that never
+sees one creates none of it.
+
+The foam grows by the time since the last recorded ocean, at most 0.1 seconds. A step back, a pause and a step that is
+no number count as zero. A view that is dropped or refused leaves that time where it was. The foam is written in place,
+so a host that submits the list of a refused record has grown it by one step, and the next record grows it by its own
+step from there. That is accepted. The map and its levels are written again by every record, so nothing else remains
+of such a list. Recorded diagnostic 36 copies the image the water samples, each layer with its levels in turn, and 37
+the foam, one float per texel of each cascade. A record whose spectrum key has no live spectrum of the packed shape is
+refused with `KHAOZ_ASSETS_REASON_STALE`.
 
 A larger slot buffer, new clipmap buffers and the grids in them replace the kept ones only after a successful
-record, and the sets of both programs that name the old slot buffer leave with it. A refused record forgets
-each kept slice it had already written, because the host can still submit its command list. Recorded
-diagnostics 21 to 23 hold the number of grids a view with water built and their vertex and index bytes. A
-view without water has none of the three.
+record, and the sets of every water program that name the old slot buffer leave with it. A refused record forgets
+each kept slice it had already written, because the host can still submit its command list. The cascade atlas,
+the static rows of the point shadow atlas and the static atmosphere tables follow the same rule. Recorded
+diagnostics 21 to 23 hold the number of grids a view with water built and, for a renderer that keeps its
+uploads, their vertex and index bytes. A view without water has none of the three.
 
 Ambient occlusion settings (kind 23) carry the radius, the strength and the inverse of the jittered
 projection with a flag that says whether one exists. The producer inverts that matrix for the same
@@ -1461,9 +1651,8 @@ scene color and keeps its alpha. Without an inverse projection neither draw runs
 attachment stays. Both images are pass images of the current targets and stay out of the target key,
 so switching ambient occlusion on or off keeps scene color and the source of a crossfade.
 
-Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. Without motion
-these include the pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the
-occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
+Record creates the images, uniform, framebuffers, sets and pipelines before any pass prepares. These include the
+pipelines of both skinning arms, queued skins or not, so a skin that walks in cannot end the occlusion. If the GPU refuses one, the frame records the ordinary opaque output. Its reset reason, motion
 upload, resolve uniform and recorded settings are the ones a frame without ambient occlusion has, because
 history compares what was drawn. `KHAOZ_RENDER_DIAGNOSTIC_AMBIENT_OCCLUSION_FAILURE` returns that refusal.
 Native tries again whenever a packet asks, so the caller decides how long to hold a refused request. A driver
@@ -1513,19 +1702,132 @@ Growth publishes the new light record buffer before material sets refresh. Heade
 order and hold the offset and count for indices in submission order. A cluster above 64 lights
 stores header 255 and uses the full light list. Empty queues skip both uploads and disable the grid.
 
+Every body whose look has underwater sunlight, lights the column or throws caustics becomes a 48-byte record in queue order,
+also when its floor stands at its surface. Column light brings its extinction, and any other look its absorption.
+The first 4096 bodies count and the rest are reported as dropped. The records are binned into the camera
+grid of the lights, which is prepared once for both. Binding 15 of set 0 holds a count for each cluster, 32
+record numbers for each cluster and the records, 652,816 bytes with the caustic window at the end. The used prefix is uploaded with the clusters of the lights, and only by a frame with bodies. A cluster
+above 32 bodies stores 255 and no numbers, and its fragments scan every record. The number of records stands in the
+last word of the cluster camera in the frame block, and at zero no shader reads the buffer, so what an
+earlier frame left in it does not matter. A frame with bodies keeps the grid when its lights cannot be assigned.
+Without the inverse there is no grid and no body dims anything. The producer's fused policy, the order of
+every operation and what its minimum and maximum do with a NaN decide which clusters hold a body, so
+[`water_volume_bounds.cpp`](src/render/water_volume_bounds.cpp) follows the managed builder step by step.
+
+Prepare plans the caustics of a view as [Water caustics](../docs/RENDER-PIPELINE.md#water-caustics) describes them. The
+plan takes the inverse from the packet and repeats every other operation of the managed
+one in its order of single and double precision. Two bodies share a look when they name the same row, so two rows with
+equal values stay two looks. A sun at or below the horizon, a rectangle that is empty or not finite and a strength of
+zero leave the counts and take the layers away.
+Packed images 47 and 48 hold a 256-byte slot for each body with a layer and the 12-byte corners of its patches, slice by
+slice. They have the bytes this view uses and no spare capacity.
+
+A record of a view with such a body runs one pass between the point shadows and the cluster upload. It sizes the field
+and map atlases for every body that takes part, whether or not the window or the sun reaches it, to one, two or four
+layers. They never shrink. Larger atlases, the slot and instance buffers and the sets are created first, and they
+replace the recorded ones when the record succeeds. The new map takes binding 16 of set 0 before the lit sets are
+built. A refused record puts the last row back and binds it to the lit sets again, so the larger atlases leave with it,
+and the next record tries again. The recorded atlases stay. When the refused record had begun to draw over them, their
+texels can no longer be read back, because the host can submit its list.
+The pass uploads both images, clears the field to zero and draws a quad per body, then clears the map to one and draws a
+quad and the patches of each body. A scissor keeps each draw in its layer. `scene_draw_count` and `recorded_draw_count`
+rise by three per body with a layer. The programs `water.caustic-field`, `water.caustic-subtract` and
+`water.caustic-sheet` are created for the first body that gets one, and a view without a body that takes part creates
+and draws nothing.
+The record of a body with a layer carries the number of the layer plus one and the depth of its deepest slice. The
+corner of the window, its reciprocal extent and the number of layers the atlas holds go up as the last four words of the
+buffer, after an image with records and only when a body got a layer. A lit fragment reads them only through a record
+with a layer, so words an earlier frame left there do not matter.
+Recorded diagnostic 33 holds the counts and those four words, for any view with an opt-in. Diagnostics 34 and 35 copy the field and the map as
+packed RGBA16F rows once a record has drawn them, also after a view that drew none, but not after a refused view that
+drew over them.
+
+An interior cut row (kind 62) names an interior field by its key and carries where it lies: the render-relative corner of
+its window, the cells per metre, the render-relative height of code zero and the codes per metre. The cells per side come
+from the field, so no packet describes a window without one. Which instances the cut applies to is a flag of their rows,
+which Render3D sets only where the bounds of a mesh can reach an interior.
+
+The first pass of a frame owns row 14 of set 0. It publishes the field of the frame there, or the texel that cuts nothing,
+before any pass builds a set that reads the row, and a refused record puts the recorded row back. The window takes bytes
+1344 to 1375 of the frame block. A key without a live field leaves it zero, and so do a window that is not finite and a
+field that is released between the preparation and the record. No shader therefore reads a window without its field.
+The cascades, the point faces, the silhouettes and the outlines read the field through a set of their own and the window
+from their own uniform slots. They build that set after every pass has published its rows, and one that names a replaced
+field leaves with the first record of the next one, also when its pass sits that record out.
+Neither shadow map can see from its casters that another field cuts them. The owner of the row counts the fields that took
+it, the cascades draw again when that count moved and report changed caster data, and the point pass mixes it into the
+signature of each light.
+
+A foliage draw row (kind 71) is 56 bytes: the key of a batch, one of its patches, how many plants of the patch can show,
+the uniform row of its submission, and the absolute bounds and radius the camera culls it by. Render3D picks the patches and
+the counts, because it keeps the placements the thinning reads. The rows stand in submission order. A uniform row (kind 70)
+holds the 288 bytes of one submission: its fades, wind and interactors, the pixel scale, and the same of the frame before.
+Render3D finishes all of it, because that state rolls with the submissions and views that Render3D counts. Caster rows
+(kind 72) look like draw rows and name the patches that cast, in view or not. Prepare refuses a uniform row that is missing
+with `FOLIAGE_SLOT`, a patch past the table of its batch with `FOLIAGE_PATCH`, a count of zero or past its patch with
+`FOLIAGE_COUNT`, and a caster row whose patch casts nothing with `FOLIAGE_CASTER`, and names the row. It skips a row whose
+batch is gone, which can happen after the submission.
+
+Foliage (36) is refused while the packet holds a row with the anchored flag of a prepared batch, because that has no
+producer yet. Prepare keeps the draw rows whose sphere meets the camera volume (image kind 89), all of them
+under the unculled flag, and gives each uniform row a slot of 512 bytes (image kind 88), because D3D11 steps its dynamic
+offsets in 256.
+
+A frame with a row in view or a caster row whose batch and mesh still stand uploads the whole slot buffer once, before any
+pass that draws plants. The buffer starts at four slots and at least doubles when it grows, and a refused record keeps the
+one it found. When the frame has no history to read, each slot repeats its own submission as the one before, so no plant
+reports motion. The plants draw over the targets of the opaque pass, after its rigid meshes and the ground and before the
+blobs and skins, one draw a row. A mesh without maps, cutoff and tangents takes `foliage.opaque`, whose set 0 leaves the
+material out, and any other takes `foliage.lit`. Both have a form that writes motion, with the block of the last view at
+set 2, and forms for the ambient target. `foliage.lit` declares the interior field and never cuts by it, so plants stand
+inside a cut in both renderers.
+
+Recorded diagnostic 68 counts the patches, plants, triangles and uploaded bytes. A batch goes up while the first view that
+submits it is prepared, and the first record with a row of it in view or casting names its bytes, because the managed
+renderer uploads it there. A refused record leaves them to the next one. Diagnostics 69 and 70 hold the uploaded slots and
+one row a draw.
+
+The casting patches draw into the cascades after the rigid casters of all cascades and before the skins the vertex shader
+deforms, in submission order, whether the camera sees them or not. A patch stays out of a cascade that its bounds miss.
+The near plane does not count, because a caster in front of it is clamped onto it. `foliage.cascade` culls front faces, and
+`foliage.cascade-cutout` culls nothing and takes the albedo of a mesh that cuts out its shadow. Both read the submission,
+so a blade casts with the wind, lean and thinning it is drawn with, and a slot per cascade with 144 bytes: the light, the
+camera and the render origin. The camera is in there because it decides how small a blade has to be for its wind to stop.
+
+Wind changes plants without a trace in the caster signature. The atlas is therefore drawn again in every view with a
+casting patch, and once more in the view after the last one left. As with skins, only a successful record moves that state.
+
+A lamp sees the casting plants where they were planted, as rigid casters. The create call of a batch keeps their
+transforms, so nothing about them crosses with a packet. A still row is keyed after its rigid casters by the mesh and the
+exact transform of each plant the light reaches. Wind, walkers and motion therefore leave it alone, and a density that
+shows another number of them does not. The mesh counts by its token, so a key that moved to another mesh draws the row
+again. Rigid casters count by their key alone. Each patch counts once with the longest range that was submitted. In a face the plants
+follow the rigid spans and precede the skins, with the program of solid casters, and neighbours of one mesh share a draw.
+They never count as movers, so a transient row holds none.
+
+The plants of a batch take 128 bytes each in one buffer of their own, relative to the render origin. It is made and
+written in the first record that draws a point row while the batch casts, and dropped with the batch. It is written again
+when the origin moved, when a mesh came after its batch and its plants take their room, and after a record that wrote it
+was refused. A plant whose mesh is not there yet takes no room. Refusing the buffer, like any other resource of the casting
+plants, refuses the record as the managed renderer does, and the maps and what is known about them stay. The index that finds the casters near a light holds plants and rigid casters. It buckets them by the 8 metre column
+they stand in, in one pass over all of them, and a light only looks into the columns it reaches.
+
+Recorded diagnostic 71 counts what cast. 72 and 73 hold the cascade slots and one row a draw, 74 the plants written for
+the lamps and 75 the runs they drew.
+
 Point shadow atlases belong to the point pass. Call `khaoz_render_begin_point_shadows` before preparing
 a frame to adopt the previous successful record's demand. Enabled boundaries preserve that demand
 until the next record, including a record with zero demand. Disabling clears it immediately.
 The first request lights without a map.
 At the next boundary the base atlas reserves keyed static rows and a dynamic budget. Point shadow
 rows are drawn after the directional pass and before cluster and light uploads. Static casters keep
-cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving caster
+cached base rows. Moving rigid casters use transient rows or the complete-base fallback. A dissolving rigid caster
 draws with `shadow.point-dissolve` or `shadow.point-dissolve-inverted` into either atlas. Its signature word
 holds the threshold in sixteen steps, rounded half to even, beside the complement, the interior flag and the
 cast kind. A static row therefore keeps its image while a dissolve moves inside one step. The atlas
 pair is installed through bindings 9 and 10 after its receiver sets are ready. A new base layout
-also needs the face pipelines of every cast kind, their interior placeholder set, the uniform buffer and the
-dynamic set before it can replace the live layout.
+also needs the face pipelines of every cast kind, rigid and skinned, the uniform
+buffer, the dynamic set and the first skin slot before it can replace the live layout.
 If growth or a resolution-only change fails, the live layout or the initial white fallback stays bound.
 The boundary returns the live and refused dimensions, the refusal cause and whether to log a newly
 refused shape.
@@ -1548,13 +1850,21 @@ use identity clip correction, with Vulkan's negative-height viewport matching Me
 
 `khaoz_render_copy_recorded_diagnostics` reads a kind from the last successful record on the
 creating thread. A null destination and zero capacity query the size. A known kind with no payload
-in that record has size zero. Before any successful record the call reports `FRAME_NOT_RECORDED`.
+in that record has size zero. The kinds that copy an upload have none unless the description of the renderer asks for
+them with `KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS`. These are the shadow uploads (2, 3, 8, 9 and 10), the clipmap grids
+(22 and 23), the skin slots (25 and 26), the last poses (28 and 29) and the foliage (69, 70 and 72 to 75). Render3D asks
+for its paired tests only, so a frame of a game copies none of them. The other values have a fixed size, and a record
+allocates nothing for them.
+Before any successful record the call reports `FRAME_NOT_RECORDED`.
 After recording it refuses unknown kinds, and a short destination reports the requested kind and
 the required and supplied byte counts. The scene raster sample count is one little-endian
 `uint32_t` from the target generation used by the last successful record. Point cluster diagnostics
 report the submitted count, stored or accepted references, overflow count, projection and depth
 range. The prepared point image kinds expose the record bytes and padded cluster prefix.
-The recorded point shadow diagnostics expose the workload, face ring and receiver lanes. The synchronous
+Water volume diagnostics (kind 32) report the kept and dropped records, the stored references and the clusters
+that overflowed, all zero without a body. Prepared image kind 42 is the uploaded prefix.
+The recorded point shadow diagnostics expose the workload, face ring and receiver lanes, and those of the skins the
+slots of the cascades and of the point rows. The synchronous
 `khaoz_render_copy_point_shadow_atlas` diagnostic reads initialized texels from either atlas between frames.
 For both the atlas and the recorded atmosphere LUTs, size queries and short-buffer checks use metadata,
 including after device loss or teardown. Texel reads require a live device. A loss during readback returns
@@ -1635,6 +1945,11 @@ apply replacements through `khaoz_render_configure_shadow_layout` before prepari
 Each cascade uses a column scissor and a 256-byte dynamic uniform slot. Working depth and stencil
 are discarded after an atlas draw. The pass culls casters by cascade, including casters in front of the light near
 plane, and reuses the previous atlas while the fitted matrices and caster signature match.
+
+A mesh of `ground.splat` is terrain, with or without its material. It casts into the cascades and the point faces only when
+block 4 sets `terrain_casts_shadows`, which counts for the point faces also when the block asks for no key shadow. A change
+of it redraws the cascade atlas and every kept face that terrain touches. Every other mesh casts whatever it says, tile
+ground included.
 A rigid caster is opted out, solid, dissolving or dissolving with an inverted shadow. A dissolve threshold, a
 complement or the row's interior flag makes it dissolving. The signature compares that kind with the uploaded
 threshold, complement and flag, and a caster span ends where the kind changes. A solid mesh draws with
@@ -1643,12 +1958,12 @@ that cuts out its shadow draws with `shadow.cascade-cutout`, or `shadow.cascade-
 is inverted, and culls nothing. The cutout programs evaluate the dissolve too. The dissolving programs read the
 render origin and the noise scale from their cascade's uniform slot, so a wide cascade gets coarser noise. The
 first span of a kind creates its pipeline while the frame is prepared, so a refusal there refuses the record and
-leaves the atlas for the next frame. The native renderer refuses an interior cut, so the interior set of these
-programs holds the same placeholder the rigid set binds.
+leaves the atlas for the next frame.
 The recorder publishes the reuse state after the entire recording succeeds, so a refused
 recording leaves its depth work pending for the retry.
 The rigid receiver consumes bindings 7 and 8 and the shadow tail of the model frame upload.
-Recorded diagnostics expose the pass decision, per-cascade workload and the two shadow upload images.
+Recorded diagnostics expose the pass decision, per-cascade workload, the two shadow upload images on request and the
+texels of the atlas, which are read back between frames.
 
 Binding a framebuffer uses its full viewport. Scissor rectangles constrain draws within it.
 The fence probe is nonblocking. An unsignaled result can mean a pending fence or a busy device gate.
@@ -1656,11 +1971,12 @@ A device drain waits on submitted work and returns the GPU ABI's completion resu
 blocking wait requires GPU ABI support.
 The explicit frame-boundary operation follows GPU ABI support, which covers Vulkan and, on Metal, a device
 with a window surface.
-RGBA readback takes the source description from the caller. Submit writes to the single-level,
-single-sample RGBA8 or RGBA16F source before calling it between recordings. The helper copies to a staging
-texture and returns packed top-left-origin rows.
+Readback takes the source description from the caller. Submit writes to the single-sample source before
+calling it between recordings. The helper copies to staging textures and returns packed top-left-origin rows, each
+array layer in turn from its base level down. A buffer comes back as its bytes.
 
-The `assets` ABI area mirrors textures, materials, rigid and skinned meshes and grade looks into the renderer.
+The `assets` ABI area mirrors textures, materials, rigid and skinned meshes, texture arrays, ground materials, grade
+looks, optics fields, bathymetries, ocean spectra, interior fields and foliage batches into the renderer.
 Render3D packs each active nonidentity grade into the 256 × 128 binary16 atlas when the look
 changes and registers it under a facade key. The Post block carries only that key and live strength.
 The key is a hash of the look's samples, so no prepared or recorded view changes the next key.
@@ -1674,6 +1990,76 @@ The recorded grade failure diagnostic reports its native status and reason. The 
 resolved at the last successful prepare, even after the look is unpublished. Unpublishing revokes the
 key immediately, and the host retires the asset token after the last submission that could sample it.
 The atlas diagnostic reads the GPU texture through a staging copy.
+
+An optics field holds the R32F texels of a bilinear depth lattice or of a packed triangle atlas, with its
+extent and its mode. A bathymetry holds a square of RGBA16F texels with metres of depth in red. Every side
+is 2 to 1024 texels. Render3D builds and checks both payloads, and native never reads a texel. One key
+can name a field of each kind. An optics key is the slot and generation of the public handle. A bathymetry
+key is a number for its object and the object's revision, because two fresh objects both stand at revision 1.
+Neither field changes once it exists. An edited or replaced bathymetry is a new asset, so its upload never
+waits for the device, and the old one retires after the first record that carried the new one. Unpublishing
+drops the key at once and keeps the texture until the host releases its token.
+
+An ocean spectrum holds the initial amplitudes of one to three cascades of 32, 64, 128 or 256 wave numbers a side,
+with the tile, slope variance and mean wave number of each and the significant height of the whole sea. Render3D bakes
+it, because its powers, exponentials and logarithms belong to .NET, and only when a value of the sea state it depends on
+changes. Its key is a hash of those values. It is uploaded, replaced and retired as a bathymetry is.
+
+An interior field holds the RGBA8 texels of a square of 1 to 4096 cells a side, one packed floor and top a cell. Render3D
+packs them, and nothing in the call says who did. Its key is the version of the managed field, which counts every field of
+the process. It is uploaded, replaced and retired as a bathymetry is, and a recorded view without a field retires the last
+one too, because the managed renderer frees it there.
+
+A foliage batch holds the packed 96-byte plants of one batch and the table of its patches. A patch names a mesh key, a
+range of plants, their bounds, the range of their roots, the heights their motion depends on, and whether they cast. One
+call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
+past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
+The key is a number the scene gives its batches in turn.
+Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
+buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
+their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
+the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
+the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
+finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
+in between draws nothing. A staged mesh stands from its publication, however long ago it was begun.
+
+A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
+beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
+and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
+the device refuses leaves the mesh as it was.
+
+A texture, a material that glows and a rigid mesh can also be made over many frames. `khaoz_assets_staged_begin` takes the
+descriptor of the create call with null streams and makes every buffer and image at once, so a device without room refuses
+there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to back, and refuses a range that starts
+anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
+one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
+list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
+`khaoz_assets_staged_publish` gives a mesh its key and its material, and a material its textures. A stream that is not finished is
+refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
+vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
+ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a
+rigid mesh or the levels of a texture back, whichever way it was made.
+
+A texture array holds RGBA8 layers of one size with a level count of its own. The caller supplies every level of
+every layer, layer by layer from the base level down, or the base level of each alone, and then a setup list generates the
+others. An array of one layer is still an array to the shaders. `khaoz_assets_ground_read` copies an array back in the order it was
+given, or the params of a ground material. `khaoz_assets_texture_array_read_level` copies one level of one layer.
+
+A ground material belongs to a family, which decides its arrays, the size of its params block and its binding sets, so
+nothing is read out of the other fields. `KHAOZ_ASSETS_FAMILY_TILE` takes an albedo array and 2,080 bytes for
+`ground.tile`. `KHAOZ_ASSETS_FAMILY_RELIEF` takes an albedo and a surface array and 4,144 bytes for the relief programs,
+whose block starts with the tile one, so it serves `ground.tile` too. `KHAOZ_ASSETS_FAMILY_SPLAT` takes an albedo and a
+normal array of exactly five layers and 112 bytes for `ground.splat`. The material also holds a sampler description and
+a caller key. Native checks the size of the block and never reads it, because the caller packs it. The surface array
+holds only the layers that have a surface, so it can have fewer. A reserved word of these descriptors is zero and
+anything else is refused with `KHAOZ_ASSETS_RESERVED`. A rigid mesh loaded for ground names the material and one of the
+programs of its family in place of its maps. It does not keep the material alive: once the material is unpublished or
+released the mesh draws nothing and still casts its shadow, as in the managed renderer, and a mesh may name no material
+at all from the start. An array that a material names refuses its release with `KHAOZ_ASSETS_REASON_IN_USE`.
+
+Each ground material owns set 1 of its programs. That set names the cascade map, its sampler and both point shadow maps,
+which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
+only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
 RGBA8 textures
 accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
@@ -1695,9 +2081,10 @@ linear emissive RGB and a zero fourth lane. A zero factor reuses the shared zero
 texture token may occupy several slots. Each slot retains it until material release.
 The rigid and directional cutout shaders use the supplied finite, nonnegative alpha cutoff.
 Values above one discard even opaque texels. The directional shadow pass cuts out only a material
-with an albedo map, so a material without one casts its full shadow. Each recording owns its directional cutout sets
-until it returns or unwinds. Submitted GPU commands keep the resources they reference until
-completion, so disabling shadows cannot pin the previous atlas draw's albedo textures.
+with an albedo map, so a material without one casts its full shadow. Each recording owns its directional cutout sets,
+those of casting plants included, until it returns or unwinds. Submitted GPU commands keep the resources they reference
+until completion, so neither disabling shadows nor a release without a later view can pin the albedo textures of the
+previous atlas draw.
 The `RIGID_MATERIALS` packed image has one 24-byte row per mesh in first-seen order.
 It contains the 16-byte material uniform, float alpha cutoff and a 32-bit mask of bindings
 different from the shared set 0 defaults, with bit `n` for binding `n`. A stale key has a zero row.

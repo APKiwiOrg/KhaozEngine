@@ -42,7 +42,7 @@ public sealed class TemporalFixture : IDisposable
         _commands = f.CreateCommandList();
         DisplayWidth = displayWidth;
         DisplayHeight = displayHeight;
-        Scene = new Scene3D(Device, Target.Outputs);
+        Scene = new Scene3D(Device, Target.Outputs, keepNativeUploads: SkinnedFixturePreview.Traces);
         ApplyDefaults(Scene);
         setup?.Invoke(Scene);
     }

@@ -356,7 +356,7 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
     byte[] Capture(Func<Scene3D, MeshHandle> setup, Vector3? light = null, Vector3? target = null)
     {
         MeshHandle mesh = default;
-        return Render3DSnapshot.Capture(Size, Size, setup: scene =>
+        return SkinnedFixturePreview.Snapshot(Size, Size, setup: scene =>
         {
             mesh = setup(scene);
             scene.Post.Outline = false;
@@ -370,7 +370,7 @@ public sealed class TileGroundReliefGoldenTests(ITestOutputHelper output)
             scene.Camera.AspectRatio = 1f;
             scene.Camera.Zoom = 1f;
             scene.Camera.OrthoSize = Size / PixelsPerMetre;
-        }, drawFrame: scene => scene.Draw(mesh, Matrix4x4.Identity));
+        }, drawFrame: scene => scene.Draw(mesh, Matrix4x4.Identity), frames: 1);
     }
 
     // Four 1 m strips west to east across x in [-2, 2], z in [-2, 2], strip i drawn entirely with slot i.

@@ -151,13 +151,13 @@ namespace KhaozEngine.Tests.Gpu
             var snapshot = device.ReadMemorySnapshot();
             // Direct3D 11 reports no committed bytes.
             ulong? committed = device is IGpuDevice { Backend: GpuBackendKind.Direct3D11Native } ? null : Count(snapshot.CommittedBytes);
-            return new((device as VulkanGpuDevice)?.Memory.LiveDeviceAllocations, committed,
+            return new(GpuMemoryTotals.Allocations((IGpuDevice)device), committed,
                 Count(snapshot.LogicalTextureBytes), Count(snapshot.LogicalBufferBytes), Count(snapshot.LiveResourceCount));
         }
 
         static ulong Count(GpuDiagnosticMetric metric) => Assert.IsType<ulong>(metric.Value?.UInt64);
 
-        readonly record struct MemoryReading(long? NativeAllocations, ulong? CommittedBytes,
+        readonly record struct MemoryReading(ulong? NativeAllocations, ulong? CommittedBytes,
             ulong TextureBytes, ulong BufferBytes, ulong Resources);
 
         [GpuFact]

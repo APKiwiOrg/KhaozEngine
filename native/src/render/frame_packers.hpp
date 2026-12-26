@@ -11,6 +11,7 @@
 #include "lighting_clusters.hpp"
 #include "outline_images.hpp"
 #include "overlay_mesh_images.hpp"
+#include "particle_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
@@ -117,6 +118,7 @@ struct packed_frame_images {
     trail_images trails;
     overlay_mesh_images overlays;
     textured_billboard_images textured_billboards;
+    particle_images particles;
     bool has_tone{};
     bool has_starfield{};
 

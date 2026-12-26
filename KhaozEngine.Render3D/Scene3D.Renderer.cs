@@ -170,15 +170,16 @@ public sealed partial class Scene3D
         PrepareNativeWaterFields(native, in water);
         native.Assets.PrepareGradeLook(look?.PacketKey ?? 0, look, _retired);
         native.Assets.PrepareInteriorField(_viewInteriorCut, _retired);
+        var debugEffects = CaptureNativeEffects();
         native.Write(in _currentFrameView, in inputs, _instances.Items, visibility, in settings,
             features, CollectionsMarshal.AsSpan(_lineVerts), CollectionsMarshal.AsSpan(_lights),
-            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water, CaptureNativeEffects());
+            CaptureNativePointClusterView(water.DimsReceivers), effects, decals, water, debugEffects);
         NotePacketDraws();
         native.Assets.ReportFailures();
         // Managed pushes the origin onto the camera only while drawing, so a first view hands it back. The packet is
         // written by then, because the setter can change the scene, and native has not claimed it, because it can throw.
         if (first) saved.ReturnOrigin(this);
-        native.Prepare(in inputs, water);
+        native.Prepare(in inputs, water, debugEffects.Particles.Length);
         _preparedNativeEnvironment = settings.Environment;
         if (!first) return;
         _preparedOriginCamera = camera is IRenderOriginAware ? camera : null;
@@ -240,7 +241,7 @@ public sealed partial class Scene3D
         _frameStats = new RenderFrameStats
         {
             DrawCalls = (int)result.scene_draw_count,
-            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count),
+            Instances = (int)(result.drawn_rigid_instance_count + result.drawn_skinned_instance_count) + native.PreparedParticles,
             Triangles = (long)(result.rigid_triangle_count + result.skinned_triangle_count),
         };
         _frameStats.AddInstanceUpload(result.rigid_instance_upload_bytes);

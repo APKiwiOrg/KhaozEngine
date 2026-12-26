@@ -170,6 +170,7 @@ internal enum khaoz_render_block_kind
     KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
     KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
+    KHAOZ_RENDER_BLOCK_PARTICLES = 49,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -2861,6 +2862,23 @@ internal partial struct khaoz_render_effect_settings
     [NativeTypeName("uint32_t")]
     public uint reserved1;
 
+    [NativeTypeName("float[4]")]
+    public _particle_right_e__FixedBuffer particle_right;
+
+    [NativeTypeName("float[4]")]
+    public _particle_up_e__FixedBuffer particle_up;
+
+    [NativeTypeName("float[16]")]
+    public _particle_inverse_raster_e__FixedBuffer particle_inverse_raster;
+
+    public float particle_soft_fade;
+
+    [NativeTypeName("uint32_t")]
+    public uint particle_full_quality;
+
+    [NativeTypeName("uint32_t[2]")]
+    public _particle_reserved_e__FixedBuffer particle_reserved;
+
     [InlineArray(3)]
     public partial struct _camera_forward_e__FixedBuffer
     {
@@ -2877,6 +2895,30 @@ internal partial struct khaoz_render_effect_settings
     public partial struct _billboard_up_e__FixedBuffer
     {
         public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _particle_right_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _particle_up_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(16)]
+    public partial struct _particle_inverse_raster_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(2)]
+    public partial struct _particle_reserved_e__FixedBuffer
+    {
+        public uint e0;
     }
 }
 
@@ -3087,6 +3129,97 @@ internal partial struct khaoz_render_textured_billboard_run
     public uint vertex_count;
 }
 
+internal enum khaoz_render_particle_flags
+{
+    KHAOZ_RENDER_PARTICLE_ADDITIVE = 1,
+    KHAOZ_RENDER_PARTICLE_LOOP = 2,
+    KHAOZ_RENDER_PARTICLE_FLIP_U = 4,
+    KHAOZ_RENDER_PARTICLE_FLIP_V = 8,
+}
+
+internal partial struct khaoz_render_particle
+{
+    [NativeTypeName("float[3]")]
+    public _center_e__FixedBuffer center;
+
+    public float size;
+
+    [NativeTypeName("float[3]")]
+    public _velocity_e__FixedBuffer velocity;
+
+    public float rotation;
+
+    [NativeTypeName("float[4]")]
+    public _color_e__FixedBuffer color;
+
+    [NativeTypeName("float[4]")]
+    public _shape_e__FixedBuffer shape;
+
+    public float stretch;
+
+    public float soft_fade_scale;
+
+    public float frame;
+
+    public float motion_strength;
+
+    [NativeTypeName("uint64_t")]
+    public ulong atlas_key;
+
+    [NativeTypeName("uint64_t")]
+    public ulong motion_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint columns;
+
+    [NativeTypeName("uint32_t")]
+    public uint rows;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    public float orientation;
+
+    [InlineArray(3)]
+    public partial struct _center_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(3)]
+    public partial struct _velocity_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _color_e__FixedBuffer
+    {
+        public float e0;
+    }
+
+    [InlineArray(4)]
+    public partial struct _shape_e__FixedBuffer
+    {
+        public float e0;
+    }
+}
+
+internal partial struct khaoz_render_particle_run
+{
+    [NativeTypeName("uint32_t")]
+    public uint atlas_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint motion_key;
+
+    [NativeTypeName("uint32_t")]
+    public uint first_instance;
+
+    [NativeTypeName("uint32_t")]
+    public uint instance_count;
+}
+
 internal partial struct khaoz_render_overlay_mesh
 {
     [NativeTypeName("uint64_t")]
@@ -3183,6 +3316,9 @@ internal enum khaoz_render_image_kind
     KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,
     KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,
     KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67,
+    KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES = 68,
+    KHAOZ_RENDER_IMAGE_PARTICLE_FRAME = 69,
+    KHAOZ_RENDER_IMAGE_PARTICLE_RUNS = 70,
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     KHAOZ_RENDER_IMAGE_FOLIAGE_DRAWS = 89,
 }

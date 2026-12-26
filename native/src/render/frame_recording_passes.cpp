@@ -15,6 +15,7 @@
 #include "p4_output_passes.hpp"
 #include "p4_post_chain.hpp"
 #include "p4_screen_effects.hpp"
+#include "particle_pass.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
 #include "silhouette_pass.hpp"
@@ -103,6 +104,7 @@ pass_list production_passes(recording_calls& calls) {
     const auto& ocean = *(calls.ocean = evolution.get());
     passes.push_back(std::move(evolution));
     passes.push_back(std::make_unique<water_pass>(ocean));
+    passes.push_back(std::make_unique<particle_pass>());
     passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::depth_lines));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());

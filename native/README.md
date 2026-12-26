@@ -1432,7 +1432,7 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display and textured billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
+Display and textured billboards, beams, trails and overlay meshes require the 160-byte effect settings in block 42. Supply the
 raw camera forward of the current view. Supply the saved display billboard right and up with
 the valid flag once the first additive submission or the first recorded billboard view sets
 that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
@@ -1479,6 +1479,15 @@ ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 b
 clip-corrected raster matrix and the world matrix with render-relative translation. A stale
 mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
 with the same depth and attachment rules, including the motion variant.
+
+Particles (feature 20) use 112-byte rows in block 49 and the effect settings in block 42.
+The settings carry a fresh right and up, the inverse of the jittered raster matrix before clip
+correction, soft fade distance and the full-quality flag. The particle pass runs after water
+and before depth lines. It tests hardware depth without writing it and samples the resolved
+linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
+96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
+view depth, with equal depths in submission order, then rebases the positions. The facade
+adds the recorded sprite count to the frame instance count.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

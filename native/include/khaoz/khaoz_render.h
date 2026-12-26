@@ -201,6 +201,7 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES = 46,
     KHAOZ_RENDER_BLOCK_OVERLAY_MESHES = 47,
     KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS = 48,
+    KHAOZ_RENDER_BLOCK_PARTICLES = 49,
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1205,7 +1206,7 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
-/* Required for billboard, beam, trail and overlay mesh rows. */
+/* Required for billboard, beam, trail, overlay mesh and particle rows. */
 /* The caller retains the cached display basis across views. */
 typedef struct khaoz_render_effect_settings {
     float camera_forward[3];        /* Raw forward of this view. */
@@ -1213,7 +1214,13 @@ typedef struct khaoz_render_effect_settings {
     float billboard_right[3];
     uint32_t reserved0; /* Zero. */
     float billboard_up[3];
-    uint32_t reserved1; /* Zero. */
+    uint32_t reserved1;      /* Zero. */
+    float particle_right[4]; /* Fresh view basis, with a zero fourth lane. */
+    float particle_up[4];
+    float particle_inverse_raster[16]; /* Inverse of the jittered matrix before clip correction. */
+    float particle_soft_fade;
+    uint32_t particle_full_quality;
+    uint32_t particle_reserved[2]; /* Zero. */
 } khaoz_render_effect_settings;
 
 typedef struct khaoz_render_display_billboard {
@@ -1266,6 +1273,39 @@ typedef struct khaoz_render_textured_billboard_run {
     uint32_t first_vertex;
     uint32_t vertex_count;
 } khaoz_render_textured_billboard_run;
+
+enum khaoz_render_particle_flags {
+    KHAOZ_RENDER_PARTICLE_ADDITIVE = 1,
+    KHAOZ_RENDER_PARTICLE_LOOP = 2,
+    KHAOZ_RENDER_PARTICLE_FLIP_U = 4,
+    KHAOZ_RENDER_PARTICLE_FLIP_V = 8
+};
+
+typedef struct khaoz_render_particle {
+    float center[3]; /* Absolute world position. */
+    float size;      /* Half-size in world units. */
+    float velocity[3];
+    float rotation;
+    float color[4];
+    float shape[4]; /* Shape id, parameter, normalized age and seed. */
+    float stretch;
+    float soft_fade_scale;
+    float frame;
+    float motion_strength;
+    uint64_t atlas_key;  /* A texture caller key, or zero for a procedural particle. */
+    uint64_t motion_key; /* A texture caller key, or zero for a neutral motion sheet. */
+    uint32_t columns;
+    uint32_t rows;
+    uint32_t flags; /* khaoz_render_particle_flags. */
+    float orientation;
+} khaoz_render_particle;
+
+typedef struct khaoz_render_particle_run {
+    uint32_t atlas_key;
+    uint32_t motion_key;
+    uint32_t first_instance;
+    uint32_t instance_count;
+} khaoz_render_particle_run;
 
 typedef struct khaoz_render_overlay_mesh {
     uint64_t mesh_key;
@@ -1349,6 +1389,9 @@ enum khaoz_render_image_kind {
     KHAOZ_RENDER_IMAGE_OVERLAY_MESHES = 65,          /* A 256-byte slot in sorted order with 128 bytes used per draw. */
     KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS = 66,     /* 36-byte vertices in sorted draw order. */
     KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS = 67, /* khaoz_render_textured_billboard_run in draw order. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES = 68,      /* 96-byte instances in sorted draw order. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_FRAME = 69,          /* 192-byte frame uniform. */
+    KHAOZ_RENDER_IMAGE_PARTICLE_RUNS = 70,           /* khaoz_render_particle_run in draw order. */
     /* A 512-byte slot per submission with the 288 bytes of its row, as submitted. */
     KHAOZ_RENDER_IMAGE_FOLIAGE_SLOTS = 88,
     /* The khaoz_render_foliage_draw rows of live batches the camera sees, in submission order. */

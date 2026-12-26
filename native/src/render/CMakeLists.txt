@@ -79,6 +79,8 @@ add_library(khaoz_render_objects OBJECT
     texture_arrays.cpp
     textured_billboard_images.cpp
     textured_billboard_pass.cpp
+    particle_images.cpp
+    particle_pass.cpp
     water_bounded_draws.cpp
     water_bounded_images.cpp
     water_caustic_images.cpp
@@ -146,7 +148,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     point_light_images.cpp point_caster_index.cpp point_shadow_geometry.cpp point_shadow_casters.cpp point_shadow_pass.cpp
     skin_deform.cpp skinned_packer.cpp cascade_skins.cpp lighting_clusters.cpp water_volume_bounds.cpp
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
-    beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp
+    beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -182,6 +184,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_recording_slots.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_renderer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_rigid_binding_table.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_particles.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_screen_effects.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skin_deform.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skin_motion.cpp"
@@ -206,7 +209,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)
     khaoz_add_doctest(render.Cpu.RigidBindingTable 3 --test-suite=RenderRigidBindingTable)
-    khaoz_add_doctest(render.Cpu.Packers 18 --test-suite=RenderPackers)
+    khaoz_add_doctest(render.Cpu.Packers 19 --test-suite=RenderPackers)
     khaoz_add_doctest(render.Cpu.SkinnedPacker 6 --test-suite=RenderSkinnedPacker)
     khaoz_add_doctest(render.Cpu.SkinDeform 2 --test-suite=RenderSkinDeform)
     khaoz_add_doctest(render.Cpu.SkinMotion 5 --test-suite=RenderSkinMotion)

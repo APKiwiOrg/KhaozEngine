@@ -26,7 +26,18 @@ public sealed partial class Scene3D
     NativeDebugEffects CaptureNativeEffects()
     {
         var settings = new khaoz_render_effect_settings();
-        if (_billboardAlphaItems.Count > 0 || _beamItems.Count > 0 || _trailItems.Count > 0 || _overlayMeshDraws.Count > 0 || _texBillboardItems.Count > 0)
+        var particles = CollectionsMarshal.AsSpan(_particleSprites);
+        if (!particles.IsEmpty)
+        {
+            BillboardGeometry.CameraBasis(_packetForward, out var right, out var up);
+            Matrix4x4.Invert(_currentFrameView.JitteredViewProjection, out var inverse);
+            NativeEffectRows.WriteLanes(settings.particle_right, new Vector4(right, 0f));
+            NativeEffectRows.WriteLanes(settings.particle_up, new Vector4(up, 0f));
+            NativeEffectRows.WriteLanes(settings.particle_inverse_raster, in inverse);
+            settings.particle_soft_fade = ParticleSoftFade;
+            settings.particle_full_quality = ParticleQuality == Render3D.ParticleQuality.Full ? 1u : 0u;
+        }
+        if (_billboardAlphaItems.Count > 0 || _beamItems.Count > 0 || _trailItems.Count > 0 || _overlayMeshDraws.Count > 0 || _texBillboardItems.Count > 0 || !particles.IsEmpty)
             NativeEffectRows.WriteLanes(settings.camera_forward, in _packetForward);
         if (_billboardBasisValid && (_billboardAlphaItems.Count > 0 || _billboardAdditiveItems.Count > 0))
         {
@@ -42,7 +53,7 @@ public sealed partial class Scene3D
             new NativeBillboards(CollectionsMarshal.AsSpan(_billboardAdditiveItems), CollectionsMarshal.AsSpan(_billboardAlphaItems)),
             CollectionsMarshal.AsSpan(_beamItems), CollectionsMarshal.AsSpan(_trailItems),
             CollectionsMarshal.AsSpan(_trailSamples), settings, overlays: CollectionsMarshal.AsSpan(_overlayMeshDraws),
-            texturedBillboards: CollectionsMarshal.AsSpan(_texBillboardItems));
+            texturedBillboards: CollectionsMarshal.AsSpan(_texBillboardItems), particles: particles);
     }
 
     internal ReadOnlySpan<TexturedBillboardRun> RecordedManagedBillboardRuns =>

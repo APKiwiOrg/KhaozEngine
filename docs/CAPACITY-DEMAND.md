@@ -78,10 +78,10 @@ Without an observer, checks and operation scopes allocate no extra storage. Obse
 identities, scope frames and collector storage. Collect outside allocation measurements.
 
 For profile sizing, first supply permissive explicit limits, then observe a complete representative
-build. A refusal reports the evaluated attempted amount and stops the run. Observation makes native foliage
-select support at each point, so a workspace refusal can stop the run at the same gate or earlier than an
-unobserved run. Queue and per-update limits also expose probes and
-throttles, so an exceeded gate can mean deferred work or eviction rather than a failed scene.
+build. A refusal reports the evaluated attempted amount and stops the run. It cannot reveal work beyond that
+refusal. Observation makes native foliage select support at each point, so a workspace refusal can stop an
+observed run at the same gate as an unobserved one or earlier. Queue and per-update limits also expose probes
+and throttles, so an exceeded gate can mean deferred work or eviction rather than a failed scene.
 
 ## Limit sites
 

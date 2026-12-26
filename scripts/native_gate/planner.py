@@ -13,8 +13,9 @@ STEPS = {name: getattr(module, name) for module in (native_steps, lint_steps, ma
          if isinstance(getattr(module, name), type)}
 GROUPS = ("native-tests", "checks", "lint", "managed", "gpu", "scripts", "guards")
 TREE_GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests")
-# Script tests that need arguments or a built suite, which Product CI gives them.
-ELSEWHERE = ("scripts/tests/ci-product-build.test.py", "scripts/tests/vulkan-suite-census.test.sh",
+# Script tests that need arguments or a built suite, which hosted CI gives them.
+ELSEWHERE = ("scripts/tests/ci-product-build.test.py", "scripts/tests/packed-gpu-golden-provenance.test.py",
+             "scripts/tests/packed-gpu-showcase-provenance.test.py", "scripts/tests/vulkan-suite-census.test.sh",
              "scripts/tests/water-prism-census-build.test.py")
 # Per file allowances of the repository's guards. A changed one names a file that the branch changed as well.
 BASELINES = (".filesize-baseline", ".testhealth-baseline")
@@ -199,7 +200,7 @@ class Planner:
         chosen = []
         for path in tests if self.changed else ():
             if path in ELSEWHERE:
-                notes.hosted.append(f"{path}: Product CI gives it what it needs")
+                notes.hosted.append(f"{path}: hosted CI gives it what it needs")
             elif not self.final and self.timings.get(path, 0) > TEST_LIMIT:
                 notes.later.append(f"{path}, which took {self.timings[path]:.0f} s")
             else:

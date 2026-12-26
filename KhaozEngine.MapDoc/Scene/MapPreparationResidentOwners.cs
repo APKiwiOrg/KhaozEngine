@@ -23,7 +23,9 @@ internal sealed class MapPreparationResidentOwners
     {
         lock (_entries)
         {
-            if (!_entries.TryGetValue(identity, out var entry) || entry.Bytes != bytes) return null;
+            if (!_entries.TryGetValue(identity, out var entry)) return null;
+            if (entry.Bytes != bytes)
+                throw new InvalidOperationException($"Resident inventory owns {entry.Bytes} bytes but its borrower requested {bytes} bytes.");
             checked { entry.Owners++; }
             return new Lease(this, identity, entry);
         }

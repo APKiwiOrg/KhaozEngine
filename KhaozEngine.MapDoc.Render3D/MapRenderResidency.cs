@@ -176,18 +176,6 @@ public sealed partial class MapRenderResidency : IDisposable
     }
     MapRenderPlan[] Build(Pending pending, long bytes, MapRenderAdmission.CpuLease lease, CancellationToken token)
     {
-        try { return BuildOnce(pending, bytes, lease, token); }
-        catch (Exception error) when (MapSceneCapacity.From(error)?.LimitName == nameof(MapRenderBudgets.MaxResidentCpuBytes))
-        {
-            lease.ReduceTo(0);
-            token.ThrowIfCancellationRequested();
-            // Matching cached bytes may still own another closure until the failed build drops its reader.
-            if (!AssetCache.TryTrimInputsFromOtherClosures(pending.State.Closure)) throw;
-            return BuildOnce(pending, bytes, lease, token);
-        }
-    }
-    MapRenderPlan[] BuildOnce(Pending pending, long bytes, MapRenderAdmission.CpuLease lease, CancellationToken token)
-    {
         var plans = new List<MapRenderPlan>();
         var seenScopes = new HashSet<string>(StringComparer.Ordinal);
         var source = pending.State.Source;
@@ -480,7 +468,7 @@ public sealed partial class MapRenderResidency : IDisposable
         {
             if (!entries.TryGetValue(key, out var lease))
             {
-                lease = _admission.ReserveCpu(bytes);
+                lease = ReserveSourceCpu(bytes);
                 entries.Add(key, lease);
             }
             return lease.Retain();
@@ -491,9 +479,15 @@ public sealed partial class MapRenderResidency : IDisposable
         // The index must not keep encoded credit alive after the last source or cache reader releases it.
         if (_encodedCharges.TryGetValue(closure, out var previous) && previous.TryRetainLive() is { } retained)
             return retained;
-        var lease = _admission.ReserveCpu(closure.CapturedResources.Sum(r => (long)r.ByteLength));
+        var lease = ReserveSourceCpu(closure.CapturedResources.Sum(r => (long)r.ByteLength));
         _encodedCharges.AddOrUpdate(closure, lease);
         return lease;
+    }
+    MapRenderAdmission.CpuLease ReserveSourceCpu(long bytes)
+    {
+        if (_admission.TryReserveCpu(bytes, out _, reportRefusal: false) is { } lease) return lease;
+        AssetCache.TryTrim();
+        return _admission.ReserveCpu(bytes);
     }
     void TrimRetention()
     {

@@ -62,9 +62,10 @@ before the build you measure. The engine's derived allowances are:
   and each window reports `MaxPlanBytes` itself. Root and window demand events count required bytes,
   while live peak counters include reclaimable workspace for as long as it is held.
 - A residency build reports `MaxResidentCpuBytes` at actual lease growth, including decode allocations.
-  It reports the resident charge already held and the additional bytes needed. It makes optional workspace
-  available before refusing required demand and returns surplus credit between windows. A build that fits can
-  continue to publication or report a later limit. Queue demand still reports the queued byte allowances.
+  It reports the resident charge already held and the additional bytes needed. Required growth can reclaim optional
+  workspace. Source admission and build growth trim idle inputs before reporting a refusal. The build returns
+  surplus credit between windows. A build that fits can continue to publication or report a later limit.
+  Queue demand still reports the queued byte allowances.
 - A native decode peak reports the remaining preparation bytes and a declared `MaxPeakBytes` at decoder,
   scratch and bounded image gates. Decode with a separate resident allowance also reports that allowance as
   `MaxResidentCpuBytes` with the residency bytes already held.

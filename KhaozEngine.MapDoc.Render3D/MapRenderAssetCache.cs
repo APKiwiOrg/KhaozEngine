@@ -20,9 +20,13 @@ public sealed class MapRenderAssetCache : IDisposable
     bool _disposed;
     Func<string, bool>? _preparingPiece;
     public long RetainedBytes => Interlocked.Read(ref _retained);
-    internal (object Identity, long Bytes)[] InventoryForTests
+    internal (object Identity, long Bytes, MapAssetClosure Closure)[] InventoryForTests
     {
-        get { lock (_gate) return _inputs.Values.Concat(_pieces.Values).SelectMany(input => input.BudgetInventory).ToArray(); }
+        get
+        {
+            lock (_gate) return _inputs.Values.Concat(_pieces.Values)
+                .SelectMany(input => input.BudgetInventory, (input, part) => (part.Identity, part.Bytes, input.Assets.Closure)).ToArray();
+        }
     }
     public MapRenderAssetCache() { }
     internal MapRenderAssetCache(MapRenderAdmission admission) => _admission = admission;
@@ -179,28 +183,15 @@ public sealed class MapRenderAssetCache : IDisposable
         try { TrimCore(); }
         finally { Monitor.Exit(_gate); }
     }
-    internal bool TryTrimInputsFromOtherClosures(MapAssetClosure closure)
+    void TrimCore()
     {
-        if (!Monitor.TryEnter(_gate)) return false;
-        try { return TrimCore(closure); }
-        finally { Monitor.Exit(_gate); }
-    }
-    bool TrimCore(MapAssetClosure? keepClosure = null)
-    {
-        return Evict(_inputs, null) | Evict(_pieces, _preparingPiece);
-        bool Evict(Dictionary<string, MapPreparedInputLease> entries, Func<string, bool>? preparing)
+        Evict(_inputs, null); Evict(_pieces, _preparingPiece);
+        static void Evict(Dictionary<string, MapPreparedInputLease> entries, Func<string, bool>? preparing)
         {
             // Remove preserves Dictionary enumeration on our .NET target. No frame scratch is needed.
-            bool evicted = false;
             foreach (var pair in entries)
-                if (pair.Value.OwnerCount == 1 && preparing?.Invoke(pair.Key) != true &&
-                    (keepClosure is null || !ReferenceEquals(pair.Value.Assets.Closure, keepClosure)))
-                {
-                    pair.Value.Dispose();
-                    entries.Remove(pair.Key);
-                    evicted = true;
-                }
-            return evicted;
+                if (pair.Value.OwnerCount == 1 && preparing?.Invoke(pair.Key) != true)
+                { pair.Value.Dispose(); entries.Remove(pair.Key); }
         }
     }
     public void Dispose()

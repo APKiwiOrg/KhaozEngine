@@ -49,14 +49,17 @@ public sealed class MapRenderAdmission
         }
     }
     internal CpuLease? TryReserveCpu(long bytes) => TryReserveCpu(bytes, out _);
-    internal CpuLease? TryReserveCpu(long bytes, out MapSceneCapacity? capacity)
+    internal CpuLease? TryReserveCpu(long bytes, out MapSceneCapacity? capacity, bool reportRefusal = true)
     {
         lock (_gate)
         {
             if (bytes < 0) throw new ArgumentOutOfRangeException(nameof(bytes));
             capacity = null;
-            if (DemandDiagnostics.Check(this, "MapRenderAdmission.MaxResidentCpuBytes.2", "MaxResidentCpuBytes", CpuBytes, bytes, _budgets.MaxResidentCpuBytes, bytes > _budgets.MaxResidentCpuBytes - CpuBytes, CapacityDemandLifetime.Transient, allowanceSource: _budgets))
-            { capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)CpuBytes + bytes, _budgets.MaxResidentCpuBytes); return null; }
+            long current = CpuBytes;
+            bool refused = bytes > _budgets.MaxResidentCpuBytes - current;
+            if (refused && !reportRefusal) return null;
+            if (DemandDiagnostics.Check(this, "MapRenderAdmission.MaxResidentCpuBytes.2", "MaxResidentCpuBytes", current, bytes, _budgets.MaxResidentCpuBytes, refused, CapacityDemandLifetime.Transient, allowanceSource: _budgets))
+            { capacity = new(nameof(MapRenderBudgets.MaxResidentCpuBytes), (decimal)current + bytes, _budgets.MaxResidentCpuBytes); return null; }
             Lifetime.Cpu(bytes); return new(this, bytes);
         }
     }

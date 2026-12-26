@@ -338,8 +338,9 @@ to the same owner through `TryGetHandle`.
 
 `MapRenderAssetCache` shares immutable selected mesh and material pieces by verified content, including across
 closure changes that preserve the selected bytes. It retains an owner lease and returns independent caller leases.
-Idle composition entries and pieces are evicted after the last plan or upload reader ends. A material change can
-replace its image while retaining an identical mesh. Frames borrow admitted input and never decode again.
+Updates and resident pressure evict idle entries. Borrowing a decoded piece keeps its original encoded closure
+charged until the last reader releases it. A material change can replace its image while retaining an identical mesh.
+Frames borrow admitted input and never decode again.
 
 `MapRenderAdmission` charges source metadata, encoded closure retention, decoder peaks, prepared plans and the
 renderer-measured upload demand. Composite CPU settlement unions physical inventory by reference identity across

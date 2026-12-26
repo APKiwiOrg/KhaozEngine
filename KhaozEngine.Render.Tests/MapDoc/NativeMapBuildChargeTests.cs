@@ -1,9 +1,11 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
 using Xunit;
 using Xunit.Abstractions;
+using static KhaozEngine.Tests.CapacityDemandProbe;
 
 namespace KhaozEngine.Tests.MapDoc;
 
@@ -86,12 +88,15 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
         Assert.Equal(0, shortByOne.Lifetime.CpuBytes);
     }
 
-    [Fact]
-    public void FinishedSupersededJob_ReturnsItsInventoryBeforeTheNextProposal()
+    [Theory]
+    [InlineData("valid", false)]
+    [InlineData("distant", true)]
+    public void FinishedSupersededJob_ReturnsItsInventoryBeforeTheNextProposal(string variant, bool sourcePressure)
     {
-        using var firstFixture = ResidencyFixture.Placement();
-        using var nextFixture = ResidencyFixture.Placement();
-        var first = EmptyState(firstFixture);
+        using var firstFixture = ResidencyFixture.Placement(NativeRenderAssetFixtures.Create(variant));
+        using var nextFixture = ResidencyFixture.Placement(NativeRenderAssetFixtures.Create(variant));
+        // Distinct asset allowances give the two empty selections different cache keys.
+        var first = EmptyState(firstFixture) with { AssetLimits = new() };
         var next = EmptyState(nextFixture);
         var scheduler = new ResidencyScheduler();
         long needed;
@@ -105,12 +110,76 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
         using var residency = new MapRenderResidency(first, new ResidencyDevice(), new(MaxResidentCpuBytes: needed), scheduler);
         scheduler.RunAll();
         Assert.Null(residency.CurrentTransition.AcceptedWitness);
-        Assert.True(residency.Lifetime.CpuBytes > 0);
-        residency.RequestReplacement(next);
+        Assert.NotEmpty(residency.AssetCache.InventoryForTests);
+        long sourceAndIdle = MapRenderInventoryAudit.ResidentBytes(residency, [next], []);
+        Assert.Equal(sourcePressure, sourceAndIdle > needed);
+        using var demand = new CapacityDemandProbe();
+        Assert.Equal(MapSceneStatus.Incomplete, residency.RequestReplacement(next).Status);
         scheduler.RunAll();
         ResidencyFixture.Complete(residency, scheduler);
         Assert.Same(next.Source, Assert.Single(residency.AcceptedPlans).Scene.Source);
         Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [next], residency.AcceptedPlans), residency.Lifetime.CpuBytes);
+        var resident = demand.For(nameof(MapRenderBudgets.MaxResidentCpuBytes)).ToArray();
+        Assert.Contains(resident, row => Read<string>(row, "Site") == "MapRenderAdmission.BuildCpu");
+        Assert.DoesNotContain(resident, row => Read<bool>(row, "Refused"));
+    }
+
+    [Fact]
+    public void BorrowedDecodedInput_KeepsItsOriginalClosureChargedThroughPublicationOrRefusal()
+    {
+        using var first = ResidencyFixture.Placement();
+        using var next = ResidencyFixture.Placement();
+        var previous = first.State(ResidencyFixture.Window());
+        var accepted = next.State(ResidencyFixture.Window()) with { AssetLimits = new() };
+        var proposal = accepted with { Windows = [ResidencyFixture.Window(-2, 2), ResidencyFixture.Window(-3, 3)], AssetLimits = null };
+        var scheduler = new ResidencyScheduler();
+        long peak;
+        using (var reference = Start(long.MaxValue))
+        {
+            var observed = new BuildPeak(reference);
+            Replace(reference);
+            peak = observed.Required;
+        }
+        using (var exact = Start(peak)) Replace(exact);
+        using var tight = Start(peak - 1);
+        var witness = tight.CurrentTransition.AcceptedWitness;
+        var draws = ResidencyFixture.Draw(tight).Draws;
+        Assert.NotEmpty(draws);
+        using var demand = new CapacityDemandProbe();
+        tight.RequestReplacement(proposal);
+        scheduler.RunAll();
+        var refused = tight.Update().Transition;
+        Assert.Equal(MapSceneStatus.CapacityExceeded, refused.Status);
+        Assert.Equal(new MapSceneCapacity(nameof(MapRenderBudgets.MaxResidentCpuBytes), peak, peak - 1), refused.Capacity);
+        Assert.Single(demand.For(nameof(MapRenderBudgets.MaxResidentCpuBytes)), row => Read<bool>(row, "Refused"));
+        Assert.Equal(witness, refused.AcceptedWitness);
+        Assert.Equal(draws, ResidencyFixture.Draw(tight).Draws);
+        Assert.Equal(0, tight.Lifetime.QueuedBytes);
+        Assert.DoesNotContain(tight.AssetCache.InventoryForTests, item => ReferenceEquals(item.Closure, first.Closure));
+        Assert.Equal(MapRenderInventoryAudit.ResidentBytes(tight, [accepted], tight.AcceptedPlans), tight.Lifetime.CpuBytes);
+        tight.Dispose();
+        Assert.Equal(0, tight.Lifetime.CpuBytes);
+        output.WriteLine($"Resident peak with both closures={peak}, refusal allowance={peak - 1}");
+
+        MapRenderResidency Start(long allowance)
+        {
+            var residency = new MapRenderResidency(accepted, new ResidencyDevice { UploadCpuBytes = 0 },
+                new(MaxResidentCpuBytes: allowance), scheduler);
+            ResidencyFixture.Complete(residency, scheduler);
+            residency.RequestReplacement(previous);
+            scheduler.RunAll();
+            Assert.Contains(residency.AssetCache.InventoryForTests, item => ReferenceEquals(item.Closure, first.Closure));
+            return residency;
+        }
+        void Replace(MapRenderResidency residency)
+        {
+            residency.RequestReplacement(proposal);
+            scheduler.RunAll();
+            ResidencyFixture.Complete(residency, scheduler);
+            Assert.Equal(2, residency.AcceptedPlans.Count);
+            Assert.All(residency.AcceptedPlans, plan => Assert.Same(first.Closure, plan.Input.Assets.Closure));
+            Assert.Equal(MapRenderInventoryAudit.ResidentBytes(residency, [proposal], residency.AcceptedPlans), residency.Lifetime.CpuBytes);
+        }
     }
 
     [Fact]
@@ -148,6 +217,18 @@ public sealed class NativeMapBuildChargeTests(ITestOutputHelper output)
         borrowed.Dispose();
         Assert.Equal(0, residency.CpuBytes);
         Assert.Equal(0, next.RetainedBytes);
+    }
+
+    [Fact]
+    public void ResidentInventory_RejectsAChangedSizeForTheSameAllocation()
+    {
+        var admission = new MapRenderAdmission(new());
+        var owners = new MapPreparationResidentOwners();
+        var identity = new object();
+        using var charge = owners.Register(identity, 80, admission.ReserveCpu);
+        Assert.Throws<System.InvalidOperationException>(() => owners.Borrow(identity, 81));
+        charge.Dispose();
+        Assert.Equal(0, admission.CpuBytes);
     }
 
     [Fact]

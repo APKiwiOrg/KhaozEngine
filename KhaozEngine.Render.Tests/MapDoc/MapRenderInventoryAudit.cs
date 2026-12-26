@@ -21,8 +21,11 @@ internal static class MapRenderInventoryAudit
             if (seen.Add(state.Extents)) bytes += state.Extents.MetadataBytes;
             if (seen.Add(state.Closure)) bytes += state.Closure.CapturedResources.Sum(resource => (long)resource.ByteLength);
         }
-        foreach (var (identity, owned) in residency.AssetCache.InventoryForTests)
+        foreach (var (identity, owned, closure) in residency.AssetCache.InventoryForTests)
+        {
             if (seen.Add(identity)) bytes += owned;
+            if (seen.Add(closure)) bytes += closure.CapturedResources.Sum(resource => (long)resource.ByteLength);
+        }
         foreach (var plan in accepted.Concat(building))
         {
             if (seen.Add(plan.FoliageContext))

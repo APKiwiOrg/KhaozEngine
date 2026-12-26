@@ -17,6 +17,8 @@ GUESSES = {"Tidy": 13, "SignedEnums": 8, "ManagedTests": 45, "ScriptTest": 25, "
 FILL = {"lint": 60, "test": 110, "build": 110}
 # The most a job runner should give one part of tests.
 TEST_LIMIT = 180
+# The most projects that one part compiles from nothing.
+BATCH = 60
 SOURCE_WORKERS = 4
 SOURCE_LINE = re.compile(r"\s*(?:(?:[\w./-]+\.(?:c|cpp|h|hpp|m|mm)\s*)*\)?\s*|khaoz_add_doctest\(.*)")
 
@@ -235,15 +237,27 @@ class Planner:
         gate = self.gate
         projects = sorted({step.details["project"] for step in managed + gpu})
         needs = []
-        if any(gate.outputs.state(project) != "current" for project in projects):
-            needs = ["managed-build"]
-            self._add("managed-build", "build", [managed_steps.ManagedBuild(gate, "managed build", projects=projects)],
-                      writes=_build_folders(gate, projects))
+        for number, members in enumerate(self._batches(projects), 1):
+            tests = [project for project in members if project in projects]
+            step = managed_steps.ManagedBuild(gate, f"managed build {number}", projects=tests, first=sorted(set(members) - set(tests)))
+            self._add(f"managed-build-{number}", "build", [step], needs=needs, writes=_build_folders(gate, members))
+            needs = [f"managed-build-{number}"]
         parts = self._add_packed("managed", "test", managed, needs=needs) + self._add_packed("gpu", "test", gpu, needs=needs)
         for part in parts:
             part.reads = [f"{posixpath.dirname(step.details['project'])}/bin" for step in part.steps]
         self._chain(self._add_packed("compile", "build", compiles),
                     lambda step: _build_folders(gate, step.details["projects"]))
+
+    def _batches(self, projects):
+        """What to build for these test projects, dependencies first, in lists that each fit a part."""
+        outputs, closure = self.gate.outputs, self.gate.projects.closure
+        states = {project: outputs.state(project) for project in projects}
+        stale = set().union(*(closure(project) for project, state in states.items() if state == "stale"))
+        order = sorted(stale, key=lambda project: (len(closure(project)), project))
+        batches = [order[start:start + BATCH] for start in range(0, len(order), BATCH)]
+        if staged := [project for project, state in states.items() if state == "restage" and project not in stale]:
+            batches = [*batches[:-1], [*(batches[-1] if batches else []), *staged]]
+        return batches
 
     def _add_scripts(self, steps):
         """A script test that names dotnet may build a project in place, so it has the build folders to itself."""

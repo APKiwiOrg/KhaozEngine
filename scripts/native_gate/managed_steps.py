@@ -10,14 +10,18 @@ REGISTERED = ("(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&
 
 
 class ManagedBuild(Step):
-    """Build the test projects the gate will run, in one call, and stage this gate's native library beside them."""
+    """Build test projects in one call, and stage this gate's native library beside them.
+
+    The projects under first are built for a later step, whose tests use them.
+    """
 
     kind = "build"
 
     def read(self):
         gate = self.gate
         inputs = self.base_inputs(gate.tools.dotnet())
-        inputs.value("projects", {project: gate.outputs.inputs(project).key for project in self.details["projects"]})
+        inputs.value("projects", {project: gate.outputs.inputs(project).key
+                                  for project in self.details["projects"] + self.details["first"]})
         return inputs.value("library", gate.build.identities)
 
     def receipt(self):
@@ -29,10 +33,10 @@ class ManagedBuild(Step):
         gate = self.gate
         states = {project: gate.outputs.state(project) for project in self.details["projects"]}
         stale = sorted(project for project, state in states.items() if state == "stale")
-        if stale:
-            for project in stale:
-                gate.outputs.forget(project)
-            build_projects(self, log, stale, f"-p:KhaozNativeLibPath={gate.build.folder}")
+        for project in stale:
+            gate.outputs.forget(project)
+        if missing := sorted(stale + self.details["first"]):
+            build_projects(self, log, missing, f"-p:KhaozNativeLibPath={gate.build.folder}")
         for project, state in states.items():
             if state == "stale":
                 gate.outputs.save(project)

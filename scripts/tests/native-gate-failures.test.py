@@ -79,16 +79,16 @@ class Failures(GateCase):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "COMPILE_FAULT\n")
         run = self.fixture.gate(*HERE)
         self.assertEqual((run.code, run.states("failed"), run.states("not run")),
-                         (1, {"managed build"}, {"Plain.Tests ordinary"}), run.output)
-        self.assertEqual(run.steps["managed build"]["reason"], "build-release-tests.sh exited with 1")
+                         (1, {"managed build 1"}, {"Plain.Tests ordinary"}), run.output)
+        self.assertEqual(run.steps["managed build 1"]["reason"], "build-release-tests.sh exited with 1")
 
     def test_a_library_that_fails_the_world_data_check_fails_the_build(self):
         self.fixture.append("native/CMakeLists.txt", "# FAULT check-native-abi --require-domains\n")
         self.fixture.commit("fault")
         self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
         run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("failed")), (1, {"managed build"}), run.output)
-        self.assertEqual(run.steps["managed build"]["reason"], "check-native-abi.py exited with 1")
+        self.assertEqual((run.code, run.states("failed")), (1, {"managed build 1"}), run.output)
+        self.assertEqual(run.steps["managed build 1"]["reason"], "check-native-abi.py exited with 1")
 
     def test_a_guard_of_the_final_run_is_named(self):
         for name in GUARDS[:-1]:

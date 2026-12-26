@@ -1,6 +1,7 @@
 """Run the native gate on a small branch with stand-in tools, and check what a change selects and what stays unchanged."""
 
 import unittest
+from unittest import mock
 
 from native_gate_fixture import (CANDIDATES, COMPILED, METAL, NATIVE_CHECKS, ORDINARY, READS_RENDER_HEADER, RENDER_CPP,
                                  RENDERERS, ROSTERS, WITH_LIBRARY, GateCase, lint)
@@ -31,7 +32,7 @@ class Selection(GateCase):
                      "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp", "tests/test_render.cpp")
         self.assertEqual(self.first.code, 0, self.first.output)
         self.assertEqual(self.first.states("passed"), {
-            "native build", "native tests", "format", "doc versions", "whitespace", "managed build", "compile", "Physics.Tests native",
+            "native build", "native tests", "format", "doc versions", "whitespace", "managed build 1", "compile", "Physics.Tests native",
             "scripts/tests/example.test.sh", *NATIVE_CHECKS, *every, *ORDINARY, *RENDERERS, *CANDIDATES, *ROSTERS})
         self.assertRegex(self.first.output, r"every step was chosen \(1\)\n  unknown\.dat\n")
         self.assertRegex(self.first.output, r"left to --final \(2\)\n  1 projects outside the solution.*\n  guards over the whole tree")
@@ -43,11 +44,11 @@ class Selection(GateCase):
 
     def test_a_changed_header_reruns_what_reads_it(self):
         self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
-        self.assertEqual(self.chosen(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build"})
+        self.assertEqual(self.chosen(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build 1"})
 
     def test_a_native_source_selects_all_that_its_code_can_change(self):
         self.fixture.append("native/src/physics/world.cpp", "int more = 1;\n")
-        self.assertEqual(self.selected(), {*lint("src/physics/world.cpp"), "native tests", "managed build", "format", "whitespace", "Physics.Tests native",
+        self.assertEqual(self.selected(), {*lint("src/physics/world.cpp"), "native tests", "managed build 1", "format", "whitespace", "Physics.Tests native",
                                            "Physics.Tests ordinary", *(NATIVE_CHECKS - {"generated bindings"})})
 
     def test_a_final_run_lints_every_reader_of_a_header(self):
@@ -62,11 +63,11 @@ class Selection(GateCase):
 
     def test_a_changed_project_file_or_setting_reruns_what_reads_it(self):
         self.fixture.append("KhaozEngine.Plain/KhaozEngine.Plain.csproj", "<!-- changed -->\n")
-        self.assertEqual(self.chosen(), {"managed build", "Plain.Tests ordinary", "Tests ordinary",
+        self.assertEqual(self.chosen(), {"managed build 1", "Plain.Tests ordinary", "Tests ordinary",
                                          "scripts/tests/example.test.sh", "whitespace", "doc versions"})
         self.fixture.restore()
         self.fixture.append("test-shared/ManagedImageCodec.runsettings", "<!-- changed -->\n")
-        self.assertEqual(self.chosen(), {"managed build", "compile", "Physics.Tests native", "whitespace", "doc versions",
+        self.assertEqual(self.chosen(), {"managed build 1", "compile", "Physics.Tests native", "whitespace", "doc versions",
                                          *ORDINARY, *RENDERERS, *CANDIDATES})
 
     def test_another_tool_version_reruns_its_steps(self):
@@ -87,7 +88,7 @@ class Selection(GateCase):
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
         # A file that Git ran nothing for before counts by its mode as well.
         (self.fixture.root / "scripts/example.sh").chmod(0o755)
-        chosen = {"managed build", "Plain.Tests ordinary", "scripts/tests/example.test.sh", "whitespace"}
+        chosen = {"managed build 1", "Plain.Tests ordinary", "scripts/tests/example.test.sh", "whitespace"}
         self.assertEqual(self.chosen("--base", "HEAD"), chosen | {"doc versions"})
         timings = self.fixture.root / "native/out/gate/timings.json"
         self.addCleanup(write_json, timings, read_json(timings))
@@ -131,6 +132,14 @@ class Selection(GateCase):
         self.assertEqual([("--fresh" in call) for call in configured()], [False])
         self.build(CXXFLAGS="-O0")
         self.assertEqual([("--fresh" in call) for call in configured()], [True])
+
+    def test_a_long_managed_build_runs_in_parts(self):
+        self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
+        with mock.patch("native_gate.planner.BATCH", 2):
+            run = self.fixture.gate("--base", "HEAD")
+        self.assertEqual((run.code, run.states("passed") - {"native build"}), (
+            0, {"managed build 1", "managed build 2", "Tests ordinary", "whitespace"}), run.output)
+        self.assertLess(run.output.index("managed-build-1 started"), run.output.index("managed-build-2 started"))
 
     def test_a_file_that_is_added_to_git_reruns_the_scripts_that_may_list_files(self):
         self.fixture.write("scripts/extra.json", "{}\n")

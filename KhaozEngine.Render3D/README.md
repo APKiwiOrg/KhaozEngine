@@ -1098,8 +1098,7 @@ golden bake requires the managed renderer.
   views retain it. Timing is off by default and adds no clock read or allocation when off.
   `WaterSyncMs` separately reports the ocean stall from `LastWaterStats`.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
-  For GPU execution time, use the `measureGpuTime` overloads of `Render3DSnapshot.CaptureWithBackend` and
-  `CaptureSequence`. The result includes the scene renderer and nullable `GpuTimeMs`.
+  For GPU execution time, use `Render3DSnapshot.CaptureWithGpuTime` or `CaptureSequenceWithGpuTime`. The result includes the scene renderer and nullable `GpuTimeMs`.
 - Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /
   instance / estimated-triangle / buffer-upload-byte totals over the geometry passes (rigid instanced, terrain
   splat, CPU-skinned, shadow-caster depth), plus one draw-call increment per effect/overlay submission. Reset +

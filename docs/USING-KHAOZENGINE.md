@@ -21521,8 +21521,9 @@ own brackets. Both renderers report an ocean sync stall separately in `WaterSync
 value as `LastWaterStats.OceanStallMs`. The scene's output blit belongs to post. The window's presentation
 happens later, in `KhaozEngine.Windowing.AppWindow.Run`.
 
-To measure scene GPU execution in a headless capture, pass `measureGpuTime: true` to
-`Render3DSnapshot.CaptureWithBackend` or `Render3DSnapshot.CaptureSequence`. The capture result's
+To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
+`Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.
+The capture result's
 `Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
 batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
 readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields

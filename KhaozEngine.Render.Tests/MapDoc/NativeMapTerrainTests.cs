@@ -365,10 +365,14 @@ public sealed class NativeMapTerrainTests
         using var fixture = Fixture("terrain-combined", closure);
         using var input = Input(closure, ids);
         var scene = Acquire(fixture);
+        var indexed = new MapTerrainFeatherIndex.Work();
+        using var observedIndexed = indexed.ObserveForTests();
         using var batch = NativeMapTerrain.Prepare(scene, input, Materials);
         var full = new MapTerrainFeatherIndex.Work { FullOutlineForTests = true };
         using var observed = full.ObserveForTests();
         using var exact = NativeMapTerrain.Prepare(scene, input, Materials);
+        Assert.Equal(full.Samples, indexed.Samples);
+        Assert.True(indexed.Distances < full.Distances);
         Assert.Equal(2, batch.CanonicalFaces.Count(f => f.Face.Role == MapFaceRole.SupportFloor));
         Assert.Equal(2, batch.CanonicalFaces.Count(f => f.Face.Role == MapFaceRole.Ceiling));
         Assert.Equal(.25, batch.Partitions.Where(p => p.PaintId == "paint-a").Sum(p => Area(p.Polygon)), 10);

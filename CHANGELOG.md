@@ -8,7 +8,6 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- MapDoc terrain feather samples use nearby outline edges. Mesh bytes, face keys and preparation charges stay identical.
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,
   `KE_GRAPHICS_BACKEND`, `Register()` and package names stay. The managed Vulkan and Objective-C Metal backends
@@ -73,6 +72,8 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   and releases it when a required allocation needs that allowance.
 - Foliage preparation reuses support selections across proven unit cells and keeps point selection on geometric boundaries.
 - Placement cell and roof preparation compare axis-aligned cell bounds with exact edge tests.
+- Terrain preparation shares a cell index for each feather outline across mesh parts and releases it when
+  required workspace needs the allowance.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a

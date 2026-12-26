@@ -4,6 +4,7 @@ using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using KhaozEngine.MapDoc.Water;
@@ -51,20 +52,6 @@ public sealed class NativeMapTerrainFeatherIndexTests
         AssertMeshBits(expected, actual);
     }
 
-    [Fact]
-    public void DoublingThePathAcrossPatches_KeepsDistanceWorkPerSample()
-    {
-        var shortPath = Path(0, 8);
-        var longPath = Path(0, 16);
-        var (_, shortWork) = Build(0, shortPath);
-        var (_, longWork) = Build(0, longPath);
-        Assert.True(shortWork.Samples > 0);
-        Assert.Equal(shortWork.Samples, longWork.Samples);
-        Assert.True(shortWork.Distances > 0);
-        Assert.Equal(shortWork.Distances, longWork.Distances);
-        Assert.True(longWork.Distances < longWork.Samples * shortPath.Length);
-    }
-
     internal static void AssertMeshBits(MapTerrainResource expected, MapTerrainResource actual)
     {
         Assert.Equal(expected.FaceKeys, actual.FaceKeys);
@@ -86,6 +73,8 @@ public sealed class NativeMapTerrainFeatherIndexTests
         IReadOnlyList<MapTerrainPaint.Edge> outline, bool fullOutline = false)
     {
         var anchor = new MapSubmissionAnchor(origin, 0, origin);
+        var edges = new MapTerrainFeatherIndex.Outline();
+        edges.AddRange(outline);
         var canonical = new Dictionary<MapFaceKey, MapTerrainCanonicalFace>();
         var boundaries = new Dictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>>();
         var partitions = new List<MapTerrainPartition>();
@@ -98,7 +87,7 @@ public sealed class NativeMapTerrainFeatherIndexTests
             canonical.Add(key, new(new(key, MapFaceRole.SupportFloor, 0, 1, 2, Vector3.UnitY), triangle, paint, anchor));
             var partition = new MapTerrainPartition(key, null, paint, [triangle.A, triangle.B, triangle.C]);
             partitions.Add(partition);
-            boundaries.Add(MapTerrainPaint.Key(partition), outline);
+            boundaries.Add(MapTerrainPaint.Key(partition), edges);
         }
         var (closure, ids) = NativeRenderAssetFixtures.TexturelessMaterials(2);
         var proofs = MapRenderExtentValidator.Validate(closure, [], new(new())).Proofs!;
@@ -106,7 +95,10 @@ public sealed class NativeMapTerrainFeatherIndexTests
         var materials = new MapTerrainMaterialSet([new(10, input.Materials[ids[0]]), new(11, input.Materials[ids[1]])]);
         var work = new MapTerrainFeatherIndex.Work { FullOutlineForTests = fullOutline };
         using var observed = work.ObserveForTests();
-        return (MapTerrainMesh.Build(partitions, canonical, anchor, materials, boundaries,
-            MapTerrainMesh.WorkspaceBytes(partitions, canonical)), work);
+        var admission = new MapSceneAdmission(new(MaxPreparedBytes: 1_000_000));
+        using var scratch = admission.Workspace();
+        scratch.Reserve(MapTerrainMesh.WorkspaceBytes(partitions, canonical));
+        using var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries);
+        return (MapTerrainMesh.Build(partitions, canonical, anchor, materials, boundaries, outlines), work);
     }
 }

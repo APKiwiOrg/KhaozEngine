@@ -61,14 +61,15 @@ public static class NativeMapTerrain
             MapTerrainMesh.Admit(partitions, byKey, admission);
             var boundaries = MapTerrainPaint.Boundaries(partitions, scene.SurfaceView, admission);
             var parts = new List<MapTerrainPart>();
+            using (var outlines = new MapTerrainFeatherIndex.Cache(admission, boundaries))
             foreach (var group in partitions.Where(p => palettes.ByFace.ContainsKey(p.Face)).GroupBy(p =>
                 (p.Face.OwnerId, p.Face.Patch, byKey[p.Face].Anchor, Palette: palettes.ByFace[p.Face])))
             {
                 using var groupPreparation = admission.BeginPreparation();
-                long workspaceBytes = MapTerrainMesh.WorkspaceBytes(group, byKey);
-                admission.ReserveBytes(workspaceBytes);
+                admission.ReserveBytes(MapTerrainMesh.WorkspaceBytes(group, byKey));
                 var material = materials[group.Key.Palette];
-                var mesh = MapTerrainMesh.Build(group, byKey, group.Key.Anchor, material, boundaries, workspaceBytes);
+                var mesh = MapTerrainMesh.Build(group, byKey, group.Key.Anchor, material, boundaries, outlines);
+                if (MapTerrainFeatherIndex.Work.Current is { } work) work.PartBuiltForTests?.Invoke(work);
                 if (mesh.Mesh.TriangleCount == 0) continue;
                 string partId = group.Key.Patch is { } patch
                     ? FormattableString.Invariant($"patch/{patch.SlotX}/{patch.SlotZ}/set/{palettes.LocalOrdinals[group.Key.Palette]}")

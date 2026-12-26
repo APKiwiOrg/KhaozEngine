@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.MapDoc.Water;
 using CellEntry = (long X, long Z, int Edge);
 
@@ -50,14 +51,16 @@ internal sealed class MapTerrainFeatherIndex
         return true;
     }
 
-    static MapTerrainFeatherIndex? Create(IReadOnlyList<MapTerrainPaint.Edge> edges, ref long bytes)
+    static MapTerrainFeatherIndex? Create(Outline edges, long bytes, MapPreparationLedger.OptionalWorkspace workspace)
     {
         const int ArrayAndIndexBytes = 128;
         long available = Math.Min(Array.MaxLength, (bytes - ArrayAndIndexBytes) / EntryBytes);
         if (available < edges.Count) return null;
+        var work = Work.Current;
         int count = 0;
         foreach (var edge in edges)
         {
+            if (work is not null) work.IndexEdges++;
             if (!TryBounds(edge, out var bounds)) return null;
             long width = bounds.MaxX - bounds.MinX + 1;
             long height = bounds.MaxZ - bounds.MinZ + 1;
@@ -65,7 +68,7 @@ internal sealed class MapTerrainFeatherIndex
             count += (int)(width * height);
         }
 
-        bytes -= ArrayAndIndexBytes + EntryBytes * (long)count;
+        if (!workspace.TryReserve(ArrayAndIndexBytes + EntryBytes * (long)count)) return null;
         var entries = new CellEntry[count];
         int next = 0;
         for (int i = 0; i < edges.Count; i++)
@@ -79,31 +82,61 @@ internal sealed class MapTerrainFeatherIndex
         return new(entries);
     }
 
-    internal struct Cache(long workspaceBytes)
+    internal sealed class Outline : List<MapTerrainPaint.Edge>
     {
-        // The cache lives only during Build. At most 128 of the 1,280 reserved bytes per face fund it.
-        long _remaining = workspaceBytes / 10;
-        Dictionary<IReadOnlyList<MapTerrainPaint.Edge>, MapTerrainFeatherIndex?>? _outlines;
+        internal bool IndexAttempted;
+        internal MapTerrainFeatherIndex? Index;
+    }
+
+    internal sealed class Cache : IDisposable
+    {
+        readonly MapSceneAdmission _admission;
+        readonly IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> _boundaries;
+        MapPreparationLedger.OptionalWorkspace? _workspace;
+        bool _opened;
+
+        internal Cache(MapSceneAdmission admission,
+            IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries)
+        {
+            _admission = admission;
+            _boundaries = boundaries;
+        }
 
         internal MapTerrainFeatherIndex? For(IReadOnlyList<MapTerrainPaint.Edge> edges)
         {
-            if (edges.Count <= SmallOutline) return null;
-            if (_outlines is not null && _outlines.TryGetValue(edges, out var index)) return index;
-            const int CacheEntryBytes = 256;
-            if (_remaining < CacheEntryBytes) return null;
-            _remaining -= CacheEntryBytes;
-            _outlines ??= new(ReferenceEqualityComparer.Instance);
-            return _outlines[edges] = Create(edges, ref _remaining);
+            if (edges is not Outline outline || outline.Count <= SmallOutline) return null;
+            if (!_opened)
+            {
+                _opened = true;
+                _workspace = _admission.OptionalWorkspace(Discard);
+            }
+            if (_workspace is not { Active: true } workspace) return null;
+            if (!outline.IndexAttempted)
+            {
+                outline.IndexAttempted = true;
+                outline.Index = Create(outline, _admission.RemainingPreparedBytes - workspace.Bytes, workspace);
+            }
+            return outline.Index;
         }
+
+        void Discard()
+        {
+            foreach (var boundary in _boundaries.Values)
+                if (boundary is Outline outline) outline.Index = null;
+        }
+
+        public void Dispose() => _workspace?.Dispose();
     }
 
     internal sealed class Work
     {
         [ThreadStatic] static Work? t_current;
         internal static Work? Current => t_current;
-        internal bool FullOutlineForTests { get; init; }
+        internal bool FullOutlineForTests { get; set; }
         internal long Samples;
         internal long Distances;
+        internal long IndexEdges;
+        internal Action<Work>? PartBuiltForTests { get; init; }
         internal IDisposable ObserveForTests() => new Observation(this);
 
         sealed class Observation : IDisposable

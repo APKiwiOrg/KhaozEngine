@@ -51,13 +51,12 @@ internal static class MapTerrainMesh
     internal static MapTerrainResource Build(IEnumerable<MapTerrainPartition> partitions,
         IReadOnlyDictionary<MapFaceKey, MapTerrainCanonicalFace> canonical, MapSubmissionAnchor anchor,
         MapTerrainMaterialSet materials, IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries,
-        long workspaceBytes)
+        MapTerrainFeatherIndex.Cache outlines)
     {
         var vertices = new List<ModelVertex>();
         var keys = new List<MapFaceKey>();
         var slots = materials.Layers.Select((m, i) => (m.MaterialId, i)).ToDictionary(p => p.MaterialId, p => p.i);
         var work = MapTerrainFeatherIndex.Work.Current;
-        var outlines = new MapTerrainFeatherIndex.Cache(workspaceBytes);
         foreach (var partition in partitions)
         {
             var paint = partition.Paint;

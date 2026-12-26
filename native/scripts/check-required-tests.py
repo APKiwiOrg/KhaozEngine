@@ -790,7 +790,8 @@ P7_VERTEX_FAULT_CASES |= {
     "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
     f'(call: "{call}", closeScene: {close})'
     for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
-                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"))
+                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                        ("release", "False"), ("release", "True"))
 } | {
     "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
     f"(oneMapIsNew: {new})" for new in ("False", "True")

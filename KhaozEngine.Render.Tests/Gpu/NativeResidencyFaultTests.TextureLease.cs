@@ -63,6 +63,8 @@ public sealed partial class NativeResidencyFaultTests
     [InlineData("prepare", false)]
     [InlineData("prepare", true)]
     [InlineData("describe", false)]
+    [InlineData("release", false)]
+    [InlineData("release", true)]
     public void RefusedUploadCallLeavesItsOwnerToRepeatIt(string call, bool closeScene)
     {
         using var faulty = new FaultyDevice();
@@ -76,6 +78,12 @@ public sealed partial class NativeResidencyFaultTests
         bool preparing = call is "prepare" or "describe";
         SceneResourceUpload? upload = preparing ? null : scene.PrepareResourceUpload(data, reservation);
         SceneResourceHandle published = default;
+        if (call == "release")
+        {
+            while (upload!.Advance(Step) > 0) { }
+            faulty.Device.WaitForIdle();
+            published = upload.Publish();
+        }
         var staged = faulty.Live();
         long charged = reservation.ReservedBytes;
         if (preparing) Assert.Equal((0L, idle), (charged, staged));
@@ -85,6 +93,7 @@ public sealed partial class NativeResidencyFaultTests
         {
             if (call == "advance") upload!.Advance(long.MaxValue);
             else if (call == "dispose") upload!.Dispose();
+            else if (call == "release") scene.ReleaseResource(published);
             else upload = call == "describe"
                 ? scene.PrepareResourceUpload(description, reservation) : scene.PrepareResourceUpload(data, reservation);
         });

@@ -1082,7 +1082,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
                 f'(call: "{call}", closeScene: {close})'
                 for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
-                                    ("prepare", "False"), ("prepare", "True"), ("describe", "False"))
+                                    ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                                    ("release", "False"), ("release", "True"))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"

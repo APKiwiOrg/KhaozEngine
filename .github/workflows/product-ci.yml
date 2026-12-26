@@ -332,6 +332,8 @@ jobs:
         run: |
           sh scripts/tests/check-home-paths.test.sh
           sh scripts/tests/check-scratch.test.sh
+          sh scripts/tests/tree-guards.test.sh
+          sh scripts/tests/check-doc-versions.test.sh
           sh scripts/tests/check-test-health.test.sh
           sh scripts/tests/check-fp-control-tests.test.sh
           sh scripts/tests/check-agent-instructions.test.sh

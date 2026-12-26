@@ -8,6 +8,7 @@ using Xunit;
 
 namespace KhaozEngine.Tests.Native;
 
+[Trait("Category", "Native")]
 public sealed class NativeTestStageTests
 {
     [Fact]

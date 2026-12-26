@@ -12,6 +12,7 @@
 namespace khaoz::render {
 
 class foliage_upload;
+struct casting_patch;
 
 // What the vertices of a plant read of one cascade. The camera decides how large a blade is, and so whether wind moves
 // it.
@@ -47,14 +48,15 @@ class cascade_foliage {
         gfx::set_handle slots;
     };
 
-    void use_program(pass_context& context, const mesh_view& mesh);
+    void use_program(pass_context& context, const casting_patch& item);
 
     const foliage_upload& uploads_;
     staged_buffer buffer_{{sizeof(foliage_cascade_slot), KHAOZ_RENDER_MAX_CASCADES, gfx::buffer_usage::uniform}};
     std::array<foliage_cascade_slot, KHAOZ_RENDER_MAX_CASCADES> image_{};
     std::array<frustum_planes, KHAOZ_RENDER_MAX_CASCADES> volumes_{};
-    // The solid program, then the one that cuts out. A program that nothing draws has no pipeline.
-    std::array<program, 2> programs_{};
+    // The solid program and the one that cuts out, then both for anchored plants. One that nothing draws has no
+    // pipeline.
+    std::array<program, 4> programs_{};
     std::vector<khaoz_render_foliage_call> calls_;
     bool casts_{};
     bool holds_{}; // The atlas shows plants.

@@ -60,10 +60,14 @@ public sealed partial class TileWorldDocument
     {
         ArgumentNullException.ThrowIfNull(region);
         RequirePlane(plane);
-        short[] h = region.Plane(plane).HeightsOrAlloc();
-        short[]? h0 = region.Plane(0).Heights;
-        for (int i = 0; i < h.Length; i++)
-            h[i] = LiftedCm(h0?[i] ?? 0, plane);
+        TilePlaneData target = region.Plane(plane);
+        TileLayer<short>? ground = region.Plane(0).Heights;
+        var values = new short[target.Heights?.Length ?? TileRegion.TileCount];
+        for (int i = 0; i < values.Length; i++) values[i] = LiftedCm(ground?[i] ?? 0, plane);
+        if (target.Heights is { } heights)
+            for (int i = 0; i < values.Length; i++) heights[i] = values[i];
+        else
+            target.Heights = new TileLayer<short>(values);
         region.Dirty = true;
     }
 
@@ -84,7 +88,7 @@ public sealed partial class TileWorldDocument
 
     short ReadCorner(TileRegion region, int plane, int index)
     {
-        short[]? h = region.Plane(plane).Heights;
+        TileLayer<short>? h = region.Plane(plane).Heights;
         if (h is not null) return h[index];
         return LiftedCm(region.Plane(0).Heights?[index] ?? 0, plane);
     }

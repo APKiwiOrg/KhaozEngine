@@ -36,7 +36,7 @@ public sealed partial class NativeMapReadinessTests
         long uploadBytes = 0, created = 0; MapRenderPlan[] plans = []; byte[]? first = null;
         try
         {
-            Render3DSnapshot.CaptureSequence(160, 120, scene =>
+            SkinnedFixturePreview.Sequence(160, 120, scene =>
             {
                 saved = scene; scene.Post.Starfield = false;
                 scene.Camera.Azimuth = 0; scene.Camera.Elevation = 0; scene.Camera.Distance = 10;
@@ -64,7 +64,7 @@ public sealed partial class NativeMapReadinessTests
                         if (Math.Abs(first![i] - capture.Rgba[i]) >= 8 || Math.Abs(first[i + 1] - capture.Rgba[i + 1]) >= 8) changed++;
                     Assert.True(changed >= 64, "Moving only the submitted focus must change at least 64 foliage pixels.");
                 }
-            });
+            }, warmupFrames: 0);
         }
         finally { view?.Dispose(); }
     }

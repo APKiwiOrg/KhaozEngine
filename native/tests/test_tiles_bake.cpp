@@ -142,10 +142,9 @@ TEST_SUITE("tiles_bake") {
         constexpr std::size_t hidden = 3, blocked = 4, empty = 5, edge = 9 * 64 + 63;
         auto body = with_objects(soil(home), {oak({63, 9, 0})});
         auto& ground = body.planes.front();
-        ground.underlay.emplace(plane_tiles, std::uint16_t{9}).at(empty) = 0;
-        auto& settings = ground.settings.emplace(plane_tiles, std::uint8_t{0});
-        settings.at(hidden) = tile_setting::NoDraw;
-        settings.at(blocked) = tile_setting::Blocked;
+        test::set_tile(ground.underlay, empty, 0);
+        test::set_tile(ground.settings, hidden, tile_setting::NoDraw);
+        test::set_tile(ground.settings, blocked, tile_setting::Blocked);
         const auto expected = test::flat(1, {{blocked, 1}, {empty, 1}, {edge, 1}});
 
         std::optional<owned_result> held;

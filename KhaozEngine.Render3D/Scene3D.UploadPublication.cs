@@ -36,8 +36,7 @@ public sealed partial class Scene3D
             { cutout = _model.ShadowMap.CreateCutoutMaterialSet(albedo); owned.Add(cutout); }
         }
         var published = PublishMesh(source, vertices, normals, indices, material, outline, alphaCutoff: alphaCutoff,
-            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder,
-            nativeUpload: new(default, null, default, default, NativeResourceGap.ProgressiveUpload));
+            tileGroundMaterial: tileGround, shadowCutout: cutout, meshOrder: meshOrder);
         return KeepPublished(published);
     }
 
@@ -97,6 +96,7 @@ public sealed partial class Scene3D
             ForgetWaterAndInteriorRelevance(mesh); _silhouetteRelevance.Forget(mesh);
             if (value.TileGroundMaterial >= 0)
             {
+                _nativeRenderer?.Assets.RetireGround(new(value.TileGroundMaterial, Splat: false), _retired);
                 _tileGroundMaterials[value.TileGroundMaterial] = null;
                 _freeUploadedGroundMaterials.Push(value.TileGroundMaterial);
             }
@@ -104,6 +104,7 @@ public sealed partial class Scene3D
         }
         if (foliage is not null)
         {
+            _nativeRenderer?.Assets.RetireFoliage(foliage, _retired);
             foliage.IsDisposed = true; foliage.Buffer = null; foliage.Pending = null;
             _foliageBatches.Remove(foliage);
             _foliageDraws.RemoveAll(draw => ReferenceEquals(draw.Batch, foliage));

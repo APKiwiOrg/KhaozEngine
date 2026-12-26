@@ -91,6 +91,18 @@ public class TileWorldDocumentTests
     }
 
     [Fact]
+    public void A_corner_above_a_short_ground_layer_throws_and_leaves_its_plane_derived()
+    {
+        var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
+        TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
+        r.Plane(0).Heights = new TileLayer<short>([1, 2, 3]);
+        r.Dirty = false;
+        Assert.Throws<IndexOutOfRangeException>(() => doc.SetCornerHeightCm(1, 0, 1, 500));
+        Assert.Null(r.Plane(1).Heights);
+        Assert.False(r.Dirty);
+    }
+
+    [Fact]
     public void Objects_get_unique_ids_live_in_the_anchor_region_and_are_indexed()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };

@@ -238,6 +238,32 @@ std::map<uint64_t, asset_store::mesh_name>::iterator asset_store::claim_mesh_key
     return entry;
 }
 
+void asset_store::require_ground_arrays(const khaoz_assets_ground_material_desc& desc) const {
+    ground_.require_arrays(desc);
+    for (const auto array : {desc.albedo, desc.surface})
+        if (array != 0)
+            staged_.require_finished(array);
+}
+
+resource_token asset_store::create_ground_material(const khaoz_assets_ground_material_desc& desc) {
+    require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
+    ground_material_store::require_params(desc, stream_source::descriptor);
+    require_ground_arrays(desc);
+    return ground_.create(desc, rigid_.bindings());
+}
+
+void asset_store::read_ground(resource_token token, void* bytes, uint32_t byte_count) const {
+    if (asset_kind(token) == KHAOZ_ASSETS_TEXTURE_ARRAY)
+        staged_.require_finished(token);
+    ground_.read(token, bytes, byte_count);
+}
+
+void asset_store::read_array_level(resource_token token, array_level source, void* pixels, uint32_t pixel_bytes) const {
+    if (asset_kind(token) == KHAOZ_ASSETS_TEXTURE_ARRAY)
+        staged_.require_finished(token);
+    ground_.arrays().read_level(token, source, pixels, pixel_bytes);
+}
+
 resource_token asset_store::create_mesh(const khaoz_assets_mesh_desc& desc) {
     require_mesh_streams(desc, stream_source::descriptor);
     require_field(desc.caller_key != 0, KHAOZ_ASSETS_CALLER_KEY, 1, desc.caller_key);
@@ -364,6 +390,11 @@ void asset_store::release_mesh(resource_token token) {
     meshes_.erase(found);
 }
 
+uint64_t asset_store::water_resource(resource_token token) const noexcept {
+    const auto mesh = meshes_.find(token);
+    return mesh != meshes_.end() ? mesh->second.water_domain.borrow().id() : water_fields_.texels(token).id();
+}
+
 void asset_store::forget_key(const mesh_entry& mesh, resource_token token) {
     const auto found = mesh_keys_.find(mesh.caller_key);
     if (found != mesh_keys_.end() && found->second.token == token)
@@ -387,8 +418,9 @@ void asset_store::release_sampling(resource_token token) {
 }
 
 void asset_store::release(resource_token token) {
-    // A staged texture has its image among the others.
-    if (staged_.release(token) && asset_kind(token) != KHAOZ_ASSETS_TEXTURE)
+    // The image of a staged texture or array is among the others.
+    if (const auto kind = asset_kind(token);
+        staged_.release(token) && kind != KHAOZ_ASSETS_TEXTURE && kind != KHAOZ_ASSETS_TEXTURE_ARRAY)
         return;
     switch (asset_kind(token)) {
     case KHAOZ_ASSETS_TEXTURE:
@@ -465,7 +497,7 @@ std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const
 
 foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {
     const auto batch = foliage_.published(caller_key);
-    return in_packet(batch.token) ? batch : foliage_batch_view{};
+    return in_packet(batch.given) ? batch : foliage_batch_view{};
 }
 
 std::optional<mesh_view> asset_store::plant_mesh(uint64_t caller_key) const {

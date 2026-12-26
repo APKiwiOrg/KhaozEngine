@@ -24,9 +24,9 @@ internal static class TileTestProcess
     {
         try
         {
-            if (args is ["tile-managed-height"])
+            if (args is ["tile-missing-library", var world])
             {
-                TileFormatParityTests.ReadManagedHeight();
+                TileLayerTests.CheckWithoutLibrary(world);
                 return 0;
             }
             if (args is not ["tile-ordinal"]) return 2;

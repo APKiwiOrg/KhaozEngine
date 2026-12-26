@@ -164,8 +164,9 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
     }
 
     static void AssertResizedExtents(IReadOnlyList<WindowPixels> frames, int scale)
-        => Assert.Equal(ResizeSteps.SelectMany((size, step) => new[] { ResizeSteps[Math.Max(step - 1, 0)], size }),
-            frames.Select(frame => (frame.Width / scale, frame.Height / scale)));
+        => Assert.Equal(ResizeSteps.SelectMany((size, step) => new[] { ResizeSteps[Math.Max(step - 1, 0)], size })
+                .Select(size => (size.Width * scale, size.Height * scale)),
+            frames.Select(frame => (frame.Width, frame.Height)));
 
     static Rect HudClip(int width, int height) => new(width / 8, height / 8, width / 4, height / 4);
 

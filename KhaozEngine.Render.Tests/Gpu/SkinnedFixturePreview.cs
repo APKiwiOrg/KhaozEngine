@@ -188,10 +188,16 @@ internal sealed class SkinnedFixturePreview(IGpuDevice device, int width, int he
         return _preview.ReadbackRgba();
     });
 
+    /// <summary>Keeps the packet digests of a scene whose frames come before the capture that <see cref="Observe"/> runs.</summary>
+    internal static void Follow(Scene3D scene)
+    {
+        if (s_trace is not null && s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+    }
+
     /// <summary>Runs one capture of a scene and adds it to the trace, when there is one.</summary>
     internal static byte[] Observe(IGpuDevice device, Scene3D scene, int width, int height, Func<byte[]> capture)
     {
-        if (s_trace is not null && s_renderer == RendererKind.Managed) scene.EnableManagedFrameDigestCapture();
+        Follow(scene);
         byte[] pixels = capture();
         if (s_trace is null) return pixels;
         Assert.Equal(s_renderer, scene.LastFrameRenderer);

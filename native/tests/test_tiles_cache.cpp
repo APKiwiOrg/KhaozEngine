@@ -450,7 +450,7 @@ TEST_SUITE("tiles_cache") {
             };
             const auto first = publish_and_read();
             // An overlay in the distant region moves no row of these products.
-            channels::set_tile(channels::resident(world, distant).planes.front().overlay, 5, channels::soil_key);
+            test::set_tile(channels::resident(world, distant).planes.front().overlay, 5, channels::soil_key);
             const auto second = publish_and_read();
             const bool ring = clearance < 2.0F;
             CHECK((second.batches.cover == first.batches.cover) == ring);

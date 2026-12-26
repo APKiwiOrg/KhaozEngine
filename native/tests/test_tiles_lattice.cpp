@@ -32,12 +32,12 @@ region_coord key(row_reader& input) {
 region_plane read_plane(row_reader& input) {
     region_plane plane;
     if (const auto length = integer(input); length >= 0) {
-        auto& heights =
-            plane.heights.emplace(static_cast<std::size_t>(length), static_cast<std::int16_t>(integer(input)));
+        std::vector<std::int16_t> heights(static_cast<std::size_t>(length), static_cast<std::int16_t>(integer(input)));
         for (auto edits = input.count(8); edits > 0; --edits) {
             const auto index = input.word();
             heights.at(index) = static_cast<std::int16_t>(integer(input));
         }
+        plane.heights.emplace(heights);
     }
     if (const auto length = integer(input); length >= 0)
         plane.overlay_shape.emplace(static_cast<std::size_t>(length), std::uint8_t{0});

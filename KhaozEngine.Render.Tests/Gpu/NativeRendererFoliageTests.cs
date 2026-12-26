@@ -6,7 +6,6 @@ using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
-using KhaozEngine.Tests.MapDoc;
 using Xunit;
 using Xunit.Abstractions;
 using static KhaozEngine.Tests.Gpu.FoliageStage;
@@ -214,31 +213,6 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
     }
 
     [NativeRendererCandidateTheory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FoliageThatComesPreparedStillRefusesTheFrame(bool casts)
-    {
-        using var gpu = OpenCandidate();
-        var device = gpu.GpuDevice;
-        using var texture = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
-            Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
-        using var target = device.Factory.CreateFramebuffer(null, texture);
-        using var scene = new Scene3D(device, target.Outputs, renderer: RendererKind.Native);
-        var plate = scene.LoadMesh(FoliageAndGroundMotionGpuTests.Plate());
-        scene.Begin();
-        var anchor = new RenderAnchor(1, 0, 2);
-        var prepared = NativeResourceUploadGpuTests.Publish(scene, device, new(null, null, new SceneFoliageSource(anchor,
-            new[] { Matrix4x4.Identity }, new[] { .1f }, new[] { 0 },
-            new SceneFoliageModelBinding[] { new("plate", new[] { plate }, FoliageMotionProfile.Blade, casts) },
-            SceneFoliageTransformSpace.AnchorLocal), default));
-        // The casting one crosses in the table of the casters alone.
-        Assert.Equal(1, scene.DrawPreparedFoliage(prepared, Vector3.Zero, new FoliageRenderSettings(), anchor, [], colour: !casts, shadows: casts));
-        scene.PrepareFrame(Width, Height);
-        Refuse(device, scene, Width, Height, NativeRendererFeature.Foliage);
-        CheckValidation(device);
-    }
-
-    [NativeRendererCandidateTheory]
     [InlineData("repeated frames")]
     [InlineData("still against rigid")]
     [InlineData("wind")]
@@ -261,6 +235,8 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
     [InlineData("interactor motion")]
     [InlineData("zoom motion")]
     [InlineData("shiver motion")]
+    [InlineData("prepared motion")]
+    [InlineData("prepared cutout motion")]
     [InlineData("crowded lamps")]
     public void FoliageFixturesHoldOnNative(string fixture) =>
         SkinnedFixturePreview.HoldOnNative("foliage_" + fixture.Replace(' ', '_'), fixture switch
@@ -287,6 +263,8 @@ public sealed class NativeRendererFoliageTests(ITestOutputHelper output)
             "interactor motion" => new FoliageAndGroundMotionGpuTests().AMovingInteractorReportsTheBendItCauses,
             "zoom motion" => new FoliageAndGroundMotionGpuTests().AZoomReportsTheWindFadeAtEachFramesOwnPixelScale,
             "shiver motion" => new FoliageShiverMotionGpuTests().ShiveringShrubMotionMatchesCurrentAndPreviousOracle,
+            "prepared motion" => () => new PreparedFoliageMotionGpuTests().PreparedFoliageMatchesWorldSpaceMotionThroughAnOriginStepAndCameraCut(opaque: true),
+            "prepared cutout motion" => () => new PreparedFoliageMotionGpuTests().PreparedFoliageMatchesWorldSpaceMotionThroughAnOriginStepAndCameraCut(opaque: false),
             "crowded lamps" => ManyLights,
             _ => throw new ArgumentOutOfRangeException(nameof(fixture)),
         }, output);

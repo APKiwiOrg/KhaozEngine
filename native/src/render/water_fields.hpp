@@ -36,6 +36,8 @@ class water_field_store {
     void abandon() noexcept;
     void clear() noexcept;
 
+    // The texels of a field until its release, or no texture.
+    [[nodiscard]] gfx::texture_handle texels(resource_token token) const noexcept;
     [[nodiscard]] std::optional<water_field> find(khaoz_assets_kind kind, uint64_t caller_key) const noexcept;
     [[nodiscard]] std::optional<water_spectrum> find_spectrum(uint64_t caller_key) const noexcept;
     [[nodiscard]] water_field_lookup lookup() const noexcept;

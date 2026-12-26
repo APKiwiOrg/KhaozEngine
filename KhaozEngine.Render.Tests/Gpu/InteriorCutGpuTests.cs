@@ -158,7 +158,7 @@ public sealed class InteriorCutGpuTests : IClassFixture<InteriorCutGpuTests.Stag
                 s.Camera.Target = Vector3.Zero;
                 _box = s.LoadMesh(MeshPrimitives.Box(1));
             });
-            _backdrop = new FixtureBackdrop(fixture);
+            _backdrop = new FixtureBackdrop(fixture.Device, fixture.Scene);
             return fixture;
         }
 

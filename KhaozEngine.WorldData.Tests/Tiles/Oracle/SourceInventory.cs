@@ -316,15 +316,30 @@ internal static class SourceInventory
         .. InteriorSources,
     ];
 
+    /// <summary>Files of the collector that are pinned as reviewed and not as they stand in O, because O keeps the layers of a plane in arrays and they are native memory now.</summary>
+    internal static readonly Pin[] CollectorLayerSources =
+    [
+        new("KhaozEngine.TileWorld/TileCollisionBaker.cs", "57e42f86fd83b32081171948fd0b9bcbe95e4e9c",
+            "b6ed0c4756bff520c3aa15711e637993542f28c356d6aee8c2b40cabcefa95fc"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Heights.cs", "978359d91d798d5738cfcc1259e169dd7b68bb76",
+            "d4e71c18271c08c29f663c8b6b393d45a415341f604daa13ccc311117e2e3744"),
+        new("KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs", "4b1628f9cb2f11f40794eafd3fbfa1349c6ad0e6",
+            "5721d8fa928e28963cb3ab6b49ca942de2742edcd2238bdd004c99c124603052"),
+        new("KhaozEngine.TileWorld/TileLayers.cs", "47b664e7c68204d0793928e122420da7705e9caa",
+            "c5a7fb412b35bf96b94c791bc7beef2a0ba36985efdc53dff97365e5f15a948c"),
+        new("KhaozEngine.TileWorld/TileLayer.cs", "531e387cb7001a5a1bdb15eba1ebebc03efc347e",
+            "9a8f6472f723633c2eab90588951d8ee276c7be4875ab7961f93ca554b064b06"),
+        new("KhaozEngine.TileWorld/TileLayerBuffer.cs", "3cc9e2c5f3dc0630f343f42efc882e2336f1d146",
+            "356eda53ee4cc193713389a2f67d91bd6764a72f71bc1e3abd34f67e3cb016f4"),
+    ];
+
     /// <summary>The pinned files that decide what TileWorldInteriors.Collect answers. TileWorldDocument.cs and TileWorldCatalogs.cs do too, but both differ from O, so CollectorExcerpts has their lines.</summary>
     internal static readonly Pin[] CollectorSources = [.. InteriorSources, .. Sources.Where(pin =>
-        ClearanceSources.Contains(pin) || pin.Path is
+        Array.TrueForAll(CollectorLayerSources, reviewed => reviewed.Path != pin.Path) && (ClearanceSources.Contains(pin) || pin.Path is
             "KhaozEngine.TileWorld/TileWorldSpace.cs" or "KhaozEngine.TileWorld/TileObjectPlacement.cs" or
-            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileCollisionBaker.cs" or
-            "KhaozEngine.TileWorld/TileWorldDocument.Heights.cs" or "KhaozEngine.TileWorld/TileWorldDocument.Tiles.cs" or
-            "KhaozEngine.TileWorld/TileRegion.cs" or "KhaozEngine.TileWorld/TileLayers.cs" or
+            "KhaozEngine.TileWorld/TileCoords.cs" or "KhaozEngine.TileWorld/TileRegion.cs" or
             "KhaozEngine.TileWorld/TileObject.cs" or "native/managed/PortableMath.cs" or
-            "native/src/worlddata/math/portable_math.cpp")];
+            "native/src/worlddata/math/portable_math.cpp")), .. CollectorLayerSources];
 
     /// <summary>Some lines of a file whose rest may differ from O. They stand in O as well, unless they are newer.</summary>
     internal sealed record Excerpt(string Path, string First, int Lines, string Sha256, bool Newer = false);

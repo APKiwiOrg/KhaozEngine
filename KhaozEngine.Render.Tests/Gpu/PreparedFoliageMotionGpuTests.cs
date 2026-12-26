@@ -54,6 +54,7 @@ public sealed class PreparedFoliageMotionGpuTests
             DrawRadius = 8f, DistantDensity = 1f, FadeBandWidth = 6f,
             WindStrength = .7f, WindDirection = new(2f, 1f), WindSpatialFrequency = .4f, WindFadeBladePixels = 26f
         };
+        void Frame() => SkinnedFixturePreview.Observe(fixture.Device, scene, Width, Height, () => fixture.Frame(Draw));
         void Draw(Scene3D s, int frame)
         {
             camera.Position = AnchorPosition + new Vector3(.25f + frame * .25f, 2.25f - frame * .12f, -4.3f + frame * .35f);
@@ -71,18 +72,18 @@ public sealed class PreparedFoliageMotionGpuTests
 
         try
         {
-            fixture.Frames(1, Draw);
+            Frame();
             scene.RenderOrigin = RebasedOrigin;
-            fixture.Frames(1, Draw);
+            Frame();
             Assert.Equal(RebasedOrigin, scene.CurrentFrameView.RenderOrigin);
-            Assert.NotNull(scene.PreviousFrameView);
-            MotionTargetReadback motion = scene.ReadMotionTargetForTests();
+            Assert.True(scene.LastTemporalDiagnostics.HistoryValid);
+            MotionTargetReadback motion = SkinnedFixturePreview.ReadMotion(scene);
             Assert.Contains(motion.Motion, uv => !MotionMath.IsBackground(uv) && (uv * new Vector2(Width, Height)).Length() > 2f);
 
             scene.CameraCut();
-            fixture.Frames(1, Draw);
-            Assert.Null(scene.PreviousFrameView);
-            Assert.True(MotionExpectation.AssertDrawnPixels(scene.ReadMotionTargetForTests(), (_, _) => Vector2.Zero, 0f) > 100);
+            Frame();
+            Assert.False(scene.LastTemporalDiagnostics.HistoryValid);
+            Assert.True(MotionExpectation.AssertDrawnPixels(SkinnedFixturePreview.ReadMotion(scene), (_, _) => Vector2.Zero, 0f) > 100);
             return motion;
         }
         finally

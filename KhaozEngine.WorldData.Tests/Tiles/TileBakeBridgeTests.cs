@@ -35,7 +35,7 @@ public sealed class TileBakeBridgeTests
         new(map.PlaneCount, [.. map.Regions], [.. map.Regions.SelectMany(region => map.Planes(region)!).SelectMany(plane => plane)]);
 
     private static void Soil(TileWorldDocument document, RegionCoord region) =>
-        Array.Fill(document.GetOrCreateRegion(region).Planes[0].UnderlayOrAlloc(), (ushort)9);
+        document.GetOrCreateRegion(region).Planes[0].UnderlayOrAlloc().Fill((ushort)9);
 
     private static TileWorldDocument Soiled(params RegionCoord[] regions)
     {

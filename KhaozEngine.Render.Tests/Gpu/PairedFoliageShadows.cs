@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -38,7 +39,7 @@ internal static class PairedFoliageShadows
         Scene3D managed, RecordingGpuCommandList trace) =>
         from draw in trace.Bindings
         where draw.VertexBuffers.ContainsKey(0) && draw.VertexBuffers.ContainsKey(1)
-        let patch = managed.FoliagePatchForTests(draw.VertexBuffers[0], draw.VertexBuffers[1], draw.InstanceStart)
+        let patch = managed.FoliagePatchForTests(draw.VertexBuffers[0], draw.VertexBuffers[1], Second(draw), draw.InstanceStart)
         where patch is not null
         select (draw, patch.Value);
 
@@ -83,12 +84,14 @@ internal static class PairedFoliageShadows
         }
         Assert.Equal(from draw in trace.Bindings
                      where draw.VertexBuffers.ContainsKey(0) && draw.VertexBuffers.ContainsKey(1)
-                     let plant = managed.FoliageProxyForTests(draw.VertexBuffers[0], draw.VertexBuffers[1], draw.InstanceStart)
+                     let plant = managed.FoliageProxyForTests(draw.VertexBuffers[0], draw.VertexBuffers[1], Second(draw), draw.InstanceStart)
                      where plant is not null
                      select (plant.Value.Batch, plant.Value.Mesh, draw.InstanceStart, draw.InstanceCount), drawn);
         Assert.Equal(drawn.Count, (int)stats.point_draw_count);
         return runs;
     }
+
+    static IGpuResourceSet? Second(RecordingGpuCommandList.DrawBindings draw) => draw.Sets.TryGetValue(1, out var bound) ? bound.Set : null;
 
     static T[] Rows<T>(Scene3D native, khaoz_render_diagnostic_kind kind) where T : unmanaged =>
         MemoryMarshal.Cast<byte, T>(PairedFoliage.Recorded(native, kind)).ToArray();

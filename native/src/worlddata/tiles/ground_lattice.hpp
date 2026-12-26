@@ -20,6 +20,15 @@ struct height_result {
     float metres;
 };
 
+/// The tile under a point and the point itself, in tiles.
+struct bilinear_cell {
+    float tile_x, tile_z;
+    std::int32_t west, south;
+};
+
+[[nodiscard]] bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry,
+                                       height_request request) noexcept;
+
 /// Legacy fills only the legacy sample. Strict fills every other member and leaves the legacy sample default.
 [[nodiscard]] corner_result read_corner(const fp::FpScope& scope, const version& snapshot, tile_coord tile,
                                         corner_mode mode, product_outcome& outcome);

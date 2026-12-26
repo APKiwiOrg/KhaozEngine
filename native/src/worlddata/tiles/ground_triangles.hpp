@@ -2,9 +2,37 @@
 
 #include "product_read.hpp"
 
+#include <array>
 #include <span>
 
 namespace khaoz::worlddata::tiles {
+
+/// East and north of a tile's southwest corner, in tiles.
+struct plan_point {
+    float x, z;
+};
+
+/// Indexed by lattice_point.
+inline constexpr std::array<plan_point, 8> lattice_plan{
+    {{0.0F, 0.0F}, {1.0F, 0.0F}, {0.0F, 1.0F}, {1.0F, 1.0F}, {0.5F, 0.0F}, {1.0F, 0.5F}, {0.5F, 1.0F}, {0.0F, 0.5F}}};
+
+/// The corners that a lattice point lies between. A corner is both of its own.
+struct lattice_ends {
+    lattice_point first, second;
+};
+[[nodiscard]] lattice_ends ends_of(lattice_point point) noexcept;
+
+/// The tile whose southwest corner this is. It wraps at the ends of the world.
+[[nodiscard]] tile_coord corner_tile(tile_coord tile, lattice_point corner) noexcept;
+
+/// What decides the cut of a tile. The corners are indexed by lattice_point.
+struct tile_shape {
+    std::array<corner_sample, 4> corners;
+    cell_cut authored;
+    bool split_sw_ne;
+};
+[[nodiscard]] tile_shape read_tile_shape(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                                         product_outcome& outcome);
 
 [[nodiscard]] bool is_drawable(const product_view& view, tile_coord tile, product_outcome& outcome);
 

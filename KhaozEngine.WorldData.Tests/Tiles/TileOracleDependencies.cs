@@ -264,7 +264,7 @@ internal static class TileOracleDependencies
                 if (operation == OpCodes.Ldfld && type == "System.Single" && owner.Assembly == "System.Numerics.Vectors" &&
                     ((owner.Name == "System.Numerics.Matrix4x4" && name.Length == 3 && name[0] == 'M' &&
                         name[1] is >= '1' and <= '4' && name[2] is >= '1' and <= '4') ||
-                        (owner.Name is "System.Numerics.Quaternion" or "System.Numerics.Vector3" && name is "X" or "Y" or "Z" or "W")))
+                        (owner.Name is "System.Numerics.Quaternion" or "System.Numerics.Vector3" or "System.Numerics.Vector2" && name is "X" or "Y" or "Z" or "W")))
                     return;
                 throw new ForbiddenAccess(caller, $"{Member(owner, name)}:{type}");
             }

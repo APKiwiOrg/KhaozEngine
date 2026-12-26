@@ -8,6 +8,9 @@ import sys
 from .receipts import write_json
 
 SCRIPT = "scripts/native-gate.py"
+# A machine runs one full suite of the engine at a time, whichever worktree starts it.
+FULL_SUITE = {"exclusive": "full-suite:APKiwiOrg/KhaozEngine", "heavyWork": True}
+SUITES = ("managed-", "gpu-")
 
 
 def part_command(plan, part):
@@ -15,7 +18,7 @@ def part_command(plan, part):
 
 
 def job(parts, plan):
-    """The job file: one entry for each part, with its kind and the parts it waits for."""
+    """The job file: one entry for each part, with its kind and the parts it waits for. Checks alone are no full suite."""
     entries = {}
     for part in parts:
         # A later run reads the receipts of a part, and those know the headers and projects a step read.
@@ -23,15 +26,24 @@ def job(parts, plan):
         if part.needs:
             entry["needs"] = part.needs
         entries[part.name] = entry
-    return {"name": "native-gate", "failFast": False, "parts": entries}
+    return {"name": "native-gate", "failFast": False, **(FULL_SUITE if has_suites(parts) else {}), "parts": entries}
+
+
+def has_suites(parts):
+    return any(part.name.startswith(SUITES) for part in parts)
 
 
 class InOrder:
     """Runs every part itself, in the order of the plan. A part whose need failed does not run."""
 
-    def __init__(self, root, prefix=None):
+    def __init__(self, root):
         self.root = root
-        self.prefix = prefix or (lambda part: [])
+
+    def start(self, part, plan):
+        return subprocess.run([*self.prefix(part), *part_command(plan, part.name)], cwd=self.root).returncode
+
+    def prefix(self, part):
+        return []
 
     def run(self, parts, plan):
         failed = set()
@@ -40,7 +52,7 @@ class InOrder:
                 failed.add(part.name)
                 continue
             print(f"native-gate: {part.name} started", flush=True)
-            if subprocess.run([*self.prefix(part), *part_command(plan, part.name)], cwd=self.root).returncode != 0:
+            if self.start(part, plan) != 0:
                 failed.add(part.name)
 
 
@@ -48,26 +60,22 @@ class Slots(InOrder):
     """Runs one part at a time, each in a slot of its own kind."""
 
     def __init__(self, root, program):
-        super().__init__(root, lambda part: [program, "--kind", part.kind, "--label", f"native-gate: {part.name}", "--"])
+        super().__init__(root)
+        self.program = program
+
+    def prefix(self, part):
+        return [self.program, "--kind", part.kind, "--label", f"native-gate: {part.name}", "--"]
 
 
 class Job(Slots):
     """Runs the parts that do not wait for each other side by side."""
 
-    def __init__(self, root, program):
-        super().__init__(root, program)
-        self.program = program
-
     def run(self, parts, plan):
-        if len(parts) == 1:
+        if len(parts) == 1 and not has_suites(parts):
             super().run(parts, plan)
             return
         file = plan.with_name("job.json")
         write_json(file, job(parts, plan))
-        if subprocess.run([self.program, "job", "--check", "--file", str(file)], cwd=self.root,
-                          stdout=subprocess.DEVNULL).returncode != 0:
-            super().run(parts, plan)
-            return
         subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root)
 
 

@@ -12,11 +12,17 @@ import sys
 from .tree import GateError
 
 PREFIXES = (Path("/opt/homebrew"), Path("/usr/local"))
+# CMake takes these up when it first configures a folder.
+COMPILE_VARIABLES = re.compile(r"(?:CMAKE_|PKG_CONFIG|CLANG).*|.*(?:FLAGS|_INCLUDE_PATH|_DEPLOYMENT_TARGET)"
+                               r"|CC|CXX|OBJC|OBJCXX|CPATH|LIBRARY_PATH|SDKROOT|DEVELOPER_DIR")
 RESULT_VARIABLES = re.compile(
-    r"(?:KE_|KHAOZ|Khaoz|DOTNET_|COMPlus_|MSBUILD|NUGET_|VK_|MVK_|MTL_|METAL_|DYLD_|LD_|SDL_|CMAKE_|CLANG|ASAN_|UBSAN_|LC_).*"
-    r"|CC|CXX|CFLAGS|CXXFLAGS|CPPFLAGS|LDFLAGS|SDKROOT|DEVELOPER_DIR|MACOSX_DEPLOYMENT_TARGET|LANG|TZ|DOTNET_ROOT")
-# Every build on this machine would share reused MSBuild nodes, and a node keeps the environment it started with.
-DOTNET_ENVIRONMENT = {"MSBUILDDISABLENODEREUSE": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1"}
+    r"(?:KE_|KHAOZ|Khaoz|DOTNET_|COMPlus_|MSBUILD|NUGET_|VK_|MVK_|MTL_|METAL_|DYLD_|LD_|SDL_|ASAN_|UBSAN_|LC_).*|LANG|TZ|"
+    + COMPILE_VARIABLES.pattern)
+# Every build on this machine would share reused MSBuild nodes and compiler servers. A node keeps the environment it
+# started with, and the gate ends a server together with the command that started it.
+DOTNET_ENVIRONMENT = {"MSBUILDDISABLENODEREUSE": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+                      "SharedCompilationId": f"ke-gate-{os.getpid()}"}
+SCRIPT_TOOLS = ("bash", "clang", "cmake", "dotnet", "git", "jq", "ninja", "node", "perl", "ruby")
 
 
 def host_rid():
@@ -30,8 +36,8 @@ def in_ci(environment=os.environ):
     return any(environment.get(name, "").lower() not in ("", "0", "false") for name in ("CI", "GITHUB_ACTIONS", "TF_BUILD"))
 
 
-def result_environment(environment=os.environ):
-    return {name: value for name, value in sorted(environment.items()) if RESULT_VARIABLES.fullmatch(name)}
+def result_environment(variables=RESULT_VARIABLES):
+    return {name: value for name, value in sorted(os.environ.items()) if variables.fullmatch(name)}
 
 
 def cache_folder():
@@ -82,6 +88,10 @@ class Tools:
                 raise GateError(f"{' '.join(command)}: {result.stderr.strip()}")
             self._versions[command] = f"{os.path.realpath(path)}: {result.stdout.strip()}"
         return self._versions[command]
+
+    def named(self, words):
+        """The version of each tool that a script names and this machine has."""
+        return [self.describe(name, "--version") for name in SCRIPT_TOOLS if name in words and shutil.which(name)]
 
     def compiler(self):
         sdk = self.describe("xcrun", "--show-sdk-version") if sys.platform == "darwin" else ""

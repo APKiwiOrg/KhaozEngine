@@ -4,7 +4,6 @@ import ast
 from collections import namedtuple
 import functools
 import re
-import runpy
 import xml.etree.ElementTree as ET
 
 from .steps import StepFailed
@@ -45,24 +44,52 @@ class Rosters:
         self.gate = gate
 
     @functools.cached_property
+    def _text(self):
+        return (self.gate.root / ROSTER).read_text(encoding="utf-8")
+
+    @functools.cached_property
     def _module(self):
-        return runpy.run_path(str(self.gate.root / ROSTER))
+        return self._load(self._text)
+
+    def _load(self, text):
+        path = str(self.gate.root / ROSTER)
+        module = {"__name__": "roster", "__file__": path}
+        exec(compile(text, path, "exec"), module)
+        return module
 
     def required(self, suite):
         return set(self._module["REQUIRED"][suite])
 
     @functools.lru_cache(maxsize=None)
+    def changed(self, suite):
+        """Tell whether the branch changed what the checker asks of a suite."""
+        if self.gate.changed.isdisjoint({ROSTER, *self._helpers}):
+            return False
+        before = self.gate.before(ROSTER)
+        try:
+            return (bool(self._helpers.keys() & self.gate.changed)
+                    or self._digest(suite, before, self._load(before)) != self._digest(suite, self._text, self._module))
+        except Exception:  # The old checker may need helpers as they were.
+            return True
+
+    @functools.cached_property
+    def _helpers(self):
+        return {path: self.gate.tree.files[path] for path in self.gate.references.closure(ROSTER)
+                if path.startswith("native/scripts/") and path != ROSTER and path.endswith(".py")}
+
+    @functools.lru_cache(maxsize=None)
     def digest(self, suite):
         """Hash the checker's code and the names it holds for one suite, so other suites can grow without a new run."""
-        text = (self.gate.root / ROSTER).read_text(encoding="utf-8")
+        return digest([self._digest(suite, self._text, self._module), self._helpers])
+
+    @staticmethod
+    def _digest(suite, text, module):
         code = [node for node in ast.parse(text).body
                 if isinstance(node, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom))]
         used = {name.id for node in code for name in ast.walk(node) if isinstance(name, ast.Name)}
-        values = {name: _plain(self._module[name]) for name in sorted(used & self._module.keys())
-                  if name != "REQUIRED" and not callable(self._module[name])}
-        helpers = {path: self.gate.tree.files[path] for path in self.gate.references.closure(ROSTER)
-                   if path.startswith("native/scripts/") and path != ROSTER and path.endswith(".py")}
-        return digest([[ast.dump(node) for node in code], values, sorted(self.required(suite)), helpers])
+        values = {name: _plain(module[name]) for name in sorted(used & module.keys())
+                  if name != "REQUIRED" and not callable(module[name])}
+        return digest([[ast.dump(node) for node in code], values, sorted(module["REQUIRED"][suite])])
 
     def check(self, suite, root):
         """Hold results against the suite's roster with the repository's own checker."""

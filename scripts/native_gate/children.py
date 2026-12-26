@@ -1,4 +1,4 @@
-"""Commands that end with the part that started them, with all they started themselves, however that part ends."""
+"""Commands that end, with all they started, before the part that ran them gives the worktree free."""
 
 import contextlib
 import os
@@ -7,8 +7,9 @@ import subprocess
 import sys
 import time
 
-# Interrupted builds keep what is finished. Whatever ignores that is killed.
-PATIENCE = ((signal.SIGINT, 20), (signal.SIGKILL, 10))
+# An interrupted build keeps what is finished. What a command that ended left behind gets no such time.
+INTERRUPT = ((signal.SIGINT, 20), (signal.SIGKILL, 10))
+CLEAR = ((signal.SIGTERM, 3), (signal.SIGKILL, 10))
 
 
 def group_exists(group):
@@ -19,9 +20,9 @@ def group_exists(group):
     return True
 
 
-def end_groups(groups, reap=lambda: None):
+def end_groups(groups, signals, reap=lambda: None):
     """Stop process groups and return once nothing is left of them."""
-    for number, seconds in PATIENCE:
+    for number, seconds in signals:
         for group in filter(group_exists, groups):
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(group, number)
@@ -34,15 +35,14 @@ def end_groups(groups, reap=lambda: None):
 
 
 class Children:
-    """Runs commands in groups of their own and keeps the part's locks until all of them are gone.
+    """Runs commands in groups of their own and keeps the part's lock until all of them are gone.
 
-    A keeper process shares the locks and learns of each group. It reads the end of its input when the part ends,
-    and then ends the groups that are left. So a killed part never leaves a build behind that a new one would meet.
+    A keeper process shares the lock and learns of each group. It reads the end of its input when the part ends, also
+    when it was killed, and then ends the groups that are left.
     """
 
-    def __init__(self, locks):
-        descriptors = [file.fileno() for file in locks]
-        self._keeper = subprocess.Popen([sys.executable, "-B", __file__], stdin=subprocess.PIPE, pass_fds=descriptors,
+    def __init__(self, lock):
+        self._keeper = subprocess.Popen([sys.executable, "-B", __file__], stdin=subprocess.PIPE, pass_fds=[lock.fileno()],
                                         start_new_session=True)
 
     def __enter__(self):
@@ -63,9 +63,8 @@ class Children:
         try:
             yield process
         finally:
-            if process.poll() is None:
-                end_groups([process.pid], process.poll)
-                process.wait()
+            end_groups([process.pid], CLEAR if process.poll() is not None else INTERRUPT, process.poll)
+            process.wait()
             self._tell("end", process.pid)
 
 
@@ -74,7 +73,7 @@ def keep():
     for line in sys.stdin:
         action, group = line.split()
         (groups.add if action == "start" else groups.discard)(int(group))
-    end_groups(groups)
+    end_groups(groups, INTERRUPT)
 
 
 if __name__ == "__main__":

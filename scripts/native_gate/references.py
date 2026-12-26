@@ -105,7 +105,7 @@ class References:
         return frozenset(reached)
 
     @functools.lru_cache(maxsize=None)
-    def _closure_words(self, path):
+    def closure_words(self, path):
         return frozenset().union(*(self.words.get(member, ()) for member in self.closure(path)))
 
     @functools.lru_cache(maxsize=None)
@@ -119,7 +119,7 @@ class References:
         """Tell whether a script or one it uses names a file, or the top folder of one outside the script folders."""
         if name in self.closure(path):
             return True
-        words = self._closure_words(path)
+        words = self.closure_words(path)
         parent, base = posixpath.split(name)
         # Many folders have a README.md or a CMakeLists.txt, so such a name counts with its folder before it only.
         if base in words and (self._common[base] < 2 or self._writes(path, posixpath.basename(parent), base)):
@@ -138,14 +138,12 @@ class References:
     def _is_configuration(name):
         return "/" not in name or name.startswith(FOLDERS) or name.endswith((".csproj", ".props", ".targets", ".slnx"))
 
-    def affected(self, changed, ignored):
-        """The script tests a change can reach. A changed script that no test names selects all of them."""
-        selected = set()
-        for path in changed:
-            if ignored(path):
-                continue
-            readers = {test for test in self.tests if self.names(test, path)}
-            if not readers and path.endswith(SCRIPT) and path.startswith(FOLDERS):
-                return set(self.tests)
-            selected |= readers
-        return selected
+    @functools.lru_cache(maxsize=None)
+    def readers(self, path, projects):
+        """The script tests a changed file can reach. A changed script that no test names reaches all of them."""
+        if projects.ignored(path):
+            return frozenset()
+        found = frozenset(test for test in self.tests if self.names(test, path))
+        if not found and (path.endswith(SCRIPT) and path.startswith(FOLDERS) or projects.tooling(path)):
+            return frozenset(self.tests)
+        return found

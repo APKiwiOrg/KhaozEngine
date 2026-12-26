@@ -344,33 +344,48 @@ image comparator for ordinary source tests.
 
 `python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree
 with the commit the branch left `--base` at, `origin/main` unless you name another, and runs what the change reaches.
+New files count before `git add`, file modes count, and of your own Git settings only the ignore rules matter.
 
 | Run | Preset | Use |
 |---|---|---|
 | `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | While working. Never evidence |
-| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Before a merge. Counts as evidence |
+| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Before a merge. Evidence about a commit, so it refuses a tree with uncommitted or untracked files |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Every step the change reaches passed, now or before on the same inputs. The verdict names what a working run leaves to `--final` |
+| 1 | A step failed or did not run, or the tree changed during the run |
+| 2 | The gate could not run |
+| 3 | `passed in part`. The change reaches steps that this run left out, and the verdict names them. No evidence, also with `--final` |
 
 - `--list` prints the steps a run would take and why, and runs nothing. `--domains gpu,render` builds fewer domains
-  and `--skip gpu,scripts` leaves out groups. Both name what they left out, and the verdict reads `passed in part`.
-- Ninja's dependency log says which domains and sources read a native file. The project graph and the exported
-  names say which test projects can call a domain. A file that neither places selects every step but lint. Lint
-  covers each changed file once, and `--final` adds every source that reads a changed header. A working run parses
-  those sources without the precompiled headers instead, which finds a missing include.
-- A script test that took longer than 3 minutes waits for `--final`. The verdict names it.
-- Each step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of all the step reads: files,
-  headers, project files, tool versions, the environment that changes results, its command and the gate's own
-  scripts. A native library counts by its objects without debug information, so a changed comment keeps test
-  receipts. A failed step leaves none. `--final` accepts no receipt older than the branch base, and a CI environment
-  or `--no-receipts` uses none. Worktrees share step times and CMake's probe answers in the user's cache folder, and
-  never a verdict.
-- There is one build folder per preset and worktree. Each part of a run declares the folders it writes. A plan in
-  which two parts could write one folder together is refused, and a lock on each folder keeps a second run out until
-  every process of the first has ended. A test that writes into a build output fails.
+  and `--skip gpu,scripts` leaves out groups. Both give a verdict in part, and so does a host without Vulkan when the
+  change reaches a Vulkan suite.
+- Ninja's dependency log says which domains and sources read a native file. The project graph, the exported names and
+  the names in code say which projects a change can affect. A test project that is affected runs, and any other one is
+  compiled. A working run compiles a project outside the solution only when its own files changed. A file that no rule
+  places, or that no step reads, selects every step, and the verdict names it.
+- Lint covers each changed file once, and `--final` adds every source that reads a changed header. A working run parses
+  those sources without the precompiled headers instead, which finds a missing include. The guards over the whole tree
+  run with `--final` only. So does a script test that took longer than 3 minutes. As in Product CI, a change of source
+  code selects only the script tests that name the file.
+- A step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of the files the step reads with their
+  modes, its command, the tool versions, the environment that changes results and the gate's own scripts. For a managed
+  or script test the files come from the project graph and the names in code. A native library counts by its objects
+  without debug information, so a changed comment keeps test receipts. `--final` accepts no receipt older than the
+  branch base, and a CI environment or `--no-receipts` uses none. Worktrees share step times and CMake's probe answers
+  in the user's cache folder, and never a verdict.
+- One run at a time works in a worktree. Its lock stays until every part has ended and every command they started is
+  gone, also when the run was killed. Each part declares the folders it writes, and a plan in which one part could
+  write what another one uses at the same time is refused. A test that writes into a build output fails, and so does a
+  build that reads a source which Git ignores.
 - `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
-  `step or suite: test => text of the failure`. Another text still fails, and the report counts what was tolerated.
-- `--faults LIST.toml` also proves a list of deliberate faults with `scripts/native-break.py`, where the tree has it.
-- With `build-slot` on `PATH`, the parts run side by side as one job. Without it they run one after another. The job
-  turns that tool's own result cache off, because the receipts know more of what a step read.
+  `step or suite: test => text of the failure`, and the text is required. Another text still fails, and the report
+  counts what was tolerated.
+- With `build-slot` on `PATH`, the parts run side by side as one job. Without it, or inside a slot, they run one after
+  another. The job turns that tool's own result cache off, because the receipts know more of what a step read. A job
+  with managed or GPU suites waits for any other full suite of the engine on the machine. One of native tests and lint
+  alone does not.
 
 The gate leaves these to hosted CI: Linux and Windows builds, GCC and MSVC, sanitizers, packing and packed players,
 windowed tests and the renderer cost measurements.

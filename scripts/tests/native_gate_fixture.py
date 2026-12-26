@@ -1,30 +1,53 @@
 """A small repository with the layout the native gate reads, stand-ins for the tools it runs and the steps to expect."""
 
+import contextlib
+import importlib.util
+import io
 import json
+import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from native_gate.planner import GROUPS
+from native_gate.gate import Gate, Options
+from native_gate.jobs import InOrder
+from native_gate.planner import GROUPS, Planner
+from native_gate.run import run_planned_part
+
+SPEC = importlib.util.spec_from_file_location("native_gate_command", ROOT / "scripts/native-gate.py")
+COMMAND = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(COMMAND)
 
 RENDER = "KhaozEngine.Render.Tests"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests"
+OUTSIDE = "tools/Probe/Probe.csproj"
 COPIED = ("scripts/ci-product-build.py", "scripts/world_data_projects.py", "scripts/build-release-tests.sh",
-          "scripts/resolve-release-test-stage.sh", "build/WorldDataTestStage.targets")
+          "scripts/resolve-release-test-stage.sh", "scripts/outside-solution-projects.py", "build/WorldDataTestStage.targets")
 # Questions a run asks over and over are answered without starting Python.
 TOOL = """#!/bin/sh
 case "$*" in
 *--version) echo "{name} ${{{version}:-1}}" ;;
 *--show-only=json-v1) echo render.Cpu ;;
 --show-sdk-version) echo 26.0 ;;
+"-t deps") exec cat deps.txt ;;
+"-t targets all") exec sed -n 's/^build \\([^ ]* [^ ]*\\).*/\\1/p' build.ninja ;;
 *) exec {python} -B {toolchain} {name} "$@" ;;
 esac
 """
+LINTER = """#!/bin/sh
+case "$*" in *--version) echo "{name} ${{{version}:-1}}"; exit ;; esac
+for word; do
+    case "$word" in *.cpp|*.hpp|*.h) if grep -H {fault} "$word"; then exit 1; fi ;; esac
+done
+"""
+LINTERS = {"clang-tidy": "TIDY_FAULT", "clang-format": "FORMAT_FAULT"}
 VERSIONS = {"clang-tidy": "FIXTURE_TIDY", "c++": "FIXTURE_COMPILER"}
 TOOLS = ("cmake", "ninja", "ctest", "c++", "clang-tidy", "clang-format", "dotnet", "xcrun")
 GUARDS = ("dashes", "prose", "home-paths", "scratch", "file-size", "agent-instructions", "fp-control-tests", "doc-versions")
@@ -64,13 +87,6 @@ def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
 SHARDS = "print('NativeRendererGpu=Required')\n"
-# Stands in for the fault tool: a fault survives when its new text says so.
-BREAK = """import re, sys
-faults = dict(re.findall(r'name = "(.*)"\\nfile = ".*"\\nnew = "(.*)"', open(sys.argv[1]).read()))
-survived = [name for name, new in faults.items() if new == "survives"]
-print(f"caught {len(faults) - len(survived)}: some\\nsurvived {len(survived)}: {', '.join(survived)}\\nnot run 0: none")
-sys.exit(bool(survived))
-"""
 SCOPE = """full: build/** test-shared/** *.*proj *.props *.slnx
 tooling: scripts/** native/scripts/**
 ignore: docs/**/*.md README.md
@@ -79,6 +95,8 @@ ignore: docs/**/*.md README.md
 
 def project(name, *references, test=False, stages=()):
     items = [f'<ProjectReference Include="../{other}/{other}.csproj" />' for other in references]
+    if stages:
+        items.append('<ProjectReference Include="../native/KhaozEngine.Native.csproj" />')
     if test:
         items.append('<PackageReference Include="Microsoft.NET.Test.Sdk" />')
     return f"<Project>\n<!-- {' '.join(f'stage {library}' for library in stages)} -->\n<ItemGroup>{''.join(items)}</ItemGroup>\n</Project>\n"
@@ -113,7 +131,7 @@ def files():
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
-        "scripts/gpu-test-shards.py": SHARDS, "scripts/native-break.py": BREAK,
+        "scripts/gpu-test-shards.py": SHARDS,
         "scripts/example.sh": "exit 0\n", "scripts/tests/example.test.sh": "sh scripts/example.sh\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),
@@ -121,6 +139,7 @@ def files():
         "KhaozEngine.Physics.Tests/Tests.cs": cases("W.One.A") + cases("W.Native.A", Category="Native"),
         "KhaozEngine.Terrain/Terrain.cs": "class Terrain { }\n", "KhaozEngine.TileWorld/Tiles.cs": "class Tiles { }\n",
         "KhaozEngine.MapDoc/Map.cs": "class Map { }\n",
+        "KhaozEngine.Updates.Tool/Tool.cs": "class Tool { }\n", "tools/Probe/Probe.cs": "class Probe { }\n",
         "KhaozEngine.Tests/Tests.cs": cases("Architecture.One.A"),
         "KhaozEngine.Render3D/Scene.cs": "khaoz_render_draw();\n",
         f"{RENDER}/Tests.cs": (
@@ -132,7 +151,7 @@ def files():
     }
     projects = {
         "KhaozEngine.Plain": {}, "KhaozEngine.Physics": {}, "KhaozEngine.Render3D": {}, "KhaozEngine.Terrain": {},
-        "KhaozEngine.TileWorld": {}, "KhaozEngine.MapDoc": {}, "KhaozEngine.Tests": {"references": ["KhaozEngine.TileWorld"], "test": True, "stages": ["khaoz_native"]},
+        "KhaozEngine.TileWorld": {}, "KhaozEngine.MapDoc": {}, "KhaozEngine.Updates.Tool": {}, "KhaozEngine.Tests": {"references": ["KhaozEngine.TileWorld"], "test": True, "stages": ["khaoz_native"]},
         "KhaozEngine.Plain.Tests": {"references": ["KhaozEngine.Plain"], "test": True},
         "KhaozEngine.Physics.Tests": {"references": ["KhaozEngine.Physics"], "test": True, "stages": ["khaoz_native"]},
         RENDER: {"references": ["KhaozEngine.Render3D"], "test": True, "stages": ["khaoz_native"]},
@@ -141,6 +160,7 @@ def files():
     for name, details in projects.items():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
                                                  stages=details.get("stages", ()))
+    texts[OUTSIDE] = "<Project />\n"
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
     for area, exports in (("core", ""), ("gpu", "khaoz_gpu_open\n"), ("render", "khaoz_render_draw\n"), ("world", "khaoz_world_step\n")):
@@ -149,7 +169,7 @@ def files():
         texts[f"native/scripts/{name}.py"] = CHECK
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
     for name in GUARDS:
-        texts[f"scripts/check-{name}.sh"] = f"! grep -rq 'FAULT {name}$' docs README.md\n"
+        texts[f"scripts/check-{name}.sh"] = f"! git grep -q 'FAULT {name}$' -- docs README.md\n"
     presets = [f"{system}{kind}" for system in ("macos-arm64", "linux-x64", "linux-arm64") for kind in ("", "-dev")]
     texts["native/CMakePresets.json"] = json.dumps({"configurePresets": [{"name": name} for name in presets]})
     texts["native/ci/build-recipe.json"] = json.dumps({
@@ -191,8 +211,9 @@ class Repository:
 
     def add_tool(self, name, folder=None):
         path = (folder or self.tools) / name
-        path.write_text(TOOL.format(name=name, version=VERSIONS.get(name, "FIXTURE_OTHER"), python=sys.executable,
-                                    toolchain=self.tools / "toolchain.py"))
+        text = LINTER if name in LINTERS else TOOL
+        path.write_text(text.format(name=name, version=VERSIONS.get(name, "FIXTURE_OTHER"), python=sys.executable,
+                                    toolchain=self.tools / "toolchain.py", fault=LINTERS.get(name)))
         path.chmod(0o755)
 
     def write(self, path, text):
@@ -209,8 +230,8 @@ class Repository:
             raise ValueError(f"{path} has no {old}")
         self.write(path, text.replace(old, new))
 
-    def restore(self):
-        self.git("reset", "-q", "--hard")
+    def restore(self, commit="HEAD"):
+        self.git("reset", "-q", "--hard", commit)
         self.git("clean", "-fdq")
 
     def git(self, *arguments):
@@ -229,20 +250,56 @@ class Repository:
                 "CLANG_FORMAT": str(self.tools / "clang-format"), "FIXTURE_CALLS": str(self.calls),
                 "KHAOZ_NATIVE_VULKAN_LOADER": str(self.tools / "libvulkan"), **extra}
 
-    def gate(self, *arguments, jobs=False, **environment):
-        """Run the gate, with build-slot for jobs, and return its exit code, output and what became of each step."""
+    def gate(self, *arguments, jobs=False, process=False, **environment):
+        """Run the gate and return its exit code, its output and what became of each step.
+
+        It runs in this process, or as one of its own, or with a process for each part of a job.
+        """
         if jobs:
             environment["PATH"] = f"{self.slots}:{self.environment()['PATH']}"
         self.calls.write_text("")
-        result = subprocess.run([sys.executable, "-B", "scripts/native-gate.py", "--base", "base", *arguments], cwd=self.root,
-                                env=self.environment(**environment), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        runs = sorted((self.root / "native/out/gate/runs").glob("*/summary.json"), key=lambda path: path.stat().st_mtime_ns)
-        summary = json.loads(runs[-1].read_text()) if runs else {"steps": []}
-        return Run(result.returncode, result.stdout, {row["step"]: row for row in summary["steps"]})
+        earlier = self._summaries()
+        environment, arguments = self.environment(**environment), ["scripts/native-gate.py", "--base", "base", *arguments]
+        if jobs or process:
+            result = subprocess.run([sys.executable, "-B", *arguments], cwd=self.root, env=environment, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+            code, output = result.returncode, result.stdout
+        else:
+            code, output = self._inside(arguments, environment)
+        steps = [row for path in self._summaries() - earlier for row in json.loads(path.read_text())["steps"]]
+        return Run(code, output, {row["step"]: row for row in steps})
+
+    def _summaries(self):
+        return set((self.root / "native/out/gate/runs").glob("*/summary.json"))
+
+    def _inside(self, arguments, environment):
+        output = io.StringIO()
+        with (self.inside(environment), mock.patch.object(sys, "argv", arguments), mock.patch.object(COMMAND, "ROOT", self.root),
+              mock.patch("native_gate.run.choose_runner", lambda root, ci: Inside(root)),
+              contextlib.redirect_stdout(output), contextlib.redirect_stderr(output)):
+            return COMMAND.main(), output.getvalue()
+
+    def inside(self, environment=None):
+        """Give this process the environment of the fixture."""
+        return mock.patch.dict(os.environ, environment or self.environment(), clear=True)
+
+    def plan(self, base="HEAD", **options):
+        """Plan a run on the build folder as it is."""
+        with self.inside():
+            gate = Gate(self.root, Options(base=base, **options), "plan")
+            gate.trust_build()
+            return Planner(gate).make()
 
     def called(self, tool):
         calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
         return [call["arguments"] for call in calls if call["tool"] == tool]
+
+
+class Inside(InOrder):
+    """Runs every part in this process."""
+
+    def start(self, part, plan):
+        return run_planned_part(self.root, part.name, plan)
 
 
 class Run:
@@ -269,39 +326,40 @@ NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "lib
 ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
 WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
                 "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
-ONLY_MANAGED = ("--skip", ",".join(group for group in GROUPS if group not in ("managed", "guards")))
+COMPILED = {"compile", f"compile {OUTSIDE}"}
 READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
                        "native interface"}
 
 
 class GateCase(unittest.TestCase):
-    """Every test changes the branch, runs the gate and puts the branch back, so all share the receipts of the first run."""
+    """Every test changes the branch, runs the gate and puts the branch back."""
 
     @classmethod
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory(prefix="native-gate-")
         cls.addClassCleanup(folder.cleanup)
         cls.fixture = Repository(folder.name).create()
-        # No rule places the first file, so every step is chosen.
-        cls.fixture.write("unknown.dat", "1\n")
-        cls.fixture.append("native/CMakeLists.txt", "# flag -O1\n")
-        cls.fixture.append(RENDER_CPP, "int more = 1;\n")
-        cls.fixture.commit("branch")
-        cls.first = cls.fixture.gate(jobs=True)
 
     def setUp(self):
-        self.addCleanup(self.fixture.restore)
-
-    def ran(self, run):
-        """What a run did, without the native build, which every restored file makes stale."""
-        self.assertEqual(run.code, 0, run.output)
-        return run.states("passed") - ROSTERS - {"native build"}
+        self.addCleanup(self.fixture.restore, self.fixture.git("rev-parse", "HEAD"))
 
     def listed(self, *arguments, **environment):
-        """What a run would do and why, once the native build is done."""
+        """The steps a run would take, each with the reason, once the native build is done."""
         output = self.fixture.gate("--list", *arguments, **environment).output
         if "native-build" in output:
-            self.assertEqual(self.fixture.gate("--skip", ",".join(GROUPS), *arguments, **environment).code, 0)
+            self.build(*arguments, **environment)
             output = self.fixture.gate("--list", *arguments, **environment).output
-        lines = (line.strip().partition(": ") for line in output.splitlines())
-        return {name: reason for name, _, reason in lines if name in self.first.steps}
+        lines = (re.fullmatch(r"  (.+): (no earlier pass|changed .+|its receipt .+|receipts are off)", line) for line in output.splitlines())
+        return {line[1]: line[2] for line in lines if line}
+
+    def selected(self, base="HEAD", final=False):
+        """The steps a change selects, also those that have a receipt."""
+        self.build("--base", base, *(["--final"] if final else []))
+        plan = self.fixture.plan(base=base, final=final)
+        return {step.name for part in plan.parts for step in part.steps} | {step.name for step, _ in plan.unchanged}
+
+    def build(self, *arguments, **environment):
+        """Run the native build alone."""
+        run = self.fixture.gate("--skip", ",".join(GROUPS), *arguments, **environment)
+        self.assertNotIn(run.code, (1, 2), run.output)
+        return run

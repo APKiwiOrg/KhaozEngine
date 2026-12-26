@@ -1,6 +1,7 @@
-"""Run the native gate on a small repository with stand-in tools, and check what it runs, skips and refuses."""
+"""Check the parts of the native gate that need no repository to build: tree, receipts, results, locks and identities."""
 
 import contextlib
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,96 +9,114 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "scripts/tests")]
+sys.path[:0] = [str(ROOT / "scripts")]
 from native_gate.binaries import object_identity
-from native_gate.parts import exclusive
+from native_gate.children import Children, group_exists
+from native_gate.jobs import Job
+from native_gate.locks import part_lock, run_lock
+from native_gate.native_steps import NativeCompile
+from native_gate.parts import result_path
 from native_gate.planner import Part, check_writes
 from native_gate.receipts import Inputs, Receipts, read_json, write_json
-from native_gate.tree import GateError, Tree
-from native_gate_fixture import (CANDIDATES, GROUPS, NATIVE_CHECKS, ORDINARY, READS_RENDER_HEADER, RENDERERS, ROSTERS, WITH_LIBRARY,
-                                 GateCase, lint)
+from native_gate.rosters import NAMESPACE, read_results
+from native_gate.run import FAILED, PASSED, Summary, _collect
+from native_gate.steps import Step, StepFailed
+from native_gate.tree import GateError, Tree, digest
 
 
-class Runs(GateCase):
-    def test_the_first_run_takes_every_step_through_the_job_file(self):
-        every = lint("src/abi/abi_version.cpp", "src/gpu/gpu.cpp", "src/physics/world.cpp", "src/render/render.cpp",
-                     "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp", "tests/test_render.cpp")
-        self.assertEqual(self.ran(self.first), {
-            "native tests", "format", "doc versions", "whitespace", "managed build", "Physics.Tests native",
-            "scripts/tests/example.test.sh", *NATIVE_CHECKS, *every, *ORDINARY, *RENDERERS, *CANDIDATES})
-        self.assertEqual(self.first.states("passed") & ROSTERS, ROSTERS)
+class GitCase(unittest.TestCase):
+    """A small repository. Its tests put back what they change."""
 
-    def test_a_comment_in_native_code_keeps_every_test_receipt(self):
-        self.fixture.append("native/src/render/render.hpp", "// A comment.\n")
-        self.assertEqual(self.listed().keys(), READS_RENDER_HEADER)
-
-    def test_a_changed_header_reruns_what_reads_it(self):
-        self.fixture.replace("native/src/render/render.hpp", "width = 4", "width = 5")
-        self.assertEqual(self.listed().keys(), READS_RENDER_HEADER | WITH_LIBRARY | {"managed build"})
-
-    def test_a_changed_header_is_linted_once_and_by_every_reader_in_a_final_run(self):
-        self.fixture.replace("native/src/render/render.hpp", "width = 4;", "width = 5;  // PLAIN_FAULT")
-        run = self.fixture.gate("--base", "HEAD", "--skip", ",".join(group for group in GROUPS if group != "lint"))
-        self.assertEqual((run.code, set(run.steps) - {"native build"}, run.states("failed")), (
-            1, {*lint("tests/test_render.cpp"), "parse native/src/render/render.cpp"}, {"parse native/src/render/render.cpp"}), run.output)
-        sources = {name for name in self.listed("--base", "HEAD", "--final") if name.startswith(("tidy", "signed"))}
-        self.assertEqual(sources, lint("src/render/render.cpp", "tests/test_render.cpp"))
-
-    def test_a_changed_project_file_or_setting_reruns_what_reads_it(self):
-        self.fixture.append("KhaozEngine.Plain/KhaozEngine.Plain.csproj", "<!-- changed -->\n")
-        self.assertEqual(self.listed().keys(), {"managed build", "Plain.Tests ordinary", "Tests ordinary",
-                                                "scripts/tests/example.test.sh", "whitespace", "doc versions"})
-        self.fixture.restore()
-        self.fixture.append("test-shared/ManagedImageCodec.runsettings", "<!-- changed -->\n")
-        self.assertEqual(self.listed().keys(), {"managed build", "Physics.Tests native", "whitespace", "doc versions",
-                                                *ORDINARY, *RENDERERS, *CANDIDATES})
-
-    def test_another_tool_version_reruns_its_steps(self):
-        self.assertEqual(self.listed().keys(), set())
-        self.assertEqual(self.listed(FIXTURE_TIDY="2").keys(), {name for name in self.first.steps if name.startswith("tidy ")})
-        self.assertIn("native-build", self.fixture.gate("--list", FIXTURE_COMPILER="2").output)
-
-    def test_a_changed_gate_script_reruns_everything(self):
-        self.fixture.append("scripts/native_gate/steps.py", "# changed\n")
-        steps = self.listed()
-        self.assertEqual({name for name in self.first.steps if name not in steps}, {"native build", *ROSTERS})
-        self.assertTrue(all("gate scripts: scripts/native_gate/steps.py" in reason for reason in steps.values()), steps)
-
-    def test_a_ci_environment_reads_no_receipt(self):
-        output = self.fixture.gate("--list", GITHUB_ACTIONS="true").output
-        self.assertIn("native-build", output)
-
-    def test_a_change_with_a_place_selects_its_readers_only(self):
-        self.fixture.append("KhaozEngine.Plain/Plain.cs", "class More { }\n")
-        self.fixture.append("scripts/example.sh", "# changed\n")
-        chosen = {"managed build", "Plain.Tests ordinary", "scripts/tests/example.test.sh", "whitespace", "doc versions"}
-        self.assertEqual(self.listed("--base", "HEAD").keys(), chosen)
-        timings = self.fixture.root / "native/out/gate/timings.json"
-        self.addCleanup(write_json, timings, read_json(timings))
-        write_json(timings, {**read_json(timings), "scripts/tests/example.test.sh": 200})
-        self.assertEqual(self.listed("--base", "HEAD").keys(), chosen - {"scripts/tests/example.test.sh"})
-
-
-class Receipt(unittest.TestCase):
-    def setUp(self):
+    @classmethod
+    def setUpClass(cls):
         folder = tempfile.TemporaryDirectory(prefix="native-gate-")
-        self.addCleanup(folder.cleanup)
-        self.root = Path(folder.name)
-        self.git("init", "-q")
-        self.git("commit", "-q", "--allow-empty", "-m", "base")
-        self.base = self.git("rev-parse", "HEAD")
-        self.git("commit", "-q", "--allow-empty", "-m", "branch")
-        self.receipts = Receipts(self.root / "state", Tree(self.root), base=self.base)
-        self.inputs = Inputs().value("command", "one").files("files", {"a": "1"})
-        self.path = self.receipts.write("step", self.inputs, 1, "log", {})
+        cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name).resolve()
+        cls.state = cls.root / "out/gate"
+        cls.git("init", "-q")
+        for name, text in {".gitignore": "out/\n*.log\n", "kept.txt": "kept\n", "script.sh": "exit 0\n"}.items():
+            (cls.root / name).write_text(text)
+        cls.git("add", "-A")
+        cls.git("commit", "-q", "-m", "base")
+        cls.base = cls.git("rev-parse", "HEAD")
 
-    def git(self, *arguments):
+    @classmethod
+    def git(cls, *arguments):
         identity = ("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false",
                     "-c", "core.hooksPath=/dev/null")
-        return subprocess.run(["git", "-C", str(self.root), *identity, *arguments], check=True, capture_output=True,
+        return subprocess.run(["git", "-C", str(cls.root), *identity, *arguments], check=True, capture_output=True,
                               text=True).stdout.strip()
+
+
+class Trees(GitCase):
+    def tearDown(self):
+        self.git("reset", "-q", "--hard")
+        self.git("clean", "-fdq")
+
+    def changed(self):
+        return Tree(self.root, self.state).changed_since("HEAD")
+
+    def test_counts_every_kind_of_change_whatever_the_settings_of_the_user(self):
+        for name, value, back in (("status.showUntrackedFiles", "no", "normal"), ("core.fileMode", "false", "true")):
+            self.git("config", name, value)
+            self.addCleanup(self.git, "config", name, back)
+        self.assertEqual(self.changed(), set())
+        (self.root / "new").mkdir()
+        (self.root / "new/source.cpp").write_text("int broken\n")
+        (self.root / "script.sh").chmod(0o755)
+        self.assertEqual(self.changed(), {"new/source.cpp", "script.sh"})
+        (self.root / "kept.txt").write_text("other\n")
+        self.git("update-index", "--assume-unchanged", "kept.txt")
+        # A new index of the gate starts as a copy of the user's.
+        shutil.rmtree(self.state)
+        shutil.rmtree(self.root / "new")
+        self.assertEqual(self.changed(), {"kept.txt", "script.sh"})
+        self.git("update-index", "--no-assume-unchanged", "kept.txt")
+        (self.root / "kept.txt").unlink()
+        self.assertEqual(self.changed(), {"kept.txt", "script.sh"})
+
+    def test_counts_an_ignored_file_only_while_git_holds_it(self):
+        self.assertEqual(self.changed(), set())
+        (self.root / "run.log").write_text("one\n")
+        self.assertEqual(self.changed(), set())
+        self.git("add", "--force", "run.log")
+        self.assertEqual(self.changed(), {"run.log"})
+        (self.root / "run.log").write_text("two\n")
+        self.assertEqual(self.changed(), {"run.log"})
+        self.git("rm", "-q", "-f", "--cached", "run.log")
+        self.assertEqual(self.changed(), set())
+
+    def test_leaves_the_index_of_the_user_alone(self):
+        (self.root / "kept.txt").write_text("other\n")
+        (self.root / "new.txt").write_text("new\n")
+        before = self.git("status", "--porcelain")
+        tree = Tree(self.root, self.state)
+        self.assertEqual((tree.tracked, tree.files.keys() - tree.tracked), ({".gitignore", "kept.txt", "script.sh"}, {"new.txt"}))
+        self.assertEqual(tree.texts(["new.txt"]), {"new.txt": "new\n"})
+        self.assertEqual(self.git("status", "--porcelain"), before)
+
+    def test_parts_read_the_tree_as_the_run_found_it(self):
+        start = Tree(self.root, self.state)
+        (self.root / "kept.txt").write_text("moved\n")
+        (self.root / "script.sh").chmod(0o755)
+        part = Tree(self.root, self.state, refresh=False)
+        self.assertEqual(part.files, start.files)
+        self.assertEqual(part.moved(), {"kept.txt", "script.sh"})
+
+
+class Receipt(GitCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.git("commit", "-q", "--allow-empty", "-m", "branch")
+        cls.receipts = Receipts(cls.state, Tree(cls.root, cls.state), base=cls.base)
+
+    def setUp(self):
+        self.inputs = Inputs().value("command", "one").files("files", {"a": "1"})
+        self.path = self.receipts.write("step", self.inputs, 1, "log", {})
 
     def rewrite(self, **values):
         write_json(self.path, {**read_json(self.path), **values})
@@ -120,27 +139,106 @@ class Receipt(unittest.TestCase):
         self.assertIsNone(self.receipts.find("step", self.inputs))
 
 
+class Results(unittest.TestCase):
+    def read(self, total=1, info=""):
+        with tempfile.TemporaryDirectory(prefix="native-gate-") as folder:
+            path = Path(folder) / "results.trx"
+            path.write_text(f'<TestRun xmlns="{NAMESPACE[1:-1]}"><UnitTestResult testName="A.B" outcome="Passed" duration="0:0:1" />'
+                            f'<Counters total="{total}" />{info}</TestRun>')
+            return read_results(path)[1]
+
+    def test_of_a_run_that_was_cut_short_do_not_count(self):
+        self.assertEqual([result.name for result in self.read()], ["A.B"])
+        with self.assertRaisesRegex(StepFailed, "stopped before the run was complete"):
+            self.read(info='<RunInfo outcome="Error"><Text>Test Run Aborted.</Text></RunInfo>')
+        with self.assertRaisesRegex(StepFailed, "totals"):
+            self.read(total=2)
+
+    def test_of_a_part_that_was_cut_short_are_no_pass(self):
+        """Also not when it recorded a pass for each of its steps before it was cut short."""
+        with tempfile.TemporaryDirectory(prefix="native-gate-") as folder:
+            gate = mock.Mock(run=Path(folder))
+            for finished, code in ((True, PASSED), (False, FAILED)):
+                write_json(result_path(gate.run, "part"), {"finished": finished, "steps": {"step": {"state": "passed", "seconds": 1}}})
+                summary = Summary(gate)
+                _collect(gate, Part("part", "test", [Step(gate, "step")]), summary)
+                self.assertEqual(summary.code, code)
+
+
+class Probes(unittest.TestCase):
+    def test_are_shared_only_by_builds_that_ask_alike(self):
+        def path(**environment):
+            gate = mock.Mock(domains=["gpu"], rid="osx-arm64")
+            gate.tree.select.return_value = {}
+            gate.tools.describe.return_value = gate.tools.compiler.return_value = "one"
+            with mock.patch.dict(os.environ, environment):
+                return NativeCompile(gate, "native build")._probes({"compiler": digest(NativeCompile.compiler(gate))})
+
+        plain = path()
+        self.assertEqual(plain, path(EDITOR="ed"))
+        for name in ("CFLAGS", "CXXFLAGS", "LDFLAGS", "CPPFLAGS", "CMAKE_PREFIX_PATH", "CMAKE_OSX_ARCHITECTURES", "SDKROOT",
+                     "MACOSX_DEPLOYMENT_TARGET", "CC", "CXX", "CPATH", "LIBRARY_PATH", "PKG_CONFIG_PATH", "DEVELOPER_DIR"):
+            self.assertNotEqual(plain, path(**{name: "other"}), name)
+
+
 class Writers(unittest.TestCase):
-    def test_two_parts_never_share_a_folder_they_write(self):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix="native-gate-")
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_no_part_writes_what_another_one_uses(self):
         first = Part("first", "build", [], writes=["a/bin"])
-        with self.assertRaisesRegex(GateError, "first and second could write"):
-            check_writes([first, Part("second", "test", [], writes=["a/bin/deep"])])
+        for other in ({"writes": ["a/bin/deep"]}, {"reads": ["a/bin"]}):
+            with self.assertRaisesRegex(GateError, "could write a/bin.* while .* uses it"):
+                check_writes([Part("second", "test", [], **other), first])
         check_writes([first, Part("middle", "test", [], needs=["first"]),
                       Part("second", "test", [], needs=["middle"], writes=["a/bin"])])
 
-    def test_a_killed_part_keeps_its_folder_until_its_commands_are_gone(self):
-        with tempfile.TemporaryDirectory(prefix="native-gate-") as name:
-            folder = Path(name)
-            # The command's own child outlives it, as a build does its driver.
-            child = ("import pathlib, signal, time\n"
-                     f"done = pathlib.Path({name!r}, 'done')\n"
-                     "def end(*_):\n    time.sleep(0.5)\n    done.touch()\n    raise SystemExit\n"
-                     f"signal.signal(signal.SIGINT, end)\npathlib.Path({name!r}, 'ready').touch()\ntime.sleep(60)")
-            driver = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(60)"
+    def test_one_run_works_in_a_worktree_until_its_last_part_has_ended(self):
+        with run_lock(self.folder, "one"):
+            with self.assertRaisesRegex(GateError, "Another run"), run_lock(self.folder, "two"):
+                pass
+            with self.assertRaisesRegex(GateError, "two has ended"), part_lock(self.folder, "two"):
+                pass
+            part = part_lock(self.folder, "one")
+            part.__enter__()
+        with self.assertRaisesRegex(GateError, "Another run"), run_lock(self.folder, "two"):
+            pass
+        part.__exit__(None, None, None)
+        with run_lock(self.folder, "two"), self.assertRaisesRegex(GateError, "one has ended"), part_lock(self.folder, "one"):
+            pass
+
+    def test_every_run_with_test_suites_counts_as_a_full_suite(self):
+        checks, suite = Part("checks", "lint", []), Part("gpu-1", "test", [])
+        full = {"exclusive": "full-suite:APKiwiOrg/KhaozEngine", "heavyWork": True}
+        for parts, group in (([checks, checks], {}), ([suite], full), ([checks, suite], full)):
+            with mock.patch("subprocess.run") as run:
+                Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
+            self.assertEqual(run.call_args.args[0], ["build-slot", "job", "--file", str(self.folder / "job.json")])
+            file = read_json(self.folder / "job.json")
+            self.assertEqual((file.pop("name"), file.pop("failFast"), file.pop("parts").keys(), file),
+                             ("native-gate", False, {part.name for part in parts}, group))
+
+    def test_a_command_that_passed_leaves_nothing_running(self):
+        with open(self.folder / "lock", "w", encoding="utf-8") as lock, Children(lock) as children:
+            with children.run(["sh", "-c", "sleep 20 & exit 0"], stdout=subprocess.DEVNULL) as process:
+                self.assertEqual(process.wait(), 0)
+            self.assertFalse(group_exists(process.pid))
+
+    def test_a_killed_part_keeps_the_worktree_until_its_commands_are_gone(self):
+        folder, name = self.folder, str(self.folder)
+        # The command's own child outlives it, as a build does its driver.
+        child = ("import pathlib, signal, time\n"
+                 f"done = pathlib.Path({name!r}, 'done')\n"
+                 "def end(*_):\n    time.sleep(0.5)\n    done.touch()\n    raise SystemExit\n"
+                 f"signal.signal(signal.SIGINT, end)\npathlib.Path({name!r}, 'ready').touch()\ntime.sleep(20)")
+        driver = f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\ntime.sleep(20)"
+        with run_lock(folder, "one"):
             part = subprocess.Popen([sys.executable, "-B", "-c", (
                 "import sys\nfrom pathlib import Path\nfrom native_gate.children import Children\n"
-                "from native_gate.parts import exclusive\n"
-                f"with exclusive(Path({name!r}), ['a/bin']) as locks, Children(locks) as children:\n"
+                "from native_gate.locks import part_lock\n"
+                f"with part_lock(Path({name!r}), 'one') as lock, Children(lock) as children:\n"
                 f"    with children.run([sys.executable, '-c', {driver!r}]) as process:\n        process.wait()")],
                 cwd=ROOT / "scripts", stderr=subprocess.DEVNULL)
             deadline = time.monotonic() + 60
@@ -148,22 +246,13 @@ class Writers(unittest.TestCase):
                 time.sleep(0.02)
             part.kill()
             part.wait()
-            with self.assertRaises(GateError), exclusive(folder, ["a/bin"]):
-                pass
-            while time.monotonic() < deadline:
-                with contextlib.suppress(GateError), exclusive(folder, ["a/bin"]):
-                    break
-                time.sleep(0.02)
-            self.assertTrue((folder / "done").exists())
-
-    def test_two_runs_never_write_one_folder(self):
-        with tempfile.TemporaryDirectory(prefix="native-gate-") as folder:
-            with exclusive(Path(folder), ["a/bin"]):
-                with self.assertRaisesRegex(GateError, "Another run of the gate writes a/bin"):
-                    with exclusive(Path(folder), ["b", "a/bin"]):
-                        pass
-            with exclusive(Path(folder), ["a/bin"]):
-                pass
+        with self.assertRaises(GateError), run_lock(folder, "two"):
+            pass
+        while time.monotonic() < deadline:
+            with contextlib.suppress(GateError), run_lock(folder, "two"):
+                break
+            time.sleep(0.02)
+        self.assertTrue((folder / "done").exists())
 
 
 @unittest.skipUnless(shutil.which("c++"), "no C++ compiler")

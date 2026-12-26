@@ -1,19 +1,20 @@
-"""Receipts of passed steps, each named by a hash of everything the step read."""
+"""Receipts of passed steps, keyed by a hash of all that a step reads."""
 
 from datetime import datetime, timezone
 import json
 import os
 import re
+import threading
 import time
 
 from .tree import digest
 
-FORMAT = 1
+FORMAT = 2
 KEPT = 12
 
 
 class Inputs:
-    """The labelled values and files that decide what a step does."""
+    """What a step reads, as named values and sets of files with their content ids."""
 
     def __init__(self):
         self.values = {}
@@ -27,8 +28,14 @@ class Inputs:
         self.sets[label] = dict(files)
         return self
 
+    def holds(self, path):
+        """Tell whether a path, or a file in a folder that Git names as a whole, is among the files."""
+        return any(path in files or path.endswith("/") and any(name.startswith(path) for name in files)
+                   for files in self.sets.values())
+
     def summary(self):
-        return {**self.values, **{label: {"files": len(files), "set": digest(files)} for label, files in self.sets.items()}}
+        return {**{label: digest(value) for label, value in self.values.items()},
+                **{label: digest(files) for label, files in self.sets.items()}}
 
     @property
     def key(self):
@@ -37,7 +44,7 @@ class Inputs:
 
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}")
     temporary.write_text(json.dumps(value, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary, path)
 
@@ -87,10 +94,6 @@ class Receipts:
     def write(self, step, inputs, seconds, log, data):
         if not self.enabled:
             return None
-        for files in inputs.sets.values():
-            path = self.folder / "sets" / f"{digest(files)}.json"
-            if not path.exists():
-                write_json(path, files)
         path = self.path(step, inputs.key)
         write_json(path, {
             "format": FORMAT, "step": step, "key": inputs.key, "inputs": inputs.summary(),
@@ -108,27 +111,13 @@ class Receipts:
         return sorted(folder.glob("[0-9a-f]*.json"), key=lambda path: path.stat().st_mtime, reverse=True)
 
     def explain(self, step, inputs):
-        """What differs from the step's last pass, for the log."""
+        """Which inputs differ from the step's last pass."""
         if not self.enabled:
             return "receipts are off"
         history = self._history(step)
         last = read_json(history[0]) if history else None
         if not last:
             return "no earlier pass"
-        reasons = []
-        summary = inputs.summary()
-        for label in sorted(summary.keys() | last["inputs"].keys()):
-            now, then = summary.get(label), last["inputs"].get(label)
-            if now == then:
-                continue
-            reason = label
-            if label in inputs.sets and isinstance(then, dict):
-                files = read_json(self.folder / "sets" / f"{then['set']}.json") or {}
-                current = inputs.sets[label]
-                names = sorted(path for path in files.keys() | current.keys() if files.get(path) != current.get(path))
-                more = f" and {len(names) - 3} more" if len(names) > 3 else ""
-                reason = f"{label}: {', '.join(names[:3])}{more}"
-            reasons.append(reason)
-        if reasons:
-            return "changed " + "; ".join(reasons)
-        return "its receipt is older than the branch base" if self.base else "its receipt is damaged"
+        now = inputs.summary()
+        changed = [label for label in sorted(now.keys() | last["inputs"].keys()) if now.get(label) != last["inputs"].get(label)]
+        return f"changed {', '.join(changed)}" if changed else "its receipt is damaged, or older than the branch base"

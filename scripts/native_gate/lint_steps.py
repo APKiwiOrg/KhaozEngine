@@ -20,7 +20,7 @@ class Format(Step):
 
     kind = "lint"
 
-    def inputs(self):
+    def read(self):
         gate = self.gate
         inputs = self.base_inputs(gate.tools.describe(*gate.tools.clang_format(), "--version"))
         files = {path: gate.tree.files[path] for path in self.details["files"]}
@@ -72,7 +72,7 @@ class SourceStep(Step):
 class Parse(SourceStep):
     """Parse a source as a shipping build does. The precompiled headers of the dev preset hide a missing include."""
 
-    def inputs(self):
+    def read(self):
         return self.source_inputs(*self.gate.tools.compiler())
 
     def perform(self, log):
@@ -82,7 +82,7 @@ class Parse(SourceStep):
 
 
 class Tidy(SourceStep):
-    def inputs(self):
+    def read(self):
         gate = self.gate
         inputs = self.source_inputs(gate.tools.describe(*gate.tools.clang_tidy(), "--version"))
         return inputs.value("rules", gate.tree.files["native/.clang-tidy"])
@@ -97,7 +97,7 @@ class Tidy(SourceStep):
 class SignedEnums(SourceStep):
     """Parse a source against public headers whose enums are signed, as MSVC sees them, to find what narrows there."""
 
-    def inputs(self):
+    def read(self):
         return self.source_inputs(*self.gate.tools.compiler())
 
     def perform(self, log):

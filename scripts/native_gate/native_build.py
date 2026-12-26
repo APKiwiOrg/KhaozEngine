@@ -133,6 +133,12 @@ class NativeBuild:
                 current = records.setdefault(record[1], []) if record[2] == "VALID" else None
         return {output: frozenset(files) for output, files in records.items()}
 
+    @property
+    def strangers(self):
+        """Files below the repository that an object read and Git does not hold, those of the build folder aside."""
+        return sorted(path for path in frozenset().union(*self.records.values())
+                      if not os.path.isabs(path) and not path.startswith("native/out/") and path not in self.tree.files)
+
     def files_read(self, unit):
         """Content ids of all a unit read, or None without a dependency record."""
         record = self.records.get(unit.output)

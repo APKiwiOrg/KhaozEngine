@@ -1,40 +1,19 @@
-"""Run the steps of one part under its folder locks and keep a receipt of each pass."""
+"""Run the steps of one part under the worktree's lock and keep a receipt of each pass."""
 
 from concurrent.futures import ThreadPoolExecutor
 import contextlib
-import fcntl
 import os
 import re
 import shutil
-import signal
 import tempfile
 import threading
 import time
 
 from .children import Children
-from .gate import Gate
+from .locks import part_lock
 from .receipts import read_json, write_json
 from .steps import StepFailed, Unfinished
-from .tree import GateError, Tree, digest
-
-
-@contextlib.contextmanager
-def exclusive(folder, names):
-    """Hold a lock for each name, and refuse to wait for one that another run of the gate holds."""
-    folder.mkdir(parents=True, exist_ok=True)
-    held = []
-    try:
-        for name in names:
-            file = open(folder / f"{digest(name)[:24]}.lock", "a+", encoding="utf-8")
-            held.append(file)
-            try:
-                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                raise GateError(f"Another run of the gate writes {name} in this worktree. Wait for it to end") from None
-        yield held
-    finally:
-        for file in held:
-            file.close()
+from .tree import GateError
 
 
 def result_path(run, part):
@@ -86,9 +65,7 @@ def run_part(gate, name, part, make_step):
             result["seconds"] = round(time.monotonic() - started, 1)
             record()
 
-    # The threads of a part would go on with their next steps after an interrupt.
-    signal.signal(signal.SIGINT, lambda *_: os._exit(130))
-    with exclusive(gate.state / "locks", part["writes"]) as locks, _own_temporary_folder(), Children(locks) as gate.children:
+    with part_lock(gate.state, gate.run.name) as lock, _own_temporary_folder(), Children(lock) as gate.children:
         if part["workers"] > 1:
             with ThreadPoolExecutor(part["workers"]) as pool:
                 list(pool.map(run, enumerate(steps, 1)))
@@ -108,19 +85,19 @@ def _write_receipts(gate, passed, make_step):
     """Keep receipts of the passed steps whose inputs are still what the step started with."""
     if not passed or not gate.receipts.enabled:
         return
-    moved = Tree(gate.root).files != gate.tree.files
-    current = Gate(gate.root, gate.options, gate.run.name) if moved else gate
+    moved = gate.tree.moved()
+    gate.forget_outside()
     for step, inputs, result in passed:
-        now = make_step(current, step.describe())
+        now = make_step(gate, step.describe())
         try:
-            before, after = inputs.key, now.inputs().key
-        except GateError as error:
-            before, after = inputs.key, str(error)
-        if before != after:
+            same = now.inputs().key == inputs.key and not any(inputs.holds(path) for path in moved)
+        except GateError:
+            same = False
+        if not same:
             result["reason"] = "an input changed while it ran, so it has no receipt"
             continue
         data = {**result["data"], "outputs": now.stamps()}
-        path = gate.receipts.write(step.name, now.inputs(), result["seconds"], result["log"], data)
+        path = gate.receipts.write(step.name, inputs, result["seconds"], result["log"], data)
         result["receipt"] = path.relative_to(gate.root).as_posix()
 
 

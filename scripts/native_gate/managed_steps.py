@@ -1,5 +1,6 @@
 """Steps that build the managed test projects and run them against the native library of this gate."""
 
+from .projects import INTEROP
 from .rosters import class_of, read_results
 from .steps import Step, StepFailed, python
 
@@ -13,7 +14,7 @@ class ManagedBuild(Step):
 
     kind = "build"
 
-    def inputs(self):
+    def read(self):
         gate = self.gate
         inputs = self.base_inputs(gate.tools.dotnet())
         inputs.value("projects", {project: gate.outputs.inputs(project).key for project in self.details["projects"]})
@@ -31,11 +32,7 @@ class ManagedBuild(Step):
         if stale:
             for project in stale:
                 gate.outputs.forget(project)
-            solution = gate.state / "tests.slnx"
-            gate.projects.write_solution(solution, stale)
-            (gate.root / "local-feed").mkdir(exist_ok=True)
-            self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo",
-                      f"-p:KhaozNativeLibPath={gate.build.folder}")
+            build_projects(self, log, stale, f"-p:KhaozNativeLibPath={gate.build.folder}")
         for project, state in states.items():
             if state == "stale":
                 gate.outputs.save(project)
@@ -55,6 +52,54 @@ class ManagedBuild(Step):
         for project in sorted(projects):
             if gate.build.library not in gate.outputs.native(project):
                 raise StepFailed(f"{project} reads world data and has no native library beside it")
+
+
+class Compile(Step):
+    """Compile projects that no chosen test project builds. Those outside the solution go through their own script."""
+
+    kind = "build"
+
+    @property
+    def _library(self):
+        """The environment that names this gate's library, for projects that would otherwise have to find one."""
+        closures = map(self.gate.projects.closure, self.details["projects"])
+        return {"KhaozNativeLibPath": str(self.gate.build.folder)} if any(INTEROP in closure for closure in closures) else {}
+
+    def read(self):
+        gate = self.gate
+        inputs = self.base_inputs(gate.tools.dotnet(), gate.tools.python(), environment=self._library)
+        return inputs.value("projects", {project: gate.outputs.inputs(project).key for project in self.details["projects"]})
+
+    def reads(self, path):
+        return not self.gate.reached(path).isdisjoint(self.details["projects"])
+
+    def perform(self, log):
+        gate, projects = self.gate, self.details["projects"]
+        if all(map(gate.projects.in_solution, projects)):
+            build_projects(self, log, projects, *(f"-p:{name}={value}" for name, value in self._library.items()))
+            return {}
+        refuse_strangers(gate, projects)
+        lists = {name: log.with_suffix(f".{name}") for name in ("changed", "affected")}
+        lists["changed"].write_text("".join(f"{project}\n" for project in projects), encoding="utf-8")
+        lists["affected"].write_text("", encoding="utf-8")
+        self.call(log, *python("scripts/outside-solution-projects.py", "build", "--changed", lists["changed"],
+                               "--affected", lists["affected"]), environment={**gate.tree.environment, **self._library})
+        return {}
+
+
+def refuse_strangers(gate, projects):
+    if strangers := sorted({path for project in projects for path in gate.projects.strangers(project)}):
+        raise StepFailed(f"MSBuild would compile {', '.join(strangers[:3])}, which Git does not hold")
+
+
+def build_projects(step, log, projects, *options):
+    """Build projects of the solution in one call, through a reduced copy of it."""
+    gate = step.gate
+    refuse_strangers(gate, projects)
+    solution = gate.state / f"{step.name.replace(' ', '-')}.slnx"
+    gate.projects.write_solution(solution, projects)
+    (gate.root / "local-feed").mkdir(exist_ok=True)
+    step.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo", *options)
 
 
 class ManagedTests(Step):
@@ -86,7 +131,7 @@ class ManagedTests(Step):
             return f"{chosen}&({'|'.join(f'FullyQualifiedName~{name}.' for name in classes)})"
         return "&".join([chosen, *(f"FullyQualifiedName!~{name}." for name in self.details.get("without", ()))])
 
-    def inputs(self):
+    def read(self):
         gate, project = self.gate, self.details["project"]
         environment = self._environment()
         inputs = self.base_inputs(gate.tools.dotnet(), environment=environment)
@@ -100,7 +145,12 @@ class ManagedTests(Step):
         inputs.value("known failures", sorted(gate.known_failures.get(suite or self.name, ())))
         if self.details.get("vulkan"):
             inputs.value("graphics", gate.vulkan.files)
+        if not gate.projects.closure(project).isdisjoint(gate.projects.asks_git):
+            inputs.value("files not added to Git", sorted(gate.tree.files.keys() - gate.tree.tracked))
         return inputs
+
+    def reads(self, path):
+        return self.details["project"] in self.gate.reached(path)
 
     def perform(self, log):
         gate, project = self.gate, self.details["project"]

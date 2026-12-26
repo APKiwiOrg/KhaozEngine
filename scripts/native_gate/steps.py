@@ -32,12 +32,23 @@ class Step:
         self.gate = gate
         self.name = name
         self.details = details
+        self._inputs = None
 
     def describe(self):
         return {"type": type(self).__name__, "name": self.name, "details": self.details}
 
     def inputs(self):
+        """What this step reads, as it was when it was first asked."""
+        if self._inputs is None:
+            self._inputs = self.read()
+        return self._inputs
+
+    def read(self):
         raise NotImplementedError
+
+    def reads(self, path):
+        """Tell whether a changed or removed path can change the result."""
+        return self.inputs().holds(path)
 
     def perform(self, log):
         """Run the step and return what a later step needs to know of it."""

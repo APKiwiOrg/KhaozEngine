@@ -89,19 +89,11 @@ def cmake():
         if not target.exists() or target.read_text() != text:
             target.write_text(text)
         records[object_of(source)] = [str(file) for file in files]
-    (folder / "deps.json").write_text(json.dumps(records))
+    (folder / "deps.txt").write_text("".join(
+        f"{output}: #deps {len(files)}, deps mtime 1 (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
+        for output, files in records.items()))
     for path, (_, _, members) in products().items():
         (folder / path).write_text("".join((folder / object_of(source)).read_text() for source in members))
-
-
-def ninja():
-    if ARGUMENTS[1] == "targets":
-        for output, rule in re.findall(r"^build (\S+): (\S+)", Path("build.ninja").read_text(), re.M):
-            print(f"{output}: {rule}")
-    elif ARGUMENTS[1] == "deps":
-        for output, files in json.loads(Path("deps.json").read_text()).items():
-            print(f"{output}: #deps {len(files)}, deps mtime 1 (VALID)")
-            print("".join(f"    {file}\n" for file in files))
 
 
 def ctest():
@@ -125,11 +117,6 @@ def compiler():
     return None
 
 
-def linter(fault):
-    faulty = [path for path in ARGUMENTS if path.endswith((".cpp", ".hpp", ".h")) and fault in Path(path).read_text()]
-    return fail(f"{faulty}: {fault}") if faulty else None
-
-
 def references(project):
     found = [project]
     for item in ET.parse(project).iter("ProjectReference"):
@@ -137,9 +124,10 @@ def references(project):
     return found
 
 
-def dotnet_build(solution):
-    for item in ET.parse(solution).iter("Project"):
-        project = (solution.parent / item.attrib["Path"]).resolve()
+def dotnet_build(built):
+    projects = [built.resolve()] if built.suffix == ".csproj" else [
+        (built.parent / item.attrib["Path"]).resolve() for item in ET.parse(built).iter("Project")]
+    for project in projects:
         texts = {path: path.read_text() for member in references(project) for path in sorted(member.parent.glob("*.cs"))}
         if any("COMPILE_FAULT" in text for text in texts.values()):
             fail(f"{project.name}: error CS0000")
@@ -150,7 +138,7 @@ def dotnet_build(solution):
         (output / f"{project.stem}.dll").write_text(json.dumps({"tests": tests, "code": "".join(texts.values())}))
         for name in re.findall(r"stage (\w+)", project.read_text()):
             library = f"lib{name}{SUFFIX}"
-            (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=")) / library).read_bytes())
+            (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=") or os.environ["KhaozNativeLibPath"]) / library).read_bytes())
 
 
 def selected(test, expression):
@@ -180,15 +168,19 @@ def dotnet_test(library):
     if not tests:
         return print("No test matches the given testcase filter")
     root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
+    seen = set()
     for name, *traits in tests:
         skipped = "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
+        seen.update(() if skipped else traits)
         result = ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
                                outcome="NotExecuted" if skipped else "Failed" if "outcome=Failed" in traits else "Passed")
         ET.SubElement(result, "Message").text = "golden 'one' regressed"
     ET.SubElement(root, "Counters", total=str(len(tests)))
+    if "host=aborts" in seen:
+        ET.SubElement(ET.SubElement(root, "RunInfo", outcome="Error"), "Text").text = "Test host process crashed. Test Run Aborted."
     file = value("/Logger:trx;LogFileName=")
     ET.ElementTree(root).write(Path(value("/ResultsDirectory:")) / file)
-    return fail("tests failed") if any(result.get("outcome") == "Failed" for result in root) else None
+    return fail("the run failed") if seen & {"outcome=Failed", "host=aborts", "host=errors"} else None
 
 
 def dotnet():
@@ -202,8 +194,6 @@ def build_slot():
     if ARGUMENTS[0] != "job":
         return sys.exit(subprocess.run(ARGUMENTS[ARGUMENTS.index("--") + 1:]).returncode)
     parts = json.loads(Path(after("--file")).read_text())["parts"]
-    if "--check" in ARGUMENTS:
-        return None
     running, done = {}, set()
     while len(done) < len(parts):
         for name in parts.keys() - running.keys():
@@ -218,8 +208,7 @@ def build_slot():
 def main():
     with open(os.environ["FIXTURE_CALLS"], "a") as calls:
         calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS}) + "\n")
-    {"cmake": cmake, "ninja": ninja, "ctest": ctest, "c++": compiler, "clang-tidy": lambda: linter("TIDY_FAULT"),
-     "clang-format": lambda: linter("FORMAT_FAULT"), "dotnet": dotnet, "build-slot": build_slot}[NAME]()
+    {"cmake": cmake, "ctest": ctest, "c++": compiler, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
 
 
 if __name__ == "__main__":

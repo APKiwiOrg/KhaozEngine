@@ -123,8 +123,13 @@ class Projects:
                         links.setdefault(self.owner(path), set()).add(pattern)
         return links
 
+    @functools.lru_cache(maxsize=None)
+    def _linking(self, path):
+        """The projects that name a path outside their own folder."""
+        return frozenset(project for project, patterns in self._links.items() if matches(path, patterns))
+
     def _linked(self, project, path):
-        return any(matches(path, self._links.get(member, ())) for member in self.closure(project))
+        return not self._linking(path).isdisjoint(self.closure(project))
 
     @functools.cached_property
     def _outside(self):
@@ -134,22 +139,15 @@ class Projects:
                 if self.owner(path) is None and not path.startswith("native/") and not matches(path, quiet)}
 
     def _lines(self, *patterns, paths, fixed=True):
-        """Lines of code that hold a pattern, from the index and from the changed files on disk."""
+        """Lines of code that hold a pattern."""
         arguments = ["-F" if fixed else "-E", *(part for pattern in patterns for part in ("-e", pattern))]
-        dirty = [path for path in self.tree.dirty if path in self.tree.files and matches(path, paths)]
-        for source, names in (("--cached", [f":(glob){path}" for path in paths]), ("--untracked", dirty)):
-            if not names:
-                continue
-            result = self.tree.git("grep", "-z", "-I", source, *arguments, "--", *names, check=False)
-            if result.returncode not in (0, 1):
-                raise GateError(f"git grep: {result.stderr.decode('utf-8', 'replace').strip()}")
-            for record in result.stdout.split(b"\n"):
-                name, _, line = record.partition(b"\0")
-                path, line = os.fsdecode(name), line.decode("utf-8", "replace").strip()
-                if source == "--cached" and path in self.tree.dirty:
-                    continue
-                if line and not (path.endswith(".cs") and line.startswith(("//", "* "))):
-                    yield path, line
+        found = self.tree.git("grep", "-z", "-I", "--cached", *arguments, "--", *(f":(glob){path}" for path in paths),
+                              passes=(0, 1), literal=False)
+        for record in found.split(b"\n"):
+            name, _, line = record.partition(b"\0")
+            path, line = os.fsdecode(name), line.decode("utf-8", "replace").strip()
+            if line and not (path.endswith(".cs") and line.startswith(("//", "* "))):
+                yield path, line
 
     @functools.cached_property
     def _native_names(self):
@@ -185,6 +183,11 @@ class Projects:
             for name in self._native_names.get(member, ()):
                 domains.update(self.areas.owner(public) for public in {name} | self._interop_types.get(name, set()))
         return frozenset(domains - {None} | ({"core"} if INTEROP in self.closure(project) else set()))
+
+    @functools.cached_property
+    def asks_git(self):
+        """The projects whose code starts Git, which knows a new file only once it is added."""
+        return {self.owner(path) for path, _ in self._lines('"git"', paths=("**/*.cs",))}
 
     def fixtures(self, project):
         return {name for member in self.closure(project) for name in self._native_names.get(member, ())}
@@ -233,76 +236,67 @@ class Projects:
             found.update(names)
         return found
 
-    def affected(self, changed, reach, before):
-        """The test projects a set of changed paths can affect, with the first path that selected each."""
-        reasons = {}
-        for path in sorted(changed):
-            for project in self._readers(path, reach, before):
-                reasons.setdefault(project, path)
-        return reasons
-
-    def callers(self, domains, fixtures=frozenset()):
-        return [project for project in self.tests
-                if domains & self.native_domains(project) or fixtures & self.fixtures(project)]
-
-    def compiles(self, project, path, reach):
-        """Tell whether a file is compiled into a project, linked by it or part of the native code it calls."""
-        if native_only(path):
-            found = None if path.endswith(".md") else reach(path)
-            if found is None:
-                return not path.endswith(".md")
-            return bool(found[0] & self.native_domains(project) or found[1] & self.fixtures(project))
-        if binding := re.fullmatch(r"native/managed/KhaozNative\.(\w+)\.g\.cs", path):
-            return self.areas.domains.get(binding[1].lower(), "core") in self.native_domains(project)
-        owner = self.owner(path)
-        if owner == INTEROP and not path.startswith(("native/managed/", INTEROP)):
-            return False
-        return owner in self.closure(project) or matches(path, SHARED) and path not in BASELINES \
-            or self._linked(project, path)
+    def callers(self, domains, fixtures=frozenset(), among=None):
+        """The projects whose code can call one of the native domains or load one of the native fixtures."""
+        return {project for project in among or self.tests
+                if domains & self.native_domains(project) or fixtures & self.fixtures(project)}
 
     def ignored(self, path):
         """Tell whether the repository's own rules say that no test reads a file."""
         return matches(path, self.scope["ignore"]) and not matches(path, [*self.scope["full"], *self.scope["tooling"]], anywhere=True)
+
+    def tooling(self, path):
+        """Tell whether Product CI runs the script tests, and nothing else, for a file."""
+        return matches(path, self.scope["tooling"], anywhere=True) and not matches(path, self.scope["full"], anywhere=True)
 
     def unplaced(self, path):
         """Tell whether no project, folder or scope rule says who reads a file."""
         rules = [pattern for name in ("full", "ignore", "tooling") for pattern in self.scope[name]]
         return not (path.startswith("native/") or self.owner(path) or matches(path, SHARED) or matches(path, rules, anywhere=True))
 
-    def _readers(self, path, reach, before):
-        if self.unplaced(path):
-            return self.tests
+    def reached(self, path, reach, before):
+        """The projects a changed path can affect. Native code reaches only the test projects that call it."""
         if native_only(path):
             if path.endswith(".md"):
-                return []
+                return set()
             found = reach(path)
             if found is None:
-                return [project for project in self.tests if INTEROP in self.closure(project)]
+                return {project for project in self.tests if INTEROP in self.closure(project)}
             return self.callers(*found)
         if path in BASELINES:
             named = self.baseline_paths(path, before(path))
             if named is not None:
-                return sorted({project for name in named for project in self._readers(name, reach, before)}
-                              if named - set(BASELINES) else set())
+                return {project for name in named - set(BASELINES) for project in self.reached(name, reach, before)}
         if matches(path, SHARED):
-            return self.tests
+            return set(self.graph)
         if binding := re.fullmatch(r"native/managed/KhaozNative\.(\w+)\.g\.cs", path):
-            return self.callers({self.areas.domains.get(binding[1].lower(), "core")})
+            return self.callers({self.areas.domains.get(binding[1].lower(), "core")}, among=self.graph)
         owner = self.owner(path)
         if owner == INTEROP and not path.startswith(("native/managed/", INTEROP)):
             owner = None
         named = self._named_scripts.get(path, set())
-        readers = {project for project in self.tests
+        readers = {project for project in self.graph
                    if (owner and owner in self.closure(project)) or named & self.closure(project) or self._linked(project, path)}
         if path.endswith(PROJECT_FILES):
             readers.add(ARCHITECTURE)
-        if owner or path.startswith("native/"):
-            return sorted(readers)
-        if matches(path, self.scope["full"], anywhere=True):
+        if not owner and not path.startswith("native/") and matches(path, self.scope["full"], anywhere=True):
             # Code reads such a file by its name or lists its folder, and both end a string literal.
             folder = posixpath.basename(posixpath.dirname(path))
             names = [f'{posixpath.basename(path)}"', *([f'{folder}"', f'{folder}/"'] if folder else [])]
             sources = {self.owner(source) for source, _ in self._lines(*names, paths=("**/*.cs",))}
             readers |= {project for project in self.tests if sources & self.closure(project)}
-            return sorted(readers) or self.tests
-        return sorted(readers)
+            return readers or set(self.tests)
+        return readers
+
+    def strangers(self, project):
+        """Sources that MSBuild would compile into a project or its references and that Git does not hold."""
+        found = []
+        for member in self.closure(project):
+            top = "native/managed" if member == INTEROP else posixpath.dirname(member)
+            for base, folders, names in os.walk(self.tree.root / top):
+                folder = os.path.relpath(base, self.tree.root)
+                folders[:] = [name for name in folders if name not in ("bin", "obj") and not name.startswith(".")
+                              and posixpath.join(folder, name) not in self._folders]
+                found += [path for path in (posixpath.join(folder, name) for name in names if name.endswith(".cs"))
+                          if path not in self.tree.files]
+        return sorted(found)

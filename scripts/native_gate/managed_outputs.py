@@ -10,7 +10,6 @@ from .receipts import Inputs, read_json, write_json
 from .tools import result_environment
 from .tree import GateError
 
-LIBRARY_SUFFIXES = (".dylib", ".so")
 CONFIGURATION = "Release"
 
 
@@ -72,8 +71,9 @@ class ManagedOutputs:
 
     def native(self, project):
         """The code identity, in this gate's build, of each native file that stands beside a project."""
+        built = self.gate.build.identities
         staged = self.record(project).get("staged")
-        return None if staged is None else {product: self.gate.build.identities.get(product) for product in staged.values()}
+        return None if staged is None else {product: built.get(product) for product in staged.values()}
 
     def restage(self, project):
         """Replace the native files of an output that is otherwise current, as the build's staging target would."""
@@ -101,15 +101,3 @@ class ManagedOutputs:
 
     def forget(self, project):
         self._record_path(project).unlink(missing_ok=True)
-
-    def require_newer(self, project):
-        """Forget an output with a source written after its library. The fault tool goes by time and refuses it."""
-        gate = self.gate
-        folder = gate.root / (self.record(project).get("folder") or "missing")
-        for path in gate.projects.inputs(project):
-            owner = gate.projects.owner(path)
-            if path.endswith(".cs") and owner:
-                library = stamp(folder / f"{Path(owner).stem}.dll")
-                if library and (gate.root / path).stat().st_mtime_ns > library[1]:
-                    self.forget(project)
-                    return

@@ -1,14 +1,18 @@
 """Which test projects and GPU suites a change needs, and the parts a long one runs in."""
 
+import functools
 import posixpath
 import re
 
 from . import managed_steps
 from .managed_steps import ORDINARY, REGISTERED
+from .native_build import native_only
 from .receipts import read_json, write_json
 from .rosters import class_of
 from .tools import cache_folder
 
+# The list of registered native test projects and the script that reads it.
+REGISTRY = {"native/ci/managed-tests.txt", "native/scripts/run-managed-tests.py"}
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
 # A suite that takes longer runs in parts of about this many seconds.
@@ -27,34 +31,37 @@ GOLDENS = ("FullyQualifiedName~KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3
            "|FullyQualifiedName~MaterialAnisotropyGoldenTests.Golden3D_MaterialAnisotropy")
 
 
-def affected_projects(gate):
-    reach = None if gate.build.configured else (lambda path: (set(), set()))
-    return gate.projects.affected(gate.changed, reach or gate.reach, gate.before)
-
-
 def measured(gate, name):
     """Times of this worktree, and those of others for what never ran here."""
     return {**(read_json(cache_folder() / name) or {}), **(read_json(gate.state / name) or {})}
 
 
 class Suites:
-    def __init__(self, gate, timings, leave_out):
+    """The managed, GPU and compile steps of a plan. A wide plan takes all of them."""
+
+    def __init__(self, gate, timings, notes, wide):
         self.gate = gate
         self.timings = timings
-        self.leave_out = leave_out
+        self.notes = notes
+        self.wide = wide
         self.sharded = {}
 
-    def _projects(self):
-        """The affected test projects whose native domains this build holds."""
+    @functools.cached_property
+    def reached(self):
+        """The projects the change can affect, tests or not."""
         gate = self.gate
-        selected = []
-        for project in sorted(affected_projects(gate)):
-            missing = gate.projects.native_domains(project) - {"core"} - set(gate.build.domains)
-            if missing:
-                self.leave_out(f"{project}: it can call {', '.join(sorted(missing))}, left out by --domains", by_request=True)
-            else:
-                selected.append(project)
-        return selected
+        if self.wide:
+            return set(gate.projects.graph)
+        return set().union(*(gate.reached(path) for path in gate.changed))
+
+    def _names_script(self, *scripts):
+        """Tell whether the branch changed one of the scripts or what they use."""
+        return any(not self.gate.changed.isdisjoint(self.gate.references.closure(script)) for script in scripts)
+
+    def _missing(self, project):
+        """The native domains a project can call and --domains left out."""
+        needed = self.gate.projects.native_domains(project) - {"core"}
+        return needed - set(self.gate.build.domains) if needed else set()
 
     def _tests(self, name, project, choice, environment, suite=None, **details):
         details = {key: value for key, value in {**details, "suite": suite}.items() if value}
@@ -63,45 +70,85 @@ class Suites:
     def managed(self):
         gate = self.gate
         steps = []
-        for project in self._projects():
+        registry = not gate.changed.isdisjoint(REGISTRY)
+        for project in gate.projects.tests:
+            registered = project in gate.projects.registered
+            suite = gate.projects.suites.get(project, "managed")
+            native = registered and (registry or project in self.reached or gate.rosters.changed(suite))
+            ordinary = project in self.reached and (not registered or gate.projects.in_solution(project))
+            if (native or ordinary) and (missing := self._missing(project)):
+                self.notes.partial.append(f"{project}: --domains left out {', '.join(sorted(missing))}, which it can call")
+                continue
             short = posixpath.basename(project).removesuffix(".csproj").removeprefix("KhaozEngine.")
-            if project in gate.projects.registered:
-                steps += self._split(f"{short} native", project, REGISTERED, {"KE_NATIVE_TESTS": "1"},
-                                     gate.projects.suites.get(project, "managed"), 1)
-            if project not in gate.projects.registered or gate.projects.in_solution(project):
+            if native:
+                steps += self._split(f"{short} native", project, REGISTERED, {"KE_NATIVE_TESTS": "1"}, suite, 1)
+            if ordinary:
                 steps += self._split(f"{short} ordinary", project, ORDINARY, {"KE_NATIVE_TESTS": None}, None, 1)
         return steps
 
+    def compile(self, tested):
+        """Compile what the change reaches and no test step builds. The projects outside the solution go one by one."""
+        gate = self.gate
+        built = set().union(*(gate.projects.closure(project) for project in tested))
+        rest = sorted(self.reached - built)
+        inside = [project for project in rest if gate.projects.in_solution(project)]
+        outside = [project for project in rest if not gate.projects.in_solution(project)]
+        if not gate.options.final:
+            changed = {gate.projects.owner(path) for path in gate.changed if not native_only(path)}
+            later = [project for project in outside if project not in changed]
+            outside = [project for project in outside if project in changed]
+            if later:
+                self.notes.later.append(f"{len(later)} projects outside the solution use changed code")
+        steps = [managed_steps.Compile(gate, "compile", projects=inside)] if inside else []
+        return steps + [managed_steps.Compile(gate, f"compile {project}", projects=[project]) for project in outside]
+
     def gpu(self):
         gate = self.gate
-        built = {"gpu", "render"} <= set(gate.build.domains)
-        render, candidate = (built and any(gate.projects.compiles(project, path, gate.reach) for path in gate.changed)
-                             for project in (RENDER, VULKAN))
         steps = []
-        if render and gate.rid.startswith("osx-"):
-            steps += self._split("Metal renderer", RENDER, gate.projects.gpu_filter("metal-native"), METAL,
-                                 "metal-native-renderer", 2)
-            steps.append(self._tests("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}))
-            # The window classes open real windows on this desktop.
-            steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
-                                     {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
-        if (render or candidate) and not gate.vulkan:
-            self.leave_out("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
+
+        def runs(project, *suites):
+            return (project in self.reached or any(map(gate.rosters.changed, suites))
+                    or bool(suites) and self._names_script("scripts/gpu-test-shards.py"))
+
+        chosen = {suite: runs(project, suite) for project, suite in (
+            (RENDER, "metal-native-renderer"), (RENDER, "vulkan-native-renderer"), (RENDER, "managed-gpu-render-faults"),
+            (VULKAN, "managed-gpu"), (VULKAN, "managed-gpu-wait"))}
+        plain = runs(RENDER)
+        if not (plain or any(chosen.values())):
             return steps
-        if render:
+        if missing := {"gpu", "render"} - set(gate.build.domains):
+            self.notes.partial.append(f"GPU suites: --domains left out {', '.join(sorted(missing))}")
+            return steps
+        if gate.rid.startswith("osx-"):
+            if chosen["metal-native-renderer"]:
+                steps += self._split("Metal renderer", RENDER, gate.projects.gpu_filter("metal-native"), METAL,
+                                     "metal-native-renderer", 2)
+            if plain:
+                steps.append(self._tests("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}))
+                # The window classes open real windows on this desktop.
+                steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
+                                         {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
+        if not gate.vulkan:
+            if plain or any(suite != "metal-native-renderer" for suite, wanted in chosen.items() if wanted):
+                self.notes.partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
+            return steps
+        if chosen["vulkan-native-renderer"]:
             steps += self._split("Vulkan renderer", RENDER, gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
                                  "vulkan-native-renderer", 4, vulkan=True)
+        if plain:
             steps.append(self._tests("Vulkan managed goldens", RENDER, GOLDENS, {**VULKAN_SYNC, "KE_RENDERER": "managed"},
                                      vulkan=True))
+        if chosen["managed-gpu-render-faults"]:
             faults = sorted({class_of(name) for name in gate.rosters.required("managed-gpu-render-faults")})
             steps += self._split("Vulkan renderer faults", RENDER, "|".join(f"FullyQualifiedName~{name}." for name in faults),
                                  {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}, "managed-gpu-render-faults", 2,
                                  vulkan=True, loader="khaoz_gpu_wait_fixture")
-        if candidate:
-            shared = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
-            environment = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_VALIDATION": "sync"}
+        shared = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
+        environment = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_VALIDATION": "sync"}
+        if chosen["managed-gpu"]:
             steps.append(self._tests("Vulkan candidate", VULKAN, "Category=Native&VulkanFixture!=Required", environment,
                                      "managed-gpu", **shared))
+        if chosen["managed-gpu-wait"]:
             steps.append(self._tests("Vulkan candidate waits", VULKAN, "Category=Native&VulkanFixture=Required",
                                      {**environment, "KE_VULKAN_VALIDATION": "1"}, "managed-gpu-wait",
                                      loader="khaoz_gpu_wait_fixture", **shared))

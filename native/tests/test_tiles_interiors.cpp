@@ -513,8 +513,9 @@ TEST_SUITE("tiles_interiors") {
     TEST_CASE("AHeightThatIsNotANumberHasNoEncoding") {
         constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
         const khaoz::fp::FpScope scope;
-        constexpr std::array<vec3, 3> corners{{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}}};
-        constexpr std::array<std::int32_t, 3> triangle{0, 1, 2};
+        // Static, because GCC 14 gives the lambda its own copy of a local constexpr array, which the mesh outlives.
+        static constexpr std::array<vec3, 3> corners{{{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F, 1.0F}}};
+        static constexpr std::array<std::int32_t, 3> triangle{0, 1, 2};
         const auto encoded = [&](const test::product_input& world) {
             const auto interiors = built(world);
             REQUIRE(interiors->volumes.size() == 2);

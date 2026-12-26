@@ -45,7 +45,7 @@ public sealed partial class Scene3D
         try { _publishedResourceMeshes.Add(published); return published; }
         catch { DetachUploadedResource(published, null); throw; }
     }
-    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(GltfMesh source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
@@ -53,13 +53,14 @@ public sealed partial class Scene3D
         => PublishMesh(SceneUploadPublication.From(source), vertices, normals, indices, material, outline,
             splatMaterial, alphaCutoff, tileGroundMaterial, shadowCutout, meshOrder, tileGroundProgram, nativeUpload);
 
-    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer vertices, IGpuBuffer normals, IGpuBuffer indices,
+    MeshHandle PublishMesh(SceneUploadPublication source, IGpuBuffer? vertices, IGpuBuffer? normals, IGpuBuffer? indices,
         IGpuResourceSet? material, IGpuResourceSet? outline, int splatMaterial = -1, float alphaCutoff = 0,
         int tileGroundMaterial = -1, IGpuResourceSet? shadowCutout = null, long meshOrder = 0,
         TileGroundProgram tileGroundProgram = TileGroundProgram.Plain,
         NativeSceneAssets.MeshUpload nativeUpload = default)
     {
         ArgumentNullException.ThrowIfNull(source.Coverage);
+        int previousSlotCount = _slots.SlotCount;
         int index = _slots.Alloc(out int generation, meshOrder);
         bool extended = _nativeRenderer is null
             ? _model.UsesExtendedMaterial(material)
@@ -82,7 +83,8 @@ public sealed partial class Scene3D
         {
             _coverageUploads.Remove((index, generation));
             if (index < _meshes.Count) _meshes[index] = null;
-            _slots.Free(index, generation);
+            if (_nativeRenderer is null) _slots.Free(index, generation);
+            else _slots.CancelUnpublished(index, previousSlotCount);
             throw;
         }
     }

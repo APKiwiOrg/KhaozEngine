@@ -66,6 +66,21 @@ namespace KhaozEngine.Render3D
             return !_free[index] && _generations[index] == generation;
         }
 
+        internal void CancelUnpublished(int index, int previousSlotCount)
+        {
+            if (index == previousSlotCount)
+            {
+                _generations.RemoveAt(index);
+                _free.RemoveAt(index);
+                _allocationOrders.RemoveAt(index);
+            }
+            else
+            {
+                _free[index] = true;
+                _freeList.Push(index);
+            }
+        }
+
         /// <summary>
         /// Free the slot named by <paramref name="index"/>/<paramref name="generation"/>: bump its generation
         /// (invalidating any outstanding handle) and push it to the free-list for reuse. Throws

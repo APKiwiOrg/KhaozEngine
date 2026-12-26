@@ -95,6 +95,46 @@ public sealed class MapFootprintCellRangeTests
         Assert.Equal((MapAcquireStatus.CapacityExceeded, new MapSceneCapacity("MaxPageMetadataChecks", 2, 1)), (refused.Status, refused.Capacity));
     }
 
+    [Fact]
+    public void Fewer_checks_reveal_the_refusal_of_a_larger_allowance()
+    {
+        MapSpaceFootprint[] map = [Cells("a", Anchor), Cells("far", new("huge", 67108864, 0), 2)];
+        var limited = new MapQueryLimits(MaxPageReads: 1);
+        var limitedRow = new Case(Window(2.25f, 3.25f, 2.75f, 3.75f, limited), "", "", 0, map);
+        Outcome fullWalk = Run(limitedRow, true, new() { EveryFootprintCellForTests = true });
+        Assert.Equal((MapAcquireStatus.CapacityExceeded, new MapSceneCapacity("MaxPageMetadataChecks", 1026, 1025)),
+            (fullWalk.Status, fullWalk.Capacity));
+        Outcome nearLimited = Run(limitedRow, true, new());
+        Assert.Equal(MapAcquireStatus.NotRepresentable, nearLimited.Status);
+
+        var defaultRow = limitedRow with { Scope = Window(2.25f, 3.25f, 2.75f, 3.75f) };
+        Outcome nearDefault = Run(defaultRow, true, new());
+        Outcome fullDefault = Run(defaultRow, true, new() { EveryFootprintCellForTests = true });
+        Assert.Equal(MapAcquireStatus.NotRepresentable, fullDefault.Status);
+        Assert.Equal((fullDefault.Status, fullDefault.Detail, fullDefault.Capacity),
+            (nearDefault.Status, nearDefault.Detail, nearDefault.Capacity));
+    }
+
+    [Fact]
+    public void Footprint_outside_the_window_is_not_enumerated()
+    {
+        MapLatticeFrame frame = MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ };
+        MapExactRect window = new(new(2, 1), new(3, 1), new(3, 1), new(4, 1));
+        MapSpaceFootprint outside = Cells("outside", Slot(9, 9)) with { SlotCells = new ThrowingCellList() };
+        MapSpaceFootprint touching = Cells("touching", Anchor) with { SlotCells = new ThrowingCellList() };
+
+        Assert.Empty(MapFootprintCellRange.Near(frame, outside, window, null));
+        Assert.Throws<InvalidOperationException>(() => MapFootprintCellRange.Near(frame, touching, window, null));
+    }
+
+    sealed class ThrowingCellList : IReadOnlyList<int>
+    {
+        public int Count => throw new InvalidOperationException();
+        public int this[int index] => throw new InvalidOperationException();
+        public IEnumerator<int> GetEnumerator() => throw new InvalidOperationException();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

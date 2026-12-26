@@ -11,17 +11,21 @@ internal static class MapFootprintCellRange
 {
     /// <summary>The near cells of a footprint in an effective world, or every cell of a posed lattice.</summary>
     internal static IReadOnlyList<int> Near(MapEffectiveContext context, MapSpaceFootprint footprint, MapExactRect window,
-        MapAcquisitionWork? work) =>
-        context.Transform(MapPrefabChildKind.Surface, footprint.Lattice.SurfaceId) is null
+        MapAcquisitionWork? work)
+    {
+        if (work is { EveryFootprintCellForTests: true }) return footprint.SlotCells;
+        return context.Transform(MapPrefabChildKind.Surface, footprint.Lattice.SurfaceId) is null
             ? Near(context.Surface(footprint.Lattice.SurfaceId).Frame, footprint, window, work) : footprint.SlotCells;
+    }
 
     /// <summary>The near cells in the footprint's own order, or every cell unless its whole slot is representable.</summary>
     internal static IReadOnlyList<int> Near(MapLatticeFrame frame, MapSpaceFootprint footprint, MapExactRect window,
         MapAcquisitionWork? work)
     {
+        if (work is { EveryFootprintCellForTests: true }) return footprint.SlotCells;
         MapExactValue unit = frame.CellUnitMetres.Exact();
         var (_, slotX, slotZ) = footprint.Lattice;
-        if (work is { EveryFootprintCellForTests: true } || !Representable(slotX, unit) || !Representable(slotZ, unit))
+        if (!Representable(slotX, unit) || !Representable(slotZ, unit))
             return footprint.SlotCells;
         var (firstX, lastX) = Touching(window.MinX, window.MaxX, unit);
         var (firstZ, lastZ) = Touching(window.MinZ, window.MaxZ, unit);

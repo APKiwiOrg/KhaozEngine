@@ -273,7 +273,8 @@ publishes no acquired content and disposes the session.
 
 The bound preflight visits only the footprint cells that can touch the request, so a footprint elsewhere on the map costs
 no walk over its cells. An effective acquisition charges one metadata check for each visited cell against a budget of its
-own with the same allowance. A footprint on a posed surface is visited cell by cell. So is a footprint whose slot may reach
+own with the same allowance. A lower count lets an acquisition go on to the answer that a larger allowance gives,
+which can be a later refusal. A footprint on a posed surface is visited cell by cell. So is a footprint whose slot may reach
 past exact values, because such a cell refuses the acquisition wherever it lies.
 
 Effective prefab composition opens one native session per pose group beside its generated part and admits

@@ -2004,29 +2004,34 @@ range of plants, their bounds, the range of their roots, the heights their motio
 call hands over the whole batch, and nothing in it says who packed the bytes. Native keeps the order and refuses a range
 past the plants, an empty patch, a value that is not finite, and casting patches that share a plant or do not ascend.
 The key is a number the scene gives its batches in turn.
+A batch can stand at an anchor of three whole coordinates in metres. A flag says so, its plants are then relative to the
+anchor, and a batch without the flag that states one is refused. The block of 256 bytes that tells the anchor to the
+shaders and the set that binds it leave with the batch.
 Render3D creates the batch while it prepares the first view that submits it, and lets its own copy go then. The GPU
 buffer and the rest transforms of the casting plants are the only copies from there. The spheres of the casting plants and
 their rows for the lamps come from those transforms in a later record, once their meshes are there. A batch
 the device has no room for keeps the copy of Render3D, stays out of the frame with a logged error and is tried again by
 the next view. Unpublishing drops the key at once and keeps the plants until the host releases the token. A record
 finds only meshes, skins and foliage batches that stood when its frame was prepared, so a key that moved to another one
-in between draws nothing. A staged mesh stands from its publication, however long ago it was begun.
+in between draws nothing. What was staged stands from its publication, however long ago it was begun.
 
 A rigid mesh takes one water domain, which `khaoz_assets_mesh_attach_water_domain` uploads into a structured buffer
 beside its streams. It has no kind, key or token of its own and leaves with the mesh. Native checks the size, the header
 and the triangle count, and Render3D checks the points. A second domain is refused with `DUPLICATE_KEY`, and a domain
 the device refuses leaves the mesh as it was.
 
-A texture, a texture array, a material that glows, a ground material and a rigid mesh of any program can also be made over
-many frames. `khaoz_assets_staged_begin` takes the
+A texture, a texture array, a material that glows, a ground material, a rigid mesh of any program and a foliage batch can
+also be made over many frames. `khaoz_assets_staged_begin` takes the
 descriptor of the create call with null streams and makes every buffer and image at once, so a device without room refuses
 there. `khaoz_assets_staged_write` writes the next bytes of one stream, front to back, and refuses a range that starts
 anywhere else. The host keeps the budgets and picks the size of each range. A texture without smaller levels is an ordinary
 one after its last texel. The levels of the others come from a transfer: `khaoz_assets_staged_submit` generates them for a
 list of written textures and signals a fence, and `khaoz_assets_staged_ready` polls it without waiting.
 A texture array takes its layers in turn, each with every level from the base down, and is an ordinary one after its last texel.
-`khaoz_assets_staged_publish` gives a mesh its key and its material, a material its textures, and a ground material its key
-and its arrays. A ground material that is refused there keeps its written params for the next try. A stream that is not finished is
+`khaoz_assets_staged_publish` gives a mesh its key and its material, a material its textures, a ground material its key
+and its arrays, and a foliage batch its key. What is refused there keeps its written bytes for the next try. A foliage batch
+hands over its patches at the start, takes its plants as they come, each held to finite values, and counts no instance
+upload in a frame, because the host already counted the bytes of each update. A stream that is not finished is
 refused with `INCOMPLETE`, which names the stream and both byte counts. The bounds of a mesh come from its written
 vertices, bit for bit as in the create call. Until then no frame, material or mesh can name the asset. A cancel is an
 ordinary release, which the host defers past the submissions that wrote it. `khaoz_assets_stream_read` copies a stream of a

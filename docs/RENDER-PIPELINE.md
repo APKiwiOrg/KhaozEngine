@@ -180,8 +180,9 @@ scene's retire queue. Pixels are held from decode until the first upload, then o
 
 An admitted upload (`Scene3D.PrepareResourceUpload`) takes its references from the same table. The state machine in
 `SceneResourceUpload` keeps the budgets, the reservation and the order of the writes, and hands every range of bytes to a
-`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh and its
-ground in the native renderer, where nothing draws them before their publication, and creates no managed object. A texture or
+`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh, its
+ground and its plants in the native renderer, where nothing draws them before their publication, and creates no managed
+object. A texture or
 a ground material that such an upload made has no managed twin, so its slot in the scene's list is empty and its native token
 stands for it.
 

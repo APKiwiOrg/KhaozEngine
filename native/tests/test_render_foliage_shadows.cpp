@@ -104,7 +104,10 @@ class grove {
                                                    static_cast<uint32_t>(plants.instances.size()),
                                                    static_cast<uint32_t>(std::span{plants.instances}.size_bytes()),
                                                    static_cast<uint32_t>(plants.patches.size()),
-                                                   static_cast<uint32_t>(std::span{plants.patches}.size_bytes())};
+                                                   static_cast<uint32_t>(std::span{plants.patches}.size_bytes()),
+                                                   0,
+                                                   0,
+                                                   {}};
         khaoz_render_resource_token token{};
         ok(khaoz_assets_foliage_batch_create(scene_.renderer, &desc, &token, nullptr));
         return token;
@@ -227,16 +230,24 @@ TEST_SUITE("RenderFoliageShadows") {
     TEST_CASE("TheRestPoseKeepsTheTransformsOfTheCastingPlants") {
         planting plants;
         plants.casting(shrub, {1, 2}).silent(shrub, {3}).casting(fern, {4});
-        const foliage_rest_pose rest{plants.patches, std::as_bytes(std::span{plants.instances})};
-        REQUIRE(rest.plants().size() == 3);
-        CHECK(rest.first(0) == 0);
-        CHECK(rest.first(2) == 2);
-        for (const auto [plant, instance] : {std::array{0U, 0U}, std::array{1U, 1U}, std::array{2U, 3U}})
-            CHECK(std::ranges::equal(rest.plants()[plant], std::span{plants.instances[instance]}.first<16>()));
+        const auto instances = std::as_bytes(std::span{plants.instances});
+        // The shorter pieces end inside a transform and inside what follows it.
+        for (const std::size_t piece : {std::size_t{20}, instances.size()}) {
+            foliage_rest_pose rest{plants.patches};
+            for (std::size_t offset = 0; offset < instances.size(); offset += piece)
+                rest.add(plants.patches, offset, instances.subspan(offset, std::min(piece, instances.size() - offset)));
+            REQUIRE(rest.plants().size() == 3);
+            CHECK(rest.first(0) == 0);
+            CHECK(rest.first(2) == 2);
+            for (const auto [plant, instance] : {std::array{0U, 0U}, std::array{1U, 1U}, std::array{2U, 3U}})
+                CHECK(std::ranges::equal(rest.plants()[plant], std::span{plants.instances[instance]}.first<16>()));
+        }
 
         planting grass;
         grass.silent(shrub, {1});
-        CHECK(foliage_rest_pose(grass.patches, std::as_bytes(std::span{grass.instances})).plants().empty());
+        foliage_rest_pose bare{grass.patches};
+        bare.add(grass.patches, 0, std::as_bytes(std::span{grass.instances}));
+        CHECK(bare.plants().empty());
     }
 
     TEST_CASE("TheCasterIndexAnswersWhatAWalkOverEveryCasterAnswers") {

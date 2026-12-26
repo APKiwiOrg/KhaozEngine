@@ -79,6 +79,8 @@ void staged_asset_store::write(resource_token token, const khaoz_assets_write_de
             range.offset);
     if (stream->name == KHAOZ_ASSETS_STREAM_PARAMS && asset_kind(token) == KHAOZ_ASSETS_MATERIAL)
         require_glow(bytes, range.offset, asset.material);
+    if (stream->name == KHAOZ_ASSETS_STREAM_INSTANCES)
+        asset.plants.add(range.offset, bytes);
     if (stream->name == KHAOZ_ASSETS_STREAM_TEXELS)
         write_texels(asset.image, range.offset, bytes);
     else
@@ -179,9 +181,11 @@ void staged_asset_store::release_transfer(resource_token token) {
 }
 
 void staged_asset_store::abandon() noexcept {
-    for (auto& [_, asset] : assets_)
+    for (auto& [_, asset] : assets_) {
         for (auto& stream : asset.streams)
             stream.buffer.abandon();
+        asset.plants.abandon();
+    }
     for (auto& [_, transfer] : transfers_) {
         transfer.commands.abandon();
         transfer.fence.abandon();

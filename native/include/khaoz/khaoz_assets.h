@@ -95,7 +95,9 @@ enum khaoz_assets_field {
     KHAOZ_ASSETS_BYTES = 50,
     KHAOZ_ASSETS_BYTE_COUNT = 51,
     KHAOZ_ASSETS_REFERENCE = 52,
-    KHAOZ_ASSETS_WATER_DOMAIN_BYTES = 53 /* Of a staged mesh. The call that attaches a domain names VERTEX_BYTES. */
+    KHAOZ_ASSETS_WATER_DOMAIN_BYTES = 53, /* Of a staged mesh. The call that attaches a domain names VERTEX_BYTES. */
+    KHAOZ_ASSETS_FLAGS = 54,
+    KHAOZ_ASSETS_ANCHOR = 55
 };
 
 /* All asset reasons set renderer, device and block_kind (khaoz_assets_kind, or 0 when unknown). */
@@ -248,6 +250,10 @@ typedef struct khaoz_assets_foliage_patch {
     uint32_t reserved;
 } khaoz_assets_foliage_patch;
 
+enum khaoz_assets_foliage_flags {
+    KHAOZ_ASSETS_FOLIAGE_ANCHORED = 1u << 0u /* The plants and the bounds of the patches are relative to the anchor. */
+};
+
 /* Placed foliage with everything its draws and shadows read. Neither the instances nor the patches are reordered. */
 /* The casting patches ascend and share no instance. */
 typedef struct khaoz_assets_foliage_batch_desc {
@@ -262,6 +268,9 @@ typedef struct khaoz_assets_foliage_batch_desc {
     uint32_t instance_bytes;                   /* instance_count times KHAOZ_ASSETS_FOLIAGE_INSTANCE_BYTES. */
     uint32_t patch_count;                      /* Nonzero. */
     uint32_t patch_bytes;                      /* patch_count times sizeof(khaoz_assets_foliage_patch). */
+    uint32_t flags;                            /* khaoz_assets_foliage_flags. */
+    uint32_t reserved;
+    int64_t anchor[3]; /* Where an anchored batch stands, in whole metres. Zero for any other. */
 } khaoz_assets_foliage_batch_desc;
 
 typedef struct khaoz_assets_material_desc {
@@ -361,22 +370,25 @@ enum khaoz_assets_stream {
     KHAOZ_ASSETS_STREAM_PARAMS = 5,
     /* A texture: pixel_bytes of level zero. A texture array: its layers in turn, each with every level from the base */
     /* down. */
-    KHAOZ_ASSETS_STREAM_TEXELS = 6
+    KHAOZ_ASSETS_STREAM_TEXELS = 6,
+    KHAOZ_ASSETS_STREAM_INSTANCES = 7 /* A foliage batch: instance_bytes. */
 };
 
 /* An asset whose bytes come later. The descriptor of its kind is the one of its create call with null streams, and */
 /* a zero caller_key and zero references, which come with the publication. A transfer has no descriptor. The caller */
 /* supplies every level of a texture array. */
 typedef struct khaoz_assets_staged_desc {
-    uint32_t size;               /* sizeof(khaoz_assets_staged_desc), in bytes. */
-    uint32_t version;            /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    uint32_t kind;               /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH, TEXTURE_ARRAY, GROUND_MATERIAL or TRANSFER. */
+    uint32_t size;    /* sizeof(khaoz_assets_staged_desc), in bytes. */
+    uint32_t version; /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
+    uint32_t
+        kind; /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH, TEXTURE_ARRAY, GROUND_MATERIAL, FOLIAGE_BATCH or TRANSFER. */
     uint32_t water_domain_bytes; /* The size of the water domain of a mesh, or zero. */
     const khaoz_assets_texture_desc* texture;
     const khaoz_assets_material_desc* material;
     const khaoz_assets_mesh_desc* mesh;
     const khaoz_assets_texture_array_desc* texture_array;
     const khaoz_assets_ground_material_desc* ground_material;
+    const khaoz_assets_foliage_batch_desc* foliage_batch; /* Its patches are copied at once. */
 } khaoz_assets_staged_desc;
 
 /* The next bytes of one stream. They are borrowed only for the call. */
@@ -542,10 +554,10 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_ren
                                                                        khaoz_render_resource_token batch,
                                                                        khaoz_render_refusal* refusal);
 
-/* Start an asset whose bytes come in later calls. Nothing draws it or refers to it before it is finished. A mesh and */
-/* a material of either kind finish with their publication. A texture array finishes with its last texel. So does a */
-/* texture without smaller levels, and any other one with the submission of them. It is then an ordinary texture. */
-/* khaoz_assets_release cancels an asset at any point. */
+/* Start an asset whose bytes come in later calls. Nothing draws it or refers to it before it is finished. A mesh, a */
+/* material of either kind and a foliage batch finish with their publication. A texture array finishes with its last */
+/* texel. So does a texture without smaller levels, and any other one with the submission of them. It is then an */
+/* ordinary texture. khaoz_assets_release cancels an asset at any point. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_begin(khaoz_renderer_token renderer,
                                                             const khaoz_assets_staged_desc* desc,
                                                             khaoz_render_resource_token* asset,

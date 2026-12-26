@@ -51,7 +51,10 @@ struct batch_request {
                 static_cast<uint32_t>(instances.size()),
                 sizeof(instances),
                 static_cast<uint32_t>(patches.size()),
-                sizeof(patches)};
+                sizeof(patches),
+                0,
+                0,
+                {}};
     }
 };
 
@@ -298,6 +301,9 @@ TEST_SUITE("RenderAssets") {
                           KHAOZ_ASSETS_PATCH_VALUE) == bounds{0, bits(infinite)});
             CHECK(refuses([](auto& request, auto&) { request.patches[1].flags = 4; }, KHAOZ_ASSETS_PATCH_FLAGS) ==
                   bounds{3, 4});
+            CHECK(refuses([](auto&, auto& desc) { desc.flags = 2; }, KHAOZ_ASSETS_FLAGS) == bounds{1, 2});
+            CHECK(refuses([](auto&, auto& desc) { desc.reserved = 7; }, KHAOZ_ASSETS_RESERVED) == bounds{0, 7});
+            CHECK(refuses([](auto&, auto& desc) { desc.anchor[2] = 9; }, KHAOZ_ASSETS_ANCHOR) == bounds{0, 9});
             CHECK(lookup(batch_key).token == 0);
 
             const batch_request request;

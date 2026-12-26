@@ -76,17 +76,23 @@ public sealed partial class Scene3D
         }
         return data;
     }
-    internal FoliageBatch PublishPreparedFoliage(ScenePreparedFoliage prepared, IGpuBuffer? buffer, IGpuBuffer anchorBuffer, List<IDisposable> owned)
+    void RequireFoliageParts(ScenePreparedFoliage prepared)
     {
         foreach (var part in prepared.ExpandedParts)
             if (FoliageBounds(part.Mesh) is null) throw new ArgumentException("Foliage part was released before publication.", nameof(prepared));
+    }
+
+    internal FoliageBatch PublishPreparedFoliage(ScenePreparedFoliage prepared, IGpuBuffer? buffer, IGpuBuffer anchorBuffer, List<IDisposable> owned)
+    {
+        RequireFoliageParts(prepared);
         var batch = new FoliageBatch(this, prepared.Layout!, Array.Empty<ModelRenderer.FoliageInstanceData>())
         {
             Buffer = buffer,
             Pending = null,
             PreparedAnchor = prepared.Anchor,
             AnchorBuffer = anchorBuffer,
-            PreparedPointStream = prepared.PointStream
+            PreparedPointStream = prepared.PointStream,
+            PacketKey = ++_foliageKeys
         };
         batch.AnchorSet = _model.CreatePreparedFoliageAnchorSet(anchorBuffer); owned.Add(batch.AnchorSet);
         batch.PreparedPointStream!.AttachPreparedBuffer(buffer);

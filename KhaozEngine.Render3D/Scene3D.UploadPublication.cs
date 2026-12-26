@@ -105,6 +105,7 @@ public sealed partial class Scene3D
         }
         if (foliage is not null)
         {
+            _nativeRenderer?.Assets.RetireFoliage(foliage, _retired);
             foliage.IsDisposed = true; foliage.Buffer = null; foliage.Pending = null;
             _foliageBatches.Remove(foliage);
             _foliageDraws.RemoveAll(draw => ReferenceEquals(draw.Batch, foliage));

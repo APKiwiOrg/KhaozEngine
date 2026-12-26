@@ -23,6 +23,7 @@ render.Device.Destroy
 render.Device.Limits
 render.Device.Assets
 render.Device.StagedAssets
+render.Device.StagedFoliage
 render.Device.StagedGround
 render.Cpu.RecordingSlots
 render.Cpu.OutputLayout

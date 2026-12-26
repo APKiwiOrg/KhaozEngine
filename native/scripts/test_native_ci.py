@@ -626,7 +626,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 927), ("vulkan-native-renderer", 928)):
+        for suite, expected_count in (("metal-native-renderer", 939), ("vulkan-native-renderer", 940)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -678,16 +678,21 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
                 f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-                f"managedSets: {sets}, managedSamplers: {samplers})"
-                for name, images, buffers, sets, samplers in (("model", 4, 4, 3, 0), ("pool", 0, 4, 0, 0), ("ground", 1, 4, 1, 1))
+                f"sets: {sets}, managedSets: {managed}, managedSamplers: {samplers})"
+                for name, images, buffers, sets, managed, samplers in (
+                    ("model", 4, 4, 1, 3, 0), ("pool", 0, 4, 1, 0, 0), ("ground", 1, 4, 1, 1, 1), ("plants", 0, 2, 1, 1, 0))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
                 f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
-                for name in ("model", "ground")
-                for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+                for name, kinds in (("model", (0, 1, 2, 3)), ("ground", (0, 1, 2, 3)), ("plants", (1, 2, 3)))
+                for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122)) if kind in kinds
             ),
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.AMapUploadLeavesNothingWhereverItIsCancelled(input: "{name}", step: {step})'
+                for name, step in (("ground", 1511), ("plants", 487))
+            ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
                 f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'

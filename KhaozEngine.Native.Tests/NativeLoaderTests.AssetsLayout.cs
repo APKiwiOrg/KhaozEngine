@@ -121,13 +121,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_assets_foliage_batch_desc.caller_key), nameof(khaoz_assets_foliage_batch_desc.instances),
                  nameof(khaoz_assets_foliage_batch_desc.patches), nameof(khaoz_assets_foliage_batch_desc.instance_count),
                  nameof(khaoz_assets_foliage_batch_desc.instance_bytes), nameof(khaoz_assets_foliage_batch_desc.patch_count),
-                 nameof(khaoz_assets_foliage_batch_desc.patch_bytes)]);
+                 nameof(khaoz_assets_foliage_batch_desc.patch_bytes), nameof(khaoz_assets_foliage_batch_desc.flags),
+                 nameof(khaoz_assets_foliage_batch_desc.reserved), nameof(khaoz_assets_foliage_batch_desc.anchor)]);
             CheckNativeLayout<khaoz_assets_staged_desc>(native, ref member,
                 [nameof(khaoz_assets_staged_desc.size), nameof(khaoz_assets_staged_desc.version),
                  nameof(khaoz_assets_staged_desc.kind), nameof(khaoz_assets_staged_desc.water_domain_bytes),
                  nameof(khaoz_assets_staged_desc.texture), nameof(khaoz_assets_staged_desc.material),
                  nameof(khaoz_assets_staged_desc.mesh), nameof(khaoz_assets_staged_desc.texture_array),
-                 nameof(khaoz_assets_staged_desc.ground_material)]);
+                 nameof(khaoz_assets_staged_desc.ground_material), nameof(khaoz_assets_staged_desc.foliage_batch)]);
             CheckNativeLayout<khaoz_assets_write_desc>(native, ref member,
                 [nameof(khaoz_assets_write_desc.size), nameof(khaoz_assets_write_desc.version),
                  nameof(khaoz_assets_write_desc.stream), nameof(khaoz_assets_write_desc.byte_count),

@@ -543,10 +543,11 @@ UPLOAD_CASES = {
     UPLOAD_CLASS + f"AMeshStagedOverManyUpdatesMatchesManaged(plainFirst: {plain_first})"
     for plain_first in ("True", "False")
 } | {
-    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(end: "{end}", expected: "{expected}")'
+    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(payload: "{payload}", end: "{end}", expected: "{expected}")'
+    for payload, ends in (("model", (("read by a list", "0 1"), ("the same twice", "00 00 11"), ("first owner cancelled", "00 00 11"))),
+                          ("ground", (("read by a list", "0 1"),)), ("plants", (("a part is gone", "0 1"),)))
     for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
-                          ("read by a list", "0 1"), ("the same twice", "00 00 11"),
-                          ("first owner cancelled", "00 00 11"), ("scene closed", "0000 1111"))
+                          ("scene closed", "0000 1111"), *ends)
 } | {
     UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
     for close in ("False", "True")
@@ -1721,16 +1722,21 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
             f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-            f"managedSets: {sets}, managedSamplers: {samplers})"
-            for name, images, buffers, sets, samplers in (("model", 4, 4, 3, 0), ("pool", 0, 4, 0, 0), ("ground", 1, 4, 1, 1))
+            f"sets: {sets}, managedSets: {managed}, managedSamplers: {samplers})"
+            for name, images, buffers, sets, managed, samplers in (
+                ("model", 4, 4, 1, 3, 0), ("pool", 0, 4, 1, 0, 0), ("ground", 1, 4, 1, 1, 1), ("plants", 0, 2, 1, 1, 0))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
             f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
-            for name in ("model", "ground")
-            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+            for name, kinds in (("model", (0, 1, 2, 3)), ("ground", (0, 1, 2, 3)), ("plants", (1, 2, 3)))
+            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122)) if kind in kinds
         ),
         "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
+        *(
+            f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.AMapUploadLeavesNothingWhereverItIsCancelled(input: "{name}", step: {step})'
+            for name, step in (("ground", 1511), ("plants", 487))
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
             f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'

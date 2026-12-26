@@ -16,14 +16,6 @@ using token = khaoz_render_resource_token;
 using byte_view = std::span<const std::byte>;
 using values = std::array<uint64_t, 2>;
 
-inline khaoz_assets_staged_desc staged_request(uint32_t kind) {
-    khaoz_assets_staged_desc desc{};
-    desc.size = sizeof(desc);
-    desc.version = KHAOZ_ASSETS_DESCRIPTOR_VERSION;
-    desc.kind = kind;
-    return desc;
-}
-
 inline khaoz_assets_publish_desc publication(uint64_t key, token first) {
     return {sizeof(khaoz_assets_publish_desc), KHAOZ_ASSETS_DESCRIPTOR_VERSION, key, {first}};
 }
@@ -81,12 +73,10 @@ class staged_scene {
     }
 
     void write_mesh(token mesh, const khaoz_assets_mesh_desc& desc, std::size_t piece) const {
-        const auto bytes = [](const void* data, uint32_t size) {
-            return byte_view{static_cast<const std::byte*>(data), size};
-        };
-        write_all(mesh, KHAOZ_ASSETS_STREAM_INDICES, bytes(desc.indices, desc.index_bytes), piece);
-        write_all(mesh, KHAOZ_ASSETS_STREAM_VERTICES, bytes(desc.vertices, desc.vertex_bytes), piece);
-        write_all(mesh, KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, bytes(desc.outline_normals, desc.outline_bytes), piece);
+        write_all(mesh, KHAOZ_ASSETS_STREAM_INDICES, stream_bytes(desc.indices, desc.index_bytes), piece);
+        write_all(mesh, KHAOZ_ASSETS_STREAM_VERTICES, stream_bytes(desc.vertices, desc.vertex_bytes), piece);
+        write_all(mesh, KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS, stream_bytes(desc.outline_normals, desc.outline_bytes),
+                  piece);
     }
 
     [[nodiscard]] khaoz_status publish(token asset, const khaoz_assets_publish_desc& desc,

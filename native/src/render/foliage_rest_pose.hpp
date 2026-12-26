@@ -16,9 +16,12 @@ using plant_transform = std::array<float, 16>;
 // move.
 class foliage_rest_pose {
   public:
-    // The casting patches ascend and share no instance.
-    foliage_rest_pose(std::span<const khaoz_assets_foliage_patch> patches, std::span<const std::byte> instances);
+    foliage_rest_pose() = default;
+    // Makes room for the casting patches, which ascend and share no instance.
+    explicit foliage_rest_pose(std::span<const khaoz_assets_foliage_patch> patches);
 
+    // Takes the plants of the same patches out of any part of the instances.
+    void add(std::span<const khaoz_assets_foliage_patch> patches, uint64_t offset, std::span<const std::byte> bytes);
     [[nodiscard]] std::span<const plant_transform> plants() const noexcept { return plants_; }
     // Where a casting patch starts in them.
     [[nodiscard]] uint32_t first(uint32_t patch) const noexcept { return first_[patch]; }

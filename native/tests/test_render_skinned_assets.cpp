@@ -173,7 +173,10 @@ TEST_SUITE("RenderSkinnedAssets") {
                                                              1,
                                                              sizeof(plant),
                                                              1,
-                                                             sizeof(patch)};
+                                                             sizeof(patch),
+                                                             0,
+                                                             0,
+                                                             {}};
             const auto create = [&] {
                 std::array<khaoz_render_resource_token, 3> made{create_skin(scene, skin_request(material))};
                 ok(khaoz_assets_mesh_create(scene.renderer, &mesh_desc, &made[1], nullptr));
@@ -192,6 +195,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             auto ground_desc = mesh_desc;
             ground_desc.program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE;
             const auto ground = stage_mesh(scene.renderer, ground_desc);
+            const auto plants = stage_batch(scene.renderer, batch_desc);
             prepared_frame frame;
             frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
             {
@@ -200,7 +204,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             }
             for (const auto token : drawn)
                 ok(khaoz_assets_release(scene.renderer, token, nullptr));
-            // The staged meshes stood before the frame, and take the key after it.
+            // What was staged stood before the frame, and takes its key after it.
             const khaoz_assets_publish_desc name{
                 sizeof(name), KHAOZ_ASSETS_DESCRIPTOR_VERSION, first_mesh_key, {material}};
             ok(khaoz_assets_staged_publish(scene.renderer, staged, &name, nullptr));
@@ -218,12 +222,16 @@ TEST_SUITE("RenderSkinnedAssets") {
             auto ground_name = name;
             ground_name.references[0] = 0;
             ok(khaoz_assets_staged_publish(scene.renderer, ground, &ground_name, nullptr));
-            CHECK(found() == all{false, true, false});
+            auto batch_name = ground_name;
+            batch_name.caller_key = batch_key;
+            ok(khaoz_assets_staged_publish(scene.renderer, plants, &batch_name, nullptr));
+            CHECK(found() == all{false, true, true});
             {
                 const asset_store::packet_hold hold{assets, frame.newest_asset};
                 CHECK(found() == all{});
             }
-            ok(khaoz_assets_release(scene.renderer, ground, nullptr));
+            for (const auto token : {ground, plants})
+                ok(khaoz_assets_release(scene.renderer, token, nullptr));
             const auto later = create();
             CHECK(found() == all{true, true, true});
             {

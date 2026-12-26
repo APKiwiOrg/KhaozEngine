@@ -1,18 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>Admitted uploads into the native renderer. Foliage payloads still go to the managed one.</summary>
+/// <summary>Admitted uploads into the native renderer alone.</summary>
 internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, NativeSceneAssets assets, GpuRetireQueue retired) : SceneUploadGpu
 {
-    readonly ManagedSceneUploads _managed = new(scene, device);
-
-    internal override SceneUploadStage Open(SceneUploadData data) => data.Foliage is not null
-        ? _managed.Open(data)
-        : new Stage(this, NativeMeshShape.Of(data));
+    internal override SceneUploadStage Open(SceneUploadData data) => new Stage(this, NativeMeshShape.Of(data));
 
     internal override (IGpuTexture? Texture, SceneUploadTarget Level0) CreateTexture(int slot, int width, int height, uint levels) =>
         (null, assets.BeginTexture(slot, width, height));
@@ -38,6 +33,7 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
     sealed class Stage(NativeSceneUploads owner, NativeMeshShape shape) : SceneUploadStage
     {
         readonly NativeStagedMesh _mesh = owner.Assets.StageMesh(in shape);
+        NativeStagedFoliage? _plants;
         ulong _transfer;
         int _streams, _bindings;
 
@@ -47,7 +43,12 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
 
         internal override SceneUploadTarget Create(SceneUploadStream stream, int bytes)
         {
-            SceneUploadTarget target = _mesh.Open(stream);
+            SceneUploadTarget target = stream switch
+            {
+                SceneUploadStream.FoliageAnchor => new RendererFilledTarget(),
+                SceneUploadStream.Foliage => _plants!.Open(),
+                _ => _mesh.Open(stream),
+            };
             _streams++;
             return target;
         }
@@ -59,7 +60,8 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
         }
 
         internal override SceneUploadTarget GroundLevel(int width, uint level, uint layer) => _mesh.OpenLevel(level);
-        internal override FoliageBatch PublishFoliage(ScenePreparedFoliage prepared) => throw new UnreachableException();
+        internal override void OpenFoliage(ScenePreparedFoliage prepared) => _plants = owner.Assets.StageFoliage(prepared);
+        internal override FoliageBatch PublishFoliage(ScenePreparedFoliage prepared) => owner.Scene.PublishStagedFoliage(prepared, _plants!);
 
         internal override bool HoldsCompletion => _transfer != 0;
         internal override void OpenCompletion() => _transfer = owner.Assets.BeginTransfer();
@@ -83,7 +85,11 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
 
         public override void Dispose()
         {
-            try { _mesh.Dispose(); }
+            try
+            {
+                _plants?.Dispose();
+                _mesh.Dispose();
+            }
             finally { CloseCompletion(); }
         }
     }

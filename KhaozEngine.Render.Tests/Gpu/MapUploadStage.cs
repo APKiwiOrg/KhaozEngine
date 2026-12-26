@@ -73,6 +73,20 @@ internal sealed class MapUploadStage : IDisposable
         })];
     }
 
+    /// <summary>Two kinds that cast around one that does not, on the meshes that the scene gives them.</summary>
+    internal static SceneUploadData Plants(MeshHandle bush, MeshHandle card, RenderAnchor anchor)
+    {
+        const int plants = 36, row = 9;
+        var stiff = new FoliageMotionProfile(.3f, .15f, .4f, .035f);
+        return new(null, null, new SceneFoliageSource(anchor, Enumerable.Range(0, plants).Select(plant => Matrix4x4.CreateScale(.9f + .4f * Rank(plant)) * Matrix4x4.CreateRotationY(2.4f * plant)
+                * Matrix4x4.CreateTranslation(-3.9f + .85f * (plant % row) + .3f * Rank(plant), -1.2f, .4f + 1.1f * (plant / row))).ToArray(),
+            Enumerable.Range(0, plants).Select(Rank).ToArray(), Enumerable.Range(0, plants).Select(plant => plant % 3).ToArray(),
+            [new("bush", [bush], stiff, true), new("tuft", [bush], FoliageMotionProfile.Blade, false), new("card", [card, bush], stiff, true)],
+            SceneFoliageTransformSpace.AnchorLocal), default);
+
+        static float Rank(int plant) => plant * .618034f % 1f;
+    }
+
     /// <summary>The bytes of every update so far.</summary>
     internal List<long> Updates { get; } = [];
     internal IReadOnlyList<Upload> Uploads => _uploads;

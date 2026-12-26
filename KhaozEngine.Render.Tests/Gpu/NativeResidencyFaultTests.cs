@@ -67,14 +67,35 @@ public sealed unsafe class NativeResidencyFaultTests
         readonly IGpuTexture _texture = faulty.Device.Factory.CreateTexture(NativeShadowAssetAbiTests.TargetDescription);
         IGpuFramebuffer? _target;
         Scene3D? _scene;
+        (MeshHandle Bush, MeshHandle Card)? _parts;
 
         internal Scene3D Scene => _scene ??= new(faulty.Device, (_target = faulty.Device.Factory.CreateFramebuffer(null, _texture)).Outputs, renderer: renderer);
         internal NativeUploadReservation Reservation { get; private set; } = null!;
 
-        internal SceneResourceHandle Load(SceneUploadData data)
+        /// <summary>The meshes that the plants of an input stand on, which stay loaded.</summary>
+        (MeshHandle Bush, MeshHandle Card) Parts => _parts ??= (Scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7)), Scene.LoadMesh(MeshPrimitives.Box(.3f)));
+
+        internal SceneUploadData Input(string name) => name switch
+        {
+            "model" => UploadStage.ModelData,
+            "pool" => UploadStage.PoolData,
+            "ground" => MapUploadStage.Ground,
+            "plants" => MapUploadStage.Plants(Parts.Bush, Parts.Card, default),
+            _ => throw new ArgumentOutOfRangeException(nameof(name)),
+        };
+
+        /// <summary>The meshes in the scene that no input brought.</summary>
+        internal int LoadedParts => _parts is null ? 0 : 2;
+
+        internal SceneResourceUpload Begin(SceneUploadData data)
         {
             Reservation = new(Scene.MeasureResourceUpload(data));
-            using var upload = Scene.PrepareResourceUpload(data, Reservation);
+            return Scene.PrepareResourceUpload(data, Reservation);
+        }
+
+        internal SceneResourceHandle Load(SceneUploadData data)
+        {
+            using var upload = Begin(data);
             while (upload.Advance(Step) > 0) { }
             faulty.Device.WaitForIdle();
             Assert.True(upload.Ready);
@@ -106,34 +127,27 @@ public sealed unsafe class NativeResidencyFaultTests
         }
     }
 
-    static SceneUploadData Input(string name) => name switch
-    {
-        "model" => UploadStage.ModelData,
-        "pool" => UploadStage.PoolData,
-        "ground" => MapUploadStage.Ground,
-        _ => throw new ArgumentOutOfRangeException(nameof(name)),
-    };
-
+    // Native gives every mesh a material of its own, and that takes one set. It keeps the samplers it has seen.
     [NativeRendererFaultTheory]
-    [InlineData("model", 4, 4, 3, 0)]
-    [InlineData("pool", 0, 4, 0, 0)]
-    [InlineData("ground", 1, 4, 1, 1)]
-    public void AnAdmittedPayloadIsOnTheDeviceOnce(string input, uint images, uint buffers, uint managedSets, uint managedSamplers)
+    [InlineData("model", 4, 4, 1, 3, 0)]
+    [InlineData("pool", 0, 4, 1, 0, 0)]
+    [InlineData("ground", 1, 4, 1, 1, 1)]
+    [InlineData("plants", 0, 2, 1, 1, 0)]
+    public void AnAdmittedPayloadIsOnTheDeviceOnce(string input, uint images, uint buffers, uint sets, uint managedSets, uint managedSamplers)
     {
-        var data = Input(input);
         foreach (var renderer in new[] { RendererKind.Managed, RendererKind.Native })
         {
             using var faulty = new FaultyDevice();
             using (var uploads = new Uploads(faulty, renderer))
             {
+                var data = uploads.Input(input);
                 uploads.Scene.ReleaseResource(uploads.Load(data));
                 uploads.Settle();
                 var idle = faulty.Live();
                 var held = uploads.Load(data);
                 uploads.Settle();
                 var live = faulty.Live();
-                // Native gives every mesh a material of its own, and that takes one set. It keeps the samplers it has seen.
-                Assert.Equal((renderer, images, buffers, renderer == RendererKind.Managed ? managedSets : 1, renderer == RendererKind.Managed ? managedSamplers : 0),
+                Assert.Equal((renderer, images, buffers, renderer == RendererKind.Managed ? managedSets : sets, renderer == RendererKind.Managed ? managedSamplers : 0),
                     (renderer, live.Images - idle.Images, live.Buffers - idle.Buffers, live.Sets - idle.Sets, live.Samplers - idle.Samplers));
                 uploads.Scene.ReleaseResource(held);
                 uploads.Settle();
@@ -154,12 +168,15 @@ public sealed unsafe class NativeResidencyFaultTests
     [InlineData("ground", 1, DelayBufferFailure)]
     [InlineData("ground", 2, DelayDescriptorFailure)]
     [InlineData("ground", 3, DelaySubmissionFailure)]
+    [InlineData("plants", 1, DelayBufferFailure)]
+    [InlineData("plants", 2, DelayDescriptorFailure)]
+    [InlineData("plants", 3, DelaySubmissionFailure)]
     public void ARefusedUploadLeavesNothingAndItsRetryPublishes(string input, int kind, byte fault)
     {
         using var faulty = new FaultyDevice();
         using (var uploads = new Uploads(faulty, RendererKind.Native))
         {
-            var data = Input(input);
+            var data = uploads.Input(input);
             uint requests = 0;
             // The first upload also creates what later ones share, so the second one is counted.
             for (int warm = 0; warm < 2; warm++)
@@ -179,18 +196,60 @@ public sealed unsafe class NativeResidencyFaultTests
                 Assert.Equal(NativeRendererRefusal.AssetGpuFailure, refusal.Reason);
                 uploads.Settle();
                 Assert.Equal((1, 1), (uploads.Reservation.ReleaseCount, uploads.Reservation.DisposeCount));
-                Assert.Equal((0, 0), (uploads.Scene.LiveMeshCount, uploads.Scene.ResidentMaterialTextureCount));
+                Assert.Equal((uploads.LoadedParts, 0), (uploads.Scene.LiveMeshCount, uploads.Scene.ResidentMaterialTextureCount));
                 // The device lets go of the transfer memory that a refused submission carried, until the retry asks again.
                 var left = faulty.Live();
                 Assert.Equal((idle.Images, idle.Sets, idle.Samplers), (left.Images, left.Sets, left.Samplers));
                 Assert.InRange(left.Buffers, 0u, idle.Buffers);
 
                 var retried = uploads.Load(data);
-                Assert.NotEqual(0ul, uploads.Scene.NativeResource(uploads.Scene.ResourceMesh(retried)).Token);
+                Assert.NotEqual(0ul, uploads.Scene.ResourceOf(retried).PublishedFoliage?.NativeToken
+                    ?? uploads.Scene.NativeResource(uploads.Scene.ResourceMesh(retried)).Token);
                 uploads.Scene.ReleaseResource(retried);
                 uploads.Settle();
+                // A small upload finds other transfer memory and asks for none.
+                var after = faulty.Live();
+                Assert.InRange(after.Buffers, input == "plants" ? left.Buffers : idle.Buffers, idle.Buffers);
+                Assert.Equal(idle with { Buffers = after.Buffers }, after);
+                idle = after;
+            }
+        }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    // Every stream of a ground and of its plants is cut somewhere, and so is each phase after the last byte.
+    [NativeRendererFaultTheory]
+    [InlineData("ground", 1511)]
+    [InlineData("plants", 487)]
+    public void AMapUploadLeavesNothingWhereverItIsCancelled(string input, int step)
+    {
+        using var faulty = new FaultyDevice();
+        using (var uploads = new Uploads(faulty, RendererKind.Native))
+        {
+            var data = uploads.Input(input);
+            uploads.Scene.ReleaseResource(uploads.Load(data));
+            uploads.Settle();
+            var idle = faulty.Live();
+            bool whole = false;
+            for (int written = step; !whole; written += step)
+            {
+                var upload = uploads.Begin(data);
+                long left = written;
+                for (long wrote = 1; left > 0 && wrote > 0; left -= wrote) wrote = upload.Advance(left);
+                whole = left > 0;
+                Assert.NotEqual(idle, faulty.Live());
+                upload.Dispose();
+                uploads.Settle();
+                Assert.Equal((1, 1), (uploads.Reservation.ReleaseCount, uploads.Reservation.DisposeCount));
                 Assert.Equal(idle, faulty.Live());
             }
+            var ready = uploads.Begin(data);
+            ready.Advance(long.MaxValue);
+            faulty.Device.WaitForIdle();
+            Assert.True(ready.Ready);
+            ready.Dispose();
+            uploads.Settle();
+            Assert.Equal((1, idle), (uploads.Reservation.ReleaseCount, faulty.Live()));
         }
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }

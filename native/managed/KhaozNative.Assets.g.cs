@@ -76,6 +76,8 @@ internal enum khaoz_assets_field
     KHAOZ_ASSETS_BYTE_COUNT = 51,
     KHAOZ_ASSETS_REFERENCE = 52,
     KHAOZ_ASSETS_WATER_DOMAIN_BYTES = 53,
+    KHAOZ_ASSETS_FLAGS = 54,
+    KHAOZ_ASSETS_ANCHOR = 55,
 }
 
 internal enum khaoz_assets_reason
@@ -387,6 +389,11 @@ internal partial struct khaoz_assets_foliage_patch
     }
 }
 
+internal enum khaoz_assets_foliage_flags
+{
+    KHAOZ_ASSETS_FOLIAGE_ANCHORED = ((int)(1U << 0)),
+}
+
 internal unsafe partial struct khaoz_assets_foliage_batch_desc
 {
     [NativeTypeName("uint32_t")]
@@ -415,6 +422,21 @@ internal unsafe partial struct khaoz_assets_foliage_batch_desc
 
     [NativeTypeName("uint32_t")]
     public uint patch_bytes;
+
+    [NativeTypeName("uint32_t")]
+    public uint flags;
+
+    [NativeTypeName("uint32_t")]
+    public uint reserved;
+
+    [NativeTypeName("int64_t[3]")]
+    public _anchor_e__FixedBuffer anchor;
+
+    [InlineArray(3)]
+    public partial struct _anchor_e__FixedBuffer
+    {
+        public long e0;
+    }
 }
 
 internal partial struct khaoz_assets_material_desc
@@ -623,6 +645,7 @@ internal enum khaoz_assets_stream
     KHAOZ_ASSETS_STREAM_WATER_DOMAIN = 4,
     KHAOZ_ASSETS_STREAM_PARAMS = 5,
     KHAOZ_ASSETS_STREAM_TEXELS = 6,
+    KHAOZ_ASSETS_STREAM_INSTANCES = 7,
 }
 
 internal unsafe partial struct khaoz_assets_staged_desc
@@ -653,6 +676,9 @@ internal unsafe partial struct khaoz_assets_staged_desc
 
     [NativeTypeName("const khaoz_assets_ground_material_desc *")]
     public khaoz_assets_ground_material_desc* ground_material;
+
+    [NativeTypeName("const khaoz_assets_foliage_batch_desc *")]
+    public khaoz_assets_foliage_batch_desc* foliage_batch;
 }
 
 internal unsafe partial struct khaoz_assets_write_desc

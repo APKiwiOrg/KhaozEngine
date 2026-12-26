@@ -1,5 +1,6 @@
 #pragma once
 
+#include "foliage_batches.hpp"
 #include "gfx/device.hpp"
 #include "khaoz/khaoz_assets.h"
 #include "resource_registry.hpp"
@@ -39,6 +40,7 @@ struct staged_asset {
     khaoz_assets_ground_material_desc ground{};
     staged_image image{};
     vertex_scan vertices{};
+    foliage_plants plants{};
 
     [[nodiscard]] staged_stream* find(uint32_t name) noexcept;
     // The buffer of a stream, or an empty owner where the asset has no such stream.

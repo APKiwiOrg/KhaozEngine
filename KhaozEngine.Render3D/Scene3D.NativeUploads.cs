@@ -27,6 +27,21 @@ public sealed partial class Scene3D
         return KeepPublished(published);
     }
 
+    // Only the native renderer holds the plants and their anchor, and it makes the resting plants of the lamps itself.
+    internal FoliageBatch PublishStagedFoliage(ScenePreparedFoliage prepared, NativeStagedFoliage staged)
+    {
+        RequireFoliageParts(prepared);
+        var batch = new FoliageBatch(this, prepared.Layout!, []) { Pending = null, PreparedAnchor = prepared.Anchor, PacketKey = ++_foliageKeys };
+        _foliageBatches.Add(batch);
+        try { _nativeRenderer!.Assets.PublishFoliage(batch, staged); }
+        catch
+        {
+            _foliageBatches.Remove(batch);
+            throw;
+        }
+        return batch;
+    }
+
     // The slot of the scene stays empty, as the one of a texture that only the native renderer holds.
     GroundSlot PublishStagedGround(NativeStagedMesh staged)
     {

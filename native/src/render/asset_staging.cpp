@@ -39,6 +39,8 @@ resource_token asset_store::begin_staged(const khaoz_assets_staged_desc& desc) {
         return begin_texture_array(require_descriptor(desc.texture_array));
     case KHAOZ_ASSETS_GROUND_MATERIAL:
         return begin_ground_material(require_descriptor(desc.ground_material));
+    case KHAOZ_ASSETS_FOLIAGE_BATCH:
+        return begin_foliage_batch(require_descriptor(desc.foliage_batch));
     case KHAOZ_ASSETS_TRANSFER:
         return staged_.begin_transfer();
     default:
@@ -117,6 +119,18 @@ resource_token asset_store::begin_ground_material(const khaoz_assets_ground_mate
     return token;
 }
 
+resource_token asset_store::begin_foliage_batch(const khaoz_assets_foliage_batch_desc& desc) {
+    require_field(desc.caller_key == 0, KHAOZ_ASSETS_CALLER_KEY, 0, desc.caller_key);
+    staged_asset batch;
+    batch.plants = foliage_.begin(desc, stream_source::staged);
+    staged_stream instances{KHAOZ_ASSETS_STREAM_INSTANCES, desc.instance_bytes};
+    instances.buffer = staged_.create(instances);
+    batch.streams.push_back(std::move(instances));
+    const auto token = next_asset_token(KHAOZ_ASSETS_FOLIAGE_BATCH);
+    staged_.add(token, std::move(batch));
+    return token;
+}
+
 resource_token asset_store::begin_mesh(const khaoz_assets_mesh_desc& desc, uint32_t water_domain_bytes) {
     require_mesh_streams(desc, stream_source::staged);
     require_field(desc.caller_key == 0, KHAOZ_ASSETS_CALLER_KEY, 0, desc.caller_key);
@@ -146,6 +160,8 @@ void asset_store::publish_staged(resource_token token, const khaoz_assets_publis
         return publish_material(token, desc);
     case KHAOZ_ASSETS_GROUND_MATERIAL:
         return publish_ground_material(token, desc);
+    case KHAOZ_ASSETS_FOLIAGE_BATCH:
+        return publish_foliage_batch(token, desc);
     default:
         return publish_mesh(token, desc);
     }
@@ -181,6 +197,18 @@ void asset_store::publish_ground_material(resource_token token, const khaoz_asse
     named.surface = desc.references[1];
     require_ground_arrays(named);
     ground_.publish(token, named, staged.find(KHAOZ_ASSETS_STREAM_PARAMS)->buffer, rigid_.bindings());
+    staged_.forget(token);
+}
+
+void asset_store::publish_foliage_batch(resource_token token, const khaoz_assets_publish_desc& desc) {
+    auto& staged = staged_.complete(token, KHAOZ_ASSETS_FOLIAGE_BATCH);
+    require_key(desc, true);
+    require_references(desc, 0);
+    auto& instances = *staged.find(KHAOZ_ASSETS_STREAM_INSTANCES);
+    foliage_.publish(
+        token,
+        {.caller_key = desc.caller_key, .instance_bytes = static_cast<uint32_t>(instances.size), .counted = true},
+        instances.buffer, staged.plants);
     staged_.forget(token);
 }
 
@@ -240,6 +268,12 @@ asset_store::held_stream asset_store::stream_of(const mesh_entry& mesh, uint32_t
     }
 }
 
+asset_store::held_stream asset_store::instances_of(resource_token batch, uint32_t stream) const {
+    const auto bytes = foliage_.instance_bytes(batch);
+    return stream == KHAOZ_ASSETS_STREAM_INSTANCES ? held_stream{foliage_.batch(batch).instances, bytes}
+                                                   : held_stream{};
+}
+
 void asset_store::read_stream(resource_token token, uint32_t stream, void* bytes, uint32_t byte_count) const {
     std::vector<uint8_t> held;
     const auto require_target = [&](uint64_t size) {
@@ -252,7 +286,9 @@ void asset_store::read_stream(resource_token token, uint32_t stream, void* bytes
         held = gfx::read_rgba(gpu_, texture.image.borrow(), texture.description);
         require_target(held.size());
     } else {
-        const auto source = stream_of(require_entry(meshes_, token, KHAOZ_ASSETS_MESH)->second, stream);
+        const auto source = asset_kind(token) == KHAOZ_ASSETS_FOLIAGE_BATCH
+                                ? instances_of(token, stream)
+                                : stream_of(require_entry(meshes_, token, KHAOZ_ASSETS_MESH)->second, stream);
         require_field(source.buffer.id() != 0, KHAOZ_ASSETS_STREAM, 0, stream);
         require_target(source.size);
         held = gfx::read_buffer(gpu_, source.buffer, byte_count);

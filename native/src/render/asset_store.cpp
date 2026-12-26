@@ -492,7 +492,7 @@ std::optional<mesh_view> asset_store::mesh_for_packet(uint64_t caller_key) const
 
 foliage_batch_view asset_store::foliage_for_packet(uint64_t caller_key) const noexcept {
     const auto batch = foliage_.published(caller_key);
-    return in_packet(batch.token) ? batch : foliage_batch_view{};
+    return in_packet(batch.given) ? batch : foliage_batch_view{};
 }
 
 std::optional<mesh_view> asset_store::plant_mesh(uint64_t caller_key) const {

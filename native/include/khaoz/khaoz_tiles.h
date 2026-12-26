@@ -1044,13 +1044,13 @@ enum khaoz_tiles_write_reason {
     KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE = 1,
     KHAOZ_TILES_WRITE_MARKER_NAME_MISSING = 2,
     KHAOZ_TILES_WRITE_REGION_HASH_MISSING = 3,
-    /* An object or a marker is null. The field names its slot, as in objects[3]. */
+    /* A required object, marker or carried marker name is null. The field names its slot. */
     KHAOZ_TILES_WRITE_SLOT_EMPTY = 4,
     KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE = 5,
     KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6
 };
 
-/* The hash counts only when written is the required size. A prefab has no lineage. */
+/* Only a completed region write fills sha256. A manifest or a prefab leaves it zero. A prefab has no lineage. */
 typedef struct khaoz_tiles_file_info {
     uint64_t lineage;
     uint32_t written;

@@ -2955,10 +2955,11 @@ exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
 
 `khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
-files of a tile world and of a prefab: the bytes and their SHA-256. They open no file, and only
-tests call them. A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose
-files these are to the byte, so a change to one side needs the same change to the other. Ask with
-capacity zero for the size, then again on the same lease.
+files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
+Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
+A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
+A change to one side needs the same change to the other. Ask with capacity zero for the size, then
+again on the same lease.
 
 A region and a manifest come from a leased version. A manifest needs two more things that no
 version holds, as rows with the field numbers of the manifest rows: the hashes of regions

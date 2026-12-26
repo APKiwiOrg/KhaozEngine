@@ -15,6 +15,8 @@ namespace KhaozEngine.Tests.TileWorld.Saves;
 /// it with what the save wrote. What a save refuses, native code has to refuse as well.</summary>
 internal sealed class NativeWriterCheck
 {
+    static readonly string EmptyDigest = new('0', 64);
+
     readonly ConcurrentDictionary<string, string> _files = new(StringComparer.Ordinal), _notTaken = new(StringComparer.Ordinal);
     readonly ConcurrentQueue<string> _refused = new();
     readonly ConcurrentDictionary<string, string> _skipped = new(StringComparer.Ordinal);
@@ -184,10 +186,10 @@ internal sealed class NativeWriterCheck
                 TileFileBytes native = TileFileWriter.WriteRegion(read, region.Coord);
                 if (written.Contains(file))
                 {
-                    Compare(save, file, File.ReadAllBytes(file), native);
+                    Compare(save, file, File.ReadAllBytes(file), native, regionFile: true);
                     continue;
                 }
-                Same($"{save.Key}, region {region.Coord} that the save left alone", new TileRegionImage(region.Coord, region, TileReadScope.Full).WriteCanonical(), native);
+                Same($"{save.Key}, region {region.Coord} that the save left alone", new TileRegionImage(region.Coord, region, TileReadScope.Full).WriteCanonical(), native, regionFile: true);
                 hashes.Add(previous!.Regions.Last(row => row.Rx == region.Coord.Rx && row.Rz == region.Coord.Rz));
             }
             string own = TileWorldFile.ManifestPath(save.Folder);
@@ -203,16 +205,17 @@ internal sealed class NativeWriterCheck
         catch (Exception thrown) when (thrown is JsonException or IOException or UnauthorizedAccessException) { return null; }
     }
 
-    void Compare(StartedSave save, string file, byte[] managed, TileFileBytes native)
+    void Compare(StartedSave save, string file, byte[] managed, TileFileBytes native, bool regionFile = false)
     {
         string key = SaveReceipt.Escape($"{save.Key}/{Path.GetRelativePath(save.Folder, file).Replace('\\', '/')}");
         if (!_files.TryAdd(key, native.Hash)) throw new InvalidOperationException($"{key} is compared twice");
-        Same(key, managed, native);
+        Same(key, managed, native, regionFile);
     }
 
-    void Same(string what, byte[] managed, TileFileBytes native)
+    void Same(string what, byte[] managed, TileFileBytes native, bool regionFile)
     {
-        if (native.Hash != Convert.ToHexStringLower(SHA256.HashData(native.Bytes))) _problems.Enqueue($"{what}: the hash is not that of the bytes");
+        string expectedDigest = regionFile ? Convert.ToHexStringLower(SHA256.HashData(native.Bytes)) : EmptyDigest;
+        if (native.Hash != expectedDigest) _problems.Enqueue($"{what}: unexpected file digest");
         if (managed.AsSpan().SequenceEqual(native.Bytes)) return;
         int at = managed.AsSpan().CommonPrefixLength(native.Bytes);
         string Around(byte[] bytes) => Encoding.UTF8.GetString(bytes[Math.Max(0, at - 60)..Math.Min(bytes.Length, at + 60)]).Replace("\n", "\\n");

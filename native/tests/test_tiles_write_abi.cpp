@@ -150,8 +150,8 @@ struct written_file {
     std::uint64_t lineage;
 };
 
-/// Asks for the size first and then for the bytes, whose hash it checks.
-written_file ask(const write_call& write) {
+/// Checks the output size, bytes and digest of a write.
+written_file ask(const write_call& write, bool region = false) {
     khaoz_tiles_file_info info{};
     khaoz_tiles_refusal refusal{};
     REQUIRE(write(nullptr, 0, &info, &refusal) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
@@ -162,7 +162,10 @@ written_file ask(const write_call& write) {
     REQUIRE(info.written == bytes.size());
     REQUIRE(info.required == bytes.size());
     written_file result{{bytes.begin(), bytes.end()}, info.lineage};
-    CHECK(hash_of(info.sha256) == hash_of(result.text));
+    if (region)
+        CHECK(hash_of(info.sha256) == hash_of(result.text));
+    else
+        CHECK(test::all_zero(info.sha256));
     return result;
 }
 
@@ -251,7 +254,7 @@ TEST_SUITE("tiles_write_abi") {
         loaded_world world(manifest);
         world.load({0, -1}, region);
         const auto small = world.publication();
-        const auto written = ask(region_call(small.lease.token, {0, -1}));
+        const auto written = ask(region_call(small.lease.token, {0, -1}), true);
         CHECK(written.text == region);
         CHECK(written.lineage == small.context.expected_lineage);
         CHECK(ask(manifest_call(small.lease.token)).text == manifest);
@@ -274,7 +277,7 @@ TEST_SUITE("tiles_write_abi") {
         loaded_world world(R"({"formatVersion":1,"id":"hand","planeCount":3,"regions":[{"rx":-1,"rz":0,"hash":")" +
                            hash_of(by_hand) + "\"}]}");
         world.load({-1, 0}, by_hand);
-        const auto saved = ask(region_call(world.publication().lease.token, {-1, 0})).text;
+        const auto saved = ask(region_call(world.publication().lease.token, {-1, 0}), true).text;
         CHECK(saved.size() == 60613);
         CHECK(hash_of(saved) == "1b989ad34abe12489aaa25835a7b0b46cffa949d4aa087aa1c8da1361f435a50");
     }
@@ -289,7 +292,7 @@ TEST_SUITE("tiles_write_abi") {
         const auto manifest = ask(manifest_call(world.lease.token, rows)).text;
 
         loaded_world files(manifest);
-        files.load(origin, ask(region_call(world.lease.token, origin)).text);
+        files.load(origin, ask(region_call(world.lease.token, origin), true).text);
         const auto loaded = files.publication();
         const auto* before = find_region(*world.snapshot, origin);
         const auto* after = find_region(*loaded.snapshot, origin);
@@ -304,9 +307,11 @@ TEST_SUITE("tiles_write_abi") {
         const auto world = document.publish(whole_world());
         save_rows rows;
         rows.hashes = {{0, 1, std::nullopt}};
-        for (const auto& write : {region_call(world.lease.token, origin), manifest_call(world.lease.token, rows),
-                                  prefab_call(encode(prefab{}, {.field = 192, .bytes = 3}))}) {
-            const auto whole = ask(write).text;
+        const std::array writes{std::pair{region_call(world.lease.token, origin), true},
+                                std::pair{manifest_call(world.lease.token, rows), false},
+                                std::pair{prefab_call(encode(prefab{}, {.field = 192, .bytes = 3})), false}};
+        for (const auto& [write, region] : writes) {
+            const auto whole = ask(write, region).text;
             std::vector<std::uint8_t> bytes(whole.size() + 1, std::uint8_t{test::canary});
             const auto untouched = bytes;
             khaoz_tiles_file_info info{};

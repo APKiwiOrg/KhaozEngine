@@ -208,7 +208,8 @@ set_property(SOURCE "${PROJECT_SOURCE_DIR}/src/abi/terrain_abi.cpp"
     tiles/format_copy.cpp tiles/live_input.cpp tiles/catalog.cpp tiles/catalog_validation.cpp tiles/catalog_schema.cpp tiles/manifest.cpp
     tiles/manifest_foliage.cpp tiles/manifest_clearance.cpp tiles/region.cpp tiles/region_read.cpp
     tiles/file_write.cpp
-    "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp" "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_wire.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_tiles_format.cpp"
@@ -299,6 +300,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_worldstore.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worldmath.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_worlddata_json.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_worlddata_text.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_field.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_queries.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_terrain_scatter.cpp"
@@ -481,7 +483,7 @@ if(BUILD_TESTING)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/json/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/json/${fixture}" COPYONLY)
     endforeach()
-    khaoz_add_doctest(worlddata.Json 13 --test-suite=worlddata_json)
+    khaoz_add_doctest(worlddata.Json 17 --test-suite=worlddata_json)
     set_tests_properties(worlddata.Json PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
 
     add_executable(khaoz_native_worldstore_layout_fixture "${PROJECT_SOURCE_DIR}/tests/worldstore_layout_fixture.c")

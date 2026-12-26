@@ -1,5 +1,7 @@
 #include "token_reader.hpp"
 
+#include "ascii_run.hpp"
+
 #include "abi/utf8.hpp"
 
 namespace khaoz::worlddata::json {
@@ -133,6 +135,9 @@ void token_reader::string() {
     bool non_ascii = false;
     std::size_t high_end = 0;
     for (;; ++pos_) {
+        pos_ += ascii_run(text_.substr(pos_), [](unsigned char unit) {
+            return unit >= 0x20U && unit < 0x80U && unit != '"' && unit != '\\';
+        });
         if (pos_ == text_.size())
             throw read_error{};
         const auto unit = static_cast<unsigned char>(text_[pos_]);

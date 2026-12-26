@@ -110,7 +110,7 @@ void writer::value(std::string_view input) {
 void writer::base64_value(byte_span bytes) {
     before_value();
     text_.push_back('"');
-    text_ += encode_base64(bytes);
+    append_base64(text_, bytes);
     text_.push_back('"');
 }
 

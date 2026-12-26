@@ -22,6 +22,7 @@ struct file_outputs {
     std::uint32_t capacity;
     khaoz_tiles_file_info* info;
     khaoz_tiles_refusal* refusal;
+    bool region_digest = false;
 
     [[nodiscard]] bool clear(std::span<const output_range> inputs) const noexcept {
         const std::array destinations{output_range(dst, capacity)};
@@ -44,7 +45,7 @@ template <class Write> khaoz_status deliver_file(const file_outputs& out, const 
     const std::span bytes(static_cast<const std::uint8_t*>(data), text.size());
     const auto status =
         copy_product({product_array(bytes, out.dst, out.capacity, {out.info->written, out.info->required})});
-    if (status == KHAOZ_OK) {
+    if (status == KHAOZ_OK && out.region_digest) {
         const auto hash = sha256(std::as_bytes(bytes));
         std::memcpy(out.info->sha256.bytes, hash.data(), hash.size());
     }
@@ -83,7 +84,7 @@ khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, k
                                                  khaoz_tiles_refusal* refusal) {
     const khaoz::fp::FpScope scope;
     return khaoz::abi::guard([&]() -> khaoz_status {
-        const file_outputs out{dst, capacity, info, refusal};
+        const file_outputs out{dst, capacity, info, refusal, true};
         if (!out.clear({}))
             return KHAOZ_ERROR_INVALID_ARGUMENT;
         return deliver_world_file(lease, out, [&](const version& snapshot, refusal_detail& error) {

@@ -86,7 +86,7 @@ internal static partial class SaveScripts
             c.Save("the region", doc);
             File.Delete(c.Manifest());
             c.Save("the manifest", doc);
-            Directory.Delete(c.World, recursive: true);
+            c.DeleteFolder();
             c.Save("the folder", doc);
             c.Load("loaded");
         });

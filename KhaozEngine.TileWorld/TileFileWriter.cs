@@ -44,8 +44,7 @@ internal static unsafe class TileFileWriter
             khaoz_tiles_write_region(lease, coord, dst, capacity, info, refusal));
     }
 
-    /// <summary>world.json. A region that is not loaded needs its hash, and a loaded one without a hash gets that of its
-    /// native file. The markers are those of the manifest that the save replaces.</summary>
+    /// <summary>world.json, from the hashes of the regions that the save leaves alone and the markers of the manifest before it.</summary>
     internal static TileFileBytes WriteManifest(in TileNativeRead read, IReadOnlyCollection<TileWorldManifestRegion> hashes,
         IReadOnlyCollection<TileWorldManifestMarker> markers)
     {

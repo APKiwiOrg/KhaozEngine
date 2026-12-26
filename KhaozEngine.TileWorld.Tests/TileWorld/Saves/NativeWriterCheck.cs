@@ -11,8 +11,7 @@ using KhaozEngine.TileWorld;
 
 namespace KhaozEngine.Tests.TileWorld.Saves;
 
-/// <summary>Has native code write every file of every finished save again, from the document as the save left it, and compares
-/// it with what the save wrote. What a save refuses, native code has to refuse as well.</summary>
+/// <summary>Has native code write the files of every save again and compares them, or the refusal, with the managed ones.</summary>
 internal sealed class NativeWriterCheck
 {
     static readonly string EmptyDigest = new('0', 64);
@@ -256,8 +255,6 @@ internal sealed class NativeWriterCheck
     static Dictionary<string, DateTime> Times(StartedSave save)
     {
         if (save.File is { } file) return File.Exists(file) ? new() { [file] = File.GetLastWriteTimeUtc(file) } : [];
-        return Directory.Exists(save.Folder)
-            ? new DirectoryInfo(save.Folder).GetFiles("*", SearchOption.AllDirectories).ToDictionary(file => file.FullName, file => file.LastWriteTimeUtc, StringComparer.Ordinal)
-            : [];
+        return SaveCase.Entries(save.Folder).OfType<FileInfo>().ToDictionary(file => file.FullName, file => file.LastWriteTimeUtc, StringComparer.Ordinal);
     }
 }

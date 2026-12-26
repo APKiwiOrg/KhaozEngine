@@ -48,6 +48,13 @@ internal sealed partial class SaveCase
 
     public string Manifest(string folder = "world") => TileWorldFile.ManifestPath(Folder(folder));
 
+    /// <summary>Deletes the folder of a world, so that the next save counts as the first one there.</summary>
+    public void DeleteFolder(string folder = "world")
+    {
+        Directory.Delete(Folder(folder), recursive: true);
+        _worldFolders.Remove(Rooted(folder));
+    }
+
     public void Answer(string step, string answer) => _receipt.Add($"{_key}/{step}", answer);
 
     /// <summary>Runs an edit and records it only when it is refused.</summary>
@@ -58,8 +65,8 @@ internal sealed partial class SaveCase
     }
 
     public void Save(string step, TileWorldDocument doc, bool force = false, string folder = "world", Func<IDisposable>? blocked = null,
-        WriteLocation? refusal = null) =>
-        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc, force, refusal: refusal);
+        WriteLocation? refusal = null, bool allowsLateRefusal = false) =>
+        Watch(step, folder, () => TileWorldFile.Save(doc, Folder(folder), force), blocked, doc, force, refusal: refusal, allowsLateRefusal: allowsLateRefusal);
 
     public void SavePrefab(string step, TilePrefab prefab, string name = "prefab.json") =>
         Watch(step, "prefabs", () => TilePrefabFile.Save(prefab, Path.Combine(Folder("prefabs"), name)), saved: prefab);
@@ -77,7 +84,7 @@ internal sealed partial class SaveCase
         object? saved = null, bool force = false, string? fileToWatch = null, WriteLocation? refusal = null,
         bool allowsLateRefusal = false)
     {
-        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Folder(folder)));
+        string root = Rooted(folder);
         var before = new HashSet<string>(StringComparer.Ordinal);
         foreach (FileInfo file in Entries(root, fileToWatch).OfType<FileInfo>())
         {
@@ -182,7 +189,9 @@ internal sealed partial class SaveCase
 
     DateTime TimeOf(string path) => _times.TryGetValue(path, out DateTime time) ? time : _times[path] = Old.AddSeconds(2 * _times.Count);
 
-    static FileSystemInfo[] Entries(string root, string? file = null)
+    string Rooted(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(Folder(folder)));
+
+    public static FileSystemInfo[] Entries(string root, string? file = null)
     {
         if (file is not null) return File.Exists(file) ? [new FileInfo(file)] : [];
         FileSystemInfo[] found = Directory.Exists(root) ? new DirectoryInfo(root).GetFileSystemInfos("*", SearchOption.AllDirectories) : [];

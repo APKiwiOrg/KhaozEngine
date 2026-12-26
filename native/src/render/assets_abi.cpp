@@ -369,8 +369,11 @@ khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khao
                                              khaoz_render_refusal* refusal) {
     return with_state({renderer, khaoz::render::asset_kind(resource)}, refusal, [&](renderer_state& state) {
         const auto water = state.assets.water_resource(resource);
+        const auto texture = state.assets.texture(resource);
         state.assets.release(resource);
         if (water != 0)
             state.recording.release_sets_naming(water);
+        if (texture)
+            state.recording.release_sets_naming(texture->image.id());
     });
 }

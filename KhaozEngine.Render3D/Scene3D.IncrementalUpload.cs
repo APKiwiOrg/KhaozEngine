@@ -211,10 +211,13 @@ public sealed partial class Scene3D
             throw new ArgumentException("Resource does not own a live mesh.", nameof(handle));
         return mesh;
     }
+    internal void RequireUploadOwnerThread() => _nativeRenderer?.RequireOwnerThread();
+
     /// <summary>Release a published resource once. Its lease remains charged behind actual GPU retirement.</summary>
     public void ReleaseResource(SceneResourceHandle handle)
     {
         if (handle.Value == 0 || _sceneResourcesDisposed) return;
+        RequireUploadOwnerThread();
         if (!_sceneResources.Remove(handle, out var resource))
             throw new ArgumentException("Resource is released or belongs to another scene.", nameof(handle));
         resource.Retire();

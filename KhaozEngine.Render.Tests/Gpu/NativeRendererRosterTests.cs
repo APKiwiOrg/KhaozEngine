@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using KhaozEngine.Gpu;
@@ -7,23 +6,13 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using Xunit;
-using Xunit.Abstractions;
 using Feature = KhaozEngine.Render3D.NativeRendererFeature;
 
 namespace KhaozEngine.Tests.Gpu;
 
 [Collection("GraphicsBackendGlobalState")]
-public sealed class NativeRendererRosterTests(ITestOutputHelper output)
+public sealed class NativeRendererRosterTests
 {
-    static readonly Dictionary<string, NativeRendererFeature> SceneFeatures = new()
-    {
-        [nameof(GoldenSnapshotTests.Golden3D_HdrEmissiveBloom)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesFlipbook)] = Feature.Particles,
-        [nameof(GoldenSnapshotTests.Golden3D_ParticlesModern)] = Feature.Particles,
-    };
-
-    public static IEnumerable<object[]> UnportedScenes => SceneFeatures.Keys.Select(name => new object[] { name });
-
     [Fact]
     public void EveryGoldenSnapshot3DSceneHasANativeRow()
     {
@@ -32,12 +21,13 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 && !method.Name.StartsWith("Golden2D_", StringComparison.Ordinal))
             .Select(method => method.Name);
         Assert.Equal(golden3d.Order(StringComparer.Ordinal),
-            SceneFeatures.Keys.Concat(NativeRendererFirstFrameTests.P1Scenes)
+            NativeRendererFirstFrameTests.P1Scenes
                 .Concat(NativeRendererOutputTests.GoldenScenes)
                 .Concat(NativeRendererAtmosphereTests.SkySnapshotScenes)
                 .Concat(NativeRendererDecalTests.SnapshotScenes)
                 .Append(NativeRendererDebugEffectsTests.FillFixture)
                 .Concat(NativeRendererVertexEffectsTests.Goldens)
+                .Concat(NativeRendererParticleTests.Goldens)
                 .Append(NativeRendererTextureEffectsTests.TexturedGolden)
                 .Append(NativeRendererScreenEffectsTests.DistortionFixture)
                 .Append(NativeRendererMaterialTests.NormalFixture)
@@ -45,23 +35,6 @@ public sealed class NativeRendererRosterTests(ITestOutputHelper output)
                 .Append(NativeRendererSkinTests.GoldenFixture)
                 .Append(NativeRendererGroundTests.SplatFixture)
                 .Append(NativeDirectionalShadowTests.ShadowMapFixture).Order(StringComparer.Ordinal));
-    }
-
-    [Trait("NativeRendererGpu", "Required")]
-    [Trait("GpuCandidate", "Required")]
-    [NativeRendererCandidateTheory]
-    [MemberData(nameof(UnportedScenes))]
-    public void UnportedSceneRefusesItsFirstRecord(string name)
-    {
-        var scene = new GoldenSnapshotTests(output)
-        {
-            VerifyFirstRecord = (width, height, setup, draw, shadows) =>
-            {
-                VerifyRefusal(width, height, (fixture, _) => setup(fixture), draw, shadows, SceneFeatures[name]);
-                throw new NativeGoldenCapture.Verified();
-            },
-        };
-        Assert.Throws<NativeGoldenCapture.Verified>(() => NativeGoldenCapture.Run(scene, name, alternate: false));
     }
 
     [Trait("NativeRendererGpu", "Required")]

@@ -1432,7 +1432,7 @@ internal colour and depth targets after water, before the colour resolve. They t
 with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
 before the display lines. Both use the alpha-blended `effects.line` shader.
 
-Display and textured billboards, beams, trails and overlay meshes require the 48-byte effect settings in block 42. Supply the
+Display and textured billboards, beams, trails and overlay meshes require the 160-byte effect settings in block 42. Supply the
 raw camera forward of the current view. Supply the saved display billboard right and up with
 the valid flag once the first additive submission or the first recorded billboard view sets
 that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
@@ -1452,7 +1452,8 @@ then groups consecutive equal texture and blend pairs. Prepared images 66 and 67
 uses the current view's fog and billboard basis. The draws use the model target after the
 opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
 A cached set that names an unloaded texture leaves at the next successful record, including
-a view with no billboards.
+a view with no billboards, or when the asset retires. Refusal 83 puts the zero-based billboard
+row in `descriptor_value`, the minimum texture key in `expected` and the supplied key in `actual`.
 
 Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
 in world units, colours, shape and animation. The shape lanes carry core fraction of the
@@ -1468,6 +1469,9 @@ names a contiguous range of at least two samples and a blend (0 alpha, 1 additiv
 carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
 and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
 The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+Refusal 82 puts the zero-based style row in `descriptor_value`. For too few samples,
+`expected` is the minimum and `actual` is the supplied sample count. When all styles would
+exceed capacity, they are the remaining capacity and the number of segments requested by that row.
 
 Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
 world transform. They sort by absolute view depth, far to near, with submission order for
@@ -1475,6 +1479,28 @@ ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 b
 clip-corrected raster matrix and the world matrix with render-relative translation. A stale
 mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
 with the same depth and attachment rules, including the motion variant.
+
+Particles (feature 20) use 112-byte rows in block 49 and the effect settings in block 42.
+The settings carry a fresh right and up, the inverse of the jittered raster matrix before clip
+correction, soft fade distance and the full-quality flag. The particle pass runs after water
+and before depth lines. It tests hardware depth without writing it and samples the resolved
+linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
+96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
+view depth, with equal depths in submission order, then rebases the positions. The facade
+adds the recorded sprite count to the frame instance count. Runs combine only adjacent
+instances with the same atlas and motion-sheet keys. Zero selects a neutral texture. An
+unloaded key also selects the neutral texture and leaves the instance's flipbook playback
+intact. Sets name both keys and the resolved depth target. A successful record drops sets
+naming unpublished textures or replaced depth targets even while the queue is empty. An
+asset release also drops the sets that still name its image.
+
+The particle row carries the absolute centre, size, velocity, rotation, tint, shape and
+fade lanes. An active flipbook specifies positive row and column counts, two texture caller
+keys, frame, motion strength and the loop and UV flip flags. Native wraps or clamps the frame
+and packs the motion strength to 1/64 steps with ties to even. Without a motion key, strength is
+zero. Refusals 84 and 85 identify the zero-based particle row in `descriptor_value`. Reason 84
+reports the violated grid bound and supplied dimension in `expected` and `actual`. Reason 85
+reports the largest allowed key and supplied key.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

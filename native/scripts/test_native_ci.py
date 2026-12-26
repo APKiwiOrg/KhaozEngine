@@ -646,11 +646,12 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
         tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
                          "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
-        for suite, expected_count in (("metal-native-renderer", 1074), ("vulkan-native-renderer", 1075)):
+        for suite, expected_count in (("metal-native-renderer", 1089), ("vulkan-native-renderer", 1090)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
                 self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
+                self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
                 for contract in (settings_parity, temporal_settings_parity, tile_tracking):
                     self.assertTrue(contract in cases, contract)
                     with self.subTest(contract=contract), self.assertRaises(ValueError):
@@ -1054,6 +1055,33 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                  "transient_faces", "base_frame_faces", "resize_dynamic", "resize_warm",
                                  "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
                                  "transient_mixed", "shrink_base", "reshape_transient", "skipped_reshape")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedParticleResourceKeepsTheRecordedFrame"
+                f"(growth: {growth}, fault: {fault}, creation: {creation})"
+                for growth, fault, creation in (("False", 114, 1), ("False", 114, 2), ("False", 112, 1),
+                                                ("False", 111, 1), ("False", 110, 1), ("False", 110, 2),
+                                                ("True", 114, 1))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
+                for change in ("atlas", "motion", "resize")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"LiveBillboardAfterAStaleRunKeepsItsVertexOffset(blend: {blend})"
+                for blend in ("Alpha", "Additive")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f"BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
+                for cancel in ("False", "True")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedCancellationLeavesTheUploadForItsOwner"
+                f"(advance: {advance}, closeScene: {close})"
+                for advance, close in (("False", "False"), ("False", "True"), ("True", "False"))
             ),
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",

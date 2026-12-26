@@ -25,6 +25,7 @@ internal sealed class NativeSceneRenderer : IDisposable
     bool _hasRecordedFrame, _carriesBathymetry, _carriesOcean;
 
     internal ulong? LastPacketDigest { get; private set; }
+    internal int PreparedParticles { get; private set; }
     internal (int Drawn, int Culled) PreparedSkins { get; private set; }
 
     internal ReadOnlySpan<byte> LastPacket => _writer.Packet;
@@ -64,12 +65,13 @@ internal sealed class NativeSceneRenderer : IDisposable
             lights, in pointClusterView, effects, decals, water, debugEffects);
 
     /// <summary>Prepares the packet that was written last.</summary>
-    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water)
+    internal void Prepare(in NativeFrameViewInputs inputs, NativeWater water, int particleCount)
     {
         var prepared = _renderer.Prepare(_writer.Packet);
         LastPacketDigest = prepared.packet_digest;
         _carriesBathymetry = water.HasBathymetry;
         _carriesOcean = water.HasOcean;
+        PreparedParticles = particleCount;
         PreparedSkins = ((int)prepared.drawn_skinned_count, (int)prepared.culled_skinned_count);
         _viewport = (inputs.ViewportWidth, inputs.ViewportHeight);
     }

@@ -62,7 +62,7 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
                     setup(scene);
                     return frame => draw(scene, frame);
                 }, output, compareGolden: false, frames: frames, shadows: shadows, compareEveryFrame: true,
-                    compareBeforePixels: (_, native, trace) => CompareRuns(native, trace),
+                    compareBeforePixels: CompareRuns,
                     captureComparison: pixels => final = pixels);
                 GoldenCompare.AssertAgainstFamily(golden, final, width, height, device.Backend);
                 throw new NativeGoldenCapture.Verified();
@@ -97,11 +97,19 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
             {
                 scene.Post.Atmosphere.Enabled = frame % 2 == 0;
                 stage(frame, combined, frame >= 3);
-                scene.Draw(box, Matrix4x4.CreateTranslation(origin + new Vector3(-1.2f, .5f, .6f)), Color.White);
+                var overlayCenter = origin + new Vector3(.6f, .5f, 1.1f);
+                var boxCenter = origin + new Vector3(-1.2f, .5f, .6f);
+                if (combined && frame == 1)
+                {
+                    var view = scene.Camera.Forward;
+                    var side = Vector3.Normalize(Vector3.Cross(Vector3.UnitY, view));
+                    boxCenter = overlayCenter - 2.2f * view + .64f * side;
+                }
+                scene.Draw(box, Matrix4x4.CreateTranslation(boxCenter), Color.White);
                 if (combined)
                 {
                     NativeRendererVertexEffectsTests.DrawVertexEffects(scene, origin);
-                    scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(origin + new Vector3(.6f, .5f, 1.1f)));
+                    scene.DrawOverlayMesh(overlay, Matrix4x4.CreateTranslation(overlayCenter));
                 }
 
                 if (frame == 2)
@@ -125,20 +133,25 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
                             .17f, rect, new Color(.6f, .4f, .3f, .15f));
             };
         }, output, compareGolden: false, frames: 6, compareEveryFrame: true,
-            compareBeforePixels: (_, native, trace) => CompareRuns(native, trace));
+            compareBeforePixels: CompareRuns);
         CheckValidation(gpu.GpuDevice);
     }
 
-    internal static void CompareRuns(Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareRuns(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         byte[] vertices = CopyImage(native, KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS);
         var runs = MemoryMarshal.Cast<byte, khaoz_render_textured_billboard_run>(
             CopyImage(native, KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS));
         Assert.Equal(native.TexturedBillboardCount * 6 * BillboardVertexBytes, vertices.Length);
+        var expectedRuns = managed.RecordedManagedBillboardRuns;
+        Assert.Equal(expectedRuns.Length, runs.Length);
         int upload = 0, consumed = 0;
-        foreach (ref readonly var run in runs)
+        for (int i = 0; i < runs.Length; i++)
         {
-            Assert.Equal(consumed, checked((int)run.first_vertex * BillboardVertexBytes));
+            var run = runs[i];
+            var expected = expectedRuns[i];
+            Assert.Equal(((uint)expected.TexIndex + 1, (uint)expected.Blend, (uint)expected.Start * 6, (uint)expected.Count * 6),
+                (run.texture_key, run.additive, run.first_vertex, run.vertex_count));
             int length = checked((int)run.vertex_count * BillboardVertexBytes);
             Assert.True(length > 0);
             int index = upload;

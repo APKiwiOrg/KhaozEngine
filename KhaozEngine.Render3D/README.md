@@ -282,11 +282,15 @@ Record raises `NativeRendererException` with `Reason == FeatureUnported` and the
 frame's set of unported features, including packet settings and gaps reported by live mesh assets, also
 when only an overlay, silhouette or target outline draws the mesh.
 Prepare can succeed for a frame that record refuses. The default `Post` settings are native with
-temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused. What
-a frame contains still can be: particles and the
-asset gaps above. A mesh, ground or foliage from an admitted upload is no such gap.
+temporal anti-aliasing, with and without ambient occlusion, and no temporal setting is refused.
+What a frame contains is refused only for lit visibility and for the one asset gap left, a live mesh or
+skin whose material maps name a texture the scene does not hold. A mesh, ground or foliage from an
+admitted upload is no such gap.
 Display fills, depth-tested debug lines, both kinds of billboards, beams, trails, overlay meshes,
-ground telegraphs and screen-space distortion draw natively. A textured billboard whose texture is
+ground telegraphs, particles and screen-space distortion draw natively. Procedural and flipbook particles
+share the same blend and depth rules, including optional motion sheets. A since-unloaded atlas or motion
+sheet binds the corresponding neutral texel and preserves the sprite's flipbook playback.
+A textured billboard whose texture is
 unloaded before recording is skipped by native. Managed throws if its queued draw reaches that texture.
 `Scene3D.LastFrameRenderer` starts at null and identifies the latest recording attempt, including a
 native refusal. Native final-image snapshots record at least two frames and read the last one. A 3D

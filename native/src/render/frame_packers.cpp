@@ -178,6 +178,16 @@ bool packed_frame_images::image(uint32_t kind, std::span<const std::byte>& bytes
     case KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS:
         bytes = std::as_bytes(std::span{textured_billboards.runs});
         return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_INSTANCES:
+        bytes = std::as_bytes(std::span{particles.instances});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_FRAME:
+        if (!particles.instances.empty())
+            bytes = std::as_bytes(std::span{particles.frame});
+        return true;
+    case KHAOZ_RENDER_IMAGE_PARTICLE_RUNS:
+        bytes = std::as_bytes(std::span{particles.runs});
+        return true;
     case KHAOZ_RENDER_IMAGE_DISPLAY_LINES:
         bytes = std::as_bytes(std::span{display_lines});
         return true;

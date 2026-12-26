@@ -171,6 +171,12 @@ constexpr std::array frame_feature_rules{
                        .implied_by = has_display_billboards,
                        .producer = "effects.billboard",
                        .available_for = has_display_billboards},
+    frame_feature_rule{
+        .feature = KHAOZ_RENDER_FEATURE_PARTICLES,
+        .implied_by = [](const prepared_frame& frame) noexcept { return !frame.images.particles.instances.empty(); },
+        .producer = "effects.particle",
+        .available_for =
+            [](const prepared_frame& frame) noexcept { return !frame.images.particles.instances.empty(); }},
     frame_feature_rule{.feature = KHAOZ_RENDER_FEATURE_TEXTURED_BILLBOARDS,
                        .implied_by = has_textured_billboards,
                        .producer = "effects.textured-billboard and effects.textured-billboard-motion",

@@ -250,6 +250,15 @@ PIN_FIELD(textured_billboard, source_uv, 16);
 PIN_FIELD(textured_billboard, texture_key, 48);
 PIN_SIZE(textured_billboard_run, 16);
 
+PIN_SIZE(effect_settings, 160);
+PIN_FIELD(effect_settings, particle_right, 48);
+PIN_FIELD(effect_settings, particle_inverse_raster, 80);
+PIN_FIELD(effect_settings, particle_soft_fade, 144);
+PIN_SIZE(particle, 112);
+PIN_FIELD(particle, atlas_key, 80);
+PIN_FIELD(particle, flags, 104);
+PIN_SIZE(particle_run, 16);
+
 PIN_SIZE(overlay_mesh, 72);
 PIN_FIELD(overlay_mesh, world, 8);
 
@@ -753,6 +762,8 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.depth_lines.assign(depth_lines.begin(), depth_lines.end());
     frame.images.billboards.pack(display_billboards, effect_settings, view);
     frame.images.textured_billboards.pack(textured_billboards, effect_settings, view);
+    frame.images.particles.pack(particles, effect_settings, view, post, std::span{frame.images.model}.first<16>(),
+                                frame.images.environment.has_atmosphere);
     frame.images.beams.pack(beams, effect_settings, view);
     frame.images.trails.pack({.styles = trail_styles, .samples = trail_samples}, effect_settings, view);
     frame.images.overlays.pack(overlay_meshes, effect_settings, view, std::span{frame.images.model}.first<16>());

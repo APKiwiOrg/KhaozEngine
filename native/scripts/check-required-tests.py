@@ -260,19 +260,9 @@ PAIRED_RENDERER_CASES = {
     )
     for value in ("False", "True")
 }
-UNPORTED_NATIVE_RENDERER_SCENES = (
-    "Golden3D_HdrEmissiveBloom",
-    "Golden3D_ParticlesFlipbook",
-    "Golden3D_ParticlesModern",
-)
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
     "Golden3D_OutlineToggle_DoesNotFlip",
-}
-NATIVE_RENDERER_ROSTER_CASES = {
-    'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
-    f'(name: "{name}")'
-    for name in UNPORTED_NATIVE_RENDERER_SCENES
 }
 P1_NATIVE_RENDERER_SCENES = {
     "DefaultPost_RendersUprightWithoutOutline",
@@ -748,6 +738,23 @@ P7_EFFECTS_CASES |= {
     f'(route: "{route}")'
     for route in ("base", "msaa", "temporal")
 }
+P7_PARTICLE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererParticleTests."
+P7_EFFECTS_CASES |= {
+    P7_PARTICLE_CLASS + f'ParticlesMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_ParticlesModern", "scene3d_particles_modern"),
+                            ("Golden3D_ParticlesFlipbook", "scene3d_particles_flipbook"),
+                            ("Golden3D_HdrEmissiveBloom", "scene3d_hdr_bloom"))
+} | {
+    P7_PARTICLE_CLASS + f'ParticleRunsAndUploadsMatchAcrossFrames(route: "{route}")'
+    for route in ("ldr", "msaa", "supersampled", "combined temporal")
+} | {
+    P7_PARTICLE_CLASS + f'ParticlesUseTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_PARTICLE_CLASS + f'ParticleFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("reactive", "history", "disocclusion", "far origin", "flipbook", "flat ground fade", "fog",
+                    "ghosting")
+}
 P7_TEXTURE_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTextureEffectsTests."
 P7_EFFECTS_CASES |= {
     P7_TEXTURE_EFFECTS_CLASS + 'MeshMipPoliciesMatchManaged(sceneName: "mesh atlas and single level")',
@@ -761,6 +768,28 @@ P7_VERTEX_FAULT_CASES |= {
 } | {
     f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
     for path in ("idle", "prepared", "between frames")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedParticleResourceKeepsTheRecordedFrame"
+    f"(growth: {growth}, fault: {fault}, creation: {creation})"
+    for growth, fault, creations in (
+        ("False", 114, (1, 2)), ("False", 112, (1,)), ("False", 111, (1,)),
+        ("False", 110, (1, 2)), ("True", 114, (1,)),
+    )
+    for creation in creations
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
+    for change in ("atlas", "motion", "resize")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.LiveBillboardAfterAStaleRunKeepsItsVertexOffset"
+    f"(blend: {blend})" for blend in ("Alpha", "Additive")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
+    for cancel in ("False", "True")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedCancellationLeavesTheUploadForItsOwner"
+    f"(advance: {advance}, closeScene: {close})"
+    for advance, close in (("False", "False"), ("False", "True"), ("True", "False"))
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -1975,7 +2004,7 @@ P9_RENDERER_CASES = {
       for shadows in (False, True)),
 }
 
-NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
+NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES

@@ -210,7 +210,9 @@ replacement uses the same asset bytes.
 
 Binding allocates all submission scratch. Valid frame calls perform no loading, hashing or managed
 allocation. One cache belongs to one scene, and its views belong to that scene's render thread.
-Calls on the same bound view must not overlap.
+Calls on the same bound view must not overlap. On a native scene, disposing the cache or an upload
+lease on another thread throws `NativeRendererException` before anything changes, so the owner thread
+can dispose it again.
 
 For the version-21 set-level rename and its rationale, see the
 [skinned attachment design](../docs/design/SKINNED-ATTACHMENT-PARTS-DESIGN-2026-10-15.md).

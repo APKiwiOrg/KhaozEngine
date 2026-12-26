@@ -106,6 +106,8 @@ public sealed class NativeRendererCombinedSceneTests(ITestOutputHelper output)
             compareBeforePixels: (managed, native, trace) =>
             {
                 int frame = observed++;
+                Assert.Equal((1, 1), (managed.WaterCausticDiagnostics.DrawnPlanes, native.WaterCausticDiagnostics.DrawnPlanes));
+                if (frame > 0) Assert.Equal((2, 2), (managed.PointShadowedLights, native.PointShadowedLights));
                 var plants = PairedFoliage.Compare(managed, native, trace);
                 PairedFoliageShadows.Compare(managed, native, trace, output);
                 PairedInteriorCut.Compare(device, managed, native, trace, rooms);

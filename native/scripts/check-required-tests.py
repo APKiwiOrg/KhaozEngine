@@ -797,6 +797,9 @@ P7_VERTEX_FAULT_CASES |= {
     "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
     f"(oneMapIsNew: {new})" for new in ("False", "True")
 } | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+    for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+} | {
     f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
     for load in ("texture", "ground")
 }

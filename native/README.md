@@ -591,15 +591,15 @@ device, so it can prove the manifest, loaded driver DLL and active validation la
 discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
-has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+has it, and a job without a stage builds one with the GPU, platform and render domains for diagnostics.
 Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
 `KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
 maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
 synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
 that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
-Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
-process must name the pinned manifest. Every pinned profile must qualify.
+Profile qualification requires both native probes, the application comparison and the scene comparison against the
+verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
+log of each AppWindow process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the

@@ -70,6 +70,9 @@ Terrain uses Render3D's ground pipeline, without a TileWorld dependency. Its ord
 numeric IDs to albedo layers. Vertex Color carries four underlay weights, Uv.xy and Tangent.xy carry their
 slots, Tangent.z is one, and Tangent.w names the optional overlay slot plus one. The overlay takes the
 remaining weight. Feather tessellation stays on the canonical face, with a 0.2 m inward smoothstep band.
+For larger outlines, each mesh build indexes the expanded edge bounds in metre cells and measures each sample
+against the edges listed for its cell. The full scan covers small outlines, extreme coordinates and indexes
+that would exceed the existing mesh workspace.
 Feather candidates come only from matching overlay coverage across paint and patch partitions. Matching
 bare underlay suppresses an adjoining candidate without supplying an outline. A cell or paint source with
 a different nonzero overlay never qualifies through its uncovered underlay. Matching overlays over different

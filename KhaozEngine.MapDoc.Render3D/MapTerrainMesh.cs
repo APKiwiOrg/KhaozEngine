@@ -50,11 +50,14 @@ internal static class MapTerrainMesh
 
     internal static MapTerrainResource Build(IEnumerable<MapTerrainPartition> partitions,
         IReadOnlyDictionary<MapFaceKey, MapTerrainCanonicalFace> canonical, MapSubmissionAnchor anchor,
-        MapTerrainMaterialSet materials, IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries)
+        MapTerrainMaterialSet materials, IReadOnlyDictionary<MapTerrainPaint.FeatherKey, IReadOnlyList<MapTerrainPaint.Edge>> boundaries,
+        long workspaceBytes)
     {
         var vertices = new List<ModelVertex>();
         var keys = new List<MapFaceKey>();
         var slots = materials.Layers.Select((m, i) => (m.MaterialId, i)).ToDictionary(p => p.MaterialId, p => p.i);
+        var work = MapTerrainFeatherIndex.Work.Current;
+        var outlines = new MapTerrainFeatherIndex.Cache(workspaceBytes);
         foreach (var partition in partitions)
         {
             var paint = partition.Paint;
@@ -62,6 +65,8 @@ internal static class MapTerrainMesh
             var face = canonical[partition.Face];
             bool feather = IsFeather(paint);
             var boundary = feather ? boundaries[MapTerrainPaint.Key(partition)] : Array.Empty<MapTerrainPaint.Edge>();
+            var featherIndex = feather && work?.FullOutlineForTests != true
+                ? outlines.For(boundary) : null;
             int underlaySlot = slots[paint.OverlayCovers && paint.Overlay != 0 && !feather ? paint.Overlay : paint.Underlay];
             int overlaySlot = feather ? slots[paint.Overlay] : -1;
             foreach (var triangle in Triangles(partition, face.Face.Role))
@@ -73,14 +78,7 @@ internal static class MapTerrainMesh
                     for (int x = 0; x <= divisions - y; x++)
                     {
                         var point = Interpolate(a, b, c, x, y, divisions);
-                        float blend = 0;
-                        if (feather)
-                        {
-                            double distance = double.PositiveInfinity;
-                            foreach (var edge in boundary) distance = Math.Min(distance, EdgeDistance(point.Xz, edge));
-                            double weight = Math.Clamp(distance / FeatherWidthMetres, 0, 1);
-                            blend = (float)(weight * weight * (3 - 2 * weight));
-                        }
+                        float blend = feather ? Blend(point.Xz, boundary, featherIndex, work) : 0;
                         var position = new Vector3(Local(point.X, anchor.X), Local(point.Y, anchor.Y), Local(point.Z, anchor.Z));
                         grid[y * (divisions + 1) + x] = new(position, face.Face.Normal, new(1 - blend, 0, 0, 0),
                             new(underlaySlot, underlaySlot), new(underlaySlot, underlaySlot, 1, overlaySlot + 1));
@@ -103,6 +101,30 @@ internal static class MapTerrainMesh
             }
         }
         return new(new(vertices.ToArray(), Enumerable.Range(0, vertices.Count).Select(i => (uint)i).ToArray()), materials, keys);
+    }
+
+    static float Blend(MapWideXz point, IReadOnlyList<MapTerrainPaint.Edge> boundary,
+        MapTerrainFeatherIndex? index, MapTerrainFeatherIndex.Work? work)
+    {
+        double distance = double.PositiveInfinity;
+        int count;
+        if (index is not null && index.TryCandidates(point, out var candidates))
+        {
+            count = candidates.Length;
+            foreach (var entry in candidates) distance = Math.Min(distance, EdgeDistance(point, boundary[entry.Edge]));
+        }
+        else
+        {
+            count = boundary.Count;
+            foreach (var edge in boundary) distance = Math.Min(distance, EdgeDistance(point, edge));
+        }
+        if (work is not null)
+        {
+            work.Samples++;
+            work.Distances += count;
+        }
+        double weight = Math.Clamp(distance / FeatherWidthMetres, 0, 1);
+        return (float)(weight * weight * (3 - 2 * weight));
     }
 
     static bool IsFeather(MapPaintCoverage paint) => paint.Feather && paint.OverlayCovers &&

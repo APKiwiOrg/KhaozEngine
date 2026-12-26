@@ -65,9 +65,10 @@ public static class NativeMapTerrain
                 (p.Face.OwnerId, p.Face.Patch, byKey[p.Face].Anchor, Palette: palettes.ByFace[p.Face])))
             {
                 using var groupPreparation = admission.BeginPreparation();
-                admission.ReserveBytes(MapTerrainMesh.WorkspaceBytes(group, byKey));
+                long workspaceBytes = MapTerrainMesh.WorkspaceBytes(group, byKey);
+                admission.ReserveBytes(workspaceBytes);
                 var material = materials[group.Key.Palette];
-                var mesh = MapTerrainMesh.Build(group, byKey, group.Key.Anchor, material, boundaries);
+                var mesh = MapTerrainMesh.Build(group, byKey, group.Key.Anchor, material, boundaries, workspaceBytes);
                 if (mesh.Mesh.TriangleCount == 0) continue;
                 string partId = group.Key.Patch is { } patch
                     ? FormattableString.Invariant($"patch/{patch.SlotX}/{patch.SlotZ}/set/{palettes.LocalOrdinals[group.Key.Palette]}")

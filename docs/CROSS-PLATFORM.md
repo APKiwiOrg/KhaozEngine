@@ -299,7 +299,8 @@ The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decod
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
 Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
-renderer in code, so a change of the engine default does not change what either measures.
+renderer in code, so a change of the engine default does not change what either measures. An ordinary bench
+writes the value it set as the first line of `bench-output.log`.
 
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only

@@ -1,7 +1,6 @@
 """Plan a gate, run its parts and say what became of every step."""
 
 from datetime import datetime
-import os
 from pathlib import Path
 import shutil
 import time
@@ -50,7 +49,7 @@ class Summary:
 
     def notes(self):
         notes = self.plan.notes
-        return {"left out of this run": notes.partial, "left to --final": notes.later, "not covered on this host": notes.hosted,
+        return {"left out of this run": notes.partial, "left to --final": notes.later, "not covered by the gate": notes.hosted,
                 "placed by no rule or step, so every step was chosen": self.plan.unknown}
 
     def show(self, elapsed):
@@ -121,7 +120,7 @@ def list_steps(root, options):
 
 def run_gate(root, options):
     started = time.monotonic()
-    name = f"{datetime.now():%m%d-%H%M%S}-{os.getpid()}"
+    name = f"{datetime.now():%m%d-%H%M%S-%f}"
     with run_lock(Path(root) / STATE, name):
         gate = Gate(root, options, name)
         if options.final and (dirty := sorted(gate.tree.changed_since("HEAD"))):

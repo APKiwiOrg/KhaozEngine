@@ -359,12 +359,12 @@ New files count before `git add`, file modes count, and of your own Git settings
 | 3 | `passed in part`. The change reaches steps that this run left out, and the verdict names them. No evidence, also with `--final` |
 
 - `--list` prints the steps a run would take and why, and runs nothing. `--domains gpu,render` builds fewer domains
-  and `--skip gpu,scripts` leaves out groups. Both give a verdict in part, and so does a host without Vulkan when the
-  change reaches a Vulkan suite.
+  and `--skip gpu,scripts` leaves out groups. Both give a verdict in part. So does a host without Vulkan, or one that is
+  no Mac, when the change reaches a suite that needs it.
 - Ninja's dependency log says which domains and sources read a native file. The project graph, the exported names and
   the names in code say which projects a change can affect. A test project that is affected runs, and any other project
   is compiled, inside the solution or not. A file that no rule places, or that no step reads, selects every step, and
-  the verdict names it.
+  the verdict names it. Only lint still goes by the files that each source reads.
 - Lint covers each changed file once, and `--final` adds every source that reads a changed header. The precompiled
   headers of the dev preset can hide a missing include, which the ordinary build of `--final` finds. The guards over the
   whole tree run with `--final` only, and so does a script test that took longer than 3 minutes. As in Product CI, a
@@ -389,8 +389,8 @@ New files count before `git add`, file modes count, and of your own Git settings
 
 The gate leaves these to hosted CI: the builds of other hosts, GCC and MSVC, sanitizers, packing and packed players,
 windowed tests, tests of the categories `LiveSocket` and `Diagnostic` that no GPU suite takes, and the renderer cost
-measurements. The verdict names a changed native source that this host does not compile, and a Mac's Metal suites on
-any other host.
+measurements. The verdict names each changed native source that this host does not compile, and the test projects
+outside the solution, which it compiles and does not run.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

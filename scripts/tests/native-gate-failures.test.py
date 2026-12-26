@@ -54,6 +54,7 @@ class Failures(GateCase):
             self.fixture.append(path, "COMPILE_FAULT\n")
             run = self.fixture.gate(*HERE)
             self.assertEqual((run.code, run.states("failed")), (1, {"compile"}), run.output)
+        self.assertIn("tests of projects that the gate only compiles: Probe.csproj", run.output)
 
     def test_a_source_that_git_ignores_fails_the_build_that_reads_it(self):
         exclude = self.fixture.root / ".git/info/exclude"

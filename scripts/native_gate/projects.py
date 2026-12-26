@@ -72,11 +72,14 @@ class Projects:
     def in_solution(self, project):
         return project in self._solution
 
+    def is_test(self, project):
+        return self._is_test(self.tree.root / project)
+
     @functools.cached_property
     def tests(self):
         """The test projects of the solution and the registered native ones outside it."""
         return sorted(project for project in self.graph if project in self.registered
-                      or (project in self._solution and self._is_test(self.tree.root / project)))
+                      or (project in self._solution and self.is_test(project)))
 
     def gpu_filter(self, backend):
         result = subprocess.run([sys.executable, "-B", "scripts/gpu-test-shards.py", "native-renderer-filter", backend],

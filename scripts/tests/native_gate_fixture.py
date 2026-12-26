@@ -159,7 +159,7 @@ def files():
     for name, details in projects.items():
         texts[f"{name}/{name}.csproj"] = project(name, *details.get("references", ()), test=details.get("test", False),
                                                  stages=details.get("stages", ()))
-    texts["tools/Probe/Probe.csproj"] = "<Project />\n"
+    texts["tools/Probe/Probe.csproj"] = project("Probe", test=True)
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
     for area, exports in (("core", ""), ("gpu", "khaoz_gpu_open\n"), ("render", "khaoz_render_draw\n"), ("world", "khaoz_world_step\n")):

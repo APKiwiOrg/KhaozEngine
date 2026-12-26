@@ -53,10 +53,6 @@ class Suites:
             return set(gate.projects.graph)
         return set().union(*(gate.reached(path) for path in gate.changed))
 
-    def _names_script(self, *scripts):
-        """Tell whether the branch changed one of the scripts or what they use."""
-        return any(not self.gate.changed.isdisjoint(self.gate.references.closure(script)) for script in scripts)
-
     def _missing(self, project):
         """The native domains a project can call and --domains left out."""
         needed = self.gate.projects.native_domains(project) - {"core"}
@@ -89,15 +85,17 @@ class Suites:
         """Compile what the change reaches and no test step builds."""
         built = set().union(*(self.gate.projects.closure(project) for project in tested))
         rest = sorted(self.reached - built)
+        if tests := [posixpath.basename(project) for project in rest if self.gate.projects.is_test(project)]:
+            self.notes.hosted.append(f"tests of projects that the gate only compiles: {', '.join(tests)}")
         return [managed_steps.Compile(self.gate, "compile", projects=rest)] if rest else []
 
     def gpu(self):
         gate = self.gate
         steps = []
+        filters = not gate.changed.isdisjoint(gate.references.closure("scripts/gpu-test-shards.py"))
 
         def runs(project, *suites):
-            return (project in self.reached or any(map(gate.rosters.changed, suites))
-                    or bool(suites) and self._names_script("scripts/gpu-test-shards.py"))
+            return project in self.reached or bool(suites) and filters or any(map(gate.rosters.changed, suites))
 
         chosen = {suite: runs(project, suite) for project, suite in (
             (RENDER, "metal-native-renderer"), (RENDER, "vulkan-native-renderer"), (RENDER, "managed-gpu-render-faults"),
@@ -118,7 +116,7 @@ class Suites:
                 steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
                                          {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
         elif plain or chosen["metal-native-renderer"]:
-            self.notes.hosted.append("Metal suites: they need a Mac")
+            self.notes.partial.append("Metal suites: this host is no Mac")
         if not gate.vulkan:
             if plain or any(suite != "metal-native-renderer" for suite, wanted in chosen.items() if wanted):
                 self.notes.partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")

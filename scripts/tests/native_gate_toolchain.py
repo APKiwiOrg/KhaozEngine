@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Stand-ins for the tools the native gate runs, which work on the small text sources of its test fixture.
 
-The first argument names the tool. A product holds the text it was built from without comments, so a comment changes
-no code. A tool that meets its own fault word in a text it reads fails, as the real one would on a real fault.
+The first argument names the tool. Builds go by time as ninja and MSBuild do, and CMake keeps its cache. A product holds
+the text it was built from. A tool that meets its own fault word in a text it reads fails, as the real one would.
 """
 
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
 
 NAME, ARGUMENTS = sys.argv[1], sys.argv[2:]
 SUFFIX = ".dylib" if sys.platform == "darwin" else ".so"
-SHARED = {"khaoz_native": ("abi/abi_version.cpp", "gpu/gpu.cpp", "render/render.cpp", "physics/world.cpp"),
+SHARED = {"khaoz_native": ("abi/abi_version.cpp", "audio/audio.cpp", "gpu/gpu.cpp", "render/render.cpp", "physics/world.cpp"),
           "khaoz_gpu_wait_fixture": ("../tests/gpu_wait_fixture.cpp",)}
 SHARED |= {name: ("../tests/fixture.cpp",)
            for name in ("khaoz_gpu_partial_fixture", "khaoz_gpu_window_fixture", "khaoz_native_stale_abi_fixture")}
@@ -28,11 +29,6 @@ def value(prefix):
 
 def after(option):
     return ARGUMENTS[ARGUMENTS.index(option) + 1]
-
-
-def code(path):
-    lines = (re.sub(r"//.*", "", line).rstrip() for line in path.read_text().splitlines())
-    return "".join(f"{line}\n" for line in lines if line)
 
 
 def fail(message):
@@ -48,6 +44,11 @@ def included(source, native):
     return files
 
 
+def is_newer(paths, target):
+    """Tell whether a file is newer than what was built from it, or gone."""
+    return not all(path.exists() and path.stat().st_mtime_ns <= target.stat().st_mtime_ns for path in paths)
+
+
 def object_of(source):
     return f"CMakeFiles/khaoz_native_objects.dir/src/{source}.o" if "tests" not in source else \
         f"tests/CMakeFiles/khaoz_gpu_wait_fixture.dir/{Path(source).name}.o"
@@ -61,39 +62,57 @@ def products():
 def cmake():
     native = Path.cwd()
     folder = native / "out/build" / after("--preset")
+    return ninja(native, folder) if "--build" in ARGUMENTS else configure(native, folder)
+
+
+def configure(native, folder):
+    cache = folder / "CMakeCache.txt"
+    folder.mkdir(parents=True, exist_ok=True)
+    text = cache.read_text() if cache.exists() and "--fresh" not in ARGUMENTS else ""
+    held = dict(re.findall(r"^(\w+):STRING=(.*)$", text, re.M))
+    presets = json.loads((native / "CMakePresets.json").read_text())["configurePresets"]
+    held |= next(preset for preset in presets if preset["name"] == folder.name).get("cacheVariables", {})
+    held["KHAOZ_NATIVE_DOMAINS"] = value("-DKHAOZ_NATIVE_DOMAINS=")
+    cache.write_text("".join(f"{name}:STRING={text}\n" for name, text in held.items())
+                     + f"CMAKE_MAKE_PROGRAM:FILEPATH={Path(__file__).with_name('ninja')}\n//Test HAVE_IT\nHAVE_IT:INTERNAL=1\n")
     sources = sorted({source for _, _, sources in products().values() for source in sources})
-    if "--build" not in ARGUMENTS:
-        folder.mkdir(parents=True, exist_ok=True)
-        (folder / "CMakeCache.txt").write_text(
-            f"CMAKE_MAKE_PROGRAM:FILEPATH={Path(__file__).with_name('ninja')}\n"
-            f"KHAOZ_NATIVE_DOMAINS:STRING={value('-DKHAOZ_NATIVE_DOMAINS=')}\n//Test HAVE_IT\nHAVE_IT:INTERNAL=1\n")
-        lines = [f"build {object_of(source)}: CXX_COMPILER__objects ../../../src/{source}\n" for source in sources]
-        for path, (kind, target, members) in products().items():
-            lines.append(f"build {path}: CXX_{kind}_LINKER__{target}_Release {' '.join(map(object_of, members))}\n"
-                         "  LINK_FLAGS = none\n")
-        (folder / "build.ninja").write_text("".join(lines))
-        flags = re.findall(r"flag (\S+)", (native / "CMakeLists.txt").read_text())
-        (folder / "compile_commands.json").write_text(json.dumps([{
-            "directory": str(folder), "file": os.path.normpath(native / "src" / source), "output": object_of(source),
-            "arguments": [os.environ["CXX"], *flags, "-o", object_of(source), "-c", str(native / "src" / source)],
-        } for source in sources]))
-        return None
-    records = {}
-    for source in sources:
-        files = included(Path(os.path.normpath(native / "src" / source)), native)
-        text = "".join(map(code, files))
+    lines = [f"build {object_of(source)}: CXX_COMPILER__objects ../../../src/{source}\n" for source in sources]
+    for path, (kind, target, members) in products().items():
+        lines.append(f"build {path}: CXX_{kind}_LINKER__{target}_Release {' '.join(map(object_of, members))}\n  LINK_FLAGS = none\n")
+    (folder / "build.ninja").write_text("".join(lines))
+    flags = [*re.findall(r"flag (\S+)", (native / "CMakeLists.txt").read_text()), *held.get("FLAGS", "").split()]
+    (folder / "compile_commands.json").write_text(json.dumps([{
+        "directory": str(folder), "file": os.path.normpath(native / "src" / source), "output": object_of(source),
+        "arguments": [os.environ["CXX"], *flags, "-o", object_of(source), "-c", str(native / "src" / source)],
+    } for source in sources]))
+
+
+def ninja(native, folder):
+    log = folder / ".ninja_log"
+    known = json.loads(log.read_text()) if log.exists() else {}
+    before = dict(known)
+    for entry in json.loads((folder / "compile_commands.json").read_text()):
+        output, target = entry["output"], folder / entry["output"]
+        command, read = known.get(output, (None, []))
+        if command == entry["arguments"] and target.exists() and not is_newer(map(Path, read), target):
+            continue
+        files = included(Path(entry["file"]), native)
+        text = "".join(path.read_text() for path in files)
         if "#error" in text:
-            fail(f"{source}: error")
-        target = folder / object_of(source)
+            fail(f"{entry['file']}: error")
         target.parent.mkdir(parents=True, exist_ok=True)
-        if not target.exists() or target.read_text() != text:
-            target.write_text(text)
-        records[object_of(source)] = [str(file) for file in files]
+        target.write_text(f"{' '.join(entry['arguments'][1:-4])}\n{text}")
+        known[output] = [entry["arguments"], [str(file) for file in files]]
+    for path, (_, _, members) in products().items():
+        objects = [folder / object_of(source) for source in members]
+        if not (folder / path).exists() or is_newer(objects, folder / path):
+            (folder / path).write_text("".join(file.read_text() for file in objects))
+            known[path] = [members, []]
+    if known != before or not log.exists() or is_newer([folder / path for path in products()], log):
+        log.write_text(json.dumps(known))
     (folder / "deps.txt").write_text("".join(
         f"{output}: #deps {len(files)}, deps mtime 1 (VALID)\n" + "".join(f"    {file}\n" for file in files) + "\n"
-        for output, files in records.items()))
-    for path, (_, _, members) in products().items():
-        (folder / path).write_text("".join((folder / object_of(source)).read_text() for source in members))
+        for output, (_, files) in known.items() if files))
 
 
 def ctest():
@@ -103,36 +122,36 @@ def ctest():
     return fail("render.Cpu failed") if outcome else None
 
 
-def compiler():
-    source = Path(ARGUMENTS[-1] if "-fsyntax-only" not in ARGUMENTS else ARGUMENTS[ARGUMENTS.index("-fsyntax-only") - 1])
-    signed = Path(value("-I")) / "khaoz"
-    if "NARROWS_WHEN_SIGNED" in source.read_text() and "KHAOZ_FORCE_SIGNED" in "".join(
-            path.read_text() for path in signed.glob("*.h")):
-        fail(f"{source}: error: narrowing")
-    return None
-
-
-def references(project):
-    found = [project]
-    for item in ET.parse(project).iter("ProjectReference"):
-        found += references((project.parent / item.attrib["Include"]).resolve())
-    return found
-
-
 def dotnet_build(solution):
+    done = set()
     for item in ET.parse(solution).iter("Project"):
-        project = (solution.parent / item.attrib["Path"]).resolve()
-        texts = {path: path.read_text() for member in references(project) for path in sorted(member.parent.glob("*.cs"))}
-        if any("COMPILE_FAULT" in text for text in texts.values()):
+        compile_project((solution.parent / item.attrib["Path"]).resolve(), done)
+
+
+def compile_project(project, done):
+    """Compile a project after its references, and copy what a test host loads."""
+    target = project.parent / "obj/Release/net10.0" / f"{project.stem}.dll"
+    if project in done:
+        return target
+    done.add(project)
+    references = [compile_project((project.parent / item.attrib["Include"]).resolve(), done)
+                  for item in ET.parse(project).iter("ProjectReference")]
+    sources = sorted([*project.parent.glob("*.cs"), *project.parent.glob("managed/*.cs")])
+    shared = sorted(Path().glob("Directory.Build.*"))
+    if not target.exists() or is_newer([project, *sources, *references, *shared], target):
+        text = "".join(path.read_text() for path in [*shared, *sources])
+        if "COMPILE_FAULT" in text:
             fail(f"{project.name}: error CS0000")
-        tests = [line.split()[2:] for path, text in texts.items() if path.parent == project.parent
-                 for line in text.splitlines() if line.startswith("// test ")]
-        output = project.parent / "bin/Release/net10.0"
-        output.mkdir(parents=True, exist_ok=True)
-        (output / f"{project.stem}.dll").write_text(json.dumps({"tests": tests, "code": "".join(texts.values())}))
-        for name in re.findall(r"stage (\w+)", project.read_text()):
-            library = f"lib{name}{SUFFIX}"
-            (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=")) / library).read_bytes())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps({"tests": [line.split()[2:] for line in text.splitlines() if line.startswith("// test ")],
+                                      "code": text + "".join(json.loads(path.read_text())["code"] for path in references)}))
+    output = project.parent / "bin/Release/net10.0"
+    output.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(target, output)
+    for name in re.findall(r"stage (\w+)", project.read_text()):
+        library = f"lib{name}{SUFFIX}"
+        (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=")) / library).read_bytes())
+    return target
 
 
 def selected(test, expression):
@@ -152,6 +171,8 @@ def selected(test, expression):
 
 def dotnet_test(library):
     built = json.loads(library.read_text())
+    native = library.with_name(f"libkhaoz_native{SUFFIX}")
+    faulty = any("TEST_FAULT" in text for text in (built["code"], native.read_text() if native.exists() else ""))
     if "WRITES_ITS_OUTPUT" in built["code"]:
         (library.parent / "left-behind").write_text("x")
     if "CHANGES_THE_TREE" in built["code"]:
@@ -167,14 +188,14 @@ def dotnet_test(library):
         skipped = "Category=Native" in traits and os.environ.get("KE_NATIVE_TESTS") != "1"
         seen.update(() if skipped else traits)
         result = ET.SubElement(root, "UnitTestResult", testName=name, duration="0:0:1.5",
-                               outcome="NotExecuted" if skipped else "Failed" if "outcome=Failed" in traits else "Passed")
+                               outcome="NotExecuted" if skipped else "Failed" if faulty or "outcome=Failed" in traits else "Passed")
         ET.SubElement(result, "Message").text = "golden 'one' regressed"
     ET.SubElement(root, "Counters", total=str(len(tests)))
     if "host=aborts" in seen:
         ET.SubElement(ET.SubElement(root, "RunInfo", outcome="Error"), "Text").text = "Test host process crashed. Test Run Aborted."
     file = value("/Logger:trx;LogFileName=")
     ET.ElementTree(root).write(Path(value("/ResultsDirectory:")) / file)
-    return fail("the run failed") if seen & {"outcome=Failed", "host=aborts", "host=errors"} else None
+    return fail("the run failed") if faulty or seen & {"outcome=Failed", "host=aborts", "host=errors"} else None
 
 
 def dotnet():
@@ -205,7 +226,7 @@ def build_slot():
 def main():
     with open(os.environ["FIXTURE_CALLS"], "a") as calls:
         calls.write(json.dumps({"tool": NAME, "arguments": ARGUMENTS}) + "\n")
-    {"cmake": cmake, "ctest": ctest, "c++": compiler, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
+    {"cmake": cmake, "ctest": ctest, "dotnet": dotnet, "build-slot": build_slot}[NAME]()
 
 
 if __name__ == "__main__":

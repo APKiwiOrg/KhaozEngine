@@ -6,8 +6,7 @@ import os
 from pathlib import Path
 import sys
 
-from .binaries import stamp
-from .receipts import write_json
+from .receipts import stamp, write_json
 from .tools import PREFIXES
 
 DRIVER = "vulkan/icd.d/MoltenVK_icd.json"

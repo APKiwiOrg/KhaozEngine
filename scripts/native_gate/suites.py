@@ -1,26 +1,22 @@
-"""Which test projects and GPU suites a change needs, and the parts a long one runs in."""
+"""The test steps of a project, in parts where one takes too long, and the GPU suites."""
 
-import functools
 import posixpath
 import re
 
-from . import managed_steps
-from .managed_steps import ORDINARY, REGISTERED
+from .managed_steps import ORDINARY, REGISTERED, ManagedTests
 from .receipts import read_json, write_json
 from .rosters import class_of
 from .tools import cache_folder
 
-# The list of registered native test projects and the script that reads it.
-REGISTRY = {"native/ci/managed-tests.txt", "native/scripts/run-managed-tests.py"}
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
 # A suite that takes longer runs in parts of about this many seconds.
-SHARD_ABOVE, SHARD = 150, 110
+SPLIT_ABOVE, SPLIT = 150, 100
 
 GPU = {"KE_NATIVE_TESTS": "1", "KE_NATIVE_RENDER_TESTS": "1", "KE_GPU_TESTS": "1"}
 METAL = {**GPU, "KE_GRAPHICS_BACKEND": "metal-native", "KE_METAL_TEST_PROVIDER": "candidate", "MTL_DEBUG_LAYER": "1"}
-VULKAN_SYNC = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_TEST_PROVIDER": "candidate",
-               "KE_VULKAN_VALIDATION": "sync"}
+VULKAN_CANDIDATE = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_VALIDATION": "sync"}
+VULKAN_SYNC = {**VULKAN_CANDIDATE, "KE_VULKAN_TEST_PROVIDER": "candidate"}
 CANDIDATE_LIBRARIES = {
     "KE_GPU_PARTIAL_NATIVE_LIBRARY": "khaoz_gpu_partial_fixture", "KE_GPU_WINDOW_FIXTURE_LIBRARY": "khaoz_gpu_window_fixture",
     "KE_METAL_WINDOW_FIXTURE_LIBRARY": "khaoz_gpu_window_fixture", "KE_GPU_STALE_NATIVE_LIBRARY": "khaoz_native_stale_abi_fixture",
@@ -36,159 +32,78 @@ def measured(gate, name):
 
 
 class Suites:
-    """The managed, GPU and compile steps of a plan. A wide plan takes all of them."""
-
-    def __init__(self, gate, timings, notes, wide):
+    def __init__(self, gate, timings):
         self.gate = gate
         self.timings = timings
-        self.notes = notes
-        self.wide = wide
-        self.sharded = {}
+        # The suites that ran in parts, with the names of their steps.
+        self.divided = {}
 
-    @functools.cached_property
-    def reached(self):
-        """The projects the change can affect, tests or not."""
-        gate = self.gate
-        if self.wide:
-            return set(gate.projects.graph)
-        return set().union(*(gate.reached(path) for path in gate.changed))
-
-    def _missing(self, project):
-        """The native domains a project can call and --domains left out."""
-        needed = self.gate.projects.native_domains(project) - {"core"}
-        return needed - set(self.gate.build.domains) if needed else set()
-
-    def _tests(self, name, project, choice, environment, suite=None, **details):
-        details = {key: value for key, value in {**details, "suite": suite}.items() if value}
-        return managed_steps.ManagedTests(self.gate, name, project=project, filter=choice, environment=environment, **details)
-
-    def managed(self):
-        gate = self.gate
-        steps = []
-        registry = not gate.changed.isdisjoint(REGISTRY)
-        for project in gate.projects.tests:
-            registered = project in gate.projects.registered
-            suite = gate.projects.suites.get(project, "managed")
-            native = registered and (registry or project in self.reached or gate.rosters.changed(suite))
-            ordinary = project in self.reached and (not registered or gate.projects.in_solution(project))
-            if (native or ordinary) and (missing := self._missing(project)):
-                self.notes.partial.append(f"{project}: --domains left out {', '.join(sorted(missing))}, which it can call")
-                continue
-            short = posixpath.basename(project).removesuffix(".csproj").removeprefix("KhaozEngine.")
-            if native:
-                steps += self._split(f"{short} native", project, REGISTERED, {"KE_NATIVE_TESTS": "1"}, suite, 1)
-            if ordinary:
-                steps += self._split(f"{short} ordinary", project, ORDINARY, {"KE_NATIVE_TESTS": None}, None, 1)
+    def tests(self, project):
+        """The native tests of a registered project and the ordinary ones of a project in the solution."""
+        projects, steps = self.gate.projects, []
+        short = posixpath.basename(project).removesuffix(".csproj").removeprefix("KhaozEngine.")
+        if project in projects.registered:
+            steps += self._steps(f"{short} native", project, REGISTERED, {"KE_NATIVE_TESTS": "1"}, projects.suites.get(project, "managed"))
+        if project not in projects.registered or projects.in_solution(project):
+            steps += self._steps(f"{short} ordinary", project, ORDINARY, {"KE_NATIVE_TESTS": None})
         return steps
 
-    def compile(self, tested):
-        """Compile what the change reaches and no test step builds."""
-        built = set().union(*(self.gate.projects.closure(project) for project in tested))
-        rest = sorted(self.reached - built)
-        if tests := [posixpath.basename(project) for project in rest if self.gate.projects.is_test(project)]:
-            self.notes.hosted.append(f"tests of projects that the gate only compiles: {', '.join(tests)}")
-        return [managed_steps.Compile(self.gate, "compile", projects=rest)] if rest else []
+    def metal(self):
+        return [
+            *self._steps("Metal renderer", RENDER, self.gate.projects.gpu_filter("metal-native"), METAL, "metal-native-renderer"),
+            *self._steps("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}),
+            # The window classes open real windows on this desktop.
+            *self._steps("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
+                         {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES)]
 
-    def gpu(self):
-        gate = self.gate
-        steps = []
-        filters = not gate.changed.isdisjoint(gate.references.closure("scripts/gpu-test-shards.py"))
+    def vulkan(self):
+        faults = sorted({class_of(name) for name in self.gate.rosters.required("managed-gpu-render-faults")})
+        candidate = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
+        return [
+            *self._steps("Vulkan renderer", RENDER, self.gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
+                         "vulkan-native-renderer", vulkan=True),
+            *self._steps("Vulkan managed goldens", RENDER, GOLDENS, {**VULKAN_SYNC, "KE_RENDERER": "managed"}, vulkan=True),
+            *self._steps("Vulkan renderer faults", RENDER, "|".join(f"FullyQualifiedName~{name}." for name in faults),
+                         {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}, "managed-gpu-render-faults", vulkan=True,
+                         loader="khaoz_gpu_wait_fixture"),
+            *self._steps("Vulkan candidate", VULKAN, "Category=Native&VulkanFixture!=Required", VULKAN_CANDIDATE, "managed-gpu",
+                         **candidate),
+            *self._steps("Vulkan candidate waits", VULKAN, "Category=Native&VulkanFixture=Required",
+                         {**VULKAN_CANDIDATE, "KE_VULKAN_VALIDATION": "1"}, "managed-gpu-wait", loader="khaoz_gpu_wait_fixture",
+                         **candidate)]
 
-        def runs(project, *suites):
-            return project in self.reached or bool(suites) and filters or any(map(gate.rosters.changed, suites))
-
-        chosen = {suite: runs(project, suite) for project, suite in (
-            (RENDER, "metal-native-renderer"), (RENDER, "vulkan-native-renderer"), (RENDER, "managed-gpu-render-faults"),
-            (VULKAN, "managed-gpu"), (VULKAN, "managed-gpu-wait"))}
-        plain = runs(RENDER)
-        if not (plain or any(chosen.values())):
-            return steps
-        if missing := {"gpu", "render"} - set(gate.build.domains):
-            self.notes.partial.append(f"GPU suites: --domains left out {', '.join(sorted(missing))}")
-            return steps
-        if gate.rid.startswith("osx-"):
-            if chosen["metal-native-renderer"]:
-                steps += self._split("Metal renderer", RENDER, gate.projects.gpu_filter("metal-native"), METAL,
-                                     "metal-native-renderer", 2)
-            if plain:
-                steps.append(self._tests("Metal managed goldens", RENDER, GOLDENS, {**METAL, "KE_RENDERER": "managed"}))
-                # The window classes open real windows on this desktop.
-                steps.append(self._tests("Metal candidate", RENDER, "FullyQualifiedName~MetalCandidate&FullyQualifiedName!~Window",
-                                         {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES))
-        elif plain or chosen["metal-native-renderer"]:
-            self.notes.partial.append("Metal suites: this host is no Mac")
-        if not gate.vulkan:
-            if plain or any(suite != "metal-native-renderer" for suite, wanted in chosen.items() if wanted):
-                self.notes.partial.append("Vulkan suites: this host has no Vulkan loader, driver and validation layer")
-            return steps
-        if chosen["vulkan-native-renderer"]:
-            steps += self._split("Vulkan renderer", RENDER, gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
-                                 "vulkan-native-renderer", 4, vulkan=True)
-        if plain:
-            steps.append(self._tests("Vulkan managed goldens", RENDER, GOLDENS, {**VULKAN_SYNC, "KE_RENDERER": "managed"},
-                                     vulkan=True))
-        if chosen["managed-gpu-render-faults"]:
-            faults = sorted({class_of(name) for name in gate.rosters.required("managed-gpu-render-faults")})
-            steps += self._split("Vulkan renderer faults", RENDER, "|".join(f"FullyQualifiedName~{name}." for name in faults),
-                                 {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}, "managed-gpu-render-faults", 2,
-                                 vulkan=True, loader="khaoz_gpu_wait_fixture")
-        shared = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
-        environment = {**GPU, "KE_GRAPHICS_BACKEND": "vulkan-native", "KE_VULKAN_VALIDATION": "sync"}
-        if chosen["managed-gpu"]:
-            steps.append(self._tests("Vulkan candidate", VULKAN, "Category=Native&VulkanFixture!=Required", environment,
-                                     "managed-gpu", **shared))
-        if chosen["managed-gpu-wait"]:
-            steps.append(self._tests("Vulkan candidate waits", VULKAN, "Category=Native&VulkanFixture=Required",
-                                     {**environment, "KE_VULKAN_VALIDATION": "1"}, "managed-gpu-wait",
-                                     loader="khaoz_gpu_wait_fixture", **shared))
-        return steps
-
-    def _split(self, name, project, choice, environment, suite, parts, **details):
-        """Run a long suite in parts by class. The last part takes every class no other part names."""
-        whole = self._tests(name, project, choice, environment, suite, **details)
-        saved = self.gate.state / "splits" / f"{_file_name(name)}.json"
-        weighed = measured(self.gate, f"classes/{saved.name}")
-        shards = read_json(saved)
-        longest = max([self.timings.get(name, 0), *(self.timings.get(f"{name} {number}", 0)
-                                                    for number in range(1, len(shards or ()) + 1))])
-        if shards is None and parts == 1 and (longest < SHARD_ABOVE or not weighed or whole.receipt()):
-            return [whole]
-        if shards is None or longest >= SHARD_ABOVE and weighed and not self._shards(
-                name, project, choice, environment, suite, shards, details, passed=True):
-            weights = dict(weighed)
-            for case in self.gate.rosters.required(suite) if suite and not weighed else ():
-                weights[class_of(case)] = weights.get(class_of(case), 0) + 1
-            total = (self.timings.get(name) or sum(self.timings.get(f"{name} {number}", 0) for number in range(1, len(shards or ()) + 1))
-                     or sum(weighed.values()))
-            shards = spread(weights, max(parts, len(shards or ()), int(total // SHARD) + 1))
-            write_json(saved, shards)
-            if total:
-                self.timings.update((f"{name} {number}", total / len(shards)) for number in range(1, len(shards) + 1))
-        steps = self._shards(name, project, choice, environment, suite, shards, details)
+    def _steps(self, name, project, choice, environment, suite=None, **details):
+        """One step, or one for each part of a long suite. The last part takes every class no other part names."""
+        details |= {"projects": [project], "filter": choice, "environment": environment, **({"suite": suite} if suite else {})}
+        parts = self._parts(name)
+        if len(parts) < 2:
+            return [ManagedTests(self.gate, name, **details)]
+        named = [other for part in parts[:-1] for other in part]
+        steps = [ManagedTests(self.gate, f"{name} {number}", **details, classes=classes) for number, classes in enumerate(parts[:-1], 1)]
+        steps.append(ManagedTests(self.gate, f"{name} {len(parts)}", **details, without=named))
         if suite:
-            self.sharded[name] = {"suite": suite, "steps": [step.name for step in steps]}
+            self.divided[name] = {"suite": suite, "steps": [step.name for step in steps]}
         return steps
 
-    def _shards(self, name, project, choice, environment, suite, shards, details, passed=False):
-        named = [other for shard in shards[:-1] for other in shard]
-        steps = []
-        for number, classes in enumerate(shards, 1):
-            chosen = {"without": named} if number == len(shards) else {"classes": classes}
-            step = self._tests(f"{name} {number}", project, choice, environment, suite, **details, **chosen)
-            if not passed or step.receipt():
-                steps.append(step)
-        return steps
+    def _parts(self, name):
+        """The classes of each part. They stay as they are once chosen, since a receipt is for one choice."""
+        file = f"{re.sub(r'[^A-Za-z0-9.]+', '-', name)}.json"
+        saved = self.gate.state / "splits" / file
+        if (parts := read_json(saved)) is None:
+            weights = measured(self.gate, f"classes/{file}")
+            total = self.timings.get(name) or sum(seconds for step, seconds in self.timings.items() if step.rstrip("0123456789") == f"{name} ")
+            if total <= SPLIT_ABOVE or not weights:
+                return []
+            parts = spread(weights, int(total // SPLIT) + 1)
+            write_json(saved, parts)
+        return parts
 
 
 def spread(weights, count):
-    """Give each class to the lightest shard, heaviest class first."""
-    shards = [[0, []] for _ in range(max(1, count))]
+    """Give each class to the lightest part, heaviest class first."""
+    parts = [[0, []] for _ in range(count)]
     for name, weight in sorted(weights.items(), key=lambda entry: (-entry[1], entry[0])):
-        lightest = min(shards, key=lambda shard: shard[0])
+        lightest = min(parts, key=lambda part: part[0])
         lightest[0] += weight
         lightest[1].append(name)
-    return [sorted(shard[1]) for shard in shards]
-
-
-def _file_name(name):
-    return re.sub(r"[^A-Za-z0-9.]+", "-", name)
+    return [sorted(part[1]) for part in parts]

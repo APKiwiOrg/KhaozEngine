@@ -92,10 +92,10 @@ dotnet test KhaozEngine.slnx -c Release --no-build --filter "Category!=LiveSocke
 The Release wrapper requires a staged `khaoz_native` library with the physics domain for physics
 tests and the worlddata domain for tests that reach Terrain, TileWorld or MapDoc.
 
-For native work run `python3 -B scripts/native-gate.py`, never a gate script of your own. It builds the dev preset,
-runs the native, managed, GPU, lint and script steps the change reaches, and reports a step whose inputs passed
-before as unchanged with its receipt. Commit and finish with `--final`, which builds the ordinary preset. Only a final
-run that exits with 0 counts as evidence. See [Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
+For native work run `python3 -B scripts/native-gate.py`, never a gate script of your own. It builds the dev preset
+and runs the native, managed, GPU, lint and script steps the change seems to reach, and it can miss a test. Commit and
+finish with `--final`, which runs every step on the ordinary preset. Only a final run that exits with 0 counts as
+evidence. See [Native gate](docs/CONTRIBUTOR-RULES.md#native-gate).
 
 Also run the checks appropriate to the files changed. Repository governance changes run at least:
 

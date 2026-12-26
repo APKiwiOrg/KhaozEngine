@@ -12,7 +12,7 @@ import subprocess
 COMPILED_SUFFIXES = (".c", ".cc", ".cpp", ".h", ".hh", ".hpp", ".inc", ".inl", ".m", ".mm")
 PLAIN = "100644"
 # The answers must not depend on how the user set up Git.
-SETTINGS = {"status.showUntrackedFiles": "normal", "core.fileMode": "true", "core.untrackedCache": "true",
+SETTINGS = {"status.showUntrackedFiles": "all", "core.fileMode": "true", "core.ignoreCase": "false", "core.untrackedCache": "true",
             "core.fsmonitor": "false", "core.hooksPath": "/dev/null", "core.autocrlf": "false", "core.safecrlf": "false",
             "core.whitespace": "trailing-space,space-before-tab"}
 
@@ -76,6 +76,9 @@ class Tree:
         if refresh:
             self._refresh()
         self.files = _entries(self._names("ls-files", "-s", "-z"))
+        if refresh and (old := self._old_spellings()):
+            self._feed(old, "update-index", "--force-remove", "-z", "--stdin")
+            self.files = {path: content for path, content in self.files.items() if path not in old}
 
     def git(self, *arguments, data=None, passes=(0,), own=True, literal=True):
         """The output of a Git command, or an error when it exits with another code than these."""
@@ -89,8 +92,7 @@ class Tree:
     def _names(self, *arguments, **options):
         return [os.fsdecode(name) for name in self.git(*arguments, **options).split(b"\0") if name]
 
-    @cached_property
-    def tracked(self):
+    def _tracked(self):
         """The paths in the user's own index."""
         paths = set()
         for record in self._names("ls-files", "-s", "-z", own=False):
@@ -102,7 +104,7 @@ class Tree:
 
     def _refresh(self):
         """Bring the gate's index up to the working tree."""
-        tracked = self.tracked
+        tracked = self._tracked()
         if not self._index.exists():
             # The user's index knows size and time of every file, so Git need not read them all again.
             shutil.copyfile(self._user_index, self._index)
@@ -119,25 +121,33 @@ class Tree:
         self._feed(ignored, "update-index", "--force-remove", "-z", "--stdin")
         self._feed(self.moved(), "add", "--all", "--pathspec-from-file=-", "--pathspec-file-nul")
 
+    def _old_spellings(self):
+        """Paths of files that were renamed in case only. On a disk that ignores case they still answer to their old name."""
+        groups = {}
+        for path in self.files:
+            groups.setdefault(path.casefold(), []).append(path)
+        return [path for group in groups.values() if len(group) > 1 for path in group if not self._is_spelled(path)]
+
+    def _is_spelled(self, path):
+        folder = self.root
+        for name in path.split("/"):
+            if name not in os.listdir(folder):
+                return False
+            folder = folder / name
+        return True
+
     def _feed(self, paths, *command):
         if paths:
             self.git(*command, data=_joined(paths))
 
     def moved(self):
-        """Paths that differ from the last refresh. An untracked folder counts as one."""
+        """Paths that differ from the last refresh."""
         records = self._names("status", "--porcelain", "-z", "--no-renames")
         return {record[3:] for record in records if record[1] != " "}
 
-    def select(self, accept):
-        return {path: content for path, content in self.files.items() if accept(path)}
-
-    @lru_cache(maxsize=None)
-    def _held(self, commit):
-        return _entries(self._names("ls-tree", "-r", "-z", commit))
-
     def changed_since(self, commit):
         """Every path whose content or mode differs from the commit, deleted ones included."""
-        before = self._held(commit)
+        before = _entries(self._names("ls-tree", "-r", "-z", commit))
         return {path for path in before.keys() | self.files.keys() if before.get(path) != self.files.get(path)}
 
     def commit(self, ref):
@@ -151,17 +161,8 @@ class Tree:
         """The commit this branch left ref at."""
         return self.git("merge-base", ref, "HEAD").decode().strip()
 
-    def contains(self, ancestor, commit):
-        """Tell whether a commit builds on another. One that Git no longer has does not."""
-        return self.git("merge-base", ancestor, commit, passes=(0, 1, 128)).decode().strip() == self.commit(ancestor)
-
     def commit_time(self, commit):
         return int(self.git("show", "-s", "--format=%ct", commit))
-
-    def before(self, commit, path):
-        """The text a commit holds at a path, or None."""
-        content = self._held(commit).get(path)
-        return self.git("cat-file", "blob", content.split()[0]).decode("utf-8", "replace") if content else None
 
     def texts(self, paths):
         """Read many files from the object store."""

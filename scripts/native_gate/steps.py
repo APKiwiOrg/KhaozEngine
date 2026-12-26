@@ -1,5 +1,6 @@
 """What every step of the gate has in common: its inputs, how it runs and when an earlier pass still stands."""
 
+import functools
 import os
 from pathlib import Path
 import re
@@ -7,9 +8,8 @@ import subprocess
 import sys
 import time
 
-from .binaries import stamp
-from .receipts import Inputs
 from .tools import DOTNET_ENVIRONMENT, result_environment
+from .tree import digest
 
 # A golden is only ever rewritten by hand, and a faulty platform test must not open a window on this desktop.
 STEP_ENVIRONMENT = {"KE_UPDATE_GOLDENS": "0", "SDL_VIDEO_DRIVER": "offscreen", "PYTHONDONTWRITEBYTECODE": "1", **DOTNET_ENVIRONMENT}
@@ -24,57 +24,52 @@ class Unfinished(Exception):
 
 
 class Step:
-    """One check with a verdict of its own. Subclasses say what it reads and how it runs."""
+    """One check with a verdict of its own. Subclasses say what decides it and how it runs."""
 
     kind = "test"
+    # A final run holds every file of this area in the key.
+    area = "tree"
 
     def __init__(self, gate, name, **details):
         self.gate = gate
         self.name = name
         self.details = details
-        self._inputs = None
 
     def describe(self):
         return {"type": type(self).__name__, "name": self.name, "details": self.details}
 
+    def files(self):
+        """What a working run holds in the key instead."""
+        return self.gate.area(self.area)
+
+    def tools(self):
+        return []
+
+    def environment(self):
+        return {}
+
+    def outside(self):
+        """What else decides the result and is no file of the tree."""
+        return None
+
+    @functools.cached_property
     def inputs(self):
-        """What this step reads, as it was when it was first asked."""
-        if self._inputs is None:
-            self._inputs = self.read()
-        return self._inputs
+        """All that decides the result, as one digest for each kind."""
+        gate, own = self.gate, self.environment()
+        inherited = {name: value for name, value in result_environment().items() if name not in own and name not in STEP_ENVIRONMENT}
+        parts = {
+            "command": [type(self).__name__, self.details, gate.options.final], "gate scripts": gate.scripts,
+            "files": gate.area(self.area) if gate.options.final else self.files(),
+            "tools": [gate.tools.system(), *self.tools()], "environment": [own, inherited], "outside": self.outside()}
+        return {label: digest(value) for label, value in parts.items()}
 
-    def read(self):
-        raise NotImplementedError
-
-    def reads(self, path):
-        """Tell whether a changed or removed path can change the result."""
-        return self.inputs().holds(path)
+    def receipt(self):
+        """The receipt of a pass that still stands, or None."""
+        return self.gate.receipts.find(self.name, self.inputs)
 
     def perform(self, log):
         """Run the step and return what a later step needs to know of it."""
         raise NotImplementedError
-
-    def outputs(self):
-        """Files the step leaves for others. A receipt counts only while they are as the pass left them."""
-        return []
-
-    def base_inputs(self, *tools, environment=None):
-        gate = self.gate
-        inputs = Inputs().files("gate scripts", gate.scripts)
-        inputs.value("command", [type(self).__name__, self.details, environment or {}])
-        inputs.value("environment", {name: value for name, value in result_environment().items()
-                                     if name not in (environment or {}) and name not in STEP_ENVIRONMENT})
-        return inputs.value("tools", [gate.tools.system(), *tools])
-
-    def receipt(self):
-        """The receipt of a pass that still stands, or None."""
-        receipt = self.gate.receipts.find(self.name, self.inputs())
-        if receipt and receipt["data"].get("outputs", {}) == self.stamps():
-            return receipt
-        return None
-
-    def stamps(self):
-        return {str(path): stamp(self.gate.root / path) for path in self.outputs()}
 
     def call(self, log, *command, environment=None, folder=None, check=True, budget=None):
         """Run a command into the log. With a budget it is interrupted after that many seconds."""

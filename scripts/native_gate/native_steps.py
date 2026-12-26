@@ -1,94 +1,81 @@
-"""Steps that build the native library, run its tests and check it as a whole."""
+"""Steps that build the native library, run its tests and check it, and those of the repository's own scripts."""
 
-import hashlib
 import os
 import re
-import subprocess
 import time
 
-from .native_build import native_only
+from .native_build import DATABASE
 from .receipts import read_json, write_json
-from .rosters import ROSTER
+from .sources import renew
 from .steps import Step, StepFailed, Unfinished, python
 from .tools import COMPILE_VARIABLES, cache_folder, result_environment
-from .tree import GateError, digest, is_compiled, matches
+from .tree import digest, matches
 
-ROSTERS = "native/ci/required-ctest/"
 PROBE = re.compile(r"^//(?:Test|Have|CHECK|Result|sizeof|STDC).*\n([A-Za-z][A-Za-z0-9_]*):INTERNAL=(.*)$", re.M)
 # Only the vendored libraries probe the platform, with the options these files give them.
 PROBING = ("native/CMakeLists.txt", "native/CMakePresets.json", "native/src/platform/CMakeLists.txt",
            "native/third_party/**/CMakeLists.txt", "native/third_party/**/*.cmake", "native/third_party/**/*.in")
+LISTINGS = ("native/*Presets.json", "native/**/CMakeLists.txt", "native/**/*.cmake")
 FORMATTED = ("native/include/**/*.h", "native/src/**/*.h", "native/src/**/*.hpp", "native/src/**/*.c", "native/src/**/*.cpp",
              "native/tests/**/*.c", "native/tests/**/*.cpp")
-
-
-def native_sources(path):
-    """Files the native build and its checks read. Managed code, rosters and tests of the scripts are not among them."""
-    name = os.path.basename(path)
-    return (path.startswith("native/") and not path.startswith(("native/managed/", "native/ci/"))
-            and not path.endswith((".md", ".cs", ".csproj"))
-            and not (path.startswith("native/scripts/") and name.startswith("test_")) and path != ROSTER)
 
 
 class NativeCompile(Step):
     """Configure and build the native folder and write the lint database."""
 
     kind = "build"
-    reads = staticmethod(native_sources)
+    area = "native"
     # A slot is shared, so a cold build in one gives it back after a while and goes on in the next.
     SLICE = 150
 
-    def read(self):
-        gate = self.gate
-        inputs = self.base_inputs(gate.tools.describe("cmake", "--version"), gate.tools.describe("ninja", "--version"),
-                                  *gate.tools.compiler())
-        return inputs.files("native files", gate.tree.select(native_sources)).value("build", [gate.preset, gate.domains])
+    def outside(self):
+        return self.gate.preset
 
-    def outputs(self):
-        build = self.gate.unchecked_build
-        return [build.folder / name for name in (
-            "build.ninja", ".ninja_deps", "lint/compile_commands.json", *(product.path for product in build.products))]
+    def tools(self):
+        tools = self.gate.tools
+        return [tools.describe("cmake", "--version"), tools.describe("ninja", "--version"), *self.compiler(self.gate)]
+
+    @staticmethod
+    def compiler(gate):
+        """The compiler, and every variable that CMake or a probe may take up."""
+        return [*gate.tools.compiler(), result_environment(COMPILE_VARIABLES)]
+
+    def receipt(self):
+        receipt = super().receipt()
+        return receipt if receipt and receipt["data"]["outputs"] == self.gate.build_folder.stamps() else None
 
     def perform(self, log):
         gate = self.gate
         started = time.monotonic()
         budget = self.SLICE if os.environ.get("BUILD_SLOT_HELD") else None
-        self._configure(log)
+        folder = gate.build_folder.folder
+        built = folder / ".ninja_log"
+        renew(gate, gate.preset, [path for path in gate.tree.files if path.startswith("native/")], digest(self.compiler(gate)),
+              built.stat().st_mtime_ns if built.exists() else None)
+        self._configure(log, folder)
         left = budget - (time.monotonic() - started) if budget else None
         if budget and left < budget / 3:
             raise Unfinished("cmake took the time of this part, so ninja starts in the next one")
         jobs = min(gate.options.jobs, os.cpu_count() or 1)
         self.call(log, "cmake", "--build", "--preset", gate.preset, "-j", jobs, folder=gate.root / "native", budget=left)
-        self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", gate.unchecked_build.folder,
-                               "--database-only"))
+        self.call(log, *python("native/scripts/check-native-dev-sources.py", "--build", folder, "--database-only"))
         gate.trust_build()
         if strangers := gate.build.strangers:
             raise StepFailed(f"it read {', '.join(strangers[:3])}, which Git does not hold")
-        return {}
+        return {"outputs": gate.built}
 
-    @staticmethod
-    def compiler(gate):
-        """The compiler, and every variable that CMake or a probe may take up."""
-        return [gate.tools.compiler(), result_environment(COMPILE_VARIABLES)]
-
-    def _configure(self, log):
+    def _configure(self, log, folder):
+        """CMake keeps what its cache holds, so other listings, presets or compilers start with an empty one."""
         gate = self.gate
         record = gate.state / f"configured-{gate.preset}.json"
-        wanted = {"preset": gate.tree.files["native/CMakePresets.json"], "domains": gate.domains,
-                  "compiler": digest(self.compiler(gate))}
-        known = read_json(record) or {}
-        folder = gate.unchecked_build.folder
+        files = gate.tree.files
+        wanted = digest([self.compiler(gate), gate.domains, {path: files[path] for path in files if matches(path, LISTINGS)}])
         cached = (folder / "CMakeCache.txt").exists()
-        if cached and known == wanted:
+        if cached and read_json(record) == wanted:
             return
-        probes = self._probes(wanted)
-        # Objects of another compiler look current to ninja, and CMake keeps the flags of the first configuration.
-        fresh = ["--fresh"] if cached and known.get("compiler") != wanted["compiler"] else []
-        seed = ["-C", probes] if (fresh or not cached) and probes and probes.exists() else []
-        self.call(log, "cmake", "--preset", gate.preset, *seed, *fresh,
-                  f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
-        if fresh:
-            self.call(log, "cmake", "--build", "--preset", gate.preset, "--target", "clean", folder=gate.root / "native")
+        probes = self._probes()
+        self.call(log, "cmake", "--preset", gate.preset, *(["-C", probes] if probes and probes.exists() else []),
+                  *(["--fresh"] if cached else []), f"-DKHAOZ_NATIVE_DOMAINS={';'.join(gate.domains)}", folder=gate.root / "native")
         write_json(record, wanted)
         if probes and not probes.exists():
             text = (folder / "CMakeCache.txt").read_text(encoding="utf-8")
@@ -98,98 +85,71 @@ class NativeCompile(Step):
             temporary.write_text("".join(lines), encoding="utf-8")
             os.replace(temporary, probes)
 
-    def _probes(self, wanted):
+    def _probes(self):
         """Answers of the platform's feature probes, shared by worktrees that would ask the same compiler the same."""
         gate = self.gate
         if not gate.receipts.enabled:
             return None
-        listings = gate.tree.select(lambda path: matches(path, PROBING))
-        key = digest([wanted["compiler"], gate.domains, gate.rid, gate.tools.describe("cmake", "--version"), listings])
+        listings = {path: content for path, content in gate.tree.files.items() if matches(path, PROBING)}
+        key = digest([self.tools(), gate.domains, gate.rid, listings])
         return cache_folder() / f"probes-{key[:32]}.cmake"
 
 
 class NativeTests(Step):
     """Every CTest case of the build folder, and the roster that names the required ones."""
 
-    def reads(self, path):
-        return native_sources(path) or path.startswith(ROSTERS) or path in self.gate.references.closure(ROSTER)
+    area = "native"
 
-    def _command(self):
-        without = [] if self.gate.vulkan else ["-LE", "gpu-driver"]
-        return ["ctest", "--test-dir", str(self.gate.build.folder), "--timeout", "300", "--output-on-failure",
-                "--no-tests=error", "-j", "4", *without]
+    def files(self):
+        return self.gate.native_code(managed=False)
 
-    def _environment(self):
+    def tools(self):
+        return [self.gate.tools.describe("ctest", "--version"), *self.gate.tools.compiler()]
+
+    def environment(self):
         return self.gate.vulkan.environment if self.gate.vulkan else {}
 
-    def read(self):
-        gate = self.gate
-        listing = subprocess.run(["ctest", "--test-dir", str(gate.build.folder), "--show-only=json-v1"],
-                                 capture_output=True, check=False)
-        if listing.returncode != 0:
-            raise GateError(f"ctest cannot list the tests of {gate.build.folder}")
-        inputs = self.base_inputs(gate.tools.describe("ctest", "--version"), environment=self._environment())
-        inputs.value("tests", [self._command(), hashlib.sha256(listing.stdout).hexdigest()])
-        inputs.value("programs", gate.build.identities)
-        inputs.value("roster", gate.rosters.digest("ctest"))
-        inputs.value("graphics", gate.vulkan.files if gate.vulkan else None)
-        return inputs.files("fixtures", gate.tree.select(
-            lambda path: path.startswith(("native/tests/", "native/src/", ROSTERS))
-            and not is_compiled(path) and not path.endswith(".md")))
+    def outside(self):
+        return [self.gate.preset, self.gate.vulkan.files if self.gate.vulkan else None]
 
     def perform(self, log):
         gate = self.gate
         results = log.with_suffix(".xml")
-        self.call(log, *self._command(), "--output-junit", results, environment=self._environment(),
-                  folder=gate.root / "native")
+        without = [] if gate.vulkan else ["-LE", "gpu-driver"]
+        self.call(log, "ctest", "--test-dir", gate.build.folder, "--timeout", "300", "--output-on-failure", "--no-tests=error",
+                  "-j", "4", *without, "--output-junit", results, environment=self.environment(), folder=gate.root / "native")
         self.call(log, *python("native/scripts/check-required-tests.py", results, "--suite", "ctest",
-                               f"--domains={';'.join(gate.build.domains)}", "--rid", gate.rid))
-        count = len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))
-        return {"tests": count}
+                               f"--domains={';'.join(gate.domains)}", "--rid", gate.rid))
+        return {"tests": len(re.findall(r"<testcase\b", results.read_text(encoding="utf-8", errors="replace")))}
 
 
 class NativeCheck(Step):
     """One of the repository's own checks of the native tree or the built library."""
 
     kind = "lint"
+    area = "native"
+    NAMES = ("build flags", "floating point scope", "native interface", "library interface", "generated bindings")
+
+    def tools(self):
+        return [self.gate.tools.python(), *self.gate.tools.compiler(), self.gate.tools.dotnet()]
+
+    def outside(self):
+        return self.gate.preset
 
     def _commands(self):
-        gate = self.gate
-        folder = gate.build.folder
-        domains = f"--domains={';'.join(gate.build.domains)}"
+        gate, scripts = self.gate, "native/scripts/"
+        folder, domains = gate.build.folder, f"--domains={';'.join(gate.domains)}"
         database = folder / "compile_commands.json"
-        plain = folder / "lint/compile_commands.json" if gate.fast_build else database
-        scripts = "native/scripts/"
+        plain = folder / DATABASE if gate.preset.endswith("-dev") else database
         return {
             "build flags": [python(scripts + "check-native-build-flags.py", gate.rid, database, domains,
                                    "--test-compile-commands", database)],
             "floating point scope": [python(scripts + "check-native-fp-scope.py", plain, domains, "--tests")],
             "native interface": [python(scripts + "check-native-abi.py", "--source")],
             "library interface": [python(scripts + "check-native-abi.py", "--binary", gate.rid,
-                                         folder / gate.build.library, domains)],
+                                         gate.build.product("khaoz_native"), domains)],
             "generated bindings": [["dotnet", "tool", "restore"], ["sh", scripts + "generate-bindings.sh", "--check"]],
         }[self.name]
-
-    def read(self):
-        gate = self.gate
-        inputs = self.base_inputs(gate.tools.python(), *gate.tools.compiler())
-        inputs.value("preset", [gate.preset, gate.build.domains])
-        if self.name in ("build flags", "floating point scope"):
-            database = (gate.build.folder / "compile_commands.json").read_bytes()
-            inputs.value("compile commands", hashlib.sha256(database).hexdigest())
-        if self.name == "library interface":
-            inputs.value("library", gate.build.identities[gate.build.library])
-        return inputs.files("native files", gate.tree.select(self._holds))
-
-    def _holds(self, path):
-        code = path.startswith(("native/src/", "native/tests/", "native/third_party/"))
-        if code and self.name in ("build flags", "library interface", "generated bindings"):
-            return False
-        return native_sources(path) or path.startswith("native/managed/") or path == ".config/dotnet-tools.json"
-
-    def reads(self, path):
-        """The library and its compile commands stand in the key for the code they come from."""
-        return self._holds(path) or self.name in ("build flags", "library interface") and native_sources(path)
 
     def perform(self, log):
         (self.gate.root / "local-feed").mkdir(exist_ok=True)
@@ -202,18 +162,13 @@ class RepositoryCheck(Step):
     """A guard over the documents and names of the repository. Git shows it every file, added or not."""
 
     kind = "lint"
+    area = "all"
 
-    def read(self):
-        gate = self.gate
-        inputs = self.base_inputs(gate.tools.describe("git", "--version"))
-        if self.name == "whitespace":
-            return inputs.value("base", gate.fork).files("changed files", {path: gate.tree.files.get(path) for path in gate.changed})
-        return inputs.files("files", gate.tree.select(self.reads))
+    def tools(self):
+        return [self.gate.tools.describe("git", "--version")]
 
-    def reads(self, path):
-        if self.name == "doc versions":
-            return path.endswith(".md") or not native_only(path) and not path.endswith(".cs")
-        return True
+    def outside(self):
+        return self.gate.fork
 
     def perform(self, log):
         commands = {"whitespace": ["git", "diff", "--check", self.gate.fork], "doc versions": ["bash", "scripts/check-doc-versions.sh"]}
@@ -225,17 +180,15 @@ class RepositoryCheck(Step):
 class ScriptTest(Step):
     """One test of the repository's scripts."""
 
-    def read(self):
+    def files(self):
         gate = self.gate
-        files = gate.references.inputs(self.name)
-        inputs = self.base_inputs(gate.tools.python(), *gate.tools.named(gate.references.closure_words(self.name)))
-        return inputs.files("files", files).value("files not added to Git", sorted(files.keys() - gate.tree.tracked))
+        return {path: content for path, content in gate.tree.files.items()
+                if not gate.is_prose(path) and not gate.projects.owner(path) and not gate.reaches_managed(path)}
 
-    def reads(self, path):
-        return self.name in self.gate.references.readers(path, self.gate.projects)
+    def tools(self):
+        return [self.gate.tools.python(), *self.gate.tools.scripting()]
 
     def perform(self, log):
-        gate = self.gate
-        (gate.root / "local-feed").mkdir(exist_ok=True)
+        (self.gate.root / "local-feed").mkdir(exist_ok=True)
         self.call(log, *(python(self.name) if self.name.endswith(".py") else ["sh", self.name]))
         return {}

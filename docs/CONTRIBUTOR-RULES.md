@@ -342,55 +342,57 @@ image comparator for ordinary source tests.
 
 ### Native gate
 
-`python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree
-with the commit the branch left `--base` at, `origin/main` unless you name another, and runs what the change reaches.
-New files count before `git add`, file modes count, and of your own Git settings only the ignore rules matter.
+`python3 -B scripts/native-gate.py` checks a branch of native work on macOS or Linux. It compares the working tree,
+new files included, with the commit the branch left `--base` at, `origin/main` unless you name another.
 
-| Run | Preset | Use |
-|---|---|---|
-| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | While working. Never evidence |
-| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Before a merge. Evidence about a commit, so it refuses a tree with uncommitted or untracked files |
+| Run | Preset | Steps | Use |
+|---|---|---|---|
+| `native-gate.py` | `macos-arm64-dev` where the host has a dev preset | Those the change seems to reach, by folders, the project graph and file names. It can miss a test | While working. Never evidence |
+| `native-gate.py --final` | The host's ordinary preset, such as `macos-arm64` | Every step this host can run | Before a merge. Evidence about a commit, so it refuses uncommitted and untracked files |
+
+`--final` leaves out whole areas only. After a change of nothing but prose it runs the checks of the documents and the
+tree. Without a change under `native/`, `build/`, the tool lists or the gate it leaves out the native tests, the native
+checks and lint. The native build stays, because the managed tests load the library.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Every step the change reaches passed, now or before on the same inputs. The verdict names what a working run leaves to `--final` |
+| 0 | Every chosen step passed, now or before on the same inputs |
 | 1 | A step failed or did not run, or the tree, `HEAD` or the native build folder changed during the run |
-| 2 | The gate could not run |
-| 3 | `passed in part`. The change reaches steps that this run left out, and the verdict names them. No evidence, also with `--final` |
+| 2 | The gate could not run, or the base already holds this tree |
+| 3 | `passed in part`. The host or `--skip` left out steps that the change needs, and the verdict names them. No evidence |
 
-- `--list` prints the steps a run would take and why, and runs nothing. `--domains gpu,render` builds fewer domains
-  and `--skip gpu,scripts` leaves out groups. Both give a verdict in part. So does a host without Vulkan, or one that is
-  no Mac, when the change reaches a suite that needs it.
-- Ninja's dependency log says which domains and sources read a native file. The project graph, the exported names and
-  the names in code say which projects a change can affect. A test project that is affected runs, and any other project
-  is compiled, inside the solution or not. A file that no rule places, or that no step reads, selects every step, and
-  the verdict names it. Only lint still goes by the files that each source reads.
-- Lint covers each changed file once, and `--final` adds every source that reads a changed header. The precompiled
-  headers of the dev preset can hide a missing include, which the ordinary build of `--final` finds. The guards over the
-  whole tree run with `--final` only, and so does a script test that took longer than 3 minutes. As in Product CI, a
-  change of source code selects only the script tests that name the file.
-- A step that passes leaves a receipt in `native/out/gate/`. Its key is a hash of the files the step reads with their
-  modes, its command, the tool versions, the environment that changes results and the gate's own scripts. For a managed
-  or script test the files come from the project graph and the names in code. A native library counts by its objects
-  without debug information, so a changed comment keeps test receipts. `--final` accepts no receipt older than the
-  branch base, and a CI environment or `--no-receipts` uses none. Worktrees share step times and CMake's probe answers
-  in the user's cache folder, and never a verdict.
-- One run at a time works in a worktree. Its lock stays until every part has ended and every command they started is
-  gone, also when the run was killed. Each part declares the folders it writes, and a plan in which one part could
-  write what another one uses at the same time is refused. A test that writes into a build output fails, and so does a
-  build that reads a source which Git ignores.
-- `--known-failures FILE` names tests that fail on this machine for a known reason. Each line reads
-  `step or suite: test => text of the failure`, and the text is required. Another text still fails, and the report
-  counts what was tolerated.
-- With `build-slot` on `PATH`, the parts run side by side as one job, or as jobs of 100 parts that follow each other.
-  Without it, or inside a slot, they run one after another. A job turns that tool's own result cache off, because the
-  receipts know more of what a step read. A job with managed or GPU suites waits for any other full suite of the engine
-  on the machine. One of native tests and lint alone does not.
+**Prerequisites**
+
+- CMake, Ninja, a C++ compiler, the .NET SDK of `global.json`, Python 3 and Git.
+- LLVM of the major version of `tidy_package` in `native/ci/build-recipe.json`, from Homebrew or the system, or
+  `CLANG_TIDY` with the path of the program. `uv` fetches the pinned `clang-format`. Without it, `CLANG_FORMAT` or the
+  same LLVM stands in.
+- Vulkan suites need a loader, a driver and the validation layer. On a Mac those are Homebrew's `vulkan-loader`,
+  `molten-vk` and `vulkan-validationlayers`. Elsewhere `KHAOZ_NATIVE_VULKAN_LOADER` names the loader. Metal suites need
+  a Mac. Without either the verdict is in part when the change reaches the renderer.
+
+**Receipts.** A step that passed leaves a receipt and is reported as unchanged while its inputs stay the same. The key of
+a final run holds every file of the native area for a native step and every file but prose for any other, and a final run
+takes only receipts of earlier final runs that are no older than the branch base. A working run holds what it knows a
+step to read, and a changed comment in native code keeps its test receipts. Tool versions, the environment and the gate's
+own scripts count in both. A CI environment uses no receipts.
+
+**When something looks wrong**
+
+- Logs are in `native/out/gate/runs/<run>/<part>/`, one for each step, with test results beside them. The verdict names
+  the log of each failed step, `summary.json` holds the whole result, and the last ten runs are kept.
+- `--list` prints the steps a run would take and why, and runs nothing. `--no-receipts` runs every chosen step.
+- Delete `native/out/gate/` when a receipt or the gate's own Git index looks wrong. It also holds the record of the
+  sources that were built, so the next run compiles everything again.
+- A second run in the same worktree is refused until every process of the first one has ended.
+
+`--skip gpu,scripts` leaves out groups of steps. `--known-failures FILE` names tests that fail on this machine for a known
+reason, one `step or suite: test => text of the failure` on each line, and another text still fails. With `build-slot` on
+`PATH` the parts run side by side as jobs, and a run with test suites waits for any other full suite on the machine.
 
 The gate leaves these to hosted CI: the builds of other hosts, GCC and MSVC, sanitizers, packing and packed players,
 windowed tests, tests of the categories `LiveSocket` and `Diagnostic` that no GPU suite takes, and the renderer cost
-measurements. The verdict names each changed native source that this host does not compile, and the test projects
-outside the solution, which it compiles and does not run.
+measurements. The verdict names test projects outside the solution, which it compiles and does not run.
 
 The non-packable `KhaozEngine.Physics.AotProbe` and `KhaozEngine.Server.AotProbe`
 projects and the native package smoke share a

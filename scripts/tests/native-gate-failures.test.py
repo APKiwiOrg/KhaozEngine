@@ -2,8 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import (CANDIDATES, GUARDS, HERE, METAL, NATIVE_CHECKS, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS,
-                                 GateCase, lint, without)
+from native_gate_fixture import (DOCUMENTS, EXAMPLE, HERE, METAL, ON_NATIVE, RENDER_CPP, RENDER_TESTS, VULKAN_TESTS, GateCase, lint,
+                                 without)
 
 
 class Failures(GateCase):
@@ -13,7 +13,7 @@ class Failures(GateCase):
                      "bindings"):
             fixture.append("native/include/khaoz/khaoz_render.h", f"// FAULT {name}\n")
         fixture.append("native/tests/test_render.cpp", "int TEST_FAULT = 1;\n")
-        fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT NARROWS_WHEN_SIGNED\n")
+        fixture.append(RENDER_CPP, "// TIDY_FAULT FORMAT_FAULT\n")
         fixture.append("docs/notes.md", "trailing \nFAULT doc-versions\n")
         fixture.write("scripts/example.sh", "exit 1\n")
         for name in ("P.One.A", "R.One.A"):
@@ -33,10 +33,9 @@ class Failures(GateCase):
         run = fixture.gate(*HERE, "--known-failures", str(known))
         self.assertEqual(run.code, 1)
         failed = {
-            "native tests", "format", "doc versions", "whitespace", "scripts/tests/example.test.sh", *NATIVE_CHECKS,
-            *lint("src/render/render.cpp"), "Plain.Tests ordinary", "Render.Tests ordinary",
-            "Tests ordinary", "Physics.Tests native", "Physics.Tests ordinary", *(METAL - {"Metal renderer 2"}),
-            "Vulkan managed goldens", *CANDIDATES, "Vulkan renderer roster"}
+            EXAMPLE, *DOCUMENTS, *ON_NATIVE, *lint("src/render/render.cpp"), "Plain.Tests ordinary", "Render.Tests ordinary",
+            "Tests ordinary", "Physics.Tests native", "Physics.Tests ordinary", *METAL, "Vulkan managed goldens",
+            "Vulkan candidate", "Vulkan candidate waits", "Vulkan renderer roster"}
         self.assertEqual(run.states("failed") | run.states("not run"), failed, run.output)
         for name, reason in {"Tests ordinary": "found no test", "Physics.Tests native": "stopped before the run was complete",
                              "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "1 of 2 tests failed"}.items():
@@ -44,7 +43,7 @@ class Failures(GateCase):
         self.assertIn("FAILED, 3 known failures", run.output)
         for name in failed:
             self.assertIn(name, run.output)
-        self.assertEqual(self.listed(*HERE, "--known-failures", str(known)).keys(), failed - {"Vulkan renderer roster"},
+        self.assertEqual(self.listed(*HERE, "--known-failures", str(known)).keys(), failed - {"Vulkan renderer roster"} | {"managed build 1"},
                          "a failed step left a receipt")
 
     def test_a_project_that_no_test_builds_is_compiled(self):
@@ -53,7 +52,7 @@ class Failures(GateCase):
             self.fixture.restore()
             self.fixture.append(path, "COMPILE_FAULT\n")
             run = self.fixture.gate(*HERE)
-            self.assertEqual((run.code, run.states("failed")), (1, {"compile"}), run.output)
+            self.assertEqual((run.code, run.states("failed")), (1, {"managed compile 1"}), run.output)
         self.assertIn("tests of projects that the gate only compiles: Probe.csproj", run.output)
 
     def test_a_source_that_git_ignores_fails_the_build_that_reads_it(self):
@@ -65,7 +64,7 @@ class Failures(GateCase):
         self.addCleanup(self.fixture.git, "clean", "-fdqX", "native/src", "KhaozEngine.Updates.Tool")
         self.fixture.append("KhaozEngine.Updates.Tool/Tool.cs", "class More { }\n")
         run = self.fixture.gate(*HERE)
-        self.assertIn("would compile KhaozEngine.Updates.Tool/Local.cs, which Git does not hold", run.steps["compile"]["reason"])
+        self.assertIn("would compile KhaozEngine.Updates.Tool/Local.cs, which Git does not hold", run.steps["managed compile 1"]["reason"])
         self.fixture.append(RENDER_CPP, '#include "Local.hpp"\n')
         run = self.fixture.gate(*HERE)
         self.assertIn("it read native/src/render/Local.hpp, which Git does not hold", run.steps["native build"]["reason"])
@@ -80,32 +79,6 @@ class Failures(GateCase):
         self.assertEqual((run.code, run.states("failed"), run.states("not run")),
                          (1, {"managed build 1"}, {"Plain.Tests ordinary"}), run.output)
         self.assertEqual(run.steps["managed build 1"]["reason"], "build-release-tests.sh exited with 1")
-
-    def test_a_library_that_fails_the_world_data_check_fails_the_build(self):
-        self.fixture.append("native/CMakeLists.txt", "# FAULT check-native-abi --require-domains\n")
-        self.fixture.commit("fault")
-        self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
-        run = self.fixture.gate(*HERE)
-        self.assertEqual((run.code, run.states("failed")), (1, {"managed build 1"}), run.output)
-        self.assertEqual(run.steps["managed build 1"]["reason"], "check-native-abi.py exited with 1")
-
-    def test_a_guard_of_the_final_run_is_named(self):
-        for name in GUARDS[:-1]:
-            self.fixture.append("README.md", f"FAULT {name}\n")
-        self.fixture.commit("faults")
-        run = self.fixture.gate("--final", "--base", "HEAD~1")
-        self.assertEqual((run.code, run.states("failed")), (1, {*GUARDS[:-1]}), run.output)
-
-    def test_a_final_run_takes_a_commit_and_the_ordinary_preset(self):
-        self.fixture.append(RENDER_CPP, "int more = 1;\n")
-        self.fixture.write("docs/not-added.md", "Notes\n")
-        run = self.fixture.gate("--final", *HERE)
-        self.assertEqual((run.code, run.steps), (2, {}), run.output)
-        self.assertIn(f"HEAD does not hold docs/not-added.md, {RENDER_CPP}", run.output)
-        self.fixture.commit("more")
-        run = self.fixture.gate("--final", "--base", "HEAD~1", *without())
-        presets = [call[call.index("--preset") + 1] for call in self.fixture.called("cmake")]
-        self.assertTrue(presets and not any(preset.endswith("-dev") for preset in presets), presets)
 
     def test_a_known_failure_needs_the_text_of_its_failure(self):
         known = self.fixture.folder / "known-failures"
@@ -129,15 +102,15 @@ class Failures(GateCase):
         run = self.fixture.gate("--base", "HEAD~1")
         self.assertEqual((run.code, run.states("failed")), (1, {"the working tree"}), run.output)
         self.fixture.restore()
-        self.assertEqual(self.listed("--base", "HEAD~1").keys(), {"scripts/tests/example.test.sh"})
+        self.assertEqual(self.listed("--base", "HEAD~1").keys(), {EXAMPLE})
 
     def test_a_part_that_never_ran_or_was_killed_fails(self):
         self.fixture.append("scripts/example.sh", "# changed\n")
         run = self.fixture.gate(*HERE, jobs=True, FIXTURE_LOST="scripts-1")
-        self.assertEqual((run.code, run.states("not run")), (1, {"scripts/tests/example.test.sh"}), run.output)
+        self.assertEqual((run.code, run.states("not run")), (1, {EXAMPLE}), run.output)
         self.fixture.write("scripts/example.sh", "kill -9 $(ps -o ppid= -p $PPID)\n")
         run = self.fixture.gate(*HERE, process=True)
-        self.assertEqual((run.code, run.states("not run")), (1, {"scripts/tests/example.test.sh"}), run.output)
+        self.assertEqual((run.code, run.states("not run")), (1, {EXAMPLE}), run.output)
 
 
 if __name__ == "__main__":

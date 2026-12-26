@@ -1,4 +1,4 @@
-"""Check the parts of the native gate that need no repository to build: tree, receipts, results, locks and identities."""
+"""Check the parts of the native gate that need no repository to build: tree, receipts, results, probes and locks."""
 
 import contextlib
 import os
@@ -13,22 +13,22 @@ from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts")]
-from native_gate.binaries import object_identity
 from native_gate.children import Children, group_exists
+from native_gate.gate import without_comments
 from native_gate.jobs import Job
 from native_gate.locks import part_lock, run_lock
 from native_gate.native_steps import NativeCompile
 from native_gate.parts import result_path
 from native_gate.planner import Part, check_writes
-from native_gate.receipts import Inputs, Receipts, read_json, write_json
+from native_gate.receipts import Receipts, read_json, write_json
 from native_gate.rosters import NAMESPACE, read_results
 from native_gate.run import FAILED, PASSED, Summary, _collect
 from native_gate.steps import Step, StepFailed
-from native_gate.tree import GateError, Tree, digest
+from native_gate.tree import GateError, Tree
 
 
-class GitCase(unittest.TestCase):
-    """A small repository. Its tests put back what they change."""
+class Trees(unittest.TestCase):
+    """A small repository. Each test puts back what it changes."""
 
     @classmethod
     def setUpClass(cls):
@@ -41,7 +41,6 @@ class GitCase(unittest.TestCase):
             (cls.root / name).write_text(text)
         cls.git("add", "-A")
         cls.git("commit", "-q", "-m", "base")
-        cls.base = cls.git("rev-parse", "HEAD")
 
     @classmethod
     def git(cls, *arguments):
@@ -50,8 +49,6 @@ class GitCase(unittest.TestCase):
         return subprocess.run(["git", "-C", str(cls.root), *identity, *arguments], check=True, capture_output=True,
                               text=True).stdout.strip()
 
-
-class Trees(GitCase):
     def tearDown(self):
         self.git("reset", "-q", "--hard")
         self.git("clean", "-fdq")
@@ -89,12 +86,23 @@ class Trees(GitCase):
         self.git("rm", "-q", "-f", "--cached", "run.log")
         self.assertEqual(self.changed(), set())
 
+    def test_counts_a_rename_that_changes_only_the_case(self):
+        self.assertEqual(self.changed(), set())
+        os.rename(self.root / "kept.txt", self.root / "Kept.txt")
+        self.assertEqual(self.changed(), {"Kept.txt", "kept.txt"})
+        self.git("rm", "-q", "--cached", "kept.txt")
+        self.git("add", "Kept.txt")
+        self.assertEqual(self.changed(), {"Kept.txt", "kept.txt"})
+        os.rename(self.root / "Kept.txt", self.root / "kept.txt")
+        self.git("reset", "-q")
+        self.assertEqual(self.changed(), set())
+
     def test_leaves_the_index_of_the_user_alone(self):
         (self.root / "kept.txt").write_text("other\n")
         (self.root / "new.txt").write_text("new\n")
         before = self.git("status", "--porcelain")
         tree = Tree(self.root, self.state)
-        self.assertEqual((tree.tracked, tree.files.keys() - tree.tracked), ({".gitignore", "kept.txt", "script.sh"}, {"new.txt"}))
+        self.assertEqual(tree.files.keys(), {".gitignore", "kept.txt", "new.txt", "script.sh"})
         self.assertEqual(tree.texts(["new.txt"]), {"new.txt": "new\n"})
         self.assertEqual(self.git("status", "--porcelain"), before)
 
@@ -107,29 +115,27 @@ class Trees(GitCase):
         self.assertEqual(part.moved(), {"kept.txt", "script.sh"})
 
 
-class Receipt(GitCase):
-    @classmethod
-    def setUpClass(cls):
-        super().setUpClass()
-        cls.git("commit", "-q", "--allow-empty", "-m", "branch")
-        cls.receipts = Receipts(cls.state, Tree(cls.root, cls.state), base=cls.base)
-
+class Receipt(unittest.TestCase):
     def setUp(self):
-        self.inputs = Inputs().value("command", "one").files("files", {"a": "1"})
-        self.path = self.receipts.write("step", self.inputs, 1, "log", {})
+        folder = tempfile.TemporaryDirectory(prefix="native-gate-")
+        self.addCleanup(folder.cleanup)
+        self.receipts = Receipts(Path(folder.name), since=1000)
+        self.inputs = {"command": "one", "files": "two"}
+        self.path = self.receipts.write("step", self.inputs, 1, "log", {}, "head")
 
     def rewrite(self, **values):
         write_json(self.path, {**read_json(self.path), **values})
 
     def test_stands_for_the_same_inputs_only(self):
         self.assertIsNotNone(self.receipts.find("step", self.inputs))
-        self.assertIsNone(self.receipts.find("step", Inputs().value("command", "one").files("files", {"a": "2"})))
+        self.assertIsNone(self.receipts.find("step", {**self.inputs, "files": "three"}))
         self.assertIsNone(self.receipts.find("other step", self.inputs))
+        self.assertEqual(self.receipts.explain("step", {**self.inputs, "files": "three"}), "changed files")
 
     def test_of_a_final_run_is_no_older_than_the_base(self):
-        self.rewrite(epoch=0)
-        self.assertIsNone(self.receipts.find("step", self.inputs))
-        self.rewrite(epoch=2**40, head=self.git("commit-tree", "-m", "elsewhere", self.git("write-tree")))
+        self.rewrite(epoch=1000)
+        self.assertIsNotNone(self.receipts.find("step", self.inputs))
+        self.rewrite(epoch=999)
         self.assertIsNone(self.receipts.find("step", self.inputs))
 
     def test_that_was_altered_does_not_stand(self):
@@ -137,6 +143,13 @@ class Receipt(GitCase):
         self.assertIsNone(self.receipts.find("step", self.inputs))
         self.path.write_text("{")
         self.assertIsNone(self.receipts.find("step", self.inputs))
+
+
+class Code(unittest.TestCase):
+    def test_is_all_of_a_file_but_its_comments(self):
+        code = ['auto url = "http://one"; char slash = \'"\';', 'auto raw = R"x(// kept " )x";', "int one = 1;"]
+        text = f"// A comment.\n\n{code[0]} // More\n/* over\n two lines */\n{code[1]}\nint one = 1; /* \"quoted\" */\n"
+        self.assertEqual(without_comments(text), code)
 
 
 class Results(unittest.TestCase):
@@ -169,10 +182,10 @@ class Probes(unittest.TestCase):
     def test_are_shared_only_by_builds_that_ask_alike(self):
         def path(**environment):
             gate = mock.Mock(domains=["gpu"], rid="osx-arm64")
-            gate.tree.select.return_value = {}
+            gate.tree.files = {}
             gate.tools.describe.return_value = gate.tools.compiler.return_value = "one"
             with mock.patch.dict(os.environ, environment):
-                return NativeCompile(gate, "native build")._probes({"compiler": digest(NativeCompile.compiler(gate))})
+                return NativeCompile(gate, "native build")._probes()
 
         plain = path()
         self.assertEqual(plain, path(EDITOR="ed"))
@@ -262,24 +275,6 @@ class Writers(unittest.TestCase):
                 break
             time.sleep(0.02)
         self.assertTrue((folder / "done").exists())
-
-
-@unittest.skipUnless(shutil.which("c++"), "no C++ compiler")
-class Identity(unittest.TestCase):
-    def compiled(self, folder, text):
-        source = Path(folder) / "source.cpp"
-        source.write_text(text)
-        subprocess.run(["c++", "-g", "-O2", "-c", source, "-o", source.with_suffix(".o")], check=True)
-        return object_identity(source.with_suffix(".o"))
-
-    def test_of_an_object_follows_its_code_alone(self):
-        code = "extern int other(int);\nint table[] = {1, 2, 3};\nint run(int v) { return other(v) + table[v]; }\n"
-        with tempfile.TemporaryDirectory(prefix="native-gate-") as folder:
-            before = self.compiled(folder, code)
-            if sys.platform == "darwin":
-                self.assertEqual(before, self.compiled(folder, "// A comment.\n\n" + code))
-            for old, new in (("{1, 2, 3}", "{1, 2, 4}"), ("other(v) +", "other(v) -"), ("other(", "another("), ("run", "walk")):
-                self.assertNotEqual(before, self.compiled(folder, code.replace(old, new)), new)
 
 
 if __name__ == "__main__":

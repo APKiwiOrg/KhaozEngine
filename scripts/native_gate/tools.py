@@ -22,7 +22,7 @@ RESULT_VARIABLES = re.compile(
 # started with, and the gate ends a server together with the command that started it.
 DOTNET_ENVIRONMENT = {"MSBUILDDISABLENODEREUSE": "1", "DOTNET_NOLOGO": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
                       "SharedCompilationId": f"ke-gate-{os.getpid()}"}
-SCRIPT_TOOLS = ("bash", "clang", "cmake", "dotnet", "git", "jq", "ninja", "node", "perl", "ruby")
+SCRIPT_TOOLS = ("bash", "clang", "cmake", "dotnet", "git", "jq", "ninja", "node", "perl")
 
 
 def host_rid():
@@ -89,9 +89,9 @@ class Tools:
             self._versions[command] = f"{os.path.realpath(path)}: {result.stdout.strip()}"
         return self._versions[command]
 
-    def named(self, words):
-        """The version of each tool that a script names and this machine has."""
-        return [self.describe(name, "--version") for name in SCRIPT_TOOLS if name in words and shutil.which(name)]
+    def scripting(self):
+        """The version of each tool that the repository's scripts use and this machine has."""
+        return [self.describe(name, "--version") for name in SCRIPT_TOOLS if shutil.which(name)]
 
     def compiler(self):
         sdk = self.describe("xcrun", "--show-sdk-version") if sys.platform == "darwin" else ""

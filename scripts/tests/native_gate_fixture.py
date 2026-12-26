@@ -20,6 +20,7 @@ from native_gate.gate import STATE, Gate, Options
 from native_gate.jobs import InOrder
 from native_gate.locks import run_lock
 from native_gate.planner import GROUPS, Planner
+from native_gate.receipts import write_json
 from native_gate.run import Summary, _build_native, run_planned_part
 
 SPEC = importlib.util.spec_from_file_location("native_gate_command", ROOT / "scripts/native-gate.py")
@@ -113,13 +114,14 @@ def files():
         ".github/ci-scope.txt": SCOPE, ".github/ci-projects.json": "{}\n", ".github/workflows/product-ci.yml": "jobs:\n",
         "README.md": "Fixture\n", "docs/notes.md": "Notes\n", ".filesize-baseline": "# sizes\n", ".testhealth-baseline": "# tests\n",
         "test-shared/ManagedImageCodec.runsettings": "<RunSettings />\n",
-        "native/areas.txt": "core core\ngpu gpu\nrender render\nworld physics\n",
+        "native/areas.txt": "core core\naudio audio\ngpu gpu\nrender render\nworld physics\n", "Directory.Build.props": "<Project />\n",
         "native/CMakeLists.txt": "# flag -O2\n", "native/.clang-tidy": "Checks: all\n", "native/.clang-format": "Style: one\n",
         "native/include/khaoz/khaoz_core.h": "enum khaoz_core_kind {\n    KHAOZ_CORE_ONE = 1\n};\n",
         "native/include/khaoz/khaoz_gpu.h": "void khaoz_gpu_open();\n",
         "native/include/khaoz/khaoz_render.h": "void khaoz_render_draw();\n",
         "native/include/khaoz/khaoz_world.h": "void khaoz_world_step();\n",
         "native/src/abi/abi_version.cpp": '#include "khaoz/khaoz_core.h"\nint version = 1;\n',
+        "native/src/audio/audio.cpp": "int audio = 1;\n",
         "native/src/gpu/gpu.cpp": '#include "khaoz/khaoz_gpu.h"\nint gpu = 1;\n',
         "native/src/render/render.hpp": "int width = 4;\n",
         "native/src/render/render.cpp": '#include "render.hpp"\n#include "khaoz/khaoz_render.h"\nint render = 1;\n',
@@ -135,23 +137,25 @@ def files():
         "scripts/example.sh": "exit 0\n", "scripts/tests/example.test.sh": "sh scripts/example.sh\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),
-        "KhaozEngine.Physics/World.cs": "khaoz_world_step();\n",
+        "KhaozEngine.Audio.Tests/Tests.cs": cases("S.One.A"),
+        "KhaozEngine.Physics/World.cs": "class World { }\n",
         "KhaozEngine.Physics.Tests/Tests.cs": cases("W.One.A") + cases("W.Native.A", Category="Native"),
         "KhaozEngine.Terrain/Terrain.cs": "class Terrain { }\n", "KhaozEngine.TileWorld/Tiles.cs": "class Tiles { }\n",
         "KhaozEngine.MapDoc/Map.cs": "class Map { }\n",
         "KhaozEngine.Updates.Tool/Tool.cs": "class Tool { }\n", "tools/Probe/Probe.cs": "class Probe { }\n",
         "KhaozEngine.Tests/Tests.cs": cases("Architecture.One.A"),
-        "KhaozEngine.Render3D/Scene.cs": "khaoz_render_draw();\n",
+        "KhaozEngine.Render3D/Scene.cs": "class Scene { }\n",
         f"{RENDER}/Tests.cs": (
             cases("KhaozEngine.Tests.Gpu.GoldenSnapshotTests.Golden3D_One") + cases("R.One.A") + cases("X.MetalCandidate.A", Category="Diagnostic")
             + cases(*(f"G.{name}.A" for name in ("One", "Two", "Three", "Four", "Five", "New")), NativeRendererGpu="Required", Category="Diagnostic")
             + cases("F.One.A", "F.Two.A", Category="Diagnostic")),
-        f"{VULKAN}/Tests.cs": "khaoz_gpu_open();\n" + cases("V.One.A", Category="Native")
-                              + cases("V.Wait.A", Category="Native", VulkanFixture="Required"),
+        f"{VULKAN}/Tests.cs": cases("V.One.A", Category="Native") + cases("V.Wait.A", Category="Native", VulkanFixture="Required"),
     }
     projects = {
         "KhaozEngine.Plain": {}, "KhaozEngine.Physics": {}, "KhaozEngine.Render3D": {}, "KhaozEngine.Terrain": {},
-        "KhaozEngine.TileWorld": {}, "KhaozEngine.MapDoc": {}, "KhaozEngine.Updates.Tool": {}, "KhaozEngine.Tests": {"references": ["KhaozEngine.TileWorld"], "test": True, "stages": ["khaoz_native"]},
+        "KhaozEngine.TileWorld": {}, "KhaozEngine.MapDoc": {}, "KhaozEngine.Updates.Tool": {},
+        "KhaozEngine.Tests": {"references": ["KhaozEngine.TileWorld"], "test": True, "stages": ["khaoz_native"]},
+        "KhaozEngine.Audio.Tests": {"test": True, "stages": ["khaoz_native"]},
         "KhaozEngine.Plain.Tests": {"references": ["KhaozEngine.Plain"], "test": True},
         "KhaozEngine.Physics.Tests": {"references": ["KhaozEngine.Physics"], "test": True, "stages": ["khaoz_native"]},
         RENDER: {"references": ["KhaozEngine.Render3D"], "test": True, "stages": ["khaoz_native"]},
@@ -163,8 +167,6 @@ def files():
     texts["tools/Probe/Probe.csproj"] = project("Probe", test=True)
     inside = "".join(f'<Project Path="{name}/{name}.csproj" />' for name in projects if name != VULKAN)
     texts["KhaozEngine.slnx"] = f"<Solution>{inside}</Solution>\n"
-    for area, exports in (("core", ""), ("gpu", "khaoz_gpu_open\n"), ("render", "khaoz_render_draw\n"), ("world", "khaoz_world_step\n")):
-        texts[f"native/exports/{area}.txt"] = exports
     for name in ("check-native-build-flags", "check-native-fp-scope", "check-native-abi", "bindings"):
         texts[f"native/scripts/{name}.py"] = CHECK
     texts["native/scripts/check-native-dev-sources.py"] = DATABASE + CHECK
@@ -203,6 +205,9 @@ class Repository:
             self.add_tool(name)
         self.slots.mkdir()
         self.add_tool("build-slot", self.slots)
+        # A suite that took longer than a part may is divided by the times of its classes.
+        write_json(self.root / STATE / "timings.json", {"Vulkan renderer": 250})
+        write_json(self.root / STATE / "classes/Vulkan-renderer.json", {f"G.{name}": 1 for name in ("One", "Two", "Three", "Four", "Five")})
         (self.tools / "libvulkan").write_text("loader\n")
         self.git("init", "-q", "-b", "main")
         self.commit("base")
@@ -325,22 +330,24 @@ def without(*groups):
 
 
 def lint(*sources):
-    return {f"{step} native/{source}" for step in ("tidy", "signed enums") for source in sources}
+    return {f"tidy native/{source}" for source in sources}
 
 
 RENDER_CPP, RENDER_TESTS, VULKAN_TESTS = "native/src/render/render.cpp", f"{RENDER}/Tests.cs", f"{VULKAN}/Tests.cs"
-ORDINARY = {"Plain.Tests ordinary", "Physics.Tests ordinary", "Render.Tests ordinary", "Tests ordinary"}
-METAL = {"Metal renderer 1", "Metal renderer 2", "Metal managed goldens", "Metal candidate"} if sys.platform == "darwin" else set()
-RENDERERS = METAL | {*(f"Vulkan renderer {number}" for number in range(1, 5)), "Vulkan managed goldens",
-                     "Vulkan renderer faults 1", "Vulkan renderer faults 2"}
-CANDIDATES = {"Vulkan candidate", "Vulkan candidate waits"}
+ORDINARY = {f"{name} ordinary" for name in ("Audio.Tests", "Plain.Tests", "Physics.Tests", "Render.Tests", "Tests")}
+METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"} if sys.platform == "darwin" else set()
+# The exit code of a run that passed and reached the renderer, whose Metal suites need a Mac.
+WIDE = 0 if METAL else 3
+SHARDED = {f"Vulkan renderer {number}" for number in range(1, 4)}
+GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults", "Vulkan candidate", "Vulkan candidate waits"}
+SUITES = ORDINARY | GPU | {"Physics.Tests native"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
-ROSTERS = {f"{name} roster" for name in ("Vulkan renderer", "Vulkan renderer faults", *(["Metal renderer"] if METAL else []))}
-WITH_LIBRARY = {"native tests", "library interface", "Physics.Tests native", "Physics.Tests ordinary",
-                "Render.Tests ordinary", "Tests ordinary", *RENDERERS, *CANDIDATES}
+ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
+EVERY_SOURCE = lint("src/abi/abi_version.cpp", "src/audio/audio.cpp", "src/gpu/gpu.cpp", "src/physics/world.cpp", "src/render/render.cpp",
+                    "tests/fixture.cpp", "tests/gpu_wait_fixture.cpp", "tests/test_render.cpp")
+DOCUMENTS = {"doc versions", "whitespace"}
+EXAMPLE = "scripts/tests/example.test.sh"
 HERE = ("--base", "HEAD")
-READS_RENDER_HEADER = {*lint("src/render/render.cpp", "tests/test_render.cpp"), "whitespace", "format", "floating point scope",
-                       "native interface"}
 
 
 class GateCase(unittest.TestCase):
@@ -361,7 +368,7 @@ class GateCase(unittest.TestCase):
         if "native-build" in output:
             self.build("--final" in arguments, **environment)
             output = self.fixture.gate("--list", *arguments, **environment).output
-        lines = (re.fullmatch(r"  (.+): (no earlier pass|changed .+|its receipt .+|receipts are off)", line) for line in output.splitlines())
+        lines = (re.fullmatch(r"  (.+): (no earlier pass|changed .+|its last output .+|receipts are off)", line) for line in output.splitlines())
         return {line[1]: line[2] for line in lines if line}
 
     def plan(self, base="HEAD", final=False):

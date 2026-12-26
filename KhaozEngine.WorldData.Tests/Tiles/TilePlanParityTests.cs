@@ -81,7 +81,7 @@ public sealed unsafe class TilePlanParityTests
         // The first and the last archetype share a mesh.
         Demand[] first = [new("k", Samples | Solid), new("m", Solid)], replaced = [new("z", Samples), new("m", Solid), new("k", Solid)];
         Plan held;
-        using (document.NativeMirror)
+        using (document.StartNativeMirror())
         {
             using (var read = Read(document, catalogs)) held = Prepare(read, out _)!;
             Assert.Equal(first, held.Copy());
@@ -106,7 +106,7 @@ public sealed unsafe class TilePlanParityTests
         int[] keys = [.. Enumerable.Range('a', kinds)];
         RegionCoord[] regions = [default, new(-1, 0), new(0, -1)];
         var document = new TileWorldDocument { PlaneCount = 1 };
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         foreach (var key in regions) document.GetOrCreateRegion(key);
         var catalogs = Load(keys);
         var seen = new HashSet<int>();
@@ -161,7 +161,7 @@ public sealed unsafe class TilePlanParityTests
         {
             var document = new TileWorldDocument { PlaneCount = 1 };
             var catalogs = new TileWorldCatalogs();
-            using (document.NativeMirror)
+            using (document.StartNativeMirror())
                 foreach (var scene in scenes)
                 {
                     catalogs = Apply(document, scene, catalogs);

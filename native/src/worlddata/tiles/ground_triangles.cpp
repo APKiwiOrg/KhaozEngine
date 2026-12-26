@@ -149,9 +149,7 @@ cell_desc describe_ground(const fp::FpScope& scope, const product_view& view, ti
 cell_desc describe_ground(const fp::FpScope& scope, const version& snapshot, tile_coord tile, bool include_no_draw,
                           std::span<ground_triangle, 4> into, product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
-    const auto region = region_of(tile.x, tile.z);
-    const tile_origin origin{wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge),
-                             view.geometry.tile_size};
+    const auto origin = region_origin(view, region_of(tile.x, tile.z));
     return describe_ground(scope, view, tile, include_no_draw, origin, into, outcome);
 }
 

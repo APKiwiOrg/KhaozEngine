@@ -1090,18 +1090,14 @@ golden bake requires the managed renderer.
   failures through rendering. CPU-only device leaves own scene begin, water geometry setup and bathymetry
   updates without GPU markers. A native scene reports only its scene begin. The complete geometry, shadow,
   water, effect, temporal, post and display registry and occurrence rules are in `docs/USING-KHAOZENGINE.md`.
-- Per-pass timing: `Scene3D.EnableTiming` (default `false`, no cost when off - a single `bool` check, no
-  `Stopwatch` call, no allocation) brackets each render pass with a CPU `Stopwatch` and exposes the result as
-  `Scene3D.PassTimingsMs` (a `Scene3DPassTimingsMs`: `ShadowDepthMs`/`ModelMs`/`TransparentsMs`/`PostMs`). This is
-  CPU time spent RECORDING each pass's commands. The optional `KhaozEngine.Gpu` timestamp-pool seam
-  separately measures GPU execution on supported devices, with completed-frame tails and retained completion
-  fences. `Scene3D.EnableTiming` still reports CPU time. Only the managed renderer fills it: on a native scene
-  `PassTimingsMs` stays zero, whatever `EnableTiming` says. See `docs/USING-KHAOZENGINE.md` for the separate
-  nonblocking GPU measurement contract. `Scene3D` has no
-  dependency on `KhaozEngine.Diagnostics`, so feed these numbers into a `KhaozEngine.Diagnostics.PassTimings`
-  meter yourself (one `Sample(name, ms)` call per pass per frame) to get rolling avg/min/max and a
-  `DiagnosticsOverlay.PassTimingsSection` row set, the same shape `FrameStats`/`PerformanceSection` give you.
-  `ShadowDepthMs` stays 0 whenever the shadow tier is not `ShadowMode.ShadowMap` (that pass does not run).
+- Per-pass timing: `Scene3D.EnableTiming` records CPU wall time for shadows, model and terrain, transparents,
+  and post processing. Native timings cover each pass's preparation and command recording. Managed timings
+  follow the recorder's brackets. `PassTimingsMs` describes the last successful timed view. Refused or untimed
+  views retain it. Timing is off by default and adds no clock read or allocation when off.
+  `WaterSyncMs` separately reports the ocean stall from `LastWaterStats`.
+  Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
+  For GPU execution time, use the `measureGpuTime` overloads of `Render3DSnapshot.CaptureWithBackend` and
+  `CaptureSequence`. The result includes the scene renderer and nullable `GpuTimeMs`.
 - Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /
   instance / estimated-triangle / buffer-upload-byte totals over the geometry passes (rigid instanced, terrain
   splat, CPU-skinned, shadow-caster depth), plus one draw-call increment per effect/overlay submission. Reset +

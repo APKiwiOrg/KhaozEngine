@@ -14865,6 +14865,7 @@ scheme 2 world, catalog and combined identities, and the
 [derived products](../KhaozEngine.TileWorld/README.md#compared-products) such as heights, meshes, collision, paths,
 water and clearance.
 Games continue to read and edit the managed document, and every public query answers from it.
+[Native tile world reads](design/TILEWORLD-NATIVE-READS.md) gives the reason and the costs.
 
 ```csharp
 var doc = new TileWorldDocument { Id = "mygame", DisplayName = "MyGame", PlaneCount = 4 };

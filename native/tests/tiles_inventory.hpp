@@ -35,7 +35,7 @@ inline constexpr std::array<std::string_view, 24> family_names{
     "Collision", "Pathfinder", "Placement", "Walk",      "Boxes",    "Water",  "Clearance",   "Channels"};
 
 inline constexpr std::array required_opcodes{1U,  3U,  4U,  5U,  6U,  7U,  8U,  9U,  11U, 12U, 13U,
-                                             14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U};
+                                             14U, 15U, 16U, 17U, 18U, 19U, 20U, 21U, 22U, 23U, 24U};
 
 inline constexpr std::array<std::string_view, 3> replay_inputs{"nativeInput", "liveCanonical", "liveInput"};
 
@@ -68,9 +68,10 @@ inline constexpr std::array<step_run, 4> pending_runs{{
     {11, 10101, 10117, "managed-contract", "managed-bridge"},
 }};
 
-inline constexpr std::array product_segments{14001U, 14100U, 15001U, 15100U, 15200U, 15300U, 16001U, 16100U, 16200U,
-                                             16300U, 17001U, 17100U, 18001U, 19001U, 19100U, 20001U, 20100U, 20200U,
-                                             21001U, 21100U, 22001U, 22100U, 22200U, 22300U, 22400U, 22500U};
+inline constexpr std::array product_segments{14001U, 14100U, 15001U, 15100U, 15200U, 15300U, 16001U, 16100U,
+                                             16200U, 16300U, 17001U, 17100U, 18001U, 19001U, 19100U, 20001U,
+                                             20100U, 20200U, 21001U, 21100U, 22001U, 22100U, 22200U, 22300U,
+                                             22400U, 22500U, 23001U, 23100U, 23200U, 23300U};
 
 struct segment_run {
     std::uint32_t first, last;
@@ -106,6 +107,10 @@ inline std::vector<segment_run> landed_segments() {
         {22300, 22310},
         {22400, 22413},
         {22500, 22509},
+        {23001, 23019},
+        {23100, 23114},
+        {23200, 23216},
+        {23300, 23317},
     };
 }
 // clang-format on

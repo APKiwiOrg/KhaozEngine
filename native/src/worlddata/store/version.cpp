@@ -26,6 +26,14 @@ const block* version::find(block_key key) const {
     return entry != entries_.end() && entry->key == key ? entry->value : nullptr;
 }
 
+uint64_t version::newest_change(block_key any) const {
+    const auto kind_of = [](const block_state& state) { return std::pair(state.entry.key.area, state.entry.key.kind); };
+    uint64_t generation = 0;
+    for (const auto& state : std::ranges::equal_range(states_, std::pair(any.area, any.kind), {}, kind_of))
+        generation = std::max(generation, state.entry.generation);
+    return generation;
+}
+
 uint64_t product_generation(std::span<const block_key> inputs, const version& snapshot) {
     uint64_t generation = 0;
     for (const auto key : inputs) {

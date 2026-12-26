@@ -3,6 +3,8 @@
 #include "block.hpp"
 #include "change_set.hpp"
 
+#include <atomic>
+#include <cstdint>
 #include <memory>
 #include <span>
 #include <utility>
@@ -24,6 +26,13 @@ class version {
     uint64_t generation() const noexcept { return generation_; }
     const block* find(block_key key) const;
     std::span<const version_entry> entries() const noexcept { return entries_; }
+    /// The newest change of all blocks that share the area and the kind of the key, removed ones included, or zero.
+    uint64_t newest_change(block_key any) const;
+
+    /// Facts that a reader has proved about this version. The store knows no meaning of a bit.
+    // Relaxed, because a bit publishes no data. Its reader already holds the whole version.
+    bool remembers(uint32_t facts) const noexcept { return (facts_.load(std::memory_order_relaxed) & facts) == facts; }
+    void remember(uint32_t facts) const noexcept { facts_.fetch_or(facts, std::memory_order_relaxed); }
 
   private:
     friend class document;
@@ -43,6 +52,7 @@ class version {
     uint64_t generation_;
     std::vector<block_state> states_;
     std::vector<version_entry> entries_;
+    mutable std::atomic_uint32_t facts_{0};
 };
 
 class version_lease {

@@ -60,7 +60,7 @@ public sealed class TileProductReadTests
     {
         var document = Complete();
         var catalogs = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         var full = Read(document, catalogs);
         Admitted(full);
         TileReadScope[] narrower =
@@ -89,7 +89,7 @@ public sealed class TileProductReadTests
     {
         var document = Complete();
         var first = Catalogs();
-        using var mirror = document.NativeMirror;
+        using var mirror = document.StartNativeMirror();
         using var held = Read(document, first);
         ulong lease = held.ProductLease(out var context);
 
@@ -115,7 +115,7 @@ public sealed class TileProductReadTests
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE, Reason(newer, current, KHAOZ_TILES_CATALOG));
 
         var other = Complete();
-        using var otherMirror = other.NativeMirror;
+        using var otherMirror = other.StartNativeMirror();
         using var foreign = Read(other, first);
         foreign.ProductLease(out current);
         Assert.Equal(KHAOZ_TILES_WRONG_LINEAGE, Reason(lease, current, KHAOZ_TILES_RESIDENTS));
@@ -131,7 +131,7 @@ public sealed class TileProductReadTests
     public void ValuesThatFailOnlyWhenReachedLeaveTheirWorldAdmissible()
     {
         var shortLayers = ShortLayers();
-        using var mirror = shortLayers.NativeMirror;
+        using var mirror = shortLayers.StartNativeMirror();
         using var held = Read(shortLayers, null);
         Admitted(held);
         shortLayers.PlaneCount = 2;
@@ -144,7 +144,7 @@ public sealed class TileProductReadTests
         Assert.Single(edited.CopyRegion(default).Planes);
 
         var nullSlots = NullSlots();
-        using var slotMirror = nullSlots.NativeMirror;
+        using var slotMirror = nullSlots.StartNativeMirror();
         using var holes = Read(nullSlots, null);
         Admitted(holes);
         Assert.Equal(0, holes.Admit(KHAOZ_TILES_REGION).canonical_valid);
@@ -167,7 +167,7 @@ public sealed class TileProductReadTests
 
         static void Ineligible(TileWorldDocument document, TileWorldCatalogs catalogs, TileLiveIssue issue)
         {
-            using var mirror = document.NativeMirror;
+            using var mirror = document.StartNativeMirror();
             using var read = Read(document, catalogs);
             Assert.Equal(issue, read.Reason);
             Assert.IsType<InvalidOperationException>(Denied<InvalidOperationException>(read));

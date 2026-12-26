@@ -1,0 +1,20 @@
+#include "channel_text.hpp"
+
+#include "manifest.hpp"
+
+#include <cstdint>
+#include <string_view>
+
+namespace khaoz::worlddata::tiles {
+
+text_range add_units(row_tally<std::uint8_t>& text, std::u16string_view units) {
+    const text_range range{narrow_count(text.size()), narrow_count(units.size() * 2), true};
+    add_utf16le(text, units);
+    return range;
+}
+
+text_range add_text(row_tally<std::uint8_t>& text, const nullable_manifest_text& value) {
+    return value ? add_units(text, required_row(ordinal_key(*value))) : text_range{};
+}
+
+} // namespace khaoz::worlddata::tiles

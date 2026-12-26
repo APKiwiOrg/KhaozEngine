@@ -2,7 +2,6 @@
 
 #include "../common/base64.hpp"
 #include "../json/json_reader.hpp"
-#include "abi/utf8.hpp"
 #include "common/fp_scope.hpp"
 
 #include <algorithm>
@@ -310,34 +309,6 @@ std::string_view trim_file_text(std::string_view text) {
 }
 
 bool manifest_blank(std::string_view text) { return trim_file_text(text).empty(); }
-
-std::optional<std::u16string> ordinal_key(const manifest_text& name) {
-    if (const auto* raw = std::get_if<std::u16string>(&name))
-        return *raw;
-
-    std::string_view bytes = file_text(name);
-    if (!abi::valid_utf8(bytes))
-        return std::nullopt;
-
-    std::u16string key;
-    key.reserve(bytes.size());
-    while (!bytes.empty()) {
-        const auto lead = static_cast<unsigned char>(bytes.front());
-        const auto width = lead < 0x80U ? 1U : lead < 0xe0U ? 2U : lead < 0xf0U ? 3U : 4U;
-        unsigned scalar = width == 1 ? lead : lead & (0x7fU >> width);
-        for (unsigned i = 1; i < width; ++i)
-            scalar = (scalar << 6U) | (static_cast<unsigned char>(bytes[i]) & 0x3fU);
-        bytes.remove_prefix(width);
-        if (scalar <= 0xffffU) {
-            key.push_back(static_cast<char16_t>(scalar));
-        } else {
-            const auto pair = scalar - 0x10000U;
-            key.push_back(static_cast<char16_t>(0xd800U + (pair >> 10U)));
-            key.push_back(static_cast<char16_t>(0xdc00U + (pair & 0x3ffU)));
-        }
-    }
-    return key;
-}
 
 namespace {
 

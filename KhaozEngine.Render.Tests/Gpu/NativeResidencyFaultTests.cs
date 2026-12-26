@@ -17,7 +17,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("VulkanFixture", "Required")]
 public sealed unsafe class NativeResidencyFaultTests
 {
-    const byte DelayImageFailure = 110, DelayDescriptorFailure = 111, DelayBufferFailure = 114, DelaySamplerFailure = 121, DelaySubmissionFailure = 122;
+    const byte DelayImageFailure = 110, DelayDescriptorFailure = 111, DelayBufferFailure = 114, FailTwoImages = 120, DelaySamplerFailure = 121, DelaySubmissionFailure = 122;
     // Two of these end inside a map, so its rows are written in more than one call.
     const long Step = 1700;
 
@@ -80,14 +80,12 @@ public sealed unsafe class NativeResidencyFaultTests
         internal SceneUploadData Input(string name) => name switch
         {
             "model" => UploadStage.ModelData,
+            "twin" => new(UploadStage.ModelMesh, UploadStage.MapsOf("twin"), null, default),
             "pool" => UploadStage.PoolData,
             "ground" => MapUploadStage.Ground,
             "plants" => MapUploadStage.Plants(Parts.Bush, Parts.Card, default),
             _ => throw new ArgumentOutOfRangeException(nameof(name)),
         };
-
-        /// <summary>The meshes in the scene that no input brought.</summary>
-        internal int LoadedParts => _parts is null ? 0 : 2;
 
         internal SceneResourceUpload Begin(SceneUploadData data)
         {
@@ -119,6 +117,22 @@ public sealed unsafe class NativeResidencyFaultTests
             using (GpuRecording.Open(faulty.Device, commands, nameof(NativeResidencyFaultTests)))
                 Scene.RenderInternal(commands, width, height, _target!);
             faulty.Device.Submit(commands, finished);
+        }
+
+        /// <summary>The picture of a frame with an uploaded mesh or its plants alone in it, or with nothing.</summary>
+        internal byte[] Picture(SceneResourceHandle? drawn)
+        {
+            Scene.Camera.Frame(Vector3.Zero, new Vector3(6f, 3f, 6f));
+            using var commands = faulty.Device.Factory.CreateCommandList();
+            using var finished = faulty.Device.Factory.CreateFence();
+            Submit(commands, finished, () =>
+            {
+                if (drawn is not { } resource) return;
+                if (Scene.ResourceOf(resource).PublishedFoliage is null) Scene.Draw(Scene.ResourceMesh(resource), Matrix4x4.Identity);
+                else Scene.DrawPreparedFoliage(resource, Vector3.Zero, new() { DrawRadius = 20f, DistantDensity = 1f }, default);
+            });
+            Settle();
+            return WindowPixels.ReadTarget(faulty.Device, _texture);
         }
 
         public void Dispose()
@@ -160,7 +174,8 @@ public sealed unsafe class NativeResidencyFaultTests
     }
 
     // What an upload asks of the device in every phase is refused once: its images, its buffers and those that carry
-    // its ranges, the sets of its material, and the submissions of its ranges and chains.
+    // its ranges, the sets of its material, and the submissions of its ranges and chains. What stood before draws the
+    // same picture after every refusal, and so does the retry in its place.
     [NativeRendererFaultTheory]
     [InlineData("model", 0, DelayImageFailure)]
     [InlineData("model", 1, DelayBufferFailure)]
@@ -179,6 +194,11 @@ public sealed unsafe class NativeResidencyFaultTests
         using (var uploads = new Uploads(faulty, RendererKind.Native))
         {
             var data = uploads.Input(input);
+            // A model beside one with the same maps would ask for no image.
+            var standing = uploads.Load(input == "model" ? uploads.Input("twin") : data);
+            byte[] picture = uploads.Picture(standing);
+            Assert.NotEqual(uploads.Picture(null), picture);
+            int meshes = uploads.Scene.LiveMeshCount, textures = uploads.Scene.ResidentMaterialTextureCount;
             uint requests = 0;
             // The first upload also creates what later ones share, so the second one is counted.
             for (int warm = 0; warm < 2; warm++)
@@ -186,6 +206,7 @@ public sealed unsafe class NativeResidencyFaultTests
                 uint before = faulty.Requests()[kind];
                 var loaded = uploads.Load(data);
                 requests = faulty.Requests()[kind] - before;
+                Assert.Equal(picture, uploads.Picture(loaded));
                 uploads.Scene.ReleaseResource(loaded);
                 uploads.Settle();
             }
@@ -198,15 +219,17 @@ public sealed unsafe class NativeResidencyFaultTests
                 Assert.Equal(NativeRendererRefusal.AssetGpuFailure, refusal.Reason);
                 uploads.Settle();
                 Assert.Equal((1, 1), (uploads.Reservation.ReleaseCount, uploads.Reservation.DisposeCount));
-                Assert.Equal((uploads.LoadedParts, 0), (uploads.Scene.LiveMeshCount, uploads.Scene.ResidentMaterialTextureCount));
+                Assert.Equal((meshes, textures), (uploads.Scene.LiveMeshCount, uploads.Scene.ResidentMaterialTextureCount));
                 // The device lets go of the transfer memory that a refused submission carried, until the retry asks again.
                 var left = faulty.Live();
                 Assert.Equal((idle.Images, idle.Sets, idle.Samplers), (left.Images, left.Sets, left.Samplers));
                 Assert.InRange(left.Buffers, 0u, idle.Buffers);
+                Assert.Equal(picture, uploads.Picture(standing));
 
                 var retried = uploads.Load(data);
                 Assert.NotEqual(0ul, uploads.Scene.ResourceOf(retried).PublishedFoliage?.NativeToken
                     ?? uploads.Scene.NativeResource(uploads.Scene.ResourceMesh(retried)).Token);
+                Assert.Equal(picture, uploads.Picture(retried));
                 uploads.Scene.ReleaseResource(retried);
                 uploads.Settle();
                 // A small upload finds other transfer memory and asks for none.
@@ -214,6 +237,36 @@ public sealed unsafe class NativeResidencyFaultTests
                 Assert.InRange(after.Buffers, input == "plants" ? left.Buffers : idle.Buffers, idle.Buffers);
                 Assert.Equal(idle with { Buffers = after.Buffers }, after);
                 idle = after;
+            }
+        }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    // An image this large asks for memory of its own first and for a place in a block after a refusal.
+    [NativeRendererFaultTheory]
+    [InlineData(1024)]
+    public void ALargeArrayTakesTheSecondPlaceAndIsRefusedWithoutOne(int side)
+    {
+        using var faulty = new FaultyDevice();
+        using (var uploads = new Uploads(faulty, RendererKind.Native))
+        {
+            var layers = Enumerable.Range(0, 4).Select(layer => new TileGroundLayerImage { AlbedoRgba = new byte[side * side * 4], TilesPerMetre = 1f }).ToArray();
+            var data = new SceneUploadData(MapUploadStage.Ground.Mesh, null, null, default, new SceneGroundMaterialData(side, side, layers));
+            uploads.Begin(data).Dispose();
+            uploads.Settle();
+            var idle = faulty.Live();
+            foreach (var (fault, attempts) in new (byte?, uint)[] { (null, 1), (DelayImageFailure, 2), (FailTwoImages, 2) })
+            {
+                uint before = faulty.Requests()[0];
+                if (fault is { } armed) faulty.Control(armed);
+                if (fault == FailTwoImages)
+                    Assert.Equal(NativeRendererRefusal.AssetGpuFailure, Assert.Throws<NativeRendererException>(() => uploads.Begin(data)).Reason);
+                else
+                    using (uploads.Begin(data)) Assert.Equal(idle.Images + 1, faulty.Live().Images);
+                Assert.Equal(attempts, faulty.Requests()[0] - before);
+                uploads.Settle();
+                Assert.Equal((1, 1), (uploads.Reservation.ReleaseCount, uploads.Reservation.DisposeCount));
+                Assert.Equal(idle, faulty.Live());
             }
         }
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
@@ -289,7 +342,7 @@ public sealed unsafe class NativeResidencyFaultTests
     // No view follows the release, so nothing that only a later record drops may hold what the reservations give back.
     [NativeRendererFaultTheory]
     [InlineData(5)]
-    public void PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(uint images)
+    public void WhatAFrameDrewGivesItsMemoryBackWithItsReservation(uint images)
     {
         using var faulty = new FaultyDevice();
         using (var uploads = new Uploads(faulty, RendererKind.Native))
@@ -299,16 +352,18 @@ public sealed unsafe class NativeResidencyFaultTests
             scene.Post.Quality.Shadows.Mode = ShadowMode.ShadowMap;
             var settings = new FoliageRenderSettings { DrawRadius = 20f, DistantDensity = 1f };
             var bush = scene.LoadMesh(MeshPrimitives.Cone(.24f, .55f, 7));
-            // The first map makes what every frame needs.
+            // The first map makes what every frame needs. The second one draws no pool, so none is left over for the third.
             Visit();
+            Visit(pool: false);
             var idle = faulty.Live();
             Assert.Equal(idle.Images + images, Visit());
             Assert.Equal(idle, faulty.Live());
             Assert.All(uploads.Reservations, reservation => Assert.Equal((1, 1), (reservation.ReleaseCount, reservation.DisposeCount)));
 
-            // Draws ground, placed plants and anchored ones, releases them all and returns the images that stood.
-            uint Visit()
+            // Draws ground, water, placed plants and anchored ones, releases them all and returns the images that stood.
+            uint Visit(bool pool = true)
             {
+                SceneResourceHandle? water = pool ? uploads.Load(UploadStage.PoolData) : null;
                 var (part, ground) = (uploads.Load(UploadStage.ModelData), uploads.Load(MapUploadStage.Ground));
                 var mesh = scene.ResourceMesh(part);
                 var anchored = uploads.Load(MapUploadStage.Plants(bush, mesh, default));
@@ -324,6 +379,7 @@ public sealed unsafe class NativeResidencyFaultTests
                         scene.AddLight(new Vector3(.4f, 1.6f, .8f), Color.White, 8f, 1.4f, LightShadow.Static(1));
                         scene.DrawFoliage(placed, Vector3.Zero, settings);
                         scene.DrawPreparedFoliage(anchored, Vector3.Zero, settings, default);
+                        if (water is { } drawn) scene.DrawWater(new WaterSurfaceMesh(scene.ResourceMesh(drawn), default, Matrix4x4.Identity, new WaterLook()));
                     });
                     Assert.True(scene.FoliageShadowDrawCalls > 0);
                     cast += scene.FoliagePointShadowDrawCalls;
@@ -333,6 +389,7 @@ public sealed unsafe class NativeResidencyFaultTests
                 uint stood = faulty.Live().Images;
                 placed.Dispose();
                 foreach (var resource in new[] { anchored, ground, part }) scene.ReleaseResource(resource);
+                if (water is { } released) scene.ReleaseResource(released);
                 uploads.Settle();
                 return stood;
             }

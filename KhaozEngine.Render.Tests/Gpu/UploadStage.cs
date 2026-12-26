@@ -117,11 +117,14 @@ internal sealed class UploadStage : IDisposable
     static GltfMesh Beside(GltfMesh box) => new(
         [.. box.Vertices.Select(v => new ModelVertex(v.Position + new Vector3(.3f, .1f, -.2f), v.Normal, v.Color, v.Uv))], box.Indices32);
 
-    internal static readonly GltfMaterialMaps Maps = new(
-        Image("bricks", (x, y) => x % 8 < 2 && y % 8 < 3 ? [10, 20, 30, 0] : (y % 4 == 0 ? [90, 80, 70, 255] : [200, 110, 80, 255])),
-        Image("bumps", (x, y) => [(byte)(x % 4 < 2 ? 70 : 186), (byte)(y % 4 < 2 ? 80 : 176), 225, 255]),
-        Image("gloss", (x, _) => [0, (byte)(x % 8 < 4 ? 40 : 230), 0, 255]), .5f,
-        Image("embers", (x, y) => x % 8 < 3 && y % 8 > 4 ? [255, 180, 90, 255] : [0, 0, 0, 255]), new Vector3(2.2f, 1.1f, .3f));
+    internal static readonly GltfMaterialMaps Maps = MapsOf("upload stage");
+
+    /// <summary>The maps under identities of their own, which share no texture with those of another owner.</summary>
+    internal static GltfMaterialMaps MapsOf(string owner) => new(
+        Image(owner + " bricks", (x, y) => x % 8 < 2 && y % 8 < 3 ? [10, 20, 30, 0] : (y % 4 == 0 ? [90, 80, 70, 255] : [200, 110, 80, 255])),
+        Image(owner + " bumps", (x, y) => [(byte)(x % 4 < 2 ? 70 : 186), (byte)(y % 4 < 2 ? 80 : 176), 225, 255]),
+        Image(owner + " gloss", (x, _) => [0, (byte)(x % 8 < 4 ? 40 : 230), 0, 255]), .5f,
+        Image(owner + " embers", (x, y) => x % 8 < 3 && y % 8 > 4 ? [255, 180, 90, 255] : [0, 0, 0, 255]), new Vector3(2.2f, 1.1f, .3f));
 
     internal static SceneUploadData ModelData => new(ModelMesh, Maps, null, default);
 
@@ -130,5 +133,5 @@ internal sealed class UploadStage : IDisposable
     internal static SceneUploadData PoolData => new(MeshPrimitives.Plane(2f, 2f), null, null, PoolDomain);
 
     static DecodedImage Image(string identity, Func<int, int, byte[]> texel) => new(
-        [.. Enumerable.Range(0, 256).SelectMany(i => texel(i % 16, i / 16))], 16, 16, "upload stage " + identity);
+        [.. Enumerable.Range(0, 256).SelectMany(i => texel(i % 16, i / 16))], 16, 16, identity);
 }

@@ -130,6 +130,8 @@ class asset_store {
     void unpublish_mesh(resource_token token);
     void attach_water_domain(resource_token mesh, const void* domain, uint32_t bytes);
     void release(resource_token token);
+    // What the water sets of a recording can name of an asset: the domain of a mesh, a field or nothing.
+    [[nodiscard]] uint64_t water_resource(resource_token token) const noexcept;
     [[nodiscard]] std::optional<mesh_view> mesh_for_packet(uint64_t caller_key) const;
     // Ground has no material a plant could draw with.
     [[nodiscard]] std::optional<mesh_view> plant_mesh(uint64_t caller_key) const;

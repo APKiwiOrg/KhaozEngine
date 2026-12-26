@@ -390,6 +390,11 @@ void asset_store::release_mesh(resource_token token) {
     meshes_.erase(found);
 }
 
+uint64_t asset_store::water_resource(resource_token token) const noexcept {
+    const auto mesh = meshes_.find(token);
+    return mesh != meshes_.end() ? mesh->second.water_domain.borrow().id() : water_fields_.texels(token).id();
+}
+
 void asset_store::forget_key(const mesh_entry& mesh, resource_token token) {
     const auto found = mesh_keys_.find(mesh.caller_key);
     if (found != mesh_keys_.end() && found->second.token == token)

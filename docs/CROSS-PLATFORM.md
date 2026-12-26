@@ -1047,8 +1047,11 @@ through the same steps. A transient atlas refused for a skin is not asked for ag
 of rows.
 It counts the images and buffers of an admitted mesh, with maps, water or ground, and finds as many on the native renderer
 as on the managed one, so no managed copy exists beside them. It refuses each image, buffer, set, sampler and submission of
-an admitted upload once, those of its byte ranges and mip chains included. The live objects match those before the upload,
-the reservation comes back once and a retry publishes.
+an admitted upload once, those of its byte ranges and mip chains included. The live images, sets and samplers match those
+before the upload, and there are no more buffers, because the device can let go of transfer memory that the refused
+submission carried. The reservation comes back once, what stood before draws the same picture, and so does the retry in
+its place. An array of 16 MiB or more asks for memory of its own first, so one refusal sends it into a shared block and
+two refuse the upload.
 The loader lets a submission finish only once something waits for it. With that it holds that the unload of a skin, a
 texture, an admitted mesh or a burst of them waits for no device and keeps what the last frame drew through three more.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without

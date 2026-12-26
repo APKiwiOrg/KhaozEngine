@@ -37,6 +37,8 @@ class frame_recording {
 
     khaoz_render_record_results record(renderer_state& renderer, const prepared_frame& frame,
                                        gfx::command_handle commands, gfx::framebuffer_handle target);
+    // The sets of the last record would keep the memory of a released asset until another one follows, if any does.
+    void release_sets_naming(uint64_t resource) { targets_.release_sets_naming(resource); }
     void configure_shadow_layout(renderer_state& renderer, const khaoz_render_shadow_layout& layout);
     khaoz_render_point_shadow_layout configure_point_shadows(renderer_state& renderer,
                                                              const khaoz_render_point_shadow_settings& settings);

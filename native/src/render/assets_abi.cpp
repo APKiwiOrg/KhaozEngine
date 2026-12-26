@@ -22,7 +22,7 @@ struct asset_request {
     uint32_t kind;
 };
 
-template <class Action> khaoz_status with_assets(asset_request request, khaoz_render_refusal* refusal, Action action) {
+template <class Action> khaoz_status with_state(asset_request request, khaoz_render_refusal* refusal, Action action) {
     return khaoz::abi::guard([&]() -> khaoz_status {
         if (refusal != nullptr)
             *refusal = {};
@@ -34,7 +34,7 @@ template <class Action> khaoz_status with_assets(asset_request request, khaoz_re
         details.device = state->gpu.borrow().id();
         details.block_kind = request.kind;
         try {
-            action(state->assets);
+            action(*state);
             return KHAOZ_OK;
         } catch (const asset_failure& error) {
             return fail(refusal, details, error);
@@ -49,6 +49,10 @@ template <class Action> khaoz_status with_assets(asset_request request, khaoz_re
                          "The renderer could not allocate an asset or its token"});
         }
     });
+}
+
+khaoz_status with_assets(asset_request request, khaoz_render_refusal* refusal, const auto& action) {
+    return with_state(request, refusal, [&](renderer_state& state) { action(state.assets); });
 }
 
 khaoz_status output_required(khaoz_renderer_token renderer, khaoz_render_refusal* refusal) {
@@ -355,5 +359,10 @@ khaoz_status KHAOZ_CALL khaoz_assets_stream_read(khaoz_renderer_token renderer, 
 
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
-    return with_asset(renderer, resource, refusal, [&](asset_store& assets) { assets.release(resource); });
+    return with_state({renderer, khaoz::render::asset_kind(resource)}, refusal, [&](renderer_state& state) {
+        const auto water = state.assets.water_resource(resource);
+        state.assets.release(resource);
+        if (water != 0)
+            state.recording.release_sets_naming(water);
+    });
 }

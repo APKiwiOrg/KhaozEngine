@@ -699,7 +699,8 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 for unloaded in ("skin", "texture", "upload", "burst")
             ),
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 5)",
+            "WhatAFrameDrewGivesItsMemoryBackWithItsReservation(images: 5)",
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALargeArrayTakesTheSecondPlaceAndIsRefusedWithoutOne(side: 1024)",
             "KhaozEngine.Tests.Gpu.NativeGradeFaultTests.GradeSetRefusalKeepsPlainToneUntilTheLookChanges(extent: 64)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeGradeFaultTests."

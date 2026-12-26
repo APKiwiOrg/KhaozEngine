@@ -718,6 +718,9 @@ A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal 
 directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
 Each row compares two frames against Managed on the same backend. Particles, billboards, beams, trails and overlay
 meshes are still refused by the native renderer and are outside the settings matrix.
+A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
+`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
+without starting a native tile read or its edit journal.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,

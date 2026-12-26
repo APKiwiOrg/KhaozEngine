@@ -59,6 +59,8 @@ public sealed partial class Scene3D
     internal ReadOnlySpan<TexturedBillboardRun> RecordedManagedBillboardRuns =>
         _texBillboardItems.Count > 0 ? CollectionsMarshal.AsSpan(_texBillboardRuns) : [];
 
+    internal ReadOnlySpan<ParticleSprite> RecordedManagedParticles => CollectionsMarshal.AsSpan(_particleSorted);
+
     void PublishNativeBillboardBasis()
     {
         if (_billboardBasisValid || _preparedBillboardForward is not { } forward) return;

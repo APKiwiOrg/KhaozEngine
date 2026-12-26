@@ -89,6 +89,10 @@ enum khaoz_render_reason {
     KHAOZ_RENDER_REASON_TRAIL_SEGMENT_COUNT = 82,
     /* descriptor_value is the billboard row. expected and actual are minimum and supplied texture keys. */
     KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY = 83,
+    /* descriptor_value is the particle row. expected is the violated grid bound, actual the dimension. */
+    KHAOZ_RENDER_REASON_PARTICLE_GRID = 84,
+    /* descriptor_value is the particle row. expected is the largest allowed key, actual the supplied key. */
+    KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY = 85,
     /* Descriptor_value is the foliage row in each of these. expected is the slot count of the packet. */
     KHAOZ_RENDER_REASON_FOLIAGE_SLOT = 98,
     /* expected is the patch count of the row's live batch. */

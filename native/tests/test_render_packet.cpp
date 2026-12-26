@@ -811,7 +811,8 @@ TEST_SUITE("RenderPacket") {
                     ((subject.kind == KHAOZ_RENDER_BLOCK_DISPLAY_BILLBOARDS ||
                       subject.kind == KHAOZ_RENDER_BLOCK_BEAMS || subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES ||
                       subject.kind == KHAOZ_RENDER_BLOCK_OVERLAY_MESHES ||
-                      subject.kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS) &&
+                      subject.kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS ||
+                      subject.kind == KHAOZ_RENDER_BLOCK_PARTICLES) &&
                      row.kind == KHAOZ_RENDER_BLOCK_EFFECT_SETTINGS) ||
                     (subject.kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES && row.kind == KHAOZ_RENDER_BLOCK_TRAIL_SAMPLES);
                 if ((row.required || named) && &row != &subject)
@@ -874,6 +875,14 @@ TEST_SUITE("RenderPacket") {
                     if (row->kind == KHAOZ_RENDER_BLOCK_TEXTURED_BILLBOARDS)
                         std::memset(bytes.data() + offset + offsetof(khaoz_render_textured_billboard, additive), 0,
                                     sizeof(uint32_t));
+                    if (row->kind == KHAOZ_RENDER_BLOCK_PARTICLES) {
+                        khaoz_render_particle particle{};
+                        particle.atlas_key = 7;
+                        particle.motion_key = 11;
+                        particle.columns = 4;
+                        particle.rows = 2;
+                        std::memcpy(bytes.data() + offset, &particle, sizeof(particle));
+                    }
                     if (row->kind == KHAOZ_RENDER_BLOCK_TRAIL_STYLES) {
                         khaoz_render_trail_style style{};
                         style.soft_edge = 0.5F;

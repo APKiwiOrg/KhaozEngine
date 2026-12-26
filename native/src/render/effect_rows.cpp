@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 
 namespace khaoz::render {
@@ -33,6 +34,26 @@ std::optional<effect_row_error> check_effect_rows(const frame_packet& packet, bo
             return effect_row_error{block, KHAOZ_RENDER_REASON_EFFECT_TEXTURE_KEY, index, 1, 0};
         if (row.additive > 1)
             return effect_row_error{block, KHAOZ_RENDER_REASON_EFFECT_BLEND, index, 1, row.additive};
+    }
+    const auto particles = packet_row_count<khaoz_render_particle>(packet.particles);
+    for (std::size_t i = 0; i < particles; ++i) {
+        const auto row = packet_row<khaoz_render_particle>(packet.particles, i);
+        const auto index = static_cast<uint32_t>(i);
+        constexpr auto block = KHAOZ_RENDER_BLOCK_PARTICLES;
+        constexpr auto max_key = std::numeric_limits<uint32_t>::max();
+        if (row.atlas_key > max_key)
+            return effect_row_error{block, KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY, index, max_key, row.atlas_key};
+        const auto max_motion = row.atlas_key != 0 ? max_key : 0u;
+        if (row.motion_key > max_motion)
+            return effect_row_error{block, KHAOZ_RENDER_REASON_PARTICLE_TEXTURE_KEY, index, max_motion, row.motion_key};
+        if (row.atlas_key == 0)
+            continue;
+        constexpr auto max_dimension = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
+        for (const auto dimension : {row.columns, row.rows}) {
+            if (dimension == 0 || dimension > max_dimension)
+                return effect_row_error{block, KHAOZ_RENDER_REASON_PARTICLE_GRID, index,
+                                        dimension == 0 ? 1u : max_dimension, dimension};
+        }
     }
     const auto trails = packet_row_count<khaoz_render_trail_style>(packet.trail_styles);
     const auto samples = packet_row_count<khaoz_render_trail_sample>(packet.trail_samples);

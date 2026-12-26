@@ -3,6 +3,10 @@
 #include "recording_pass.hpp"
 #include "staged_buffer.hpp"
 
+#include <cstdint>
+#include <map>
+#include <vector>
+
 namespace khaoz::render {
 
 class particle_pass final : public recording_pass {
@@ -21,7 +25,14 @@ class particle_pass final : public recording_pass {
     staged_buffer uniform_{{sizeof(particle_images::frame), 1, gfx::buffer_usage::uniform}};
     const frame_pipeline* pipeline_{};
     gfx::framebuffer_handle framebuffer_{};
-    gfx::set_handle set_{};
+    std::vector<gfx::set_handle> sets_;
+    std::map<uint32_t, gfx::texture_handle> cached_textures_;
+    std::map<uint32_t, gfx::texture_handle> new_textures_;
+    std::vector<uint32_t> retired_keys_;
+    std::vector<uint64_t> retired_images_;
+
+    void remove_unpublished(pass_context& context);
+    [[nodiscard]] gfx::texture_handle texture_for(pass_context& context, uint32_t key);
 };
 
 } // namespace khaoz::render

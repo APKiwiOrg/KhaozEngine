@@ -20,7 +20,6 @@ struct particle_images {
     std::vector<instance> instances;
     std::vector<khaoz_render_particle_run> runs;
     std::array<float, 48> frame{};
-    bool procedural{};
 
   private:
     std::vector<effect_depth_entry> order_;

@@ -1487,7 +1487,20 @@ and before depth lines. It tests hardware depth without writing it and samples t
 linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
 96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
 view depth, with equal depths in submission order, then rebases the positions. The facade
-adds the recorded sprite count to the frame instance count.
+adds the recorded sprite count to the frame instance count. Runs combine only adjacent
+instances with the same atlas and motion-sheet keys. Zero selects a neutral texture. An
+unloaded key also selects the neutral texture and leaves the instance's flipbook playback
+intact. Sets name both keys and the resolved depth target. A successful record drops sets
+naming unpublished textures or replaced depth targets even while the queue is empty. An
+asset release also drops the sets that still name its image.
+
+The particle row carries the absolute centre, size, velocity, rotation, tint, shape and
+fade lanes. An active flipbook specifies positive row and column counts, two texture caller
+keys, frame, motion strength and the loop and UV flip flags. Native wraps or clamps the frame
+and packs the motion strength to 1/64 steps with ties to even. Without a motion key, strength is
+zero. Refusals 84 and 85 identify the zero-based particle row in `descriptor_value`. Reason 84
+reports the violated grid bound and supplied dimension in `expected` and `actual`. Reason 85
+reports the largest allowed key and supplied key.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera

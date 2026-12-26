@@ -417,9 +417,12 @@ sort by view depth and upload their 128-byte matrix pairs in separate dynamic-of
 Native skips a stale mesh or texture key and drops resource sets for unloaded billboard textures
 at the next successful record, even when the billboard queue is empty, or when the texture retires.
 
-Procedural particles draw after water and before depth-tested debug lines. Native sorts
-the instances by view depth and blends them in one premultiplied stream, with depth testing
-and no depth writes. Soft fades sample the resolved linear depth at every sample count.
+Particles draw after water and before depth-tested debug lines. Native sorts the instances
+by view depth and blends them in one premultiplied stream, with depth testing and no depth
+writes. Soft fades sample the resolved linear depth at every sample count. Each run of equal
+flipbook atlas and motion-sheet keys shares a resource set. A since-unloaded texture supplies
+its neutral texel. Resizing the depth target or retiring a named texture releases the affected
+sets even if the particle pass does not draw.
 
 ## Water column scene colour
 

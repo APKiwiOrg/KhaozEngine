@@ -53,6 +53,10 @@ class ManagedBuild(ManagedStep):
 
     kind = "build"
 
+    def environment(self):
+        # Some test projects copy their native fixtures only for a build that says it is for native tests.
+        return {"KE_NATIVE_TESTS": "1"}
+
     def receipt(self):
         return None if self.details["tests"] else super().receipt()
 
@@ -72,7 +76,7 @@ class ManagedBuild(ManagedStep):
         gate.projects.write_solution(solution, projects)
         (gate.root / "local-feed").mkdir(exist_ok=True)
         self.call(log, "sh", "scripts/build-release-tests.sh", solution, "-v", "quiet", "-nologo",
-                  f"-p:KhaozNativeLibPath={gate.build.folder}")
+                  f"-p:KhaozNativeLibPath={gate.build.folder}", environment=self.environment())
         for project in self.details["tests"]:
             write_json(self.record(project), {"run": gate.run.name, "files": contents(self.folder(project))})
         return {}

@@ -41,6 +41,8 @@ class Part:
     writes: list = field(default_factory=list)
     reads: list = field(default_factory=list)
     workers: int = 1
+    # Runs after all other parts, with no other one beside it.
+    alone: bool = False
 
     def describe(self):
         return {"steps": [step.describe() for step in self.steps], "workers": self.workers}
@@ -260,14 +262,11 @@ class Planner:
         return sorted(f"{posixpath.dirname(project)}/{folder}" for project in members for folder in ("bin", "obj"))
 
     def _add_scripts(self, steps):
-        """A script test that names dotnet may build a project in place, so it has the build folders to itself."""
+        """A script test that names dotnet may build a project in place, so it runs alone."""
         texts = self.gate.tree.texts([step.name for step in steps])
         apart = [step for step in steps if "dotnet" in texts[step.name]]
         self._add_packed("scripts", "test", [step for step in steps if step not in apart])
-        before = [part.name for part in self.plan.parts if part.name.startswith(("managed", "gpu"))]
-        for part in self._add_packed("dotnet-scripts", "test", apart, writes=self._build_folders(self.gate.projects.graph)):
-            part.needs = before
-            before = [part.name]
+        self._add_packed("dotnet-scripts", "test", apart, alone=True)
 
 
 def check_writes(parts):
@@ -286,7 +285,7 @@ def check_writes(parts):
     waits = {name: waits_for(name) for name in needs}
     for part in parts:
         for other in parts:
-            if part is other or part.name in waits[other.name] or other.name in waits[part.name]:
+            if part is other or part.alone or other.alone or part.name in waits[other.name] or other.name in waits[part.name]:
                 continue
             for mine in part.writes:
                 for theirs in other.writes + other.reads:

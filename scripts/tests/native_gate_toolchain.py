@@ -151,6 +151,8 @@ def compile_project(project, done):
     for name in re.findall(r"stage (\w+)", project.read_text()):
         library = f"lib{name}{SUFFIX}"
         (output / library).write_bytes((Path(value("-p:KhaozNativeLibPath=")) / library).read_bytes())
+        if os.environ.get("KE_NATIVE_TESTS") == "1":
+            (output / "native-fixture").write_text(name)
     return target
 
 
@@ -173,6 +175,7 @@ def dotnet_test(library):
     built = json.loads(library.read_text())
     native = library.with_name(f"libkhaoz_native{SUFFIX}")
     faulty = any("TEST_FAULT" in text for text in (built["code"], native.read_text() if native.exists() else ""))
+    faulty |= native.exists() and not library.with_name("native-fixture").exists()
     if "WRITES_ITS_OUTPUT" in built["code"]:
         (library.parent / "left-behind").write_text("x")
     if "CHANGES_THE_TREE" in built["code"]:

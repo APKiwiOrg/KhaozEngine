@@ -71,15 +71,17 @@ class Slots(InOrder):
 
 
 class Job(Slots):
-    """Runs the parts that do not wait for each other side by side."""
+    """Runs the parts that do not wait for each other side by side, and then those that run alone."""
 
     def run(self, parts, plan):
-        if len(parts) == 1 and not has_suites(parts):
-            super().run(parts, plan)
-            return
-        for start in range(0, len(parts), MOST_PARTS):
-            file = plan.with_name(f"job-{start // MOST_PARTS + 1}.json")
-            write_json(file, job(parts[start:start + MOST_PARTS], plan))
+        together = [part for part in parts if not part.alone]
+        jobs = [together[start:start + MOST_PARTS] for start in range(0, len(together), MOST_PARTS)]
+        for number, members in enumerate(jobs + [[part] for part in parts if part.alone], 1):
+            if len(members) == 1 and not has_suites(members):
+                super().run(members, plan)
+                continue
+            file = plan.with_name(f"job-{number}.json")
+            write_json(file, job(members, plan))
             subprocess.run([self.program, "job", "--file", str(file)], cwd=self.root)
 
 

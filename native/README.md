@@ -2954,6 +2954,43 @@ lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
 
+`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
+files of a tile world and of a prefab: the bytes and their SHA-256. They open no file, and only
+tests call them. A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose
+files these are to the byte, so a change to one side needs the same change to the other. Ask with
+capacity zero for the size, then again on the same lease.
+
+A region and a manifest come from a leased version. A manifest needs two more things that no
+version holds, as rows with the field numbers of the manifest rows: the hashes of regions
+(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
+fields 16 to 22).
+
+- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
+  its file alone keeps the hash of the last manifest. Without a row it gets the hash of the file
+  that `khaoz_tiles_write_region` makes. The text goes into the file as it is, and a null one is
+  left out. A row of an unknown region or a second one of the same region is an invalid argument.
+- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
+  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
+  their UTF-16 units.
+
+A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
+Every list and every entry of one can be null, and a null entry has no rows after its presence.
+
+| Fields | Rows |
+|---|---|
+| 180 to 183 | Name, width, height, plane count |
+| 184, 185, 186 | Whether the planes are there, their count, then for each whether it is |
+| 187 to 192 | The layers of a plane: relative heights, underlay, overlay, its shape, its rotation, settings |
+| 193, 194, 195 | The same for the objects |
+| 196 to 204 | Archetype id, x, z, plane, rotation, size x, size z, tag count, tag |
+| 205, 206, 207 | The same for the markers |
+| 208 to 213 | Name, x, z, plane, tag count, tag |
+
+What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+for what no file can hold, such as a number that is not finite, whose field names the place. What
+the next load would refuse, such as an object outside its region, has the reason and the
+identifiers of that load. A refused write leaves the sizes zero.
+
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
 file names, source bytes, patch rows, plane tables, canonical bytes, map flags and hash text. Destination buffers

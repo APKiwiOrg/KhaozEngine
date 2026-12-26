@@ -24,7 +24,8 @@ enum khaoz_tiles_refusal_family {
     KHAOZ_TILES_FAMILY_FOLIAGE = 2,
     KHAOZ_TILES_FAMILY_CLEARANCE = 3,
     KHAOZ_TILES_FAMILY_ADMISSION = 4,
-    KHAOZ_TILES_FAMILY_INPUT_CONTRACT = 5
+    KHAOZ_TILES_FAMILY_INPUT_CONTRACT = 5,
+    KHAOZ_TILES_FAMILY_WRITE = 6
 };
 
 enum khaoz_tiles_scalar_presence {
@@ -1037,6 +1038,26 @@ typedef struct khaoz_tiles_region_counts {
     uint32_t verified_original;
 } khaoz_tiles_region_counts;
 
+/* What no file can hold. A value that only a load would refuse has its reason of the world family. */
+enum khaoz_tiles_write_reason {
+    /* The field names the number, as in foliageLayers[0].archetypes[1].weight. */
+    KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE = 1,
+    KHAOZ_TILES_WRITE_MARKER_NAME_MISSING = 2,
+    KHAOZ_TILES_WRITE_REGION_HASH_MISSING = 3,
+    /* An object or a marker is null. The field names its slot, as in objects[3]. */
+    KHAOZ_TILES_WRITE_SLOT_EMPTY = 4,
+    KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE = 5,
+    KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING = 6
+};
+
+/* The hash counts only when written is the required size. A prefab has no lineage. */
+typedef struct khaoz_tiles_file_info {
+    uint64_t lineage;
+    uint32_t written;
+    uint32_t required;
+    khaoz_tiles_digest256 sha256;
+} khaoz_tiles_file_info;
+
 typedef struct khaoz_tiles_catalog_source {
     uint32_t byte_size;
     uint32_t abi_version;
@@ -1445,6 +1466,22 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_region(khaoz_worldstore_token
                                                           khaoz_tiles_region_buffers* buffers,
                                                           khaoz_tiles_region_counts* counts,
                                                           khaoz_tiles_refusal* refusal);
+
+/* Gives the bytes of a file and their SHA-256, and opens no file. A short buffer reports the required size without */
+/* writes. A refusal comes before any byte. A region needs whole coverage and the header of its version. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_region(khaoz_worldstore_token lease, khaoz_tiles_region_coord key,
+                                                           uint8_t* dst, uint32_t capacity, khaoz_tiles_file_info* info,
+                                                           khaoz_tiles_refusal* refusal);
+/* The rows hold hashes of regions and the markers of the manifest that the save replaces. Every known region that is */
+/* not resident needs its hash. A resident one without a hash gets that of its own file. A hash of an unknown region */
+/* or a second one is KHAOZ_ERROR_INVALID_ARGUMENT. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_manifest(khaoz_worldstore_token lease,
+                                                             const khaoz_tiles_byte_view* rows, uint8_t* dst,
+                                                             uint32_t capacity, khaoz_tiles_file_info* info,
+                                                             khaoz_tiles_refusal* refusal);
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_write_prefab(const khaoz_tiles_byte_view* rows, uint8_t* dst,
+                                                           uint32_t capacity, khaoz_tiles_file_info* info,
+                                                           khaoz_tiles_refusal* refusal);
 
 /* Makes a buffer for one layer, zeroed or with a copy of the values, and gives its token and a pointer to write it. */
 /* An element has one or two bytes. Write only before the first patch that names the token, and only while it lives. */

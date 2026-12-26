@@ -107,6 +107,13 @@ void writer::value(std::string_view input) {
     quoted(input);
 }
 
+void writer::base64_value(byte_span bytes) {
+    before_value();
+    text_.push_back('"');
+    text_ += encode_base64(bytes);
+    text_.push_back('"');
+}
+
 void writer::value(const char* input) {
     if (input == nullptr) {
         value(nullptr);

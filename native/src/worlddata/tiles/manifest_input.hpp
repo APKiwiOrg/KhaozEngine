@@ -42,6 +42,7 @@ struct refusal_detail {
 
     std::optional<khaoz_tiles_refusal_reason> reason;
     std::optional<khaoz_tiles_admission_reason> admission_reason;
+    std::optional<khaoz_tiles_write_reason> write_reason;
     std::optional<std::string> source_name;
     std::optional<std::string> field;
     std::optional<std::int32_t> format_version;

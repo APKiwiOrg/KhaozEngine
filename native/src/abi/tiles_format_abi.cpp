@@ -64,6 +64,9 @@ khaoz_status khaoz::worlddata::tiles::input_result(khaoz_status status, const re
     } else if (error.reason) {
         summary.family = KHAOZ_TILES_FAMILY_WORLD;
         summary.reason = *error.reason;
+    } else if (error.write_reason) {
+        summary.family = KHAOZ_TILES_FAMILY_WRITE;
+        summary.reason = *error.write_reason;
     } else if (error.untyped != refusal_detail::untyped_failure::none) {
         summary.family = KHAOZ_TILES_FAMILY_INPUT_CONTRACT;
         summary.reason = static_cast<uint32_t>(error.untyped);

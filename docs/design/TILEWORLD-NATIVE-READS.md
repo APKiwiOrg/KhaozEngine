@@ -17,7 +17,7 @@ in the [TileWorld README](../../KhaozEngine.TileWorld/README.md).
 | Ground mesh, water, bake, rebake, clearance check | Yes | Comparison tests |
 | Ten tables of a region, the world description, the interiors of the world and an indoor fill (`tiles_read.hpp`) | Yes | Native tests. The native renderer will read them |
 | Storage of the document | The layers of a region. Regions, objects and markers are C# objects | Every document |
-| Load, save and edit | C#. Native readers and writers of the files exist | Comparison tests call the native ones |
+| Load, save and edit | C#. Native readers exist for `world.json`, regions and catalogs, native writers for `world.json`, regions and prefabs. A writer gives the bytes of a file and their hash and opens none | Tests call the native ones |
 
 The comparison tests hold each answer against C#, down to the bits of a float. The few cases with another outcome are
 in the [TileWorld README](../../KhaozEngine.TileWorld/README.md#compared-products), for example a rebake that is refused.

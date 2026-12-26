@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../common/base64.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -42,6 +44,8 @@ class writer {
     void value(std::uint64_t number);
     void value(float number);
     void value(double number);
+    /// Bytes as System.Text.Json writes a byte array: Base64 that no escape touches. Base64 in a string has escapes.
+    void base64_value(byte_span bytes);
 
   private:
     writer(const fp::FpScope& document_fp, writer_options options) noexcept;

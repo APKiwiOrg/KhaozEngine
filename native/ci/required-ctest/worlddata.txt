@@ -23,6 +23,8 @@ worlddata.TilesLive
 worlddata.TilesPatch
 worlddata.TilesKeptRegions
 worlddata.TilesFormat
+worlddata.TilesWrite
+worlddata.TilesWriteAbi
 worlddata.TilesLineage
 worlddata.TilesContract
 worlddata.TilesIdentity

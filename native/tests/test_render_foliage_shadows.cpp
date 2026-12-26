@@ -76,7 +76,7 @@ class grove {
         grow(turf, KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT);
     }
 
-    void grow(uint64_t key, uint32_t program = KHAOZ_ASSETS_PROGRAM_MODEL, std::array<float, 3> tip = {}) {
+    void grow(uint64_t key, khaoz_assets_program program = KHAOZ_ASSETS_PROGRAM_MODEL, std::array<float, 3> tip = {}) {
         std::array<std::array<float, 16>, 3> corners{};
         corners[0][0] = corners[0][1] = corners[0][2] = -0.5F;
         corners[1][0] = corners[1][1] = corners[1][2] = 0.5F;
@@ -179,6 +179,7 @@ class lamp {
     // Where the draws of the last row start in the buffer of their batch.
     std::vector<uint32_t> starts(std::size_t draws) {
         std::vector<uint32_t> first;
+        first.reserve(draws);
         for (std::size_t draw = 0; draw < draws; ++draw)
             first.push_back(casters_.foliage().call(draw).first_instance);
         return first;

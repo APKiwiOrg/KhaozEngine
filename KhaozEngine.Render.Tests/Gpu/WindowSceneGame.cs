@@ -10,7 +10,10 @@ using KhaozEngine.Windowing;
 
 namespace KhaozEngine.Tests.Gpu;
 
-/// <summary>A small game of two seconds with a moving scene, a preview, a HUD, a resize and three captured frames.</summary>
+internal readonly record struct WindowSceneFrame(int Index, RendererKind? Renderer, RendererKind? PreviewRenderer,
+    ulong? Digest, uint Width, uint Height);
+
+/// <summary>A small game with a moving scene, a preview, a HUD, a resize and captures.</summary>
 internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
 {
     const int LoadingFrames = 600;
@@ -48,6 +51,8 @@ internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
     internal int DrawnFrames { get; private set; }
 
     internal IGpuDevice Device => Window.GpuDevice;
+
+    protected WindowSceneFrame? RecordedFrame { get; private set; }
 
     internal static GameAppOptions Options(RendererKind renderer)
     {
@@ -99,7 +104,11 @@ internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
             return;
         }
         base.OnRenderWorld(frame);
-        if (Scene.LastFrameRenderer == _renderer && _preview.Scene.LastFrameRenderer == _renderer) DrawnFrames++;
+        var target = Device.SwapchainFramebuffer!;
+        RendererKind? renderer = Scene.LastFrameRenderer, previewRenderer = _preview.Scene.LastFrameRenderer;
+        ulong? digest = renderer == RendererKind.Native ? Scene.LastNativePacketDigest : Scene.LastManagedPacketDigest;
+        RecordedFrame = new(_frame, renderer, previewRenderer, digest, target.Width, target.Height);
+        if (renderer == _renderer && previewRenderer == _renderer) DrawnFrames++;
     }
 
     protected override void OnDraw2D(SpriteBatch batch)
@@ -117,13 +126,14 @@ internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
     public void Record(FrameCaptureContext context)
     {
         if (_captureName(_frame) is not { } name) return;
+        ulong digest = RecordedFrame?.Digest
+            ?? throw new InvalidOperationException($"Frame {_frame} did not supply a scene packet.");
         var image = context.AcquireSwapchainImage()
             ?? throw new InvalidOperationException($"Frame {_frame} had no copyable drawable.");
         var staging = context.Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             image.Width, image.Height, image.Format, GpuTextureUsage.Staging));
+        _reads.Add((name, digest, staging));
         context.Commands.CopyTexture(image, staging);
-        _reads.Add((name, (_renderer == RendererKind.Native
-            ? Scene.LastNativePacketDigest : Scene.LastManagedPacketDigest)!.Value, staging));
     }
 
     public void AfterSubmit(FrameCaptureContext context)
@@ -136,7 +146,10 @@ internal class WindowSceneGame : GameApp3D, IFrameCaptureTap
             try
             {
                 Captured.Add(name, new(digest, (int)staging.Width, (int)staging.Height,
-                    WindowPixels.Unpack(in map, staging.Width, staging.Height, map.RowPitch, staging.Format)));
+                    WindowPixels.Unpack(in map, staging.Width, staging.Height, map.RowPitch, staging.Format))
+                {
+                    SourceFormat = staging.Format,
+                });
             }
             finally { context.Device.Unmap(staging); }
             staging.Dispose();

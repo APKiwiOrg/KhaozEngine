@@ -7,7 +7,7 @@ namespace KhaozEngine.Probes.VulkanWindow;
 static class SmokeRun
 {
     internal static SmokeClose Run(Func<AppWindow> open, Action<AppWindow> exercise,
-        Func<string> operation, Func<bool> validationClosed)
+        Func<string> operation, Func<bool> validationClosed, Action<AppWindow>? release)
     {
         AppWindow? window = null;
         IGpuDevice? device = null;
@@ -26,7 +26,14 @@ static class SmokeRun
         }
         finally
         {
-            try { window?.Dispose(); }
+            try
+            {
+                if (window is not null)
+                {
+                    if (release is null) window.Dispose();
+                    else release(window);
+                }
+            }
             catch (Exception failure)
             {
                 cleanupError = failure;

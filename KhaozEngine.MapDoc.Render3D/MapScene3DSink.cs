@@ -13,8 +13,7 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     readonly Scene3D _scene;
     readonly SceneResourceAccess _access;
     readonly Dictionary<(MapRenderKey, string, MapBox3), List<MapResourceReference>> _aliases = new();
-    readonly Dictionary<MapResourceReference, MapRenderHandle> _references = new();
-    readonly HashSet<MapResourceReference> _accepted = [];
+    readonly MapSinkReferences _references = new();
     readonly HashSet<MapResourceReference> _dependencies = [];
     readonly HashSet<(MapRenderHandle, Matrix4x4, MapDrawChannels)> _drawn = [];
     readonly Dictionary<MapRenderHandle, MapBox3> _bounds = new();
@@ -23,8 +22,7 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     public void BeginFrame() => _drawn.Clear();
     public void CompleteUploads() => _scene.CompleteResourceUploads();
     public bool CanBeginUpload(MapPreparedResource resource) => resource.Payload is not MapFoliageResource f ||
-        f.Models.All(m => m.Parts.All(ResolvePart));
-    bool ResolvePart(MapResourceReference reference) => _references.ContainsKey(reference);
+        f.Models.All(m => m.Parts.All(_references.Contains));
     static (MapRenderKey, string, MapBox3) Identity(MapPreparedResource r) => (r.Reference.Key, r.PayloadDigest,
         r.Payload is MapRigidResource && r.Reference.Key.Kind == MapRenderKind.Foliage ? default : r.Bounds);
     public bool IsUploadDependency(MapPreparedResource resource) => _dependencies.Contains(resource.Reference);
@@ -61,7 +59,7 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
             case MapWaterResource water: return new(water.BorrowMesh, null, null, water.BorrowClipData);
             case MapFoliageResource foliage:
                 var models = foliage.Models.Select(model => new SceneFoliageModelBinding(model.ModelId,
-                    model.Parts.Select(p => capacityOnly ? new MeshHandle(0, 1) : _access.MeshOf(new(_references[p].Value))).ToArray(), model.Motion, model.CastShadows)).ToArray();
+                    model.Parts.Select(p => capacityOnly ? new MeshHandle(0, 1) : _access.MeshOf(new(_references.HandleOf(p).Value))).ToArray(), model.Motion, model.CastShadows)).ToArray();
                 var transforms = foliage.TransformSpace == MapFoliageTransformSpace.World ? foliage.BorrowWorldTransforms : foliage.BorrowAnchorLocalTransforms;
                 return new(null, null, new(new(foliage.Anchor.X, foliage.Anchor.Y, foliage.Anchor.Z), transforms,
                     foliage.BorrowRanks, foliage.BorrowModelIndices, models, foliage.TransformSpace == MapFoliageTransformSpace.World
@@ -73,32 +71,31 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     // Registration precedes upload, allowing dependency order to be decided without preparing or decoding.
     internal void Declare(IEnumerable<MapPreparedResource> resources, IReadOnlyDictionary<MapResourceReference, MapRenderHandle> reused)
     {
-        foreach (var reference in _references.Keys.Where(r => !_accepted.Contains(r)).ToArray()) _references.Remove(reference);
+        _references.DropUnaccepted();
         _dependencies.Clear(); _aliases.Clear();
         foreach (var resource in resources)
         {
             var id = Identity(resource);
             if (!_aliases.TryGetValue(id, out var aliases)) _aliases.Add(id, aliases = []);
             aliases.Add(resource.Reference);
-            if (reused.TryGetValue(resource.Reference, out var handle)) _references[resource.Reference] = handle;
+            if (reused.TryGetValue(resource.Reference, out var handle)) _references.Bind(resource.Reference, handle);
             if (resource.Payload is MapFoliageResource foliage)
                 foreach (var part in foliage.Models.SelectMany(m => m.Parts)) _dependencies.Add(part);
         }
     }
     internal void AcceptReferences(IEnumerable<MapResourceReference> references)
     {
-        _accepted.Clear(); _accepted.UnionWith(references);
-        foreach (var reference in _references.Keys.Where(r => !_accepted.Contains(r)).ToArray()) _references.Remove(reference);
-        _dependencies.IntersectWith(_accepted); _aliases.Clear();
+        _references.Accept(references);
+        _dependencies.RemoveWhere(r => !_references.IsAccepted(r)); _aliases.Clear();
     }
     public void Register(MapPreparedResource resource) => RegisterReference(resource.Reference);
     internal void RegisterReference(MapResourceReference reference)
     {
-        if (!_references.ContainsKey(reference)) throw new InvalidOperationException("Native draw registration has no published resource.");
+        if (!_references.Contains(reference)) throw new InvalidOperationException("Native draw registration has no published resource.");
     }
     public void Write(in MapDrawRecord draw)
     {
-        if (!_references.TryGetValue(draw.Resource, out var handle)) throw new InvalidOperationException("Unpublished native draw.");
+        if (!_references.TryGetHandle(draw.Resource, out var handle)) throw new InvalidOperationException("Unpublished native draw.");
         var channels = draw.Channels;
         if (Restriction is { } restriction && !restriction.ColourBoundsTouches(_bounds[handle]) && draw.Light is null)
             channels &= ~MapDrawChannels.Colour;
@@ -153,8 +150,7 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
     public void Release(MapRenderHandle handle)
     {
         _scene.ReleaseResource(new(handle.Value)); _bounds.Remove(handle);
-        _accepted.RemoveWhere(r => _references.TryGetValue(r, out var h) && h == handle);
-        foreach (var key in _references.Where(p => p.Value == handle).Select(p => p.Key).ToArray()) _references.Remove(key);
+        _references.Release(handle);
     }
     sealed class Upload(MapScene3DSink sink, MapPreparedResource resource, SceneResourceUpload upload) : IMapRenderUpload
     {
@@ -164,8 +160,8 @@ public sealed partial class MapScene3DSink : IMapRenderDevice, IMapDrawSink, IMa
         {
             var handle = new MapRenderHandle(upload.Publish().Value);
             if (sink._aliases.TryGetValue(Identity(resource), out var aliases))
-                foreach (var reference in aliases) sink._references[reference] = handle;
-            sink._references[resource.Reference] = handle; sink._bounds[handle] = resource.Bounds;
+                foreach (var reference in aliases) sink._references.Bind(reference, handle);
+            sink._references.Bind(resource.Reference, handle); sink._bounds[handle] = resource.Bounds;
             return handle;
         }
         public void Dispose() => upload.Dispose();

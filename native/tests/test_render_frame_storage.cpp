@@ -149,6 +149,10 @@ void* operator new(std::size_t size) {
     return memory;
 }
 
+// GCC inlines this but not operator new, and then reports the free() as mismatched.
+#ifdef __GNUC__
+[[gnu::noinline]]
+#endif
 void operator delete(void* memory) noexcept {
     if (watch_allocations && memory != nullptr)
         ++released_count;

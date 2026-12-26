@@ -17,6 +17,7 @@ public sealed partial class NativeScreenEffectsFaultTests
 {
     private const byte ObserveSetupTexture = 55;
     private const byte FailNextImageCreation = 75;
+    private const byte FailNextTwoImageCreations = 120;
     private const byte FailNextBufferCreation = 76;
     private const byte FailNextDescriptorAllocation = 106;
     private const byte FailFourthDescriptorAllocation = 109;

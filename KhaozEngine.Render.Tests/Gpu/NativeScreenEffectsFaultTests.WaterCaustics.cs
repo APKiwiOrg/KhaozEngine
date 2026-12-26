@@ -49,7 +49,10 @@ public sealed partial class NativeScreenEffectsFaultTests
             {
                 scene.Begin();
                 ponds(6);
-                Assert.False(rig.TryRecordView(fault, refused));
+                // An atlas from 1 MiB asks for own memory first and for a shared block after a refusal.
+                bool asksTwice = fault == DelayImageFailure;
+                if (asksTwice) rig.Control(FailNextTwoImageCreations);
+                Assert.False(rig.TryRecordView(fault, asksTwice ? refused - 1 : refused));
                 Assert.Equal(counts, scene.WaterCausticDiagnostics);
                 Assert.Equal(atlases, Atlases(scene));
                 Recorded();

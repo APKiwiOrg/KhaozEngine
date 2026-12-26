@@ -7,6 +7,7 @@
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
 #include "worlddata/tiles/region_rows.hpp"
+#include "worlddata/tiles/tile_math.hpp"
 #include "worldstore_test_document.hpp"
 
 #include <algorithm>
@@ -157,9 +158,8 @@ template <class T, class Change> void change_layer(std::optional<tiles::layer<T>
 /// The same for one tile, in zeros for a whole region where there is no layer.
 template <class T>
 void set_tile(std::optional<tiles::layer<T>>& layer, std::size_t tile, std::type_identity_t<T> value) {
-    constexpr std::size_t region_tiles = 4096;
     if (!layer)
-        layer.emplace(region_tiles);
+        layer.emplace(std::size_t{tiles::region_edge} * tiles::region_edge);
     change_layer(layer, [&](std::vector<T>& values) { values.at(tile) = value; });
 }
 

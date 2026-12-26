@@ -146,7 +146,7 @@ public static class MapFoliageClearance
 }
 
 /// <summary>Immutable prepared rules, exception masks and room membership over one support chunk and its cardinal halo.
-/// Evaluation never expands resources, changes a payload or acquires/compiles geometry.</summary>
+/// Concurrent evaluation uses the prepared inputs and shares the outcomes of cardinal checks.</summary>
 public sealed class MapPreparedFoliageClearance
 {
     readonly MapFoliageLayer _layer;
@@ -172,7 +172,10 @@ public sealed class MapPreparedFoliageClearance
     public IReadOnlyList<string> DependencyParts { get; }
     public MapFoliageRect Bounds { get; }
 
-    public MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ)
+    public MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ) =>
+        Evaluate(point, worldX, worldZ, null);
+
+    internal MapFoliageSurfacePoint Evaluate(MapFoliageSurfacePoint point, float worldX, float worldZ, MapFoliageCardinalWork? cardinalWork)
     {
         ArgumentNullException.ThrowIfNull(point);
         if (!float.IsFinite(worldX) || !float.IsFinite(worldZ)) throw new ArgumentException("clearance coordinates must be finite");
@@ -194,7 +197,7 @@ public sealed class MapPreparedFoliageClearance
             }
             float density = point.Density;
             // DoorFactor is applied first. Surviving doors multiply by one, then the four cardinal rim factors apply.
-            float factor = Edge(point, worldX, worldZ);
+            float factor = Edge(point, worldX, worldZ, cardinalWork);
             density *= factor;
             return point with { Reason = factor <= 0 ? MapFoliageReason.EdgeZero : MapFoliageReason.Accepted, Density = Math.Clamp(density, 0f, 1f) };
         }
@@ -237,7 +240,7 @@ public sealed class MapPreparedFoliageClearance
         return canonical == surface;
     }
 
-    float Edge(MapFoliageSurfacePoint point, float x, float z)
+    float Edge(MapFoliageSurfacePoint point, float x, float z, MapFoliageCardinalWork? cardinalWork)
     {
         if (_layer.EdgeFade <= 0 || Grid(point) is not { } grid) return 1;
         var (cx, cz, fx, fz) = grid.Locate(x, z);
@@ -251,11 +254,31 @@ public sealed class MapPreparedFoliageClearance
 
         void Neighbour(long nx, long nz, float distance)
         {
-            var centre = Centre(grid, nx, nz);
-            MapFoliageSurfacePoint neighbour = _support.Eligibility(centre.X, centre.Y);
-            if (TileReason(neighbour, centre.X, centre.Y) != MapFoliageReason.Accepted)
+            var slot = cardinalWork is { EveryNeighbourForTests: true } ? default : MapFoliageCardinalSlots.Find(grid, nx, nz);
+            int outcome = slot.Cell?.Cardinal.Read(slot.Index) ?? 0;
+            if (outcome == 0)
+            {
+                cardinalWork?.Check();
+                outcome = CheckNeighbour(grid, nx, nz);
+                if (slot.Cell is { } cell) cell.Cardinal.Publish(slot.Index, outcome);
+            }
+            if (!MapFoliageCardinalSlots.Accepted(outcome, Work))
                 factor = MathF.Min(factor, distance / _layer.EdgeFade);
         }
+    }
+
+    int CheckNeighbour(MapFoliageSupportGrid grid, long x, long z)
+    {
+        try
+        {
+            var centre = Centre(grid, x, z);
+            var neighbour = _support.Eligibility(centre.X, centre.Y);
+            return TileReason(neighbour, centre.X, centre.Y) == MapFoliageReason.Accepted
+                ? MapFoliageCardinalSlots.Clear : MapFoliageCardinalSlots.Blocked;
+        }
+        catch (MapFoliageRefusal refusal) { return MapFoliageCardinalSlots.Refused(refusal.Status); }
+        catch (Exception error) when (error is MapExactOverflowException or OverflowException)
+        { return MapFoliageCardinalSlots.Refused(MapFoliageStatus.NotRepresentable); }
     }
 
     MapFoliageSupportGrid? Grid(MapFoliageSurfacePoint point) => _support.Grids.FirstOrDefault(g => g.Surface.Id == point.Face?.Patch?.SurfaceId);

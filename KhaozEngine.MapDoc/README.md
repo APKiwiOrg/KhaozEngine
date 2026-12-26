@@ -1460,6 +1460,9 @@ advertised absent zero chunks, while unavailable or stale inputs refuse atomical
 facts alone. Context ceilings apply to selected input bytes and descriptors beside unchanged scene and point-query
 limits. A window context retains its admitted inputs and never reconstructs a partial document for a complete builder.
 
+Prepared foliage clearance shares each cardinal cell centre's eligibility across candidates within a chunk and its
+rim, including refusals. Concurrent evaluations use the same prepared outcomes and still test doors at the exact point.
+
 Only `MapFoliageStatus.Complete` publishes usable samples. MissingSupport, Unavailable, PartialResidency, Ambiguous,
 CapacityExceeded, NotRepresentable and Invalid refuse without truncation, a substituted floor or budget inflation.
 Outside a known domain produces no sample. `MapFoliageLimits` retains per-chunk ceilings. Query also caps total samples

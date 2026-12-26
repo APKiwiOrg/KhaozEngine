@@ -217,7 +217,7 @@ public static partial class MapFoliageDistribution
                 }
                 var key = new MapFoliageChunkKey(ChunkIndex(layer, c.WorldX, true), ChunkIndex(layer, c.WorldZ, false));
                 Prepared prepared = Get(key);
-                point = prepared.Clearance.Evaluate(prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ), c.WorldX, c.WorldZ);
+                point = prepared.Clearance.Evaluate(prepared.Clearance.Support.Sample(c.WorldX, c.WorldZ), c.WorldX, c.WorldZ, limits.CardinalWork);
                 if (point.Status != MapFoliageStatus.Complete) throw Refuse(point.Status, "candidate support or clearance");
                 return point.Reason == MapFoliageReason.OutsideDomain ? new(null) : new(new GroundCoverSample(point.Height, point.Normal, point.Density));
             });

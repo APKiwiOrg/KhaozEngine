@@ -67,6 +67,7 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
   the request, which is faster on large maps with the same answers. A map can also fit a `MaxPageReads` that refused it
   before, because an effective acquisition charges metadata checks only for the cells it visits. A map that still refuses
   can now name a later reason.
+- Prepared map foliage reuses cardinal clearance outcomes within each chunk, including at holes and on the chunk rim.
 - Tile placement, collision box and collider orientations, and steep material checks use correctly rounded
   trigonometry across all four supported RIDs. Render3D uses the same rounding for steep bands and packs fixed,
   correctly rounded triplanar cosines. `KhaozEngine.TileWorld` now loads `khaoz_native`.

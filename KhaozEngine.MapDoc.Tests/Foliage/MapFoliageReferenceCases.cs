@@ -187,7 +187,7 @@ internal static class MapFoliageReferenceCases
 
     static FoliageFixture HalfOwnedYard() => Yard(On("yard"), 0, 0, 8, 6, indoors: false, owned: 4, rooms: [new("room", "outside", Box(2, 1, 6, 4))]);
 
-    static FoliageFixture Pocket(int holeX, int holeZ, float edge)
+    internal static FoliageFixture Pocket(int holeX, int holeZ, float edge)
     {
         MapSurfaceSet set = FoliageFixtures.Pocket();
         MapSurfacePatch lid = set.Patches[new("lid", 0, 0)];

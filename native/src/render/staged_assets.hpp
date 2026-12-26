@@ -22,14 +22,22 @@ struct staged_stream {
     uint64_t written{};
 };
 
+// Where the texels of a staged asset go, layer after layer and each from its base level down.
+struct staged_image {
+    gfx::texture_handle texture{};
+    uint32_t width{};
+    uint32_t height{};
+    uint32_t written_levels{1};
+    bool generates{}; // Its smaller levels come with a transfer.
+};
+
 // What an asset is made of while its bytes arrive. The descriptors keep what its begin call said, without streams.
 struct staged_asset {
     std::vector<staged_stream> streams{};
     khaoz_assets_mesh_desc mesh{};
     khaoz_assets_material_desc material{};
-    gfx::texture_handle image{};
-    uint32_t image_width{};
-    uint32_t image_levels{};
+    khaoz_assets_ground_material_desc ground{};
+    staged_image image{};
     vertex_scan vertices{};
 
     [[nodiscard]] staged_stream* find(uint32_t name) noexcept;
@@ -48,7 +56,7 @@ class staged_asset_store {
     void write(resource_token token, const khaoz_assets_write_desc& range);
     // The asset once every byte of it has been written.
     [[nodiscard]] staged_asset& complete(resource_token token, khaoz_assets_kind kind);
-    // Refuses a texture that still waits for texels or for its smaller levels.
+    // Refuses a texture or an array that still waits for texels or for its smaller levels.
     void require_finished(resource_token texture) const;
     void forget(resource_token token) noexcept { assets_.erase(token); }
     // False for a token that names no staged asset.
@@ -70,7 +78,7 @@ class staged_asset_store {
         bool submitted{};
     };
 
-    void write_texels(const staged_asset& texture, uint64_t offset, std::span<const std::byte> bytes) const;
+    void write_texels(const staged_image& image, uint64_t offset, std::span<const std::byte> bytes) const;
 
     gfx::device gpu_;
     std::map<resource_token, staged_asset> assets_;

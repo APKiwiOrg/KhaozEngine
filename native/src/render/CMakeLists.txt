@@ -175,6 +175,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_assets.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_skinned_packer.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_staged_assets.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_staged_ground.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_temporal_resolve.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_water.cpp"
@@ -226,8 +227,9 @@ if(BUILD_TESTING)
         khaoz_add_doctest(render.Device.SkinnedAssets 5 ${portable} --test-suite=RenderSkinnedAssets)
         khaoz_add_doctest(render.Device.GroundMaterials 7 ${portable} --test-suite=RenderGroundMaterials)
         khaoz_add_doctest(render.Device.StagedAssets 7 ${portable} --test-suite=RenderStagedAssets)
+        khaoz_add_doctest(render.Device.StagedGround 4 ${portable} --test-suite=RenderStagedGround)
         set_tests_properties(render.Device.Assets render.Device.SkinnedAssets render.Device.GroundMaterials
-            render.Device.StagedAssets PROPERTIES LABELS gpu-driver)
+            render.Device.StagedAssets render.Device.StagedGround PROPERTIES LABELS gpu-driver)
         khaoz_add_doctest(render.Device.Lifetime 8 ${portable} --test-suite=RenderDevice)
         khaoz_add_doctest(render.Device.FramePacket 19 ${portable} --test-suite=RenderPacket)
         khaoz_add_doctest(render.Device.FrameStorage 6 ${portable} TARGET khaoz_render_frame_storage_tests
@@ -249,7 +251,7 @@ if(BUILD_TESTING)
             endif()
         endif()
         if(APPLE)
-            khaoz_add_doctest(render.Metal.Assets 4 --test-suite=RenderAssetsMetal)
+            khaoz_add_doctest(render.Metal.Assets 5 --test-suite=RenderAssetsMetal)
             set_tests_properties(render.Metal.Assets PROPERTIES ENVIRONMENT
                 "MTL_DEBUG_LAYER=1;MTL_DEBUG_LAYER_ERROR_MODE=assert;MTL_CAPTURE_ENABLED=0;MTL_SHADER_VALIDATION=0")
             khaoz_add_doctest(render.Metal.Gfx 7 --test-suite=RenderGfxMetal)

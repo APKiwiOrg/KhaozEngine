@@ -357,20 +357,26 @@ enum khaoz_assets_stream {
     KHAOZ_ASSETS_STREAM_OUTLINE_NORMALS = 2, /* A mesh: outline_bytes. */
     KHAOZ_ASSETS_STREAM_INDICES = 3,         /* A mesh: index_bytes. */
     KHAOZ_ASSETS_STREAM_WATER_DOMAIN = 4,    /* A mesh that was begun with water_domain_bytes. */
-    KHAOZ_ASSETS_STREAM_PARAMS = 5,          /* A material that glows: emissive_factor and a zero, as float32. */
-    KHAOZ_ASSETS_STREAM_TEXELS = 6           /* A texture: pixel_bytes of level zero. */
+    /* A material that glows: emissive_factor and a zero, as float32. A ground material: params_bytes. */
+    KHAOZ_ASSETS_STREAM_PARAMS = 5,
+    /* A texture: pixel_bytes of level zero. A texture array: its layers in turn, each with every level from the base */
+    /* down. */
+    KHAOZ_ASSETS_STREAM_TEXELS = 6
 };
 
 /* An asset whose bytes come later. The descriptor of its kind is the one of its create call with null streams, and */
-/* a zero caller_key and zero references, which come with the publication. A transfer has no descriptor. */
+/* a zero caller_key and zero references, which come with the publication. A transfer has no descriptor. The caller */
+/* supplies every level of a texture array. */
 typedef struct khaoz_assets_staged_desc {
     uint32_t size;               /* sizeof(khaoz_assets_staged_desc), in bytes. */
     uint32_t version;            /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    uint32_t kind;               /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH of the model program or TRANSFER. */
+    uint32_t kind;               /* KHAOZ_ASSETS_TEXTURE, MATERIAL, MESH, TEXTURE_ARRAY, GROUND_MATERIAL or TRANSFER. */
     uint32_t water_domain_bytes; /* The size of the water domain of a mesh, or zero. */
     const khaoz_assets_texture_desc* texture;
     const khaoz_assets_material_desc* material;
     const khaoz_assets_mesh_desc* mesh;
+    const khaoz_assets_texture_array_desc* texture_array;
+    const khaoz_assets_ground_material_desc* ground_material;
 } khaoz_assets_staged_desc;
 
 /* The next bytes of one stream. They are borrowed only for the call. */
@@ -387,9 +393,10 @@ typedef struct khaoz_assets_write_desc {
 typedef struct khaoz_assets_publish_desc {
     uint32_t size;                             /* sizeof(khaoz_assets_publish_desc), in bytes. */
     uint32_t version;                          /* KHAOZ_ASSETS_DESCRIPTOR_VERSION. */
-    uint64_t caller_key;                       /* The nonzero identity of a mesh, or zero for a material. */
-    khaoz_render_resource_token references[4]; /* The material of a mesh, or the albedo, normal, roughness and */
-                                               /* emissive textures of a material. Zero past them. */
+    uint64_t caller_key;                       /* The nonzero identity of the asset, or zero for a material. */
+    khaoz_render_resource_token references[4]; /* The material of a mesh, the albedo, normal, roughness and */
+                                               /* emissive textures of a material, or the albedo and surface of a */
+                                               /* ground material. Zero past them. */
 } khaoz_assets_publish_desc;
 
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token renderer,
@@ -536,8 +543,9 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_ren
                                                                        khaoz_render_refusal* refusal);
 
 /* Start an asset whose bytes come in later calls. Nothing draws it or refers to it before it is finished. A mesh and */
-/* a material finish with their publication. A texture finishes with its last texel, or with the submission of its */
-/* smaller levels, and is then an ordinary texture. khaoz_assets_release cancels it at any point. */
+/* a material of either kind finish with their publication. A texture array finishes with its last texel. So does a */
+/* texture without smaller levels, and any other one with the submission of them. It is then an ordinary texture. */
+/* khaoz_assets_release cancels an asset at any point. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_begin(khaoz_renderer_token renderer,
                                                             const khaoz_assets_staged_desc* desc,
                                                             khaoz_render_resource_token* asset,
@@ -561,7 +569,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_ready(khaoz_renderer_token
                                                             khaoz_render_resource_token transfer, uint32_t* ready,
                                                             khaoz_render_refusal* refusal);
 
-/* Turn a written mesh or material into an ordinary one under the same token. A refused call leaves it staged. */
+/* Turn a written asset with a publication into an ordinary one under the same token. A refused call leaves it staged.
+ */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_assets_staged_publish(khaoz_renderer_token renderer,
                                                               khaoz_render_resource_token asset,
                                                               const khaoz_assets_publish_desc* desc,

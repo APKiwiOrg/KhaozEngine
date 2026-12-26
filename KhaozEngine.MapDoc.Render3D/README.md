@@ -209,8 +209,8 @@ terrain images and detached `SceneUploadData` are created only after the aggrega
 claimed. Measurement does not perform those retained allocations. Image copies keep each loader image's identity and
 the material's emissive, so rigid props share the scene's material textures, one per image, with each other and with
 convenience uploads, and glow as authored (see the Render3D README, "Admitted resource publication").
-With the native renderer the rigid props and the water surfaces of a map draw. Its ground and its foliage still refuse
-the frame.
+With the native renderer the ground, the rigid props and the water surfaces of a map draw. Its foliage still refuses the
+frame.
 The composite residency owner is `MapRenderResidency`. `MapScene3DSink` consumes the same typed registrations and frames in viewport and capture. Explicit plant resources convert to
 `SceneFoliageSource` with `SceneFoliageTransformSpace.AnchorLocal`. Generated world rows use `World`.
 `ScenePreparedFoliage` declares the immutable 96-byte packed product. It is produced by `Scene3D.PrepareResourceUpload`.

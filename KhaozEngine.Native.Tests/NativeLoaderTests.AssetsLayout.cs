@@ -126,7 +126,8 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_assets_staged_desc.size), nameof(khaoz_assets_staged_desc.version),
                  nameof(khaoz_assets_staged_desc.kind), nameof(khaoz_assets_staged_desc.water_domain_bytes),
                  nameof(khaoz_assets_staged_desc.texture), nameof(khaoz_assets_staged_desc.material),
-                 nameof(khaoz_assets_staged_desc.mesh)]);
+                 nameof(khaoz_assets_staged_desc.mesh), nameof(khaoz_assets_staged_desc.texture_array),
+                 nameof(khaoz_assets_staged_desc.ground_material)]);
             CheckNativeLayout<khaoz_assets_write_desc>(native, ref member,
                 [nameof(khaoz_assets_write_desc.size), nameof(khaoz_assets_write_desc.version),
                  nameof(khaoz_assets_write_desc.stream), nameof(khaoz_assets_write_desc.byte_count),

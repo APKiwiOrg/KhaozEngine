@@ -1,0 +1,141 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using KhaozEngine.Gpu;
+using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.Primitives;
+using KhaozEngine.Render3D;
+using KhaozEngine.Tests.MapDoc;
+
+namespace KhaozEngine.Tests.Gpu;
+
+/// <summary>The parts of a map, 73 km out, that arrive in small updates and are drawn from the frame that publishes each of them.</summary>
+internal sealed class MapUploadStage : IDisposable
+{
+    internal const int Width = 208, Height = 144, DrawnFrames = 7;
+    /// <summary>The origin moves this many frames after the last publication.</summary>
+    const int OriginMoves = 2;
+    // Neither divides a row, a level or an instance, and the last one ends inside a vertex.
+    static readonly long[] Allowances = [1337, 298, 710];
+    static readonly Vector3 FarOrigin = new(65536f, 0f, -32768f);
+
+    readonly Scene3D _scene;
+    readonly SceneResourceAccess _access;
+    readonly RenderAnchor _anchor = new((long)FarOrigin.X + 3, 1, (long)FarOrigin.Z - 2);
+    readonly MeshHandle _floor;
+    readonly List<Upload> _uploads = [];
+
+    internal sealed record Upload(string Name, SceneResourceUpload Work, NativeUploadReservation Reservation)
+    {
+        internal SceneResourceHandle Resource { get; set; }
+        internal int PublishedAt { get; set; } = -1;
+        internal bool Drawn => Resource.Value != 0;
+    }
+
+    internal MapUploadStage(Scene3D scene, string row)
+    {
+        _scene = scene;
+        _access = new(scene);
+        var post = scene.Post;
+        if (row == "combined") NativeRendererResolveTests.Resolving(scene, TemporalUpscale.Performance);
+        else
+        {
+            post.UseSmoothPreset();
+            post.RenderScale = RenderScale.MatchViewport;
+            post.Background = BackgroundMode.Solid;
+            post.Quality.AntiAliasing = AntiAliasing.Off;
+        }
+        post.AmbientOcclusion.Enabled = row == "combined";
+        post.LightDirection = new Vector3(-.5f, -.8f, -.35f);
+        scene.RenderOrigin = FarOrigin;
+        scene.Camera.Azimuth = .55f;
+        _floor = scene.LoadMesh(MeshPrimitives.Tile(30f, .1f));
+        Begin("ground", Ground);
+        Begin("part", UploadStage.ModelData);
+        Begin("pool", UploadStage.PoolData);
+    }
+
+    /// <summary>Of an odd shape, so that a level in the place of another one shows.</summary>
+    internal const int Across = 20, Down = 12;
+
+    internal static SceneUploadData Ground { get; } = new(TileGroundSamples.Patch(new(0, 1, 2, 3), overlay: 2, rise: .3f), null, null, default,
+        new SceneGroundMaterialData(Across, Down, Layers(), .3f, new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, 1, 0)));
+
+    static TileGroundLayerImage[] Layers()
+    {
+        var noise = new Random(11);
+        return [.. TileGroundSamples.PlainLayers(new Color(1f, .9f, .8f)).Select(layer =>
+        {
+            byte[] texels = new byte[Across * Down * 4];
+            noise.NextBytes(texels);
+            return new TileGroundLayerImage { AlbedoRgba = texels, Tint = layer.Tint, TilesPerMetre = layer.TilesPerMetre, Steep = layer.Steep };
+        })];
+    }
+
+    /// <summary>The bytes of every update so far.</summary>
+    internal List<long> Updates { get; } = [];
+    internal IReadOnlyList<Upload> Uploads => _uploads;
+    internal Upload Of(string name) => _uploads.Single(upload => upload.Name == name);
+    internal int LastPublished => _uploads.Any(upload => upload.PublishedAt < 0) ? -1 : _uploads.Max(upload => upload.PublishedAt);
+    internal bool Released { get; private set; }
+
+    internal void Draw(int frame)
+    {
+        _scene.Camera.Frame(FarOrigin + new Vector3(frame * .04f, .4f, 0f), new Vector3(5.4f, 1.9f, 4.4f));
+        _scene.EffectTimeSeconds = frame / 30f;
+        if (LastPublished < 0) Advance(frame);
+        // An origin counts from the next Begin on.
+        else if (frame == LastPublished + OriginMoves) _scene.RenderOrigin = FarOrigin + new Vector3(256f, 0f, -256f);
+        else if (frame == LastPublished + DrawnFrames && !Released) Release();
+
+        _scene.AddLight(World(1.4f, 2.1f, 1.2f).Translation, new Color(1f, .8f, .5f), 6f, 1.2f, LightShadow.Static(1));
+        _scene.AddLight(World(-1.7f, 1.8f, -.6f).Translation, new Color(.5f, .7f, 1f), 6f, 1f, LightShadow.Static(2));
+        _scene.Draw(_floor, World(0f, -.35f, 0f), new Color(.45f, .5f, .42f));
+        if (Of("ground") is { Drawn: true } ground)
+        {
+            Place(ground, Matrix4x4.CreateTranslation(-3.6f, -1.2f, 1.6f), 1);
+            Place(ground, Matrix4x4.CreateRotationY(.4f) * Matrix4x4.CreateTranslation(-1.1f, -1.2f, 2.6f), 2);
+        }
+        if (Of("part") is { Drawn: true } part)
+            Place(part, Matrix4x4.CreateRotationY(.7f + .05f * frame) * Matrix4x4.CreateTranslation(-3f, -.5f, 3.1f), 3);
+        if (Of("pool") is { Drawn: true } pool)
+            _scene.DrawWater(new WaterSurfaceMesh(_access.MeshOf(pool.Resource), _anchor, Matrix4x4.CreateTranslation(-1.6f, -1f, 3.9f), new WaterLook()));
+    }
+
+    void Place(Upload upload, in Matrix4x4 at, ulong key) =>
+        _access.DrawResourceAnchored(upload.Resource, new RigidInstanceDraw(default, at) { Motion = MotionKey.From(key) }, _anchor);
+
+    // The device is idle before readiness is asked for, so both renderers see the end of a transfer in the same frame.
+    void Advance(int frame)
+    {
+        foreach (var upload in _uploads.Where(upload => !upload.Drawn))
+            foreach (long allowance in Allowances) Updates.Add(upload.Work.Advance(allowance));
+        _scene.CompleteResourceUploads();
+        foreach (var upload in _uploads.Where(upload => !upload.Drawn && upload.Work.Ready))
+            (upload.Resource, upload.PublishedAt) = (upload.Work.Publish(), frame);
+    }
+
+    void Release()
+    {
+        foreach (var upload in _uploads)
+        {
+            _scene.ReleaseResource(upload.Resource);
+            upload.Resource = default;
+        }
+        Released = true;
+    }
+
+    void Begin(string name, SceneUploadData data)
+    {
+        var reservation = new NativeUploadReservation(_scene.MeasureResourceUpload(data));
+        _uploads.Add(new(name, _scene.PrepareResourceUpload(data, reservation), reservation));
+    }
+
+    static Matrix4x4 World(float x, float y, float z) => Matrix4x4.CreateTranslation(FarOrigin + new Vector3(x, y, z));
+
+    public void Dispose()
+    {
+        foreach (var upload in _uploads) upload.Work.Dispose();
+    }
+}

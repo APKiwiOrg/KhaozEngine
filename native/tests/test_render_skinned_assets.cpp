@@ -189,6 +189,9 @@ TEST_SUITE("RenderSkinnedAssets") {
 
             const auto drawn = create();
             const auto staged = stage_mesh(scene.renderer, mesh_desc);
+            auto ground_desc = mesh_desc;
+            ground_desc.program = KHAOZ_ASSETS_PROGRAM_GROUND_TILE;
+            const auto ground = stage_mesh(scene.renderer, ground_desc);
             prepared_frame frame;
             frame_packet{}.pack(frame, KHAOZ_GPU_BACKEND_VULKAN);
             {
@@ -197,7 +200,7 @@ TEST_SUITE("RenderSkinnedAssets") {
             }
             for (const auto token : drawn)
                 ok(khaoz_assets_release(scene.renderer, token, nullptr));
-            // The staged mesh stood before the frame, and takes the key after it.
+            // The staged meshes stood before the frame, and take the key after it.
             const khaoz_assets_publish_desc name{
                 sizeof(name), KHAOZ_ASSETS_DESCRIPTOR_VERSION, first_mesh_key, {material}};
             ok(khaoz_assets_staged_publish(scene.renderer, staged, &name, nullptr));
@@ -212,6 +215,15 @@ TEST_SUITE("RenderSkinnedAssets") {
                 CHECK(found() == all{false, true, false});
             }
             ok(khaoz_assets_release(scene.renderer, staged, nullptr));
+            auto ground_name = name;
+            ground_name.references[0] = 0;
+            ok(khaoz_assets_staged_publish(scene.renderer, ground, &ground_name, nullptr));
+            CHECK(found() == all{false, true, false});
+            {
+                const asset_store::packet_hold hold{assets, frame.newest_asset};
+                CHECK(found() == all{});
+            }
+            ok(khaoz_assets_release(scene.renderer, ground, nullptr));
             const auto later = create();
             CHECK(found() == all{true, true, true});
             {

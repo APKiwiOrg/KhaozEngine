@@ -5,12 +5,12 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>Admitted uploads into the native renderer. Ground and foliage payloads still go to the managed one.</summary>
+/// <summary>Admitted uploads into the native renderer. Foliage payloads still go to the managed one.</summary>
 internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, NativeSceneAssets assets, GpuRetireQueue retired) : SceneUploadGpu
 {
     readonly ManagedSceneUploads _managed = new(scene, device);
 
-    internal override SceneUploadStage Open(SceneUploadData data) => data.GroundMaterial is not null || data.Foliage is not null
+    internal override SceneUploadStage Open(SceneUploadData data) => data.Foliage is not null
         ? _managed.Open(data)
         : new Stage(this, NativeMeshShape.Of(data));
 
@@ -52,8 +52,13 @@ internal sealed class NativeSceneUploads(Scene3D scene, IGpuDevice device, Nativ
             return target;
         }
 
-        internal override void CreateGroundAlbedo(int width, int height, int layers) => throw new UnreachableException();
-        internal override SceneUploadTarget GroundLevel(int width, uint level, uint layer) => throw new UnreachableException();
+        internal override void CreateGroundAlbedo(int width, int height, int layers)
+        {
+            _mesh.OpenLayers(width, height, layers);
+            _streams++;
+        }
+
+        internal override SceneUploadTarget GroundLevel(int width, uint level, uint layer) => _mesh.OpenLevel(level);
         internal override FoliageBatch PublishFoliage(ScenePreparedFoliage prepared) => throw new UnreachableException();
 
         internal override bool HoldsCompletion => _transfer != 0;

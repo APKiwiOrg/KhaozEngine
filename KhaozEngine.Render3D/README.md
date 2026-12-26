@@ -203,7 +203,7 @@ unloaded keeps casting and draws nothing on either renderer.
 `LoadSplatMaterial` mirrors its five albedo and normal layers and the packed params in the same way, with the sampler the
 caller gave or the shared one. `DebugReadSplatAlbedoMip` answers from the native array on a native scene.
 
-Textures with other mip policies and admitted uploads of ground or prepared foliage
+Textures with other mip policies and admitted uploads of prepared foliage
 still load through their existing paths.
 The native asset lookup records their unsupported resource kinds for the frame recording path.
 
@@ -2840,9 +2840,9 @@ emissive map and that block, so an admitted prop glows as the convenience upload
 `SceneUploadGpu` decides once, when the scene is made, what an admitted upload is made of. With the native renderer the
 buffers of a mesh, its glow, its water domain and the maps it creates exist in the native renderer alone. They take the
 same bytes in the same updates, and publication gives them their packet key, bounds and material as a load does. The
-upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground and
-foliage payloads still go to the managed renderer. A native frame that draws such ground is refused with
-`ProgressiveUpload`, and one that draws such foliage with `Foliage`.
+upload creates no managed buffer, texture or set, so the counts of the reservation describe the native objects. Ground
+brings its layers with every level, its params and its sampler the same way, and its slot in the scene stays empty. Foliage
+payloads still go to the managed renderer, and a native frame that draws such foliage is refused with `Foliage`.
 `Ready` includes completion of the final GPU fence. Observing completion disposes the transfer-only fence and
 command list, then calls `ISceneUploadReservation.TransferCompleted` to return GPU staging credit. Devices
 without completion fences use the existing idle wait. Publication refuses until ready and succeeds once.

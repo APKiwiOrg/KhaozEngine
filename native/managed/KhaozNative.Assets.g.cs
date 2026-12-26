@@ -647,6 +647,12 @@ internal unsafe partial struct khaoz_assets_staged_desc
 
     [NativeTypeName("const khaoz_assets_mesh_desc *")]
     public khaoz_assets_mesh_desc* mesh;
+
+    [NativeTypeName("const khaoz_assets_texture_array_desc *")]
+    public khaoz_assets_texture_array_desc* texture_array;
+
+    [NativeTypeName("const khaoz_assets_ground_material_desc *")]
+    public khaoz_assets_ground_material_desc* ground_material;
 }
 
 internal unsafe partial struct khaoz_assets_write_desc

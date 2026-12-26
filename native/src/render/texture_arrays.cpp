@@ -18,7 +18,7 @@ gfx::texture_region level_region(const khaoz_assets_texture_array_desc& desc, ui
         .width = std::max(desc.width >> level, 1U), .height = std::max(desc.height >> level, 1U), .mip_level = level};
 }
 
-void require_array(const khaoz_assets_texture_array_desc& desc) {
+void require_array(const khaoz_assets_texture_array_desc& desc, stream_source source) {
     require_field(desc.width != 0, KHAOZ_ASSETS_WIDTH, 1, desc.width);
     require_field(desc.height != 0, KHAOZ_ASSETS_HEIGHT, 1, desc.height);
     require_field(desc.format == KHAOZ_GPU_FORMAT_RGBA8_UNORM, KHAOZ_ASSETS_FORMAT, KHAOZ_GPU_FORMAT_RGBA8_UNORM,
@@ -30,7 +30,20 @@ void require_array(const khaoz_assets_texture_array_desc& desc) {
     require_field(desc.supplied_levels == 1 || desc.supplied_levels == desc.level_count, KHAOZ_ASSETS_SUPPLIED_LEVELS,
                   desc.level_count, desc.supplied_levels);
     require_stream(desc.images, desc.image_count, uint64_t{desc.layer_count} * desc.supplied_levels,
-                   KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_IMAGE_COUNT);
+                   KHAOZ_ASSETS_PIXELS, KHAOZ_ASSETS_IMAGE_COUNT, source);
+}
+
+gfx::texture_desc describe(const khaoz_assets_texture_array_desc& desc) noexcept {
+    auto usage = gfx::texture_usage::sampled;
+    if (desc.supplied_levels < desc.level_count)
+        usage = usage | gfx::texture_usage::generate_mipmaps;
+    return {.width = desc.width,
+            .height = desc.height,
+            .format = gfx::pixel_format::rgba8_unorm,
+            .usage = usage,
+            .mip_levels = desc.level_count,
+            .array_layers = desc.layer_count,
+            .is_array = true};
 }
 
 uint64_t packed_bytes(const gfx::texture_desc& array) noexcept {
@@ -54,7 +67,7 @@ void generate_levels(const gfx::device& gpu, gfx::texture_handle image) {
 }
 
 resource_token texture_array_store::create(const khaoz_assets_texture_array_desc& desc) {
-    require_array(desc);
+    require_array(desc, stream_source::descriptor);
     const std::span images{desc.images, desc.image_count};
     const auto each_image = [&](const auto& visit) {
         for (uint32_t index = 0; index < desc.image_count; ++index) {
@@ -69,30 +82,34 @@ resource_token texture_array_store::create(const khaoz_assets_texture_array_desc
         require_field(image.reserved == 0, KHAOZ_ASSETS_RESERVED, 0, image.reserved);
     });
 
-    const bool generates = desc.supplied_levels < desc.level_count;
-    auto usage = gfx::texture_usage::sampled;
-    if (generates)
-        usage = usage | gfx::texture_usage::generate_mipmaps;
-    const gfx::texture_desc description{.width = desc.width,
-                                        .height = desc.height,
-                                        .format = gfx::pixel_format::rgba8_unorm,
-                                        .usage = usage,
-                                        .mip_levels = desc.level_count,
-                                        .array_layers = desc.layer_count,
-                                        .is_array = true};
+    const auto description = describe(desc);
     const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE_ARRAY);
     auto array = gpu_.create_texture(description);
     each_image([&](const khaoz_assets_image& image, const gfx::texture_region& region) {
         gpu_.upload_texture(array.borrow(), region, byte_span(image.pixels, image.pixel_bytes));
     });
-    if (generates)
+    if (desc.supplied_levels < desc.level_count)
         generate_levels(gpu_, array.borrow());
     arrays_.emplace(token, entry{std::move(array), description});
     return token;
 }
 
+resource_token texture_array_store::begin(const khaoz_assets_texture_array_desc& desc) {
+    require_array(desc, stream_source::staged);
+    require_field(desc.supplied_levels == desc.level_count, KHAOZ_ASSETS_SUPPLIED_LEVELS, desc.level_count,
+                  desc.supplied_levels);
+    const auto description = describe(desc);
+    const auto token = next_asset_token(KHAOZ_ASSETS_TEXTURE_ARRAY);
+    arrays_.emplace(token, entry{gpu_.create_texture(description), description});
+    return token;
+}
+
 uint32_t texture_array_store::layer_count(resource_token token) const {
     return require_entry(arrays_, token, KHAOZ_ASSETS_TEXTURE_ARRAY)->second.description.array_layers;
+}
+
+uint64_t texture_array_store::texel_bytes(resource_token token) const {
+    return packed_bytes(require_entry(arrays_, token, KHAOZ_ASSETS_TEXTURE_ARRAY)->second.description);
 }
 
 void texture_array_store::read(resource_token token, void* pixels, uint32_t pixel_bytes) const {

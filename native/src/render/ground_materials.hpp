@@ -1,5 +1,6 @@
 #pragma once
 
+#include "asset_checks.hpp"
 #include "program_table.hpp"
 #include "rigid_binding_table.hpp"
 #include "texture_arrays.hpp"
@@ -37,6 +38,7 @@ inline constexpr std::size_t ground_set_count = 3;
 class ground_material_store {
   public:
     using set_owner = gfx::owned_handle<gfx::object_kind::resource_set>;
+    using buffer_owner = gfx::owned_handle<gfx::object_kind::buffer>;
 
     // One for each shape of set 1. A shape that the family of the material does not draw with stays empty.
     using material_sets = std::array<set_owner, ground_set_count>;
@@ -54,7 +56,13 @@ class ground_material_store {
         : gpu_(gpu), programs_(programs), arrays_(gpu) {}
 
     [[nodiscard]] texture_array_store& arrays() noexcept { return arrays_; }
+    [[nodiscard]] const texture_array_store& arrays() const noexcept { return arrays_; }
+    static void require_params(const khaoz_assets_ground_material_desc& desc, stream_source source);
+    void require_arrays(const khaoz_assets_ground_material_desc& desc) const;
     resource_token create(const khaoz_assets_ground_material_desc& desc, const rigid_binding_table& bindings);
+    // Makes the material of a token from its written params, which stay with the caller when it is refused.
+    void publish(resource_token token, const khaoz_assets_ground_material_desc& desc, buffer_owner& params,
+                 const rigid_binding_table& bindings);
     void unpublish(resource_token token);
     void read(resource_token token, void* bytes, uint32_t byte_count) const;
     void release(resource_token token);
@@ -73,7 +81,7 @@ class ground_material_store {
         uint32_t family{};
         bool published{true};
         std::array<resource_token, 2> arrays{}; // Albedo, then the surface or the normals of a family that has them.
-        gfx::owned_handle<gfx::object_kind::buffer> params;
+        buffer_owner params;
         uint32_t params_bytes{};
         gfx::sampler_handle sampler;
         shadow_rows rows{};

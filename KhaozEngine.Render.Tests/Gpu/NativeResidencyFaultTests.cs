@@ -16,7 +16,7 @@ namespace KhaozEngine.Tests.Gpu;
 [Trait("VulkanFixture", "Required")]
 public sealed unsafe class NativeResidencyFaultTests
 {
-    const byte DelayImageFailure = 110, DelayDescriptorFailure = 111, DelayBufferFailure = 114, DelaySubmissionFailure = 122;
+    const byte DelayImageFailure = 110, DelayDescriptorFailure = 111, DelayBufferFailure = 114, DelaySamplerFailure = 121, DelaySubmissionFailure = 122;
     // Two of these end inside a map, so its rows are written in more than one call.
     const long Step = 1700;
 
@@ -42,15 +42,16 @@ public sealed unsafe class NativeResidencyFaultTests
         {
             Creations created = default;
             ((delegate* unmanaged[Cdecl]<Creations*, void>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_creations"))(&created);
-            return [created.Images, created.Buffers, created.DescriptorSets,
-                ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_submissions"))()];
+            return [created.Images, created.Buffers, created.DescriptorSets, Count("gpu_fixture_count_submissions")];
         }
 
-        internal (uint Images, uint Buffers, uint Sets) Live()
+        uint Count(string export) => ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, export))();
+
+        internal (uint Images, uint Buffers, uint Sets, uint Samplers) Live()
         {
             LiveObjects live = default;
             ((delegate* unmanaged[Cdecl]<LiveObjects*, void>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_objects"))(&live);
-            return (live.Images, ((delegate* unmanaged[Cdecl]<uint>)NativeLibrary.GetExport(_fixture, "gpu_fixture_count_live_buffers"))(), live.DescriptorSets);
+            return (live.Images, Count("gpu_fixture_count_live_buffers"), live.DescriptorSets, Count("gpu_fixture_count_live_samplers"));
         }
 
         public void Dispose()
@@ -105,12 +106,21 @@ public sealed unsafe class NativeResidencyFaultTests
         }
     }
 
-    [NativeRendererFaultTheory]
-    [InlineData("model", 4, 4, 3)]
-    [InlineData("pool", 0, 4, 0)]
-    public void AnAdmittedMeshIsOnTheDeviceOnce(string input, uint images, uint buffers, uint managedSets)
+    static SceneUploadData Input(string name) => name switch
     {
-        var data = input == "model" ? UploadStage.ModelData : UploadStage.PoolData;
+        "model" => UploadStage.ModelData,
+        "pool" => UploadStage.PoolData,
+        "ground" => MapUploadStage.Ground,
+        _ => throw new ArgumentOutOfRangeException(nameof(name)),
+    };
+
+    [NativeRendererFaultTheory]
+    [InlineData("model", 4, 4, 3, 0)]
+    [InlineData("pool", 0, 4, 0, 0)]
+    [InlineData("ground", 1, 4, 1, 1)]
+    public void AnAdmittedPayloadIsOnTheDeviceOnce(string input, uint images, uint buffers, uint managedSets, uint managedSamplers)
+    {
+        var data = Input(input);
         foreach (var renderer in new[] { RendererKind.Managed, RendererKind.Native })
         {
             using var faulty = new FaultyDevice();
@@ -122,9 +132,9 @@ public sealed unsafe class NativeResidencyFaultTests
                 var held = uploads.Load(data);
                 uploads.Settle();
                 var live = faulty.Live();
-                // Native gives every mesh a material of its own, and that takes one set.
-                Assert.Equal((renderer, images, buffers, renderer == RendererKind.Managed ? managedSets : 1),
-                    (renderer, live.Images - idle.Images, live.Buffers - idle.Buffers, live.Sets - idle.Sets));
+                // Native gives every mesh a material of its own, and that takes one set. It keeps the samplers it has seen.
+                Assert.Equal((renderer, images, buffers, renderer == RendererKind.Managed ? managedSets : 1, renderer == RendererKind.Managed ? managedSamplers : 0),
+                    (renderer, live.Images - idle.Images, live.Buffers - idle.Buffers, live.Sets - idle.Sets, live.Samplers - idle.Samplers));
                 uploads.Scene.ReleaseResource(held);
                 uploads.Settle();
                 Assert.Equal(idle, faulty.Live());
@@ -136,16 +146,20 @@ public sealed unsafe class NativeResidencyFaultTests
     // What an upload asks of the device in every phase is refused once: its images, its buffers and those that carry
     // its ranges, the sets of its material, and the submissions of its ranges and chains.
     [NativeRendererFaultTheory]
-    [InlineData(0, DelayImageFailure)]
-    [InlineData(1, DelayBufferFailure)]
-    [InlineData(2, DelayDescriptorFailure)]
-    [InlineData(3, DelaySubmissionFailure)]
-    public void ARefusedUploadLeavesNothingAndItsRetryPublishes(int kind, byte fault)
+    [InlineData("model", 0, DelayImageFailure)]
+    [InlineData("model", 1, DelayBufferFailure)]
+    [InlineData("model", 2, DelayDescriptorFailure)]
+    [InlineData("model", 3, DelaySubmissionFailure)]
+    [InlineData("ground", 0, DelayImageFailure)]
+    [InlineData("ground", 1, DelayBufferFailure)]
+    [InlineData("ground", 2, DelayDescriptorFailure)]
+    [InlineData("ground", 3, DelaySubmissionFailure)]
+    public void ARefusedUploadLeavesNothingAndItsRetryPublishes(string input, int kind, byte fault)
     {
         using var faulty = new FaultyDevice();
         using (var uploads = new Uploads(faulty, RendererKind.Native))
         {
-            var data = UploadStage.ModelData;
+            var data = Input(input);
             uint requests = 0;
             // The first upload also creates what later ones share, so the second one is counted.
             for (int warm = 0; warm < 2; warm++)
@@ -168,7 +182,7 @@ public sealed unsafe class NativeResidencyFaultTests
                 Assert.Equal((0, 0), (uploads.Scene.LiveMeshCount, uploads.Scene.ResidentMaterialTextureCount));
                 // The device lets go of the transfer memory that a refused submission carried, until the retry asks again.
                 var left = faulty.Live();
-                Assert.Equal((idle.Images, idle.Sets), (left.Images, left.Sets));
+                Assert.Equal((idle.Images, idle.Sets, idle.Samplers), (left.Images, left.Sets, left.Samplers));
                 Assert.InRange(left.Buffers, 0u, idle.Buffers);
 
                 var retried = uploads.Load(data);
@@ -177,6 +191,33 @@ public sealed unsafe class NativeResidencyFaultTests
                 uploads.Settle();
                 Assert.Equal(idle, faulty.Live());
             }
+        }
+        NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
+    }
+
+    // Native keeps one sampler for each sampling it has seen, so only the first ground of a sampling asks for one.
+    [NativeRendererFaultTheory]
+    [InlineData(3)]
+    public void ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(int mipLodBias)
+    {
+        using var faulty = new FaultyDevice();
+        using (var uploads = new Uploads(faulty, RendererKind.Native))
+        {
+            uploads.Scene.ReleaseResource(uploads.Load(MapUploadStage.Ground));
+            uploads.Settle();
+            var idle = faulty.Live();
+            var ground = MapUploadStage.Ground.GroundMaterial!;
+            var data = new SceneUploadData(MapUploadStage.Ground.Mesh, null, null, default, new SceneGroundMaterialData(ground.Width, ground.Height,
+                ground.Layers, ground.BaseSpecularStrength, new TerrainSamplerConfig(GpuSamplerFilter.MinLinearMagLinearMipLinear, 1, mipLodBias)));
+            faulty.Control(DelaySamplerFailure);
+            Assert.Equal(NativeRendererRefusal.AssetGpuFailure, Assert.Throws<NativeRendererException>(() => uploads.Load(data)).Reason);
+            uploads.Settle();
+            Assert.Equal((1, 0), (uploads.Reservation.ReleaseCount, uploads.Scene.LiveMeshCount));
+            Assert.Equal(idle, faulty.Live());
+
+            uploads.Scene.ReleaseResource(uploads.Load(data));
+            uploads.Settle();
+            Assert.Equal(idle with { Samplers = idle.Samplers + 1 }, faulty.Live());
         }
         NativeShadowAssetAbiTests.CheckValidation(faulty.Device);
     }

@@ -944,7 +944,11 @@ the bytes of each update, the reservation, the frame of the publication and the 
 dissolving copy, a silhouette, an outline and the water of the pool, its native streams equal the source and each level of
 its maps equals the managed one. More rows end uploads at every point, the scene included, and count when each reservation
 comes back on either renderer. The bounded water fixture of the admitted uploads and the hidden roof of a native map run on
-each renderer. The other map scenes lay ground or foliage and wait for those payloads.
+each renderer. The other map scenes lay foliage and wait for that payload.
+The map pairs bring ground with four layers of noise, a mesh with four maps and a pool to both renderers the same way. Each
+part is published in the frame that finds it ready, under two lamps, and the render origin moves once all of them are drawn.
+Every level of every ground layer, the params, the ground runs, the instances and the point maps are compared beside the
+pixels, and one row adds the ambient and motion outputs of a resolved image.
 The attachment pairs run the rigid and the skinned attachment fixtures of the managed suite on each renderer: five
 parts at rest and posed, the pixels each of them changes, a set that casts nothing, the motion of a set across a
 replaced mesh and a replaced caller, and a garment drawn after others in the same scene and in a fresh one. The rows of
@@ -1031,10 +1035,10 @@ refused packet is recorded once more as it is. After a growth no set keeps a rep
 The first frame whose skins cast into the cascades or under a lamp, and the first with more casters than slots, go
 through the same steps. A transient atlas refused for a skin is not asked for again until the skins want another number
 of rows.
-It counts the images and buffers of an admitted mesh and finds as many on the native renderer as on the managed one, so
-no managed copy exists beside them. It refuses each image, buffer, set and submission of an admitted upload once, those of
-its byte ranges and mip chains included. The live objects match those before the upload, the reservation comes back once
-and a retry publishes.
+It counts the images and buffers of an admitted mesh, with maps, water or ground, and finds as many on the native renderer
+as on the managed one, so no managed copy exists beside them. It refuses each image, buffer, set, sampler and submission of
+an admitted upload once, those of its byte ranges and mip chains included. The live objects match those before the upload,
+the reservation comes back once and a retry publishes.
 The loader lets a submission finish only once something waits for it. With that it holds that the unload of a skin, a
 texture, an admitted mesh or a burst of them waits for no device and keeps what the last frame drew through three more.
 It also checks that a refused queue withdrawal leaves the earlier frame recordable without

@@ -269,7 +269,7 @@ khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer, 
     const auto kind = khaoz::render::asset_kind(asset) == KHAOZ_ASSETS_TEXTURE_ARRAY ? KHAOZ_ASSETS_TEXTURE_ARRAY
                                                                                      : KHAOZ_ASSETS_GROUND_MATERIAL;
     return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal,
-                       [&](asset_store& assets) { assets.ground().read(asset, bytes, byte_count); });
+                       [&](asset_store& assets) { assets.read_ground(asset, bytes, byte_count); });
 }
 
 // The ABI checks the owner and kind of both handles.
@@ -279,7 +279,7 @@ khaoz_status KHAOZ_CALL khaoz_assets_texture_array_read_level(khaoz_renderer_tok
                                                               uint32_t layer, void* pixels, uint32_t pixel_bytes,
                                                               khaoz_render_refusal* refusal) {
     return with_assets({renderer, KHAOZ_ASSETS_TEXTURE_ARRAY}, refusal, [&](asset_store& assets) {
-        assets.ground().arrays().read_level(array, {.level = level, .layer = layer}, pixels, pixel_bytes);
+        assets.read_array_level(array, {.level = level, .layer = layer}, pixels, pixel_bytes);
     });
 }
 

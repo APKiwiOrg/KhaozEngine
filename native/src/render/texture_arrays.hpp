@@ -24,6 +24,8 @@ class texture_array_store {
     explicit texture_array_store(gfx::device gpu) : gpu_(gpu) {}
 
     resource_token create(const khaoz_assets_texture_array_desc& desc);
+    // An array whose layers come later, each with every level.
+    resource_token begin(const khaoz_assets_texture_array_desc& desc);
     void read(resource_token token, void* pixels, uint32_t pixel_bytes) const;
     void read_level(resource_token token, array_level source, void* pixels, uint32_t pixel_bytes) const;
     void release(resource_token token);
@@ -33,6 +35,8 @@ class texture_array_store {
     // Both need a live token. A retained array refuses its release.
     [[nodiscard]] gfx::texture_handle image(resource_token token) const { return arrays_.at(token).image.borrow(); }
     [[nodiscard]] uint32_t layer_count(resource_token token) const;
+    // Of every level of every layer.
+    [[nodiscard]] uint64_t texel_bytes(resource_token token) const;
     void retain(resource_token token) { ++arrays_.at(token).references; }
     void drop(resource_token token) { --arrays_.at(token).references; }
 

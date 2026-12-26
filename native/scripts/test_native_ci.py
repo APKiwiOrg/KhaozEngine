@@ -626,7 +626,7 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 925), ("vulkan-native-renderer", 926)):
+        for suite, expected_count in (("metal-native-renderer", 927), ("vulkan-native-renderer", 928)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
@@ -677,15 +677,17 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-                f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-                f"managedSets: {managed})"
-                for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+                f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+                f"managedSets: {sets}, managedSamplers: {samplers})"
+                for name, images, buffers, sets, samplers in (("model", 4, 4, 3, 0), ("pool", 0, 4, 0, 0), ("ground", 1, 4, 1, 1))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-                f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+                f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
+                for name in ("model", "ground")
                 for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
             ),
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
                 f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'

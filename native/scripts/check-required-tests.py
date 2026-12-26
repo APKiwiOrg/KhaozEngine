@@ -554,6 +554,10 @@ UPLOAD_CASES = {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("water", "hidden roof")
 }
+MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
+MAP_UPLOAD_CASES = {
+    MAP_UPLOAD_CLASS + f'AMapThatArrivesInSmallUpdatesMatchesManaged(row: "{row}")' for row in ("plain", "combined")
+}
 SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
 SKIN_SHADOW_CASES = {
     SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
@@ -1716,15 +1720,17 @@ REQUIRED = {
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
-            f"managedSets: {managed})"
-            for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+            f'AnAdmittedPayloadIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+            f"managedSets: {sets}, managedSamplers: {samplers})"
+            for name, images, buffers, sets, samplers in (("model", 4, 4, 3, 0), ("pool", 0, 4, 0, 0), ("ground", 1, 4, 1, 1))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
-            f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+            f'ARefusedUploadLeavesNothingAndItsRetryPublishes(input: "{name}", kind: {kind}, fault: {fault})'
+            for name in ("model", "ground")
             for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
         ),
+        "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ARefusedGroundSamplerLeavesNothingAndItsRetryPublishes(mipLodBias: 3)",
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
             f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
@@ -1844,7 +1850,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
                                   | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
-                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES
+                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {

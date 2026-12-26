@@ -7,26 +7,32 @@ using static KhaozEngine.Native.Interop.khaoz_assets_stream;
 
 namespace KhaozEngine.Render3D.Internal;
 
-/// <summary>What a native mesh is begun with, taken from its admitted upload before any byte of it.</summary>
+/// <summary>What a native mesh is begun with, taken from its admitted upload before any byte of it. Ground has the sampling of its material.</summary>
 internal readonly record struct NativeMeshShape(int Vertices, int Indices, GpuIndexFormat Format, int WaterDomainBytes,
-    Vector3 Glow, float AlphaCutoff)
+    Vector3 Glow, float AlphaCutoff, TerrainSamplerConfig? Ground)
 {
     internal static NativeMeshShape Of(SceneUploadData data)
     {
         if (data.BorrowMesh is not { } mesh) return default;
         GltfMaterialMaps maps = data.BorrowMaps ?? default;
         return new(mesh.Vertices.Length, mesh.Indices32.Length, mesh.IndexFormat, data.BorrowClipData.Length,
-            maps.EmissiveFactor, maps.AlphaCutoff);
+            maps.EmissiveFactor, maps.AlphaCutoff, data.GroundMaterial is { } ground ? ground.Sampler ?? TerrainSamplerConfig.Default : null);
     }
 }
 
-/// <summary>The native mesh of an admitted upload, with the material of its glow, until the scene publishes them.</summary>
+/// <summary>The native mesh of an admitted upload, with the material of its glow and its ground, until the scene publishes them.</summary>
 internal sealed class NativeStagedMesh(NativeRendererHandle renderer, NativeMeshShape shape) : IDisposable
 {
+    int _width, _height;
+    long _texels;
+
     internal ulong Mesh { get; private set; }
 
     /// <summary>The material of a mesh that glows, or zero.</summary>
     internal ulong Material { get; private set; }
+
+    /// <summary>The material of ground and the array of its layers, or zero.</summary>
+    internal (ulong Material, ulong Layers) Ground { get; private set; }
     internal bool HasWaterDomain => shape.WaterDomainBytes > 0;
 
     // The first stream begins the mesh with every buffer it has.
@@ -36,6 +42,11 @@ internal sealed class NativeStagedMesh(NativeRendererHandle renderer, NativeMesh
         {
             Material = renderer.BeginMaterial(shape.Glow, shape.AlphaCutoff);
             return new NativeStreamTarget(renderer, Material, KHAOZ_ASSETS_STREAM_PARAMS);
+        }
+        if (stream == SceneUploadStream.GroundParams)
+        {
+            Ground = Ground with { Material = renderer.BeginGroundMaterial(shape.Ground!.Value) };
+            return new NativeStreamTarget(renderer, Ground.Material, KHAOZ_ASSETS_STREAM_PARAMS);
         }
         if (Mesh == 0) Mesh = renderer.BeginMesh(in shape);
         return new NativeStreamTarget(renderer, Mesh, stream switch
@@ -48,21 +59,44 @@ internal sealed class NativeStagedMesh(NativeRendererHandle renderer, NativeMesh
         });
     }
 
-    /// <summary>The scene owns both from here on.</summary>
-    internal void Forget() => Mesh = Material = 0;
+    internal void OpenLayers(int width, int height, int layers)
+    {
+        Ground = Ground with { Layers = renderer.BeginTextureArray(width, height, layers) };
+        (_width, _height, _texels) = (width, height, 0);
+    }
+
+    /// <summary>The texels of a level, behind the ones of every level opened before.</summary>
+    internal SceneUploadTarget OpenLevel(uint level)
+    {
+        var target = new NativeStreamTarget(renderer, Ground.Layers, KHAOZ_ASSETS_STREAM_TEXELS, _texels);
+        _texels += 4L * Math.Max(1, _width >> (int)level) * Math.Max(1, _height >> (int)level);
+        return target;
+    }
+
+    /// <summary>The scene owns the ground from here on.</summary>
+    internal void ForgetGround() => Ground = default;
+
+    /// <summary>The scene owns the mesh from here on, and its material where it took one.</summary>
+    internal void Forget(bool material)
+    {
+        Mesh = 0;
+        if (material) Material = 0;
+    }
 
     public void Dispose()
     {
         renderer.ReleaseAsset(Mesh);
         renderer.ReleaseAsset(Material);
-        Forget();
+        renderer.ReleaseAsset(Ground.Material);
+        renderer.ReleaseAsset(Ground.Layers);
+        (Mesh, Material, Ground) = (0, 0, default);
     }
 }
 
-internal sealed class NativeStreamTarget(NativeRendererHandle renderer, ulong asset, khaoz_assets_stream stream) : SceneUploadTarget
+internal sealed class NativeStreamTarget(NativeRendererHandle renderer, ulong asset, khaoz_assets_stream stream, long start = 0) : SceneUploadTarget
 {
     internal override void Write(byte[] bytes, int offset, int count) =>
-        renderer.WriteStaged(asset, stream, offset, bytes.AsSpan(offset, count));
+        renderer.WriteStaged(asset, stream, start + offset, bytes.AsSpan(offset, count));
 }
 
 internal sealed partial class NativeSceneAssets
@@ -103,7 +137,7 @@ internal sealed partial class NativeSceneAssets
             renderer.PublishMesh(staged.Mesh, key, material);
             KeepTextures(textures);
             var asset = new MeshAsset(staged.Mesh, material, textures, NativeResourceGap.None, WaterDomain: staged.HasWaterDomain);
-            staged.Forget();
+            staged.Forget(material: true);
             return asset;
         }
         catch

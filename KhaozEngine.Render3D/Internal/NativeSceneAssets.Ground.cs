@@ -71,6 +71,16 @@ internal sealed partial class NativeSceneAssets
         }
     }
 
+    /// <summary>Takes over the written material of an admitted upload under a slot.</summary>
+    internal void PublishGround(GroundSlot slot, NativeStagedMesh staged)
+    {
+        _grounds.EnsureCapacity(_grounds.Count + 1);
+        var ground = new GroundAsset(renderer) { Material = staged.Ground.Material, Albedo = staged.Ground.Layers };
+        renderer.PublishGroundMaterial(ground.Material, slot.Key, ground.Albedo);
+        _grounds.Add(slot, ground);
+        staged.ForgetGround();
+    }
+
     ulong CreateArray(in GroundImages images) => renderer.CreateTextureArray(images.Width, images.Height, images.Layers);
 
     // The unpublish refuses a wrong thread, so it runs before anything changes.
@@ -100,6 +110,13 @@ internal sealed partial class NativeSceneAssets
     MeshAsset BuildGroundMesh(MeshHandle handle, in MeshUpload upload, GroundSlot slot)
     {
         ulong material = _grounds.TryGetValue(slot, out var ground) ? ground.Material : 0;
+        if (upload.Staged is { } staged)
+        {
+            var asset = new MeshAsset(staged.Mesh, 0, [], NativeResourceGap.None);
+            renderer.PublishMesh(staged.Mesh, MeshKey(handle), material);
+            staged.Forget(material: false);
+            return asset;
+        }
         ulong mesh = renderer.CreateMesh(MeshKey(handle), material, upload.Streams.Vertices, upload.Streams.OutlineNormals,
             upload.Format, IndexBytes(in upload),
             slot.Splat ? khaoz_assets_program.KHAOZ_ASSETS_PROGRAM_GROUND_SPLAT : GroundProgram(upload.Program));

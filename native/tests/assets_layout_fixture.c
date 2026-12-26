@@ -158,6 +158,8 @@ KHAOZ_API uint32_t KHAOZ_CALL khaoz_test_assets_abi_layout(uint32_t member) {
         offsetof(khaoz_assets_staged_desc, texture),
         offsetof(khaoz_assets_staged_desc, material),
         offsetof(khaoz_assets_staged_desc, mesh),
+        offsetof(khaoz_assets_staged_desc, texture_array),
+        offsetof(khaoz_assets_staged_desc, ground_material),
         sizeof(khaoz_assets_write_desc),
         offsetof(khaoz_assets_write_desc, size),
         offsetof(khaoz_assets_write_desc, version),

@@ -679,9 +679,8 @@ frame already prepared and no-ops, which is exactly what its documented idempote
 native provider requirements, supported features and refusal details. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
 `FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one
-does. An admitted mesh with ground of its own still refuses the frame, and so does foliage that was published with a
-resource. See the [native packet contract](../native/README.md#render-domain) for raw
-frame inputs.
+does, and so does one with ground of its own. Foliage that was published with a resource still refuses the frame. See the
+[native packet contract](../native/README.md#render-domain) for raw frame inputs.
 
 **Resume after OS sleep/suspend (`OnResume`).** The frame `dt` is clamped to 0.1s (a spiral-of-death guard) and
 comes from a `Stopwatch`-style timer that does not reliably advance across an OS sleep/S3/hibernate, so a game

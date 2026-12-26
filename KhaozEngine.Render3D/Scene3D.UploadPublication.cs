@@ -97,6 +97,7 @@ public sealed partial class Scene3D
             ForgetWaterAndInteriorRelevance(mesh); _silhouetteRelevance.Forget(mesh);
             if (value.TileGroundMaterial >= 0)
             {
+                _nativeRenderer?.Assets.RetireGround(new(value.TileGroundMaterial, Splat: false), _retired);
                 _tileGroundMaterials[value.TileGroundMaterial] = null;
                 _freeUploadedGroundMaterials.Push(value.TileGroundMaterial);
             }

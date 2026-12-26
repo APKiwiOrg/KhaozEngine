@@ -34,6 +34,10 @@ void require_glow(std::span<const std::byte> bytes, uint64_t offset, const khaoz
                   std::array{field, field, field, field});
 }
 
+uint64_t level_bytes(const staged_image& image, uint32_t level) noexcept {
+    return packed_rgba8(std::max(image.width >> level, 1U), std::max(image.height >> level, 1U));
+}
+
 asset_failure incomplete(const staged_stream& stream) noexcept {
     return {KHAOZ_ERROR_INVALID_ARGUMENT,
             KHAOZ_ASSETS_REASON_INCOMPLETE,
@@ -73,31 +77,36 @@ void staged_asset_store::write(resource_token token, const khaoz_assets_write_de
         require_water_domain_header(
             water_domain_triangles(static_cast<uint32_t>(stream->size), KHAOZ_ASSETS_WATER_DOMAIN_BYTES), bytes,
             range.offset);
-    if (stream->name == KHAOZ_ASSETS_STREAM_PARAMS)
+    if (stream->name == KHAOZ_ASSETS_STREAM_PARAMS && asset_kind(token) == KHAOZ_ASSETS_MATERIAL)
         require_glow(bytes, range.offset, asset.material);
     if (stream->name == KHAOZ_ASSETS_STREAM_TEXELS)
-        write_texels(asset, range.offset, bytes);
+        write_texels(asset.image, range.offset, bytes);
     else
         gpu_.upload_buffer(stream->buffer.borrow(), static_cast<uint32_t>(range.offset), bytes);
     if (stream->name == KHAOZ_ASSETS_STREAM_VERTICES)
         asset.vertices.add(bytes);
     stream->written += bytes.size();
-    if (stream->name == KHAOZ_ASSETS_STREAM_TEXELS && stream->written == stream->size && asset.image_levels == 1)
+    if (stream->name == KHAOZ_ASSETS_STREAM_TEXELS && stream->written == stream->size && !asset.image.generates)
         assets_.erase(token);
 }
 
-void staged_asset_store::write_texels(const staged_asset& texture, uint64_t offset,
+void staged_asset_store::write_texels(const staged_image& image, uint64_t offset,
                                       std::span<const std::byte> bytes) const {
-    const auto row_bytes = uint64_t{texture.image_width} * texel_bytes;
+    uint64_t layer_bytes = 0;
+    for (uint32_t level = 0; level < image.written_levels; ++level)
+        layer_bytes += level_bytes(image, level);
     while (!bytes.empty()) {
-        const auto start = offset % row_bytes;
+        gfx::texture_region region{.width = 0, .height = 1, .array_layer = static_cast<uint32_t>(offset / layer_bytes)};
+        auto place = offset % layer_bytes;
+        for (; place >= level_bytes(image, region.mip_level); ++region.mip_level)
+            place -= level_bytes(image, region.mip_level);
+        const auto row_bytes = packed_rgba8(std::max(image.width >> region.mip_level, 1U), 1);
+        const auto start = place % row_bytes;
         const auto count = std::min<uint64_t>(bytes.size(), row_bytes - start);
-        gpu_.upload_texture(texture.image,
-                            {.width = static_cast<uint32_t>(count / texel_bytes),
-                             .height = 1,
-                             .x = static_cast<uint32_t>(start / texel_bytes),
-                             .y = static_cast<uint32_t>(offset / row_bytes)},
-                            bytes.first(static_cast<std::size_t>(count)));
+        region.width = static_cast<uint32_t>(count / texel_bytes);
+        region.x = static_cast<uint32_t>(start / texel_bytes);
+        region.y = static_cast<uint32_t>(place / row_bytes);
+        gpu_.upload_texture(image.texture, region, bytes.first(static_cast<std::size_t>(count)));
         offset += count;
         bytes = bytes.subspan(static_cast<std::size_t>(count));
     }
@@ -144,7 +153,7 @@ void staged_asset_store::submit(resource_token token, std::span<const resource_t
     std::vector<gfx::texture_handle> images;
     images.reserve(textures.size());
     for (const auto texture : textures)
-        images.push_back(complete(texture, KHAOZ_ASSETS_TEXTURE).image);
+        images.push_back(complete(texture, KHAOZ_ASSETS_TEXTURE).image.texture);
 
     const gfx::recorder record{gpu_.borrow(), transfer.commands.borrow()};
     record.begin();

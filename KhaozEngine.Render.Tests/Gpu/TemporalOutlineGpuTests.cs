@@ -1,6 +1,7 @@
 using System;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -138,7 +139,7 @@ namespace KhaozEngine.Tests.Gpu
             var region = new PixelRect(4, 4, W - 4, H - 4);
             var flips = new FlipCounter(W, H, region);
             byte[] last = Array.Empty<byte>();
-            using (var fx = new TemporalFixture(W, H, s => Setup(stage, s, AntiAliasing.Temporal)))
+            using (var fx = new TemporalFixture(W, H, s => Setup(stage, s, AntiAliasing.Temporal), renderer: RendererKind.Managed))
             {
                 fx.Frames(Warm, (s, _) => Draw(stage, s));
                 for (int i = 0; i < Measured; i++)
@@ -150,7 +151,7 @@ namespace KhaozEngine.Tests.Gpu
             }
 
             byte[] fxaa;
-            using (var plain = new TemporalFixture(W, H, s => Setup(stage, s, AntiAliasing.Fxaa)))
+            using (var plain = new TemporalFixture(W, H, s => Setup(stage, s, AntiAliasing.Fxaa), renderer: RendererKind.Managed))
             {
                 fxaa = plain.Frame((s, _) => Draw(stage, s));
                 Assert.False(plain.Scene.TemporalOutlineBuiltForTests, "FXAA must run the chain's own outline and build nothing");

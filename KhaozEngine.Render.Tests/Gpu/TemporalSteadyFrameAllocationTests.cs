@@ -43,7 +43,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture targetTexture = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 160, 90, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
-            using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off });
+            using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Managed);
             scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
             scene.Post.Quality.AntiAliasing = AntiAliasing.Temporal;
             scene.Post.Temporal.Upscale = TemporalUpscale.Quality;

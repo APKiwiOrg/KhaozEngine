@@ -62,7 +62,7 @@ public sealed class WaterPipelineIsolationTests
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         Assert.DoesNotContain(factory.ShaderRequests, r => Triangle(r.ProgramId));
         scene.Post.Starfield = false;
         scene.Post.Water.SwellAmplitude = 0;
@@ -82,7 +82,7 @@ public sealed class WaterPipelineIsolationTests
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Hdr.Enabled = false;
         scene.Post.Water.GridMode = WaterGridMode.Clipmap;
         scene.Begin();
@@ -264,7 +264,7 @@ public sealed class WaterPipelineIsolationTests
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         WaterOpticsHandle triangle = scene.LoadWaterOpticsTriangles(WaterOpticsTriangleResourceTests.Field());
         void Prepare(WaterGridMode mode)

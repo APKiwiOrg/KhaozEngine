@@ -35,7 +35,7 @@ public sealed class PointShadowAllocationTests
         using IGpuFramebuffer target = factory.CreateFramebuffer(null, targetTexture);
         // The key light's own atlas is not what this measures, and leaving it off keeps its per-frame work out of
         // the reading.
-        using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off });
+        using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Managed);
         MeshHandle mesh = scene.LoadMesh(MeshPrimitives.Box(1f));
         Vector3 eye = scene.Camera.Eye;
 

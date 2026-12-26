@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 
@@ -120,7 +121,7 @@ namespace KhaozEngine.Tests.Gpu
             StaticTravel? stats = travel ? new StaticTravel() : null;
             float nearest = float.MaxValue;
             var steps = new bool[Measured];
-            using (var fx = new TemporalFixture(w, h, s => field.Setup(s, preset)))
+            using (var fx = new TemporalFixture(w, h, s => field.Setup(s, preset), renderer: RendererKind.Managed))
             {
                 Vector3 origin = default;
                 for (int n = 0; n < Warm + Measured; n++)

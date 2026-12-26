@@ -118,7 +118,7 @@ public sealed class WaterOpticsTriangleResourceTests
             [new(new(0, 0, 0), new(2, 0, 0), new(2, 0, 2)), new(new(0, 0, 0), new(2, 0, 2), new(0, 0, 2))],
             [new(Vector2.Zero, new(1, 2)), new(new(1, 0), new(2))]);
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Water.SwellAmplitude = 0;
         WaterOpticsHandle handle = scene.LoadWaterOpticsTriangles(field);
         var binding = new WaterOpticsBinding(handle, Vector3.Zero, new(2));
@@ -185,8 +185,8 @@ public sealed class WaterOpticsTriangleResourceTests
     {
         using var device = new FakeGpuDevice();
         var output = new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm);
-        using var first = new Scene3D(device, output);
-        using var second = new Scene3D(device, output);
+        using var first = new Scene3D(device, output, renderer: RendererKind.Managed);
+        using var second = new Scene3D(device, output, renderer: RendererKind.Managed);
         first.Post.Water.SwellAmplitude = second.Post.Water.SwellAmplitude = 0;
         WaterOpticsTriangleField field = Field();
         WaterOpticsHandle old = first.LoadWaterOpticsTriangles(field);
@@ -212,7 +212,7 @@ public sealed class WaterOpticsTriangleResourceTests
         h.Settings.SwellSteepness = 1;
         h.Settings.SwellAmplitude = 1;
         Assert.Throws<ArgumentException>(h.Prepare);
-        using var scene = new Scene3D(h.Device, h.Targets.ColorDepthFB.Outputs);
+        using var scene = new Scene3D(h.Device, h.Targets.ColorDepthFB.Outputs, renderer: RendererKind.Managed);
         scene.Post.Water.SwellAmplitude = 0;
         WaterOpticsHandle handle = scene.LoadWaterOpticsTriangles(Field(partial: true));
         var binding = new WaterOpticsBinding(handle, Vector3.Zero, new(2));

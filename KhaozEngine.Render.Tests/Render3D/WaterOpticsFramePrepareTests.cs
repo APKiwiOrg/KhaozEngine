@@ -21,7 +21,7 @@ public sealed class WaterOpticsFramePrepareTests
         internal Host(int maxMsaaSampleCount = 1)
         {
             Device = new FakeGpuDevice(maxMsaaSampleCount: maxMsaaSampleCount);
-            Scene = new Scene3D(Device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+            Scene = new Scene3D(Device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
             Scene.Post.Starfield = false;
             Scene.Post.RenderScale = RenderScale.MatchViewport;
             Scene.Post.Water.SwellAmplitude = 0f;
@@ -95,7 +95,7 @@ public sealed class WaterOpticsFramePrepareTests
     {
         using var device = new FakeGpuDevice(maxMsaaSampleCount: 4);
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         scene.Post.RenderScale = RenderScale.MatchViewport;
         scene.Begin();
@@ -143,7 +143,7 @@ public sealed class WaterOpticsFramePrepareTests
     public void NonGridRenderOriginRevalidatesTheAbsoluteAdmissionAtPreparation()
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Starfield = false;
         scene.Post.RenderScale = RenderScale.MatchViewport;
         scene.Post.Water.SwellAmplitude = 0f;

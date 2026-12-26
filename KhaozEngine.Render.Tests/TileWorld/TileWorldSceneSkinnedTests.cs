@@ -155,7 +155,7 @@ public sealed class TileWorldSceneSkinnedTests
             _targetTexture = Factory.CreateTexture(GpuTextureDescription.Texture2D(
                 32, 24, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _target = Factory.CreateFramebuffer(null, _targetTexture);
-            Scene = new Scene3D(device, _target.Outputs);
+            Scene = new Scene3D(device, _target.Outputs, renderer: RendererKind.Managed);
             // These seam tests inspect the CPU-skinned model instance upload. The live default uses GPU skinning.
             Scene.UseGpuSkinning = false;
             Scene.Post.Starfield = false;

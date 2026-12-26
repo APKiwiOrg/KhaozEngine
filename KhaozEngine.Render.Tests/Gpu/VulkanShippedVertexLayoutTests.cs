@@ -28,7 +28,7 @@ namespace KhaozEngine.Tests.Gpu
             FakeGraphicsPipelineRequest request;
             if (id == "water.bounded")
             {
-                using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+                using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
                 CaptureBoundedWaterPipeline(scene);
                 var factory = (FakeGpuResourceFactory)device.Factory;
                 request = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == id);
@@ -102,7 +102,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuTexture target = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 64, 64, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget));
             using IGpuFramebuffer framebuffer = factory.CreateFramebuffer(null, target);
-            using var scene = new Scene3D(device, framebuffer.Outputs);
+            using var scene = new Scene3D(device, framebuffer.Outputs, renderer: RendererKind.Managed);
             CaptureBoundedWaterPipeline(scene);
             var bounded = Assert.Single(factory.GraphicsPipelines, p => p.ProgramId == "water.bounded");
             Assert.Equal(2, bounded.Description.ResourceLayouts.Length);

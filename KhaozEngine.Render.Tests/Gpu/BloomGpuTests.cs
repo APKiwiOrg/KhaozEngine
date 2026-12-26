@@ -33,7 +33,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             using IGpuCommandList cl = f.CreateCommandList();
 
             Assert.False(scene.Post.Bloom.Enabled, "bloom defaults to off");
@@ -65,7 +65,7 @@ namespace KhaozEngine.Tests.Gpu
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             using IGpuCommandList cl = f.CreateCommandList();
 
             // Off initially: nothing allocated.

@@ -44,7 +44,7 @@ namespace KhaozEngine.Tests.Render3D
             IGpuTexture colour = factory.CreateTexture(GpuTextureDescription.Texture2D(
                 16, 16, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             IGpuFramebuffer target = factory.CreateFramebuffer(null, colour);
-            return new Scene3D(device, target.Outputs);
+            return new Scene3D(device, target.Outputs, renderer: RendererKind.Managed);
         }
 
         // A one-bone rig WITH a skeleton, which is what the compose step requires. SkinnedMeshBuilder's tubes carry

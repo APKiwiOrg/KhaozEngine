@@ -125,7 +125,7 @@ public sealed class ShadowLayoutReplacementTests
                 ShadowMapResolution = 2048,
                 ShadowCascadeCount = 3,
             };
-            _scene = new Scene3D(Device, _target.Outputs, Settings);
+            _scene = new Scene3D(Device, _target.Outputs, Settings, renderer: RendererKind.Managed);
         }
 
         internal RecordingGpuDevice Device { get; }

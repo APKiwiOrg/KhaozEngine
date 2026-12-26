@@ -28,7 +28,7 @@ namespace KhaozEngine.Tests.Gpu
             using IGpuFramebuffer displayFb = gd.Factory.CreateFramebuffer(null, display);
             using IGpuFramebuffer captureFb = gd.Factory.CreateFramebuffer(null, capture);
             using IGpuCommandList cl = gd.Factory.CreateCommandList();
-            using var scene = new Scene3D(gd, displayFb.Outputs);
+            using var scene = new Scene3D(gd, displayFb.Outputs, renderer: RendererKind.Managed);
             scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
             scene.Post.UseSmoothPreset();
             scene.Post.Bloom.Enabled = true;

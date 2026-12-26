@@ -191,7 +191,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new KhaozEngine.Tests.Gpu.FakeGpuDevice();
             using var scene = new Scene3D(device, new KhaozEngine.Gpu.GpuOutputDescription(null,
-                KhaozEngine.Gpu.GpuPixelFormat.R8G8B8A8UNorm));
+                KhaozEngine.Gpu.GpuPixelFormat.R8G8B8A8UNorm), renderer: KhaozEngine.Gpu.RendererKind.Managed);
             var limb = new SkinnedLimb(scene, 0.2f, 1f, 4, 6, 3, Writhe);
             scene.UnloadSkinnedMesh(limb.Handle);
 
@@ -209,7 +209,7 @@ namespace KhaozEngine.Tests.Render3D
         {
             using var device = new KhaozEngine.Tests.Gpu.FakeGpuDevice();
             using var scene = new Scene3D(device, new KhaozEngine.Gpu.GpuOutputDescription(null,
-                KhaozEngine.Gpu.GpuPixelFormat.R8G8B8A8UNorm));
+                KhaozEngine.Gpu.GpuPixelFormat.R8G8B8A8UNorm), renderer: KhaozEngine.Gpu.RendererKind.Managed);
             var limb = new SkinnedLimb(scene, 0.2f, 1f, 4, 6, 3, Writhe);
             SkinnedMeshHandle view = scene.CreateSkinnedMeshView(limb.Handle, new uint[] { 0, 1, 2 });
 

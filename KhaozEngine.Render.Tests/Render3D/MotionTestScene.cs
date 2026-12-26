@@ -25,7 +25,7 @@ internal sealed class MotionTestScene : IDisposable
         _colour = _device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         Target = _device.Factory.CreateFramebuffer(null, _colour);
-        Scene = new Scene3D(_device, Target.Outputs);
+        Scene = new Scene3D(_device, Target.Outputs, renderer: RendererKind.Managed);
         // Keep the resolve used by the motion allocation checks on Display.
         Scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
         Scene.Post.Starfield = false;

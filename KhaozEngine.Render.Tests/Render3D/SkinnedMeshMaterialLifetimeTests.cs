@@ -177,7 +177,7 @@ public sealed class SkinnedMeshMaterialLifetimeTests
         {
             _device = new FakeGpuDevice();
             Factory = (FakeGpuResourceFactory)_device.Factory;
-            Scene = new Scene3D(_device, Outputs);
+            Scene = new Scene3D(_device, Outputs, renderer: RendererKind.Managed);
         }
 
         internal FakeGpuResourceFactory Factory { get; }

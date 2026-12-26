@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Linq;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 
 namespace KhaozEngine.Tests.Gpu
@@ -51,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
         internal float ConvergedMedianConfidence => _convergedConfidence ??= Timed(() =>
         {
             using var fx = new TemporalFixture(W, H, FenceSetup(AntiAliasing.Temporal,
-                TemporalUpscale.UltraPerformance));
+                TemporalUpscale.UltraPerformance), renderer: RendererKind.Managed);
             fx.Frames(ConvergedWarm, (s, n) => _fence.Draw(s, n * SlowPan));
             var history = fx.Scene.TemporalHistory;
             float[] state = TemporalTextureIo.Read(fx.Device, history.Confidence(history.WriteIndex));

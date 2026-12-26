@@ -27,12 +27,12 @@ public sealed class TemporalFixture : IDisposable
 
     /// <summary>A fixture presenting at <paramref name="displayWidth"/> x <paramref name="displayHeight"/>.
     /// <paramref name="setup"/> runs once after the defaults. Temporal rendering stays off unless it asks.</summary>
-    public TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null)
-        : this(displayWidth, displayHeight, setup, null) { }
+    public TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup = null, RendererKind? renderer = null)
+        : this(displayWidth, displayHeight, setup, null, renderer: renderer) { }
 
     // An injected device is borrowed. The caller keeps it alive until this fixture finishes disposing.
     internal TemporalFixture(int displayWidth, int displayHeight, Action<Scene3D>? setup, IGpuDevice? device,
-        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false)
+        TemporalSubmittedPrograms? submittedPrograms = null, bool recordProgramSets = false, RendererKind? renderer = null)
     {
         Device = device ?? (_ownedGpu = GpuDeviceContext.CreateHeadless()).GpuDevice;
         if (submittedPrograms is not null) Device = submittedPrograms.Record(Device, recordSets: recordProgramSets);
@@ -42,7 +42,7 @@ public sealed class TemporalFixture : IDisposable
         _commands = f.CreateCommandList();
         DisplayWidth = displayWidth;
         DisplayHeight = displayHeight;
-        Scene = new Scene3D(Device, Target.Outputs, keepNativeUploads: SkinnedFixturePreview.Traces);
+        Scene = new Scene3D(Device, Target.Outputs, renderer: renderer, keepNativeUploads: SkinnedFixturePreview.Traces);
         ApplyDefaults(Scene);
         setup?.Invoke(Scene);
     }

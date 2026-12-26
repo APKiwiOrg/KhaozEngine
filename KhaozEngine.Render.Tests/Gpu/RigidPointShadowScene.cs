@@ -282,7 +282,7 @@ public sealed class RigidPointShadowScene : IDisposable
 
         Head CreateHead()
         {
-            var head = new Head(new Scene3D(gpu, _framebuffer.Outputs, keepNativeUploads: true));
+            var head = new Head(new Scene3D(gpu, _framebuffer.Outputs, renderer: RendererKind.Managed, keepNativeUploads: true));
             head.Skin = head.Scene.LoadSkinnedMesh(head.Tube);
             head.Bent = SkinnedPointShadowScene.BentPose(head.Tube);
             Scene3D scene = head.Scene;

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Numerics;
 using KhaozEngine.Primitives;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 
@@ -149,7 +150,7 @@ namespace KhaozEngine.Tests.Gpu
                     phase);
             else
             {
-                using var fx = new TemporalFixture(W, H, s => { scene.Setup(s, preset); Detail(s); });
+                using var fx = new TemporalFixture(W, H, s => { scene.Setup(s, preset); Detail(s); }, renderer: RendererKind.Managed);
                 fx.Scene.TemporalHistory.CaptureDetailPathForTests = true;
                 fx.SkipPhases(phase);
                 fx.Frames(first, scene.Draw);

@@ -16,7 +16,7 @@ public sealed class TargetOutlineApiTests
     public void Group_collects_parts_and_Begin_invalidates_the_previous_frame()
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, Outputs);
+        using var scene = new Scene3D(device, Outputs, renderer: RendererKind.Managed);
         MeshHandle mesh = scene.LoadMesh(MeshPrimitives.Box(1f));
 
         scene.Begin();
@@ -42,8 +42,8 @@ public sealed class TargetOutlineApiTests
     {
         using var deviceA = new FakeGpuDevice();
         using var deviceB = new FakeGpuDevice();
-        using var sceneA = new Scene3D(deviceA, Outputs);
-        using var sceneB = new Scene3D(deviceB, Outputs);
+        using var sceneA = new Scene3D(deviceA, Outputs, renderer: RendererKind.Managed);
+        using var sceneB = new Scene3D(deviceB, Outputs, renderer: RendererKind.Managed);
         MeshHandle mesh = sceneB.LoadMesh(MeshPrimitives.Box(1f));
         sceneA.Begin();
         sceneB.Begin();
@@ -58,7 +58,7 @@ public sealed class TargetOutlineApiTests
     public void Group_keeps_its_occlusion_and_defaults_to_scene_depth()
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, Outputs);
+        using var scene = new Scene3D(device, Outputs, renderer: RendererKind.Managed);
         scene.Begin();
 
         MeshOutlineGroup occluded = scene.BeginMeshOutline(Color.White, 1.25f);
@@ -79,7 +79,7 @@ public sealed class TargetOutlineApiTests
     public void Pixel_width_outside_the_supported_range_is_rejected(float widthPixels)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, Outputs);
+        using var scene = new Scene3D(device, Outputs, renderer: RendererKind.Managed);
         scene.Begin();
 
         Assert.Throws<ArgumentOutOfRangeException>(() =>

@@ -357,7 +357,7 @@ public sealed class WaterVolumeLayoutTests
         using var device = new FakeGpuDevice(capabilityOverride: new GpuCapabilities(false, true)
         { MaxFragmentStorageBuffers = reported });
         LitReceiverNotSupportedException error = Assert.Throws<LitReceiverNotSupportedException>(() =>
-            new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm)));
+            new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed));
         Assert.IsAssignableFrom<NotSupportedException>(error);
         Assert.Equal(LitReceiverRefusal.FragmentStorageBufferLimitInsufficient, error.Reason);
         Assert.Equal(3, error.RequiredCount);

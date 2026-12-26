@@ -315,7 +315,7 @@ public sealed class CompiledShaderFactoryConstructionTests
         device.BeforeWaitForIdle = () => throw drainRefusal;
 
         Assert.Same(refusal, Assert.Throws<InvalidOperationException>(() =>
-            new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm))));
+            new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed)));
         Assert.True(Assert.IsType<FakeTexture>(modelWhite).Disposed);
     }
 

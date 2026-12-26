@@ -193,7 +193,7 @@ public sealed class SkinnedTargetOutlineApiTests
         SceneHarness()
         {
             _device = new FakeGpuDevice();
-            Scene = new Scene3D(_device, Outputs);
+            Scene = new Scene3D(_device, Outputs, renderer: RendererKind.Managed);
         }
 
         public static SceneHarness Create() => new();

@@ -109,7 +109,7 @@ public sealed class TileWorldViewWaterOpticsRefusalTests
     public void UncertifiedDisplacementWithdrawsWaterAndKeepsTerrain(bool explicitLook)
     {
         // Real scene padding: FFT water has no certified displacement envelope, through the look or its default.
-        using var scene = new Scene3D(new FakeGpuDevice(), new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(new FakeGpuDevice(), new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         WaterLook? look = explicitLook ? new WaterLook { WaveSource = WaterWaveSource.FftOcean, SwellAmplitude = 0f } : null;
         if (!explicitLook) scene.Post.Water.WaveSource = WaterWaveSource.FftOcean;
         var grassOnly = new RegionCoord(3, 0);

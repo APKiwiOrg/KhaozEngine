@@ -74,7 +74,7 @@ public sealed class WaterColumnSettingsTests
     public void DrawWaterRejectsInvalidResolvedColumnInputs(bool enabled, bool useLook)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         WaterSettings settings = scene.Post.Water;
         settings.WaterColumnLight = useLook ? !enabled : enabled;
         WaterLook? look = useLook ? new WaterLook { WaterColumnLight = enabled } : null;
@@ -135,7 +135,7 @@ public sealed class WaterColumnSettingsTests
     public void ClarityBelowOneMillimetreIsRejectedBeforeEnqueue(bool enabled, bool useLook)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         WaterSettings settings = scene.Post.Water;
         settings.WaterColumnLight = useLook ? !enabled : enabled;
         WaterLook? look = useLook ? new WaterLook { WaterColumnLight = enabled } : null;
@@ -175,7 +175,7 @@ public sealed class WaterColumnSettingsTests
     public void DrawWaterAcceptsRgbEndpointsAndIgnoresAlpha(float alpha)
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Water.WaterColumnLight = true;
         scene.Post.Water.WaterColor = new Color(0f, 1f, 0f, alpha);
         scene.DrawWater(new WaterPlane(0f, 0f, 0f, 1f));
@@ -188,7 +188,7 @@ public sealed class WaterColumnSettingsTests
     public void DrawWaterValidLookOverridesInvalidSceneValues()
     {
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         scene.Post.Water.WaterColumnLight = true;
         scene.Post.Water.WaterColor = new Color(float.NaN, float.PositiveInfinity, -0.01f);
         scene.Post.Water.Clarity = float.NaN;

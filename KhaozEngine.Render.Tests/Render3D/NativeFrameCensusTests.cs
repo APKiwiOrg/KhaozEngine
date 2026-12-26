@@ -65,6 +65,7 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
     [InlineData(Feature.PointLights)]
     [InlineData(Feature.PointShadows)]
     [InlineData(Feature.Trails)]
+    [InlineData(Feature.DepthLines)]
     [InlineData(Feature.Transition)]
     [InlineData(Feature.InteriorCut)]
     [InlineData(Feature.DebugView)]
@@ -275,6 +276,9 @@ public sealed class NativeFrameCensusTests(ITestOutputHelper output)
                 break;
             case Feature.Trails:
                 scene.DrawTrail([new(Vector3.Zero, .25f, 1), new(Vector3.UnitX, .25f, 1)], TrailStyle.Default);
+                break;
+            case Feature.DepthLines:
+                scene.DebugWireSphere(Vector3.Zero, 1, Color.White);
                 break;
             case Feature.Transition:
                 var blink = new HardBlink();

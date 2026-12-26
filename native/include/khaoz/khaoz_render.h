@@ -153,7 +153,7 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_DEBUG_SETTINGS = 7,
     KHAOZ_RENDER_BLOCK_TRANSITION_SETTINGS = 8,
     KHAOZ_RENDER_BLOCK_REQUIRED_FEATURES = 9,
-    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10,
+    KHAOZ_RENDER_BLOCK_DISPLAY_LINES = 10, /* khaoz_render_line_vertex pairs, drawn unjittered on the host. */
     KHAOZ_RENDER_BLOCK_SHADOW_CAPTURE = 11,
     KHAOZ_RENDER_BLOCK_POINT_LIGHTS = 12,
     KHAOZ_RENDER_BLOCK_POINT_CLUSTER_VIEW = 13,
@@ -183,8 +183,8 @@ enum khaoz_render_block_kind {
     KHAOZ_RENDER_BLOCK_SILHOUETTES = 37,
     KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS = 38,
     KHAOZ_RENDER_BLOCK_OUTLINE_PARTS = 39,
-    KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples. */
-    KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs. */
+    KHAOZ_RENDER_BLOCK_DISPLAY_FILLS = 40, /* khaoz_render_line_vertex triples, drawn unjittered on the host. */
+    KHAOZ_RENDER_BLOCK_DEPTH_LINES = 41,   /* khaoz_render_line_vertex pairs, drawn with the jitter of the scene. */
     KHAOZ_RENDER_BLOCK_OUTLINE_BONES = 60,
     KHAOZ_RENDER_BLOCK_WATER_SURFACES = 61,
     KHAOZ_RENDER_BLOCK_INTERIOR_CUT = 62,
@@ -1189,7 +1189,7 @@ typedef struct khaoz_render_required_features {
     uint64_t bits;
 } khaoz_render_required_features;
 
-/* Paired vertices in render-relative space using the unjittered frame view-projection. */
+/* A vertex in render-relative space. The block that carries it says how vertices group and which matrix applies. */
 typedef struct khaoz_render_line_vertex {
     float position[3];
     float color[4];

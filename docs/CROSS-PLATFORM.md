@@ -695,14 +695,21 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 ### Native 3D renderer checks
 
 The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
-then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
-explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
-default would choose Managed on such devices. Golden bakes explicitly select Managed.
+then its default, `Native`. A device without a native GPU token takes the managed renderer. Golden bakes select
+`Managed` by name.
 
-The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
-C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection.
+The ordinary jobs set no `KE_RENDERER`, so the Linux Vulkan, Windows Vulkan and Metal suites draw with the native
+renderer. A Direct3D 11 device has no native token, so that leg is the one full suite of the managed renderer.
+Removing that backend needs a new home for the suite, or removes managed 3D with it.
+
+A test names the managed renderer only when it reads managed objects, is one arm of a paired row or tests the choice.
+`scripts/managed-renderer-tests.txt` lists each such file with its number of mentions, and
+`scripts/check-managed-renderer-tests.py` fails CI on a mention that is not listed.
+
+The workflow's `renderer` input adds to or replaces the ordinary suite. `managed`, its default, runs the ordinary
+suite alone. `native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs,
+all on the C++ providers. `both` runs the two, and the weekly schedule runs `both`. `vulkanImplementation`,
+`metalImplementation` and `renderTestFilter` still apply to the ordinary suite's selection.
 
 Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
 that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
@@ -2320,7 +2327,7 @@ against 98 without it (run `51439446144`), and the longest shard already takes a
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
 a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
 legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
-when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
+on the weekly schedule and when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 

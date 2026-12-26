@@ -732,17 +732,33 @@ in `OnPrepareWorld`, leaving
 frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
-**3D renderer selection.** `GameAppOptions.Renderer` or a `RendererKind` passed to `Render3DSurface`
-takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
-unrecognized values are logged once and ignored. The engine defaults to `Managed` today. A device without
-a native GPU token refuses an explicit `Native` request. If the engine default changes to `Native`, such
-devices will use `Managed` and log the reason once. `GameApp3D.CreatePreview` uses the app's renderer.
-Standalone previews without an explicit renderer and snapshots use the environment and engine default.
-See the [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+**3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,
+which the C++ Vulkan and Metal backends carry. A device without one, such as Direct3D 11 or a test double, draws with
+the managed renderer and logs that once per process. `GameAppOptions.Renderer`, or a `RendererKind` passed to
+`Render3DSurface`, takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
+unrecognized values are logged once and ignored. A device without a native token refuses an explicit `Native`
+request. `GameApp3D.CreatePreview` uses the app's renderer. Standalone previews without an explicit renderer and
+snapshots use the environment and the default. See the
+[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
 
-A custom host queues draws and calls `PrepareFrame(width, height)` before opening the frame command list.
-After native 3D recording, bind the window framebuffer again before recording subsequent passes on the list.
-`GameApp3D` and `Render3DSurface` handle those steps in their normal frame flow.
+#### Moving to the native renderer
+
+A game that names no renderer draws with the native one after it repins. To go back, set
+`GameAppOptions.Renderer = RendererKind.Managed` or `KE_RENDERER=managed`. The option covers `GameApp3D`, its surface
+and `CreatePreview`. A `Render3DSurface` or `Render3DPreview` the game builds itself takes the renderer as a
+constructor argument. `Render3DSnapshot` captures have no argument, so only the variable reaches them. Check these
+differences before repinning:
+
+- A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
+- A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
+- A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
+- A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
+  prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
+  window framebuffer again before recording later passes on the list. `GameApp3D` and `Render3DSurface` do both.
+- A host that wraps the command list or the framebuffer in a class of its own has no native token to pass, so the
+  draw is refused with `HostTokenUnavailable`. A wrapped GPU device has none either and draws managed.
+- `Scene3D.PassObserver` reports only the scene begin. `PassTimingsMs` is filled.
+- Equipment coverage reports `CoverageFailureCode.UnsupportedAdapter`.
 
 A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground

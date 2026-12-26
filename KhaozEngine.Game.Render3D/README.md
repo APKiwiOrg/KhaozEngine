@@ -3,7 +3,9 @@
 The 3D integration for `KhaozEngine.Game`, split out so a 2D game pulls **no 3D renderer**. Three pieces:
 
 - **`GameApp3D : GameApp`** - a `GameApp` that builds a `Render3DSurface` and drives the 3D pass across the frame's
-  two phases, before the 2D HUD. Subclass it and override `OnDraw3D(Scene3D)`.
+  two phases, before the 2D HUD. Subclass it and override `OnDraw3D(Scene3D)`. The scene draws with the
+  [native renderer by default](../KhaozEngine.Render3D/README.md#renderer-selection), and
+  `GameAppOptions.Renderer = RendererKind.Managed` is the way back.
   - In `OnPrepareWorld` (the pre-record phase, before the frame's command list opens): `Scene.BeginFrame(frame.Submission)` ->
     `OnDraw3D(Scene)` -> `Scene.PrepareFrame(frame.Width, frame.Height)`, the viewport-aware form that also
     prepares bound optical water. The existing window owner commits coverage history only after its successful

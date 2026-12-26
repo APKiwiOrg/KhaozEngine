@@ -17,20 +17,19 @@ The [shader guide](../docs/SHADERS.md#engine-programs) lists the bundled Render3
 
 ### Renderer selection
 
-The experimental native renderer is tested on headless C++ Vulkan and Metal devices. An internal
-windowed Vulkan fixture supplies native device, command list and framebuffer tokens for presentation
-tests. `GameApp3D` forwards `GameAppOptions.Renderer` to `Render3DSurface` for use when a windowed C++
-provider is available.
+The native renderer draws 3D by default, through the C++ Vulkan and Metal devices. It needs a native token from the
+GPU device. A device without one, such as Direct3D 11 or a test double, draws with the managed renderer and logs
+that once per process. This selection is separate from the GPU backend choice.
 
 An explicit `KhaozEngine.Gpu.RendererKind` wins, followed by `KE_RENDERER=managed|native` (case-insensitive).
-An unrecognized value is ignored and logged once per process. The default today is `Managed`. If the engine
-default is changed to `Native`, devices without a native GPU token use `Managed` and log that choice once
-per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
-a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
-GPU backend. The scene keeps its renderer for its lifetime.
+An unrecognized value is ignored and logged once per process. `RendererKind.Managed` and `KE_RENDERER=managed` are
+the way back to the managed renderer. An explicit `Native` request on a device without a token raises
+`NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the GPU backend. The scene
+keeps its renderer for its lifetime.
 `GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
 an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
-and the engine default.
+and the default. The [consumer guide](../docs/USING-KHAOZENGINE.md#moving-to-the-native-renderer) lists what a game
+sees differently.
 
 `GameApp3D` includes its selected renderer in the crash report. Native refusal messages also include
 the feature, asset kind and field, program identifiers and native reason code when available.

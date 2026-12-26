@@ -34,6 +34,28 @@ public sealed class GltfDecodeBudget
     }
     internal void StopObserving(IGltfDecodeReservationObserver observer)
     { lock (_shared.Gate) { if (ReferenceEquals(_observer, observer)) _observer = null; } }
+    internal IDisposable? ObserveTemporary(long bytes)
+    {
+        lock (_shared.Gate)
+        {
+            if (_observer is not { } observer) return null;
+            observer.Reserve(bytes);
+            return new ObservedTemporary(_shared, observer, bytes);
+        }
+    }
+    sealed class ObservedTemporary(Shared shared, IGltfDecodeReservationObserver observer, long bytes) : IDisposable
+    {
+        bool _released;
+        public void Dispose()
+        {
+            lock (shared.Gate)
+            {
+                if (_released) return;
+                _released = true;
+                observer.Release(bytes);
+            }
+        }
+    }
     public GltfDecodeLimits Limits { get; }
     public long RemainingBytes { get { lock (_shared.Gate) return Limits.MaxPeakBytes - _shared.Owned - _shared.Temporary; } }
     public long PeakBytes { get { lock (_shared.Gate) return _shared.Peak; } }

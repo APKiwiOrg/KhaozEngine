@@ -95,6 +95,7 @@ public sealed class GltfDecodeAdmission
         long remaining = budget.RemainingBytes;
         if (DemandDiagnostics.Check(budget.DemandIdentity, "GltfDecodeAdmission.MaxPeakBytes.1", "MaxPeakBytes", budget.Limits.MaxPeakBytes - remaining, metadata, budget.Limits.MaxPeakBytes, metadata > remaining, CapacityDemandLifetime.Transient, allowanceSource: budget.Limits)) return new(false, metadata, capacity: new(nameof(GltfDecodeLimits.MaxPeakBytes),
             (decimal)budget.Limits.MaxPeakBytes - remaining + metadata, budget.Limits.MaxPeakBytes));
+        using var observedMetadata = budget.ObserveTemporary(metadata);
         using var json = JsonDocument.Parse(jsonBytes, new JsonDocumentOptions { AllowDuplicateProperties = false });
         JsonElement root = json.RootElement;
         if (root.GetProperty("asset").GetProperty("version").GetString() != "2.0")

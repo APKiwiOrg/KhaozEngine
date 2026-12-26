@@ -1,12 +1,16 @@
 using System;
 using System.Buffers.Binary;
+using System.Linq;
 using KhaozEngine.MapDoc.Render3D;
+using KhaozEngine.MapDoc.Scene;
 using KhaozEngine.Render2D;
 using KhaozEngine.Render3D;
 using Xunit;
+using static KhaozEngine.Tests.CapacityDemandProbe;
 
 namespace KhaozEngine.Tests.MapDoc;
 
+[Collection("AllocSensitive")]
 public sealed class MapDecodeAdmissionTests
 {
     [Theory]
@@ -101,6 +105,76 @@ public sealed class MapDecodeAdmissionTests
         Assert.Equal(0, budget.PeakBytes);
         Assert.Throws<ArgumentOutOfRangeException>(() => budget.ReleaseOwned(1));
         Assert.False(budget.TryReserve(long.MaxValue, 1));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Issue", "1649")]
+    public void Measure_FundsObservedMetadataWithoutChangingTheDecodeAllowance(bool unsupported)
+    {
+        byte[] glb = unsupported ? NativeRenderAssetFixtures.UnsupportedTexture("emissiveTexture", "corrupt")
+            : NativeRenderAssetFixtures.Glb("instanced");
+        long limit = unsupported ? new GltfDecodeLimits().MaxPeakBytes : GltfDecodeAdmission.Measure(glb, new(new())).PeakBytes;
+        var budget = new GltfDecodeBudget(new(MaxPeakBytes: limit));
+        var observer = new MetadataObserver();
+        Assert.True(budget.Observe(observer));
+        if (unsupported)
+            Assert.Equal(GltfDecodeStatus.Unsupported, Assert.Throws<GltfDecodeRefusal>(() => GltfDecodeAdmission.Measure(glb, budget)).Status);
+        else
+            Assert.True(GltfDecodeAdmission.Measure(glb, budget).Allowed);
+        Assert.True(observer.Peak > 0);
+        Assert.Equal(0, observer.Active);
+        Assert.Equal(limit, budget.RemainingBytes);
+        Assert.Equal(0, budget.PeakBytes);
+    }
+
+    [Fact]
+    [Trait("Issue", "1649")]
+    public void ResidencyDecode_AdmitsMetadataInTheMeasurementScope()
+    {
+        using var fixture = ResidencyFixture.Placement();
+        var state = fixture.State(ResidencyFixture.Window());
+        var scheduler = new ResidencyScheduler();
+        using var probe = new CapacityDemandProbe();
+        using var residency = new MapRenderResidency(state, new ResidencyDevice(), null, scheduler);
+        residency.ObserveBuildChargeForTests = (live, held) => Assert.InRange(live, 0, held);
+        ResidencyFixture.Complete(residency, scheduler);
+        var measurements = probe.Events.Where(row => Read<string>(row, "Site") == "GltfDecodeAdmission.MaxPeakBytes.1")
+            .GroupBy(row => Read<long>(row, "OperationId")).Select(group => group.First()).ToArray();
+        Assert.NotEmpty(measurements);
+        Assert.All(measurements, measure =>
+        {
+            long operation = Read<long>(measure, "OperationId");
+            decimal metadata = Read<decimal>(measure, "ProposedIncrement");
+            Assert.Contains(probe.Events, row => Read<long>(row, "OperationId") == operation &&
+                Read<string>(row, "Site") == "MapPreparationLedger.Add" &&
+                Read<decimal>(row, "ProposedIncrement") == metadata && !Read<bool>(row, "Refused"));
+        });
+    }
+
+    [Fact]
+    [Trait("Issue", "1649")]
+    public void Measure_PropagatesTheObservedResidentRefusal()
+    {
+        var budget = new GltfDecodeBudget(new());
+        var refusal = new MapSceneCapacityException(nameof(MapRenderBudgets.MaxResidentCpuBytes), 100, 99);
+        Assert.True(budget.Observe(new MetadataObserver(refusal)));
+        Assert.Same(refusal, Assert.Throws<MapSceneCapacityException>(() =>
+            GltfDecodeAdmission.Measure(NativeRenderAssetFixtures.Glb(), budget)));
+    }
+
+    sealed class MetadataObserver(MapSceneCapacityException? refusal = null) : IGltfDecodeReservationObserver
+    {
+        internal long Active { get; private set; }
+        internal long Peak { get; private set; }
+        public void Reserve(long bytes)
+        {
+            if (refusal is not null) throw refusal;
+            Active += bytes;
+            Peak = Math.Max(Peak, Active);
+        }
+        public void Release(long bytes) => Active -= bytes;
     }
 
     [Fact]

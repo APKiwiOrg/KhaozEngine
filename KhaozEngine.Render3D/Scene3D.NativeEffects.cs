@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -43,6 +44,9 @@ public sealed partial class Scene3D
             CollectionsMarshal.AsSpan(_trailSamples), settings, overlays: CollectionsMarshal.AsSpan(_overlayMeshDraws),
             texturedBillboards: CollectionsMarshal.AsSpan(_texBillboardItems));
     }
+
+    internal ReadOnlySpan<TexturedBillboardRun> RecordedManagedBillboardRuns =>
+        _texBillboardItems.Count > 0 ? CollectionsMarshal.AsSpan(_texBillboardRuns) : [];
 
     void PublishNativeBillboardBasis()
     {

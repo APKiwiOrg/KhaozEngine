@@ -62,7 +62,7 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
                     setup(scene);
                     return frame => draw(scene, frame);
                 }, output, compareGolden: false, frames: frames, shadows: shadows, compareEveryFrame: true,
-                    compareBeforePixels: (_, native, trace) => CompareRuns(native, trace),
+                    compareBeforePixels: CompareRuns,
                     captureComparison: pixels => final = pixels);
                 GoldenCompare.AssertAgainstFamily(golden, final, width, height, device.Backend);
                 throw new NativeGoldenCapture.Verified();
@@ -125,20 +125,25 @@ public sealed class NativeRendererTextureEffectsTests(ITestOutputHelper output)
                             .17f, rect, new Color(.6f, .4f, .3f, .15f));
             };
         }, output, compareGolden: false, frames: 6, compareEveryFrame: true,
-            compareBeforePixels: (_, native, trace) => CompareRuns(native, trace));
+            compareBeforePixels: CompareRuns);
         CheckValidation(gpu.GpuDevice);
     }
 
-    internal static void CompareRuns(Scene3D native, RecordingGpuCommandList trace)
+    internal static void CompareRuns(Scene3D managed, Scene3D native, RecordingGpuCommandList trace)
     {
         byte[] vertices = CopyImage(native, KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARDS);
         var runs = MemoryMarshal.Cast<byte, khaoz_render_textured_billboard_run>(
             CopyImage(native, KHAOZ_RENDER_IMAGE_TEXTURED_BILLBOARD_RUNS));
         Assert.Equal(native.TexturedBillboardCount * 6 * BillboardVertexBytes, vertices.Length);
+        var expectedRuns = managed.RecordedManagedBillboardRuns;
+        Assert.Equal(expectedRuns.Length, runs.Length);
         int upload = 0, consumed = 0;
-        foreach (ref readonly var run in runs)
+        for (int i = 0; i < runs.Length; i++)
         {
-            Assert.Equal(consumed, checked((int)run.first_vertex * BillboardVertexBytes));
+            var run = runs[i];
+            var expected = expectedRuns[i];
+            Assert.Equal(((uint)expected.TexIndex + 1, (uint)expected.Blend, (uint)expected.Start * 6, (uint)expected.Count * 6),
+                (run.texture_key, run.additive, run.first_vertex, run.vertex_count));
             int length = checked((int)run.vertex_count * BillboardVertexBytes);
             Assert.True(length > 0);
             int index = upload;

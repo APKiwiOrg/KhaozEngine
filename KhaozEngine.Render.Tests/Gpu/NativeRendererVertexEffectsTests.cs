@@ -94,7 +94,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
         }, output, compareGolden: false, frames: 6, compareEveryFrame: true, compareBeforePixels: (managed, native, trace) =>
             {
                 CompareVertices(managed, native, trace);
-                NativeRendererTextureEffectsTests.CompareRuns(native, trace);
+                NativeRendererTextureEffectsTests.CompareRuns(managed, native, trace);
             },
             verifyFrame: scene =>
             {
@@ -150,7 +150,7 @@ public sealed class NativeRendererVertexEffectsTests(ITestOutputHelper output)
             compareBeforePixels: (managed, native, trace) =>
             {
                 CompareVertices(managed, native, trace);
-                NativeRendererTextureEffectsTests.CompareRuns(native, trace);
+                NativeRendererTextureEffectsTests.CompareRuns(managed, native, trace);
                 if (!firstViews.Remove(managed, out var expected)) return;
                 Assert.True(firstViews.Remove(native, out var actual));
                 PairedPixelComparison.RequireMatchingPackets(expected.Shot.Digest, actual.Shot.Digest);

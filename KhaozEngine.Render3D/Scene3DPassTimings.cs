@@ -12,7 +12,7 @@ namespace KhaozEngine.Render3D
         /// <summary>CPU time for later depth and color resolves, background, ground decals, water, translucent effects and display overlays.</summary>
         public float TransparentsMs { get; }
 
-        /// <summary>Ocean GPU sync stall measured in preparation, equal to <see cref="WaterFrameStats.OceanStallMs"/> for a timed view.</summary>
+        /// <summary>Ocean sync stall from <see cref="WaterFrameStats.OceanStallMs"/> when the timed view draws water, zero for dry or native views.</summary>
         public float WaterSyncMs { get; }
 
         /// <summary>CPU time for temporal resolve, post effects and the scene output blit.</summary>

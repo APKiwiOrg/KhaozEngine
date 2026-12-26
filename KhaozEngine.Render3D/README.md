@@ -1096,7 +1096,8 @@ golden bake requires the managed renderer.
   follow the recorder's brackets. Both put blob shadows and their depth resolve in the model group.
   `PassTimingsMs` describes the last successful timed view. Refused or untimed
   views retain it. Timing is off by default and adds no clock read or allocation when off.
-  `WaterSyncMs` separately reports the ocean stall from `LastWaterStats`.
+  A timed view that draws water reports the ocean stall from `LastWaterStats.OceanStallMs` as `WaterSyncMs`.
+  A dry view reports zero. The native renderer has no ocean sync wait and reports zero.
   Feed the samples into a `KhaozEngine.Diagnostics.PassTimings` meter for the overlay's rolling averages.
   For GPU execution time, use `Render3DSnapshot.CaptureWithGpuTime` or `CaptureSequenceWithGpuTime`. The result includes the scene renderer and nullable `GpuTimeMs`.
 - Per-frame draw counters: `Scene3D.LastFrameStats` (a `Primitives.RenderFrameStats`) - always-on draw-call /

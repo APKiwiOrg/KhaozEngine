@@ -21517,9 +21517,10 @@ retains its value across untimed or refused views, and a successful timed view i
 
 Native timings include the work each pass does to prepare, bind and record its commands. Admission,
 frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
-own brackets. Both renderers report an ocean sync stall separately in `WaterSyncMs`, using the same
-value as `LastWaterStats.OceanStallMs`. The scene's output blit belongs to post. The window's presentation
-happens later, in `KhaozEngine.Windowing.AppWindow.Run`.
+own brackets. A timed view that draws water reports the stall in `LastWaterStats.OceanStallMs` as
+`WaterSyncMs`. A dry view reports zero. The native renderer does not wait for ocean priming and reports
+zero. The scene's output blit belongs to post. The window's presentation happens later, in
+`KhaozEngine.Windowing.AppWindow.Run`.
 
 To measure scene GPU execution in a headless capture, call `Render3DSnapshot.CaptureWithGpuTime`,
 `Render3DSnapshot.CaptureSequenceWithGpuTime` or `TileWorldSnapshot.CapturePerspectiveSequenceWithGpuTime`.

@@ -188,14 +188,17 @@ def build_slot():
     if ARGUMENTS[0] != "job":
         return sys.exit(subprocess.run(ARGUMENTS[ARGUMENTS.index("--") + 1:]).returncode)
     parts = json.loads(Path(after("--file")).read_text())["parts"]
-    running, done = {}, set()
-    while len(done) < len(parts):
-        for name in parts.keys() - running.keys():
-            if done.issuperset(parts[name].get("needs", ())):
+    running, passed = {}, {}
+    while len(passed) < len(parts):
+        for name in parts.keys() - running.keys() - passed.keys():
+            needs = [passed.get(need) for need in parts[name].get("needs", ())]
+            if False in needs:
+                passed[name] = False
+            elif all(needs):
                 running[name] = subprocess.Popen(parts[name]["run"] if name != os.environ.get("FIXTURE_LOST") else ["true"])
-        name = next(name for name in running if name not in done)
-        running[name].wait()
-        done.add(name)
+        if running:
+            name = next(iter(running))
+            passed[name] = running.pop(name).wait() == 0
     return None
 
 

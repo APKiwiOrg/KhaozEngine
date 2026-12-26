@@ -131,9 +131,13 @@ class Tree:
     def select(self, accept):
         return {path: content for path, content in self.files.items() if accept(path)}
 
+    @lru_cache(maxsize=None)
+    def _held(self, commit):
+        return _entries(self._names("ls-tree", "-r", "-z", commit))
+
     def changed_since(self, commit):
         """Every path whose content or mode differs from the commit, deleted ones included."""
-        before = _entries(self._names("ls-tree", "-r", "-z", commit))
+        before = self._held(commit)
         return {path for path in before.keys() | self.files.keys() if before.get(path) != self.files.get(path)}
 
     def commit(self, ref):
@@ -156,8 +160,8 @@ class Tree:
 
     def before(self, commit, path):
         """The text a commit holds at a path, or None."""
-        entry = self.git("ls-tree", "-z", commit, "--", path).decode()
-        return self.git("cat-file", "blob", entry.split()[2]).decode("utf-8", "replace") if entry else None
+        content = self._held(commit).get(path)
+        return self.git("cat-file", "blob", content.split()[0]).decode("utf-8", "replace") if content else None
 
     def texts(self, paths):
         """Read many files from the object store."""

@@ -76,7 +76,7 @@ class Failures(GateCase):
         self.assertEqual((run.code, set(run.steps)), (1, {"native build"}), run.output)
         self.fixture.restore()
         self.fixture.append("KhaozEngine.Plain/Plain.cs", "COMPILE_FAULT\n")
-        run = self.fixture.gate(*HERE)
+        run = self.fixture.gate(*HERE, jobs=True)
         self.assertEqual((run.code, run.states("failed"), run.states("not run")),
                          (1, {"managed build 1"}, {"Plain.Tests ordinary"}), run.output)
         self.assertEqual(run.steps["managed build 1"]["reason"], "build-release-tests.sh exited with 1")

@@ -217,11 +217,15 @@ def _collect(gate, part, summary):
 
 
 def _judge_suites(gate, suites, summary):
-    """Hold a suite that ran in several parts against its roster once all parts are in."""
+    """Check what ran in several parts as a whole: that it had tests, and those its roster names."""
     rows = {row["step"]: row for row in summary.rows}
     for name, suite in suites.items():
         members = [rows.get(step) for step in suite["steps"]]
         if not all(member and member["state"] in ("passed", "unchanged") for member in members):
+            continue
+        if not any(member["data"]["tests"] for member in members):
+            summary.fail("", f"{name} parts", "no test ran in any of them")
+        if not suite["suite"]:
             continue
         cases = [case for member in members for case in member["data"]["cases"]]
         try:

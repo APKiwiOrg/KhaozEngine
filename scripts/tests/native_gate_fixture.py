@@ -229,6 +229,11 @@ class Repository:
     def append(self, path, text):
         self.write(path, (self.root / path).read_text(encoding="utf-8") + text)
 
+    def move_in(self, path, text):
+        """Write a file as a move from elsewhere does, with a time from before every build."""
+        self.write(path, text)
+        os.utime(self.root / path, (1, 1))
+
     def replace(self, path, old, new):
         text = (self.root / path).read_text(encoding="utf-8")
         if old not in text:
@@ -333,6 +338,7 @@ def lint(*sources):
     return {f"tidy native/{source}" for source in sources}
 
 
+PLAIN, FAULT = "KhaozEngine.Plain/Plain.cs", "int TEST_FAULT = 1;\n"
 RENDER_CPP, RENDER_TESTS, VULKAN_TESTS = "native/src/render/render.cpp", f"{RENDER}/Tests.cs", f"{VULKAN}/Tests.cs"
 ORDINARY = {f"{name} ordinary" for name in ("Audio.Tests", "Plain.Tests", "Physics.Tests", "Render.Tests", "Tests")}
 METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"} if sys.platform == "darwin" else set()

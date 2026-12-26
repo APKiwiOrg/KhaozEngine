@@ -37,7 +37,7 @@ class Failures(GateCase):
             "Tests ordinary", "Physics.Tests native", "Physics.Tests ordinary", *METAL, "Vulkan managed goldens",
             "Vulkan candidate", "Vulkan candidate waits", "Vulkan renderer roster"}
         self.assertEqual(run.states("failed") | run.states("not run"), failed, run.output)
-        for name, reason in {"Tests ordinary": "found no test", "Physics.Tests native": "stopped before the run was complete",
+        for name, reason in {"Tests ordinary": "no test ran", "Physics.Tests native": "stopped before the run was complete",
                              "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "1 of 2 tests failed"}.items():
             self.assertIn(reason, run.steps[name]["reason"])
         self.assertIn("FAILED, 3 known failures", run.output)

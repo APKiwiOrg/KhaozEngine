@@ -35,7 +35,7 @@ class Suites:
     def __init__(self, gate, timings):
         self.gate = gate
         self.timings = timings
-        # The suites that ran in parts, with the names of their steps.
+        # What runs in parts: the names of its steps and the suite whose roster names its required tests, if any.
         self.divided = {}
 
     def tests(self, project):
@@ -81,8 +81,7 @@ class Suites:
         named = [other for part in parts[:-1] for other in part]
         steps = [ManagedTests(self.gate, f"{name} {number}", **details, classes=classes) for number, classes in enumerate(parts[:-1], 1)]
         steps.append(ManagedTests(self.gate, f"{name} {len(parts)}", **details, without=named))
-        if suite:
-            self.divided[name] = {"suite": suite, "steps": [step.name for step in steps]}
+        self.divided[name] = {"suite": suite, "steps": [step.name for step in steps]}
         return steps
 
     def _parts(self, name):

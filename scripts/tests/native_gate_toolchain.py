@@ -183,8 +183,6 @@ def dotnet_test(library):
     (library.parent / ".scratch").mkdir(exist_ok=True)
     (library.parent / f".scratch/{os.getpid()}").touch()
     tests = [test for test in built["tests"] if selected(test, value("/TestCaseFilter:"))]
-    if not tests:
-        return print("No test matches the given testcase filter")
     root = ET.Element("TestRun", xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010")
     seen = set()
     for name, *traits in tests:

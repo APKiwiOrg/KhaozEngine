@@ -244,14 +244,14 @@ class Writers(unittest.TestCase):
         self.assertEqual([file["lint-1" if number == 0 else "lint-110"].get("needs") for number, file in enumerate(files)], [["build"], None])
 
     def test_a_part_that_runs_alone_follows_all_others_whatever_became_of_them(self):
-        parts = [Part("dotnet-scripts-1", "test", [], alone=True), Part("dotnet-scripts-2", "test", [], alone=True),
+        parts = [Part("apart-1", "test", [], alone=True), Part("apart-2", "test", [], alone=True),
                  Part("managed-1", "test", [], writes=["a/bin"]), Part("guards-1", "lint", [])]
         check_writes(parts)
         with mock.patch("subprocess.run", return_value=mock.Mock(returncode=1)) as run, contextlib.redirect_stdout(io.StringIO()):
             Job(self.folder, "build-slot").run(parts, self.folder / "plan.json")
         self.assertEqual([read_json(Path(call.args[0][-1]))["parts"].keys() if "job" in call.args[0] else
                           call.args[0][call.args[0].index("--part") + 1] for call in run.call_args_list],
-                         [{"managed-1", "guards-1"}, "dotnet-scripts-1", "dotnet-scripts-2"])
+                         [{"managed-1", "guards-1"}, "apart-1", "apart-2"])
 
     def test_a_command_that_passed_leaves_nothing_running(self):
         with open(self.folder / "lock", "w", encoding="utf-8") as lock, Children(lock) as children:

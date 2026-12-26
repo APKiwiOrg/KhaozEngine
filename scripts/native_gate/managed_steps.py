@@ -128,7 +128,7 @@ class ManagedTests(ManagedStep):
         if written := sorted(name for name in built["files"].keys() | after.keys() if built["files"].get(name) != after.get(name)):
             raise StepFailed(f"a test wrote {', '.join(written[:3])} into {folder.relative_to(self.gate.root)}, which other parts read")
         if not results.exists():
-            raise StepFailed(f"vstest exited with {code} and found no test" if code == 0 else f"vstest exited with {code}")
+            raise StepFailed(f"vstest exited with {code} and left no results")
         return self._verdict(code, *read_results(results))
 
     def _verdict(self, code, root, results):
@@ -142,14 +142,16 @@ class ManagedTests(ManagedStep):
             raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}")
         if code != 0 and not failed:
             raise StepFailed(f"vstest exited with {code} although no test failed")
-        if not ran and not self.details.get("without"):
+        # The classes of a part may be gone by now. The run counts the tests of all parts together.
+        divided = "classes" in self.details or "without" in self.details
+        if not ran and not divided:
             raise StepFailed("no test ran")
         classes = {}
         for result in ran:
             name = class_of(result.name)
             classes[name] = round(classes.get(name, 0) + result.seconds, 3)
         data = {"tests": len(ran), "skipped": len(results) - len(ran), "classes": classes, "known failures": len(failed)}
-        if suite and ("classes" in self.details or "without" in self.details):
+        if suite and divided:
             data["cases"] = [[result.name, result.outcome] for result in results]
         elif suite:
             self.gate.rosters.check(suite, root)

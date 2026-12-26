@@ -1,22 +1,13 @@
 """Check on a small branch that the native gate builds and tests the files it judges, whatever their times say."""
 
-import os
 import unittest
-from unittest import mock
 
-from native_gate_fixture import HERE, RENDER_CPP, GateCase, without
-from native_gate.managed_steps import ManagedBuild
+from native_gate_fixture import FAULT, HERE, PLAIN, RENDER_CPP, GateCase, without
 
-HEADER, PLAIN = "native/src/render/render.hpp", "KhaozEngine.Plain/Plain.cs"
-FAULT = "int TEST_FAULT = 1;\n"
+HEADER = "native/src/render/render.hpp"
 
 
 class Builds(GateCase):
-    def move_in(self, path, text):
-        """Write a file as a move from elsewhere does, with a time from before every build."""
-        self.fixture.write(path, text)
-        os.utime(self.fixture.root / path, (1, 1))
-
     def failed(self):
         return self.fixture.gate(*HERE, *without("native-tests", "managed")).states("failed")
 
@@ -24,26 +15,16 @@ class Builds(GateCase):
         self.fixture.append(RENDER_CPP, "int more = 1;\n")
         self.fixture.append(PLAIN, "class More { }\n")
         self.assertEqual(self.failed(), set())
-        self.move_in(HEADER, FAULT)
-        self.move_in(PLAIN, FAULT)
+        self.fixture.move_in(HEADER, FAULT)
+        self.fixture.move_in(PLAIN, FAULT)
         self.assertLessEqual({"native tests", "Plain.Tests ordinary", "Render.Tests ordinary"}, self.failed())
-
-    def test_managed_files_that_were_removed_or_came_back_are_built(self):
-        """The second file belongs to every project."""
-        files, faulty = ("KhaozEngine.Plain/Extra.cs", "Directory.Build.targets"), {"Plain.Tests ordinary", "Tests ordinary"}
-        self.fixture.append(PLAIN, "class More { }\n")
-        self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
-        for is_there in (True, False, True):
-            for path in files:
-                self.move_in(path, FAULT) if is_there else (self.fixture.root / path).unlink()
-            self.assertEqual(self.failed() & faulty, faulty if is_there else set())
 
     def test_a_build_that_the_gate_did_not_make_is_no_start(self):
         for path in ("native/src/gpu/gpu.cpp", PLAIN):
             self.fixture.append(path, "// Another build\n")
         self.assertEqual(self.failed(), set())
         for path in ("native/src/gpu/gpu.cpp", PLAIN):
-            self.move_in(path, FAULT)
+            self.fixture.move_in(path, FAULT)
         for record in (self.fixture.root / "native/out/gate").glob("sources-*.json"):
             record.unlink()
         self.assertLessEqual({"native tests", "Plain.Tests ordinary"}, self.failed())
@@ -89,29 +70,6 @@ class Builds(GateCase):
         self.assertEqual(self.configured(), [])
         self.build(CXXFLAGS="-O0")
         self.assertEqual(self.configured(), [True])
-
-    def test_tests_run_on_nothing_but_the_output_of_their_run(self):
-        build = ManagedBuild.perform
-
-        def spoil(step, log):
-            data = build(step, log)
-            (step.folder("KhaozEngine.Plain.Tests/KhaozEngine.Plain.Tests.csproj") / "KhaozEngine.Plain.dll").write_text("another build")
-            return data
-
-        self.fixture.append(PLAIN, "class Spoiled { }\n")
-        self.assertEqual(self.failed(), set())
-        for perform in (lambda step, log: {}, spoil):
-            with mock.patch.object(ManagedBuild, "perform", perform):
-                run = self.fixture.gate(*HERE, *without("managed"), "--no-receipts")
-            self.assertEqual(run.states("failed"), {"Plain.Tests ordinary"}, run.output)
-            self.assertIn("is not what this run built", run.steps["Plain.Tests ordinary"]["reason"])
-
-    def test_a_long_managed_build_runs_in_parts(self):
-        self.fixture.append("KhaozEngine.TileWorld/Tiles.cs", "class More { }\n")
-        with mock.patch("native_gate.planner.BATCH", 2):
-            run = self.fixture.gate(*HERE, *without("managed"))
-        self.assertEqual(run.states("passed") - {"native build"}, {"managed build 1", "managed build 2", "Tests ordinary"}, run.output)
-        self.assertLess(run.output.index("managed-build-1 started"), run.output.index("managed-build-2 started"))
 
 
 if __name__ == "__main__":

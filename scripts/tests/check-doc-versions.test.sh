@@ -80,6 +80,9 @@ check package_id_names_the_row 1 '[KhaozEngine.Named](../KhaozEngine.New/README.
 fresh; project KhaozEngine.Core '<PackageReadmeFile>README.md</PackageReadmeFile>'
 check project_without_an_id_takes_its_folder_name 0
 
+fresh; printf 'Caf\351\n' >> "$tree/README.md"; printf '<!-- Caf\351 -->\n' >> "$tree/KhaozEngine.Core/KhaozEngine.Core.csproj"
+export LC_ALL=C.UTF-8; check text_in_another_encoding_passes 0; unset LC_ALL
+
 fresh; project KhaozEngine.Core '<PackageId>KhaozEngine.Core</PackageId>'; check project_without_a_readme_field_fails 1 'FAIL  KhaozEngine.Core:'
 fresh; rm "$tree/native/README.md"; check project_without_a_readme_fails 1 'FAIL  native:'
 fresh; row KhaozEngine.Gone KhaozEngine.Gone; check row_without_a_project_fails 1 '[KhaozEngine.Gone]'

@@ -20,6 +20,8 @@ case "${BASH_VERSION:-}:${SHELLOPTS:-}" in
 esac
 
 set -euo pipefail
+# Bytes, so that no tool stops at a line in another encoding.
+export LC_ALL=C
 cd "$(dirname "$0")/.."
 
 # The single version reader lives in tag-standard.sh (props_version); never hand-roll the grep here.

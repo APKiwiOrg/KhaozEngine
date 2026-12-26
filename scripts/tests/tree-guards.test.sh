@@ -64,13 +64,16 @@ conflict() {
 # The states no guard may report, first what is committed and then what changes after it. An entry in the baselines
 # would name a file as smaller if a guard counted a file that is not there.
 IGNORED='deleted|repaired|uncached|repaired two words|assumed|dangling|moved-from|moved-to|module|untracked|conflict-repaired'
+IGNORED="$IGNORED|folder|folder-link"
 commit_ignored() {
   for stem in deleted repaired uncached 'repaired two words'; do dirty "$stem"; done
   clean assumed
+  clean folder
   { lines 12; printf '%s\n' "$violation"; } > moved-from.md
   lines 8 > moved-from.cs
   for type in md cs; do
     ln -s nowhere "dangling.$type"
+    ln -s . "folder-link.$type"
     mkdir "module.$type"
   done
   for stem in deleted dangling module; do
@@ -82,7 +85,8 @@ commit_ignored() {
   git commit -q --no-verify -m modules
 }
 change_ignored() {
-  rm deleted.md deleted.cs moved-from.md moved-from.cs
+  rm deleted.md deleted.cs moved-from.md moved-from.cs folder.md folder.cs
+  mkdir folder.md folder.cs
   clean repaired
   clean 'repaired two words'
   git rm -q --cached uncached.md uncached.cs
@@ -369,10 +373,11 @@ printf '3 one.md\n2 two words.md\n' > "$TMPROOT/want"
 if cmp -s "$TMPROOT/want" "$TMPROOT/got"; then ok prose_init_freezes_the_tree; else bad prose_init_freezes_the_tree "$TMPROOT/got"; fi
 
 printf 'One; two.\n' > one.md; printf 'One; two.\nThree; four.\n' > local.md
-printf '3 one.md\n1 two words.md\n5 local.md\n1 none.md\n1 gone.md\n# not ours\nexempt none.md\n' > .prose-baseline
+printf 'One; two.\n' > last.md
+printf '3 one.md\n1 two words.md\n5 local.md\n1 none.md\n1 gone.md\n# not ours\nexempt none.md\n1 last.md' > .prose-baseline
 run prose --update
 entries
-printf '2 local.md\n1 two words.md\n1 one.md\n# not ours\nexempt none.md\n' > "$TMPROOT/want"
+printf '2 local.md\n1 two words.md\n1 one.md\n1 last.md\n# not ours\nexempt none.md\n' > "$TMPROOT/want"
 if cmp -s "$TMPROOT/want" "$TMPROOT/got"; then ok prose_update_only_lowers_and_reads_an_untracked_entry
 else bad prose_update_only_lowers_and_reads_an_untracked_entry "$TMPROOT/got"; fi
 fi

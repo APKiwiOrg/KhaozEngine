@@ -172,12 +172,17 @@ count_tree() {
   tr '\0\n' '\n?' < "$work/changed" > "$work/changed.lines" || return 2
   tr '\0\n' '\n?' < "$work/index" > "$work/index.lines" || return 2
   tr '\0' '\t' < "$work/counts" > "$work/counts.lines" || return 2
+  # awk stops at a folder, such as one in the place of a tracked file.
+  while IFS= read -r f; do
+    if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+  done < "$work/changed.lines" > "$work/files.lines" || return 2
   if [ -f "$BASELINE" ]; then baseline=$BASELINE; else baseline=/dev/null; fi
   # git grep and awk count an unterminated last line, which wc and so the baseline do not. Their counts only
-  # pick the files that wc then counts, and so does a file that awk cannot open.
+  # pick the files that wc then counts, and so do a link and a file that awk cannot open.
   awk -v cap="$CAP" '
     side == "baseline" { if (sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")) listed[$0] = 1; next }
     side == "changed" { disk[$0] = 1; next }
+    side == "files" { file[$0] = 1; next }
     side == "counts" {
       if ($0 !~ /\t[0-9]+$/) { start = start $0 "?"; next }
       lines = $NF
@@ -191,7 +196,11 @@ count_tree() {
       sub(/^[^\t]*\t/, "", path)
       if (path in seen) next
       seen[path] = 1
-      if (path in disk || $1 == "120000") {
+      if ($1 == "120000") {
+        source = "disk"
+        lines = cap + 1
+      } else if (path in disk) {
+        if (!(path in file)) next
         source = "disk"
         lines = 0
         while ((more = (getline text < path)) > 0) lines++
@@ -204,8 +213,8 @@ count_tree() {
       }
       if (path in listed || lines + 0 > cap + 0) print source " " path
     }
-  ' side=baseline "$baseline" side=changed "$work/changed.lines" side=counts "$work/counts.lines" \
-    side=index "$work/index.lines" > "$work/reached" || return 2
+  ' side=baseline "$baseline" side=changed "$work/changed.lines" side=files "$work/files.lines" \
+    side=counts "$work/counts.lines" side=index "$work/index.lines" > "$work/reached" || return 2
   while IFS= read -r row; do
     source=${row%% *}
     f=${row#* }

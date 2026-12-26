@@ -189,7 +189,8 @@ print_ratchet_footer() {
 
 # Drop the "disk <path>" rows with no file behind them, such as a deleted file.
 on_disk() {
-  while IFS= read -r row; do
+  # The last line of a baseline that a person wrote may lack its newline.
+  while IFS= read -r row || [ -n "$row" ]; do
     # if/then rather than "[ -f x ] || continue", so that no failing test can end the subshell under set -e.
     case "$row" in "disk "*) if [ ! -f "${row#disk }" ]; then continue; fi ;; esac
     printf '%s\n' "$row"

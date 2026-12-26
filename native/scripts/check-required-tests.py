@@ -1541,6 +1541,11 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        *(
+            "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests.CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt"
+            f"(renderer: {renderer}, disableTimestamps: {disabled})"
+            for renderer in ("Managed", "Native") for disabled in (False, True)
+        ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
@@ -1961,7 +1966,8 @@ COCOA_TESTS = {
 METAL_RENDER_TESTS = {"render.Metal.Assets", "render.Metal.Gfx"}
 
 P9_RENDERER_CASES = {
-    "KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: 0)",
+    *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
+      for row in range(56)),
     "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
     "(width: 80, height: 56)",
 }

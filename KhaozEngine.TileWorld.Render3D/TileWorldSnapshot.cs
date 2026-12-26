@@ -213,7 +213,7 @@ public static class TileWorldSnapshot
     }
 
     /// <summary>Capture a continuous perspective sequence with one scene and tile-world view. Its frame
-    /// indices, warm-up and pixel ownership follow <see cref="Render3DSnapshot.CaptureSequence"/>.
+    /// indices, warm-up and pixel ownership follow <c>Render3DSnapshot.CaptureSequence</c>.
     /// <paramref name="frames"/> includes <paramref name="warmupFrames"/>. The initial camera and region ring
     /// are ready before <paramref name="configureScene"/> runs once.</summary>
     /// <param name="doc">The materialised world. Keep its document and catalogs unchanged during capture.</param>
@@ -239,6 +239,16 @@ public static class TileWorldSnapshot
         TileCoord? observer = null, TileWorldViewOptions? options = null, Action<Scene3D>? configureScene = null,
         Action<Scene3D, int>? drawFrame = null, Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame = null,
         int warmupFrames = 0)
+        => CapturePerspectiveSequence(doc, catalogs, resolver, eye, target, width, height, frames, onFrame,
+            measureGpuTime: false, observer, options, configureScene, drawFrame, cameraFrame, warmupFrames);
+
+    /// <summary>Capture a continuous tile-world sequence with optional GPU execution time per delivered frame.</summary>
+    public static void CapturePerspectiveSequence(
+        TileWorldDocument doc, TileWorldCatalogs catalogs, ITileMeshResolver resolver,
+        Vector3 eye, Vector3 target, int width, int height, int frames, Action<int, Render3DCapture> onFrame,
+        bool measureGpuTime, TileCoord? observer = null, TileWorldViewOptions? options = null,
+        Action<Scene3D>? configureScene = null, Action<Scene3D, int>? drawFrame = null,
+        Func<int, (Vector3 Eye, Vector3 Target)>? cameraFrame = null, int warmupFrames = 0)
     {
         ArgumentNullException.ThrowIfNull(doc);
         ArgumentNullException.ThrowIfNull(catalogs);
@@ -256,7 +266,7 @@ public static class TileWorldSnapshot
             {
                 sequence!.Draw(frame, cameraFrame);
                 drawFrame?.Invoke(scene, frame);
-            }, frames, onFrame, warmupFrames);
+            }, frames, onFrame, measureGpuTime, warmupFrames);
     }
 
     // The middle and the full spread of the rect's corner heights on one plane, padded top and bottom. Only the

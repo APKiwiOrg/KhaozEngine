@@ -279,7 +279,12 @@ PIN_FIELD(prepare_results, rigid_instance_count, 12);
 PIN_FIELD(prepare_results, drawn_skinned_count, 16);
 PIN_FIELD(prepare_results, culled_skinned_count, 20);
 
-PIN_SIZE(record_results, 64);
+PIN_SIZE(pass_timings, 32);
+PIN_FIELD(pass_timings, shadow_depth_ns, 0);
+PIN_FIELD(pass_timings, model_ns, 8);
+PIN_FIELD(pass_timings, transparents_ns, 16);
+PIN_FIELD(pass_timings, post_ns, 24);
+PIN_SIZE(record_results, 96);
 PIN_FIELD(record_results, recorded_pass_count, 0);
 PIN_FIELD(record_results, recorded_draw_count, 4);
 PIN_FIELD(record_results, scene_draw_count, 8);
@@ -293,6 +298,7 @@ PIN_FIELD(record_results, skinned_triangle_count, 40);
 PIN_FIELD(record_results, drawn_skinned_instance_count, 48);
 PIN_FIELD(record_results, skinned_upload_bytes, 52);
 PIN_FIELD(record_results, skinned_stream_upload_bytes, 56);
+PIN_FIELD(record_results, pass_timings, 64);
 
 PIN_SIZE(refusal, 56);
 PIN_FIELD(refusal, reason, 0);

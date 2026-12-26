@@ -71,7 +71,8 @@ std::array<bool, 2> active_uniforms(effect_route route, uint32_t additive, uint3
 
 fogged_effect_pass::fogged_effect_pass(effect_route route)
     : recording_pass(route == effect_route::display_billboard ? recording_slot::display_lines
-                                                              : recording_slot::after_opaque),
+                                                              : recording_slot::after_opaque,
+                     timing_group::transparents),
       route_(route), vertices_({effect_layout(route).streams.front().stride, effect_layout(route).initial_vertices,
                                 gfx::buffer_usage::vertex}),
       uniforms_{staged_buffer{uniform_desc}, staged_buffer{uniform_desc}} {}

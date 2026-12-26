@@ -56,17 +56,15 @@ public sealed class NativeRendererTileTrackingTests
         using var view = new TileWorldView(new Scene3DTileWorldScene(scene), world, TileRenderTestData.Catalogs,
             new GreyboxMeshResolver(world.TileSize, world.PlaneHeight), options);
         view.LoadRegion(TileRenderTestData.Region);
-        world.SetCornerHeightCm(26, 24, 0, 85);
-        view.MarkDirty(new TileRect(26, 24, 1, 1), 0);
         view.Flush(int.MaxValue);
+        byte[] before = Capture();
+        Assert.Null(world.TileTracking);
 
-        scene.Begin();
-        view.Draw(focus);
-        scene.PrepareFrame(width, height);
-        using (GpuRecording.Open(device, commands, nameof(ALoadedAndEditedWorldDrawsWithoutStartingTileTracking)))
-            scene.RenderInternal(commands, width, height, target);
-        device.Submit(commands);
-        device.WaitForIdle();
+        const int rim = TileRenderTestData.RiverMinX;
+        world.SetCornerHeightCm(rim, 24, 0, 200);
+        view.MarkDirty(new TileRect(rim, 24, 1, 1), 0);
+        view.Flush(int.MaxValue);
+        Assert.NotEqual(before, Capture());
 
         Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
         Assert.True(scene.LastFoliageStats.SubmittedPatches > 0);
@@ -78,5 +76,16 @@ public sealed class NativeRendererTileTrackingTests
             Assert.True((features & (1ul << ((int)feature - 1))) != 0, feature.ToString());
         Assert.Null(world.TileTracking);
         CheckValidation(device);
+
+        byte[] Capture()
+        {
+            scene.Begin();
+            view.Draw(focus);
+            scene.PrepareFrame(width, height);
+            using (GpuRecording.Open(device, commands, nameof(ALoadedAndEditedWorldDrawsWithoutStartingTileTracking)))
+                scene.RenderInternal(commands, width, height, target);
+            device.Submit(commands);
+            return GpuReadback.ToRgba(device, color, width, height);
+        }
     }
 }

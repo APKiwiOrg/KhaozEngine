@@ -6,7 +6,7 @@ namespace khaoz::render {
 
 class post_uniform_upload final : public recording_pass {
   public:
-    post_uniform_upload() : recording_pass(recording_slot::frame_begin) {}
+    post_uniform_upload() : recording_pass(recording_slot::frame_begin, timing_group::post) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;
@@ -28,7 +28,7 @@ class post_uniform_upload final : public recording_pass {
 class p4_post_chain final : public recording_pass {
   public:
     explicit p4_post_chain(const post_uniform_upload& uniforms)
-        : recording_pass(recording_slot::post_chain), uniforms_(uniforms) {}
+        : recording_pass(recording_slot::post_chain, timing_group::post), uniforms_(uniforms) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

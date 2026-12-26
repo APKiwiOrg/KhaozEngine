@@ -15,7 +15,7 @@ inline constexpr recording_target display_ping_b{std::string_view{"post.display.
 // Every pass here runs on the resolving view alone. A later view of the frame leaves the history and its images alone.
 class temporal_uniform_upload final : public recording_pass {
   public:
-    temporal_uniform_upload() : recording_pass(recording_slot::frame_begin) {}
+    temporal_uniform_upload() : recording_pass(recording_slot::frame_begin, timing_group::post) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -30,7 +30,7 @@ class temporal_uniform_upload final : public recording_pass {
 
 class temporal_opaque_copy final : public recording_pass {
   public:
-    temporal_opaque_copy() : recording_pass(recording_slot::after_opaque) {}
+    temporal_opaque_copy() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -46,7 +46,7 @@ class post_uniform_upload;
 class temporal_outline_inputs final : public recording_pass {
   public:
     explicit temporal_outline_inputs(const post_uniform_upload& uniforms)
-        : recording_pass(recording_slot::after_opaque), uniforms_(uniforms) {}
+        : recording_pass(recording_slot::after_opaque, timing_group::post), uniforms_(uniforms) {}
 
     pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
@@ -101,7 +101,7 @@ inline constexpr gfx::pixel_format count_grid_format = gfx::pixel_format::rgba8_
 class temporal_resolve_pass final : public recording_pass {
   public:
     temporal_resolve_pass(temporal_uniform_upload& uniforms, const directional_shadow_pass* shadows)
-        : recording_pass(recording_slot::after_opaque), uniforms_(uniforms), shadows_(shadows) {}
+        : recording_pass(recording_slot::after_opaque, timing_group::post), uniforms_(uniforms), shadows_(shadows) {}
 
     // Creates everything only Fine asks for in this frame. A refusal names the creation that failed.
     [[nodiscard]] std::optional<khaoz_render_history_detail_failure> reserve(pass_context& context);

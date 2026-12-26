@@ -3493,6 +3493,26 @@ internal partial struct khaoz_render_history_detail_failure
     public uint gpu_reason;
 }
 
+internal enum khaoz_render_record_flags
+{
+    KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS = ((int)(1U)),
+}
+
+internal partial struct khaoz_render_pass_timings
+{
+    [NativeTypeName("uint64_t")]
+    public ulong shadow_depth_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong model_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong transparents_ns;
+
+    [NativeTypeName("uint64_t")]
+    public ulong post_ns;
+}
+
 internal partial struct khaoz_render_record_results
 {
     [NativeTypeName("uint32_t")]
@@ -3533,6 +3553,8 @@ internal partial struct khaoz_render_record_results
 
     [NativeTypeName("uint64_t")]
     public ulong skinned_stream_upload_bytes;
+
+    public khaoz_render_pass_timings pass_timings;
 }
 
 internal enum khaoz_render_program_options
@@ -3693,7 +3715,7 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
-    public static extern int khaoz_render_record([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_gpu_handle")] ulong host_command_list, [NativeTypeName("khaoz_gpu_handle")] ulong host_target, khaoz_render_record_results* results, khaoz_render_refusal* refusal);
+    public static extern int khaoz_render_record([NativeTypeName("khaoz_renderer_token")] ulong renderer, [NativeTypeName("khaoz_gpu_handle")] ulong host_command_list, [NativeTypeName("khaoz_gpu_handle")] ulong host_target, [NativeTypeName("uint32_t")] uint flags, khaoz_render_record_results* results, khaoz_render_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]

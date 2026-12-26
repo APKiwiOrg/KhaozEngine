@@ -23,7 +23,8 @@ constexpr std::array vertex_attributes{
 
 debug_vertex_pass::debug_vertex_pass(debug_vertex_route route)
     : recording_pass(route == debug_vertex_route::depth_lines ? recording_slot::after_opaque
-                                                              : recording_slot::display_lines),
+                                                              : recording_slot::display_lines,
+                     timing_group::transparents),
       route_(route) {}
 
 std::span<const std::byte> debug_vertex_pass::vertices(const packed_frame_images& images) const noexcept {

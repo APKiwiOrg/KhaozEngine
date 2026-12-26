@@ -1133,6 +1133,12 @@ The native packet registry defines accepted kinds and their shapes. The managed 
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
+Pass `KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS` to opt in to CPU timings on `khaoz_render_record`.
+`pass_timings` returns nanoseconds for the shadow depth, model, transparents and post groups.
+Each group includes the preparation and recording of its active passes. The results exclude record
+admission, frame target allocation and publication. With the flag clear the recorder reads no clock
+and these fields are zero. The flag sits outside the prepared packet and its digest.
+
 Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
 184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
 stream. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster

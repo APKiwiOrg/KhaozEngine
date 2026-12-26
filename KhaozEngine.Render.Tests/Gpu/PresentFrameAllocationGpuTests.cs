@@ -52,7 +52,7 @@ namespace KhaozEngine.Tests.Gpu
                 for (int i = 0; i < 16; i++)
                     scene.Draw(box, Matrix4x4.CreateTranslation(i - 8f, 0.5f, 0.02f * n));
                 scene.DrawBeam(new Vector3(-4f, 1f, 0f), new Vector3(4f, 1f, 0f), 0.3f, Color.White);
-                scene.PrepareFrame();
+                scene.PrepareFrame(W, H);
                 using (GpuRecording.Open(gd, cl, nameof(PresentFrameAllocationGpuTests)))
                     scene.RenderInternal(cl, W, H, fb);
                 gd.Submit(cl);

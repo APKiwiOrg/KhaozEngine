@@ -246,12 +246,12 @@ namespace KhaozEngine.Tests.Gpu
             bool valid;
             Vector2 motion;
             int mw, mh;
-            using (var fx = new TemporalFixture(W, H, setup, renderer: RendererKind.Managed))
+            using (var fx = new TemporalFixture(W, H, setup))
             {
                 fx.Frames(JumpFrame, Draw);
                 fx.Frames(1, Draw);   // the jump frame
                 valid = fx.Scene.LastTemporalDiagnostics.HistoryValid;
-                (Vector2[] field, mw, mh) = fx.Scene.ReadMotionTargetForTests();
+                (Vector2[] field, mw, mh) = SkinnedFixturePreview.ReadMotion(fx.Scene);
                 PixelRect landed = stage.Footprint(fx.Scene, TeleportTo, TeleportSize);
                 int cx = (landed.X0 + landed.X1) / 2 * mw / W, cy = (landed.Y0 + landed.Y1) / 2 * mh / H;
                 motion = field[cy * mw + cx];

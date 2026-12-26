@@ -9,7 +9,7 @@ class point_shadow_pass;
 class point_light_pass final : public recording_pass {
   public:
     explicit point_light_pass(const point_shadow_pass* shadows = nullptr)
-        : recording_pass(recording_slot::before_opaque), shadows_(shadows) {}
+        : recording_pass(recording_slot::before_opaque, timing_group::model), shadows_(shadows) {}
 
     pass_access access(const pass_context&) const override { return {}; }
     void prepare(pass_context& context) override;

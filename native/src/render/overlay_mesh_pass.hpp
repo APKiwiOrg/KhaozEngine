@@ -8,7 +8,7 @@ namespace khaoz::render {
 
 class overlay_mesh_pass final : public recording_pass {
   public:
-    overlay_mesh_pass() : recording_pass(recording_slot::after_opaque) {}
+    overlay_mesh_pass() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

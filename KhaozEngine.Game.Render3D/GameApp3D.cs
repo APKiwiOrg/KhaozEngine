@@ -32,6 +32,7 @@ namespace KhaozEngine.Game
         protected GameApp3D(in GameAppOptions options, ShadowSettings? initialShadows = null)
             : base(ValidateRendererOption(options))
         {
+            CrashReport.Note("renderer", null);
             try
             {
                 _surface3D = new Render3DSurface(Window, initialShadows, options.Renderer);

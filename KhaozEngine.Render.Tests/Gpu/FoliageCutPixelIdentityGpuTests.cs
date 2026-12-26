@@ -82,7 +82,7 @@ public sealed class FoliageCutPixelIdentityGpuTests
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         using var target = device.Factory.CreateFramebuffer(null, display);
         using var scene = new Scene3D(device, target.Outputs,
-            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 2 }, requestLitVisibility: true);
+            new ShadowSettings { ShadowMapResolution = 256, ShadowCascadeCount = 2 }, requestLitVisibility: true, renderer: RendererKind.Managed);
         scene.ForceTemporalForTests = true;
         scene.TemporalResolveEntryForTests = TemporalResolveEntry.Split;
         scene.Post.RenderScale = RenderScale.MatchViewport;

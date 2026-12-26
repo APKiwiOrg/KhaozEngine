@@ -13,7 +13,7 @@ namespace khaoz::render {
 
 class textured_billboard_pass final : public recording_pass {
   public:
-    textured_billboard_pass() : recording_pass(recording_slot::after_opaque) {}
+    textured_billboard_pass() : recording_pass(recording_slot::after_opaque, timing_group::transparents) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;

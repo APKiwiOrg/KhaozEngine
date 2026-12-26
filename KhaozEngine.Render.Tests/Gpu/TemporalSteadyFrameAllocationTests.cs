@@ -93,7 +93,7 @@ namespace KhaozEngine.Tests.Gpu
             {
                 stage.Setup(s, AntiAliasing.Temporal, TemporalUpscale.Quality);
                 s.Post.Bloom.Enabled = bloom;
-            });
+            }, renderer: RendererKind.Managed);
             Scene3D scene = fx.Scene;
             scene.TemporalResolveEntryForTests = (TemporalResolveEntry)choice;
             IGpuDevice gd = fx.Device;
@@ -180,7 +180,7 @@ namespace KhaozEngine.Tests.Gpu
             IGpuFramebuffer swapchain = gd.SwapchainFramebuffer!;
             int w = (int)swapchain.Width, h = (int)swapchain.Height;
             using IGpuCommandList cl = gd.Factory.CreateCommandList();
-            using var scene = new Scene3D(gd, swapchain.Outputs);
+            using var scene = new Scene3D(gd, swapchain.Outputs, renderer: RendererKind.Managed);
             var stage = new FrontStage(w, h, 4.5f);
             scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
             stage.Setup(scene, AntiAliasing.Temporal, TemporalUpscale.Quality);

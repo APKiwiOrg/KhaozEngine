@@ -826,7 +826,7 @@ TEST_SUITE("RenderDeviceLimits") {
                 test::ok(khaoz_render_prepare(scene.renderer, &packet, sizeof(packet), &prepared, nullptr));
                 khaoz_render_record_results recorded{};
                 khaoz_render_refusal details{};
-                CHECK(khaoz_render_record(scene.renderer, no_list, 0, &recorded, &details) != KHAOZ_OK);
+                CHECK(khaoz_render_record(scene.renderer, no_list, 0, 0, &recorded, &details) != KHAOZ_OK);
                 return details;
             };
             const auto split = refusal(KHAOZ_RENDER_TEMPORAL_ENTRY_SPLIT);

@@ -21511,27 +21511,23 @@ for ownership, exclusion and failure semantics. Cold compiler collection and nat
 
 ## Per-pass frame timing (`Scene3D.EnableTiming` / `PassTimings`)
 
-Attributes a rendered frame's CPU cost to `Scene3D`'s passes (shadow depth, model/terrain, transparents/decals,
-post chain), so perf work on a graphics feature is measurable instead of only showing up as a whole-frame FPS
-dip. Off by default (`Scene3D.EnableTiming = false`): the brackets around each pass are then a single `bool`
-check with no `Stopwatch` call and no allocation, so an untimed scene costs nothing extra and every existing
-golden stays byte-stable. Only the managed renderer fills these numbers. On a native scene `PassTimingsMs` stays
-zero with `EnableTiming` on, so `PassTimingsSection` lists no rows.
+Set `Scene3D.EnableTiming` to collect CPU wall time for the shadow depth, model, transparents and post
+groups. The flag defaults to false. Timing adds no clock read or allocation when off. `PassTimingsMs`
+retains its value across untimed or refused views, and a successful timed view in the same frame replaces it.
 
-**What this measures, and what it does NOT measure (read this before trusting the numbers).** Each bracket times
-CPU wall-clock spent *recording* (encoding) that pass's graphics-API calls into the command list - it is NOT
-true GPU execution time. The GPU pipeline runs asynchronously behind the command list the backend records into, so
-a cheap-to-encode pass can still be GPU-expensive (or vice versa) and this meter cannot see that. The
-`KhaozEngine.Gpu` seam now defines optional timestamp pools, encoded with `BeginTimestamps`, `WriteTimestamp`
-and `EndTimestamps` and collected through non-blocking `IGpuTimestampPool.TryResolve`. Gate their use on
-`GpuCapabilities.SupportsTimestamps`, which defaults to false and reports the native backend's counter
-support. These CPU brackets do not use that separate API.
-A whole-frame GPU-time number (Tier 2) based on synchronization was considered and rejected: inserting a
-`WaitForIdle()` every frame to time it would destroy the CPU/GPU pipelining that gives good frame pacing (a
-"Heisenberg timer" that changes the very thing it measures), and the fence-poll alternative only yields a noisy
-lower bound, not an honest whole-frame GPU duration, so it was not shipped either. Present/blit (swapping the
-finished frame to the screen) is not covered by these brackets: that happens in `KhaozEngine.Windowing.AppWindow.Run`,
-outside anything `Scene3D` records into.
+Native timings include the work each pass does to prepare, bind and record its commands. Admission,
+frame target allocation and publication sit outside those groups. Managed timings follow the recorder's
+own brackets. Both renderers report an ocean sync stall separately in `WaterSyncMs`, using the same
+value as `LastWaterStats.OceanStallMs`. The scene's output blit belongs to post. The window's presentation
+happens later, in `KhaozEngine.Windowing.AppWindow.Run`.
+
+To measure scene GPU execution in a headless capture, pass `measureGpuTime: true` to
+`Render3DSnapshot.CaptureWithBackend` or `Render3DSnapshot.CaptureSequence`. The capture result's
+`Renderer` comes from `Scene3D.LastFrameRenderer`. Its nullable `GpuTimeMs` comes from a two-entry timestamp
+batch on devices that can mark the end of the list. The snapshot reads the batch after the existing pixel
+readback completes. Warm-up frames run without timing. An unsupported device or an unavailable batch yields
+`null`. For nonblocking measurements in a live loop, use the GPU timestamp-pool API and retained completion
+fences.
 
 `ModelMs` includes underwater caustic planning and recording, opaque light-cluster construction, and the
 model/terrain (splat) instanced draws. Enabling caustics can therefore increase this interval before any
@@ -21558,13 +21554,11 @@ _passTimings.Sample("post", t.PostMs);
 _sections.Add(DiagnosticsOverlay.PassTimingsSection(_passTimings));   // KhaozEngine.Gui, same panel as Performance/Network
 ```
 
-`PassTimingsSection` lists one row per pass name in first-sampled order, each showing that pass's rolling
-avg/min/max milliseconds. `ShadowDepthMs` legitimately stays 0 whenever the shadow tier isn't
-`ShadowMode.ShadowMap` (see `docs/RENDER-PIPELINE.md`) - the pass does not run, so `PassTimings.Sample` (which
-ignores non-positive values) never records it and the row is simply absent. `PassTimings` and
-`DiagnosticsOverlay.PassTimingsSection` are headless-testable (pure, fed synthetic milliseconds); proving
-`Scene3D.PassTimingsMs` actually gets populated needs a live device (`KE_GPU_TESTS=1`), like the other
-Scene3D render-path GPU tests.
+`PassTimingsSection` lists one row per sampled pass group, in first-sampled order. It ignores non-positive
+values, so a frame with no timed shadow work adds no sample for `ShadowDepthMs`. The shadow
+bracket measures the key light. Native includes point shadow setup and recording in the model group.
+`PassTimings` and `DiagnosticsOverlay.PassTimingsSection` can be tested headlessly with synthetic milliseconds.
+Verifying `Scene3D.PassTimingsMs` against a real record uses a live device (`KE_GPU_TESTS=1`).
 
 The window is REAL time: a pass costs a fraction of a frame, so `PassTimings` timestamps each sample and trims
 by wall clock rather than by the milliseconds it is being fed (summing those would hold tens of seconds of

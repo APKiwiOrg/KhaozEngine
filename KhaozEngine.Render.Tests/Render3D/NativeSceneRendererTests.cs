@@ -154,7 +154,7 @@ public sealed partial class NativeSceneRendererTests
         {
             Mode = ShadowMode.ShadowMap, ShadowMapResolution = 256, PointShadows = new PointShadowSettings { FaceResolution = 64 },
         };
-        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning };
+        using var scene = new Scene3D(device, target.Outputs, shadows, renderer: RendererKind.Native) { UseGpuSkinning = gpuSkinning, EnableTiming = true };
         var mesh = scene.LoadMesh(MeshPrimitives.Box());
         var draw = new RigidInstanceDraw(mesh, Matrix4x4.Identity) { CutInsideInteriors = true };
         scene.InteriorCut = InteriorCutStage.Field(Vector3.Zero);
@@ -277,7 +277,7 @@ public sealed partial class NativeSceneRendererTests
         using var commands = device.Factory.CreateCommandList();
         using var scene = new Scene3D(device, target.Outputs, new ShadowSettings { Mode = ShadowMode.Off }, renderer: RendererKind.Native)
         {
-            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true,
+            UseGpuSkinning = gpuSkinning, ForceTemporalForTests = true, EnableTiming = true,
         };
         var tube = SkinnedMeshBuilder.BuildTube(.22f, 1.5f, 6, 4, 3, Axis.Y);
         var skin = new SkinnedInstanceDraw(scene.LoadSkinnedMesh(tube), Matrix4x4.Identity) { Motion = MotionKey.From(6) };

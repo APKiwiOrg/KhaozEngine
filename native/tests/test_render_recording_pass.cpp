@@ -38,7 +38,8 @@ struct fixture_image {
 
 class fixture_pass final : public recording_pass {
   public:
-    explicit fixture_pass(fixture_image& image) : recording_pass(recording_slot::after_opaque), image_(image) {}
+    explicit fixture_pass(fixture_image& image)
+        : recording_pass(recording_slot::after_opaque, timing_group::model), image_(image) {}
 
     pass_access access(const pass_context&) const override { return {.writes = output}; }
 
@@ -79,7 +80,8 @@ class fixture_pass final : public recording_pass {
 
 class after_fixture final : public recording_pass {
   public:
-    explicit after_fixture(std::size_t& kept) : recording_pass(recording_slot::post_chain), kept_(kept) {}
+    explicit after_fixture(std::size_t& kept)
+        : recording_pass(recording_slot::post_chain, timing_group::post), kept_(kept) {}
 
     pass_access access(const pass_context& context) const override {
         return {.reads = output,
@@ -179,6 +181,16 @@ struct recording_fixture {
 };
 
 TEST_SUITE("RenderRecordingPass") {
+    TEST_CASE("Each production pass belongs to a timing group") {
+        khaoz_render_renderer_desc description{};
+        description.host_color_count = 1;
+        description.host_color_formats[0] = KHAOZ_GPU_FORMAT_RGBA8_UNORM;
+        description.host_depth_format = KHAOZ_RENDER_NO_DEPTH;
+        description.host_sample_count = 1;
+        const frame_recording recording{description};
+        CHECK(recording.all_passes_have_timing_groups());
+    }
+
     TEST_CASE("Shadow sampling requires a preceding atlas publication") {
         khaoz::gpu::test::headless device;
         {
@@ -256,7 +268,7 @@ TEST_SUITE("RenderRecordingPass") {
             for (const auto size : {6, 10}) {
                 fixture.begin(size, fixture_frame::successful);
                 khaoz_render_record_results recorded{};
-                ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, &recorded, nullptr));
+                ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, 0, &recorded, nullptr));
                 CHECK(recorded.recorded_draw_count == 1);
                 fixture.submit();
                 const auto& [description, texture] = fixture.image;
@@ -286,7 +298,7 @@ TEST_SUITE("RenderRecordingPass") {
             recording_fixture fixture{device.id, flags};
             fixture.begin(6, fixture_frame::successful);
             khaoz_render_record_results recorded{};
-            ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, &recorded, nullptr));
+            ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, 0, &recorded, nullptr));
             fixture.submit();
             CHECK(fixture.kept_uploads == kept);
             uint32_t size = 9;
@@ -306,10 +318,15 @@ TEST_SUITE("RenderRecordingPass") {
             const auto record_and_query = [&](fixture_frame frame) {
                 fixture.begin(6, frame);
                 khaoz_render_record_results recorded{};
-                ok(khaoz_render_record(renderer, list, 0, &recorded, nullptr));
+                ok(khaoz_render_record(renderer, list, 0, KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS, &recorded,
+                                       nullptr));
                 fixture.submit();
                 uint32_t size{};
                 ok(khaoz_render_copy_recorded_diagnostics(renderer, nullptr, 0, &size, diagnostic_kind, nullptr));
+                CHECK(recorded.pass_timings.shadow_depth_ns == 0);
+                CHECK(recorded.pass_timings.transparents_ns == 0);
+                if (frame == fixture_frame::inactive)
+                    CHECK(recorded.pass_timings.post_ns == 0);
                 return size;
             };
 
@@ -327,7 +344,7 @@ TEST_SUITE("RenderRecordingPass") {
             const auto list = fixture.list.borrow().id();
             fixture.begin(6, fixture_frame::successful);
             khaoz_render_record_results recorded{};
-            ok(khaoz_render_record(renderer, list, 0, &recorded, nullptr));
+            ok(khaoz_render_record(renderer, list, 0, 0, &recorded, nullptr));
             fixture.submit();
 
             uint32_t size{};
@@ -342,7 +359,7 @@ TEST_SUITE("RenderRecordingPass") {
             CHECK(size == diagnostic_payload.size());
 
             fixture.begin(6, fixture_frame::failing);
-            REQUIRE(khaoz_render_record(renderer, list, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
+            REQUIRE(khaoz_render_record(renderer, list, 0, 0, &recorded, &refusal) == KHAOZ_ERROR_FAULTED);
             CHECK(refusal.reason == KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE);
 
             std::array<std::byte, diagnostic_payload.size()> bytes{};

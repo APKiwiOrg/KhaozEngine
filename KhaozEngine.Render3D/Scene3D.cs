@@ -249,19 +249,12 @@ namespace KhaozEngine.Render3D
         /// contract.</summary>
         public int CulledSkinnedInstances => _culledSkinnedInstances;
 
-        /// <summary>
-        /// Per-pass CPU encode timing: off by default (no cost, existing scenes byte-stable and no
-        /// <c>Stopwatch</c> calls). Set <c>true</c> to populate <see cref="PassTimingsMs"/> each frame - a
-        /// developer/profiling toggle, not a visual quality setting (compare <see cref="FrustumCulling"/>, which is
-        /// pixel-neutral either way; this one changes nothing about rendered output in either state). See
-        /// <see cref="Scene3DPassTimingsMs"/> remarks for exactly what is and is not measured.
-        /// </summary>
+        /// <summary>Measure per-pass CPU time without changing the rendered image, off by default.</summary>
         public bool EnableTiming { get; set; }
 
         Scene3DPassTimingsMs _passTimingsMs;
 
-        /// <summary>Last-frame per-pass CPU encode milliseconds, always 0 on a native scene. On a managed one 0 until
-        /// <see cref="EnableTiming"/> is true, and the last recorded value once it is turned off again.</summary>
+        /// <summary>Per-pass CPU milliseconds from the last successful view with <see cref="EnableTiming"/> on.</summary>
         public Scene3DPassTimingsMs PassTimingsMs => _passTimingsMs;
 
         // Always-on per-frame draw counters (draw calls / instances / triangles / buffer-update bytes). Plain

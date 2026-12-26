@@ -121,7 +121,7 @@ public sealed partial class NativeShadowAtlasFaultTests
                         khaoz_render_record_results result;
                         khaoz_render_refusal refusal;
                         int status = KhaozNative.khaoz_render_record(scene.NativeRendererTokenForTests,
-                            ((INativeGpuToken)commands).NativeToken, 0, &result, &refusal);
+                            ((INativeGpuToken)commands).NativeToken, 0, 0, &result, &refusal);
                         (commands as IGpuCommandListNativeRecording)?.AfterNativeRecording();
                         Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_FAULTED, status);
                         Assert.Equal((uint)khaoz_render_reason.KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE, refusal.reason);

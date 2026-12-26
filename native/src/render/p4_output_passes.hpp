@@ -14,7 +14,8 @@ class p4_scene_resolve final : public recording_pass {
   public:
     explicit p4_scene_resolve(scene_resolve_stage stage)
         : recording_pass(stage == scene_resolve_stage::blob_depth ? recording_slot::opaque
-                                                                  : recording_slot::after_opaque),
+                                                                  : recording_slot::after_opaque,
+                         timing_group::transparents),
           stage_(stage) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
@@ -28,7 +29,7 @@ class p4_scene_resolve final : public recording_pass {
 
 class motion_vectors_view final : public recording_pass {
   public:
-    motion_vectors_view() : recording_pass(recording_slot::after_blit) {}
+    motion_vectors_view() : recording_pass(recording_slot::after_blit, timing_group::post) {}
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context& context) override;
     void record(pass_context& context) override;
@@ -41,7 +42,7 @@ class motion_vectors_view final : public recording_pass {
 
 class p4_downsample final : public recording_pass {
   public:
-    p4_downsample() : recording_pass(recording_slot::final_blit) {}
+    p4_downsample() : recording_pass(recording_slot::final_blit, timing_group::post) {}
 
     [[nodiscard]] pass_access access(const pass_context& context) const override;
     void prepare(pass_context&) override {}

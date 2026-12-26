@@ -1006,7 +1006,8 @@ unrelated acquired cells. Planner, validation and compiler workspace have separa
 allowance. `Counts` exposes only numerical construction and capacity evidence, including on header or later refusal.
 Roof discovery holds 1 KiB of workspace when neither the footprint lattice nor its bound surface is posed, and 32 KiB
 otherwise. Native foliage hashes a room boundary once per chunk while its room cache fits. Both count against
-`MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`.
+`MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`. A preparation whose workspace fits goes on to
+completion or to a later refusal, which can name another limit.
 Exact polygons, triangles, face keys and cells live in frozen column pages. Sixteen-byte coefficient tokens cover the
 entire signed Int64 range inline. Larger canonical unsigned magnitudes use ledger-owned pages, with the same
 1,925-bit ceiling and construction-time normalization. Queries retain exact boundary ownership, acquired-cell first-match

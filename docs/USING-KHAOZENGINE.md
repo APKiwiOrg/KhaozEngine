@@ -13645,7 +13645,8 @@ Its optional `Capacity` identifies a refused byte or face reservation, its deman
 and leaves unlinked shelters visible. Hidden roofs cast shadows and block sky picking without changing statics.
 Membership preparation follows actual footprint, indoor and portal coverage. Stage workspace is released at last use.
 It counts against `MaxPreparedBytes` and an open preparation window such as `MaxPlanBytes`. Roof discovery needs more of
-it for posed surfaces than for unposed ones.
+it for posed surfaces than for unposed ones. A preparation whose workspace fits goes on to completion or to a later
+refusal, which can name another limit.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
 Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,

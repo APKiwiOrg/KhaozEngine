@@ -141,8 +141,9 @@ Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a de
 named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
 `pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
 C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
-Both failures must match, with the same cases in the ordinary runs. An expected hang needs two
-timeouts and both clean runs must finish within a third of the limit. Four passes mean the fault survived if the
+Both failures must match. The runner prints and compares the failing cases when doctest reports their names.
+For a command without case information it compares exit statuses. An expected hang needs two timeouts and both
+clean runs must finish within a third of the limit. Four passes mean the fault survived if the
 test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
 no longer prove a catch.
 

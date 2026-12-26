@@ -85,7 +85,7 @@ def prove(fault, attempt):
             first, second = trials[1], trials[3]
             touched |= first.reached and second.reached
             if first.ending != second.ending or first.failure != second.failure:
-                reason = "inconsistent results"
+                reason = f"inconsistent results ({first.detail} / {second.detail})"
             elif first.ending != "passed":
                 caught = True
         detail = reason or ("did not fail" if trials[1].ending == "passed" else trials[1].detail)

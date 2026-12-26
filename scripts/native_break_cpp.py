@@ -301,6 +301,25 @@ def invocation(build, work, outside, name):
     return command, str(folder), overrides, float(properties.get("TIMEOUT", LIMIT))
 
 
+def failed_cases(output):
+    """Read doctest's console report. A warning can print a case heading without failing that case."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", output)
+    failed = set()
+    for block in re.split(r"^={4,}[ \t]*$", text, flags=re.M):
+        case = re.search(r"^(?:TEST CASE:|  Scenario:) +(.+)$", block, re.M)
+        if not case or not re.search(r"(?:^|: )(?:FATAL )?ERROR:|^Test case exceeded time limit|"
+                                     r"^Should have failed but didn't|^Didn't fail exactly", block, re.M):
+            continue
+        if "marking it as not failed" in block:
+            continue
+        suite = re.search(r"^TEST SUITE: +(.+)$", block, re.M)
+        failed.add((suite[1] + "::" if suite else "") + case[1])
+    summary = re.search(r"^\[doctest\] test cases:.*?\| +(\d+) failed", text, re.M)
+    if summary and len(failed) != int(summary[1]):
+        return None
+    return tuple(sorted(failed))
+
+
 def run_test(work, case, number):
     command, folder, overrides, limit = case
     selector = work.root / "choice"
@@ -315,7 +334,12 @@ def run_test(work, case, number):
     if ending in ("passed", "failure") and loaded != {path.suffix for path in work.root.glob("ENDED.*")}:
         ending, detail = "lost", "a process did not finish normally"
     reaches = (work.root / "REACHED").exists() if number else bool(loaded)
-    return Trial(ending, detail, reaches, (), (status,), elapsed <= limit / 3, DOCTEST_RESULT in output)
+    names = failed_cases(output) if ending == "failure" and DOCTEST_RESULT in output else ()
+    if names is None:
+        ending, detail = "lost", "incomplete doctest failure report"
+    elif names:
+        detail += ", " + ", ".join(names)
+    return Trial(ending, detail, reaches, (), (status, names), elapsed <= limit / 3, DOCTEST_RESULT in output)
 
 
 def run_faults(run, faults, built, record):

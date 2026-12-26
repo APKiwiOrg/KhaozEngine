@@ -111,6 +111,42 @@ class ListRules(unittest.TestCase):
             with self.subTest(status):
                 self.assertEqual(native_break_runs.ending_of(status, 60)[0], expected)
 
+    def test_the_failing_doctest_cases_must_match_across_both_runs(self):
+        def report(*names):
+            lines = ["========", "TEST CASE:  WarnOnly", "rows.cpp:1: WARNING: allowed"]
+            for name in names:
+                lines.extend(["========", "TEST SUITE: Rows", f"TEST CASE:  {name}", "rows.cpp:2: ERROR: CHECK"])
+            lines.extend(["========", "[doctest] test cases: 3 | 1 passed | 2 failed | 0 skipped",
+                          "[doctest] Status: FAILURE!"])
+            return "\n".join(lines)
+
+        item = native_break_faults.Fault("bad", "rows.cpp", "1", "2", ("rows",), "", False, "failure")
+        program = """import os, sys
+open(os.environ["KHAOZ_NATIVE_BREAK_REACHED"], "w").close()
+print(sys.argv[1])
+sys.exit(int(sys.argv[2]))
+"""
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            (root / "original/build").mkdir(parents=True)
+            work = native_break_work.Workspace(root, root / "original")
+            for later, known in (("First", "caught"), ("Third", "unclear")):
+                with self.subTest(later=later):
+                    failures = iter([report("First", "Second"), report("Second", later)])
+
+                    def attempt(_, broken):
+                        work.reset({})
+                        text = next(failures) if broken else "[doctest] Status: SUCCESS!"
+                        command = [sys.executable, "-c", program, text, str(int(broken))]
+                        return native_break_cpp.run_test(work, (command, str(work.folder), {}, 10), 1 if broken else -1)
+
+                    verdict, detail = native_break_runs.prove(item, attempt)
+                    self.assertEqual(verdict, known, detail)
+                    self.assertIn("First", detail)
+                    self.assertIn("Second", detail)
+                    self.assertIn(later, detail)
+                    self.assertNotIn("WarnOnly", detail)
+
     def test_an_expired_process_group_cannot_discard_the_timeout_or_the_next_result(self):
         with tempfile.TemporaryDirectory() as folder:
             held = Witness(Path(folder) / "writer")

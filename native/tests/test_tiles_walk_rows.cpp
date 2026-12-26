@@ -11,6 +11,7 @@
 #include "tiles_walk_fixture.hpp"
 #include "tiles_world_replay.hpp"
 #include "worlddata/tiles/admission.hpp"
+#include "worlddata/tiles/ground_lattice.hpp"
 #include "worldstore_checks.hpp"
 
 #include <algorithm>
@@ -20,6 +21,7 @@
 #include <limits>
 #include <optional>
 #include <ostream>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -320,13 +322,12 @@ TEST_SUITE("tiles_walk_rows") {
         test::product_document document;
         const auto world = document.publish(input);
         const auto is_empty = [](const walk_product& product) {
-            return product.surfaces.empty() && product.text_utf16le.empty() && product.anchor_taps.empty();
+            return product.surfaces.empty() && product.text_utf16le.empty();
         };
 
         const auto unread = walk(world, bare);
         CHECK_FALSE(unread.outcome.failed());
         CHECK((validity_of(unread.product) == std::vector{false, false}));
-        CHECK(unread.product.anchor_taps.empty());
 
         const auto short_heights = walk(world, broken);
         CHECK((short_heights.outcome == product_outcome{KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE,
@@ -358,28 +359,34 @@ TEST_SUITE("tiles_walk_rows") {
     }
 
     TEST_CASE("TapsNameEveryRegionAnAnchorHeightLooksIn") {
-        constexpr region_coord southwest{-1, -1}, apart{5, 5};
-        const std::vector archetypes{walkable("post", {1, 1}, slots{deck(0.5F)}),
-                                     walkable("flat", {1, 1}, slots{reversed()})};
-        const auto taps = [](std::initializer_list<region_coord> regions) {
-            std::vector<block_key> keys;
-            for (const auto region : regions)
-                keys.push_back(tile_key(region_kind, region));
+        constexpr region_coord southwest{-1, -1};
+        const auto post = [](tile_coord tile) { return stored_object("post", tile); };
+        test::product_document document;
+        // The western corners of tile 0 10 lie on the seam, where the region itself answers before the one to the west.
+        const auto world =
+            document.publish(catalog_world({level(home, 100, {post({10, 10, 0}), post({0, 10, 0})}),
+                                            level(southwest, 100, {post({63, 63, 0}), post({-30, -30, 0})})},
+                                           {walkable("post", {1, 1}, slots{deck(0.5F)})}));
+        const auto looked_in = [&](region_coord region) {
+            const khaoz::fp::FpScope scope;
+            const auto view = product_view_of(*world.snapshot, product_need::world);
+            std::vector<region_coord> regions;
+            for (const auto& row : walk(world, region).product.surfaces)
+                add_bilinear_regions(scope, view, {row.legacy_world_x, row.legacy_world_z, 0}, regions);
+            std::set<block_key> keys;
+            for (const auto looked : regions)
+                keys.insert(tile_key(region_kind, looked));
             return keys;
         };
-        test::product_document document;
-        const auto inland = stored_object("post", {10, 10, 0}), corner = stored_object("post", {63, 63, 0});
-        // Its western corners lie on the seam, where the region itself answers before the one to the west.
-        const auto edge = stored_object("post", {0, 10, 0});
-        const auto world = document.publish(
-            catalog_world({level(home, 100, {inland, edge, inland, stored_object("flat", {63, 63, 0})}),
-                           level(southwest, 100, {corner, stored_object("post", {-30, -30, 0}), corner}),
-                           level(apart, 100, {stored_object("flat", {320, 320, 0})})},
-                          archetypes));
-        CHECK((walk(world, home).product.anchor_taps == taps({home})));
+        const auto keys = [](std::initializer_list<region_coord> regions) {
+            std::set<block_key> named;
+            for (const auto region : regions)
+                named.insert(tile_key(region_kind, region));
+            return named;
+        };
+        CHECK((looked_in(home) == keys({home})));
         // The three missing neighbours of the corner decide its heights as much as the region that answers.
-        CHECK((walk(world, southwest).product.anchor_taps == taps({southwest, home, {0, 1}, {1, 0}, {1, 1}})));
-        CHECK(walk(world, apart).product.anchor_taps.empty());
+        CHECK((looked_in(southwest) == keys({southwest, home, {0, 1}, {1, 0}, {1, 1}})));
     }
 
     TEST_CASE("KeysAreLiteralUnitsListedOnce") {

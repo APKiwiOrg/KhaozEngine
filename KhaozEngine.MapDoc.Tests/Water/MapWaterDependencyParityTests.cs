@@ -26,6 +26,14 @@ public sealed class MapWaterDependencyParityTests
 
         if (name == "patch-scopes-over")
         {
+            // Both paths refuse at the same count, the exact one in an earlier cell.
+            Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), exact.Capacity?.LimitName);
+            Assert.Equal((exact.Status, exact.Capacity), (actual.Status, actual.Capacity));
+            Assert.Equal((exact.Status, exact.Capacity), (pressured.Status, pressured.Capacity));
+            return;
+        }
+        if (name == "patch-scopes-spared-by-sharing")
+        {
             Assert.Equal(nameof(MapSceneLimits.MaxPatchScopes), exact.Capacity?.LimitName);
             using var controlCase = MapWaterReferenceCases.All[name]();
             using var control = controlCase.Compile(false, new(limits with { MaxPatchScopes = limits.MaxPatchScopes + 1 }));

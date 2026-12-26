@@ -690,6 +690,11 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
+The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
+then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
+explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
+default would choose Managed on such devices. Golden bakes explicitly select Managed.
+
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
 `native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
 `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
@@ -1244,6 +1249,10 @@ offscreen.
 | `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
 | `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
 | `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+A custom native 3D host calls `Scene3D.PrepareFrame(width, height)` before opening the command list and
+binds the window framebuffer again before drawing subsequent passes. `GameApp3D` handles preparation and
+`Render3DSurface.Render` binds the framebuffer again for its caller.
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
 does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,

@@ -156,9 +156,11 @@ dropped or is still open are undefined. A dropped, refused or throwing view leav
 resolved history, its jitter and `LastTemporalDiagnostics` as the last recorded frame left them. A later
 view of a resolving frame draws unresolved and changes none of them.
 
-Create, prepare, record and dispose the native scene on the same thread. The host owns the device,
-command list, framebuffer and submission. If managed draws follow on the same list, rebind the
-framebuffer, pipeline, buffers and resource sets. On the C++ Metal candidate, the first scissored
+Create, prepare, record and dispose the native scene on the same thread. A custom host queues draws and
+calls `PrepareFrame(width, height)` before opening the command list. After recording native 3D, rebind the
+window framebuffer before recording later passes. Each pass binds its own pipeline, buffers and resource sets.
+`GameApp3D` passes the frame size to preparation, and `Render3DSurface.Render` rebinds the window framebuffer.
+On the C++ Metal candidate, the first scissored
 draw uses the rectangle set after that bind, or the full target if no rectangle was set.
 
 With the native renderer selected, `LoadTexture` uploads RGBA8 textures using `TextureMipPolicy.Full`
@@ -689,8 +691,8 @@ golden bake requires the managed renderer.
   (`PixelPostProcessSettings.TransparentBackground`) so it composites cleanly. `Resize` drains the device
   before disposing the old target/framebuffer, since the previous frame's queued render may still reference
   them.
-- `Render3DSnapshot.Capture` - headless one-shot RGBA8 capture. Existing callers still receive the byte array.
-  `CaptureWithBackend` runs the same render path once and returns `Render3DCapture`, whose `Rgba`, `Width`,
+- `Render3DSnapshot.Capture` returns the final RGBA8 frame. Native one-shot capture runs at least two frames
+  for warm-up. `CaptureWithBackend` returns `Render3DCapture`, whose `Rgba`, `Width`,
   `Height` and `Backend` identify the pixels and the exact device that produced them. A golden caller passes
   `capture.Backend` to `GoldenImage.Check` instead of resolving or guessing a backend separately.
   `CaptureSequence(width, height, setup, drawFrame, frames, onFrame, warmupFrames, shadows)` streams frames

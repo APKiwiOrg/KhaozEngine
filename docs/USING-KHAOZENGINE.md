@@ -732,10 +732,19 @@ in `OnPrepareWorld`, leaving
 frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
-**3D renderer selection.** Set `GameAppOptions.Renderer` or pass a `RendererKind` to the
-`Render3DSurface` constructor. The
-[Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection) covers the default,
-native provider requirements, supported features and refusal details. A native scene uploads GPU assets to
+**3D renderer selection.** `GameAppOptions.Renderer` or a `RendererKind` passed to `Render3DSurface`
+takes precedence over `KE_RENDERER=managed|native`. The environment values are case-insensitive and
+unrecognized values are logged once and ignored. The engine defaults to `Managed` today. A device without
+a native GPU token refuses an explicit `Native` request. If the engine default changes to `Native`, such
+devices will use `Managed` and log the reason once. `GameApp3D.CreatePreview` uses the app's renderer.
+Standalone previews without an explicit renderer and snapshots use the environment and engine default.
+See the [Render3D renderer contract](../KhaozEngine.Render3D/README.md#renderer-selection).
+
+A custom host queues draws and calls `PrepareFrame(width, height)` before opening the frame command list.
+After native 3D recording, bind the window framebuffer again before recording subsequent passes on the list.
+`GameApp3D` and `Render3DSurface` handle those steps in their normal frame flow.
+
+A native scene uploads GPU assets to
 the native renderer through both the direct loads and `PrepareResourceUpload`. The native renderer draws splat terrain, tile ground
 with and without relief, every water feature below, on a `WaterPlane` and on a `WaterSurfaceMesh`, and every
 `FoliageBatch` with the shadows it casts. A mesh from an admitted upload (`PrepareResourceUpload`) draws as a loaded one

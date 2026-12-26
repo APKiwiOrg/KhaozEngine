@@ -11,8 +11,8 @@ public sealed partial class Scene3D
     WaterFrameStats _nativeWaterStats;
 
     NativeWater CaptureNativeWater(in NativeFrameSettings settings) =>
-        _nativeWater.Capture(CollectionsMarshal.AsSpan(_waterPlanes), _boundedWater.Count, in _currentFrameView,
-            ToRender(ActiveCamera.Eye), Post, in settings.Environment);
+        _nativeWater.Capture(CollectionsMarshal.AsSpan(_waterPlanes), ResolveBoundedWater(), in _currentFrameView,
+            ToRender(_packetEye), Post, in settings.Environment);
 
     // A view without water records no count, so the last one with water stands, as on the managed renderer.
     void PublishNativeWaterStats(NativeSceneRenderer native)
@@ -38,6 +38,14 @@ public sealed partial class Scene3D
         native.TryReadWaterVolumes(out khaoz_render_water_volumes volumes);
         WaterVolumeClusters = new((int)volumes.record_count, (int)volumes.dropped_record_count,
             (int)volumes.reference_count, (int)volumes.overflowed_cluster_count);
+    }
+
+    // Like the plan of the managed renderer, a view without an opt-in counts nothing.
+    void PublishNativeWaterCaustics(NativeSceneRenderer native)
+    {
+        native.TryReadWaterCaustics(out khaoz_render_water_caustics caustics);
+        WaterCausticDiagnostics = new((int)caustics.opted_in_planes, (int)caustics.drawn_planes,
+            (int)caustics.ocean_planes, (int)caustics.overflow_planes, (int)caustics.layers);
     }
 
     // The managed ocean advances once per Begin, so a second view with water has no state to draw from.

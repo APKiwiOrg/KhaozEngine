@@ -1,6 +1,7 @@
 #include "skinned_packer.hpp"
 
 #include "frame_packet.hpp"
+#include "frustum_planes.hpp"
 #include "point_caster_index.hpp"
 #include "shadow_caster_math.hpp"
 
@@ -12,41 +13,6 @@ namespace {
 
 // A pose can carry vertices past the rest bounds. Managed grows the sphere by the same factor.
 constexpr float pose_margin = 1.5F;
-
-// The six planes of a cascade without the near one, because depth clamp keeps closer casters.
-class cascade_planes {
-  public:
-    cascade_planes() = default;
-    explicit cascade_planes(const cascade_matrix& matrix) noexcept {
-        const auto column = [&](std::size_t lane) {
-            return frame_vec4{matrix[lane], matrix[4 + lane], matrix[8 + lane], matrix[12 + lane]};
-        };
-        const auto x = column(0);
-        const auto y = column(1);
-        const auto z = column(2);
-        const auto w = column(3);
-        for (std::size_t lane = 0; lane < w.size(); ++lane) {
-            planes_[0][lane] = w[lane] + x[lane];
-            planes_[1][lane] = w[lane] - x[lane];
-            planes_[2][lane] = w[lane] + y[lane];
-            planes_[3][lane] = w[lane] - y[lane];
-            planes_[4][lane] = w[lane] - z[lane];
-        }
-    }
-
-    [[nodiscard]] bool intersects(frame_vec3 center, float radius) const noexcept {
-        return std::ranges::none_of(planes_, [&](const frame_vec4& plane) {
-            const float distance = plane[0] * center[0] + plane[1] * center[1] + plane[2] * center[2] + plane[3];
-            if (!(distance < 0.0F))
-                return false;
-            const float scale = plane[0] * plane[0] + plane[1] * plane[1] + plane[2] * plane[2];
-            return distance * distance > radius * radius * scale;
-        });
-    }
-
-  private:
-    std::array<frame_vec4, 5> planes_{};
-};
 
 skin_header pack_header(const khaoz_render_skinned_instance& row, float alpha_cutoff, frame_vec3 origin) noexcept {
     skin_header header{};
@@ -99,11 +65,11 @@ void packed_skins::collect_requests(const frame_packet& packet, std::span<const 
 }
 
 void packed_skins::find_lights(packed_skin& skin) {
-    skin.first_light = static_cast<uint32_t>(lights.size());
+    skin.first_light = lights.size();
     for (const auto& request : requests_)
         if (touches_point_shell(skin.sphere, request.absolute))
             lights.push_back(request.source->index);
-    skin.light_count = static_cast<uint32_t>(lights.size()) - skin.first_light;
+    skin.light_count = static_cast<uint32_t>(lights.size() - skin.first_light);
 }
 
 void packed_skins::deform(const packed_skin& skin, const rest_pose& rest) {
@@ -139,10 +105,11 @@ void packed_skins::pack(const frame_packet& packet, std::span<const point_shadow
     }
 
     collect_requests(packet, requests, scene.point_atlas);
-    std::array<cascade_planes, KHAOZ_RENDER_MAX_CASCADES> planes{};
+    // Depth clamp keeps the casters before the near plane of a cascade.
+    std::array<frustum_planes, KHAOZ_RENDER_MAX_CASCADES> planes{};
     const auto cascades = std::span{planes}.first(scene.cascades.count);
     for (std::size_t cascade = 0; cascade < cascades.size(); ++cascade)
-        cascades[cascade] = cascade_planes{scene.cascades.matrices[cascade]};
+        cascades[cascade] = frustum_planes{scene.cascades.matrices[cascade], near_plane::skipped};
     const auto origin = xyz(packet.view.render_origin);
     uint32_t vertex_count = 0;
 

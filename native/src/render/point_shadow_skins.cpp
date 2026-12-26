@@ -70,7 +70,7 @@ void point_shadow_skins::upload_slots(pass_context& context) const {
     if (slots_.empty())
         return;
     upload(context.commands, active().buffer.borrow(), slots_);
-    context.diagnostics.publish(KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, std::as_bytes(std::span{slots_}));
+    context.diagnostics.keep_upload(KHAOZ_RENDER_DIAGNOSTIC_POINT_SKIN_SLOTS, std::as_bytes(std::span{slots_}));
 }
 
 uint32_t point_shadow_skins::draw(const pass_context& context, row casters, const point_shadow_pipelines& rigid,

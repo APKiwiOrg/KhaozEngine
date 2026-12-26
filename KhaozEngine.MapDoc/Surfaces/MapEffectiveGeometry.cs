@@ -79,9 +79,18 @@ internal static class MapEffectiveGeometry
     internal static IReadOnlyList<MapExactXz> CellPolygon(MapScopedSurfaces view, MapPatchKey key, int slotCell)
     {
         var surface = MapSpaceGeometry.Surface(view, key.SurfaceId);
+        return CellPolygon(surface.Frame, view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, key.SurfaceId), key, slotCell);
+    }
+    internal static MapExactXz[] CellPolygon(MapLatticeFrame frame, MapResourceTransform? kernel, MapPatchKey key, int slotCell)
+    {
         long x = checked(key.SlotX * 64 + slotCell % 64), z = checked(key.SlotZ * 64 + slotCell / 64);
-        return new[] { MapLatticeAddress.Corner(x, z), MapLatticeAddress.Corner(x + 1, z),
-            MapLatticeAddress.Corner(x + 1, z + 1), MapLatticeAddress.Corner(x, z + 1) }.Select(a => Vertex(view, new(key.SurfaceId, a))).ToArray();
+        return [Vertex(x, z), Vertex(x + 1, z), Vertex(x + 1, z + 1), Vertex(x, z + 1)];
+
+        MapExactXz Vertex(long column, long row)
+        {
+            var local = frame.WorldXz(MapLatticeAddress.Corner(column, row));
+            return kernel?.Xz(local) ?? local;
+        }
     }
     internal static MapExactXz Vertex(MapEffectiveContext context, MapLatticeVertex vertex) =>
         context.Xz(vertex.SurfaceId, context.Surface(vertex.SurfaceId).Frame.WorldXz(vertex.Address));
@@ -104,7 +113,7 @@ internal static class MapEffectiveGeometry
             for (long column = checked(x - 1); column <= checked(x + 1); column++)
             {
                 var key = MapPatchKey.ForCell(surfaceId, column, row);
-                var polygon = CellPolygon(view, key, MapLowerCellClassifier.SlotCell(column, row));
+                var polygon = CellPolygon(surface.Frame, kernel, key, MapLowerCellClassifier.SlotCell(column, row));
                 if (Contains(polygon, world, halfOpen: true)) result.Add((column, row));
             }
         return result.AsReadOnly();
@@ -115,7 +124,7 @@ internal static class MapEffectiveGeometry
         var kernel = view.EffectiveContext?.Transform(MapPrefabChildKind.Surface, id);
         return CellRange(surface.Frame, kernel, min, max);
     }
-    static MapCellRect CellRange(MapLatticeFrame frame, MapResourceTransform? kernel, MapExactXz min, MapExactXz max)
+    internal static MapCellRect CellRange(MapLatticeFrame frame, MapResourceTransform? kernel, MapExactXz min, MapExactXz max)
     {
         if (kernel is null) return MapLatticeRanges.CellRange(frame, min, max);
         var corners = new[] { min, max, new(min.X, max.Z), new(max.X, min.Z) }

@@ -11,7 +11,8 @@ public sealed partial class MapStoredSurfaceSource
     internal IMapSurfaceAcquisitionSession OpenAcquisition(MapSurfaceScope scope, MapSurfaceAcquisitionWork? work) =>
         new Acquisition(this, new(scope, SnapshotId, RootSha256, work));
 
-    sealed class Acquisition(MapStoredSurfaceSource source, MapSurfaceSessionState state) : IMapSurfacePageVisitSession, IMapSurfaceWorkSession
+    sealed class Acquisition(MapStoredSurfaceSource source, MapSurfaceSessionState state) :
+        IMapSurfacePageVisitSession, IMapSurfaceWorkSession, IMapAppendOnlyPatchReservations
     {
         public bool CanObservePageVisits => true;
         public bool CanObserveWork => true;
@@ -22,6 +23,7 @@ public sealed partial class MapStoredSurfaceSource
         public string RootSha256 => state.RootSha256;
         public int PagesRead => state.Budget.Reads;
         public IReadOnlyList<MapPatchKey> ReservedPatchKeys => state.SnapshotReservedKeys();
+        IReadOnlySet<MapPatchKey> IMapAppendOnlyPatchReservations.Reservations => state.Reservations;
 
         public bool TryGetSurface(string surfaceId, out MapSurfaceRef? surface) =>
             state.TryGetSurface(source._surfaceLookup, surfaceId, out surface);

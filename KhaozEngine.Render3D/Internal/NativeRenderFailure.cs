@@ -30,6 +30,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             KHAOZ_ASSETS_REASON_GPU_FAILURE => NativeRendererRefusal.AssetGpuFailure,
             KHAOZ_ASSETS_REASON_HOST_ALLOCATION => NativeRendererRefusal.AssetHostAllocation,
             KHAOZ_ASSETS_REASON_DUPLICATE_KEY => NativeRendererRefusal.AssetDuplicateCallerKey,
+            KHAOZ_ASSETS_REASON_INCOMPLETE => NativeRendererRefusal.AssetIncomplete,
+            KHAOZ_ASSETS_REASON_SUBMITTED => NativeRendererRefusal.AssetSubmitted,
             _ => null,
         };
         NativeRendererRefusal reason = asset ?? ((khaoz_render_reason)Details.reason switch
@@ -46,7 +48,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             >= KHAOZ_RENDER_REASON_PACKET_BUFFER and <= KHAOZ_RENDER_REASON_BLOCK_MISSING
                 => NativeRendererRefusal.PacketMalformed,
             >= KHAOZ_RENDER_REASON_ENVIRONMENT_DISC_COUNT and <= KHAOZ_RENDER_REASON_SKIN_BONE_RANGE
-                or >= KHAOZ_RENDER_REASON_WATER_DISC_COUNT and <= KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT
+                or >= KHAOZ_RENDER_REASON_WATER_DISC_COUNT and <= KHAOZ_RENDER_REASON_OUTLINE_PART_BONES
+                or >= KHAOZ_RENDER_REASON_FOLIAGE_SLOT and <= KHAOZ_RENDER_REASON_FOLIAGE_CASTER
                 => NativeRendererRefusal.PacketMalformed,
             KHAOZ_RENDER_REASON_SKIN_BONE_INDEX => NativeRendererRefusal.SkinBoneIndex,
             KHAOZ_RENDER_REASON_DESCRIPTOR_SIZE => NativeRendererRefusal.DescriptorSize,
@@ -71,9 +74,12 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             _ => NativeRendererRefusal.NativeFailure,
         });
         bool packet = reason == NativeRendererRefusal.PacketMalformed;
+        bool namesPacketRow = (khaoz_render_reason)Details.reason is KHAOZ_RENDER_REASON_SKIN_BONE_COUNT
+            or KHAOZ_RENDER_REASON_SKIN_BONE_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE or KHAOZ_RENDER_REASON_OUTLINE_PART_BONES
+            or >= KHAOZ_RENDER_REASON_FOLIAGE_SLOT and <= KHAOZ_RENDER_REASON_FOLIAGE_CASTER;
         bool carriesExpectedAndActual = packet || reason is NativeRendererRefusal.ProgramBackendMismatch
             or NativeRendererRefusal.PackedImageCapacity or NativeRendererRefusal.RecordedDiagnosticsCapacity
-            or NativeRendererRefusal.SkinBoneIndex
+            or NativeRendererRefusal.SkinBoneIndex or NativeRendererRefusal.AssetIncomplete
             || reason is >= NativeRendererRefusal.AssetDescriptorSize and <= NativeRendererRefusal.AssetInUse;
         return new NativeRendererException(reason, $"The native renderer refused the operation ({reason}).")
         {
@@ -84,7 +90,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             HostTargetToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.expected : 0,
             HostCommandListToken = reason == NativeRendererRefusal.RecordGpuFailure ? Details.actual : 0,
             RecordGpuReason = reason == NativeRendererRefusal.RecordGpuFailure ? Details.descriptor_value : null,
-            DescriptorValue = reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
+            DescriptorValue = namesPacketRow || reason is NativeRendererRefusal.DescriptorSize or NativeRendererRefusal.DescriptorVersion
                 or NativeRendererRefusal.DescriptorBackend or NativeRendererRefusal.SkinBoneIndex
                 ? Details.descriptor_value : null,
             NativeStatus = Status,
@@ -93,6 +99,7 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
             AssetField = reason == NativeRendererRefusal.AssetDescriptorField
                 ? (NativeRendererAssetField)Details.block_index : null,
             AssetGpuReason = reason == NativeRendererRefusal.AssetGpuFailure ? Details.descriptor_value : null,
+            AssetStream = reason == NativeRendererRefusal.AssetIncomplete ? Details.block_index : null,
             PacketBlockIndex = packet && Details.block_index != KhaozNative.KHAOZ_RENDER_PACKET_NO_BLOCK
                 ? Details.block_index : null,
             PacketBlockKind = packet && Details.block_kind != 0 ? Details.block_kind : null,
@@ -103,7 +110,8 @@ internal readonly record struct NativeRenderFailure(int Status, khaoz_render_ref
                 or NativeRendererRefusal.RecordedDiagnosticsKind or NativeRendererRefusal.RecordedDiagnosticsCapacity
                 ? Details.descriptor_value : null,
             Expected = carriesExpectedAndActual ? Details.expected : null,
-            Actual = carriesExpectedAndActual || reason == NativeRendererRefusal.AssetDuplicateCallerKey
+            Actual = carriesExpectedAndActual
+                || reason is NativeRendererRefusal.AssetDuplicateCallerKey or NativeRendererRefusal.AssetSubmitted
                 ? Details.actual : null,
             ProgramIndex = programIndex,
             ProgramId = programId,

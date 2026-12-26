@@ -1,0 +1,45 @@
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpEntryPoint GLCompute %filled "filled"
+               OpExecutionMode %filled LocalSize 1 1 1
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %source_block Block
+               OpMemberDecorate %source_block 0 Offset 0
+               OpDecorate %source DescriptorSet 2
+               OpDecorate %source Binding 0
+               OpDecorate %target_block BufferBlock
+               OpMemberDecorate %target_block 0 Offset 0
+               OpDecorate %target DescriptorSet 0
+               OpDecorate %target Binding 0
+               OpDecorate %middle DescriptorSet 1
+               OpDecorate %middle Binding 0
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+      %words = OpTypeVector %uint 4
+       %zero = OpConstant %uint 0
+%source_block = OpTypeStruct %words
+%target_block = OpTypeStruct %words
+ %source_ptr = OpTypePointer Uniform %source_block
+ %target_ptr = OpTypePointer Uniform %target_block
+  %words_ptr = OpTypePointer Uniform %words
+     %source = OpVariable %source_ptr Uniform
+     %target = OpVariable %target_ptr Uniform
+     %middle = OpVariable %target_ptr Uniform
+       %main = OpFunction %void None %fn
+       %body = OpLabel
+       %read = OpAccessChain %words_ptr %source %zero
+      %value = OpLoad %words %read
+      %write = OpAccessChain %words_ptr %target %zero
+               OpStore %write %value
+               OpReturn
+               OpFunctionEnd
+     %filled = OpFunction %void None %fn
+      %start = OpLabel
+   %constant = OpAccessChain %words_ptr %source %zero
+    %uniform = OpLoad %words %constant
+       %slot = OpAccessChain %words_ptr %middle %zero
+               OpStore %slot %uniform
+               OpReturn
+               OpFunctionEnd

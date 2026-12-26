@@ -58,20 +58,32 @@ internal static class MapOccupiedPartitions
         return new(owner, role, digest);
     }
 
-    internal static MapSpaceBoundsPart Identify(MapScopedSurfaces view, MapSpaceBoundsPart part)
+    internal static MapSpaceBoundsPart Identify(MapScopedSurfaces view, MapSpaceBoundsPart part,
+        MapPreparedPointMembership? prepared = null, bool requireFragment = false)
     {
-        var lower = part.LowerBoundary ?? Boundary(view, part.LowerBoundaryId, "canonical-floor");
-        var upper = part.UpperBoundary ?? Boundary(view, part.UpperBoundaryId, part.Upper is null ? "open-top" : "canonical-ceiling");
-        return part with { LowerBoundary = lower, UpperBoundary = upper, Fragment = Fragment(part.SpaceId, lower, upper, part.Path) };
+        var lower = part.LowerBoundary ?? ReadBoundary(part.LowerBoundaryId, "canonical-floor");
+        var upper = part.UpperBoundary ?? ReadBoundary(part.UpperBoundaryId, part.Upper is null ? "open-top" : "canonical-ceiling");
+        bool eager = prepared is not { IsAttached: true } || requireFragment || !CanDeferFragment(part, lower, upper);
+        return part with { LowerBoundary = lower, UpperBoundary = upper,
+            Fragment = eager ? Fragment(part.SpaceId, lower, upper, part.Path) : null };
+
+        MapOccupiedBoundary ReadBoundary(string owner, string role) => prepared?.Boundary(owner, role) ?? Boundary(view, owner, role);
     }
 
+    // Only shallow string data below the JSON writer's token ceiling can bypass eager hashing.
+    static bool CanDeferFragment(MapSpaceBoundsPart part, MapOccupiedBoundary lower, MapOccupiedBoundary upper) =>
+        Small(part.SpaceId) && Small(lower.OwnerId) && Small(upper.OwnerId) && part.Path.All(Small);
+
+    static bool Small(string? text) => text is null || text.Length <= 32_768 &&
+        text.AsSpan().IndexOfAnyInRange('\uD800', '\uDFFF') < 0;
+
     internal static IReadOnlyList<MapSpaceBoundsPart> At(MapScopedSurfaces view, MapExactXz xz,
-        IReadOnlyList<MapSpaceBoundsPart> canonical, IReadOnlyList<MapPrismDomain> prisms)
+        IReadOnlyList<MapSpaceBoundsPart> canonical, MapPrismDomain[] prisms, MapPreparedPointMembership? prepared = null)
     {
-        int prismCount = prisms.Count, maxRecordReads = view.Scope.Limits.MaxRecordReads;
-        if (DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxRecordReads.1", "MaxRecordReads", 0, prisms.Count, view.Scope.Limits.MaxRecordReads, prisms.Count > view.Scope.Limits.MaxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records")
+        int prismCount = prisms.Length, maxRecordReads = view.Scope.Limits.MaxRecordReads;
+        if (DemandDiagnostics.Check(view, "MapOccupiedPartitions.MaxRecordReads.1", "MaxRecordReads", 0, prismCount, maxRecordReads, prismCount > maxRecordReads, CapacityDemandLifetime.Cumulative, allowanceSource: view.Scope.Limits)) throw new MapDocumentException(MapDocumentRefusal.WorkCapacityExceeded, "capacity exceeded: prism records")
         { Budget = "MaxRecordReads", ActualCount = prismCount, Limit = maxRecordReads };
-        var raw = canonical.Select(p => Identify(view, p)).ToList();
+        var raw = canonical.Select(p => Identify(view, p, prepared)).ToList();
         var visiting = new HashSet<string>(StringComparer.Ordinal);
         var done = new HashSet<string>(StringComparer.Ordinal);
         foreach (var prism in prisms.OrderBy(p => p.Id, StringComparer.Ordinal)) Add(prism, 0);
@@ -79,7 +91,7 @@ internal static class MapOccupiedPartitions
         foreach (var part in raw)
         {
             var cuts = raw.Where(child => child.Owner != part.Owner && Ancestor(view, part.SpaceId, child.SpaceId)).ToArray();
-            result.AddRange(Carve(part, cuts).Select(p => Identify(view, p)));
+            result.AddRange(Carve(part, cuts).Select(p => Identify(view, p, prepared, requireFragment: true)));
         }
         return result.AsReadOnly();
 
@@ -105,13 +117,13 @@ internal static class MapOccupiedPartitions
                 ActualInteger = space.Kind != MapSpaceKind.Room ? (int)space.Kind : null
             };
             foreach (var parent in prisms.Where(p => MapSpaceGeometry.Owner(view, MapSpaceGeometry.Record<MapSpaceDoc>(view, p.Space)) == parentOwner)) Add(parent, depth + 1);
-            var polygon = MapPrismGeometry.Compile(view, prism);
-            if (polygon.Contains(xz))
+            int index = prepared is null ? -1 : Array.IndexOf(prisms, prism);
+            if (prepared?.Contains(index, xz) ?? MapPrismGeometry.Compile(view, prism).Contains(xz))
             {
                 var parents = raw.Where(p => p.Owner == parentOwner).ToArray();
                 if (parents.Length == 0) throw new MapDocumentException(MapDocumentRefusal.SpacePrismParentFootprintMissing, "missing geometry: prism parent footprint")
                 { RecordId = prism.Id, SpaceId = prism.Space.Id, RelatedRecordId = prism.Parent.Id };
-                var (low, high) = MapPrismGeometry.Heights(view, prism);
+                var (low, high) = prepared?.Heights(index) ?? MapPrismGeometry.Heights(view, prism);
                 foreach (var parent in parents)
                 {
                     var lower = MapSpaceGeometry.Max(parent.Lower, low);
@@ -119,8 +131,8 @@ internal static class MapOccupiedPartitions
                     if (lower.CompareTo(upper) >= 0) continue;
                     bool parentLow = parent.Lower.CompareTo(low) > 0 || parent.Lower == low && MapSpaceGeometry.Direction(parent.LowerFaces, xz) >= 0;
                     bool parentHigh = parent.Upper is { } ceiling && (ceiling.CompareTo(high) < 0 || ceiling == high && MapSpaceGeometry.Direction(parent.UpperFaces, xz) <= 0);
-                    var lo = parentLow ? parent.LowerBoundary! : Boundary(view, prism.Id, "prism-lower");
-                    var hi = parentHigh ? parent.UpperBoundary! : Boundary(view, prism.Id, "prism-upper");
+                    var lo = parentLow ? parent.LowerBoundary! : ReadBoundary(prism.Id, "prism-lower");
+                    var hi = parentHigh ? parent.UpperBoundary! : ReadBoundary(prism.Id, "prism-upper");
                     var part = new MapSpaceBoundsPart(MapSpaceGeometry.Owner(view, space), MapSpaceGeometry.Owner(view, space), lower, upper,
                         lo.OwnerId, hi.OwnerId, false)
                     {
@@ -131,11 +143,12 @@ internal static class MapOccupiedPartitions
                         AuthoredParent = prism.Parent,
                         Path = Extend(parent.Path, prism.Parent.Id, parent.LowerBoundary!, parent.UpperBoundary!)
                     };
-                    raw.Add(Identify(view, part));
+                    raw.Add(Identify(view, part, prepared));
                 }
             }
             visiting.Remove(prism.Id); done.Add(prism.Id);
         }
+        MapOccupiedBoundary ReadBoundary(string owner, string role) => prepared?.Boundary(owner, role) ?? Boundary(view, owner, role);
     }
 
     internal static bool Ancestor(MapScopedSurfaces view, string ancestor, string child)

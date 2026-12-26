@@ -1,5 +1,6 @@
 #include "abi/abi_guard.hpp"
 #include "asset_failure.hpp"
+#include "buffer_limits.hpp"
 #include "directional_shadow_pass.hpp"
 #include "frame_packet.hpp"
 
@@ -252,15 +253,31 @@ khaoz_status copy_recorded_lut(khaoz::render::gfx::device gpu, const khaoz::rend
     if (lut.texture.id() == 0)
         return KHAOZ_OK;
     using enum khaoz::render::gfx::pixel_format;
-    const auto format = lut.description.format;
-    output.size = lut.description.width * lut.description.height * (format == rgba16_float ? 8U : 4U);
+    const auto& image = lut.description;
+    const auto format = image.format;
+    const auto texel_bytes = format == rgba16_float ? 8U : format == r8_unorm ? 1U : 4U;
+    uint32_t texels{};
+    for (uint32_t level = 0; level < image.mip_levels; ++level)
+        texels += std::max(image.width >> level, 1U) * std::max(image.height >> level, 1U);
+    output.size = image.array_layers * texels * texel_bytes;
     return copy_recorded_texture(output, details, [&] {
         if (format == r32_float)
             return khaoz::render::gfx::read_r32(gpu, lut.texture, lut.description);
         if (format == rg16_float)
             return khaoz::render::gfx::read_rg16(gpu, lut.texture, lut.description);
+        if (format == r8_unorm)
+            return khaoz::render::gfx::read_r8(gpu, lut.texture, lut.description);
         return khaoz::render::gfx::read_rgba(gpu, lut.texture, lut.description);
     });
+}
+
+khaoz_status copy_recorded_buffer(khaoz::render::gfx::device gpu, const khaoz::render::recorded_buffer& source,
+                                  khaoz::render::recorded_diagnostics_copy output, khaoz_render_refusal& details) {
+    if (source.buffer.id() == 0)
+        return KHAOZ_OK;
+    output.size = source.size_bytes;
+    return copy_recorded_texture(
+        output, details, [&] { return khaoz::render::gfx::read_buffer(gpu, source.buffer, source.size_bytes); });
 }
 
 khaoz_status copy_temporal_counts(khaoz::render::gfx::device gpu, const khaoz::render::temporal_count_grid& grid,
@@ -398,9 +415,14 @@ khaoz_status KHAOZ_CALL khaoz_render_prepare(khaoz_renderer_token renderer, cons
                     return khaoz::render::skinned_mesh_facts{mesh->bone_count, mesh->alpha_cutoff, mesh->bounds,
                                                              mesh->rest};
                 }};
-            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins))
+            const auto foliage = entry.state->assets.foliage().lookup();
+            if (!khaoz::render::read_frame_packet(packet, packet_size, frame, failure, skins, foliage))
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, failure, "The renderer frame packet is invalid");
             frame.water_fields = entry.state->assets.water_fields().lookup();
+            frame.interior_fields = entry.state->assets.interior_fields().lookup();
+            frame.caustic_atlas_layers = entry.state->recording.caustic_layers();
+            frame.outline_meshes = entry.state->assets.outline_meshes(skins);
+            frame.foliage_batches = foliage;
 
             try {
                 entry.state->resources.collect();
@@ -453,18 +475,13 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_packed_image(khaoz_renderer_token rend
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_KIND;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "The packed image kind is unknown");
             }
-            *size = static_cast<uint32_t>(image.size());
-            if (destination == nullptr && capacity == 0)
-                return KHAOZ_OK;
-            if (destination == nullptr || capacity < *size) {
+            if (!khaoz::render::copy_payload(image, destination, capacity, *size)) {
                 details.reason = KHAOZ_RENDER_REASON_PACKED_IMAGE_CAPACITY;
-                details.expected = *size;
+                details.expected = image.size();
                 details.actual = destination == nullptr ? 0 : capacity;
                 return refuse(refusal, KHAOZ_ERROR_INSUFFICIENT_CAPACITY, details,
                               "The packed image destination is too small");
             }
-            if (!image.empty())
-                std::memcpy(destination, image.data(), image.size());
             return KHAOZ_OK;
         });
     });
@@ -495,8 +512,10 @@ khaoz_status KHAOZ_CALL khaoz_render_copy_recorded_diagnostics(khaoz_renderer_to
                     return copy_recorded_lut(entry.state->gpu, *lut, output, details);
                 if (const auto atlas = recording.cascade_atlas(kind))
                     return copy_recorded_lut(entry.state->gpu, *atlas, output, details);
-                if (const auto motion = recording.motion_target(kind))
-                    return copy_recorded_lut(entry.state->gpu, *motion, output, details);
+                if (const auto image = recording.recorded_image(kind))
+                    return copy_recorded_lut(entry.state->gpu, *image, output, details);
+                if (const auto foam = recording.ocean_foam(kind))
+                    return copy_recorded_buffer(entry.state->gpu, *foam, output, details);
                 if (const auto counts = recording.armed_counts(kind))
                     return copy_temporal_counts(entry.state->gpu, *counts, output, details);
                 return recording.copy_diagnostics(output, details);
@@ -536,13 +555,17 @@ khaoz_status KHAOZ_CALL khaoz_render_record(khaoz_renderer_token renderer, khaoz
                 details.reason = KHAOZ_RENDER_REASON_FRAME_NOT_PREPARED;
                 return refuse(refusal, KHAOZ_ERROR_INVALID_ARGUMENT, details, "Prepare a frame before recording it");
             }
+            // The host can release the field after the preparation, and no shader may read a window without it.
+            const auto& interiors = entry.state->assets.interior_fields();
+            if (const auto field = frame.images.interior.field; field != 0 && interiors.texels(field).id() == 0)
+                entry.frames.drop_interior_cut();
             details.feature = frame.first_unported_feature(device.max_color_attachments);
             if (details.feature != 0) {
                 details.reason = KHAOZ_RENDER_REASON_FEATURE_UNPORTED;
                 return refuse(refusal, KHAOZ_ERROR_UNSUPPORTED, details,
                               "The frame requires an unported renderer feature");
             }
-            if (const auto& unposable = frame.images.skins.unposable) {
+            if (const auto& unposable = frame.images.unposable()) {
                 details.reason = KHAOZ_RENDER_REASON_SKIN_BONE_INDEX;
                 details.descriptor_value = unposable->vertex;
                 details.expected = KHAOZ_RENDER_MAX_SKIN_BONES;

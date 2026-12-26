@@ -53,6 +53,8 @@ public enum NativeRendererRefusal
     FrameNotRecorded,
     LaterWaterView,
     SkinBoneIndex,
+    AssetIncomplete,
+    AssetSubmitted,
 }
 
 /// <summary>The host framebuffer field that differs from the native renderer's declaration.</summary>
@@ -75,6 +77,12 @@ public enum NativeRendererAssetKind : uint
     SkinnedMesh,
     WaterOptics,
     WaterBathymetry,
+    WaterSpectrum = 9,
+    InteriorField = 10,
+    TextureArray = 11,
+    GroundMaterial,
+    FoliageBatch = 13,
+    Transfer = 14,
 }
 
 /// <summary>A descriptor field identified by a native renderer asset refusal.</summary>
@@ -104,6 +112,35 @@ public enum NativeRendererAssetField : uint
     Source,
     Bounds,
     Mode,
+    CascadeCount = 25,
+    LayerCount,
+    LevelCount,
+    SuppliedLevels,
+    ImageCount,
+    Params,
+    ParamsBytes,
+    SamplerFilter,
+    Program = 33,
+    Instances = 34,
+    InstanceCount,
+    InstanceBytes,
+    Patches,
+    PatchCount,
+    PatchBytes,
+    PatchMesh,
+    PatchRange,
+    PatchValue,
+    PatchFlags = 43,
+    Reserved = 44,
+    Family = 45,
+    Surface,
+    Kind = 47,
+    Stream,
+    Offset,
+    Bytes,
+    ByteCount,
+    Reference,
+    WaterDomainBytes,
 }
 
 /// <summary>A native renderer operation whose refusal can be inspected without parsing its message.</summary>
@@ -123,6 +160,8 @@ public sealed class NativeRendererException : InvalidOperationException
     public NativeRendererAssetKind? AssetKind { get; internal init; }
     public NativeRendererAssetField? AssetField { get; internal init; }
     public uint? AssetGpuReason { get; internal init; }
+    /// <summary>The stream of a staged asset that is not finished, as a native stream number.</summary>
+    public uint? AssetStream { get; internal init; }
     public uint? PacketBlockIndex { get; internal init; }
     public uint? PackedImageKind { get; internal init; }
     public uint? RecordedDiagnosticsKind { get; internal init; }

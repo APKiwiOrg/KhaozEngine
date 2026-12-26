@@ -523,7 +523,7 @@ namespace KhaozEngine.Tests.Gpu
         static float[] CaptureGrid(WaterGridMode mode)
         {
             MeshHandle seabed = default;
-            byte[] rgba = Render3DSnapshot.Capture(480, 320,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(480, 320,
                 setup: scene =>
                 {
                     seabed = scene.LoadMesh(MeshPrimitives.Tile(160f, 1f));

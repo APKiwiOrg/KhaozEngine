@@ -1,3 +1,4 @@
+using System;
 using KhaozEngine.Gpu;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Render3D;
@@ -28,13 +29,18 @@ public sealed class NativeRendererRefusalTests
     [Theory]
     [InlineData((uint)KHAOZ_RENDER_REASON_DESCRIPTOR_BACKEND, NativeRendererRefusal.DescriptorBackend, 77u)]
     [InlineData((uint)KHAOZ_RENDER_REASON_RESOURCE_RETIREMENT, NativeRendererRefusal.ResourceRetirement, null)]
-    public void MapsRendererRefusalAndItsIdentifiers(uint reason, NativeRendererRefusal expected, uint? backendValue)
+    [InlineData((uint)KHAOZ_RENDER_REASON_BLOCK_KIND, NativeRendererRefusal.PacketMalformed, null)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_SKIN_BONE_COUNT, NativeRendererRefusal.PacketMalformed, 77u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_SKIN_BONE_RANGE, NativeRendererRefusal.PacketMalformed, 77u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, NativeRendererRefusal.PacketMalformed, 77u)]
+    [InlineData((uint)KHAOZ_RENDER_REASON_OUTLINE_PART_BONES, NativeRendererRefusal.PacketMalformed, 77u)]
+    public void MapsRendererRefusalAndItsIdentifiers(uint reason, NativeRendererRefusal expected, uint? descriptorValue)
     {
         var details = new khaoz_render_refusal { reason = reason, device = 21, renderer = 37, descriptor_value = 77 };
         var refusal = new NativeRenderFailure(-1, details, GpuBackendKind.VulkanNative).ToException();
 
         Assert.Equal(expected, refusal.Reason);
-        Assert.Equal(backendValue, refusal.DescriptorValue);
+        Assert.Equal(descriptorValue, refusal.DescriptorValue);
         Assert.Equal(reason, refusal.NativeReasonCode);
         Assert.Equal(21ul, refusal.DeviceToken);
         Assert.Equal(37ul, refusal.RendererToken);
@@ -89,6 +95,8 @@ public sealed class NativeRendererRefusalTests
     [InlineData((uint)KHAOZ_ASSETS_REASON_GPU_FAILURE, NativeRendererRefusal.AssetGpuFailure, false)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_HOST_ALLOCATION, NativeRendererRefusal.AssetHostAllocation, false)]
     [InlineData((uint)KHAOZ_ASSETS_REASON_DUPLICATE_KEY, NativeRendererRefusal.AssetDuplicateCallerKey, false)]
+    [InlineData((uint)KHAOZ_ASSETS_REASON_INCOMPLETE, NativeRendererRefusal.AssetIncomplete, true)]
+    [InlineData((uint)KHAOZ_ASSETS_REASON_SUBMITTED, NativeRendererRefusal.AssetSubmitted, false)]
     public void AssetRefusalsKeepTheirStructuredIdentifiers(uint reason, NativeRendererRefusal expected, bool hasValues)
     {
         var details = new khaoz_render_refusal
@@ -112,9 +120,17 @@ public sealed class NativeRendererRefusalTests
         Assert.Equal(expected == NativeRendererRefusal.AssetDescriptorField ? NativeRendererAssetField.OutlineStride : null,
             refusal.AssetField);
         Assert.Equal(expected == NativeRendererRefusal.AssetGpuFailure ? 25u : null, refusal.AssetGpuReason);
+        Assert.Equal(expected == NativeRendererRefusal.AssetIncomplete ? details.block_index : null, refusal.AssetStream);
         Assert.Equal(hasValues ? 12ul : null, refusal.Expected);
-        bool hasActual = hasValues || expected == NativeRendererRefusal.AssetDuplicateCallerKey;
+        bool hasActual = hasValues || expected is NativeRendererRefusal.AssetDuplicateCallerKey or NativeRendererRefusal.AssetSubmitted;
         Assert.Equal(hasActual ? 16ul : null, refusal.Actual);
+    }
+
+    [Fact]
+    public void EveryNativeAssetKindAndFieldHasAPublicName()
+    {
+        Assert.All(Enum.GetValues<khaoz_assets_kind>(), kind => Assert.True(Enum.IsDefined((NativeRendererAssetKind)kind), $"{kind}"));
+        Assert.All(Enum.GetValues<khaoz_assets_field>(), field => Assert.True(Enum.IsDefined((NativeRendererAssetField)field), $"{field}"));
     }
 
     [Fact]

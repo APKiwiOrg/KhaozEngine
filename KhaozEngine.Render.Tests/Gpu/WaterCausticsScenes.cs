@@ -90,6 +90,23 @@ public sealed class WaterCausticsScenes : IDisposable
 
     internal Scene3D Scene => _scene!;
 
+    /// <summary>Puts a case per frame number on a scene that its caller records, and begins each frame. A resolving case keeps its history.</summary>
+    internal static Action<int> Arrange(Scene3D scene, Func<int, WaterCausticsCase> settings)
+    {
+        scene.Post.Temporal.HistoryDetail = TemporalHistoryDetail.Display;
+        var parts = new WaterCausticsScenes { _plane = scene.LoadMesh(MeshPrimitives.Plane()), _box = scene.LoadMesh(MeshPrimitives.Box()) };
+        return frame =>
+        {
+            var current = settings(frame);
+            var renderOrigin = current.Origin + current.RenderOffset;
+            Configure(scene, current, new TopDownCamera(current.Origin) { RenderOrigin = renderOrigin }, renderOrigin,
+                cut: frame == 0 || current.Aa.Mode != AntiAliasingMode.Temporal);
+            scene.Begin();
+            scene.EffectTimeSeconds = current.Time;
+            parts.Draw(scene, current);
+        };
+    }
+
     public WaterCausticsImage Capture(WaterCausticsCase settings, int frames = 2, bool cut = true, float timeStepSeconds = 0f)
     {
         Ensure();

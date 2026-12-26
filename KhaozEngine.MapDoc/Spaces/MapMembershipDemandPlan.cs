@@ -34,7 +34,8 @@ internal sealed class MapMembershipDemandPlan
     internal long Faces { get; private set; }
     internal long Associations { get; private set; }
 
-    internal MapMembershipDemandPlan(MapScopedSurfaces view, MapTopologyRecord[] records, MapPreparationReservation? owner = null)
+    internal MapMembershipDemandPlan(MapScopedSurfaces view, MapTopologyRecord[] records, MapPreparationReservation? owner = null,
+        bool exactPairsForTests = false)
     {
         owner?.Reserve(checked(1024L + 128L * records.Length));
         var counts = MapMembershipBuild.Current?.Counts;
@@ -126,13 +127,20 @@ internal sealed class MapMembershipDemandPlan
             {
                 // The released inverse uses binary64 discovery and padding. Below the frozen world quantum,
                 // rounding can move a boundary by arbitrarily many target cells. Refuse that uncertified range.
-                CertifyRange(surface.Frame, view.EffectiveContext?.Transform(Prefabs.MapPrefabChildKind.Surface, id!));
+                var targetPose = view.EffectiveContext?.Transform(Prefabs.MapPrefabChildKind.Surface, id!);
+                CertifyRange(surface.Frame, targetPose);
+                bool unposed = targetPose is null &&
+                    view.EffectiveContext?.Transform(Prefabs.MapPrefabChildKind.Surface, footprint.Lattice.SurfaceId) is null;
                 foreach (int slot in footprint.SlotCells)
                 {
-                    using var discovery = MapMembershipBuild.Kernel();
+                    using var discovery = unposed && !exactPairsForTests
+                        ? MapMembershipBuild.Kernel(MapMembershipCellContact.RectangleWorkspaceBytes)
+                        : MapMembershipBuild.Kernel();
                     var polygon = MapEffectiveGeometry.CellPolygon(view, footprint.Lattice, slot);
-                    var extent = MapEffectiveGeometry.Bounds(polygon);
-                    var range = MapEffectiveGeometry.CellRange(view, id!, new(extent.MinX, extent.MinZ), new(extent.MaxX, extent.MaxZ));
+                    MapExactRect extent = default;
+                    bool rectangle = !exactPairsForTests && MapMembershipCellContact.TryRectangle(polygon, out extent);
+                    if (!rectangle) extent = MapEffectiveGeometry.Bounds(polygon);
+                    var range = MapEffectiveGeometry.CellRange(surface.Frame, targetPose, new(extent.MinX, extent.MinZ), new(extent.MaxX, extent.MaxZ));
                     // Closed incident candidates are retained until the point kernel applies half-open ownership.
                     var closed = new MapCellRect(checked(range.MinX - 1), checked(range.MinZ - 1),
                         checked(range.MaxXExclusive + 1), checked(range.MaxZExclusive + 1));
@@ -144,7 +152,19 @@ internal sealed class MapMembershipDemandPlan
                             for (long x = Math.Max(closed.MinX, minX); x < Math.Min(closed.MaxXExclusive, checked(minX + patch.Width)); x++)
                             {
                                 int cell = MapLowerCellClassifier.SlotCell(x, z);
-                                if (!Touches(polygon, MapEffectiveGeometry.CellPolygon(view, key, cell))) continue;
+                                var target = MapEffectiveGeometry.CellPolygon(surface.Frame, targetPose, key, cell);
+                                bool touches;
+                                if (rectangle && MapMembershipCellContact.TryRectangle(target, out var targetExtent))
+                                {
+                                    if (counts is not null) counts.RectanglePairTests++;
+                                    touches = extent.Touches(targetExtent);
+                                }
+                                else
+                                {
+                                    if (counts is not null) counts.ExactPairTests++;
+                                    touches = MapMembershipCellContact.TouchesExact(polygon, target);
+                                }
+                                if (!touches) continue;
                                 var demand = new MapCellDemand(key, cell);
                                 if (!selected.Contains(demand)) { owner?.Reserve(128); selected.Add(demand); }
                                 Add(demand, 1);
@@ -165,18 +185,5 @@ internal sealed class MapMembershipDemandPlan
         if (frame.CellUnitMetres.Exact().ToDouble() * pose.Scale < 4.0 / Prefabs.MapResourceTransform.Quantum ||
             Math.Abs(pose.X) > Prefabs.MapResourceTransform.MaxCoordinateMetres || Math.Abs(pose.Z) > Prefabs.MapResourceTransform.MaxCoordinateMetres)
             throw new MapExactOverflowException();
-    }
-    static bool Touches(IReadOnlyList<MapExactXz> a, IReadOnlyList<MapExactXz> b) => !Separated(a, b) && !Separated(b, a);
-    static bool Separated(IReadOnlyList<MapExactXz> a, IReadOnlyList<MapExactXz> b)
-    {
-        for (int edge = 0; edge < a.Count; edge++)
-        {
-            int inside = MapMembershipExact.Orientation(a[edge], a[(edge + 1) % a.Count], a[(edge + 2) % a.Count]);
-            bool outside = true;
-            for (int i = 0; i < b.Count; i++)
-                outside &= MapMembershipExact.Orientation(a[edge], a[(edge + 1) % a.Count], b[i]) * inside < 0;
-            if (outside) return true;
-        }
-        return false;
     }
 }

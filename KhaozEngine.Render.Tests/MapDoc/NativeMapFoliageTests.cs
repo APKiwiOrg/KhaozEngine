@@ -10,7 +10,9 @@ using KhaozEngine.MapDoc.Interiors;
 using KhaozEngine.MapDoc.Prefabs;
 using KhaozEngine.MapDoc.Render3D;
 using KhaozEngine.MapDoc.Scene;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
+using KhaozEngine.MapDoc.Water;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using KhaozEngine.Terrain;
@@ -480,7 +482,8 @@ public sealed partial class NativeMapFoliageTests
         internal MapPlacementPolicy PlacementPolicy { get; }
         internal MapPlacementRouting Routing { get; }
         internal MapResourceStamp Stamp { get; }
-        internal Fixture(bool plants = false, float units = 1, bool distantLayer = false, MapEffectiveTransform? plantPose = null, MapAssetClosure? closure = null)
+        internal Fixture(bool plants = false, float units = 1, bool distantLayer = false, MapEffectiveTransform? plantPose = null,
+            MapAssetClosure? closure = null, float roomSpacing = 0, bool cellWork = false, bool smallRoom = false)
         {
             Closure = closure ?? NativeRenderAssetFixtures.Create(units == 1 ? "foliage" : "foliage-centimetres");
             using var empty = NativeSceneFixtures.Create("empty");
@@ -497,6 +500,18 @@ public sealed partial class NativeMapFoliageTests
                 Presence = Enumerable.Repeat(ulong.MaxValue, 4).ToArray()
             };
             var floor = new MapSurfaceRef("floor", MapLatticeFrame.ImportedMetreCentimetre with { RowDirection = MapRowDirection.PositiveZ }, MapSurfaceRole.SupportFloor, MapPresencePolicy.Native, null, null, "");
+            if (roomSpacing > 0 && (!cellWork || smallRoom))
+            {
+                var outside = new MapRecordRef("outside", patch.Key);
+                var room = new MapRecordRef("room", patch.Key);
+                patch.Records.Add(new MapSpaceDoc(outside.Id, MapSpaceKind.Exterior, null, null, [], [], [], []));
+                patch.Records.Add(new MapSpaceDoc(room.Id, MapSpaceKind.Room, outside, null, [], [], [], []));
+                patch.Records.Add(new MapSpaceFootprint("yard", outside, patch.Key, Enumerable.Range(0, patch.Cells.Length).ToArray(),
+                    new(MapBoundKind.SupportFloor, floor.Id, null), new(MapBoundKind.OpenTop, null, null)));
+                MapWaterRect bounds = cellWork ? new(2, 1, 3, 2) : new(0, 0, 8, 4);
+                patch.Records.Add(new MapPrismDomain("room-prism", 1, room, outside, "", "level", new(floor.Frame, [bounds], []), 1, 4));
+                doc.BuildingIntent = new(1, [], [], [], []) { Storeys = [new(1, "level", "Level", null)] };
+            }
             doc.Surfaces.Patches.Add(patch.Key, patch);
             doc.Surfaces.Refs.Add(floor with
             {
@@ -504,10 +519,16 @@ public sealed partial class NativeMapFoliageTests
                 [KeyValuePair.Create(patch.Key, MapSurfaceSemantics.PatchDigest(patch))])
             });
             var chunks = new[] { new MapFoliageChunk(new(0, 0), Density()), new MapFoliageChunk(new(1, 0), Density()) };
+            if (roomSpacing > 0)
+            {
+                var density = new byte[1024];
+                for (int row = 0; row < 4; row++) Array.Fill(density, (byte)255, row * 32, 8);
+                chunks = [new MapFoliageChunk(new(0, 0), density)];
+            }
             doc.Foliage = new(1, [new(1, "cover", new(MapSupportBindingKind.Surface, "floor", null, null, null, null),
-                0, 0, 1, 64, 4, MapRowDirection.PositiveZ, 17, 1, .8f, 1.4f, -.01f,
+                0, 0, 1, roomSpacing > 0 ? 8 : 64, 4, MapRowDirection.PositiveZ, 17, roomSpacing > 0 ? roomSpacing : 1, .8f, 1.4f, -.01f,
                 [new("A", 1), new("B", 1)], [10], [new(10, "paint", MapFoliageMaterialKind.Ordinary)], new("legacy-tile", 1, 0),
-                false, false, 0, 0, [new("floor", 0)], [], [], [], chunks)]);
+                false, false, 0, roomSpacing > 0 && !cellWork ? 0.5f : 0, [new("floor", 0)], [], [], [], chunks)]);
             if (distantLayer)
             {
                 var layer = doc.Foliage.Layers[0];

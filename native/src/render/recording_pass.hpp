@@ -27,7 +27,9 @@ struct pass_context {
     khaoz_render_record_results result{};
     grade_request_state grade{};
     bool grade_applied{};
+    // A set holds its texture, so none outlives the record. The first go by the key of a mesh, the second by an albedo.
     std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> directional_cutouts{};
+    std::map<uint64_t, gfx::owned_handle<gfx::object_kind::resource_set>> foliage_cutouts{};
 
     temporal_history* history{};
     display_post_targets* display{};

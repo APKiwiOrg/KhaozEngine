@@ -19,8 +19,9 @@ class water_volume_clusters {
     static constexpr uint32_t record_words = sizeof(water_volume_record) / sizeof(uint32_t);
     static constexpr uint32_t records_start = point_cluster_grid::cluster_count * (1 + cluster_capacity);
     // The last four words hold the caustic window, which no build writes.
-    static constexpr uint32_t buffer_bytes =
-        (records_start + record_capacity * record_words + 4U) * static_cast<uint32_t>(sizeof(uint32_t));
+    static constexpr uint32_t window_offset =
+        (records_start + record_capacity * record_words) * static_cast<uint32_t>(sizeof(uint32_t));
+    static constexpr uint32_t buffer_bytes = window_offset + static_cast<uint32_t>(sizeof(frame_vec4));
 
     // Without a grid there is no image and no record.
     void build(std::span<const water_volume_record> records, const point_cluster_grid* grid);

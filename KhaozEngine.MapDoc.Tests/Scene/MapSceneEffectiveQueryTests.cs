@@ -37,11 +37,14 @@ public sealed class MapSceneEffectiveQueryTests
     {
         var fixture = PrefabFixtures.Create("uneven-painted");
         var ground = fixture.Document.Surfaces.Patches[new("ground", 0, 0)];
+        // At an eighth of a metre all 4,096 cells of a footprint lie on the painted ground, so its acquisition visits each of them.
+        MapSurfaceRef metre = fixture.Document.Surfaces.Refs.Single(s => s.Id == "ground");
+        fixture.Document.Surfaces.Refs.Add(metre with { Id = "eighths", Frame = metre.Frame with { CellUnitMetres = new(1, 8) } });
         for (int i = 0; i < 9; i++)
         {
             string id = "exterior-" + i;
             ground.Records.Add(new MapSpaceDoc(id, MapSpaceKind.Exterior, null, null, [], [], [], []));
-            ground.Records.Add(new MapSpaceFootprint(id + "-domain", new(id, ground.Key), ground.Key,
+            ground.Records.Add(new MapSpaceFootprint(id + "-domain", new(id, ground.Key), new("eighths", 0, 0),
                 Enumerable.Range(0, 4096).ToArray(), new(MapBoundKind.SupportFloor, "ground", null), new(MapBoundKind.OpenTop, null, null)));
         }
         var queries = new MapQueryLimits(MaxCandidatePatches: 128, MaxPageReads: pages, MaxRecordReads: 128, MaxRecordDepth: 128);

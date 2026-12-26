@@ -10,7 +10,7 @@ The list is a TOML file. A key above the first [[fault]] is a default for every 
     file = "KhaozEngine.Windowing/AnswerTime.cs"
     old = "Limit = 250;"                      # occurs once in the file
     new = "Limit = 249;"
-    tests = ["Namespace.Class.Method"]        # one entry per process
+    tests = ["Namespace.Class.Method"]        # tried in order, one must fail
     own-build = true                          # C++ only, for a fault about inlining, layout or contraction
     expect = "hang"                           # or "crash", when that is what the tests are there for
 

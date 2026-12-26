@@ -62,7 +62,7 @@ def contents(root, *, repair=False):
             folder.chmod(folder.stat().st_mode | 0o700)
         with os.scandir(folder) as entries:
             for entry in entries:
-                if not repair and entry.name == ".git":
+                if not repair and (entry.name == ".git" or folder == root and entry.name == ".worktrees"):
                     continue
                 path = Path(entry.path)
                 if entry.is_dir(follow_symlinks=False):

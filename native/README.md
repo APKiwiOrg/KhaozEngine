@@ -135,9 +135,11 @@ warning has no object, and the next build compiles it again.
 
 ### Deliberate faults
 
-Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It runs one
-CTest name or xUnit v2 entry per command, in the order clean, fault, clean, fault. Only `pass, fail, pass, fail`
-proves a catch. Both failures must match, with the same cases in the ordinary runs. An expected hang needs two
+Use [the break runner](../docs/CONTRIBUTOR-RULES.md#writing-tests) to check a deliberate fault. It tries the
+named tests in order, one CTest name or xUnit v2 entry per command. A catch needs one entry to give
+`pass, fail, pass, fail` in clean, fault, clean, fault order. Other entries can show `did not fail` or `[not run]`.
+C++ stops after a catch. C# checks the remaining entries too, so a missing case or failed clean test still matters.
+Both failures must match, with the same cases in the ordinary runs. An expected hang needs two
 timeouts and both clean runs must finish within a third of the limit. Four passes mean the fault survived if the
 test reached it. A failed clean test or inconsistent result is `unclear`. A dash marks a step left out once it can
 no longer prove a catch.
@@ -146,13 +148,16 @@ Tests run serially at a fixed path. Before each command the runner checks inode,
 modified or missing files, removes additions and installs the selected outputs. Home, cache and temporary directories
 are private. The time limit covers the command even if a child keeps its output open. Each finished verdict prints
 immediately. A change to the source tree or original build during testing invalidates the run and names a changed file.
-Check the change before rebuilding, since the runner cannot safely undo it.
+The checkout comparison excludes its top-level `.worktrees/` folder. Check any reported change before rebuilding,
+since the runner cannot safely undo it.
 
 Limits on the evidence include the following.
 
 - A guard shows entry into a function. Separate C++ builds show that the changed object loaded. C# shows which
   test cases ran. None of these guarantees that a particular line executed.
 - Fixed ports, external services, absolute paths and processes that escape the test can still share state.
+- Tests that search parent directories of the output for the repository can fail on the clean run and give
+  `unclear` because the working folder is outside the checkout.
 - A flaky test can reproduce the four expected outcomes by chance.
 
 ### Test runners and sanitizers

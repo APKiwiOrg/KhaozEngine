@@ -55,6 +55,11 @@ class Trial:
 def prove(fault, attempt):
     """Only a repeatable change of outcome on the same entry can prove a fault."""
     evidence, caught, doubts, touched = [], False, False, False
+
+    def report(verdict):
+        evidence.extend(f"{name} [not run]" for name in fault.tests[len(evidence):])
+        return verdict, " / ".join(evidence)
+
     for test in fault.tests:
         trials, reason = [], ""
         for broken in (False, True, False, True):
@@ -83,16 +88,16 @@ def prove(fault, attempt):
                 reason = "inconsistent results"
             elif first.ending != "passed":
                 caught = True
-        detail = reason or trials[1].detail
+        detail = reason or ("did not fail" if trials[1].ending == "passed" else trials[1].detail)
         evidence.append(f"{test} [{', '.join(labels)}] {detail}".rstrip())
         if reason:
             if not broken or fault.is_csharp or len(trials) == 4:
-                return "unclear", " / ".join(evidence)
+                return report("unclear")
             doubts = True
         if caught and not fault.is_csharp:
             break
     outcome = "caught" if caught else "unclear" if doubts else "survived" if touched else "not reached"
-    return outcome, " / ".join(evidence)
+    return report(outcome)
 
 
 def descendants(process):
@@ -167,8 +172,10 @@ def run_limited(command, limit, **options):
             signal.signal(signal.SIGALRM, previous)
             try:
                 os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            except (ProcessLookupError, PermissionError):
+                # A group can disappear or lose its signalable members after the timeout cleanup.
+                if process.returncode is None:
+                    raise
             process.wait()
             close_writers(output)
         return status, output.read().decode(errors="replace")

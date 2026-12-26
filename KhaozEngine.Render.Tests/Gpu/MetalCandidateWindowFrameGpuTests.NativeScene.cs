@@ -246,9 +246,7 @@ public sealed partial class MetalCandidateWindowFrameGpuTests(ITestOutputHelper 
 
     internal static Render3DPreview OpenPreview(AppWindow window, RendererKind renderer)
     {
-        // A preview takes its renderer from the environment only.
-        Environment.SetEnvironmentVariable("KE_RENDERER", renderer == RendererKind.Native ? "native" : "managed");
-        var preview = new Render3DPreview(window, PreviewSize, PreviewSize);
+        var preview = new Render3DPreview(window, PreviewSize, PreviewSize, null, renderer);
         preview.Scene.Post.TransparentBackground = false;
         preview.Scene.Post.Background = BackgroundMode.Solid;
         preview.Scene.Post.BackgroundColor = new Color(.5f, .1f, .3f);

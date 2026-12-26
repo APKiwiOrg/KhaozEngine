@@ -28,6 +28,9 @@ default is changed to `Native`, devices without a native GPU token use `Managed`
 per process. This selection is separate from the GPU backend choice. An explicit `Native` request on such
 a device raises `NativeRendererException` with `Reason == NativeRendererRefusal.ProviderNotNative` and the
 GPU backend. The scene keeps its renderer for its lifetime.
+`GameApp3D.CreatePreview` uses the app's selected renderer. An independent `Render3DPreview` can take
+an explicit renderer. The original preview constructor and `Render3DSnapshot` use `KE_RENDERER`
+and the engine default.
 
 `DebugReadSplatAlbedoMip` raises `NativeRendererException` with
 `SplatAlbedoReadbackRequiresManaged` when the native renderer is selected.

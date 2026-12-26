@@ -1205,8 +1205,8 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
 `KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
-World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*
-implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
+World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the SHA-256
+instructions of the processor where it has them, and else the scalar HACL* implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)
 uses the same alphabet, padding and whitespace rules as `Convert.FromBase64String`.
 See the [native vendor inventory](../native/third_party/README.md) for their pins and licences.
 `KhaozEngine.TileWorld` references `KhaozEngine.Native` for correctly rounded `worldmath` trigonometry and for the

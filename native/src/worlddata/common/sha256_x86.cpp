@@ -26,8 +26,9 @@ __m128i load_sha_words(const std::byte* bytes) noexcept {
     return _mm_shuffle_epi8(load_sha_vector(bytes), big_endian);
 }
 
-KHAOZ_X86_SHA_TARGET
-__m128i schedule_sha_words(__m128i oldest, __m128i second, __m128i third, __m128i newest) noexcept {
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): The four words go by age, oldest first.
+KHAOZ_X86_SHA_TARGET __m128i schedule_sha_words(__m128i oldest, __m128i second, __m128i third,
+                                                __m128i newest) noexcept {
     const auto minus_seven = _mm_alignr_epi8(newest, third, 4);
     const auto partial = _mm_add_epi32(_mm_sha256msg1_epu32(oldest, second), minus_seven);
     return _mm_sha256msg2_epu32(partial, newest);

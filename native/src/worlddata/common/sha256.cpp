@@ -49,7 +49,7 @@ sha256_backend detect_sha256_backend() noexcept {
     }
 #else
     unsigned eax{}, ebx{}, ecx{}, edx{};
-    constexpr auto sse_features = bit_SSSE3 | bit_SSE4_1;
+    constexpr unsigned sse_features = bit_SSSE3 | bit_SSE4_1;
     if (__get_cpuid(1, &eax, &ebx, &ecx, &edx) && (ecx & sse_features) == sse_features &&
         __get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx) && (ebx & bit_SHA) != 0)
         return sha256_backend::x86_sha;

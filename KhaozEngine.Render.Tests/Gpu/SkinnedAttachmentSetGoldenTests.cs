@@ -125,17 +125,20 @@ public sealed class SkinnedAttachmentSetGoldenTests(SkinnedAttachmentGpuScene sc
     public void Dissolve_motion_varyings_preserve_pose_and_model_motion(bool gpuSkinning)
     {
         scene.MotionFrame(gpuSkinning, 0);
-        scene.MotionFrame(gpuSkinning, 1);
+        byte[] pixels = scene.MotionFrame(gpuSkinning, 1);
         IsoCamera3D camera = MotionExpectation.Snapshot(scene.Fixture.Scene.Camera);
         Vector2 expected = MotionExpectation.Moved(camera, camera, new Vector3(.5f, .25f, 0),
             Vector3.Zero, SkinnedAttachmentGpuScene.W, SkinnedAttachmentGpuScene.H);
         Assert.True(expected.Length() > 5);
-        Assert.True(MotionExpectation.AssertDrawnPixels(scene.Fixture.Scene.ReadMotionTargetForTests(),
-            (_, _) => expected, .05f) > 500);
-        scene.MotionFrame(gpuSkinning, 2);
-        Assert.True(MotionExpectation.AssertDrawnPixels(scene.Fixture.Scene.ReadMotionTargetForTests(),
-            (_, _) => expected, .05f) > 500);
+        AssertGarmentMotion();
+        pixels = scene.MotionFrame(gpuSkinning, 2);
+        AssertGarmentMotion();
         output.WriteLine($"{scene.Backend}: motion locations 10 and 11 preserve {expected} pixel motion.");
+
+        // Behind the holes a backdrop stands still, so only the garment's own pixels are held to its motion.
+        void AssertGarmentMotion() => Assert.True(MotionExpectation.AssertDrawnPixels(
+            SkinnedFixturePreview.ReadMotion(scene.Fixture.Scene), (_, _) => expected, .05f,
+            scene.Backdrop ? (x, y) => Colored(pixels, (y * SkinnedAttachmentGpuScene.W + x) * 4, 0) : null) > 500);
     }
 
     [GpuFact]
@@ -146,7 +149,7 @@ public sealed class SkinnedAttachmentSetGoldenTests(SkinnedAttachmentGpuScene sc
         scene.Capture(SkinnedAttachmentGpuScene.Control.Attachments, false, dissolve: .5f, invert: true, outlines: true);
         byte[] agedScenePixels = scene.Capture(SkinnedAttachmentGpuScene.Control.Attachments, true,
             dissolve: .5f, complement: 1, light: 2);
-        using var fresh = new SkinnedAttachmentGpuScene();
+        using var fresh = new SkinnedAttachmentGpuScene { Backdrop = scene.Backdrop };
         byte[] freshScenePixels = fresh.Capture(SkinnedAttachmentGpuScene.Control.Attachments, true,
             dissolve: .5f, complement: 1, light: 2);
         Evidence("aged-fresh", agedScenePixels, freshScenePixels);
@@ -173,11 +176,13 @@ public sealed class SkinnedAttachmentSetGoldenTests(SkinnedAttachmentGpuScene sc
         {
             if (rightHalf.HasValue && (i / 4 % SkinnedAttachmentGpuScene.W >= SkinnedAttachmentGpuScene.W / 2) != rightHalf.Value)
                 continue;
-            if (pixels[i + channel] > 80 && pixels[i + channel] > pixels[i + (channel + 1) % 3] * 2
-                && pixels[i + channel] > pixels[i + (channel + 2) % 3] * 2) count++;
+            if (Colored(pixels, i, channel)) count++;
         }
         return count;
     }
+
+    static bool Colored(byte[] pixels, int at, int channel) => pixels[at + channel] > 80
+        && pixels[at + channel] > pixels[at + (channel + 1) % 3] * 2 && pixels[at + channel] > pixels[at + (channel + 2) % 3] * 2;
 
     static int Changed(byte[] before, byte[] after)
     {

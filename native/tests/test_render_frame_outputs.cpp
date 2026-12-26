@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <ostream>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace {
 using namespace khaoz::render;
@@ -52,16 +54,28 @@ gfx::framebuffer_handle scene_color_alias(frame_targets& targets) {
                                targets.attachment(frame_target::depth));
 }
 
+// Moves the uniform at binding 1 of set 0 to binding 0 of the given set.
 auto shader_with_second_set(uint32_t slot) {
+    constexpr size_t header_words = 5;
+    constexpr uint32_t decorate = 0x00040047u;
+    constexpr uint32_t binding = 0x21u;
+    constexpr uint32_t descriptor_set = 0x22u;
     auto words = draw_shader_words;
-    constexpr std::array extra_set_decoration{0x00040047u, 9u, 0x22u, 0u};
-    const auto decoration = std::ranges::search(words, extra_set_decoration);
-    REQUIRE(!decoration.empty());
-    decoration.begin()[3] = slot;
-    constexpr std::array extra_binding_decoration{0x00040047u, 9u, 0x21u, 1u};
-    const auto binding = std::ranges::search(words, extra_binding_decoration);
-    REQUIRE(!binding.empty());
-    binding.begin()[3] = 0;
+    std::vector<std::span<uint32_t>> decorations;
+    for (size_t at = header_words; at < words.size(); at += words[at] >> 16u) {
+        if (words[at] == decorate) {
+            decorations.push_back(std::span{words}.subspan(at + 1, 3));
+        }
+    }
+    const auto second = std::ranges::find_if(
+        decorations, [](std::span<const uint32_t> entry) { return entry[1] == binding && entry[2] == 1; });
+    REQUIRE(second != decorations.end());
+    const auto set = std::ranges::find_if(decorations, [&](std::span<const uint32_t> entry) {
+        return entry[0] == (*second)[0] && entry[1] == descriptor_set;
+    });
+    REQUIRE(set != decorations.end());
+    (*second)[2] = 0;
+    (*set)[2] = slot;
     return words;
 }
 } // namespace

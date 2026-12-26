@@ -66,7 +66,7 @@ namespace KhaozEngine.Game
         readonly int? _jobSchedulerDegreeOfParallelism;
         IJobScheduler? _jobScheduler;
 
-        // The process keeps the lock until Dispose. The listener thread only sets a flag, because a window takes calls on its own thread.
+        // The process keeps the lock until Dispose or the box of a failed start. The listener thread only sets a flag, because a window takes calls on its own thread.
         ISingleInstanceLock? _singleInstanceLock;
         Thread? _singleInstanceListener;
         volatile bool _foregroundRequested;
@@ -139,9 +139,13 @@ namespace KhaozEngine.Game
             // The window + viewport come from the options' factories when set (e.g. AppWindow.Scaled +
             // AdaptiveViewport for a responsive, display-fitted game); otherwise the plain defaults. The window is
             // born hidden (AppWindow's ctor); it is revealed by Show() below, after the icon is applied.
-            _window = options.WindowFactory?.Invoke(options)
-                ?? new AppWindow(options.Title, options.Width, options.Height, options.PresentMode, requestedCap,
-                    options.GraphicsBackendPreference, options.FocusOnLaunch ?? true);
+            try
+            {
+                _window = options.WindowFactory?.Invoke(options)
+                    ?? new AppWindow(options.Title, options.Width, options.Height, options.PresentMode, requestedCap,
+                        options.GraphicsBackendPreference, options.FocusOnLaunch ?? true);
+            }
+            catch (Exception failure) when (StartupFailureMessage.Mark(failure, options, ReleaseSingleInstance)) { throw; }
             _window.ClearColor = options.ClearColor;
             _window.RendererInitializesSwapchain = options.RendererInitializesSwapchain;
             // Launch monitor: a post-construction request (AppWindow applies it in Run, after OnLoad), so it works on
@@ -497,10 +501,7 @@ namespace KhaozEngine.Game
         /// <summary>Signals the window thread when a second launch asks to come to the foreground.</summary>
         void ListenForForegroundRequests()
         {
-            ISingleInstanceLock? instanceLock = _singleInstanceLock;
-            if (instanceLock is null) return;
-
-            while (!_disposal.IsDisposed)
+            while (!_disposal.IsDisposed && _singleInstanceLock is { } instanceLock)
             {
                 if (instanceLock.WaitForForegroundRequest(TimeSpan.FromSeconds(1)))
                 {
@@ -508,6 +509,8 @@ namespace KhaozEngine.Game
                 }
             }
         }
+
+        void ReleaseSingleInstance() => Interlocked.Exchange(ref _singleInstanceLock, null)?.Dispose();
 
         /// <summary>
         /// Run the fixed, correct per-frame ordering until the window closes.

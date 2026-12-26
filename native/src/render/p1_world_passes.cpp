@@ -6,6 +6,8 @@
 #include "p4_output_passes.hpp"
 #include "point_shadow_pass.hpp"
 #include "renderer_state.hpp"
+#include "rigid_run_draws.hpp"
+#include "rigid_vertex_layout.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -15,7 +17,6 @@ namespace khaoz::render {
 namespace {
 
 using enum frame_target;
-using enum gfx::vertex_format;
 
 // The optional diffuse leads and the motion pair trails, so every single-sample output set is one span.
 constexpr std::array rigid_writes{ambient_diffuse_target,          recording_target{color}, recording_target{normal},
@@ -27,25 +28,6 @@ constexpr std::array starfield_writes{recording_target{color}};
 constexpr std::array ms_starfield_reads{ms_scene_color, recording_target{depth}};
 constexpr std::array ms_starfield_writes{ms_scene_color};
 constexpr std::array scene_color{color};
-constexpr std::array rigid_streams{gfx::vertex_stream{64}, gfx::vertex_stream{128, 1}, gfx::vertex_stream{4, 1}};
-constexpr std::array<gfx::vertex_attribute, 16> rigid_attributes{{
-    {0, 0, float3},
-    {0, 12, float3},
-    {0, 24, float4},
-    {0, 40, float2},
-    {0, 48, float4},
-    {1, 0, float4},
-    {1, 16, float4},
-    {1, 32, float4},
-    {1, 48, float4},
-    {1, 64, float4},
-    {1, 80, float4},
-    {1, 96, float4},
-    {1, 112, float1},
-    {1, 116, float2},
-    {1, 124, float1},
-    {2, 0, float1},
-}};
 
 gfx::color clear_value(frame_target target, const khaoz_render_post_settings& post) noexcept {
     switch (target) {
@@ -103,6 +85,9 @@ void p1_frame_upload::prepare(pass_context& context) {
     pending_->slots.ensure(gpu, grow(old_slots, slots));
     pending_->capacity = std::max(64U, grow(old_count, count));
     pending_->transforms = gpu.create_buffer(pending_->capacity * 64U, gfx::buffer_usage::structured_read);
+    if (live_)
+        context.targets.passes().release_sets_naming(
+            std::array{live_->frame.buffer().id(), live_->transforms.borrow().id()});
     replace_ = true;
 }
 
@@ -191,12 +176,19 @@ gfx::framebuffer_handle opaque_framebuffer(pass_context& context) {
                                        context.targets.attachment(depth));
 }
 
-const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program) {
+const frame_pipeline& rigid_pipeline(pass_context& context, std::string_view program, const motion_input& motion) {
     const auto layout = opaque_layout(context);
     const frame_outputs outputs{layout, layout.opaque_colors(), true};
     const auto& output = layout.key().output;
-    gfx::pipeline_desc desc{.streams = std::span{rigid_streams}.first(output.motion ? 3U : 2U),
-                            .attributes = std::span{rigid_attributes}.first(output.motion ? 16U : 15U)};
+    std::array<gfx::vertex_stream, rigid_streams.size() + 1> streams{};
+    std::ranges::copy(rigid_streams, streams.begin());
+    streams.back() = motion.stream;
+    std::array<gfx::vertex_attribute, rigid_attributes.size() + 1> attributes{};
+    std::ranges::copy(rigid_attributes, attributes.begin());
+    attributes.back() = {static_cast<uint32_t>(rigid_streams.size()), 0, motion.format};
+    const std::size_t unread = output.motion ? 0 : 1;
+    gfx::pipeline_desc desc{.streams = std::span{streams}.first(streams.size() - unread),
+                            .attributes = std::span{attributes}.first(attributes.size() - unread)};
     outputs.apply(desc);
     enable_depth(desc, gfx::compare::less_equal, true);
     auto& renderer = context.renderer;
@@ -247,46 +239,21 @@ void p1_opaque::record(pass_context& context) {
         frame.results.rigid_instance_count - images.rigid.culled_count - images.rigid.shadow_only_count;
     result.rigid_instance_upload_bytes = static_cast<uint32_t>(images.rigid.images.size() * sizeof(rigid_image));
     draw_rigid(context);
-    result.recorded_draw_count += result.scene_draw_count;
 }
 
 void p1_opaque::draw_rigid(pass_context& context) const {
     const auto& instances = context.frame.images.rigid;
     const auto& commands = context.commands;
-    auto& result = context.result;
     for (const auto& run : instances.runs) {
-        if (run.count == 0)
-            continue;
         const auto mesh = context.renderer.assets.mesh_for_packet(run.mesh_key);
-        if (!mesh)
-            continue;
-        const auto visible = std::span{instances.main_pass}.subspan(run.start, run.count);
-        if (std::ranges::none_of(visible, [](auto bit) { return bit != 0; }))
+        if (!mesh || mesh->ground.is_ground() || !in_main_pass(instances, run))
             continue;
         commands.set_resource_set(0, mesh->material_set);
-        commands.set_vertex_buffer(0, mesh->vertices);
-        commands.set_vertex_buffer(1, buffers_.instances.storage.borrow());
         if (context.frame.images.has_motion) {
             commands.set_resource_set(1, motion_set_);
             commands.set_vertex_buffer(2, buffers_.motion()->slots.storage.borrow());
         }
-        commands.set_index_buffer(mesh->indices, mesh->index_format);
-        uint32_t start = 0;
-        while (start < run.count) {
-            while (start < run.count && visible[start] == 0)
-                ++start;
-            uint32_t end = start;
-            while (end < run.count && visible[end] != 0)
-                ++end;
-            if (start != end) {
-                const auto count = end - start;
-                commands.draw_indexed(mesh->index_count, count, 0, 0, run.start + start);
-                ++result.scene_draw_count;
-                result.drawn_rigid_instance_count += count;
-                result.rigid_triangle_count += uint64_t{mesh->index_count / 3U} * count;
-            }
-            start = end;
-        }
+        draw_main_pass(context, run, *mesh, buffers_.instances.storage.borrow());
     }
 }
 

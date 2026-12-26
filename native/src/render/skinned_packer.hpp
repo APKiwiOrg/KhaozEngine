@@ -46,20 +46,20 @@ static_assert(sizeof(skin_header_slot) == 256);
 
 struct packed_skin {
     uint64_t mesh_key{};
+    uint64_t motion_key{};
     mesh_shadow_bounds sphere{}; // Absolute, grown for poses that leave the rest bounds.
     uint32_t first_bone{};
     uint32_t bone_count{};
     uint32_t first_vertex{}; // In the deformed vertices.
-    uint32_t first_light{};
+    uint32_t vertex_count{};
+    std::size_t first_light{};
     uint32_t light_count{};
     shadow_cast_kind kind{};
-    uint8_t cascades{};
+    uint8_t cascades{}; // Whose view of the sphere keeps the skin. A caster draws into every cascade.
     bool main_pass{};
     bool dissolving{};
 
-    [[nodiscard]] bool in_cascade(uint32_t cascade) const noexcept {
-        return ((uint32_t{cascades} >> cascade) & 1U) != 0;
-    }
+    [[nodiscard]] bool casts() const noexcept { return kind != shadow_cast_kind::none; }
 };
 
 // A kept skin the CPU cannot deform, because the vertex needs a bone past the palette.
@@ -84,15 +84,16 @@ class packed_skins {
     std::optional<unposable_skin> unposable;
     std::vector<uint32_t> lights; // Packet indices of the point lights that see each caster.
     uint32_t live_count{};        // Rows whose mesh is live, kept or not.
-    uint32_t caster_count{};      // Live rows that cast, kept or not.
+    uint32_t caster_count{};      // Kept skins that cast.
     uint32_t drawn_count{};
     uint32_t culled_count{};
     bool deforms_on_cpu{};
+    bool fused_transforms{};
 
   private:
     void collect_requests(const frame_packet& packet, std::span<const point_shadow_source> sources, bool atlas);
     void find_lights(packed_skin& skin);
-    void deform(const packed_skin& skin, const rest_pose& rest, bool fused);
+    void deform(const packed_skin& skin, const rest_pose& rest);
 
     std::vector<point_shadow_request> requests_;
 };

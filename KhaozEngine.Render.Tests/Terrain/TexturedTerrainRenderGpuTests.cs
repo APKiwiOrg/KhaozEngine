@@ -24,7 +24,7 @@ namespace KhaozEngine.Tests.Terrain
             var chunk = TerrainChunkBuilder.Build(field, region, lod: 0);
 
             MeshHandle h = default;
-            byte[] rgba = Render3DSnapshot.Capture(W, H,
+            byte[] rgba = SkinnedFixturePreview.Snapshot(W, H,
                 setup: scene =>
                 {
                     var mat = scene.LoadTerrainMaterial(TerrainMaterialPresets.Procedural(32));

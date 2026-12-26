@@ -8,6 +8,8 @@ namespace KhaozEngine.Render3D;
 
 public sealed partial class Scene3D
 {
+    long _foliageAnchorRecording;
+
     /// <summary>Submit a published foliage stream in its authored anchor-local space. Only frame selection and
     /// uniforms vary. Model expansion, policy resolution, layout and instance uploads are already complete.</summary>
     public int DrawPreparedFoliage(SceneResourceHandle handle, Vector3 localFocus, in FoliageRenderSettings settings,
@@ -32,18 +34,19 @@ public sealed partial class Scene3D
     }
     void UploadPreparedFoliageAnchors(IGpuCommandList cl)
     {
+        long recording = ++_foliageAnchorRecording;
         foreach (var draw in _foliageDraws) Upload(draw.Batch);
         foreach (var draw in _foliageShadowDraws) Upload(draw.Batch);
         void Upload(FoliageBatch batch)
         {
-            if (batch.PreparedAnchor is not { } anchor || batch.AnchorFrame == _frameIndex) return;
-            batch.AnchorFrame = _frameIndex;
+            if (batch.PreparedAnchor is not { } anchor || batch.AnchorRecording == recording) return;
             Span<byte> bytes = stackalloc byte[256]; bytes.Clear();
             var relative = new Vector4((float)((double)anchor.X - _frameOrigin.X),
                 (float)((double)anchor.Y - _frameOrigin.Y), (float)((double)anchor.Z - _frameOrigin.Z), 0);
             var absolute = new Vector4(anchor.X, anchor.Y, anchor.Z, 0);
             MemoryMarshal.Write(bytes, in relative); MemoryMarshal.Write(bytes[16..], in absolute);
             cl.UpdateBuffer(batch.AnchorBuffer!, 0, (ReadOnlySpan<byte>)bytes);
+            batch.AnchorRecording = recording;
         }
     }
     MeshBounds FoliageAbsoluteBounds(FoliageBatch batch, MeshBounds local)

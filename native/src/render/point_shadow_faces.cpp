@@ -1,5 +1,6 @@
 #include "point_shadow_faces.hpp"
 
+#include "interior_cut_pass.hpp"
 #include "renderer_state.hpp"
 #include "shadow_caster_streams.hpp"
 
@@ -15,6 +16,7 @@ namespace khaoz::render {
 namespace {
 
 constexpr std::array colors{gfx::color_attachment{gfx::pixel_format::r32_float}};
+constexpr auto depth_format = gfx::pixel_format::d32_float_s8_uint;
 
 struct caster_program {
     shadow_cast_kind kind;
@@ -22,20 +24,24 @@ struct caster_program {
     std::span<const gfx::vertex_attribute> attributes;
 };
 
-constexpr std::array<caster_program, 3> caster_programs{{
+constexpr std::array<caster_program, caster_kinds> caster_programs{{
     {shadow_cast_kind::opaque, "shadow.point", solid_caster_attributes},
     {shadow_cast_kind::dissolving, "shadow.point-dissolve", dissolving_caster_attributes},
     {shadow_cast_kind::dissolving_inverted, "shadow.point-dissolve-inverted", dissolving_caster_attributes},
 }};
 
-constexpr std::size_t caster_index(shadow_cast_kind kind) noexcept {
-    return static_cast<std::size_t>(kind) - static_cast<std::size_t>(shadow_cast_kind::opaque);
-}
-
 } // namespace
 
+gfx::pipeline_desc point_caster_pipeline(std::span<const gfx::vertex_stream> streams,
+                                         std::span<const gfx::vertex_attribute> attributes) noexcept {
+    return {.streams = streams,
+            .attributes = attributes,
+            .colors = colors,
+            .depth = gfx::depth_attachment{depth_format, true, true, gfx::compare::less_equal}};
+}
+
 void point_shadow_pipelines::ensure(renderer_state& renderer, frame_pipeline_cache& cache) {
-    if (interior_.borrow().id() != 0)
+    if (ready_)
         return;
     if (layout_.borrow().id() == 0) {
         const auto stages = gfx::shader_stage::vertex | gfx::shader_stage::fragment;
@@ -46,31 +52,27 @@ void point_shadow_pipelines::ensure(renderer_state& renderer, frame_pipeline_cac
         return &cache.ensure(renderer.gpu, renderer.programs, renderer.resources, {id, {}}, description,
                              layout_.borrow());
     };
-    const auto format = gfx::pixel_format::d32_float_s8_uint;
     clear_ = create("shadow.point-clear",
-                    {.colors = colors, .depth = gfx::depth_attachment{format, true, true, gfx::compare::always}});
+                    {.colors = colors, .depth = gfx::depth_attachment{depth_format, true, true, gfx::compare::always}});
     for (const auto& program : caster_programs)
         casters_.at(caster_index(program.kind)) =
-            create(program.id, {.streams = caster_streams,
-                                .attributes = program.attributes,
-                                .colors = colors,
-                                .depth = gfx::depth_attachment{format, true, true, gfx::compare::less_equal}});
-    interior_ = renderer.gpu.create_set(casters_.at(caster_index(shadow_cast_kind::dissolving))->layout(1),
-                                        std::array{gfx::resource_binding{renderer.rigid.placeholder(14).id()},
-                                                   gfx::resource_binding{renderer.rigid.point_sampler().id()}});
+            create(program.id, point_caster_pipeline(caster_streams, program.attributes));
+    ready_ = true;
+}
+
+void point_shadow_pipelines::bind_interior(pass_context& context) {
+    interior_set_ = interior_cut_set(context, "shadow.point-interior",
+                                     casters_.at(caster_index(shadow_cast_kind::dissolving))->layout(1));
 }
 
 void point_shadow_pipelines::bind_caster(const gfx::recorder& commands, shadow_cast_kind kind,
                                          gfx::graphics_set_binding face) const {
     casters_.at(caster_index(kind))->bind(commands, std::array{face});
     if (kind != shadow_cast_kind::opaque)
-        commands.set_resource_set(1, interior_.borrow());
+        commands.set_resource_set(1, interior_set_);
 }
 
-void point_shadow_pipelines::abandon() noexcept {
-    interior_.abandon();
-    layout_.abandon();
-}
+void point_shadow_pipelines::abandon() noexcept { layout_.abandon(); }
 
 point_shadow_face_ring::storage::storage(gfx::device gpu, gfx::layout_handle layout, uint32_t count)
     : faces(count), buffer(gpu.create_buffer(count * face_bytes, gfx::buffer_usage::uniform)),

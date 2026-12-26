@@ -81,9 +81,8 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public WaterOpticsFullCapture Capture(WaterOpticsFullRenderMode mode, string? label = null)
     {
         EnsureScene();
-        WaterOpticsFullFrameTiming cold = Frame(mode, measured: false);
-        WaterOpticsFullFrameTiming warm = Frame(mode, measured: true);
-        var image = new WaterOpticsImage(GpuReadback.ToRgba(Device, _target!, Size, Size), Size, Size, Samples());
+        WaterOpticsFullFrameTiming cold = Frame(mode, measured: false), warm = null!;
+        var image = Image(() => warm = Frame(mode, measured: true));
         int occupancy = mode == WaterOpticsFullRenderMode.Triangles32 ? 32
             : mode == WaterOpticsFullRenderMode.Triangles2 ? 2 : 0;
         var result = new WaterOpticsFullCapture(mode, image, cold, warm, occupancy);
@@ -123,13 +122,18 @@ public sealed class WaterOpticsTriangleFullRenderScene : IDisposable
     public WaterOpticsImage CaptureMixed(WaterGridMode grid, bool reverse, bool bilinearControl)
     {
         EnsureScene();
-        Frame(WaterOpticsFullRenderMode.Triangles2, measured: false, grid, reverse, bilinearControl);
-        var image = new WaterOpticsImage(GpuReadback.ToRgba(Device, _target!, Size, Size), Size, Size, Samples());
+        var image = Image(() => Frame(WaterOpticsFullRenderMode.Triangles2, measured: false, grid, reverse, bilinearControl));
         string name = $"Mixed-{grid}-{reverse}-{bilinearControl}";
         Directory.CreateDirectory(DirectoryPath);
         PngWriter.Save(Path.Combine(DirectoryPath, name + ".png"), image.Rgba, Size, Size);
         return image;
     }
+
+    WaterOpticsImage Image(Action frame) => new(SkinnedFixturePreview.Observe(Device, _scene!, Size, Size, () =>
+    {
+        frame();
+        return GpuReadback.ToRgba(Device, _target!, Size, Size);
+    }), Size, Size, Samples());
 
     WaterOpticsFullFrameTiming Frame(WaterOpticsFullRenderMode mode, bool measured,
         WaterGridMode? mixedGrid = null, bool reverse = false, bool bilinearControl = false)

@@ -35,14 +35,19 @@ public sealed partial class Scene3D
         var shadows = Post.Quality.Shadows;
         var pointShadow = CaptureNativePointShadows(shadows.PointShadows);
         var occlusion = CaptureAmbientOcclusionPacket();
+        var interiorCut = CaptureInteriorCutPacket();
         khaoz_render_shadow_capture domain = default;
         if (_captureShadowDomain is { } capture)
             WriteCaptureDomain(ref domain, capture);
 
+        uint terrainCasts = TerrainCastsShadows ? 1u : 0u;
         if (shadows.Mode == ShadowMode.Off)
-            return new(Post, aa, mipDownsample, shadowCapture: in domain, gradeLookKey: lookKey,
-                pointShadow: in pointShadow, environment: in environment, temporal: TemporalQualityFlags(),
-                ambientOcclusion: in occlusion);
+        {
+            // Lamps draw their shadows without a key shadow and ask the same rule.
+            var lampsAlone = new khaoz_render_shadow_settings { terrain_casts_shadows = terrainCasts };
+            return new(Post, aa, mipDownsample, in lampsAlone, in domain, lookKey, in pointShadow, in environment,
+                TemporalQualityFlags(), in occlusion, in interiorCut);
+        }
         var layout = _nativeRenderer is null
             ? new ShadowLayoutRequest(_model.ShadowMap.Resolution, _model.ShadowMap.CascadeCount)
             : NativeShadowLayout;
@@ -54,7 +59,7 @@ public sealed partial class Scene3D
             cascade_count = (uint)layout.CascadeCount,
             cascade_culling = ShadowCascadeCulling ? 1u : 0u,
             cull_merge_gap = ShadowCullMergeGap,
-            terrain_casts_shadows = TerrainCastsShadows ? 1u : 0u,
+            terrain_casts_shadows = terrainCasts,
             near_distance = shadows.ShadowNearDistance,
             max_distance = shadows.ShadowMaxDistance,
             strength = shadows.ShadowStrength,
@@ -70,7 +75,7 @@ public sealed partial class Scene3D
             blob_ground_y_tolerance = shadows.BlobGroundYTolerance,
             blob_ground_max_step = shadows.BlobGroundMaxStep,
         };
-        Put(shadow.camera_forward, ActiveCamera.Forward);
+        Put(shadow.camera_forward, _packetForward);
         Put(shadow.blob_color, shadows.BlobColor.ToVector4());
         var live = Vector3.Normalize(Post.LightDirection);
         var direction = _captureShadowDomain is { } fixedDomain ? -fixedDomain.DirectionToLight : live;
@@ -79,7 +84,7 @@ public sealed partial class Scene3D
             : float.PositiveInfinity;
         NativeShadowMath.Write(ref shadow, _currentFrameView.ViewProjection, direction, holdAngle);
         return new(Post, aa, mipDownsample, in shadow, in domain, lookKey, in pointShadow, in environment, TemporalQualityFlags(),
-            in occlusion);
+            in occlusion, in interiorCut);
     }
 
     static void WriteCaptureDomain(ref khaoz_render_shadow_capture domain, ShadowCaptureDomain capture)
@@ -119,12 +124,14 @@ public sealed partial class Scene3D
         _lastShadowPassDiagnostics = new ShadowPassDiagnostics(
             active: true, rendered, skipped: !rendered,
             hadPrevious: (flags & KHAOZ_RENDER_SHADOW_HAD_PREVIOUS) != 0,
-            anySkinnedCaster: false, skinnedCastersCleared: false,
+            anySkinnedCaster: (flags & KHAOZ_RENDER_SHADOW_ANY_SKINNED_CASTER) != 0,
+            skinnedCastersCleared: (flags & KHAOZ_RENDER_SHADOW_SKINNED_CASTERS_CLEARED) != 0,
             resolutionChanged: (flags & KHAOZ_RENDER_SHADOW_RESOLUTION_CHANGED) != 0,
             lightMatrixChanged: (flags & KHAOZ_RENDER_SHADOW_LIGHT_MATRIX_CHANGED) != 0,
             casterDataChanged: (flags & KHAOZ_RENDER_SHADOW_CASTER_DATA_CHANGED) != 0,
-            skinnedCasterCount: 0, cascadeCount: (int)native.cascade_count,
-            rigidSpanCounts: native.rigid_span_counts, rigidDrawCalls: (int)native.rigid_draw_calls, skinnedDrawCalls: 0);
+            skinnedCasterCount: (int)native.skinned_caster_count, cascadeCount: (int)native.cascade_count,
+            rigidSpanCounts: native.rigid_span_counts, rigidDrawCalls: (int)native.rigid_draw_calls,
+            skinnedDrawCalls: (int)native.skinned_draw_calls);
 
         if (!rendered) return;
         for (int cascade = 0; cascade < ShadowSettings.MaxCascades; cascade++)
@@ -132,5 +139,14 @@ public sealed partial class Scene3D
             _nativeCascadeSpanCounts[cascade] = native.rigid_span_counts[cascade];
             _cascadeCasterCounts[cascade] = native.cascade_caster_counts[cascade];
         }
+    }
+
+    internal float[] ReadNativeShadowMap()
+    {
+        int bytes = CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS, []);
+        if (bytes == 0) return [];
+        float[] image = new float[bytes / sizeof(float)];
+        CopyNativeRecordedDiagnostics((uint)KHAOZ_RENDER_DIAGNOSTIC_CASCADE_ATLAS, MemoryMarshal.AsBytes(image.AsSpan()));
+        return image;
     }
 }

@@ -66,8 +66,8 @@ def metal(directory, row, scope, stage):
     if scope == "render-2":
         trx = ET.parse(directory / "metal-window-contracts/metal-window-contracts.trx")
         REQUIRED["check_results"](trx.getroot(), "managed-metal-window-qualification")
-        methods = [item.attrib["testName"] for item in trx.findall(".//{*}UnitTestResult")]
-        require(all(methods.count(name) == 1 for name in METAL["window_qualification"]), "COCOA_CONTRACTS")
+        methods = {item.attrib["testName"].split("(")[0] for item in trx.findall(".//{*}UnitTestResult")}
+        require(methods.issuperset(METAL["window_qualification"]), "COCOA_CONTRACTS")
         result["candidate_window_contracts"] = METAL["window_qualification"]
     return result
 

@@ -7,6 +7,7 @@ using System.Text.Json.Serialization;
 using System.Text;
 using System.Text.Json;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
+using KhaozEngine.TileWorld;
 using Xunit;
 
 namespace KhaozEngine.Tests.WorldData;
@@ -51,6 +52,10 @@ public sealed class TileOracleGeneration
             Assert.Equal(pin.Sha256, TileOracleRunner.Hash(bytes));
             return Encoding.UTF8.GetString(bytes).Split('\n');
         }).ToArray();
+        // The interior oracle calls the collector of this checkout, so what it runs has to be the reviewed code.
+        Assert.All(SourceInventory.CollectorSources, pin => Assert.Equal(pin.Blob, Git("hash-object", Path.Combine(root, pin.Path))));
+        SourceInventory.VerifyCollector(source, root);
+        CheckLiveRows();
         SourceInventory.VerifyExcerpts(source, File.ReadAllText(Path.Combine(root, SourceInventory.WitnessFile)));
         Assert.Null(TileOracleDependencies.Check());
 
@@ -142,6 +147,13 @@ public sealed class TileOracleGeneration
             planOracle = TileOracleProvenance.Plan,
             clearanceRulesOracle = TileOracleProvenance.ClearanceRules,
             clearanceOracle = TileOracleProvenance.ClearanceReports,
+            groundChannelOracle = TileOracleProvenance.GroundChannels,
+            waterChannelOracle = TileOracleProvenance.WaterChannels,
+            walkChannelOracle = TileOracleProvenance.WalkChannels,
+            objectChannelOracle = TileOracleProvenance.ObjectChannels,
+            coverOracle = TileOracleProvenance.Cover,
+            coverChannelOracle = TileOracleProvenance.CoverChannels,
+            interiorOracle = TileOracleProvenance.Interiors,
             publicationContract = TileOracleProvenance.PublicationContract,
             originalReadback = new
             {
@@ -280,6 +292,13 @@ public sealed class TileOracleGeneration
                     plan = "TilesPlan",
                     clearanceRules = "TilesClearanceRules",
                     clearance = "TilesClearance",
+                    groundChannels = "TilesGroundChannels",
+                    catalogChannels = "TilesCatalogChannels",
+                    walkChannels = "TilesWalkChannels",
+                    objectChannels = "TilesObjectChannels",
+                    cover = "TilesCover",
+                    coverChannel = "TilesCoverChannel",
+                    interiors = "TilesInteriors",
                 },
             },
             residencyCanonical = new[] { ResidencyOracle.Canonical(1), ResidencyOracle.Canonical(9) },
@@ -457,6 +476,19 @@ public sealed class TileOracleGeneration
                 throw new InvalidDataException($"No golden encoding for {row.Type}.");
         }
         return value.ToArray();
+    }
+
+    /// <summary>The numbers of the collision kinds, and that the rows which the interior oracle fills keep what they are given. Neither shows in a pinned source.</summary>
+    private static void CheckLiveRows()
+    {
+        string[] kinds = ["None", "Solid", "Wall", "WallCorner", "Diagonal"];
+        Assert.Equal(kinds, kinds.Select((_, value) => ((TileCollisionKind)value).ToString()));
+        Assert.True(new TileWorldDocument { PlaneCount = 7, PlaneHeight = float.NaN, TileSize = -1e-30f } is
+            { PlaneCount: 7, PlaneHeight: float.NaN, TileSize: -1e-30f });
+        Assert.True(new TileObjectArchetype
+        {
+            SizeX = -3, SizeZ = int.MaxValue, YawOffsetDegrees = float.NaN, IsRoof = true, CollisionKind = (TileCollisionKind)9, Id = null!, MeshRef = null!,
+        } is { SizeX: -3, SizeZ: int.MaxValue, YawOffsetDegrees: float.NaN, IsRoof: true, CollisionKind: (TileCollisionKind)9, Id: null, MeshRef: null });
     }
 
     private static byte[] Stream(int count, Action<BinaryWriter> writeFrames)

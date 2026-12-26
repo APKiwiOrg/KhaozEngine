@@ -3,6 +3,7 @@
 #include "gpu/abi.hpp"
 #include "gpu/backend_device.hpp"
 #include "graphics_draw_state.hpp"
+#include "graphics_pipeline.hpp"
 #include "memory.hpp"
 #include "resource_set.hpp"
 #include "texture.hpp"
@@ -45,6 +46,8 @@ inline void require_set_bind(const resource_set* set, const gpu::resource_set_bi
         throw refusal_error{KHAOZ_ERROR_INVALID_ARGUMENT, details, "The resource set slot is out of range"};
     }
 }
+
+inline bool uses_resource_set(const resource_layout& layout) noexcept { return !layout.bindings.empty(); }
 
 inline void require_set_layout(const graphics_set_binding& binding, const resource_layout& expected, uint32_t slot) {
     using namespace gpu;
@@ -104,16 +107,19 @@ inline uint32_t compose_offset(VkDeviceSize alignment, const graphics_set_bindin
 struct descriptor_bind_target {
     VkCommandBuffer commands;
     VkPipelineBindPoint point;
-    VkPipelineLayout layout;
+    const pipeline_layout& layout;
     VkDeviceSize alignment;
     uint32_t frame;
 };
 
 inline void flush_resource_sets(const VolkDeviceTable& api, descriptor_bind_target target,
                                 std::span<graphics_set_binding> active, std::vector<uint32_t>& offsets) {
+    const auto needs_slot_bind = [&](uint32_t slot) {
+        return uses_resource_set(*target.layout.sets[slot]) && needs_bind(active[slot], target.frame);
+    };
     uint32_t slot{};
     while (slot < active.size()) {
-        if (!needs_bind(active[slot], target.frame)) {
+        if (!needs_slot_bind(slot)) {
             ++slot;
             continue;
         }
@@ -129,10 +135,10 @@ inline void flush_resource_sets(const VolkDeviceTable& api, descriptor_bind_targ
                     offsets.push_back(compose_offset(target.alignment, bound, slot, binding, target.frame));
             }
             ++slot;
-        } while (slot < active.size() && needs_bind(active[slot], target.frame));
+        } while (slot < active.size() && needs_slot_bind(slot));
 
-        api.vkCmdBindDescriptorSets(target.commands, target.point, target.layout, first, slot - first, sets.data(),
-                                    static_cast<uint32_t>(offsets.size()), offsets.data());
+        api.vkCmdBindDescriptorSets(target.commands, target.point, target.layout.handle, first, slot - first,
+                                    sets.data(), static_cast<uint32_t>(offsets.size()), offsets.data());
         for (auto index = first; index < slot; ++index) {
             active[index].dirty = false;
             active[index].frame = target.frame;

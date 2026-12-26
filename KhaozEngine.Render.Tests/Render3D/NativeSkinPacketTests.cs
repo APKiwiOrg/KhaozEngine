@@ -7,6 +7,7 @@ using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
 using static KhaozEngine.Native.Interop.khaoz_render_block_kind;
+using static KhaozEngine.Native.Interop.khaoz_render_outline_part_kind;
 using static KhaozEngine.Native.Interop.khaoz_render_rigid_flags;
 
 namespace KhaozEngine.Tests.Render3D;
@@ -117,6 +118,85 @@ public sealed class NativeSkinPacketTests
 
         scene.Begin();
         scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+        Assert.Empty(Block<khaoz_render_skinning_settings>(scene, KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS));
+    }
+
+    [Fact]
+    public void ThePacketAfterAFrameThatWasNeverDrawnCarriesTheSkinsOfThatFrame()
+    {
+        using var harness = new MotionTestScene();
+        Scene3D scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.ForceTemporalForTests = true;
+        SkinnedMeshHandle tube = harness.LoadTube(out SkinnedGltfMesh mesh), stale = scene.LoadSkinnedMesh(mesh);
+        Matrix4x4[] bent = MotionTestScene.Bent(mesh, .3f);
+        var skin = new SkinnedInstanceDraw(tube, Matrix4x4.CreateTranslation(1f, 0f, 0f)) { Motion = MotionKey.From(1) };
+
+        scene.Begin();
+        scene.DrawSkinned(skin with { Motion = MotionKey.None }, mesh.RestPose);
+        scene.DrawSkinned(skin with { Motion = MotionKey.From(3), ShadowOnly = true }, mesh.RestPose);
+        scene.DrawSkinned(skin with { Mesh = stale, Motion = MotionKey.From(2) }, mesh.RestPose);
+        scene.UnloadSkinnedMesh(stale);
+        scene.DrawSkinned(skin, bent);
+        Latch();
+        // The pose of a keyed skin outlives its mesh.
+        Assert.Equal([0ul, 3ul, 2ul, 1ul], Rows(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES).Select(row => row.motion_key));
+        Assert.Empty(Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS));
+
+        scene.Begin();
+        Latch();
+        var missed = Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS);
+        Assert.Equal([(2ul, 0u, 3u), (1ul, 3u, 3u)], missed.Select(row => (row.motion_key, row.first_bone, row.bone_count)));
+        Assert.Equal([.. Composed(mesh, mesh.RestPose), .. Composed(mesh, bent)], Block<Matrix4x4>(scene, KHAOZ_RENDER_BLOCK_PREVIOUS_BONES));
+
+        // The frame in between submitted nothing, so there is nothing left to carry.
+        scene.Begin();
+        Latch();
+        Assert.Empty(Rows(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS));
+
+        void Latch() => scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+
+        khaoz_render_skinned_instance[] Rows(khaoz_render_block_kind kind) => Block<khaoz_render_skinned_instance>(scene, kind);
+    }
+
+    [Fact]
+    public void OutlinedSkinsCarryTheirOwnPosesAndTheArmWithoutABody()
+    {
+        using var harness = new MotionTestScene();
+        Scene3D scene = harness.Scene;
+        scene.EnableManagedFrameDigestCapture();
+        scene.UseGpuSkinning = false;
+        var three = SkinnedMeshBuilder.BuildTube(.2f, 1f, 4, 4, 3, Axis.Y);
+        var two = SkinnedMeshBuilder.BuildTube(.2f, 1f, 4, 4, 2, Axis.Y);
+        SkinnedMeshHandle first = scene.LoadSkinnedMesh(three), second = scene.LoadSkinnedMesh(two);
+        MeshHandle box = scene.LoadMesh(MeshPrimitives.Box());
+        Matrix4x4[] bent = MotionTestScene.Bent(three, .3f);
+
+        scene.Begin();
+        scene.DrawSkinned(new SkinnedInstanceDraw(first, Matrix4x4.Identity), three.RestPose);
+        var group = scene.BeginMeshOutline(Color.White, 2f);
+        scene.DrawSkinnedOutline(group, second, two.RestPose, Matrix4x4.Identity);
+        scene.DrawMeshOutline(group, box, Matrix4x4.Identity);
+        scene.DrawSkinnedOutline(group, first, bent, Matrix4x4.Identity);
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+        Assert.Equal(
+        [
+            (KHAOZ_RENDER_OUTLINE_SKINNED, 0u, 2u), (KHAOZ_RENDER_OUTLINE_RIGID, 0u, 0u), (KHAOZ_RENDER_OUTLINE_SKINNED, 2u, 3u),
+        ], Block<khaoz_render_outline_part>(scene, KHAOZ_RENDER_BLOCK_OUTLINE_PARTS)
+            .Select(row => ((khaoz_render_outline_part_kind)row.kind, row.first_bone, row.bone_count)));
+        Assert.Equal([.. Composed(two, two.RestPose), .. Composed(three, bent)], Block<Matrix4x4>(scene, KHAOZ_RENDER_BLOCK_OUTLINE_BONES));
+        Assert.Equal(Composed(three, three.RestPose), Block<Matrix4x4>(scene, KHAOZ_RENDER_BLOCK_BONE_PALETTE));
+
+        scene.Begin();
+        scene.DrawSkinnedOutline(first, bent, Matrix4x4.Identity, Color.White, 2f);
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+        Assert.Empty(Block<khaoz_render_skinned_instance>(scene, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES));
+        Assert.Equal(1u, Assert.Single(Block<khaoz_render_skinning_settings>(scene, KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS)).cpu_skinning);
+
+        scene.Begin();
+        scene.DrawMeshOutline(box, Matrix4x4.Identity, Color.White, 2f);
+        scene.LatchFrameView(MotionTestScene.Width, MotionTestScene.Height);
+        Assert.Empty(Block<Matrix4x4>(scene, KHAOZ_RENDER_BLOCK_OUTLINE_BONES));
         Assert.Empty(Block<khaoz_render_skinning_settings>(scene, KHAOZ_RENDER_BLOCK_SKINNING_SETTINGS));
     }
 

@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Primitives;
 using KhaozEngine.Render3D;
 using Xunit;
@@ -101,6 +102,18 @@ internal static class NativeWaterUploadProof
             DeepColor = new(.08f, .25f, .45f, 1)
         });
 
+    static byte[] DomainOf(NativeUploadTestScene host, MeshHandle mesh, int size)
+    {
+        if (host.Scene.NativeRendererTokenForTests == 0)
+        {
+            object identity = host.Scene.BoundedWaterBufferIdentityForTests(mesh);
+            return host.Device.BufferCopies[Assert.Single(host.Device.BufferCopies.Keys, candidate => Scene3D.BufferMatchesIdentityForTests(candidate, identity))];
+        }
+        var domain = new byte[size];
+        host.Scene.ReadNativeMesh(mesh, khaoz_assets_stream.KHAOZ_ASSETS_STREAM_WATER_DOMAIN, domain);
+        return domain;
+    }
+
     internal static void AssertSubmitted(NativeUploadTestScene host, SceneResourceHandle handle)
     {
         var scene = host.Scene;
@@ -113,9 +126,7 @@ internal static class NativeWaterUploadProof
         Assert.Equal(4, actual.SwellWavelength);
         Assert.Equal(WaterWaveSource.Procedural, actual.WaveSource);
         Assert.Equal(new Color(.08f, .25f, .45f, 1), actual.DeepColor);
-        object identity = scene.BoundedWaterBufferIdentityForTests(actual.Mesh);
-        var buffer = Assert.Single(host.Device.BufferCopies.Keys, candidate => Scene3D.BufferMatchesIdentityForTests(candidate, identity));
-        var floats = MemoryMarshal.Cast<byte, float>(host.Device.BufferCopies[buffer]);
-        Assert.Equal(new float[] { 1, 1, 0, 0, -2, -2, 0, 0, 2, -2, 0, 0, -2, 2, 0, 0 }, floats.ToArray());
+        float[] domain = [1, 1, 0, 0, -2, -2, 0, 0, 2, -2, 0, 0, -2, 2, 0, 0];
+        Assert.Equal(domain, MemoryMarshal.Cast<byte, float>(DomainOf(host, actual.Mesh, domain.Length * sizeof(float))).ToArray());
     }
 }

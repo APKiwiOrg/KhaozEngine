@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -299,6 +300,155 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 
+    TEST_CASE("WaterFieldKeysResolvePerKindWhilePublishedAndKeepTheirTexels") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            auto& store = resolve(scene.renderer).assets.water_fields();
+            const std::array<float, 6> depths{2.5F, -1.0F, 0.0F, 4.0F, 1e-30F, 8.0F};
+            const std::array<uint16_t, 16> shore{0x3c00, 0, 0, 0, 0xc000, 0, 0, 0, 0x5640, 0, 0, 0, 0x0001, 0, 0, 0};
+            const khaoz_assets_water_optics_desc optics{sizeof(khaoz_assets_water_optics_desc),
+                                                        KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                        42,
+                                                        depths.data(),
+                                                        sizeof(depths),
+                                                        3,
+                                                        2,
+                                                        KHAOZ_ASSETS_WATER_OPTICS_BILINEAR};
+            const khaoz_assets_water_bathymetry_desc bathymetry{sizeof(khaoz_assets_water_bathymetry_desc),
+                                                                KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                                42,
+                                                                shore.data(),
+                                                                sizeof(shore),
+                                                                2};
+            khaoz_render_resource_token first{}, second{}, floor{};
+            khaoz_render_refusal refusal{};
+            using bounds = std::array<uint64_t, 2>;
+            const auto refuses = [&](auto create, auto change, khaoz_assets_kind kind, khaoz_assets_field field) {
+                auto desc = change;
+                refusal = {};
+                CHECK(create(scene.renderer, &desc, &first, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(first == 0);
+                CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
+                CHECK(refusal.block_kind == kind);
+                CHECK(refusal.block_index == field);
+                return bounds{refusal.expected, refusal.actual};
+            };
+            const auto bad_optics = [&](auto edit, khaoz_assets_field field) {
+                auto desc = optics;
+                edit(desc);
+                return refuses(khaoz_assets_water_optics_create, desc, KHAOZ_ASSETS_WATER_OPTICS, field);
+            };
+            const auto bad_bathymetry = [&](auto edit, khaoz_assets_field field) {
+                auto desc = bathymetry;
+                edit(desc);
+                return refuses(khaoz_assets_water_bathymetry_create, desc, KHAOZ_ASSETS_WATER_BATHYMETRY, field);
+            };
+            constexpr uint64_t past = KHAOZ_ASSETS_WATER_FIELD_MAX_SIDE + 1;
+            CHECK(bad_optics([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            CHECK(bad_optics([](auto& desc) { desc.width = 1; }, KHAOZ_ASSETS_WIDTH) == bounds{2, 1});
+            CHECK(bad_optics([](auto& desc) { desc.height = past; }, KHAOZ_ASSETS_HEIGHT) == bounds{past - 1, past});
+            CHECK(bad_optics([](auto& desc) { desc.mode = 3; }, KHAOZ_ASSETS_MODE) == bounds{2, 3});
+            CHECK(bad_optics([](auto& desc) { desc.mode = 0; }, KHAOZ_ASSETS_MODE) == bounds{2, 0});
+            CHECK(bad_optics([](auto& desc) { desc.pixels = nullptr; }, KHAOZ_ASSETS_PIXELS) == bounds{1, 0});
+            CHECK(bad_optics([](auto& desc) { desc.pixel_bytes -= 4; }, KHAOZ_ASSETS_PIXEL_BYTES) == bounds{24, 20});
+            CHECK(bad_bathymetry([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            CHECK(bad_bathymetry([](auto& desc) { desc.resolution = past; }, KHAOZ_ASSETS_WIDTH) ==
+                  bounds{past - 1, past});
+            CHECK(bad_bathymetry([](auto& desc) { desc.pixel_bytes *= 2; }, KHAOZ_ASSETS_PIXEL_BYTES) ==
+                  bounds{32, 64});
+
+            const std::vector<float> waves(size_t{32} * 32 * 2 * 4, 1.5F);
+            const khaoz_assets_water_spectrum_desc spectrum{.size = sizeof(khaoz_assets_water_spectrum_desc),
+                                                            .version = KHAOZ_ASSETS_DESCRIPTOR_VERSION,
+                                                            .caller_key = 42,
+                                                            .pixels = waves.data(),
+                                                            .pixel_bytes = 32768,
+                                                            .resolution = 32,
+                                                            .cascade_count = 2,
+                                                            .tile_metres = {250, 60, 0},
+                                                            .slope_variance = {0.5F, 0.25F, 0},
+                                                            .mean_wave_number = {0.125F, 2, 0},
+                                                            .significant_height = 3};
+            const auto bad_spectrum = [&](auto edit, khaoz_assets_field field) {
+                auto desc = spectrum;
+                edit(desc);
+                return refuses(khaoz_assets_water_spectrum_create, desc, KHAOZ_ASSETS_WATER_SPECTRUM, field);
+            };
+            CHECK(bad_spectrum([](auto& desc) { desc.caller_key = 0; }, KHAOZ_ASSETS_CALLER_KEY) == bounds{1, 0});
+            for (const uint32_t side : {16U, 48U, 512U})
+                CHECK(bad_spectrum([=](auto& desc) { desc.resolution = side; }, KHAOZ_ASSETS_WIDTH) ==
+                      bounds{256, side});
+            for (const uint32_t count : {0U, 4U})
+                CHECK(bad_spectrum([=](auto& desc) { desc.cascade_count = count; }, KHAOZ_ASSETS_CASCADE_COUNT) ==
+                      bounds{3, count});
+            CHECK(bad_spectrum([](auto& desc) { desc.cascade_count = 1; }, KHAOZ_ASSETS_PIXEL_BYTES) ==
+                  bounds{16384, 32768});
+
+            // One key names a field of each kind.
+            ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &first, nullptr));
+            ok(khaoz_assets_water_bathymetry_create(scene.renderer, &bathymetry, &floor, nullptr));
+            khaoz_render_resource_token sea{};
+            ok(khaoz_assets_water_spectrum_create(scene.renderer, &spectrum, &sea, nullptr));
+            const auto swell = store.find_spectrum(42).value_or(khaoz::render::water_spectrum{});
+            CHECK(swell.token == sea);
+            CHECK(swell.facts.resolution == 32);
+            CHECK(swell.facts.cascades == 2);
+            CHECK(swell.facts.tile_metres == std::array{250.0F, 60.0F, 0.0F});
+            CHECK(swell.facts.slope_variance == std::array{0.5F, 0.25F, 0.0F});
+            CHECK(swell.facts.mean_wave_number == std::array{0.125F, 2.0F, 0.0F});
+            CHECK(swell.facts.significant_height == 3.0F);
+            using identity = std::tuple<khaoz_render_resource_token, uint32_t, uint32_t, uint32_t>;
+            const auto live = [&](khaoz_assets_kind kind) {
+                const auto field = store.find(kind, 42);
+                return field ? identity{field->token, field->facts.width, field->facts.height, field->facts.mode}
+                             : identity{};
+            };
+            constexpr uint32_t bilinear = KHAOZ_ASSETS_WATER_OPTICS_BILINEAR;
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{first, 3U, 2U, bilinear});
+            CHECK(live(KHAOZ_ASSETS_WATER_BATHYMETRY) == identity{floor, 2U, 2U, 0U});
+            CHECK(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(second == 0);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == 42);
+
+            ok(khaoz_assets_water_field_unpublish(scene.renderer, first, nullptr));
+            CHECK_FALSE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
+            CHECK(store.find(KHAOZ_ASSETS_WATER_BATHYMETRY, 42));
+            auto read_depths = depths;
+            read_depths.fill(0);
+            ok(khaoz_assets_water_field_read(scene.renderer, first, read_depths.data(), sizeof(read_depths), nullptr));
+            CHECK(read_depths == depths);
+            auto read_shore = shore;
+            read_shore.fill(0);
+            ok(khaoz_assets_water_field_read(scene.renderer, floor, read_shore.data(), sizeof(read_shore), nullptr));
+            CHECK(read_shore == shore);
+            CHECK(khaoz_assets_water_field_read(scene.renderer, floor, read_shore.data(), sizeof(read_shore) - 8,
+                                                &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.block_kind == KHAOZ_ASSETS_WATER_BATHYMETRY);
+            CHECK(refusal.expected == sizeof(read_shore));
+
+            ok(khaoz_assets_water_field_unpublish(scene.renderer, sea, nullptr));
+            CHECK_FALSE(store.find_spectrum(42));
+            std::vector<float> read_waves(waves.size());
+            ok(khaoz_assets_water_field_read(scene.renderer, sea, read_waves.data(), spectrum.pixel_bytes, nullptr));
+            CHECK(read_waves == waves);
+            ok(khaoz_assets_release(scene.renderer, sea, nullptr));
+            expect_stale_release(scene, KHAOZ_ASSETS_WATER_SPECTRUM, sea);
+
+            ok(khaoz_assets_water_optics_create(scene.renderer, &optics, &second, nullptr));
+            ok(khaoz_assets_release(scene.renderer, first, nullptr));
+            expect_stale_release(scene, KHAOZ_ASSETS_WATER_OPTICS, first);
+            CHECK(live(KHAOZ_ASSETS_WATER_OPTICS) == identity{second, 3U, 2U, bilinear});
+            ok(khaoz_assets_release(scene.renderer, second, nullptr));
+            CHECK_FALSE(store.find(KHAOZ_ASSETS_WATER_OPTICS, 42));
+            CHECK(khaoz_assets_water_field_unpublish(scene.renderer, first, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("RigidBindingsUseReflectionAndKeepDependenciesLive") {
         khaoz::gpu::test::headless device;
         {
@@ -464,6 +614,80 @@ TEST_SUITE("RenderAssets") {
         device.verify_and_close();
     }
 
+    TEST_CASE("AMeshTakesOneWaterDomainAndKeepsItUntilItsRelease") {
+        khaoz::gpu::test::headless device;
+        {
+            const assets_fixture scene(device.id);
+            const auto reflected = rigid_reflection();
+            register_rigid(scene.renderer, false, reflected);
+            auto& state = resolve(scene.renderer);
+            const auto white = material_request();
+            khaoz_render_resource_token material{}, mesh{};
+            ok(khaoz_assets_material_create(scene.renderer, &white, &material, nullptr));
+            const auto desc = mesh_request(material);
+            ok(khaoz_assets_mesh_create(scene.renderer, &desc, &mesh, nullptr));
+            const auto domain = [&] { return present(state.assets.mesh(mesh)).water_domain; };
+            CHECK(domain() == gfx::resource_binding{});
+
+            const std::array<float, 28> triangles{1, 2, 0,  0, 0.5F, 1, 0,  0, 3, 1, 0,  0,  1, 4,
+                                                  0, 0, -1, 2, 0,    0, -3, 1, 0, 0, -1, -4, 0, 0};
+            constexpr uint32_t bytes = sizeof(triangles);
+            khaoz_render_refusal refusal{};
+            using bounds = std::array<uint64_t, 2>;
+            const auto refuses = [&](const void* data, uint32_t size, khaoz_assets_field field) {
+                refusal = {};
+                CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, data, size, &refusal) ==
+                      KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD);
+                CHECK(refusal.block_kind == KHAOZ_ASSETS_MESH);
+                CHECK(refusal.block_index == field);
+                CHECK(domain() == gfx::resource_binding{});
+                return bounds{refusal.expected, refusal.actual};
+            };
+            constexpr uint32_t largest = KHAOZ_ASSETS_WATER_DOMAIN_MAX_BYTES;
+            CHECK(refuses(nullptr, bytes, KHAOZ_ASSETS_VERTICES) == bounds{1, 0});
+            CHECK(refuses(triangles.data(), 16, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{64, 16});
+            CHECK(refuses(triangles.data(), bytes - 16, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{64, 96});
+            CHECK(refuses(triangles.data(), largest + 48, KHAOZ_ASSETS_VERTEX_BYTES) == bounds{largest, largest + 48});
+            const auto lane = [&](std::size_t index, float value, khaoz_assets_field field) {
+                auto edited = triangles;
+                edited.at(index) = value;
+                return refuses(edited.data(), bytes, field) ==
+                       bounds{std::bit_cast<uint32_t>(triangles.at(index)), std::bit_cast<uint32_t>(value)};
+            };
+            CHECK(lane(0, 2, KHAOZ_ASSETS_FORMAT));
+            CHECK(lane(1, 1, KHAOZ_ASSETS_VERTEX_COUNT));
+            CHECK(lane(1, 3, KHAOZ_ASSETS_VERTEX_COUNT));
+            CHECK(lane(2, 1, KHAOZ_ASSETS_FORMAT));
+            CHECK(lane(3, 1, KHAOZ_ASSETS_FORMAT));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, material, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_WRONG_KIND);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_KIND);
+
+            ok(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, nullptr));
+            const auto attached = domain();
+            CHECK(attached.offset == 0);
+            CHECK(attached.range_bytes == bytes);
+            CHECK(present(state.assets.mesh_for_packet(desc.caller_key)).water_domain == attached);
+            expect_buffer(state.gpu, gfx::buffer_handle{attached.resource}, std::as_bytes(std::span{triangles}));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_DUPLICATE_KEY);
+            CHECK(refusal.actual == desc.caller_key);
+            CHECK(domain() == attached);
+
+            ok(khaoz_assets_mesh_unpublish(scene.renderer, mesh, nullptr));
+            CHECK(domain() == attached);
+            REQUIRE(state.gpu.drain());
+            ok(khaoz_assets_release(scene.renderer, mesh, nullptr));
+            CHECK(khaoz_assets_mesh_attach_water_domain(scene.renderer, mesh, triangles.data(), bytes, &refusal) ==
+                  KHAOZ_ERROR_STALE_HANDLE);
+            CHECK(refusal.reason == KHAOZ_ASSETS_REASON_STALE);
+            ok(khaoz_assets_release(scene.renderer, material, nullptr));
+        }
+        device.verify_and_close();
+    }
+
     TEST_CASE("MeshDescriptorsRejectEachInvalidStreamField") {
         khaoz::gpu::test::headless device;
         {
@@ -534,6 +758,10 @@ TEST_SUITE("RenderAssets") {
                 desc.caller_key = 0;
                 field = KHAOZ_ASSETS_CALLER_KEY;
             }
+            SUBCASE("reserved") {
+                desc.reserved = 1;
+                field = KHAOZ_ASSETS_RESERVED;
+            }
             REQUIRE(field != 0);
             check(desc, KHAOZ_ASSETS_REASON_DESCRIPTOR_FIELD, field);
         }
@@ -600,33 +828,6 @@ TEST_SUITE("RenderAssets") {
     }
 }
 #if defined(__APPLE__)
-struct metal_test_device {
-    khaoz_gpu_handle id{};
-
-    metal_test_device() {
-        khaoz_gpu_device_diagnostic_desc request{};
-        request.size = sizeof(request);
-        request.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        request.backend = KHAOZ_GPU_BACKEND_METAL;
-        request.legacy.size = sizeof(request.legacy);
-        request.legacy.version = KHAOZ_GPU_DESCRIPTOR_VERSION;
-        ok(khaoz_gpu_device_create_v2(&request, &id, nullptr));
-    }
-
-    ~metal_test_device() {
-        if (id != 0)
-            khaoz_gpu_device_destroy(id, nullptr);
-    }
-
-    void close() {
-        ok(khaoz_gpu_device_destroy(id, nullptr));
-        id = 0;
-    }
-
-    metal_test_device(const metal_test_device&) = delete;
-    metal_test_device& operator=(const metal_test_device&) = delete;
-};
-
 template <class Test> void on_metal(Test test) {
     metal_test_device device;
     {

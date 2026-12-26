@@ -1,5 +1,9 @@
 #include "frame_packet.hpp"
+#include "asset_checks.hpp"
+#include "buffer_limits.hpp"
 #include "frame_packet_blocks.hpp"
+#include "outline_rows.hpp"
+#include "packet_rows.hpp"
 #include "water_clipmap.hpp"
 
 #include <algorithm>
@@ -113,7 +117,8 @@ PIN_FIELD(ambient_occlusion, has_inverse_projection, 72);
 PIN_SIZE(palette_entry, 16);
 static_assert(sizeof(khaoz_render_debug_settings) == 4);
 PIN_SIZE(temporal_settings, 56);
-PIN_SIZE(temporal_diagnostics, 112);
+PIN_SIZE(temporal_diagnostics, 120);
+PIN_FIELD(temporal_diagnostics, keyed_skinned, 112);
 PIN_SIZE(temporal_resolve_settings, 32);
 PIN_FIELD(temporal_resolve_settings, sharpness, 4);
 PIN_FIELD(temporal_resolve_settings, mip_bias, 8);
@@ -162,7 +167,9 @@ PIN_SIZE(point_shadow_layout, 32);
 PIN_FIELD(point_shadow_layout, failure, 12);
 PIN_FIELD(point_shadow_layout, requested_face_resolution, 16);
 PIN_FIELD(point_shadow_layout, log_refusal, 28);
-PIN_SIZE(point_shadow_diagnostics, 40);
+PIN_SIZE(point_shadow_diagnostics, 56);
+PIN_FIELD(point_shadow_diagnostics, dynamic_skinned_draws, 40);
+PIN_FIELD(point_shadow_diagnostics, fallback_skinned_draws, 48);
 PIN_SIZE(environment_settings, 792);
 PIN_FIELD(environment_settings, flags, 0);
 PIN_FIELD(environment_settings, disc_count, 4);
@@ -172,7 +179,10 @@ PIN_FIELD(environment_settings, discs, 48);
 PIN_FIELD(environment_settings, atmosphere, 368);
 PIN_FIELD(environment_settings, sample, 492);
 PIN_FIELD(atmosphere_settings, aerial_shadow_samples, 120);
-PIN_SIZE(water_settings, 536);
+PIN_SIZE(water_ocean, 32);
+PIN_FIELD(water_ocean, choppiness, 8);
+PIN_FIELD(water_ocean, foam_dissipation, 24);
+PIN_SIZE(water_settings, 568);
 PIN_FIELD(water_settings, inverse_view_projection, 8);
 PIN_FIELD(water_settings, light_direction, 72);
 PIN_FIELD(water_settings, sky_horizon, 88);
@@ -180,19 +190,78 @@ PIN_FIELD(water_settings, discs, 136);
 PIN_FIELD(water_settings, ocean_focus, 456);
 PIN_FIELD(water_settings, ocean_sector, 504);
 PIN_FIELD(water_settings, clipmap_geomorph_band, 528);
-PIN_SIZE(water_look, 248);
+PIN_FIELD(water_settings, ocean, 536);
+PIN_SIZE(water_look, 320);
 PIN_FIELD(water_look, wave_scale, 80);
 PIN_FIELD(water_look, glint_strength, 112);
 PIN_FIELD(water_look, swell_components, 164);
 PIN_FIELD(water_look, ripple_components, 188);
 PIN_FIELD(water_look, wave_source, 244);
-PIN_SIZE(water_plane, 32);
+PIN_FIELD(water_look, column_extinction, 248);
+PIN_FIELD(water_look, column_albedo, 280);
+PIN_FIELD(water_look, underwater_sunlight, 296);
+PIN_FIELD(water_look, underwater_caustics, 304);
+PIN_FIELD(water_look, surf_breaker_index, 312);
+PIN_SIZE(water_plane, 48);
 PIN_FIELD(water_plane, half_extents, 12);
 PIN_FIELD(water_plane, look, 20);
 PIN_FIELD(water_plane, focus_axes, 24);
 PIN_FIELD(water_plane, clipmap_levels, 28);
+PIN_FIELD(water_plane, optics, 32);
+PIN_FIELD(water_plane, floor_y, 36);
+PIN_SIZE(water_surface, 144);
+PIN_FIELD(water_surface, local_to_render, 8);
+PIN_FIELD(water_surface, render_to_local, 72);
+PIN_FIELD(water_surface, surface_y, 136);
+PIN_FIELD(water_surface, look, 140);
 PIN_SIZE(water_focus_axes, 776);
 PIN_FIELD(water_focus_axes, z, 388);
+PIN_SIZE(water_bathymetry, 24);
+PIN_FIELD(water_bathymetry, half_extents, 16);
+PIN_SIZE(water_optics, 32);
+PIN_FIELD(water_optics, origin, 8);
+PIN_FIELD(water_optics, size, 20);
+PIN_SIZE(water_caustic_view, 72);
+PIN_FIELD(water_caustic_view, has_inverse, 64);
+
+PIN_SIZE(interior_cut, 32);
+PIN_FIELD(interior_cut, window_min, 8);
+PIN_FIELD(interior_cut, inverse_cell_size, 16);
+PIN_FIELD(interior_cut, base_height, 20);
+PIN_FIELD(interior_cut, inverse_height_step, 24);
+
+PIN_SIZE(foliage_uniforms, 288);
+PIN_FIELD(foliage_uniforms, fade_wind, 32);
+PIN_FIELD(foliage_uniforms, interactors, 64);
+PIN_FIELD(foliage_uniforms, wind_fade, 144);
+PIN_FIELD(foliage_uniforms, previous_focus, 176);
+PIN_FIELD(foliage_uniforms, previous_interactors, 192);
+PIN_FIELD(foliage_uniforms, previous_agitation, 272);
+
+PIN_SIZE(foliage_draw, 56);
+PIN_FIELD(foliage_draw, patch, 8);
+PIN_FIELD(foliage_draw, uniform_slot, 16);
+PIN_FIELD(foliage_draw, bounds_min, 24);
+PIN_FIELD(foliage_draw, cull_radius, 48);
+
+PIN_SIZE(silhouette, 96);
+PIN_FIELD(silhouette, transform, 8);
+PIN_FIELD(silhouette, color, 72);
+PIN_FIELD(silhouette, width, 88);
+PIN_FIELD(silhouette, flags, 92);
+
+PIN_SIZE(outline_group, 40);
+PIN_FIELD(outline_group, width, 16);
+PIN_FIELD(outline_group, internal_to_display_log2, 32);
+
+PIN_SIZE(outline_part, 120);
+PIN_FIELD(outline_part, anchor_x, 8);
+PIN_FIELD(outline_part, transform, 32);
+PIN_FIELD(outline_part, dissolve, 96);
+PIN_FIELD(outline_part, kind, 104);
+PIN_FIELD(outline_part, flags, 108);
+PIN_FIELD(outline_part, first_bone, 112);
+PIN_FIELD(outline_part, bone_count, 116);
 
 PIN_SIZE(prepare_results, 24);
 PIN_FIELD(prepare_results, packet_digest, 0);
@@ -338,16 +407,22 @@ uint32_t table_index(const block_ranges& ranges, khaoz_render_block_kind kind) n
 
 bool validate_skins(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
                     khaoz_render_refusal& refusal) noexcept {
-    const auto failure =
-        check_skinned_rows(frame.skins, frame.bone_palette.size() / sizeof(khaoz_render_bone_matrix), meshes);
-    if (!failure)
-        return true;
-    refusal.descriptor_value = failure->row;
-    return invalid(refusal, {.reason = failure->reason,
-                             .expected = failure->expected,
-                             .actual = failure->actual,
-                             .index = table_index(ranges, KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES),
-                             .kind = KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES});
+    const bool on_cpu = frame.skinning.cpu_skinning != 0;
+    const auto valid = [&](khaoz_render_block_kind kind, const skin_rows& skins, skinned_mesh_lookup lookup) {
+        const auto failure =
+            check_skinned_rows(skins.rows, skins.bones.size() / sizeof(khaoz_render_bone_matrix), lookup, on_cpu);
+        if (!failure)
+            return true;
+        refusal.descriptor_value = failure->row;
+        return invalid(refusal, {.reason = failure->reason,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, kind),
+                                 .kind = static_cast<uint32_t>(kind)});
+    };
+    // The meshes of a replay can be gone, and nothing draws them.
+    return valid(KHAOZ_RENDER_BLOCK_SKINNED_INSTANCES, {frame.skins, frame.bone_palette}, meshes) &&
+           valid(KHAOZ_RENDER_BLOCK_PREVIOUS_SKINS, {frame.previous_skins, frame.previous_bones}, {});
 }
 
 bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz_render_refusal& refusal) noexcept {
@@ -367,6 +442,7 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
     };
     const auto looks = frame.water_looks.size() / sizeof(khaoz_render_water_look);
     const auto axes = frame.water_focus_axes.size() / sizeof(khaoz_render_water_focus_axes);
+    const auto optics = frame.water_optics.size() / sizeof(khaoz_render_water_optics);
     const water_clipmap_shape shape{frame.water};
     water_clipmap_extent rings{.planes =
                                    static_cast<uint32_t>(frame.water_planes.size() / sizeof(khaoz_render_water_plane))};
@@ -374,7 +450,8 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
         khaoz_render_water_plane plane{};
         std::memcpy(&plane, rows.data(), sizeof(plane));
         if (!names_a_row(plane.look, looks) ||
-            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)))
+            (plane.focus_axes != KHAOZ_RENDER_WATER_NO_FOCUS && !names_a_row(plane.focus_axes, axes)) ||
+            (plane.optics != KHAOZ_RENDER_WATER_NO_OPTICS && !names_a_row(plane.optics, optics)))
             return false;
         if (plane.clipmap_levels > KHAOZ_RENDER_WATER_CLIPMAP_MAX_LEVELS)
             return bad_planes({.reason = KHAOZ_RENDER_REASON_WATER_LEVEL_COUNT,
@@ -386,6 +463,103 @@ bool validate_water(const frame_packet& frame, const block_ranges& ranges, khaoz
     return rings.planes <= rings.most_planes() ||
            bad_planes(
                {.reason = KHAOZ_RENDER_REASON_BLOCK_COUNT, .expected = rings.most_planes(), .actual = rings.planes});
+}
+
+bool validate_water_surfaces(const frame_packet& frame, const block_ranges& ranges,
+                             khaoz_render_refusal& refusal) noexcept {
+    const auto bad_surfaces = [&](khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+        return invalid(refusal, {.reason = reason,
+                                 .expected = expected,
+                                 .actual = actual,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_WATER_SURFACES),
+                                 .kind = KHAOZ_RENDER_BLOCK_WATER_SURFACES});
+    };
+    const auto looks = packet_row_count<khaoz_render_water_look>(frame.water_looks);
+    const auto count = packet_row_count<khaoz_render_water_surface>(frame.water_surfaces);
+    // The slots of the surfaces follow those of the planes in one buffer.
+    const auto left = items_left(sizeof(water_slot), packet_row_count<khaoz_render_water_plane>(frame.water_planes));
+    if (count > left)
+        return bad_surfaces(KHAOZ_RENDER_REASON_BLOCK_COUNT, left, count);
+    for (std::size_t index = 0; index < count; ++index) {
+        const auto look = packet_row<khaoz_render_water_surface>(frame.water_surfaces, index).look;
+        if (look >= looks)
+            return bad_surfaces(KHAOZ_RENDER_REASON_WATER_ROW, looks, look);
+    }
+    return true;
+}
+
+bool validate_outlines(const frame_packet& frame, const block_ranges& ranges, skinned_mesh_lookup meshes,
+                       khaoz_render_refusal& refusal) noexcept {
+    const auto parts = packet_row_count<khaoz_render_outline_part>(frame.outline_parts);
+    const auto groups = packet_row_count<khaoz_render_outline_group>(frame.outline_groups);
+    const auto bad_group = [&](std::size_t index, khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+        refusal.descriptor_value = static_cast<uint32_t>(index);
+        return invalid(refusal, {.reason = reason,
+                                 .expected = expected,
+                                 .actual = actual,
+                                 .index = table_index(ranges, KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS),
+                                 .kind = KHAOZ_RENDER_BLOCK_OUTLINE_GROUPS});
+    };
+    // Groups can share parts, and each takes slots of its own for them.
+    uint64_t taken = 0;
+    for (std::size_t index = 0; index < groups; ++index) {
+        const auto group = packet_row<khaoz_render_outline_group>(frame.outline_groups, index);
+        const auto end = uint64_t{group.first_part} + group.part_count;
+        if (end > parts)
+            return bad_group(index, KHAOZ_RENDER_REASON_OUTLINE_PART_RANGE, parts, end);
+        const auto left = items_left(sizeof(outline_slot), taken);
+        if (group.part_count > left)
+            return bad_group(index, KHAOZ_RENDER_REASON_BLOCK_COUNT, left, group.part_count);
+        taken += group.part_count;
+    }
+    if (const auto failure = check_outline_poses(
+            frame.outline_parts, packet_row_count<khaoz_render_bone_matrix>(frame.outline_bones), meshes)) {
+        refusal.descriptor_value = failure->part;
+        return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_OUTLINE_PART_BONES,
+                                 .expected = failure->expected,
+                                 .actual = failure->actual,
+                                 .index = table_index(ranges, failure->block),
+                                 .kind = static_cast<uint32_t>(failure->block)});
+    }
+    const auto full =
+        check_outline_room({frame.outline_groups, frame.outline_parts}, meshes, frame.skinning.cpu_skinning != 0);
+    return !full || bad_group(full->group, KHAOZ_RENDER_REASON_BLOCK_COUNT, full->expected, full->actual);
+}
+
+bool validate_foliage(const frame_packet& frame, const block_ranges& ranges, foliage_batch_lookup batches,
+                      khaoz_render_refusal& refusal) noexcept {
+    const auto slots = packet_row_count<khaoz_render_foliage_uniforms>(frame.foliage_uniforms);
+    const auto valid = [&](khaoz_render_block_kind kind, std::span<const std::byte> rows) {
+        const auto count = packet_row_count<khaoz_render_foliage_draw>(rows);
+        for (std::size_t index = 0; index < count; ++index) {
+            const auto row = packet_row<khaoz_render_foliage_draw>(rows, index);
+            const auto refuse = [&](khaoz_render_reason reason, uint64_t expected, uint64_t actual) {
+                refusal.descriptor_value = static_cast<uint32_t>(index);
+                return invalid(refusal, {.reason = reason,
+                                         .expected = expected,
+                                         .actual = actual,
+                                         .index = table_index(ranges, kind),
+                                         .kind = static_cast<uint32_t>(kind)});
+            };
+            if (row.uniform_slot >= slots)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_SLOT, slots, row.uniform_slot);
+            if (row.instance_count == 0)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_COUNT, 1, 0);
+            const auto batch = batches(row.batch_key);
+            if (batch.token == 0)
+                continue;
+            if (row.patch >= batch.patches.size())
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_PATCH, batch.patches.size(), row.patch);
+            if (const auto held = batch.patches[row.patch].instance_count; row.instance_count > held)
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_COUNT, held, row.instance_count);
+            if (kind == KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS && !casts_shadow(batch.patches[row.patch]))
+                return refuse(KHAOZ_RENDER_REASON_FOLIAGE_CASTER, KHAOZ_ASSETS_FOLIAGE_CASTS_SHADOWS,
+                              batch.patches[row.patch].flags);
+        }
+        return true;
+    };
+    return valid(KHAOZ_RENDER_BLOCK_FOLIAGE_DRAWS, frame.foliage_draws) &&
+           valid(KHAOZ_RENDER_BLOCK_FOLIAGE_CASTERS, frame.foliage_casters);
 }
 
 uint64_t hash_bytes(uint64_t hash, std::span<const std::byte> bytes) noexcept {
@@ -403,7 +577,7 @@ uint64_t hash_block(uint64_t hash, khaoz_render_block_kind kind, std::span<const
 } // namespace
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
-                       skinned_mesh_lookup skinned_meshes) noexcept {
+                       skinned_mesh_lookup skinned_meshes, foliage_batch_lookup foliage) noexcept {
     if (packet == nullptr || size < header_bytes)
         return invalid(refusal, {.reason = KHAOZ_RENDER_REASON_PACKET_BUFFER,
                                  .expected = header_bytes,
@@ -471,7 +645,10 @@ bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, k
             return false;
         digest = hash_block(digest, shape.kind, payload);
     }
-    if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal))
+    if (!validate_skins(frame, ranges, skinned_meshes, refusal) || !validate_water(frame, ranges, refusal) ||
+        !validate_water_surfaces(frame, ranges, refusal) ||
+        !validate_outlines(frame, ranges, skinned_meshes, refusal) ||
+        !validate_foliage(frame, ranges, foliage, refusal))
         return false;
     frame.results.rigid_instance_count =
         static_cast<uint32_t>(frame.rigid.size() / sizeof(khaoz_render_rigid_instance));
@@ -518,10 +695,12 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.temporal_resolve = temporal_resolve;
     frame.results = results;
     frame.required_features = required_features;
+    frame.newest_asset = newest_asset();
     frame.images.filters.pack(view, post, quality, palette, !distortion_sprites.empty(),
                               frame.temporal.resolve() ? &temporal_resolve : nullptr);
     frame.images.environment.pack(frame.view, environment, frame.post);
     frame.images.pack_uniforms(frame.view, frame.post, backend);
+    frame.images.pack_interior_cut(interior_cut, interior_fields);
     frame.images.temporal_resolve.pack(frame.temporal, frame.view, frame.post, temporal_resolve);
     if (frame.temporal.resolve()) {
         frame.images.model[30] = temporal_resolve.mip_bias;
@@ -531,11 +710,21 @@ void frame_packet::pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_m
     frame.images.distortion.pack(view, post, frame.images.display_view_projection, distortion, distortion_sprites);
     frame.images.decals.pack(*this, std::span{frame.images.model}.first<16>(), frame.images.environment.has_atmosphere);
     frame.images.ambient_occlusion.pack(ambient_occlusion, view, post);
+    const auto noise_phase = frame.temporal.resolve() ? view.frame_index % water_column_noise_phases : 0;
     frame.images.water.pack(*this, {.raster = std::span{frame.images.model}.first<16>(),
                                     .light_color = frame.post.key_color,
-                                    .atmosphere = frame.images.environment.has_atmosphere});
+                                    .atmosphere = frame.images.environment.has_atmosphere,
+                                    .column_noise = static_cast<float>(noise_phase)});
+    frame.images.caustics.pack(*this);
+    frame.images.silhouettes.pack(silhouettes, std::span{frame.images.model}.first<16>(), view.render_origin,
+                                  frame.images.interior);
+    const auto coverage_levels =
+        frame_target_layout{frame.target_key()}.describe_resolved(frame_target::color).mip_levels;
+    frame.images.outlines.pack(*this, frame.images.interior, frame.images.display_view_projection, coverage_levels > 1);
+    frame.images.foliage.pack(*this);
     frame.images.point_lights.pack(point_lights, point_cluster_view, view, frame.images.model,
                                    point_shadow.enabled != 0);
+    frame.images.lighting.pack(*this, frame.images.caustics, frame.images.point_lights, frame.images.model);
     frame.images.rigid.pack(rigid, view, lookup,
                             shadow.effective_mode == KHAOZ_RENDER_SHADOW_MAP ||
                                 !frame.images.point_lights.requests.empty(),

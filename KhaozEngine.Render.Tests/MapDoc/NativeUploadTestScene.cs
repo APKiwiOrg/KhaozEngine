@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
+using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Tests.Gpu;
 
 namespace KhaozEngine.Tests.MapDoc;
@@ -18,7 +19,8 @@ internal sealed class NativeUploadTestScene : IDisposable
         _colour = Device.Factory.CreateTexture(GpuTextureDescription.Texture2D(64, 48,
             GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
         _target = Device.Factory.CreateFramebuffer(null, _colour);
-        Scene = new(Device, _target.Outputs);
+        // The native renderer takes the provider's own device, so nothing counts what it uploads.
+        Scene = new(RendererSelection.Resolve(null) == RendererKind.Native ? Device.Inner : Device, _target.Outputs);
         Scene.Post.Starfield = false;
         Scene.Post.RenderWidth = 64;
         Scene.Post.RenderHeight = 48;
@@ -36,7 +38,8 @@ internal sealed class NativeUploadTestScene : IDisposable
     }
     internal void Render(IGpuCommandList recording, IGpuCommandList submission)
     {
-        Scene.PrepareFrame();
+        if (Scene.NativeRendererTokenForTests != 0) Scene.PrepareFrame(64, 48);
+        else Scene.PrepareFrame();
         Record(recording);
         Device.Submit(submission);
     }
@@ -46,7 +49,6 @@ internal sealed class NativeUploadTestScene : IDisposable
             Scene.RenderInternal(recording, 64, 48, _target);
     }
     internal byte[] Readback() => GpuReadback.ToRgba(Device, _colour, 64, 48);
-    internal byte[] Capture() { Render(); return GpuReadback.ToRgba(Device, _colour, 64, 48); }
     public void Dispose() { Scene.Dispose(); _target.Dispose(); _colour.Dispose(); Device.Dispose(); }
 }
 

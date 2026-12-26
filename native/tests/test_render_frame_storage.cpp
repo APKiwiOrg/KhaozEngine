@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <new>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -84,7 +85,9 @@ struct storage_renderer {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              0,
+                                              0};
         khaoz::gpu::test::ok(khaoz_render_renderer_create(&desc, &id, nullptr));
     }
 
@@ -93,6 +96,15 @@ struct storage_renderer {
             khaoz_render_renderer_destroy(id, nullptr);
     }
 };
+
+constexpr uint32_t skinned_bones = 2;
+
+// Every key names a live mesh.
+khaoz::render::skinned_mesh_lookup posed_meshes() {
+    return {nullptr, [](const void*, uint64_t) noexcept {
+                return std::optional{khaoz::render::skinned_mesh_facts{skinned_bones, 0.0F, {}}};
+            }};
+}
 
 std::vector<std::byte> copy_image(khaoz_renderer_token renderer, uint32_t kind) {
     uint32_t size{};
@@ -137,6 +149,10 @@ void* operator new(std::size_t size) {
     return memory;
 }
 
+// GCC inlines this but not operator new, and then reports the free() as mismatched.
+#ifdef __GNUC__
+[[gnu::noinline]]
+#endif
 void operator delete(void* memory) noexcept {
     if (watch_allocations && memory != nullptr)
         ++released_count;
@@ -280,6 +296,69 @@ TEST_CASE("FailedPrepareLeavesTheLastSuccessfulFramePublished" * doctest::test_s
     CHECK(std::ranges::all_of(allocations, [](auto* memory) { return memory == nullptr; }));
 }
 
+TEST_CASE("AFailedWaterImageLeavesTheLastOneAndAWarmFrameKeepsBoth" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    frame_packet packet;
+    constexpr std::array projection{1.0F / 16, 0.0F, 0.0F,       0.0F, 0.0F, 1.0F / 9, 0.0F,       0.0F,
+                                    0.0F,      0.0F, -1.0F / 24, 0.0F, 0.0F, 0.0F,     -1.0F / 24, 1.0F};
+    constexpr std::array inverse{16.0F, 0.0F, 0.0F,   0.0F, 0.0F, 9.0F, 0.0F,  0.0F,
+                                 0.0F,  0.0F, -24.0F, 0.0F, 0.0F, 0.0F, -1.0F, 1.0F};
+    std::ranges::copy(projection, packet.view.projection);
+    std::ranges::copy(inverse, packet.point_cluster_view.inverse_raster_view_projection);
+    packet.point_cluster_view.camera_forward[2] = -1.0F;
+    packet.point_cluster_view.has_inverse = 1;
+    khaoz_render_water_look look{};
+    look.underwater_sunlight = 1;
+    look.underwater_caustics = 1;
+    look.caustic_strength = 1.0F;
+    packet.water.light_direction[1] = -1.0F;
+    packet.water_looks = std::as_bytes(std::span{&look, 1});
+    std::array<khaoz_render_water_plane, 40> planes{};
+    for (auto& plane : planes) {
+        std::ranges::copy(std::array{1.0F, 0.5F, -1.5F}, plane.center);
+        std::ranges::copy(std::array{0.25F, 0.25F}, plane.half_extents);
+        plane.has_floor = 1;
+    }
+    const auto prepare = [&](std::size_t bodies) {
+        packet.water_planes = std::as_bytes(std::span{planes}.first(bodies));
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+    };
+    const auto image = [&] {
+        const auto words = frames.current().images.lighting.volumes.image();
+        return std::vector<uint32_t>{words.begin(), words.end()};
+    };
+    // Column 8 and row 4 of the first slice hold the body.
+    constexpr std::size_t cluster = 4 * 16 + 8;
+    constexpr std::size_t first_number = 3456 + cluster * 32;
+    prepare(2);
+    const auto last = image();
+    REQUIRE(last.size() == 114048 + 2 * 12);
+    CHECK(last[cluster] == 2);
+    CHECK(last[first_number + 1] == 1);
+
+    fail_size = water_volume_clusters::buffer_bytes;
+    fail_mode = allocation_match_mode::at_least;
+    CHECK_THROWS_AS(prepare(planes.size()), std::bad_alloc);
+    const bool fault_consumed = fail_size == 0;
+    fail_size = 0;
+    fail_mode = allocation_match_mode::exact;
+    REQUIRE(fault_consumed);
+    CHECK(image() == last);
+
+    prepare(planes.size());
+    prepare(planes.size());
+    watched_count = 0;
+    watch_allocations = true;
+    prepare(planes.size());
+    prepare(1);
+    watch_allocations = false;
+    CHECK(watched_count == 0);
+    CHECK(frames.current().images.caustics.slots.size() == 1);
+    CHECK(image()[cluster] == 1);
+    CHECK(image()[first_number + 1] == 0);
+}
+
 TEST_CASE("AFailedFirstPrepareLeavesItsFrameForTheRetry" * doctest::test_suite("RenderFrameStorage")) {
     using namespace khaoz::render;
     prepared_frame_storage frames;
@@ -343,6 +422,16 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     rows[3].transform[12] = 7.0F;
     packet.rigid = std::as_bytes(std::span{rows});
     packet.results.rigid_instance_count = 4;
+    const skin_scene scene{posed_meshes()};
+    const std::array<khaoz_render_bone_matrix, 4> bones{};
+    std::array<khaoz_render_skinned_instance, 2> skins{};
+    for (auto& skin : skins) {
+        skin.motion_key = 1;
+        skin.bone_count = skinned_bones;
+    }
+    skins[1].first_bone = skinned_bones;
+    packet.skins = std::as_bytes(std::span{skins});
+    packet.bone_palette = std::as_bytes(std::span{bones});
     SUBCASE("without ambient occlusion") {}
     SUBCASE("with a second pack for refused ambient occlusion") {
         packet.temporal.ao_radius = packet.temporal.ao_strength = 0.5F;
@@ -350,7 +439,7 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     }
     const auto record = [&] {
         ++packet.view.frame_index;
-        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN);
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN, {}, false, scene);
         frames.note_recorded();
     };
     record();
@@ -367,5 +456,56 @@ TEST_CASE("WarmKeyedFramesReuseMotionEntries" * doctest::test_suite("RenderFrame
     REQUIRE(image.transforms.size() == 3);
     CHECK(image.transforms[0][12] == 7.0F);
     CHECK(image.slots[1] == -1.0F);
-    CHECK(frames.current().temporal.primary.diagnostics.collisions == 1);
+    CHECK(image.bones.size() == skins.size() * skinned_bones);
+    CHECK(frames.current().temporal.primary.diagnostics.collisions == 2);
+}
+
+TEST_CASE("ARefusedGrowthKeepsTheSubmissionsOfTheFrameThatCanStillRecord" * doctest::test_suite("RenderFrameStorage")) {
+    using namespace khaoz::render;
+    prepared_frame_storage frames;
+    const skin_scene scene{posed_meshes()};
+    frame_packet packet;
+    packet.view.internal_width = packet.view.internal_height = 16;
+    packet.quality.flags = KHAOZ_RENDER_QUALITY_MOTION;
+    packet.temporal.active_at_begin = 1;
+    std::array<khaoz_render_rigid_instance, 1> boxes{};
+    boxes[0].motion_key = 1;
+    std::array<khaoz_render_skinned_instance, 6> skins{};
+    const std::array<khaoz_render_bone_matrix, skins.size() * skinned_bones> bones{};
+    for (uint32_t index = 0; index < skins.size(); ++index) {
+        skins[index].motion_key = index + 1;
+        skins[index].first_bone = index * skinned_bones;
+        skins[index].bone_count = skinned_bones;
+    }
+    // One skin counts in the frame and not in its submissions, so the refused bones have a size of their own.
+    skins.back().flags = KHAOZ_RENDER_RIGID_SKIP_MOTION_WRITE;
+    const auto prepare = [&](std::size_t count) {
+        packet.view.frame_index += 1;
+        boxes[0].transform[12] = skins[0].transform[12] = static_cast<float>(packet.view.frame_index);
+        packet.rigid = std::as_bytes(std::span{boxes});
+        packet.results.rigid_instance_count = 1;
+        packet.skins = std::as_bytes(std::span{skins}.first(count));
+        packet.bone_palette = std::as_bytes(std::span{bones});
+        frames.prepare(packet, KHAOZ_GPU_BACKEND_VULKAN, {}, false, scene);
+    };
+    prepare(1);
+    frames.note_recorded();
+    prepare(1);
+    fail_size = (skins.size() - 1) * skinned_bones * sizeof(khaoz_render_bone_matrix);
+    CHECK_THROWS_AS(prepare(skins.size()), std::bad_alloc);
+    const bool fault_consumed = fail_size == 0;
+    fail_size = 0;
+    REQUIRE(fault_consumed);
+    CHECK(frames.current().view.frame_index == 2);
+    frames.note_recorded();
+    packet.view.frame_index = 2;
+    prepare(skins.size());
+    const auto& motion = frames.current().images.motion;
+    REQUIRE(motion.transforms.size() == 1);
+    CHECK(motion.transforms[0][12] == 2.0F);
+    REQUIRE(motion.skins.size() == skins.size());
+    const auto& last = motion.skins.front();
+    REQUIRE(last.has_value());
+    if (last)
+        CHECK(last->world[12] == 2.0F);
 }

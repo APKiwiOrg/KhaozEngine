@@ -49,8 +49,7 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
         void DrawFrame(Scene3D scene, int _)
         {
             scene.EffectTimeSeconds = 0;
-            if (Backdrop)
-                scene.Draw(_floor, Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(10, 2, -4), Color.Black);
+            if (Backdrop) DrawBackdrop(scene);
             if (light != 0)
             {
                 scene.Draw(_floor, Model, new Color(.65f, .65f, .65f, 1));
@@ -108,7 +107,10 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
             }, ControlPose(posed));
     }
 
-    internal void MotionFrame(bool gpuSkinning, int step)
+    void DrawBackdrop(Scene3D scene) =>
+        scene.Draw(_floor, Matrix4x4.CreateRotationX(MathF.PI / 2) * Matrix4x4.CreateTranslation(10, 2, -4), Color.Black);
+
+    internal byte[] MotionFrame(bool gpuSkinning, int step)
     {
         EnsureScene();
         Scene3D scene = _fixture!.Scene;
@@ -118,13 +120,15 @@ public sealed class SkinnedAttachmentGpuScene : IDisposable
         var pose = new Matrix4x4[2];
         for (int i = 0; i < pose.Length; i++)
             pose[i] = _posed[i] * Matrix4x4.CreateTranslation(.25f * step, .25f * step, 0);
-        byte[] pixels = _fixture.Frame((s, _) =>
+        byte[] pixels = SkinnedFixturePreview.Observe(_fixture.Device, scene, W, H, () => _fixture.Frame((s, _) =>
         {
             s.EffectTimeSeconds = 0;
+            if (Backdrop) DrawBackdrop(s);
             _bound!.Queue(_skeleton, pose, Model * Matrix4x4.CreateTranslation(.25f * step, 0, 0),
                 MotionKey.From(456), new RigidInstanceDraw(default, Model) { Tint = Red, Dissolve = .5f, DissolveComplement = 1 });
-        });
+        }));
         Evidence($"motion-{gpuSkinning}-{step}", pixels);
+        return pixels;
     }
 
     void EnsureScene()

@@ -62,24 +62,18 @@ khaoz_status output_required(khaoz_renderer_token renderer, khaoz_render_refusal
 }
 
 template <class Desc>
-khaoz_status create(khaoz_renderer_token renderer, khaoz_assets_kind kind, const Desc* desc, resource_token* output,
+khaoz_status create(khaoz_renderer_token renderer, uint32_t kind, const Desc* desc, resource_token* output,
                     khaoz_render_refusal* refusal, resource_token (asset_store::*operation)(const Desc&)) {
     if (output == nullptr)
         return output_required(renderer, refusal);
     *output = 0;
-    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal, [&](asset_store& assets) {
-        if (desc == nullptr || desc->size != sizeof(Desc))
-            throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
-                                KHAOZ_ASSETS_REASON_DESCRIPTOR_SIZE,
-                                "Unexpected renderer asset descriptor size",
-                                {sizeof(Desc), desc == nullptr ? 0 : desc->size}};
-        if (desc->version != KHAOZ_ASSETS_DESCRIPTOR_VERSION)
-            throw asset_failure{KHAOZ_ERROR_INVALID_ARGUMENT,
-                                KHAOZ_ASSETS_REASON_DESCRIPTOR_VERSION,
-                                "Unsupported renderer asset descriptor version",
-                                {KHAOZ_ASSETS_DESCRIPTOR_VERSION, desc->version}};
-        *output = (assets.*operation)(*desc);
-    });
+    return with_assets({renderer, kind}, refusal,
+                       [&](asset_store& assets) { *output = (assets.*operation)(require_descriptor(desc)); });
+}
+
+khaoz_status with_asset(khaoz_renderer_token renderer, resource_token asset, khaoz_render_refusal* refusal,
+                        const auto& action) {
+    return with_assets({renderer, khaoz::render::asset_kind(asset)}, refusal, action);
 }
 } // namespace
 
@@ -146,6 +140,15 @@ khaoz_status KHAOZ_CALL khaoz_assets_mesh_unpublish(khaoz_renderer_token rendere
                        [&](asset_store& assets) { assets.unpublish_mesh(mesh); });
 }
 
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_mesh_attach_water_domain(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token mesh, const void* domain,
+                                                              uint32_t domain_bytes, khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_MESH}, refusal,
+                       [&](asset_store& assets) { assets.attach_water_domain(mesh, domain, domain_bytes); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_grade_look_create(khaoz_renderer_token renderer,
                                                        const khaoz_assets_grade_look_desc* desc,
                                                        khaoz_render_resource_token* look,
@@ -171,8 +174,186 @@ khaoz_status KHAOZ_CALL khaoz_assets_grade_look_read_atlas(khaoz_renderer_token 
                        [&](asset_store& assets) { assets.read_grade_atlas(look, pixels, pixel_bytes); });
 }
 
+khaoz_status KHAOZ_CALL khaoz_assets_water_optics_create(khaoz_renderer_token renderer,
+                                                         const khaoz_assets_water_optics_desc* desc,
+                                                         khaoz_render_resource_token* field,
+                                                         khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_OPTICS, desc, field, refusal, &asset_store::create_water_optics);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_water_bathymetry_create(khaoz_renderer_token renderer,
+                                                             const khaoz_assets_water_bathymetry_desc* desc,
+                                                             khaoz_render_resource_token* field,
+                                                             khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_BATHYMETRY, desc, field, refusal, &asset_store::create_water_bathymetry);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_water_spectrum_create(khaoz_renderer_token renderer,
+                                                           const khaoz_assets_water_spectrum_desc* desc,
+                                                           khaoz_render_resource_token* field,
+                                                           khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_WATER_SPECTRUM, desc, field, refusal, &asset_store::create_water_spectrum);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_water_field_unpublish(khaoz_renderer_token renderer,
+                                                           khaoz_render_resource_token field,
+                                                           khaoz_render_refusal* refusal) {
+    return with_assets({renderer, static_cast<uint32_t>(water_field_store::kind_of(field))}, refusal,
+                       [&](asset_store& assets) { assets.water_fields().unpublish(field); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_water_field_read(khaoz_renderer_token renderer, khaoz_render_resource_token field,
+                                                      void* pixels, uint32_t pixel_bytes,
+                                                      khaoz_render_refusal* refusal) {
+    return with_assets({renderer, static_cast<uint32_t>(water_field_store::kind_of(field))}, refusal,
+                       [&](asset_store& assets) { assets.water_fields().read(field, pixels, pixel_bytes); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_interior_field_create(khaoz_renderer_token renderer,
+                                                           const khaoz_assets_interior_field_desc* desc,
+                                                           khaoz_render_resource_token* field,
+                                                           khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_INTERIOR_FIELD, desc, field, refusal, &asset_store::create_interior_field);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_texture_array_create(khaoz_renderer_token renderer,
+                                                          const khaoz_assets_texture_array_desc* desc,
+                                                          khaoz_render_resource_token* array,
+                                                          khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_TEXTURE_ARRAY, desc, array, refusal, &asset_store::create_texture_array);
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_ground_material_create(khaoz_renderer_token renderer,
+                                                            const khaoz_assets_ground_material_desc* desc,
+                                                            khaoz_render_resource_token* material,
+                                                            khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_GROUND_MATERIAL, desc, material, refusal,
+                  &asset_store::create_ground_material);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_interior_field_unpublish(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token field,
+                                                              khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_INTERIOR_FIELD}, refusal,
+                       [&](asset_store& assets) { assets.interior_fields().unpublish(field); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_ground_material_unpublish(khaoz_renderer_token renderer,
+                                                               khaoz_render_resource_token material,
+                                                               khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_GROUND_MATERIAL}, refusal,
+                       [&](asset_store& assets) { assets.ground().unpublish(material); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_interior_field_read(khaoz_renderer_token renderer,
+                                                         khaoz_render_resource_token field, void* pixels,
+                                                         uint32_t pixel_bytes, khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_INTERIOR_FIELD}, refusal,
+                       [&](asset_store& assets) { assets.interior_fields().read(field, pixels, pixel_bytes); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_ground_read(khaoz_renderer_token renderer, khaoz_render_resource_token asset,
+                                                 void* bytes, uint32_t byte_count, khaoz_render_refusal* refusal) {
+    const auto kind = khaoz::render::asset_kind(asset) == KHAOZ_ASSETS_TEXTURE_ARRAY ? KHAOZ_ASSETS_TEXTURE_ARRAY
+                                                                                     : KHAOZ_ASSETS_GROUND_MATERIAL;
+    return with_assets({renderer, static_cast<uint32_t>(kind)}, refusal,
+                       [&](asset_store& assets) { assets.ground().read(asset, bytes, byte_count); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_texture_array_read_level(khaoz_renderer_token renderer,
+                                                              khaoz_render_resource_token array, uint32_t level,
+                                                              uint32_t layer, void* pixels, uint32_t pixel_bytes,
+                                                              khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_TEXTURE_ARRAY}, refusal, [&](asset_store& assets) {
+        assets.ground().arrays().read_level(array, {.level = level, .layer = layer}, pixels, pixel_bytes);
+    });
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_create(khaoz_renderer_token renderer,
+                                                          const khaoz_assets_foliage_batch_desc* desc,
+                                                          khaoz_render_resource_token* batch,
+                                                          khaoz_render_refusal* refusal) {
+    return create(renderer, KHAOZ_ASSETS_FOLIAGE_BATCH, desc, batch, refusal, &asset_store::create_foliage_batch);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_foliage_batch_unpublish(khaoz_renderer_token renderer,
+                                                             khaoz_render_resource_token batch,
+                                                             khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_FOLIAGE_BATCH}, refusal,
+                       [&](asset_store& assets) { assets.foliage().unpublish(batch); });
+}
+
+khaoz_status KHAOZ_CALL khaoz_assets_staged_begin(khaoz_renderer_token renderer, const khaoz_assets_staged_desc* desc,
+                                                  khaoz_render_resource_token* asset, khaoz_render_refusal* refusal) {
+    const auto kind = desc != nullptr && desc->size == sizeof(*desc) ? desc->kind : 0u;
+    return create(renderer, kind, desc, asset, refusal, &asset_store::begin_staged);
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_staged_write(khaoz_renderer_token renderer, khaoz_render_resource_token asset,
+                                                  const khaoz_assets_write_desc* range, khaoz_render_refusal* refusal) {
+    return with_asset(renderer, asset, refusal,
+                      [&](asset_store& assets) { assets.staged().write(asset, require_descriptor(range)); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_staged_submit(khaoz_renderer_token renderer, khaoz_render_resource_token transfer,
+                                                   const khaoz_render_resource_token* textures, uint32_t texture_count,
+                                                   khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_TRANSFER}, refusal, [&](asset_store& assets) {
+        require_field(textures != nullptr || texture_count == 0, KHAOZ_ASSETS_REFERENCE, 1, 0);
+        assets.staged().submit(transfer, {textures, texture_count});
+    });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_staged_ready(khaoz_renderer_token renderer, khaoz_render_resource_token transfer,
+                                                  uint32_t* ready, khaoz_render_refusal* refusal) {
+    if (ready == nullptr)
+        return output_required(renderer, refusal);
+    *ready = 0;
+    return with_assets({renderer, KHAOZ_ASSETS_TRANSFER}, refusal,
+                       [&](asset_store& assets) { *ready = static_cast<uint32_t>(assets.staged().ready(transfer)); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_staged_publish(khaoz_renderer_token renderer, khaoz_render_resource_token asset,
+                                                    const khaoz_assets_publish_desc* desc,
+                                                    khaoz_render_refusal* refusal) {
+    return with_asset(renderer, asset, refusal,
+                      [&](asset_store& assets) { assets.publish_staged(asset, require_descriptor(desc)); });
+}
+
+// The ABI checks the owner and kind of both handles.
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_stream_read(khaoz_renderer_token renderer, khaoz_render_resource_token asset,
+                                                 uint32_t stream, void* bytes, uint32_t byte_count,
+                                                 khaoz_render_refusal* refusal) {
+    return with_asset(renderer, asset, refusal,
+                      [&](asset_store& assets) { assets.read_stream(asset, stream, bytes, byte_count); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khaoz_render_resource_token resource,
                                              khaoz_render_refusal* refusal) {
-    return with_assets({renderer, khaoz::render::asset_kind(resource)}, refusal,
-                       [&](asset_store& assets) { assets.release(resource); });
+    return with_asset(renderer, resource, refusal, [&](asset_store& assets) { assets.release(resource); });
 }

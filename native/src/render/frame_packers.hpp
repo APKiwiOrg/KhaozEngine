@@ -2,17 +2,23 @@
 
 #include "ambient_occlusion_images.hpp"
 #include "environment_images.hpp"
+#include "foliage_images.hpp"
 #include "ground_decal_images.hpp"
+#include "interior_cut_image.hpp"
 #include "khaoz/khaoz_render.h"
+#include "lighting_clusters.hpp"
+#include "outline_images.hpp"
 #include "point_light_images.hpp"
 #include "post_filter_images.hpp"
 #include "rigid_image.hpp"
 #include "rigid_material_image.hpp"
 #include "screen_effect_images.hpp"
 #include "shadow_cast_kind.hpp"
+#include "silhouette_images.hpp"
 #include "skinned_packer.hpp"
 #include "temporal_resolve_images.hpp"
 #include "temporal_state.hpp"
+#include "water_caustic_images.hpp"
 #include "water_images.hpp"
 
 #include <array>
@@ -75,6 +81,7 @@ class packed_rigid_instances {
 struct packed_frame_images {
     std::array<float, 384> model{};
     point_light_images point_lights;
+    lighting_clusters lighting;
     packed_rigid_instances rigid;
     packed_skins skins;
     motion_images motion;
@@ -86,7 +93,12 @@ struct packed_frame_images {
     transition_image transition;
     ground_decal_images decals;
     ambient_occlusion_image ambient_occlusion;
+    interior_cut_image interior;
     water_images water;
+    water_caustic_images caustics;
+    silhouette_images silhouettes;
+    outline_images outlines;
+    foliage_images foliage;
     std::array<float, 4> tone{};
     std::array<float, 16> edge{};
     std::array<float, 4> final{};
@@ -98,7 +110,13 @@ struct packed_frame_images {
 
     void pack_uniforms(const khaoz_render_frame_view& view, const khaoz_render_post_settings& post,
                        khaoz_gpu_backend backend) noexcept;
+    void pack_interior_cut(const khaoz_render_interior_cut& cut, interior_field_lookup fields) noexcept;
+    // For a frame whose field was released after it was packed.
+    void drop_interior_cut() noexcept;
     bool image(uint32_t kind, std::span<const std::byte>& bytes) const noexcept;
+    [[nodiscard]] const std::optional<unposable_skin>& unposable() const noexcept {
+        return skins.unposable ? skins.unposable : outlines.poses.unposable;
+    }
 };
 
 } // namespace khaoz::render

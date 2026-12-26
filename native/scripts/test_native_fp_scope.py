@@ -85,22 +85,24 @@ class NativeFpScopeTests(unittest.TestCase):
         del self.entries[WORLDDATA_MATH]
         self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), WORLDDATA_MATH)
 
-    def test_split_tiles_abi_uses_worlddata_flags_only_in_selected_domain(self):
-        source = "src/abi/tiles_patch_abi.cpp"
-        self.write_source(source, '#include "common/fp_scope.hpp"\n')
+    def test_split_tiles_sources_use_worlddata_flags_only_in_selected_domain(self):
         physics = self.entries.copy()
-        command = f"clang++ -I src -c {source}"
-        self.entries = {
-            ABI_VERSION: physics[ABI_VERSION],
-            source: {"directory": str(self.native), "file": source, "command": command + " -frounding-math"},
-        }
-        self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
-        self.entries[source]["command"] = command
-        self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
-        del self.entries[source]
-        self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
-        self.entries = physics
-        self.assert_passed(self.run_guard("--domains=physics", "--tests"))
+        for source in ("src/abi/tiles_patch_abi.cpp", "tests/measure_tiles_channels.cpp"):
+            with self.subTest(source=source):
+                self.write_source(source, '#include "common/fp_scope.hpp"\n')
+                command = f"clang++ -I src -c {source}"
+                self.entries = {
+                    ABI_VERSION: physics[ABI_VERSION],
+                    source: {"directory": str(self.native), "file": source, "command": command + " -frounding-math"},
+                }
+                self.assert_passed(self.run_guard("--domains=worlddata", "--tests"))
+                self.entries[source]["command"] = command
+                self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
+                del self.entries[source]
+                self.assert_rejected(self.run_guard("--domains=worlddata", "--tests"), source)
+                self.entries = physics
+                self.assert_passed(self.run_guard("--domains=physics", "--tests"))
+                self.write_source(source, "\n")
 
     def test_worlddata_msvc_precise_requires_the_shared_forced_header_at_the_boundary(self):
         source = "src/worlddata/json/json_reader.cpp"

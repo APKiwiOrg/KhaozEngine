@@ -18,7 +18,8 @@ public sealed partial class NativeLoaderTests
                 [nameof(khaoz_render_renderer_desc.size), nameof(khaoz_render_renderer_desc.version),
                  nameof(khaoz_render_renderer_desc.device), nameof(khaoz_render_renderer_desc.backend),
                  nameof(khaoz_render_renderer_desc.host_color_count), nameof(khaoz_render_renderer_desc.host_color_formats),
-                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count)]);
+                 nameof(khaoz_render_renderer_desc.host_depth_format), nameof(khaoz_render_renderer_desc.host_sample_count),
+                 nameof(khaoz_render_renderer_desc.flags), nameof(khaoz_render_renderer_desc.reserved)]);
             CheckNativeLayout<khaoz_render_refusal>(native, ref member,
                 [nameof(khaoz_render_refusal.reason), nameof(khaoz_render_refusal.descriptor_value),
                  nameof(khaoz_render_refusal.device), nameof(khaoz_render_refusal.renderer),
@@ -159,6 +160,14 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_ambient_occlusion.strength),
                  nameof(khaoz_render_ambient_occlusion.has_inverse_projection),
                  nameof(khaoz_render_ambient_occlusion.reserved)]);
+            CheckNativeLayout<khaoz_render_water_ocean>(native, ref member,
+                [nameof(khaoz_render_water_ocean.spectrum_key),
+                 nameof(khaoz_render_water_ocean.choppiness),
+                 nameof(khaoz_render_water_ocean.depth_metres),
+                 nameof(khaoz_render_water_ocean.foam_gain),
+                 nameof(khaoz_render_water_ocean.foam_bias),
+                 nameof(khaoz_render_water_ocean.foam_dissipation),
+                 nameof(khaoz_render_water_ocean.reserved)]);
             CheckNativeLayout<khaoz_render_water_settings>(native, ref member,
                 [nameof(khaoz_render_water_settings.parts),
                  nameof(khaoz_render_water_settings.disc_count),
@@ -175,7 +184,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_settings.clipmap_cell_size),
                  nameof(khaoz_render_water_settings.clipmap_ring_cells),
                  nameof(khaoz_render_water_settings.clipmap_geomorph_band),
-                 nameof(khaoz_render_water_settings.reserved)]);
+                 nameof(khaoz_render_water_settings.reserved),
+                 nameof(khaoz_render_water_settings.ocean)]);
             CheckNativeLayout<khaoz_render_water_look>(native, ref member,
                 [nameof(khaoz_render_water_look.deep_color),
                  nameof(khaoz_render_water_look.shallow_color),
@@ -223,16 +233,115 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_water_look.surf_crest_bias),
                  nameof(khaoz_render_water_look.surf_trail_width),
                  nameof(khaoz_render_water_look.surf_amplitude_collapse),
-                 nameof(khaoz_render_water_look.wave_source)]);
+                 nameof(khaoz_render_water_look.wave_source),
+                 nameof(khaoz_render_water_look.column_extinction),
+                 nameof(khaoz_render_water_look.column_scattering),
+                 nameof(khaoz_render_water_look.column_albedo),
+                 nameof(khaoz_render_water_look.underwater_sunlight),
+                 nameof(khaoz_render_water_look.underwater_penumbra_per_metre),
+                 nameof(khaoz_render_water_look.underwater_caustics),
+                 nameof(khaoz_render_water_look.caustic_strength),
+                 nameof(khaoz_render_water_look.surf_breaker_index),
+                 nameof(khaoz_render_water_look.reserved)]);
             CheckNativeLayout<khaoz_render_water_plane>(native, ref member,
                 [nameof(khaoz_render_water_plane.center),
                  nameof(khaoz_render_water_plane.half_extents),
                  nameof(khaoz_render_water_plane.look),
                  nameof(khaoz_render_water_plane.focus_axes),
-                 nameof(khaoz_render_water_plane.clipmap_levels)]);
+                 nameof(khaoz_render_water_plane.clipmap_levels),
+                 nameof(khaoz_render_water_plane.optics),
+                 nameof(khaoz_render_water_plane.floor_y),
+                 nameof(khaoz_render_water_plane.has_floor),
+                 nameof(khaoz_render_water_plane.reserved)]);
             CheckNativeLayout<khaoz_render_water_focus_axes>(native, ref member,
                 [nameof(khaoz_render_water_focus_axes.x),
                  nameof(khaoz_render_water_focus_axes.z)]);
+            CheckNativeLayout<khaoz_render_water_bathymetry>(native, ref member,
+                [nameof(khaoz_render_water_bathymetry.field_key),
+                 nameof(khaoz_render_water_bathymetry.center),
+                 nameof(khaoz_render_water_bathymetry.half_extents)]);
+            CheckNativeLayout<khaoz_render_water_optics>(native, ref member,
+                [nameof(khaoz_render_water_optics.field_key),
+                 nameof(khaoz_render_water_optics.origin),
+                 nameof(khaoz_render_water_optics.size),
+                 nameof(khaoz_render_water_optics.reserved)]);
+            CheckNativeLayout<khaoz_render_water_caustic_view>(native, ref member,
+                [nameof(khaoz_render_water_caustic_view.inverse_view_projection),
+                 nameof(khaoz_render_water_caustic_view.has_inverse),
+                 nameof(khaoz_render_water_caustic_view.reserved)]);
+            CheckNativeLayout<khaoz_render_water_surface>(native, ref member,
+                [nameof(khaoz_render_water_surface.mesh_key),
+                 nameof(khaoz_render_water_surface.local_to_render),
+                 nameof(khaoz_render_water_surface.render_to_local),
+                 nameof(khaoz_render_water_surface.surface_y),
+                 nameof(khaoz_render_water_surface.look)]);
+            CheckNativeLayout<khaoz_render_interior_cut>(native, ref member,
+                [nameof(khaoz_render_interior_cut.field_key),
+                 nameof(khaoz_render_interior_cut.window_min),
+                 nameof(khaoz_render_interior_cut.inverse_cell_size),
+                 nameof(khaoz_render_interior_cut.base_height),
+                 nameof(khaoz_render_interior_cut.inverse_height_step),
+                 nameof(khaoz_render_interior_cut.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_uniforms>(native, ref member,
+                [nameof(khaoz_render_foliage_uniforms.focus_radius), nameof(khaoz_render_foliage_uniforms.density),
+                 nameof(khaoz_render_foliage_uniforms.fade_wind), nameof(khaoz_render_foliage_uniforms.wind_time),
+                 nameof(khaoz_render_foliage_uniforms.interactors), nameof(khaoz_render_foliage_uniforms.strengths),
+                 nameof(khaoz_render_foliage_uniforms.wind_fade), nameof(khaoz_render_foliage_uniforms.agitation),
+                 nameof(khaoz_render_foliage_uniforms.previous_focus), nameof(khaoz_render_foliage_uniforms.previous_interactors),
+                 nameof(khaoz_render_foliage_uniforms.previous_strengths), nameof(khaoz_render_foliage_uniforms.previous_agitation)]);
+            CheckNativeLayout<khaoz_render_foliage_draw>(native, ref member,
+                [nameof(khaoz_render_foliage_draw.batch_key), nameof(khaoz_render_foliage_draw.patch),
+                 nameof(khaoz_render_foliage_draw.instance_count), nameof(khaoz_render_foliage_draw.uniform_slot),
+                 nameof(khaoz_render_foliage_draw.flags), nameof(khaoz_render_foliage_draw.bounds_min),
+                 nameof(khaoz_render_foliage_draw.bounds_max), nameof(khaoz_render_foliage_draw.cull_radius),
+                 nameof(khaoz_render_foliage_draw.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_stats>(native, ref member,
+                [nameof(khaoz_render_foliage_stats.patch_count), nameof(khaoz_render_foliage_stats.uniform_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.instance_count), nameof(khaoz_render_foliage_stats.instance_upload_bytes),
+                 nameof(khaoz_render_foliage_stats.triangle_count), nameof(khaoz_render_foliage_stats.reads_history),
+                 nameof(khaoz_render_foliage_stats.reserved)]);
+            CheckNativeLayout<khaoz_render_foliage_call>(native, ref member,
+                [nameof(khaoz_render_foliage_call.batch_key), nameof(khaoz_render_foliage_call.patch),
+                 nameof(khaoz_render_foliage_call.first_instance), nameof(khaoz_render_foliage_call.instance_count),
+                 nameof(khaoz_render_foliage_call.index_count), nameof(khaoz_render_foliage_call.slot_offset),
+                 nameof(khaoz_render_foliage_call.opaque)]);
+            CheckNativeLayout<khaoz_render_foliage_shadow_stats>(native, ref member,
+                [nameof(khaoz_render_foliage_shadow_stats.cascade_draw_counts),
+                 nameof(khaoz_render_foliage_shadow_stats.cascade_instance_count),
+                 nameof(khaoz_render_foliage_shadow_stats.cascade_triangle_count),
+                 nameof(khaoz_render_foliage_shadow_stats.point_upload_bytes),
+                 nameof(khaoz_render_foliage_shadow_stats.point_draw_count),
+                 nameof(khaoz_render_foliage_shadow_stats.caster_count)]);
+            CheckNativeLayout<khaoz_render_foliage_point_run>(native, ref member,
+                [nameof(khaoz_render_foliage_point_run.batch_key), nameof(khaoz_render_foliage_point_run.mesh_key),
+                 nameof(khaoz_render_foliage_point_run.light), nameof(khaoz_render_foliage_point_run.first_instance),
+                 nameof(khaoz_render_foliage_point_run.instance_count), nameof(khaoz_render_foliage_point_run.reserved)]);
+            CheckNativeLayout<khaoz_render_silhouette>(native, ref member,
+                [nameof(khaoz_render_silhouette.mesh_key),
+                 nameof(khaoz_render_silhouette.transform),
+                 nameof(khaoz_render_silhouette.color),
+                 nameof(khaoz_render_silhouette.width),
+                 nameof(khaoz_render_silhouette.flags)]);
+            CheckNativeLayout<khaoz_render_outline_group>(native, ref member,
+                [nameof(khaoz_render_outline_group.color),
+                 nameof(khaoz_render_outline_group.width),
+                 nameof(khaoz_render_outline_group.occlusion),
+                 nameof(khaoz_render_outline_group.first_part),
+                 nameof(khaoz_render_outline_group.part_count),
+                 nameof(khaoz_render_outline_group.internal_to_display_log2),
+                 nameof(khaoz_render_outline_group.reserved)]);
+            CheckNativeLayout<khaoz_render_outline_part>(native, ref member,
+                [nameof(khaoz_render_outline_part.mesh_key),
+                 nameof(khaoz_render_outline_part.anchor_x),
+                 nameof(khaoz_render_outline_part.anchor_y),
+                 nameof(khaoz_render_outline_part.anchor_z),
+                 nameof(khaoz_render_outline_part.transform),
+                 nameof(khaoz_render_outline_part.dissolve),
+                 nameof(khaoz_render_outline_part.dissolve_complement),
+                 nameof(khaoz_render_outline_part.kind),
+                 nameof(khaoz_render_outline_part.flags),
+                 nameof(khaoz_render_outline_part.first_bone),
+                 nameof(khaoz_render_outline_part.bone_count)]);
             CheckNativeLayout<khaoz_render_ambient_occlusion_failure>(native, ref member,
                 [nameof(khaoz_render_ambient_occlusion_failure.status),
                  nameof(khaoz_render_ambient_occlusion_failure.reason),
@@ -290,7 +399,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_diagnostics.generation),
                  nameof(khaoz_render_temporal_diagnostics.allocated),
                  nameof(khaoz_render_temporal_diagnostics.motion_upload_bytes),
-                 nameof(khaoz_render_temporal_diagnostics.lit_visibility)]);
+                 nameof(khaoz_render_temporal_diagnostics.lit_visibility),
+                 nameof(khaoz_render_temporal_diagnostics.keyed_skinned)]);
             CheckNativeLayout<khaoz_render_temporal_resolve_settings>(native, ref member,
                 [nameof(khaoz_render_temporal_resolve_settings.entry),
                  nameof(khaoz_render_temporal_resolve_settings.sharpness),
@@ -319,6 +429,27 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_temporal_counts.reactive_samples),
                  nameof(khaoz_render_temporal_counts.clipped_samples),
                  nameof(khaoz_render_temporal_counts.reserved)]);
+            CheckNativeLayout<khaoz_render_water_column>(native, ref member,
+                [nameof(khaoz_render_water_column.planes),
+                 nameof(khaoz_render_water_column.path)]);
+            CheckNativeLayout<khaoz_render_water_volumes>(native, ref member,
+                [nameof(khaoz_render_water_volumes.record_count),
+                 nameof(khaoz_render_water_volumes.dropped_record_count),
+                 nameof(khaoz_render_water_volumes.reference_count),
+                 nameof(khaoz_render_water_volumes.overflowed_cluster_count)]);
+            CheckNativeLayout<khaoz_render_water_caustics>(native, ref member,
+                [nameof(khaoz_render_water_caustics.opted_in_planes),
+                 nameof(khaoz_render_water_caustics.drawn_planes),
+                 nameof(khaoz_render_water_caustics.ocean_planes),
+                 nameof(khaoz_render_water_caustics.overflow_planes),
+                 nameof(khaoz_render_water_caustics.layers),
+                 nameof(khaoz_render_water_caustics.reserved),
+                 nameof(khaoz_render_water_caustics.receiver_window)]);
+            CheckNativeLayout<khaoz_render_ground_draw>(native, ref member,
+                [nameof(khaoz_render_ground_draw.mesh_key),
+                 nameof(khaoz_render_ground_draw.material_key),
+                 nameof(khaoz_render_ground_draw.program),
+                 nameof(khaoz_render_ground_draw.instance_count)]);
             CheckNativeLayout<khaoz_render_prepare_results>(native, ref member,
                 [nameof(khaoz_render_prepare_results.packet_digest),
                  nameof(khaoz_render_prepare_results.block_count),

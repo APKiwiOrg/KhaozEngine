@@ -1,7 +1,10 @@
 #pragma once
 
 #include "ambient_occlusion_fallback.hpp"
+#include "foliage_batch_lookup.hpp"
 #include "frame_packers.hpp"
+#include "interior_field_lookup.hpp"
+#include "outline_mesh_lookup.hpp"
 
 #include <optional>
 
@@ -21,6 +24,7 @@ struct prepared_frame {
     temporal_frame temporal;
     ambient_occlusion_fallback without_ambient_occlusion;
     uint64_t required_features{};
+    uint64_t newest_asset{}; // The number given last when the frame was packed.
 
     [[nodiscard]] frame_target_key target_key() const noexcept;
     uint32_t first_unported_feature(uint32_t max_color_attachments = KHAOZ_GPU_MAX_COLOR_ATTACHMENTS) const noexcept;
@@ -46,6 +50,8 @@ struct frame_packet {
     }();
     khaoz_render_temporal_resolve_settings temporal_resolve{};
     std::span<const std::byte> previous_rigid;
+    std::span<const std::byte> previous_skins;
+    std::span<const std::byte> previous_bones;
     std::span<const std::byte> rigid;
     std::span<const std::byte> lines;
     std::span<const std::byte> palette;
@@ -65,6 +71,25 @@ struct frame_packet {
     std::span<const std::byte> water_looks;
     std::span<const std::byte> water_planes;
     std::span<const std::byte> water_focus_axes;
+    khaoz_render_water_bathymetry water_bathymetry{};
+    std::span<const std::byte> water_optics;
+    std::span<const std::byte> water_surfaces;
+    khaoz_render_water_caustic_view water_caustic_view{};
+    khaoz_render_interior_cut interior_cut{};
+    std::span<const std::byte> silhouettes;
+    std::span<const std::byte> outline_groups;
+    std::span<const std::byte> outline_parts;
+    std::span<const std::byte> outline_bones;
+    std::span<const std::byte> foliage_uniforms;
+    std::span<const std::byte> foliage_draws;
+    std::span<const std::byte> foliage_casters;
+    // The reader of the packet sets these before it packs a frame.
+    water_field_lookup water_fields{};
+    interior_field_lookup interior_fields{};
+    outline_mesh_lookup outline_meshes{};
+    foliage_batch_lookup foliage_batches{};
+    // The layers the caustic atlases of the renderer hold already.
+    uint32_t caustic_atlas_layers{};
 
     void pack(prepared_frame& frame, khaoz_gpu_backend backend, mesh_material_lookup lookup = {},
               const transition_history& previous = {}, const temporal_latch* last = nullptr,
@@ -79,6 +104,7 @@ class prepared_frame_storage {
     // A record can lower the validity and the detail its packet asked for. A repeat, later views and the next
     // frame follow the record.
     void note_recorded(const khaoz_render_temporal_diagnostics& recorded, bool ambient_occlusion_refused) noexcept;
+    void drop_interior_cut() noexcept { live_.images.drop_interior_cut(); }
     [[nodiscard]] const prepared_frame& current() const noexcept { return live_; }
 
   private:
@@ -91,6 +117,6 @@ class prepared_frame_storage {
 };
 
 bool read_frame_packet(const void* packet, uint32_t size, frame_packet& frame, khaoz_render_refusal& refusal,
-                       skinned_mesh_lookup skinned_meshes = {}) noexcept;
+                       skinned_mesh_lookup skinned_meshes = {}, foliage_batch_lookup foliage = {}) noexcept;
 
 } // namespace khaoz::render

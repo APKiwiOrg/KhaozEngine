@@ -58,18 +58,6 @@ corner_sample owned_corner(const product_view& view, const region_block& body, t
     return sample;
 }
 
-/// The tile under a point and the point itself, in tiles.
-struct bilinear_cell {
-    float tile_x, tile_z;
-    std::int32_t west, south;
-};
-
-bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
-    const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
-    const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
-    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
-}
-
 /// Southwest, southeast, northwest, northeast, in the order of the managed reads.
 std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t plane) noexcept {
     const auto east = wrap_add(cell.west, 1), north = wrap_add(cell.south, 1);
@@ -77,7 +65,15 @@ std::array<tile_coord, 4> corners_of(const bilinear_cell& cell, std::int32_t pla
         {{cell.west, cell.south, plane}, {east, cell.south, plane}, {cell.west, north, plane}, {east, north, plane}}};
 }
 
-corner_result strict_corner(const product_view& view, tile_coord tile, product_outcome& outcome) {
+} // namespace
+
+bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry, height_request request) noexcept {
+    const float tile_x = world_to_tile_x(scope, request.world_x, geometry.tile_size);
+    const float tile_z = world_to_tile_z(scope, request.world_z, geometry.tile_size);
+    return {tile_x, tile_z, truncate_i32(std::floor(tile_x)), truncate_i32(std::floor(tile_z))};
+}
+
+corner_result strict_corner(const fp::FpScope&, const product_view& view, tile_coord tile, product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))
         return {};
     corner_result result{};
@@ -108,8 +104,6 @@ corner_result strict_corner(const product_view& view, tile_coord tile, product_o
     return result;
 }
 
-} // namespace
-
 corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
                             product_outcome& outcome) {
     if (!check_plane(view, tile.plane, outcome))
@@ -133,7 +127,7 @@ corner_result read_corner(const fp::FpScope& scope, const version& snapshot, til
                           product_outcome& outcome) {
     const auto view = product_view_of(snapshot, product_need::world);
     if (mode == corner_mode::strict)
-        return strict_corner(view, tile, outcome);
+        return strict_corner(scope, view, tile, outcome);
     corner_result result{};
     result.legacy = legacy_corner(scope, view, tile, outcome);
     return result;
@@ -141,7 +135,11 @@ corner_result read_corner(const fp::FpScope& scope, const version& snapshot, til
 
 height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                               product_outcome& outcome) {
-    const auto view = product_view_of(snapshot, product_need::world);
+    return bilinear_height(scope, product_view_of(snapshot, product_need::world), request, outcome);
+}
+
+height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                              product_outcome& outcome) {
     const auto cell = cell_under(scope, view.geometry, request);
     const auto corners = corners_of(cell, request.plane);
     std::array<float, 4> metres{};
@@ -156,6 +154,10 @@ height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot,
     const float south_edge = southwest + (southeast - southwest) * along_x;
     const float north_edge = northwest + (northeast - northwest) * along_x;
     return {true, south_edge + (north_edge - south_edge) * along_z};
+}
+
+tile_origin region_origin(const product_view& view, region_coord region) noexcept {
+    return {wrap_multiply(region.rx, region_edge), wrap_multiply(region.rz, region_edge), view.geometry.tile_size};
 }
 
 void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,

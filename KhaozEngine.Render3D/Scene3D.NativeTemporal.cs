@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
@@ -34,6 +35,7 @@ public sealed partial class Scene3D
         _cameraCutRequested |= _pendingNativeCut;
         _pendingNativeCut = false;
         _preparedOriginCamera = null;
+        _recordedFoliageCull = null;
         _viewRecordedThisFrame = false;
         _motionAtBegin = TemporalActive;
         _unpreparedRigid?.Clear();
@@ -51,9 +53,15 @@ public sealed partial class Scene3D
             }
         }
         _rigidMotionRows.Clear();
-        _skinnedMotionRows.Clear();
         _packetDrawCount = _deliveredDrawCount = 0;
+        BeginPacketSkinMotion();
     }
+
+    void NotePacketDraws() =>
+        (_packetDrawCount, _packetSkinCount) = (_instances.Items.Count, _skinnedInstances.Items.Count);
+
+    void NotePacketDelivered() =>
+        (_deliveredDrawCount, _deliveredSkinCount) = (_packetDrawCount, _packetSkinCount);
 
     khaoz_render_quality_flags TemporalQualityFlags()
     {
@@ -75,7 +83,7 @@ public sealed partial class Scene3D
     {
         var aa = ResolvedAa();
         var temporal = Post.Temporal;
-        _preparedForward = TemporalActive ? ActiveCamera.Forward : default;
+        _preparedForward = TemporalActive ? _packetForward : default;
         if (!TemporalActive && aa.Mode == AntiAliasingMode.None && temporal.Upscale == TemporalUpscale.Native &&
             request.Requested == TemporalHistoryDetail.Fine)
             return null;
@@ -101,6 +109,21 @@ public sealed partial class Scene3D
         };
     }
 
+    /// <summary>The motion target of the last recorded native view, empty when that view wrote no motion. For tests.</summary>
+    internal MotionTargetReadback ReadNativeMotionTarget()
+    {
+        const uint kind = (uint)khaoz_render_diagnostic_kind.KHAOZ_RENDER_DIAGNOSTIC_MOTION_TARGET;
+        var halves = new ushort[CopyNativeRecordedDiagnostics(kind, []) / sizeof(ushort)];
+        if (halves.Length == 0) return new([], 0, 0);
+        CopyNativeRecordedDiagnostics(kind, MemoryMarshal.AsBytes(halves.AsSpan()));
+        var motion = new Vector2[halves.Length / 2];
+        for (int i = 0; i < motion.Length; i++)
+            motion[i] = new((float)BitConverter.UInt16BitsToHalf(halves[2 * i]), (float)BitConverter.UInt16BitsToHalf(halves[2 * i + 1]));
+        if (motion.Length != _currentFrameView.Width * _currentFrameView.Height)
+            throw new InvalidOperationException("A view of another size was prepared after the recorded one.");
+        return new(motion, _currentFrameView.Width, _currentFrameView.Height);
+    }
+
     void PublishNativeTemporalDiagnostics(NativeSceneRenderer native)
     {
         khaoz_render_temporal_diagnostics state = default;
@@ -115,7 +138,7 @@ public sealed partial class Scene3D
         PublishNativeTemporalDetail(native);
         ArmNativeTemporalCounts(in state);
         _lastTemporalDiagnostics = new(state.frame_index, (int)state.phase, new Vector2(state.jitter_x, state.jitter_y),
-            (int)state.keyed_rigid, 0, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset);
+            (int)state.keyed_rigid, (int)state.keyed_skinned, (int)state.collisions, state.history_valid != 0, (TemporalResetReason)state.last_reset);
         _temporalSizesFrame = state.frame_index;
         (_temporalInternalWidth, _temporalInternalHeight) = (state.internal_width, state.internal_height);
         (_temporalDisplayWidth, _temporalDisplayHeight) = (state.display_width, state.display_height);

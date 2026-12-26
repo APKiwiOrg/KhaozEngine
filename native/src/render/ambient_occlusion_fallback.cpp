@@ -25,9 +25,7 @@ void ambient_occlusion_fallback::prepare(const frame_packet& packet, prepared_fr
     splits_ = temporal_.primary.previous.has_value() != frame.temporal.primary.previous.has_value();
     if (splits_) {
         // Grow here, because a failed second pack would leave the submissions ahead of the published frame.
-        const auto rows = frame.images.rigid.motion_keys.size();
-        images_.motion.slots.reserve(rows);
-        images_.motion.transforms.reserve(rows);
+        images_.motion.reserve(frame.images.rigid.motion_keys.size(), frame.images.skins);
         images_.resolve.pack(temporal_, frame.view, frame.post, packet.temporal_resolve);
     }
     submissions.prepare(packet, frame);
@@ -39,8 +37,10 @@ void ambient_occlusion_fallback::prepare(const frame_packet& packet, prepared_fr
         std::swap(images_.motion, motion);
     }
     auto& state = temporal_.primary.diagnostics;
-    state.keyed_rigid = frame.temporal.primary.diagnostics.keyed_rigid;
-    state.collisions = frame.temporal.primary.diagnostics.collisions;
+    const auto& submitted = frame.temporal.primary.diagnostics;
+    state.keyed_rigid = submitted.keyed_rigid;
+    state.keyed_skinned = submitted.keyed_skinned;
+    state.collisions = submitted.collisions;
 }
 
 void ambient_occlusion_fallback::apply(prepared_frame& frame) noexcept {

@@ -164,8 +164,8 @@ public sealed class TileOracleTests
     [InlineData("tree")]
     [InlineData("schema")]
     [InlineData("opcode version")]
-    [InlineData("unused family name")]
-    [InlineData("unused family bound")]
+    [InlineData("last family name")]
+    [InlineData("last family bound")]
     [InlineData("family common count")]
     [InlineData("family pending count")]
     [InlineData("total count")]
@@ -207,19 +207,19 @@ public sealed class TileOracleTests
 
     private static void Corrupt(JsonNode inventory, string fault)
     {
-        JsonNode unused = inventory["families"]![23]!;
+        JsonNode last = inventory["families"]![24]!;
         switch (fault)
         {
             case "control": Flip(inventory, "control", 0); break;
             case "tree": Flip(inventory, "tree", 0); break;
             case "schema": inventory["schema"] = 2; break;
             case "opcode version": inventory["opcodeVersion"] = 2; break;
-            case "unused family name": unused["name"] = "Channel"; break;
-            case "unused family bound": unused["last"] = 24999; break;
-            case "family common count": unused["commonCount"] = 1; break;
+            case "last family name": last["name"] = "Covers"; break;
+            case "last family bound": last["last"] = 25999; break;
+            case "family common count": last["commonCount"] = 0; break;
             case "family pending count": inventory["families"]![1]!["pendingCount"] = 5; break;
             case "total count": inventory["commonCount"] = 429; break;
-            case "partial registry": inventory["families"]!.AsArray().RemoveAt(23); break;
+            case "partial registry": inventory["families"]!.AsArray().RemoveAt(24); break;
             case "duplicate common step": Entry(2)["step"] = 1; break;
             case "duplicate pending step": Entry(1002)["step"] = 1001; break;
             case "pending opcode": Entry(1001)["opcode"] = 3; break;

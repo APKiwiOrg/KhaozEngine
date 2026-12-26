@@ -22,13 +22,22 @@ output storage without overwriting the shared bytes.
 
 ## Managed comparison reads
 
-The first internal comparison request starts tracking and creates the document's native
-mirror on demand. Ordinary queries, edits, loads and saves stay on the managed document.
-Each document owns its mirror and residency journal. A comparison borrows one immutable
-version for admission, copy-out and identity reads. Computing the comparison digest leaves
-the document's layer arrays, tag order and dirty flags alone. A direct array or list edit
-on a clean region is visible to the next comparison. A normal save can still reuse that
-region's previous file until the region is marked dirty or the save is forced.
+A document has no native copy until an internal caller starts one with `StartNativeMirror`. That caller owns
+the copy, called the document's mirror, and disposes it. A second start while one is open throws
+`InvalidOperationException`, and so does a comparison read without an owner. The first read makes the copy
+and starts the residency journal. Ordinary queries, edits, loads and saves stay on the managed document.
+Without an owner they track nothing, unless a comparison test starts the journal itself.
+
+Starting, reading, editing and disposing happen on the owner's thread. Disposing the mirror frees the
+native writer, drops a commit that is still pending and ends the journal. The published copy stays for the
+borrows that still hold it, and their leases can be read from any thread. It is freed as the last of them
+ends, without waiting for a finalizer. A read that has not finished ends before the mirror, or it lives on
+as such a borrow. The next start makes a new copy with a new journal and a new lineage.
+
+A comparison borrows one immutable version for admission, copy-out and identity reads. Computing the
+comparison digest leaves the document's layer arrays, tag order and dirty flags alone. A direct array or
+list edit on a clean region is visible to the next comparison. A normal save can still reuse that region's
+previous file until the region is marked dirty or the save is forced.
 
 A full publication can serve a narrower request, but that borrow can access only the requested data. Repeating
 an unchanged partial request also avoids the writer lock. For example, a pending unloaded
@@ -45,7 +54,7 @@ receipt, including when it retries a failed capture.
 After the first publication, the comparison writer requires the previous commit for the same
 document and generation. It uses the retained catalog reference and frozen rows to keep an
 unchanged binding. A missing commit or missing selection for a complete catalog fails before
-publication. Comparison tests can start tracking explicitly. The journal takes an initial
+publication. Comparison tests can start tracking without a mirror. The journal takes an initial
 inventory of residents and unloaded hashes, then compares selected bodies even when clean.
 It shares the adopted image's immutable index and keeps separate observations only for
 uncovered rows and changes that no adopted publication covers yet. The shared index changes
@@ -86,8 +95,44 @@ baseline, retained observations and order while the commit is still pending, so 
 there leaves the commit pending for the next request, with the previous lease still held.
 Swapping in the matching lease, installing the baseline and acknowledging the included region
 and serial pairs then only assign prepared values. The reader then checks current inputs again.
-Existing borrows keep their snapshots through replacement and document disposal. Disposing
-any copy ends that acquisition once. Other borrows remain valid.
+Existing borrows keep their snapshots through replacement and the end of the mirror. Disposing
+any copy of a borrow ends that acquisition once. Other borrows remain valid.
+
+### Renderer lease
+
+A native renderer needs a complete world that stays valid while its workers read it.
+`TileNativeMirror.TryAcquireRendererLease` leases it one, as a `TileRendererLease`. Both types are internal. They are
+there for the tile world view of `KhaozEngine.TileWorld.Render3D`. Only tests take a lease so far, and no game sees one.
+
+A lease always covers the whole world, with the catalog that the caller names. A partial copy that a comparison left
+behind is published again in full. The lease holds its own share of that copy. Its token, lineage, generation and catalog
+binding are those of exactly this version. A changed catalog gets a new binding, and the version that holds it refuses
+the old one.
+
+- Acquiring runs on the document's thread, like every use of the mirror. The lease itself may go to any thread.
+- A lease stays valid through edits, later publications and the end of the mirror. Only its `Dispose` ends it, on any
+  thread, and a second one does nothing. After that `Token` throws `ObjectDisposedException`.
+- `Token` is a plain number and holds nothing. Keep the lease until the native call that takes the version has returned,
+  and end it on no other thread before that. All managed leases and reads of a version share one native lease, and the
+  mirror holds the one of the newest version. So a kept number can still work after the lease has ended, and it fails
+  once the last of them has ended, for example at the next lease after an edit. A version that native code has taken does
+  not keep the number alive. Do not rely on either.
+- The call returns false only for a world that cannot be copied, with the `TileLiveIssue`: a null plane, an invalid
+  resident or an invalid catalog entry. A lease from before stays valid. A disposed mirror throws
+  `ObjectDisposedException`, and a failed native call throws what a comparison read throws.
+
+Holding a lease that is still the newest version costs no extra copy of the world. The mirror keeps that version anyway,
+and every read and lease of the unchanged document with the same catalog object shares it. An equal catalog in another
+object publishes a new version. Two versions share each block that did not change. So an older lease keeps in memory what
+has changed since: the whole body of each region that was edited, unloaded or removed, the catalog and the world
+settings if they changed, and its own list of blocks. A comparison that publishes a partial copy in between can replace
+the body of a region that nobody edited, because the body also records what the copy covers. The older lease then keeps
+the old one too.
+
+Acquire once for each batch of dirty regions and hold the lease until the next region is marked dirty, never once per
+frame. Each acquisition compares the whole document with the last copy, and after a change it copies the whole document
+again. The native side takes a share of its own before the lease ends, as
+[its rule for leases](../native/README.md#taking-a-lease-into-native-code) says.
 
 ### Compared products
 
@@ -108,7 +153,7 @@ map. Comparison tests ask a borrow for each answer and compare it with the manag
 | The clearance check | `TileWorldClearance` |
 
 No game gets any of these native answers. The public methods read the managed document and map and create no mirror, so a
-document that no comparison has read tracks nothing. Moving a public method to its native answer is a separate, later
+document without an owner for one tracks nothing. Moving a public method to its native answer is a separate, later
 change.
 
 All answers of one borrow are for the same version of its world or map. An edit, a new publication or a save changes none
@@ -131,7 +176,8 @@ what a failed rebake and a source that writes into its own mesh do.
 
 ### Collision map comparison reads
 
-A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. It starts with
+A `TileCollisionMap` has a mirror of its own, with its own native document and lineage. Only comparison tests
+make one, nothing in production does. Unlike the mirror of a document it needs no owner. It starts with
 the first internal comparison read of that map. Until then the map holds no mirror, and its methods
 make no native call. Every public method keeps reading and writing the managed map. The read borrows
 one immutable copy. It answers `CanStand` and `CanStep` natively, hands out the raw lease and context

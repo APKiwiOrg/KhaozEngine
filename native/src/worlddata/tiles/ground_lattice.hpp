@@ -20,12 +20,25 @@ struct height_result {
     float metres;
 };
 
+/// The tile under a point and the point itself, in tiles.
+struct bilinear_cell {
+    float tile_x, tile_z;
+    std::int32_t west, south;
+};
+
+[[nodiscard]] bilinear_cell cell_under(const fp::FpScope& scope, const tile_geometry& geometry,
+                                       height_request request) noexcept;
+
 /// Legacy fills only the legacy sample. Strict fills every other member and leaves the legacy sample default.
 [[nodiscard]] corner_result read_corner(const fp::FpScope& scope, const version& snapshot, tile_coord tile,
                                         corner_mode mode, product_outcome& outcome);
 
 /// The legacy sample through a view the caller already holds.
 [[nodiscard]] corner_sample legacy_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
+                                          product_outcome& outcome);
+
+/// The strict half of the corner through a view the caller already holds. The legacy sample stays default.
+[[nodiscard]] corner_result strict_corner(const fp::FpScope& scope, const product_view& view, tile_coord tile,
                                           product_outcome& outcome);
 
 /// The legacy sample of every corner on a plane that no resident region supplies.
@@ -35,6 +48,13 @@ struct height_result {
 /// Interpolates four legacy corners. It finds a height unless a corner records a failure.
 [[nodiscard]] height_result sample_bilinear(const fp::FpScope& scope, const version& snapshot, height_request request,
                                             product_outcome& outcome);
+
+/// The same through a view the caller already holds.
+[[nodiscard]] height_result bilinear_height(const fp::FpScope& scope, const product_view& view, height_request request,
+                                            product_outcome& outcome);
+
+/// The southwest tile of a region, wrapped as the managed arithmetic does, with the tile size of the document.
+[[nodiscard]] tile_origin region_origin(const product_view& view, region_coord region) noexcept;
 
 /// Appends every region that this height looks in, resident or not. A corner stops at its first resident region.
 void add_bilinear_regions(const fp::FpScope& scope, const product_view& view, height_request request,

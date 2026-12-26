@@ -1,9 +1,14 @@
 #include "render/directional_shadow_pass.hpp"
+#include "render/foliage_pass.hpp"
 #include "render/frame_recording.hpp"
 #include "render/gfx/readback.hpp"
 #include "render/gfx/recorder.hpp"
+#include "render/interior_cut_pass.hpp"
 #include "render/p1_recording_passes.hpp"
 #include "render/point_shadow_pass.hpp"
+#include "render/water_column_copy.hpp"
+#include "render/water_ocean_pass.hpp"
+#include "render/water_pass.hpp"
 #include "render_assets_fixture.hpp"
 
 #include <algorithm>
@@ -18,7 +23,7 @@ constexpr std::array diagnostic_payload{std::byte{0x12}, std::byte{0x34}};
 constexpr std::array fixture_readers{
     recorded_diagnostic_reader{
         diagnostic_kind,
-        [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.payload(diagnostic_kind); }},
+        [](const recorded_frame_diagnostics& diagnostics) noexcept { return diagnostics.upload(diagnostic_kind); }},
 };
 
 enum class fixture_frame : uint8_t { successful = 1, failing = 2, inactive = 3 };
@@ -74,7 +79,7 @@ class fixture_pass final : public recording_pass {
 
 class after_fixture final : public recording_pass {
   public:
-    after_fixture() : recording_pass(recording_slot::post_chain) {}
+    explicit after_fixture(std::size_t& kept) : recording_pass(recording_slot::post_chain), kept_(kept) {}
 
     pass_access access(const pass_context& context) const override {
         return {.reads = output,
@@ -85,11 +90,30 @@ class after_fixture final : public recording_pass {
     void record(pass_context& context) override {
         if (context.frame.view.frame_index == static_cast<int64_t>(fixture_frame::failing)) {
             constexpr std::array pending{std::byte{0x56}};
-            context.diagnostics.publish(diagnostic_kind, pending);
+            context.diagnostics.keep_upload(diagnostic_kind, pending);
             context.commands.set_framebuffer({});
         }
-        context.diagnostics.publish(diagnostic_kind, diagnostic_payload);
+        context.diagnostics.keep_upload(diagnostic_kind, diagnostic_payload);
+        kept_ = context.diagnostics.kept_uploads();
     }
+    void abandon() noexcept override {}
+
+  private:
+    std::size_t& kept_;
+};
+
+// Writes what the water reads, apart from the shadow atlas.
+class water_input_fixture final : public recording_pass {
+  public:
+    water_input_fixture() : recording_pass(recording_slot::opaque) {}
+
+    pass_access access(const pass_context&) const override {
+        static constexpr std::array<recording_target, 4> targets{frame_target::color, frame_target::depth,
+                                                                 frame_target::depth_color, water_column_color};
+        return {.writes = targets};
+    }
+    void prepare(pass_context&) override {}
+    void record(pass_context&) override {}
     void abandon() noexcept override {}
 };
 
@@ -109,16 +133,17 @@ struct recording_fixture {
     assets_fixture scene;
     renderer_state& renderer;
     fixture_image image{};
+    std::size_t kept_uploads{};
     gfx::owned_handle<gfx::object_kind::commands> list;
 
-    explicit recording_fixture(khaoz_gpu_handle device)
+    explicit recording_fixture(khaoz_gpu_handle device, uint32_t flags = KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS)
         : scene(device), renderer(resolve(scene.renderer)), list(renderer.gpu.create_commands()) {
         program_fixture program;
         const auto request = table(std::span{&program.record, 1});
         ok(khaoz_render_programs_register(scene.renderer, &request, nullptr, 0, nullptr));
 
         pass_list passes;
-        passes.push_back(std::make_unique<after_fixture>());
+        passes.push_back(std::make_unique<after_fixture>(kept_uploads));
         passes.push_back(std::make_unique<fixture_pass>(image));
         const khaoz_render_renderer_desc desc{sizeof(desc),
                                               KHAOZ_RENDER_DESCRIPTOR_VERSION,
@@ -127,7 +152,9 @@ struct recording_fixture {
                                               1,
                                               {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                               KHAOZ_RENDER_NO_DEPTH,
-                                              1};
+                                              1,
+                                              flags,
+                                              0};
         renderer.recording = frame_recording{desc, std::move(passes), fixture_readers};
     }
 
@@ -152,7 +179,7 @@ struct recording_fixture {
 };
 
 TEST_SUITE("RenderRecordingPass") {
-    TEST_CASE("Opaque point shadow sampling requires a preceding atlas publication") {
+    TEST_CASE("Shadow sampling requires a preceding atlas publication") {
         khaoz::gpu::test::headless device;
         {
             recording_fixture fixture{device.id};
@@ -162,19 +189,41 @@ TEST_SUITE("RenderRecordingPass") {
             frame.view.internal_height = 6;
             frame.view.display_width = 6;
             frame.view.display_height = 6;
-            frame.images.point_lights.records.resize(1);
-            pass_list passes;
-            const directional_shadow_pass* directional{};
-            SUBCASE("Point only") {}
-            SUBCASE("Combined") {
+            const auto map_shadows = [&] {
                 frame.shadow.effective_mode = KHAOZ_RENDER_SHADOW_MAP;
                 frame.shadow.resolution = 256;
                 frame.shadow.cascade_count = 1;
-                auto producer = std::make_unique<directional_shadow_pass>(upload);
-                directional = producer.get();
-                passes.push_back(std::move(producer));
+            };
+            pass_list passes;
+            const water_ocean_pass ocean;
+            const skinned_upload posed;
+            const interior_cut_pass interiors;
+            const deformed_skin_upload deformed;
+            const foliage_upload plants;
+            auto slot = recording_slot::opaque;
+            auto atlas = point_shadow_target.front();
+            SUBCASE("Point only") {
+                frame.images.point_lights.records.resize(1);
+                passes.push_back(std::make_unique<p1_opaque>(upload));
             }
-            passes.push_back(std::make_unique<p1_opaque>(upload, directional));
+            SUBCASE("Combined") {
+                frame.images.point_lights.records.resize(1);
+                map_shadows();
+                auto producer =
+                    std::make_unique<directional_shadow_pass>(upload, skin_uploads{posed, deformed}, interiors, plants);
+                const auto* directional = producer.get();
+                passes.push_back(std::move(producer));
+                passes.push_back(std::make_unique<p1_opaque>(upload, directional));
+            }
+            SUBCASE("Water column") {
+                map_shadows();
+                frame.images.water.queued = true;
+                frame.images.water.column_planes = 1;
+                passes.push_back(std::make_unique<water_input_fixture>());
+                passes.push_back(std::make_unique<water_pass>(ocean));
+                slot = recording_slot::after_opaque;
+                atlas = directional_shadow_target.front();
+            }
             const khaoz_render_renderer_desc desc{sizeof(desc),
                                                   KHAOZ_RENDER_DESCRIPTOR_VERSION,
                                                   device.id,
@@ -182,15 +231,17 @@ TEST_SUITE("RenderRecordingPass") {
                                                   1,
                                                   {KHAOZ_GPU_FORMAT_RGBA8_UNORM},
                                                   KHAOZ_RENDER_NO_DEPTH,
-                                                  1};
+                                                  1,
+                                                  0,
+                                                  0};
             frame_recording recording{desc, std::move(passes), {}};
             fixture.begin(6, fixture_frame::successful);
             try {
                 recording.record(fixture.renderer, frame, fixture.list.borrow(), {});
-                FAIL("Opaque recording accepted an absent point shadow writer");
+                FAIL("The recording accepted an absent shadow writer");
             } catch (const recording_dependency_failure& failure) {
-                CHECK(failure.slot == recording_slot::opaque);
-                CHECK(failure.target == point_shadow_target.front());
+                CHECK(failure.slot == slot);
+                CHECK(failure.target == atlas);
             }
             fixture.submit();
         }
@@ -218,6 +269,30 @@ TEST_SUITE("RenderRecordingPass") {
                 CHECK(std::ranges::equal(std::span{pixels}.subspan(4 * (size_t{description.width} + 1), 4), red));
                 previous = texture;
             }
+        }
+        device.verify_and_close();
+    }
+
+    TEST_CASE("ARecordKeepsItsUploadsOnlyForARendererThatWasAskedTo") {
+        khaoz::gpu::test::headless device;
+        {
+            uint32_t flags{};
+            std::size_t kept{};
+            SUBCASE("Asked") {
+                flags = KHAOZ_RENDER_RENDERER_KEEPS_UPLOADS;
+                kept = 1;
+            }
+            SUBCASE("Not asked") {}
+            recording_fixture fixture{device.id, flags};
+            fixture.begin(6, fixture_frame::successful);
+            khaoz_render_record_results recorded{};
+            ok(khaoz_render_record(fixture.scene.renderer, fixture.list.borrow().id(), 0, &recorded, nullptr));
+            fixture.submit();
+            CHECK(fixture.kept_uploads == kept);
+            uint32_t size = 9;
+            ok(khaoz_render_copy_recorded_diagnostics(fixture.scene.renderer, nullptr, 0, &size, diagnostic_kind,
+                                                      nullptr));
+            CHECK(size == kept * diagnostic_payload.size());
         }
         device.verify_and_close();
     }

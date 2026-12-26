@@ -14,8 +14,19 @@ supported native features, post filter order, grade fallback and frame lifecycle
 order and diagnostics.
 
 The flow below describes the managed renderer. The native renderer draws water planes with procedural
-waves, on either grid, at the same point of the frame, after the ground decals and before the scene color
-resolve, and refuses a frame that uses any other water input described here.
+waves or the FFT ocean, on either grid, at the same point of the frame, after the ground decals and before the scene color
+resolve. It reads bound optics fields and the bathymetry, lights the water column with the same colour copy, dims the
+lit receivers under water and throws the caustics of procedural bodies on them. Bounded water draws after the planes.
+Rigid and skinned meshes write their motion natively, whichever way the skins are deformed.
+Ground draws natively after the rigid meshes, as in the managed renderer: first splat terrain, then tile ground in all
+three programs. Splat terrain casts into the cascades and the lamps only while the scene lets it, in both renderers.
+Mesh silhouettes draw at the same point of the frame, after the opaque copy and before the depth and normal resolve.
+Target outlines of rigid and skinned parts draw over the displayed image and under the lines, as in the managed renderer.
+A prop is a rigid mesh per material part in both renderers, and a silhouette uses the normals joined across its parts.
+An interior cut reaches the same draws in both: rigid colour and motion, both shadow maps, silhouettes and rigid outlines.
+Foliage batches draw natively after the ground, one draw for each visible patch in the managed order. What casts of them
+draws into both shadow maps as in the managed renderer: swaying into the cascades, and at rest into the lamps. Prepared
+foliage is managed only.
 
 ## The flow
 
@@ -90,7 +101,12 @@ Factories load the bundled program and binding table for the selected backend.
 The Render3D bundle supplies graphics programs for post processing, physical atmosphere LUTs,
 sky, starfield, opaque ambient occlusion, ground decals, effects, lit models and shadow casters.
 `OceanFftProducer` uses compiled compute variants for the row and column passes. The column pass
-writes the map that the water draw samples on the same list.
+writes the map that the water draw samples on the same list. Its row pass writes the rows of the next frame into a second
+work buffer, for a time it predicts from the last step, and the first frame waits for rows of its own. It has to,
+because its schedule was built when no list could order a dispatch behind the one it reads, and it is frozen as it is. The
+native renderer writes and reads its rows in the frame that draws them, with one work buffer: the row dispatch, the column
+dispatch, the map levels and then the water, all in the frame's list and for the frame's own time. The C++ GPU library
+derives the barriers between them, so nothing waits and an uneven step cannot show the waves of another time.
 
 ```mermaid
 flowchart LR
@@ -161,6 +177,12 @@ with a reference count. A `SurfaceMaps` bundle holds one reference per present s
 (`LoadProp`, `LoadPropMeshes`, `LoadMesh(mesh, GltfMaterialMaps)`, `LoadSkinnedMesh(mesh, GltfMaterialMaps)`) hands its
 bundle's references to the mesh, which releases them on unload. The last release retires the texture through the
 scene's retire queue. Pixels are held from decode until the first upload, then only the encoded bytes are kept.
+
+An admitted upload (`Scene3D.PrepareResourceUpload`) takes its references from the same table. The state machine in
+`SceneResourceUpload` keeps the budgets, the reservation and the order of the writes, and hands every range of bytes to a
+`SceneUploadStage`. `ManagedSceneUploads` writes managed buffers and textures. `NativeSceneUploads` stages the mesh in the
+native renderer, where nothing draws it before its publication, and creates no managed object. A texture that such an upload
+made has no managed twin, so its slot in the scene's list is empty and its native token stands for it.
 
 **A model material set** binds the frame block, the albedo, normal and roughness maps with the albedo slot's sampler,
 the shadow, atmosphere, interior-cut and water bindings, and then the material tail appended at the end of the rigid
@@ -266,10 +288,10 @@ rendering at most once per frame. Their row counters and caster draws remain vis
 `ShadowPassDiagnostics`. See [point-shadow caster layers](design/POINT-SHADOW-CASTERS.md) for ownership,
 resource refusal and lifecycle details.
 
-The native point-shadow pass follows this lifecycle for rigid geometry, dissolving casters included. A frame
-with a skinned caster and a point shadow request is refused as `Skinning` before it records. The pass
-commits the row cache and the next frame's atlas demand with the successful recording. Its point depth
-work runs after directional shadows and before the point light and cluster uploads.
+The native point-shadow pass follows this lifecycle for rigid and skinned casters, dissolving ones included, with
+skins deformed on the GPU or the CPU. The pass commits the row cache and the next frame's atlas demand with the
+successful recording. Its point depth work runs after directional shadows and before the point light and cluster
+uploads.
 
 ## Terrain splat pipeline (second model-pass pipeline)
 
@@ -742,7 +764,7 @@ cannot dispose an outgoing handle, the renderer keeps ownership for a later disp
 | Water optical beds | `KhaozEngine.Render3D/Scene3D.WaterOptics.cs`, `WaterOpticsField.cs`, `WaterOpticsTriangleField.cs`, `Shaders/khaoz/wateroptics.slang`, `Shaders/khaoz/wateropticstriangles.slang` |
 | Underwater key lighting | `KhaozEngine.Render3D/Scene3D.WaterVolumes.cs`, `Rendering/ModelRenderer.WaterVolumes.cs`, `Internal/WaterVolumeClusterBuilder.cs`, `Shaders/khaoz/watervolumes.slang` |
 | 3D instanced draws + post | `KhaozEngine.Render3D/Rendering/` (`ModelRenderer`), `PixelPostProcessSettings.cs` |
-| Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
+| Model materials and texture residency | `KhaozEngine.Render3D/Scene3D.MaterialTextureResidency.cs`, `Scene3D.MaterialMeshes.cs`, `Scene3D.SurfaceMapUpload.cs`, `SceneUploadGpu.cs`, `ManagedSceneUploads.cs`, `Internal/NativeSceneUploads.cs`, `Rendering/ModelRenderer.MaterialSampling.cs`, `Models/MaterialImageSource.cs`, `Models/MaterialImageCache.cs`, `Models/GltfLoader.MaterialMapReading.cs` |
 | Terrain splat pipeline | `KhaozEngine.Render3D/Shaders/ground/splat.slang`, `Scene3D.cs` (`LoadSplatMaterial`), `KhaozEngine.Terrain.Render3D/TerrainScene3D.cs` (`LoadTerrainMaterial`) |
 | 2D batching | `KhaozEngine.Render2D/SpriteBatch.cs` + `Render2DSurface.cs` |
 | The backend seam | `KhaozEngine.Gpu/GpuDeviceContext.cs`, `GpuBackendSelector.cs`, `GpuCapabilities.cs`, `GpuClip.cs` |

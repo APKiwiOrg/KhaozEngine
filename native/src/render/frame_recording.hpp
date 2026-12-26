@@ -12,6 +12,8 @@ class atmosphere_pass;
 class point_shadow_pass;
 class temporal_resolve_pass;
 class temporal_count_probe;
+class water_caustic_pass;
+class water_ocean_pass;
 struct temporal_count_grid;
 struct point_shadow_atlas;
 
@@ -23,6 +25,8 @@ struct recording_calls {
     ambient_occlusion_pass* ambient_occlusion{};
     temporal_resolve_pass* temporal_resolve{};
     const temporal_count_probe* temporal_counts{};
+    const water_caustic_pass* caustics{};
+    const water_ocean_pass* ocean{};
 };
 
 class frame_recording {
@@ -42,6 +46,10 @@ class frame_recording {
         return diagnostics_.copy(output, refusal, readers_);
     }
     [[nodiscard]] std::optional<recorded_lut> atmosphere_lut(uint32_t kind) const noexcept;
+    [[nodiscard]] std::optional<recorded_lut> cascade_atlas(uint32_t kind) const noexcept;
+    [[nodiscard]] std::optional<recorded_lut> recorded_image(uint32_t kind) const;
+    [[nodiscard]] uint32_t caustic_layers() const noexcept;
+    [[nodiscard]] std::optional<recorded_buffer> ocean_foam(uint32_t kind) const noexcept;
     [[nodiscard]] std::optional<temporal_count_grid> armed_counts(uint32_t kind) const noexcept;
     [[nodiscard]] bool ambient_occlusion_refused() const noexcept {
         return diagnostics_.ambient_occlusion_failure.has_value();
@@ -60,6 +68,7 @@ class frame_recording {
     recording_calls calls_;
     pass_list passes_;
     std::vector<recorded_diagnostic_reader> readers_;
+    bool keeps_uploads_;
     recorded_frame_diagnostics diagnostics_;
 };
 

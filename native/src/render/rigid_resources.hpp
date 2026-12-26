@@ -35,6 +35,7 @@ class rigid_resources {
     [[nodiscard]] gfx::buffer_handle frame_uniform() const;
     [[nodiscard]] gfx::buffer_handle initial_point_lights() const;
     [[nodiscard]] gfx::buffer_handle point_clusters() const;
+    [[nodiscard]] gfx::buffer_handle water_volumes() const;
     [[nodiscard]] gfx::sampler_handle point_sampler() const;
     [[nodiscard]] gfx::sampler_handle linear_sampler() const;
     [[nodiscard]] rigid_atmosphere_resources atmosphere() const;

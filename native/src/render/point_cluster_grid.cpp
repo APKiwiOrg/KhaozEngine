@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 
 namespace khaoz::render {
 namespace {
@@ -105,6 +106,30 @@ bool point_cluster_grid::prepare(const khaoz_render_frame_view& view,
         geometry_scale = std::max({geometry_scale, scale_near, scale_far});
     }
     return true;
+}
+
+frame_vec3 point_cluster_corners::center() const noexcept {
+    auto sum = points[0];
+    for (const auto& point : std::span{points}.subspan<1>())
+        sum = sum + point;
+    return sum * 0.125F;
+}
+
+std::array<std::array<frame_vec3, 3>, 6> point_cluster_corners::faces() const noexcept {
+    const auto& [n00, n10, n01, n11, f00, f10, f01, f11] = points;
+    return {{{n00, f00, f01}, {n10, n11, f11}, {n00, n10, f10}, {n01, f01, f11}, {n00, n01, n11}, {f00, f10, f11}}};
+}
+
+point_cluster_corners point_cluster_grid::corners(point_cluster_cell cell) const noexcept {
+    const auto slice = static_cast<std::size_t>(cell.z);
+    const std::array beside{&rays[boundary_index(cell.x, cell.y)], &rays[boundary_index(cell.x + 1, cell.y)],
+                            &rays[boundary_index(cell.x, cell.y + 1)], &rays[boundary_index(cell.x + 1, cell.y + 1)]};
+    point_cluster_corners result;
+    for (std::size_t corner = 0; corner < beside.size(); ++corner) {
+        result.points[corner] = point_at_depth(*beside[corner], slice_depth[slice]);
+        result.points[corner + beside.size()] = point_at_depth(*beside[corner], slice_depth[slice + 1]);
+    }
+    return result;
 }
 
 frame_vec3 point_cluster_grid::point_at_depth(const ray& boundary_ray, float at_depth) const noexcept {

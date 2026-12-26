@@ -7,6 +7,7 @@ using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 using KhaozEngine.Render3D.Rendering;
 using Xunit;
+using static KhaozEngine.Tests.Gpu.OceanReferenceMaps;
 
 namespace KhaozEngine.Tests.Gpu
 {
@@ -82,16 +83,8 @@ namespace KhaozEngine.Tests.Gpu
 
             for (int cascade = 0; cascade < sea.CascadeCount; cascade++)
             {
-                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, resolution);
-                float[] deriv = ReadLayer(dev, producer.Map, (uint)(sea.CascadeCount + cascade), resolution);
-                Reference expected = ReferenceMaps(sea, cascade, time, texels);
-
-                AssertClose(expected.Height, Sample(disp, 1, texels), "height");
-                AssertClose(expected.DisplacementX, Sample(disp, 0, texels), "x displacement");
-                AssertClose(expected.DisplacementZ, Sample(disp, 2, texels), "z displacement");
-                AssertClose(expected.SlopeX, Sample(deriv, 0, texels), "x slope");
-                AssertClose(expected.SlopeZ, Sample(deriv, 1, texels), "z slope");
-                AssertClose(expected.Jacobian, Sample(deriv, 3, texels), "jacobian");
+                AssertCascade(sea, cascade, time, texels, ReadLayer(dev, producer.Map, (uint)cascade),
+                    ReadLayer(dev, producer.Map, (uint)(sea.CascadeCount + cascade)));
             }
         }
 
@@ -119,7 +112,7 @@ namespace KhaozEngine.Tests.Gpu
                 double spectral = 0;
                 foreach (Vector2 v in evolved) spectral += (double)v.X * v.X + (double)v.Y * v.Y;
 
-                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade, resolution);
+                float[] disp = ReadLayer(dev, producer.Map, (uint)cascade);
                 double spatial = 0, mean = 0;
                 for (int i = 0; i < resolution * resolution; i++) { float h = disp[i * 4 + 1]; spatial += (double)h * h; mean += h; }
                 spatial /= resolution * resolution;
@@ -148,12 +141,12 @@ namespace KhaozEngine.Tests.Gpu
             using (var a = new OceanFftProducer(dev))
             {
                 Assert.True(RunFrame(dev, a, Settings(sea), time));
-                first = ReadLayer(dev, a.Map, 0, N);
+                first = ReadLayer(dev, a.Map, 0);
             }
             using (var b = new OceanFftProducer(dev))
             {
                 Assert.True(RunFrame(dev, b, Settings(Sea()), time));
-                second = ReadLayer(dev, b.Map, 0, N);
+                second = ReadLayer(dev, b.Map, 0);
             }
 
             // Bitwise, not within a tolerance: same seed, same time, same everything, so a difference is a real
@@ -172,14 +165,14 @@ namespace KhaozEngine.Tests.Gpu
             using var a = new OceanFftProducer(dev);
             WaterSeaState seaA = Sea();
             Assert.True(RunFrame(dev, a, Settings(seaA), time));
-            float[] first = ReadLayer(dev, a.Map, 0, N);
+            float[] first = ReadLayer(dev, a.Map, 0);
             double rmsA = RootMeanSquare(first, 1);
 
             WaterSeaState seaB = Sea();
             seaB.Seed = 99;
             using var b = new OceanFftProducer(dev);
             Assert.True(RunFrame(dev, b, Settings(seaB), time));
-            float[] second = ReadLayer(dev, b.Map, 0, N);
+            float[] second = ReadLayer(dev, b.Map, 0);
             double rmsB = RootMeanSquare(second, 1);
 
             Assert.NotEqual(first, second);
@@ -218,7 +211,7 @@ namespace KhaozEngine.Tests.Gpu
             // function of the current fold, and this pins that it starts empty rather than at whatever the buffer
             // happened to contain.
             Assert.True(RunFrame(dev, producer, settings, 0f));
-            float[] frame1 = ReadLayer(dev, producer.Map, 1, N);   // one cascade, so the derivative layer is 1
+            float[] frame1 = ReadLayer(dev, producer.Map, 1);   // one cascade, so the derivative layer is 1
             AssertFoamInRange(frame1, out float initial);
             Assert.Equal(0f, initial);
 
@@ -231,14 +224,14 @@ namespace KhaozEngine.Tests.Gpu
 
             float t = 0f;
             for (int i = 0; i < 24; i++) { t += 1f / 60f; Assert.True(RunFrame(dev, producer, settings, t)); }
-            AssertFoamInRange(ReadLayer(dev, producer.Map, 1, N), out float grown);
+            AssertFoamInRange(ReadLayer(dev, producer.Map, 1), out float grown);
             Assert.True(grown > 0.02f, $"a folding sea produced no foam at all after 24 frames (peak {grown})");
 
             // Turn the injection off and let it run: what is left has to decay away, which is the half of the model
             // a per-frame foam function does not have.
             sea.FoamGain = 0f;
             for (int i = 0; i < 90; i++) { t += 1f / 60f; Assert.True(RunFrame(dev, producer, settings, t)); }
-            AssertFoamInRange(ReadLayer(dev, producer.Map, 1, N), out float decayed);
+            AssertFoamInRange(ReadLayer(dev, producer.Map, 1), out float decayed);
             Assert.True(decayed < grown * 0.6f, $"foam did not dissipate: peak went {grown} -> {decayed}");
         }
 
@@ -272,7 +265,7 @@ namespace KhaozEngine.Tests.Gpu
 
                 // Read the coarsest cascade's height back rather than trusting the counters: a rebuild that left a
                 // stale binding behind would still report the new shape while producing nothing.
-                float[] disp = ReadLayer(dev, producer.Map, 0, resolution);
+                float[] disp = ReadLayer(dev, producer.Map, 0);
                 Assert.True(RootMeanSquare(disp, 1) > 1e-4,
                     $"cascades={cascades} res={resolution}: the rebuilt producer wrote a flat height map");
             }
@@ -373,13 +366,13 @@ namespace KhaozEngine.Tests.Gpu
 
             using var streamed = new OceanFftProducer(dev);
             for (int i = 0; i < frames; i++) Assert.True(RunFrame(dev, streamed, settings, i * step));
-            float[] streamedDisplacement = ReadLayer(dev, streamed.Map, 0, resolution);
-            float[] streamedDerivatives = ReadLayer(dev, streamed.Map, (uint)sea.CascadeCount, resolution);
+            float[] streamedDisplacement = ReadLayer(dev, streamed.Map, 0);
+            float[] streamedDerivatives = ReadLayer(dev, streamed.Map, (uint)sea.CascadeCount);
 
             using var single = new OceanFftProducer(dev);
             Assert.True(RunFrame(dev, single, settings, (frames - 1) * step));
-            Assert.Equal(ReadLayer(dev, single.Map, 0, resolution), streamedDisplacement);
-            Assert.Equal(ReadLayer(dev, single.Map, (uint)sea.CascadeCount, resolution), streamedDerivatives);
+            Assert.Equal(ReadLayer(dev, single.Map, 0), streamedDisplacement);
+            Assert.Equal(ReadLayer(dev, single.Map, (uint)sea.CascadeCount), streamedDerivatives);
         }
 
         // ---- Motion direction (headless, CPU mirror only) --------------------------------------------------
@@ -482,114 +475,6 @@ namespace KhaozEngine.Tests.Gpu
             return active;
         }
 
-        sealed class Reference
-        {
-            public float[] Height = Array.Empty<float>();
-            public float[] DisplacementX = Array.Empty<float>();
-            public float[] DisplacementZ = Array.Empty<float>();
-            public float[] SlopeX = Array.Empty<float>();
-            public float[] SlopeZ = Array.Empty<float>();
-            public float[] Jacobian = Array.Empty<float>();
-        }
-
-        /// <summary>Evolves the same baked spectrum as the Slang row kernel for one cascade.</summary>
-        static Vector2[] EvolvedSpectrum(WaterSeaState sea, int cascade, float time)
-        {
-            int resolution = sea.CascadeResolution;
-            var h0 = new Vector4[resolution * resolution];
-            OceanSpectrum.BuildInitialSpectrum(sea, cascade, resolution, h0);
-            float tile = OceanSpectrum.TileMetres(cascade, sea.CascadeTileMetres, sea.CascadeTileRatio);
-            float dk = 2f * MathF.PI / tile;
-
-            var evolved = new Vector2[resolution * resolution];
-            for (int row = 0; row < resolution; row++)
-            {
-                for (int col = 0; col < resolution; col++)
-                {
-                    float kx = (col - resolution * 0.5f) * dk, kz = (row - resolution * 0.5f) * dk;
-                    float k = MathF.Sqrt(kx * kx + kz * kz);
-                    if (k < 1e-6f) continue;
-                    float omega = OceanSpectrum.Dispersion(k, sea.DepthMetres);
-                    float cw = MathF.Cos(omega * time), sw = -MathF.Sin(omega * time);
-                    Vector4 h = h0[row * resolution + col];
-                    evolved[row * resolution + col] = Mul(new Vector2(h.X, h.Y), new Vector2(cw, sw))
-                                           + Mul(new Vector2(h.Z, h.W), new Vector2(cw, -sw));
-                }
-            }
-            return evolved;
-        }
-
-        /// <summary>Directly sums the evolved spectrum for each requested texel and output channel.</summary>
-        static Reference ReferenceMaps(WaterSeaState sea, int cascade, float time, int[]? texels = null)
-        {
-            int resolution = sea.CascadeResolution;
-            texels ??= Enumerable.Range(0, resolution * resolution).ToArray();
-            Vector2[] spectrum = EvolvedSpectrum(sea, cascade, time);
-            float tile = OceanSpectrum.TileMetres(cascade, sea.CascadeTileMetres, sea.CascadeTileRatio);
-            float dk = 2f * MathF.PI / tile;
-            float lambda = sea.Choppiness;
-
-            var r = new Reference
-            {
-                Height = new float[texels.Length],
-                DisplacementX = new float[texels.Length],
-                DisplacementZ = new float[texels.Length],
-                SlopeX = new float[texels.Length],
-                SlopeZ = new float[texels.Length],
-                Jacobian = new float[texels.Length],
-            };
-
-            for (int at = 0; at < texels.Length; at++)
-            {
-                int px = texels[at] % resolution;
-                int pz = texels[at] / resolution;
-                double h = 0, dx = 0, dz = 0, sx = 0, sz = 0, jxx = 0, jzz = 0, jxz = 0;
-                for (int row = 0; row < resolution; row++)
-                {
-                    for (int col = 0; col < resolution; col++)
-                    {
-                        Vector2 c = spectrum[row * resolution + col];
-                        if (c.X == 0f && c.Y == 0f) continue;
-                        double kx = (col - resolution * 0.5) * dk, kz2 = (row - resolution * 0.5) * dk;
-                        double k = Math.Sqrt(kx * kx + kz2 * kz2);
-                        if (k < 1e-6) continue;
-
-                        double ang = 2.0 * Math.PI * ((double)col * px + (double)row * pz) / resolution;
-                        double ca = Math.Cos(ang), sa = Math.Sin(ang);
-                        // Each field is a real projection of the evolved spectrum or its quarter turn.
-                        double re = c.X * ca - c.Y * sa;
-                        double im = c.X * sa + c.Y * ca;
-
-                        h += re;
-                        dx += (kx / k) * im;
-                        dz += (kz2 / k) * im;
-                        sx += -kx * im;
-                        sz += -kz2 * im;
-                        jxx += (kx * kx / k) * re;
-                        jzz += (kz2 * kz2 / k) * re;
-                        jxz += (kx * kz2 / k) * re;
-                    }
-                }
-
-                double sign = ((px + pz) % 2 == 0) ? 1.0 : -1.0;
-                r.Height[at] = (float)(h * sign);
-                r.DisplacementX[at] = (float)(dx * sign * lambda);
-                r.DisplacementZ[at] = (float)(dz * sign * lambda);
-                r.SlopeX[at] = (float)(sx * sign);
-                r.SlopeZ[at] = (float)(sz * sign);
-                double a = 1.0 + lambda * jxx * sign;
-                double b = 1.0 + lambda * jzz * sign;
-                double c2 = lambda * jxz * sign;
-                r.Jacobian[at] = (float)(a * b - c2 * c2);
-            }
-            return r;
-        }
-
-        static Vector2 Mul(Vector2 a, Vector2 b) => new(a.X * b.X - a.Y * b.Y, a.X * b.Y + a.Y * b.X);
-
-        static float[] Sample(float[] rgba, int channel, int[] texels)
-            => [.. texels.Select(texel => rgba[texel * 4 + channel])];
-
         static double RootMeanSquare(float[] rgba, int channel)
         {
             double sum = 0;
@@ -607,63 +492,6 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.InRange(foam, 0f, 1f);
                 peak = MathF.Max(peak, foam);
             }
-        }
-
-        /// <summary>Compare a produced channel against the reference, scaled to the channel's own magnitude. The
-        /// tolerance is set by the map format: rgba16f carries an 11-bit significand, so about 5e-4 of relative
-        /// error before anything the kernels do is even considered.</summary>
-        static void AssertClose(float[] expected, float[] actual, string what)
-        {
-            Assert.Equal(expected.Length, actual.Length);
-            float scale = 0f;
-            foreach (float v in expected) scale = MathF.Max(scale, MathF.Abs(v));
-            float tolerance = MathF.Max(5e-3f * scale, 1e-5f);
-
-            float worst = 0f;
-            int worstAt = -1;
-            for (int i = 0; i < expected.Length; i++)
-            {
-                float d = MathF.Abs(expected[i] - actual[i]);
-                if (d > worst) { worst = d; worstAt = i; }
-            }
-            Assert.True(worst <= tolerance,
-                $"{what}: worst error {worst} > tolerance {tolerance} at texel {worstAt} " +
-                $"(expected {expected[worstAt]}, got {actual[worstAt]}; channel peak {scale})");
-        }
-
-        /// <summary>Read one array layer of an rgba16f texture back as floats, row-major, 4 per texel. There is no
-        /// seam helper for half-float textures (<c>GpuReadback</c> covers RGBA8 and buffers), and adding one for a
-        /// single test would be a public API nobody else wants.</summary>
-        static float[] ReadLayer(IGpuDevice dev, IGpuTexture src, uint layer, int n)
-        {
-            IGpuResourceFactory f = dev.Factory;
-            using IGpuTexture staging = f.CreateTexture(GpuTextureDescription.Texture2D(
-                (uint)n, (uint)n, GpuPixelFormat.R16G16B16A16Float, GpuTextureUsage.Staging));
-            using (IGpuCommandList cl = f.CreateCommandList())
-            {
-                cl.Begin();
-                cl.CopyTextureSubresource(src, 0, layer, staging, (uint)n, (uint)n);
-                cl.End();
-                dev.Submit(cl);
-                dev.WaitForIdle();
-            }
-
-            var result = new float[n * n * 4];
-            var row = new byte[n * 4 * 2];
-            MappedData map = dev.Map(staging, GpuMapMode.Read);
-            try
-            {
-                for (int y = 0; y < n; y++)
-                {
-                    Marshal.Copy(IntPtr.Add(map.Data, (int)(y * map.RowPitch)), row, 0, row.Length);
-                    for (int i = 0; i < n * 4; i++) result[y * n * 4 + i] = (float)BitConverter.ToHalf(row, i * 2);
-                }
-            }
-            finally
-            {
-                dev.Unmap(staging);
-            }
-            return result;
         }
     }
 }

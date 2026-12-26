@@ -22,9 +22,9 @@ TILE_TREE = "3b4e191b6492f79e6927414efc2c15cbb841d71a"
 TILE_FAMILIES = (
     "Protocol", "W0c", "Manifest", "Migration", "Metadata", "Region", "Catalog", "Live", "Identity", "Scope", "Edit",
     "Unload", "Delete", "Reload", "Coordinates", "Ground", "Collision", "Pathfinder", "Placement", "Walk", "Boxes",
-    "Water", "Clearance", "Channels",
+    "Water", "Clearance", "Channels", "Cover",
 )
-TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+TILE_ACTIVE = (1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25)
 TILE_RESIDENCY = (11, 12, 13, 14)
 # Opcode, first step, last step, then the executing sides in order.
 TILE_COMMON = (
@@ -53,7 +53,9 @@ TILE_COMMON_DIGEST = "c71209dc6feb83fb8e906b9cf6ef0425d6c28f419e8a76814a2a7f4c5e
 TILE_PENDING_DIGEST = "006fd8867e3464a6c058d9c627ece7a247754245655400b9547ce8f03b6cc63d"
 TILE_SEGMENTS = (
     14001, 14100, 15001, 15100, 15200, 15300, 16001, 16100, 16200, 16300, 17001, 17100, 18001, 19001, 19100, 20001,
-    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500,
+    20100, 20200, 21001, 21100, 22001, 22100, 22200, 22300, 22400, 22500, 23001, 23100, 23200, 23300,
+    24001, 24021,
+    24100,
 )
 # First and last step of each landed segment, one per line.
 TILE_LANDED = (
@@ -83,6 +85,13 @@ TILE_LANDED = (
     (22300, 22310),
     (22400, 22413),
     (22500, 22509),
+    (23001, 23019),
+    (23100, 23114),
+    (23200, 23216),
+    (23300, 23317),
+    (24001, 24020),
+    (24021, 24029),
+    (24100, 24116),
 )
 TILE_COMPANIONS = {
     "managed": {
@@ -215,6 +224,13 @@ TILE_COMPANIONS = {
         "plan": "TilesPlan",
         "clearanceRules": "TilesClearanceRules",
         "clearance": "TilesClearance",
+        "groundChannels": "TilesGroundChannels",
+        "catalogChannels": "TilesCatalogChannels",
+        "walkChannels": "TilesWalkChannels",
+        "objectChannels": "TilesObjectChannels",
+        "cover": "TilesCover",
+        "coverChannel": "TilesCoverChannel",
+        "interiors": "TilesInteriors",
     },
 }
 TILE_REPLAY_INPUTS = ("nativeInput", "liveCanonical", "liveInput")
@@ -249,7 +265,6 @@ UNPORTED_NATIVE_RENDERER_SCENES = (
     "Golden3D_HdrEmissiveBloom",
     "Golden3D_ParticlesFlipbook",
     "Golden3D_ParticlesModern",
-    "Golden3D_SplatShadow",
     "Golden3D_TexturedBillboard_DepthInterleaved",
 )
 P1_NATIVE_RENDERER_ALTERNATES = {
@@ -296,8 +311,9 @@ P1_FRAME_CASES = {
     P1_FRAME_CLASS + f"OffscreenCasterStaysInUpload(frustumCulling: {enabled})"
     for enabled in ("True", "False")
 } | {
-    f"KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature})"
-    for feature in ("Texture", "Prop", "ProgressiveUpload")
+    f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(feature: {feature}, drawnAs: "{drawn_as}")'
+    for feature, drawn_as in (("Texture", "model"), ("Texture", "bounded water"), ("Texture", "silhouette"),
+                              ("Texture", "outline"), ("Texture", "skinned outline"), ("ProgressiveUpload", "ground"))
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -314,6 +330,9 @@ P4_OUTPUT_CASES = {
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_ldr", supersample: False, hdr: False, samples: 1)',
     P4_OUTPUT_CLASS + 'DownsampledOutputMatchesManagedPixels(label: "fixed_mips_msaa_hdr_edge", supersample: False, '
     'hdr: True, samples: 4)',
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeRendererWindowFormatTests.ABgraTargetMatchesManagedPixels(route: "{route}")'
+    for route in ("hdr_bloom", "ldr_msaa", "upscaled", "split", "fused")
 }
 P4_POST_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPostTests.PostChainMatchesManaged'
@@ -333,12 +352,13 @@ P4_MOTION_CASES = {
     for scene in ("rigid", "camera", "cut", "rebase", "resize", "repeat", "toggle")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.PreviousMotionFollowsSubmissionAcrossASkippedView(middle: "{middle}")'
-    for middle in ("active", "disabled", "refused", "late", "skinned")
+    for middle in ("active", "disabled", "refused", "late")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.DroppedSecondViewLeavesTheRecordedGradeLook(dropped: "{dropped}")'
     for dropped in ("hdr-off", "replaced", "restored", "refused")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererMotionTests.AFailedFirstPreparationLeavesTheCutForItsRetry(width: 96, height: 64)",
+    'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.ACutCountsForTheFirstViewThatCarriesIt(request: "failed preparation")',
+    'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.ACutCountsForTheFirstViewThatCarriesIt(request: "handed back")',
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererMotionTests.LaterViewPublishesCameraAspectOnlyWhenRecorded(outcome: "{outcome}")'
     for outcome in ("dropped", "refused", "throwing", "throwing-first", "recorded")
@@ -347,7 +367,7 @@ P4_MOTION_CASES = {
     for outcome in ("dropped", "refused", "throwing", "dropped-first", "recorded")
 }
 SKINNED_FRAME_CASES = {
-    "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameIsPreparedLikeManagedAndRefusedWithoutATrace"
+    "KhaozEngine.Tests.Gpu.NativeSkinnedFrameTests.ASkinnedFrameMatchesManagedAndLeavesTheNextOneAsItWas"
     f'(scenario: "{scenario}", kept: {kept})'
     for scenario, kept in (("one skin", 1), ("shared mesh", 2), ("two materials", 2), ("views", 2), ("shadow only", 1),
                            ("grown bounds", 1), ("culled", 1), ("dissolving", 2), ("cpu skinning", 1), ("far origin", 1),
@@ -367,7 +387,7 @@ OPAQUE_SKIN_CASES = {
     SKIN_CLASS + 'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "bone index", cpuSkinning: True)',
 } | {
     SKIN_CLASS + f'AFrameNativeDoesNotDrawLeavesTheNextOneToMatchManaged(part: "{part}", cpuSkinning: {cpu})'
-    for part in ("cascade", "point light", "temporal", "dropped")
+    for part in ("refused", "dropped")
     for cpu in ("False", "True")
 } | {
     SKIN_CLASS + f'SkinnedFixturesHoldOnNative(fixture: "{fixture}")'
@@ -381,7 +401,200 @@ OPAQUE_SKIN_CASES = {
                     "tube under a ground decal", "tube under a ground decal on the CPU",
                     "opted out under a shadow map", "opted out under a shadow map on the CPU",
                     "complementary garment", "complementary garment on the CPU",
-                    "posed garment", "posed garment on the CPU")
+                    "posed garment", "posed garment on the CPU",
+                    "moving body", "moving body on the CPU", "moving body and origin", "moving body and origin on the CPU",
+                    "key on another mesh", "key on another mesh on the CPU", "moving garment", "moving garment on the CPU")
+}
+SKIN_MOTION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinMotionTests."
+SKIN_MOTION_CASES = {
+    SKIN_MOTION_CLASS + f'SkinsWriteTheMotionManagedWrites(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("motion", "vectors", "ldr", "occluded", "shadows", "origin", "later_view", "combined")
+    for cpu in ("False", "True")
+} | {
+    SKIN_MOTION_CLASS + f"EveryPresetResolvesSkinsLikeManaged(preset: {preset}, fine: {fine}, cpuSkinning: {cpu})"
+    for preset in ("Native", "Quality", "Balanced", "Performance", "UltraPerformance")
+    for fine in ("False", "True")
+    for cpu in ("False", "True")
+} | {
+    SKIN_MOTION_CLASS + f'AFrameReadsTheLastPosesThatManagedReads(path: "{path}", cpuSkinning: {cpu})'
+    for path in ("skipped", "dropped", "refused", "drawn after the record", "switched halfway", "off for a frame", "resized",
+                 "cut", "mesh unloaded")
+    for cpu in ("False", "True")
+}
+HIGHLIGHT_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererHighlightTests."
+HIGHLIGHT_CASES = {
+    HIGHLIGHT_CLASS + f'HighlightsMatchManagedOnEveryOutput(row: "{row}")'
+    for row in ("ldr", "bloom", "msaa", "supersampled", "pixelated", "fixed", "motion", "resolved", "upscaled", "origin",
+                "later view", "debug view", "combined")
+} | {
+    HIGHLIGHT_CLASS + f'AFrameDrawsTheHighlightsManagedDraws(path: "{path}")'
+    for path in ("none for a frame", "mesh unloaded", "every mesh unloaded", "dropped", "refused", "skinned part", "resized",
+                 "samples changed")
+} | {
+    HIGHLIGHT_CLASS + f"AGroupWhoseMeshIsGoneLeavesTheMasksOfTheGroupBefore(samples: {samples})"
+    for samples in (1, 4)
+} | {
+    HIGHLIGHT_CLASS + f'HighlightFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("hull", "hull queue", "grouped parts", "samples", "near wall", "close wall", "widths", "cutout",
+                    "two-sided sheet", "sizes and upscale", "dissolved part", "border over a wall", "ring on a covering wall",
+                    "two groups", "conifer", "attached parts", "attached parts reused")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlinesMatchManagedOnEveryOutput(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("ldr", "msaa", "upscaled", "origin", "later view", "combined", "arm per frame")
+    for cpu in ("False", "True") if (row, cpu) != ("arm per frame", "True")
+} | {
+    HIGHLIGHT_CLASS + f'AFrameDrawsTheSkinnedOutlinesManagedDraws(path: "{path}", cpuSkinning: {cpu})'
+    for path in ("none for a frame", "skin unloaded", "dropped", "refused", "bone index")
+    for cpu in ("False", "True") if (path, cpu) != ("bone index", "False")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: {gpu})'
+    for fixture in ("rigid and skinned parts", "covered body", "wall", "partial dissolve", "dissolve through geometry",
+                    "cutout", "cutout metric", "golden", "bent pose", "outline without a body",
+                    "rest body in a bent outline", "garment")
+    for gpu in ("False", "True")
+} | {
+    HIGHLIGHT_CLASS + f'SkinnedOutlineFixturesHoldOnNative(fixture: "{fixture}", gpuSkinning: True)'
+    for fixture in ("reused scene", "both arms", "reused poses")
+}
+CHARACTER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCharacterTests."
+CHARACTER_SCENE_CASES = {
+    CHARACTER_CLASS + f'ACharacterSceneMatchesManagedOnEveryFrame(image: "{image}", cpuSkinning: {cpu})'
+    for image, cpu in (("resolved", "False"), ("resolved", "True"), ("msaa", "False"))
+}
+CHARACTER_CASES = CHARACTER_SCENE_CASES | {
+    CHARACTER_CLASS + f'AttachmentSetsHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("parts at rest", "posed parts", "moving parts", "parts without a shadow", "replaced mesh",
+                    "replaced caller", "reused garment")
+} | {
+    CHARACTER_CLASS + f'ScenesThatWaitedForCharactersHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("blob under its caster", "blob after its caster left", "emissive skin", "crowded lamps on a GPU skin",
+                    "crowded lamps on a CPU skin", "caster that vanishes", "caster that stays", "moving casters, hard",
+                    "moving casters, soft", "caster gone before its row", "casters in an aged scene", "half dissolved prop",
+                    "half dissolved prop, fine history")
+}
+PROP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererPropTests."
+PROP_CASES = {
+    PROP_CLASS + f'PropsMatchManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "origin", "combined")
+} | {
+    PROP_CLASS + f'PropFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("glowing panel", "glow that blooms", "welded facets")
+}
+INTERIOR_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererInteriorCutTests."
+INTERIOR_CASES = {
+    INTERIOR_CLASS + f'ACutMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "origin", "orthographic")
+} | {
+    INTERIOR_CLASS + f'AViewDrawsTheCutItAsksForPastAnotherOne(between: "{between}")'
+    for between in ("dropped", "refused", "later view", "handed back", "direction read")
+} | {
+    INTERIOR_CLASS + f'InteriorFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("colour", "colour and motion", "no opt in", "opted in miss", "reused scene", "rebased boundary",
+                    "cascade", "point", "cascade opt out", "point opt out", "reused shadows", "outline coverage",
+                    "extruded hull", "highlight opt out", "reused highlights", "hull below the top", "cell boundaries",
+                    "height boundaries", "tile world")
+}
+GROUND_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererGroundTests."
+GROUND_CASES = {
+    GROUND_CLASS + f'GroundMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "origin", "ortho", "combined")
+} | {
+    GROUND_CLASS + f'EveryLevelOfEveryGroundLayerEqualsManaged(family: "{family}", width: {width}, height: {height}, '
+    f"surfaceWidth: {surface_width}, surfaceHeight: {surface_height})"
+    for family, width, height, surface_width, surface_height in (
+        ("relief", 20, 12, 8, 16), ("relief", 32, 32, 1, 1), ("splat", 20, 12, 20, 12))
+} | {
+    GROUND_CLASS + "ASplatLevelIsReadFromTheNativeArrayAndRefusedLikeManaged(width: 20, height: 12)"
+} | {
+    GROUND_CLASS + "GroundReadsTheShadowMapsOfItsOwnFrame(small: 256, large: 512)"
+} | {
+    GROUND_CLASS + f'TerrainCastsOnlyWhileTheSceneLetsIt(setting: "{setting}", lights: "{lights}")'
+    for setting, lights in (("never", "both"), ("always", "both"), ("changing", "key light"), ("changing", "lamp"))
+} | {
+    GROUND_CLASS + f'GroundFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("tile world from the south east", "tile world from above", "tile world with checkers",
+                    "tile world with a river", "steep wall", "slot lanes", "slot lanes of a relief set", "single layer",
+                    "feathered overlay", "normal map", "height blend", "relief set without maps", "feather breakup",
+                    "hex tiling by offset", "hex tiling by rotation", "overlay cuts", "many lights",
+                    "forest over coarse ground", "water over uneven ground", "Golden3D_SplatShadow", "terrain from above",
+                    "terrain at a distance", "terrain in its colours", "terrain at a grazing angle",
+                    "terrain with its own sampler", "terrain layers before post", "terrain that casts")
+} | {
+    GROUND_CLASS + f'TerrainFixturesWithoutAPictureHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("albedo levels", "chunk sink", "blobs of props", "unload after the scene")
+}
+FOLIAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageTests."
+FOLIAGE_CASES = {
+    FOLIAGE_CLASS + f'FoliageMatchesManagedOnEveryOutput(row: "{row}")'
+    for row in ("bloom", "ldr", "msaa", "resolved", "occluded", "combined", "atmosphere", "origin", "orthographic", "cut")
+} | {
+    FOLIAGE_CLASS + f'FoliageKeepsTheStateOfManagedFromFrameToFrame(path: "{path}")'
+    for path in ("submissions", "dropped", "refused", "later view", "released", "late motion", "resized", "first sight", "disposed",
+                 "unloaded", "handed back")
+} | {
+    FOLIAGE_CLASS + f"FoliageThatComesPreparedStillRefusesTheFrame(casts: {casts})" for casts in ("False", "True")
+} | {
+    FOLIAGE_CLASS + f'FoliageFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("repeated frames", "still against rigid", "wind", "interactor", "separate submissions",
+                    "origin change", "height fade", "offset root", "late camera", "late zoom", "aged scene",
+                    "wind on small blades", "bend on small blades", "empty culled and disposed", "calm profile", "shiver",
+                    "capped shrub", "aged profiles", "wind motion", "interactor motion", "zoom motion", "shiver motion",
+                    "crowded lamps")
+}
+FOLIAGE_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererFoliageShadowTests."
+FOLIAGE_SHADOW_CASES = {
+    FOLIAGE_SHADOW_CLASS + f'CastingPlantsMatchManagedMapsAndPixels(row: "{row}")'
+    for row in ("sun", "three cascades", "lamps", "origin", "cut", "company", "company on the cpu", "combined")
+} | {
+    FOLIAGE_SHADOW_CLASS + f'CastingPlantsRedrawTheMapsInTheFramesOfManaged(path: "{path}")'
+    for path in ("come and go", "thinned", "disposed", "dropped", "refused", "later view", "released", "unloaded",
+                 "resource released")
+} | {
+    FOLIAGE_SHADOW_CLASS + f'FoliageShadowFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("displaced", "camera wind fade", "without casters", "cutout", "off camera and removed", "ground cover",
+                    "lamp at rest", "aged scene")
+}
+UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererUploadTests."
+UPLOAD_CASES = {
+    UPLOAD_CLASS + f"AMeshStagedOverManyUpdatesMatchesManaged(plainFirst: {plain_first})"
+    for plain_first in ("True", "False")
+} | {
+    UPLOAD_CLASS + f'AnUploadComesBackOnceWhereverItEnds(end: "{end}", expected: "{expected}")'
+    for end, expected in (("untouched", "0 1"), ("midway", "0 1"), ("submitted", "0 1"), ("published", "0 1"),
+                          ("read by a list", "0 1"), ("the same twice", "00 00 11"),
+                          ("first owner cancelled", "00 00 11"), ("scene closed", "0000 1111"))
+} | {
+    UPLOAD_CLASS + f"ABorrowedMapKeepsItsReservationUntilItsMeshGoes(closeScene: {close})"
+    for close in ("False", "True")
+} | {
+    UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("water", "hidden roof")
+}
+SKIN_SHADOW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererSkinnedShadowTests."
+SKIN_SHADOW_CASES = {
+    SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: {cpu})'
+    for row in ("casters", "static_light", "dynamic_light", "crowded_lights", "received", "far_origin", "later_view",
+                "combined")
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingSkinsMatchManagedMapsAndPixels(row: "{row}", cpuSkinning: False)'
+    for row in ("occluded", "msaa")
+} | {
+    SKIN_SHADOW_CLASS + f"TheCascadesAreDrawnWhileASkinCastsAndOnceMoreAfterTheLastOneLeft(cpuSkinning: {cpu})"
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: False)'
+    for fixture in ("golden", "static light", "aged scene", "both arms")
+} | {
+    SKIN_SHADOW_CLASS + f'CastingFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: {cpu})'
+    for fixture in ("dynamic light", "second light", "half dissolve", "off camera under a lamp", "near radius",
+                    "exclusion box", "large origin", "off camera under the sun", "outside every map",
+                    "garment flags under the sun", "garment flags under a lamp",
+                    "shadow only garment under the sun", "shadow only garment under a lamp")
+    for cpu in ("False", "True")
+} | {
+    SKIN_SHADOW_CLASS + f'CasterPolicyFixturesHoldOnNative(fixture: "{fixture}", cpuSkinning: {cpu})'
+    for fixture, cpu in (("partial shadow", "False"), ("partial shadow", "True"), ("plain arguments", "False"))
 }
 LATER_VIEW_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererLaterViewTests."
 P4_MOTION_CASES |= {
@@ -456,7 +669,7 @@ P4_EFFECTS_CASES = {
     for route in ("field", "ldr", "wave4")
 } | {
     EFFECTS_CLASS + f'TransitionCoversDisplayLinesAndRetainsTheOrigin(style: "{style}")'
-    for style in ("solid", "frozen", "invalid")
+    for style in ("solid", "frozen", "invalid", "draws when asked")
 } | {
     EFFECTS_CLASS + f'CrossfadeRequiresAnUnchangedResolvedSource(change: "{change}")'
     for change in ("bloom", "msaa", "mips", "bloom_after")
@@ -530,12 +743,25 @@ P2_DECAL_CASES = {
 } | {
     DECAL_CLASS + "DistantSparklingDecalKeepsItsPhaseWhenTheRenderOriginMoves(shift: 3.125)",
 }
+DRAW_COUNT_CASES = {
+    f"KhaozEngine.Tests.Gpu.NativeRendererDrawCountTests.CausticAndCascadeDrawsCountOnce(shadows: {shadows})"
+    for shadows in ("Off", "ShadowMap")
+}
 WATER_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterTests."
 WATER_REFUSAL_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterRefusalTests."
+WATER_BOUNDED_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererBoundedWaterTests."
 WATER_CLIPMAP_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterClipmapTests."
+WATER_COLUMN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterColumnTests."
+WATER_FIELD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterFieldTests."
+WATER_VOLUME_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterVolumeTests."
+WATER_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterVolumeImageTests."
+WATER_CAUSTIC_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererWaterCausticTests."
+WATER_CAUSTIC_IMAGE_CLASS = "KhaozEngine.Tests.Gpu.NativeWaterCausticImageTests."
+OCEAN_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOceanTests."
+OCEAN_FIXTURE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererOceanFixtureTests."
 P5_WATER_CASES = {
     WATER_CLASS + f'WaterGoldenMatchesManagedAndGolden(label: "{label}")'
-    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus")
+    for label in ("scene3d_water", "scene3d_sky_two_discs", "scene3d_water_grid_focus", "scene3d_fftocean")
 } | {
     WATER_CLASS + f'PlanesMatchManagedOnEveryRoute(route: "{route}")'
     for route in ("palette", "atmosphere", "msaa_atmosphere", "hdr_bloom", "ldr_msaa", "supersampled", "below",
@@ -549,8 +775,11 @@ P5_WATER_CASES = {
     WATER_CLASS + f'AViewOfWaterThatNeverDrawsLeavesTheNextFrameAlone(unrecorded: "{view}")'
     for view in ("dropped", "later view")
 } | {
-    WATER_REFUSAL_CLASS + f'EachPartThatIsNotDrawnRefusesItsFirstRecord(part: "{part}")'
-    for part in ("ocean", "optics", "bathymetry", "volume", "column", "caustics", "bounded")
+    WATER_BOUNDED_CLASS + f'BoundedSurfacesMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "far_origin", "combined")
+} | {
+    WATER_BOUNDED_CLASS + f'SurfacesComeAndGoPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused", "later view")
 } | {
     WATER_REFUSAL_CLASS + f'WaterQueuedAfterThePreparationIsRefusedAndTheFrameStillRecords(surface: "{surface}")'
     for surface in ("plane", "bounded")
@@ -563,7 +792,79 @@ P5_WATER_CASES = {
     WATER_CLIPMAP_CLASS + f'TheSwellOnACoarseRingMatchesManaged(subject: "{subject}")'
     for subject in ("shading", "whitecaps")
 } | {
-    WATER_REFUSAL_CLASS + f"AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords(renderer: {renderer})"
+    WATER_COLUMN_CLASS + f'ColumnLightMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "ldr_msaa", "supersampled", "orthographic", "far_origin", "fog",
+                  "temporal", "combined")
+} | {
+    WATER_COLUMN_CLASS + f'TheCopyFollowsOptInsSizesAndSamplesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_FIELD_CLASS + f'BoundFieldsMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    WATER_FIELD_CLASS + f'FieldsFollowLoadsEditsAndSwitchesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_FIELD_CLASS + f'TheTriangleFieldFixtureHoldsOnNativePixels(fact: "{fact}")'
+    for fact in ("affine control", "aged scene", "mixed kinds")
+} | {
+    WATER_VOLUME_CLASS + f'ReceiversUnderWaterMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    WATER_VOLUME_CLASS + f'TheGridAndItsBodiesFollowEachFramePastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_VOLUME_CLASS + f'TheManagedFixturesMatchOnNative(fixture: "{fixture}")'
+    for fixture in ("sunlight", "roof under two cascades", "river")
+} | {
+    WATER_VOLUME_CLASS + "TheResolvedColumnNoiseStaysSmall(warmup: 8, frames: 16)",
+} | {
+    WATER_IMAGE_CLASS + f'TheImageEqualsTheManagedBuildersWordForWord(set: "{name}")'
+    for name in ("rivers", "oceans", "capacity", "edges", "camera sweep")
+} | {
+    WATER_CAUSTIC_CLASS + f'ReceiversBelowTheBandsMatchManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    WATER_CAUSTIC_CLASS + f'TheAtlasesFollowTheBodiesPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused")
+} | {
+    WATER_CAUSTIC_CLASS + "TheManagedFixturesMatchOnNative(extent: 512)",
+    WATER_CAUSTIC_CLASS + "MovingBandsMatchThroughTheResolve(frames: 24)",
+    WATER_CAUSTIC_CLASS + "TheWindowFollowsTheViewAndFadesAtItsEdge(width: 176, height: 120)",
+} | {
+    WATER_CAUSTIC_IMAGE_CLASS + f'ThePlanEqualsTheManagedOneWordForWord(set: "{name}")'
+    for name in ("arrangements", "camera sweep")
+} | {
+    OCEAN_CLASS + f'AnOceanBesideALakeMatchesManagedOnEveryRoute(route: "{route}")'
+    for route in ("hdr_bloom", "ldr", "hdr_msaa", "temporal", "orthographic", "far_origin", "combined")
+} | {
+    OCEAN_CLASS + f"EachShapeBuildsTheFoamOfManagedOnBothGrids(resolution: {side}, cascades: {cascades}, depth: {depth})"
+    for side, cascades, depth in ((32, 1, "60"), (32, 3, "1.5"), (64, 2, "60"), (64, 3, "60"), (128, 1, "1.5"),
+                                  (128, 3, "60"), (256, 1, "60"), (256, 3, "1.5"))
+} | {
+    OCEAN_CLASS + f"{method}(grid: {grid})"
+    for method in ("AnUnevenStepDrawsTheSeaOfItsOwnTime", "TheShoreShowsInThePixelsAndFollowsItsField")
+    for grid in ("CameraFocused", "Clipmap")
+} | {
+    OCEAN_CLASS + f'TheSeaFollowsItsSettingsPastAViewThatNeverDraws(unrecorded: "{view}")'
+    for view in ("dropped", "refused", "later view")
+} | {
+    OCEAN_CLASS + f'AViewDrawsTheWaterItAsksForPastWhatItsCameraSets(change: "{change}")'
+    for change in ("another shore", "no shore", "another sea")
+} | {
+    OCEAN_FIXTURE_CLASS + f'OceanFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in (
+        "focus without strength", "warp without amplitude", "sectors without focus", "onshore focus",
+        "sector counts", "partial focus", "rotated cascades", "domain warp", "focus, rotation and warp",
+        "aged and fresh scene", "shoaling and surf", "surf under whitecaps", "travelling surf", "swapped bathymetry",
+        "beach without bathymetry", "beach", "beach without surf", "beach without shoaling", "later beach",
+        "eye height", "elevated eye", "tight glint", "distant whitecaps", "both grids", "lake beside a sea",
+        "two seas")
+} | {
+    WATER_REFUSAL_CLASS + f"{method}(renderer: {renderer})"
+    for method in ("AnInvalidLookIsRefusedAtThePreparationAndTheNextFrameRecords",
+                   "AnOpticsFieldThatIsGoneIsRefusedAndTheNextFrameRecords",
+                   "ASurfaceWhoseMeshIsGoneIsRefusedAndTheNextFrameRecords", "ADomainGoesToOneFlatLiveMeshOnce")
     for renderer in ("Managed", "Native")
 }
 OCCLUSION_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAmbientOcclusionTests."
@@ -617,7 +918,7 @@ P2_POINT_LIGHT_CASES = {
     "(coordinate: 16777216)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.APointLightAtAPerspectiveSplitMatchesTheManagedUpload(near: 1, far: 2)",
     "KhaozEngine.Tests.Gpu.NativePointLightTests.ClusteredLightsMatchWithSupersampleDownscale(factor: 2)",
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithInteriorCutStillRefuse"
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.PointShadowsWithLitVisibilityStillRefuse"
     "(mode: Dynamic)",
 }
 P2_POINT_SHADOW_CASES = {
@@ -640,11 +941,27 @@ P3_DISSOLVE_CASES = {
     DISSOLVE_CLASS + f'AMovingDissolveMatchesManagedOnEveryOutput(row: "{row}")'
     for row in ("hdr", "ldr", "msaa", "motion", "occluded", "occluded_motion", "resolved", "combined")
 } | {
-    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithACut(feature: InteriorCut)",
+    "KhaozEngine.Tests.Gpu.NativeRendererRosterTests.ADissolveStillRefusesWithLitVisibility(feature: LitVisibility)",
 }
 
+# Growth on first use or later, the kind of creation the Vulkan fixture refuses, and how many of them a record makes.
+CAUSTIC_FAULTS = (
+    ("False", 110, 2), ("False", 114, 3), ("False", 111, 4), ("False", 112, 3),
+    ("True", 110, 2), ("True", 114, 3), ("True", 111, 4),
+)
+OCEAN_FAULTS = ((110, 2), (114, 3), (111, 4), (112, 2))
+METAL_WINDOW_CLASS = "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests."
+NATIVE_WINDOW_CASES = {
+    METAL_WINDOW_CLASS + f'ANativeSceneInAWindowMatchesTheManagedOne(scenario: "{scenario}", host: "{host}")'
+    for scenario in ("frames", "uncleared", "resize", "suppressed", "preview", "lifetime", "close")
+    for host in ("layer", "silk", "native")
+} | {
+    METAL_WINDOW_CLASS + "AGameWithoutASystemWindowDrawsNativeLikeManaged",
+} | {
+    METAL_WINDOW_CLASS + f'AGameInAVisibleWindowDrawsNativeLikeManaged(host: "{host}")' for host in ("silk", "native")
+}
 REQUIRED = {
-    "managed-metal-window-qualification": {
+    "managed-metal-window-qualification": NATIVE_WINDOW_CASES | {
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.PublicCandidateOpensABorrowedCocoaWindow",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.AppWindowResizeForwardsTheFramebufferExtent",
         "KhaozEngine.Tests.Gpu.MetalCandidateWindowFrameGpuTests.SdlAppWindowResizeForwardsTheFramebufferExtent",
@@ -653,8 +970,10 @@ REQUIRED = {
     },
     "vulkan-textured-candidate": TEXTURED_GOLDEN_CASES,
     "vulkan-textured-control": TEXTURED_GOLDEN_CASES,
-    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | {
+    "vulkan-paired-renderer": PAIRED_RENDERER_CASES | WAVE6_RENDERER_CASES | CHARACTER_SCENE_CASES | {
         case for case in P2_POINT_SHADOW_CASES if case.endswith('(scenario: "combined")')
+    } | {
+        case for case in SKIN_SHADOW_CASES if '(row: "combined", ' in case
     },
     "loader": {
         LOADER_CLASS + case for case in (
@@ -1177,8 +1496,73 @@ REQUIRED = {
                                 ("CameraFocused", "gone after a refused record"), ("Clipmap", "gone"))
         ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ASubmittedRefusalCostsTheClipmapGridsItWrote(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ASubmittedRefusalCostsTheImageItDrewOver(change: "{change}")'
+            for change in ("box under the sun", "skin under the sun", "box beside a lamp", "atmosphere")
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedWaterDomainLeavesItsMeshWithoutOneAndTheRetryLoads(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedSurfaceResourceKeepsTheRecordedFrameAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later, faults in (("False", ((114, 2), (111, 3), (112, 1))), ("True", ((114, 2), (111, 3))))
+            for fault, creations in faults
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ADomainSetLeavesWithTheFirstFrameThatDoesNotReadTheDomain(extent: 48)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedSlotBufferLeavesWithTheSetOfTheProgramThatSitsOut(extent: 48)",
-        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedLightListLeavesWithTheSetOfTheArmThatSitsOut(extent: 48)",
+        'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "lights")',
+        'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedFrameBufferLeavesWithTheSetOfTheArmThatSitsOut(grown: "keyed draws")',
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedColumnResourceLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault})'
+            for change, faults in (("first water", (110, 114, 111, 112)), ("opted in", (110, 111)),
+                                   ("replaced targets", (110, 111, 112)))
+            for fault in faults
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.TheColumnCopyLivesAsLongAsManagedKeepsIt(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedFieldUploadLeavesTheRecordedFrameAndTheRetryLoads(upload: "{upload}", kept: {kept})'
+            for upload, kept in (("lattice", 0), ("facets", 0), ("first bathymetry", 1), ("replaced bathymetry", 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedFieldBindingLeavesTheRecordedFrameAndTheRetryDraws(change: "{change}", fault: {fault}, resources: {resources})'
+            for change, fault, resources in (("first fields", 111, 2), ("first fields", 112, 2), ("other fields", 111, 2),
+                                             ("other bathymetry", 111, 3))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FieldsLiveAsLongAsManagedKeepsThem(extent: 48)",
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AFieldSetLeavesWithTheFirstFrameThatDoesNotReadTheField(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedVolumeUploadKeepsTheRecordedLightAndTheRetryDraws(later: {later})" for later in ("False", "True")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedCausticGrowthKeepsTheRecordedAtlasesAndTheRetryDraws(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later, fault, creations in CAUSTIC_FAULTS
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AReplacedCausticAtlasLeavesWithAViewThatDrawsNone(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ASubmittedRefusalLeavesNoCausticAtlasThatNoRecordDrew(bodies: {bodies})" for bodies in (1, 6)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedOceanShapeKeepsTheRecordedSeaAndTheRetryMatchesManaged(later: {later}, fault: {fault}, "
+            f"creations: {creations})" for later in ("False", "True") for fault, creations in OCEAN_FAULTS
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "ARefusedSpectrumKeepsTheRecordedSeaAndAReplacedOneOutlivesItsFrames(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARecordRefusedAfterTheKernelsCostsTheFoamOneStepOnlyWhenItIsSubmitted(submitted: {submitted})"
+            for submitted in ("True", "False")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"OnlyManagedDrainsTheDeviceForAnOcean(renderer: {renderer})" for renderer in ("Managed", "Native")
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f"RefusedResizeFallsBackOnBothRenderers(resized: 40, retried: {retried}, fault: {fault})"
@@ -1188,7 +1572,7 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: {fault}, creation: {creation}, refused: "first view")'
-            for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 4))
+            for fault, creations in ((76, 1), (110, 2), (111, 2), (112, 8))
             for creation in range(1, creations + 1)
         ),
         *(
@@ -1200,6 +1584,76 @@ REQUIRED = {
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'RefusedOcclusionDrawsTheOrdinaryFrameUntilAResize(fault: 112, creation: {creation}, refused: "still view")'
             for creation in (4, 5, 6)
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedCasterLeavesTheMapsForTheRetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("cascades", "False", 1, 2, 3), ("cascades", "True", 0, 3, 2), ("grown cascades", "False", 1, 1, 0),
+                ("grown unseen cascades", "False", 3, 2, 0),
+                ("lamp", "False", 0, 1, 0), ("grown lamp", "False", 1, 1, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedTransientAtlasIsHeldUntilTheSkinsAskForOtherRows(cpuSkinning: {cpu})"
+            for cpu in ("False", "True")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinMotionLeavesTheLastPosesForTheRetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, buffers, sets, pipelines in (
+                ("first", "False", 1, 3, 2), ("first", "True", 1, 1, 2), ("grown", "False", 1, 1, 0), ("grown", "True", 2, 0, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedHighlightLeavesNothingBehindAndTheRetryDraws"
+            f'(frame: "{frame}", buffers: {buffers}, images: {images}, sets: {sets}, pipelines: {pipelines})'
+            for frame, buffers, images, sets, pipelines in (
+                ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f'ARefusedInteriorSetKeepsTheRecordedCutAndTheRetryDraws(next: "{following}", sets: {sets})'
+            for following, sets in (("first", 7), ("another", 6), ("none", 6))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.AnInteriorFieldLivesAsLongAsManagedKeepsIt(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ARefusedGroundDrawLeavesNothingBehindAndTheRetryDraws(motion: {motion}, sets: {sets})"
+            for motion, sets in (("False", 1), ("True", 2))
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+        "ARefusedGroundSetKeepsTheShadowMapsOfTheOthers(held: 256, wanted: 512)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedFoliageFrameLeavesTheRecordedOneForTheRetry"
+            f"(motion: {motion}, held: {held}, wanted: {wanted}, buffers: {buffers}, sets: {sets}, pipelines: {pipelines})"
+            for motion, held, wanted, buffers, sets, pipelines in (
+                ("False", 0, 2, 1, 3, 2), ("True", 0, 2, 1, 5, 2), ("False", 0, 513, 2, 3, 2),
+                ("False", 4, 5, 1, 2, 0), ("True", 4, 5, 1, 2, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"ABatchTheDeviceHasNoRoomForStaysOutUntilTheNextFrame(creation: {creation})" for creation in (1, 2)
+        ),
+        "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingBatchIsTriedOnceInAFrame(extent: 48)",
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedCastingPlantLeavesTheMapsForTheRetry"
+            f"(lamp: {lamp}, buffers: 1, sets: {sets}, pipelines: {pipelines})"
+            for lamp, sets, pipelines in (("False", 5, 2), ("True", 0, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedOutlinePoseLeavesTheRecordedOnesAndDrawsOnARetry"
+            f'(frame: "{frame}", cpuSkinning: {cpu}, buffers: 2, sets: {sets}, pipelines: {pipelines})'
+            for frame, cpu, sets, pipelines in (
+                ("first", "False", 2, 2), ("first", "True", 1, 0), ("grown", "False", 2, 0), ("grown", "True", 1, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+            f"AFourAttachmentDeviceWritesSkinMotionLikeManaged(cpuSkinning: {cpu})"
+            for cpu in ("False", "True")
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.ARefusedSkinnedFrameLeavesTheRecordedOneAndDrawsOnARetry"
@@ -1269,12 +1723,31 @@ REQUIRED = {
         *(
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedDissolvingPointCasterLeavesNoAtlasUntilTheRequestChanges"
             f"(fault: {fault}, creation: {creation}, managedCreation: {managed})"
-            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (111, 1, 1))
+            for fault, creation, managed in ((112, 3, 2), (112, 4, 3), (112, 5, 5), (112, 6, 6), (112, 7, 7), (111, 1, 1),
+                                             (111, 2, 2), (111, 3, 3), (114, 1, 1), (114, 2, 2))
         ),
         *(
-            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedSkinnedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4))
+            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
+            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
         ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnAdmittedMeshIsOnTheDeviceOnce(input: "{name}", images: {images}, buffers: {buffers}, '
+            f"managedSets: {managed})"
+            for name, images, buffers, managed in (("model", 4, 4, 3), ("pool", 0, 4, 0))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f"ARefusedUploadLeavesNothingAndItsRetryPublishes(kind: {kind}, fault: {fault})"
+            for kind, fault in ((0, 110), (1, 114), (2, 111), (3, 122))
+        ),
+        *(
+            "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+            f'AnUnloadWaitsForNoDeviceAndFreesBehindItsLastFrame(unloaded: "{unloaded}")'
+            for unloaded in ("skin", "texture", "upload", "burst")
+        ),
+        "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+        "PlantsThatCastGiveTheImagesOfTheirMeshBackWithItsReservation(images: 4)",
         *(
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             f"LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: {lose_device})"
@@ -1385,7 +1858,10 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
+                                  | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
+                                  | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",

@@ -102,8 +102,7 @@ void write_map_tile_row(form_writer& out, const map_tile_lists& lists, const map
                 {"tileZ", [&] { out.integer(row.coord.z); }},
                 {"deltas", [&] {
                      out.array([&] {
-                         for (const auto delta :
-                              std::span(lists.deltas).subspan(row.delta_start, sculpt_tile_side * sculpt_tile_side))
+                         for (const auto delta : std::span(lists.deltas).subspan(row.delta_start, sculpt_tile_cells))
                              out.number(delta);
                      });
                  }}});

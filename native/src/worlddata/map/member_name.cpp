@@ -1,6 +1,7 @@
 #include "member_name.hpp"
 
 #include "../common/ordinal_fold.hpp"
+#include "map_text.hpp"
 
 #include <compare>
 
@@ -13,7 +14,7 @@ unsigned char lower(char value) noexcept {
 
 std::string_view next_scalar(std::string_view& name) noexcept {
     const auto lead = static_cast<unsigned char>(name.front());
-    const auto scalar = name.substr(0, lead < 0x80 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4);
+    const auto scalar = clamped_substr(name, 0, lead < 0x80 ? 1U : lead < 0xe0 ? 2U : lead < 0xf0 ? 3U : 4U);
     name.remove_prefix(scalar.size());
     return scalar;
 }

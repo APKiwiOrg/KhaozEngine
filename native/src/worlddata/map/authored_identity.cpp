@@ -31,8 +31,13 @@ void optional_text(form_writer& out, std::optional<std::string_view> text) {
         out.null();
 }
 
-std::string project(std::string_view root, std::string_view content, std::span<const authored_patch_fact> patches,
-                    std::string_view closure, const authored_options& options) {
+struct projected_digests {
+    std::string_view root;
+    std::string_view content;
+};
+
+std::string project(projected_digests digests, std::span<const authored_patch_fact> patches, std::string_view closure,
+                    const authored_options& options) {
     auto ordered = stable_row_order(patches, [](const auto& a, const auto& b) { return key_compare(a.key, b.key); });
     const fp::FpScope scope;
     std::string buffer;
@@ -40,8 +45,8 @@ std::string project(std::string_view root, std::string_view content, std::span<c
     form_writer out(scope, buffer, member_order::written, hash);
     std::vector<form_writer::member> members{
         {"domain", [&] { out.text("kemap/native-authored/2"); }},
-        {"rootDigest", [&] { out.text(root); }},
-        {"contentDigest", [&] { out.text(content); }},
+        {"rootDigest", [&] { out.text(digests.root); }},
+        {"contentDigest", [&] { out.text(digests.content); }},
         {"patches",
          [&] {
              out.array([&] {
@@ -141,7 +146,7 @@ template <typename Result, typename Failure = refusal, typename Work> Result gua
 map_hash_result project_authored_identity(std::string_view root, std::string_view content,
                                           std::span<const authored_patch_fact> patches, std::string_view closure,
                                           const authored_options& options) noexcept {
-    return guarded<map_hash_result>([&] { return project(root, content, patches, closure, options); });
+    return guarded<map_hash_result>([&] { return project({root, content}, patches, closure, options); });
 }
 
 std::optional<refusal> validate_authored_identity(const map_root& root, const authored_options& options) noexcept {
@@ -183,7 +188,7 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
             const auto& hex = digests.emplace_back(hex_text(*bytes));
             patches.push_back({patch.data().key, hex});
         }
-        return project(*rooted, *authored, patches, closure, options);
+        return project({*rooted, *authored}, patches, closure, options);
     });
 }
 
@@ -205,7 +210,7 @@ pinned_authored_identity_result hash_pinned_map_identity(const map_root& root, s
         const auto* authored = std::get_if<std::string>(&content);
         if (authored == nullptr)
             return std::move(*std::get_if<map_tile_failure>(&content));
-        return project(*rooted, *authored, patches, closure, options);
+        return project({*rooted, *authored}, patches, closure, options);
     });
 }
 

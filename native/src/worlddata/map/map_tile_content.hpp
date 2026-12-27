@@ -1,8 +1,8 @@
 #pragma once
 
+#include "map_text.hpp"
 #include "refusal.hpp"
 
-#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -75,6 +75,7 @@ struct map_tile_player_spawn : map_tile_entity {
 };
 
 inline constexpr std::int32_t sculpt_tile_side = 32;
+inline constexpr std::size_t sculpt_tile_cells = std::size_t{sculpt_tile_side} * sculpt_tile_side;
 
 struct map_tile_sculpt {
     map_tile_coord coord;
@@ -94,8 +95,7 @@ struct map_tile_lists {
     [[nodiscard]] std::optional<std::string_view> view(map_tile_text value) const noexcept {
         if (!value.has_value())
             return std::nullopt;
-        const auto start = std::min(value.start, text.size());
-        return std::string_view(text.data() + start, std::min(value.size, text.size() - start));
+        return clamped_substr(text, value.start, value.size);
     }
 };
 

@@ -19,10 +19,13 @@ using reason = refusal_reason;
 
 std::string coordinates(map_tile_coord coord) { return std::to_string(coord.x) + '_' + std::to_string(coord.z); }
 
+// C#'s >> 4 floors a negative coordinate.
+std::int32_t shard_axis(std::int32_t tile) noexcept { return (tile / 16) - (tile % 16 < 0 ? 1 : 0); }
+
 std::filesystem::path tile_location(std::string_view directory, map_tile_coord coord, std::string_view digest) {
     auto path = std::filesystem::path(std::u8string(directory.begin(), directory.end()));
     std::string shard = "s_";
-    shard.append(coordinates({coord.x >> 4, coord.z >> 4}));
+    shard.append(coordinates({shard_axis(coord.x), shard_axis(coord.z)}));
     std::string file = "t_";
     file.append(coordinates(coord)).append(".").append(digest).append(".json");
     return path / "tiles" / shard / file;
@@ -30,7 +33,7 @@ std::filesystem::path tile_location(std::string_view directory, map_tile_coord c
 
 std::string path_text(const std::filesystem::path& path) {
     const auto utf8 = path.u8string();
-    return {reinterpret_cast<const char*>(utf8.data()), utf8.size()};
+    return {utf8.begin(), utf8.end()};
 }
 
 refusal pinned_unavailable(map_tile_coord coord, std::string_view digest, surface_patch_status status) noexcept {
@@ -75,7 +78,8 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
         return map_tile_failure{read_failure(error, coord, digest, directory, path_name, mode), {}};
     }
 
-    const std::string_view input(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    const void* data = bytes->data();
+    const std::string_view input(static_cast<const char*>(data), bytes->size());
     const bool pinned = mode == map_tile_read_mode::pinned;
     const auto read_context = pinned ? std::string_view("pinned tile") : directory;
     const auto read_path = pinned ? path_text(tile_location(read_context, coord, digest)) : path_name;

@@ -38,9 +38,8 @@ map_tile_coord coordinates(float x, float z, float size) noexcept { return {tile
 
 class tile_validator {
   public:
-    tile_validator(const map_tile_content& content, map_tile_grid grid, std::string_view source,
-                   std::string_view file) noexcept
-        : content_(content), grid_(grid), source_(source), file_(file) {}
+    tile_validator(const map_tile_content& content, map_tile_grid grid, map_tile_origin origin) noexcept
+        : content_(content), grid_(grid), origin_(origin) {}
 
     map_tile_findings collect() {
         const auto& lists = content_.lists;
@@ -57,7 +56,7 @@ class tile_validator {
         sculpt();
         if (entries_.empty())
             return {};
-        return {content_.coord, source_, file_, std::move(entries_), std::move(ids_), count_};
+        return {content_.coord, origin_, std::move(entries_), std::move(ids_), count_};
     }
 
   private:
@@ -116,7 +115,7 @@ class tile_validator {
             return;
         if (id) {
             // The extra byte preserves UTF-8 truncation at refusal_text's boundary.
-            const auto prefix = id->substr(0, refusal_text::capacity + 1);
+            const auto prefix = clamped_substr(*id, 0, refusal_text::capacity + 1);
             finding.id_start = ids_.size();
             finding.id_size = static_cast<std::uint16_t>(prefix.size());
             ids_.append(prefix);
@@ -128,8 +127,7 @@ class tile_validator {
 
     const map_tile_content& content_;
     map_tile_grid grid_;
-    std::string_view source_;
-    std::string_view file_;
+    map_tile_origin origin_;
     std::vector<map_tile_finding_row> entries_;
     std::size_t count_ = 0;
     std::string ids_;
@@ -152,7 +150,7 @@ map_tile_validation validate_map_tile(const map_tile_content& content, map_tile_
                                       std::string_view file) noexcept {
     try {
         const fp::FpScope scope;
-        return tile_validator(content, grid, source, file).collect();
+        return tile_validator(content, grid, {source, file}).collect();
     } catch (const refusal_error& error) {
         return error.detail;
     } catch (const std::bad_alloc&) {

@@ -10,7 +10,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-enum class text_part { token, quoted, line_comment, block_comment };
+enum class text_part : std::uint8_t { token, quoted, line_comment, block_comment };
 
 refusal syntax_refusal(std::string_view before) noexcept {
     auto part = text_part::token;

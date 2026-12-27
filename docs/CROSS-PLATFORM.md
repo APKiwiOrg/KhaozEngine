@@ -2935,7 +2935,7 @@ first attempt. Merge groups use their head SHA. Reruns and pushes to main each u
 | `cross-platform-gpu.yml` | 18:00 | Full GPU suites on Metal, Direct3D 11 and Vulkan, including Vulkan sync validation |
 | `foliage-conformance.yml` | 18:17 | One Release build of the MapDoc and Render test roots per OS. Both conformance filters must execute and pass every test on Linux, macOS and Windows |
 | `terrain-format.yml` | 18:34 | One Release build per OS followed by the committed terrain certificate fixture on Linux, macOS and Windows |
-| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows |
+| `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows. Then the tests of the output streams, the console, the crash file, the window code and the start of a game, which have Windows code of their own that the Linux product suite never runs. Each must execute and pass |
 
 ## Authoring shaders that pass on all three backends
 

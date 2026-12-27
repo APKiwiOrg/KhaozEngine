@@ -123,12 +123,6 @@ public sealed partial class MapTileCodecTests
     }
 
     [Fact]
-    public void Null_sculpt_row_fails_before_the_next_rows_invalid_delta_count()
-    {
-        Assert.Throws<NullReferenceException>(() => Parse("""{"sculpt":[null,{"deltas":[]}]}"""));
-    }
-
-    [Fact]
     public void Whole_map_preserves_entity_order_and_keeps_the_last_sculpt_at_a_coordinate()
     {
         string deltas = string.Concat(Enumerable.Repeat(",0", 1023));

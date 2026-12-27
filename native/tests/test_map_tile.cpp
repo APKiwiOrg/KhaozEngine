@@ -143,6 +143,7 @@ TEST_CASE("a tile reports the first refusal from its syntax schema value and scu
         {R"({"sculpt":[{"deltas":[0]}],"spawns":[{"enabled":"no"}]})", reason::schema_malformed, "$.spawns[0].enabled"},
         {R"({"sculpt":[{"deltas":[0]}]})", reason::schema_malformed, "$.sculpt[0].deltas"},
         {R"({"sculpt":[{"deltas":null}]})", reason::schema_malformed, "$.sculpt[0].deltas"},
+        {R"({"sculpt":null})", reason::schema_malformed, ""},
         {R"({"sculpt":[null,{"deltas":[]}]})", reason::schema_malformed, ""},
         {R"({"placements":[{"numericId":"\uD800"}]})", reason::schema_malformed, ""},
         {R"({"placements":[{"numericId":"0"}]})", reason::value_outside_range, "$"},

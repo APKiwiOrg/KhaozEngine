@@ -1,5 +1,6 @@
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
+#include "worlddata/map/world_hash.hpp"
 
 #include <doctest/doctest.h>
 
@@ -54,6 +55,26 @@ TEST_CASE("authored identity projects the verified facts in managed key and prop
     CHECK(std::get<std::string>(actual) == std::get<std::string>(expected));
 }
 
+TEST_CASE("authored identity takes embedded patches by surface, Z, then X") {
+    const std::string patch =
+        R"("slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,)"
+        R"("heights":"AAAAAAAAAAAAAAAAAAAAAA==","cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=",)"
+        R"("cornerDependencies":[],"edgeSubdivisions":[],"records":[]})";
+    const auto document =
+        root(std::string(R"({"formatVersion":9,"id":"test","tileSize":17,)") +
+             R"("bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},)"
+             R"("playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},)"
+             R"("resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2",)"
+             R"("surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)"
+             R"("heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},)"
+             R"("role":"SupportFloor","presencePolicy":"Native","semanticSha256":")" +
+             std::string(64, 'a') + R"("}],"surfacePatches":[{"key":{"surfaceId":"a","slotX":"1",)" + patch +
+             R"(,{"key":{"surfaceId":"a","slotX":"0",)" + patch + "]}");
+    const auto identity = hash_map_document_identity(*document, closure, options);
+    REQUIRE(std::holds_alternative<std::string>(identity));
+    CHECK(std::get<std::string>(identity) == "3b75199a93090895668aee04788b68e6a5232bf091c7ad1ac3da8afb03fccd25");
+}
+
 TEST_CASE("authored identity refuses resolver metadata before options and identifies the first invalid option") {
     const auto no_resolver = root(R"({"formatVersion":9})");
     const auto absent = validate_authored_identity(*no_resolver, {});
@@ -103,6 +124,39 @@ TEST_CASE("authored identity refuses resolver metadata before options and identi
     CHECK(hash->reason == refusal_reason::schema_value_required);
     CHECK(hash->field_path().view() == "OptionsHash");
     CHECK_FALSE(hash->has(refusal_field::actual_text));
+}
+
+TEST_CASE("whole identity refuses indexed unloaded tiles before resolver validation") {
+    const std::string hash(64, 'a');
+    const auto read_manifest = [&](std::string_view text) {
+        auto result = read_map_root(text, {root_form::manifest, {}});
+        REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(result));
+        return std::get<std::shared_ptr<const map_root>>(result);
+    };
+    const auto partial =
+        read_manifest(R"({"formatVersion":9,"id":"partial","tiles":[{"x":0,"z":0,"hash":")" + hash + "\"}]}");
+    const auto identity = hash_map_document_identity(*partial, closure, {});
+    REQUIRE(std::holds_alternative<refusal>(identity));
+    const auto& error = std::get<refusal>(identity);
+    CHECK(error.reason == refusal_reason::complete_document_required);
+    CHECK(error.document_id().view() == "partial");
+    CHECK(error.operation().view() == "ComputeWholeAuthoredIdentity");
+    CHECK_FALSE(error.has(refusal_field::field_path));
+
+    const auto expected = hash_map_world(*partial, root_form::manifest);
+    const auto actual = hash_map_world(*partial, root_form::document);
+    REQUIRE(std::holds_alternative<std::string>(expected));
+    REQUIRE(std::holds_alternative<std::string>(actual));
+    CHECK(std::get<std::string>(actual) == std::get<std::string>(expected));
+
+    const auto empty = read_manifest(R"({"formatVersion":9,"id":"partial","tiles":[],
+        "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2"})");
+    const auto content = hash_map_document_content(*partial);
+    const auto empty_content = hash_map_document_content(*empty);
+    REQUIRE(std::holds_alternative<std::string>(content));
+    REQUIRE(std::holds_alternative<std::string>(empty_content));
+    CHECK(std::get<std::string>(content) == std::get<std::string>(empty_content));
+    CHECK(std::holds_alternative<std::string>(hash_map_document_identity(*empty, closure, options)));
 }
 
 TEST_SUITE_END();

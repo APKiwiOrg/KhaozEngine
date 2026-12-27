@@ -3313,9 +3313,9 @@ tiles ordered by (z, x). The refusal of a tile that a manifest lists twice names
 `root_options::source_directory`, which the caller passes normalized as C# does. `member` gives the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
-byte for byte. Instead of a digest there is a reason when a block has no reader yet (`water`,
-`prefabs`, `buildingIntent`, `nativeResourceTransforms`, `foliage`) or a value is one that C# cannot
-write. An empty text never stands for a missing digest.
+byte for byte. An unread block such as `foliage` or a value C# cannot write leaves a
+reason in place of the digest. If preparing the canonical input refuses, the digest
+carries that typed refusal.
 
 `root_options::feature_types` names the terrain features the game registers, the engine's four when it
 is empty. A feature of the game's own is copied as the file has it and `unknown_feature` says so. Its
@@ -3379,7 +3379,9 @@ input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadA
 The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
 delta counts in that order. It keeps binary32 values as read, including negative zero and
 subnormals. Invalid JSON has the authored line and byte position. A wrong value
-has no position because C# counts it in its normalized DTO copy.
+has no position because C# counts it in its normalized DTO copy. C# fails on `"sculpt": null` and
+`"sculpt": [null]` with a bare exception and no refusal
+([#2379](https://github.com/APKiwiOrg/KhaozEngine/issues/2379)), and the C++ reader refuses both.
 
 In a whole-map file the same record codec reads the members retained by `map_root`.
 The terrain override converter recognizes exact member names and keeps the last sculpt
@@ -3395,7 +3397,9 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once and checks the size on that handle against the 64 MiB budget.
+a file once and checks the size on that handle against the 64 MiB budget. Like .NET, it resolves
+the dot segments of the directory by text before it opens the file, and a refusal keeps the
+path as given.
 A checked read validates the tile and can opt into canonical digest verification.
 A pinned read always verifies the canonical digest before the identity checks.
 Pinned content and identity retain the ordered tile findings. Only the outer
@@ -3411,8 +3415,9 @@ display names omitted, and refuses the first duplicate within each record kind.
 
 The authored identity combines the native root digest, authored content digest, patch digests
 in key order, a caller-supplied asset closure hash, and resolver and builder options. Pinned
-reads take verified patch facts from their caller. This is the identity of a map that has
-been read, before whole-document validation.
+reads take verified patch facts from their caller. Whole authored identity refuses an
+unloaded tile index before evaluating resolver or builder options. A manifest without
+tile entries is complete. The world hash uses the index when tiles are unloaded.
 
 For F encoded bytes, the tile parser's requested heap is bounded by 8,192 F + 128 KiB
 on the supported Release libraries. The decoder's temporary strings and retained text
@@ -3425,7 +3430,8 @@ identifiers and a copy of the ID capped at 193 bytes. The first finding is the t
 refusal, and the others materialize on request in managed order. The requested
 validation heap is bounded by a further 96 F + 4 KiB, including the duplicate sets,
 owned ID bytes and both buffers during growth. The allocation suite
-checks full invalid tiles and injects failure in tile parsing, validation and digesting.
+checks full invalid tiles and injects failure in tile parsing, validation and digesting, in the
+tile storage, the split of a world into tiles, the content digest and both identities.
 
 The seeded trace compares authored-order fields, tile and world hashes, the content
 digest and the authored identity projection. For each file form it covers 1,000 valid

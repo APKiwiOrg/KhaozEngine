@@ -151,6 +151,12 @@ std::optional<refusal> validate_authored_identity(const map_root& root, const au
 authored_identity_result hash_map_document_identity(const map_root& root, std::string_view closure,
                                                     const authored_options& options) noexcept {
     return guarded<authored_identity_result>([&]() -> authored_identity_result {
+        if (!root.tiles().empty()) {
+            refusal error(reason::complete_document_required);
+            if (root.id())
+                error.document_id(std::string_view(*root.id()));
+            return error.operation("ComputeWholeAuthoredIdentity");
+        }
         if (auto invalid = validate(root, options))
             return *invalid;
         const auto& digest = root.native_digest();

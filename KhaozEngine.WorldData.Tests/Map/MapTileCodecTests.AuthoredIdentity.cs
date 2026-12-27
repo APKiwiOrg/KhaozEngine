@@ -15,6 +15,33 @@ public sealed partial class MapTileCodecTests
     static readonly MapResolveOptions IdentityOptions = new("headless", 3, "options", 2);
 
     [Fact]
+    public void Whole_identity_refuses_unloaded_tiles_before_resolver_validation()
+    {
+        var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory));
+        var doc = new MapDocument { Id = "partial" };
+        doc.Tiles = new MapTileIndex(doc.TileSize, MapDocumentHash.SchemeVersion, null,
+            [new(new(0, 0), new string('a', 64), Loaded: false)]);
+        var refused = Assert.Throws<MapDocumentException>(() =>
+            MapAuthoredIdentityV2.Compute(doc, closure, new("", 0, null!, 1)));
+
+        Assert.Equal(MapDocumentRefusal.CompleteDocumentRequired, refused.Reason);
+        Assert.Equal("partial", refused.DocumentId);
+        Assert.Equal("ComputeWholeAuthoredIdentity", refused.Operation);
+        Assert.Null(refused.FieldPath);
+        Assert.Equal(MapDocumentHash.Compose(MapDocumentHash.OfManifest(doc), doc.Tiles.Entries), MapDocumentHash.OfWorld(doc));
+        Assert.Equal(MapAuthoredContentDigest.Compute(new MapDocument()), MapAuthoredContentDigest.Compute(doc));
+
+        doc = MapDocumentFile.LoadText("""
+            {"formatVersion":9,"id":"partial","bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2"}
+            """);
+        string whole = MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions);
+        doc.Tiles = new MapTileIndex(doc.TileSize, MapDocumentHash.SchemeVersion, null, []);
+        Assert.Equal(whole, MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions));
+    }
+
+    [Fact]
     public void Authored_identity_projection_orders_keys_by_UTF16_then_Z_then_X()
     {
         KeyValuePair<MapPatchKey, string>[] patches =
@@ -26,6 +53,29 @@ public sealed partial class MapTileCodecTests
         var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory));
         Assert.Equal("48229ce49cde13e951788753cc2c6e7696babc6512e86ceaf6afb5bd7f3d3329",
             MapAuthoredIdentityProjection.Compute("root", "content", patches, closure, IdentityOptions));
+    }
+
+    [Fact]
+    public void Authored_identity_takes_embedded_patches_by_surface_Z_then_X()
+    {
+        const string patch = """
+            "slotZ":"0"},"cellMinX":0,"cellMinZ":0,"width":1,"depth":1,"heights":"AAAAAAAAAAAAAAAAAAAAAA==",
+            "cells":"AAAAAAAAAAA=","presence":"AQAAAAAAAAA=","cornerDependencies":[],"edgeSubdivisions":[],"records":[]}
+            """;
+        var doc = MapDocumentFile.LoadText("""
+            {"formatVersion":9,"id":"test","tileSize":17,
+             "bounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "playableBounds":{"minX":-8,"minZ":-8,"maxX":8,"maxZ":8},
+             "resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2",
+             "surfaces":[{"id":"a","frame":{"cellUnitMetres":{"numerator":1,"denominator":1},
+             "heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},
+             "role":"SupportFloor","presencePolicy":"Native",
+             "semanticSha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}],
+             "surfacePatches":[{"key":{"surfaceId":"a","slotX":"1",
+            """ + patch + """,{"key":{"surfaceId":"a","slotX":"0",""" + patch + "]}");
+        var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(AppContext.BaseDirectory));
+        Assert.Equal("3b75199a93090895668aee04788b68e6a5232bf091c7ad1ac3da8afb03fccd25",
+            MapAuthoredIdentityV2.Compute(doc, closure, IdentityOptions));
     }
 
     [Fact]

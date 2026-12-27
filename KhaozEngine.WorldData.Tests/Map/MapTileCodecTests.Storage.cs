@@ -28,12 +28,16 @@ public sealed partial class MapTileCodecTests
             var accepted = MapTileFile.Read(directory, coord, stale, new(), 17, 0.5f);
             var checkedError = Assert.Throws<MapDocumentException>(() =>
                 MapTileFile.Read(directory, coord, stale, new() { VerifyTileHashes = true }, 17, 0.5f));
+            var dotted = Assert.Throws<MapDocumentException>(() =>
+                MapTileFile.Read(directory + "/absent/..", coord, stale, new() { VerifyTileHashes = true }, 17, 0.5f));
             var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(directory));
             var pinnedError = Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(directory).IdentityContentDigest(closure));
 
             Assert.Equal("changed", Assert.Single(accepted.Spawns).Id);
             Assert.Equal(MapDocumentRefusal.DigestMismatch, checkedError.Reason);
             Assert.Equal("tile lists", checkedError.DigestKind);
+            Assert.Equal(MapDocumentRefusal.DigestMismatch, dotted.Reason);
+            Assert.Contains("/absent/..", dotted.Path);
             Assert.Equal(MapDocumentRefusal.DigestMismatch, pinnedError.Reason);
             Assert.Equal("tile content", pinnedError.DigestKind);
             Assert.Equal(stale, pinnedError.ExpectedHash);

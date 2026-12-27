@@ -10,7 +10,7 @@
 namespace khaoz::worlddata::map {
 
 enum class refusal_reason : std::uint16_t {
-#define KHAOZ_MAP_REFUSAL(managed, name, number) name = number,
+#define KHAOZ_MAP_REFUSAL(managed, name, number) name = (number),
 #include "refusal_reasons.inc"
 #undef KHAOZ_MAP_REFUSAL
     out_of_memory = std::numeric_limits<std::uint16_t>::max(),
@@ -36,7 +36,7 @@ class refusal_text {
                 --count;
         }
         if (count != 0)
-            std::copy_n(value.data(), count, bytes_.data());
+            std::copy_n(value.begin(), count, bytes_.begin());
         size_ = static_cast<std::uint8_t>(count);
     }
 

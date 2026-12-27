@@ -30,19 +30,38 @@
     ]
   },
   {
+    "suite": "Vulkan candidate waits",
+    "reason": "the managed row opens the managed Vulkan backend, and the loader hides MoltenVK from it",
+    "failures": {
+      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: \"managed\")": "VK_ERROR_INCOMPATIBLE_DRIVER"
+    }
+  },
+  {
     "suite": "Vulkan renderer",
     "reason": "MoltenVK renders these goldens outside their tolerance, with the managed renderer as well",
     "failures": {
+      "KhaozEngine.Tests.Gpu.NativeRendererDebugEffectsTests.FillsMatchManagedAndGolden(fixture: \"Golden3D_FilledOverlay\")": "golden 'scene3d_fill' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererDecalTests.DecalSnapshotMatchesManagedAndGolden(fixture: \"Golden3D_GroundDecals\", label: \"telegraph_ground\")": "golden 'telegraph_ground' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererDecalTests.DecalSnapshotMatchesManagedAndGolden(fixture: \"Golden3D_TelegraphModern\", label: \"telegraph_modern\")": "golden 'telegraph_modern' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden3D_FixedAsymmetricScene\")": "golden 'scene3d' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden3D_TexturedMesh\")": "golden 'scene3d_textured' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererFirstFrameTests.P1SceneMatchesGolden(name: \"Golden_AtmosphereOffMatchesExistingScene\")": "golden 'scene3d' regressed",
-      "KhaozEngine.Tests.Gpu.NativeRendererGroundTests.GroundFixturesHoldOnNative(fixture: \"terrain from above\")": "golden 'scene3d_splat' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererGroundTests.GroundFixturesHoldOnNative(fixture: \"steep wall\")": "golden 'tileworld_steep_wall' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererGroundTests.GroundFixturesHoldOnNative(fixture: \"terrain at a distance\")": "golden 'scene3d_splat_distance' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererGroundTests.GroundFixturesHoldOnNative(fixture: \"terrain from above\")": "golden 'scene3d_splat' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererGroundTests.GroundFixturesHoldOnNative(fixture: \"tile world with checkers\")": "golden 'tileworld_textured' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererHighlightTests.SkinnedOutlineFixturesHoldOnNative(fixture: \"golden\", gpuSkinning: False)": "golden 'skinned_target_outline_cpu' regressed",
+      "KhaozEngine.Tests.Gpu.NativeRendererHighlightTests.SkinnedOutlineFixturesHoldOnNative(fixture: \"golden\", gpuSkinning: True)": "golden 'skinned_target_outline_gpu' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererMaterialTests.GrazingGroundMatchesManaged(anisotropy: 16)": "golden 'scene3d_material_anisotropy' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererOutputTests.OutputRouteMatchesManagedPixels(fixture: \"Golden3D_HdrOff_MatchesLegacyChain\", label: \"scene3d_hdr_off\", samples: 1)": "golden 'scene3d_hdr_off' regressed",
       "KhaozEngine.Tests.Gpu.NativeRendererResolveTests.TemporalGoldensMatchBothRenderers(golden: \"temporal_mipbias_checker_performance\")": "golden 'temporal_mipbias_checker_performance' regressed"
+    }
+  },
+  {
+    "suite": "Vulkan renderer",
+    "reason": "on MoltenVK the ground under a cut prop has other bytes than ground drawn without one, with the managed renderer as well",
+    "failures": {
+      "KhaozEngine.Tests.Gpu.NativeRendererInteriorCutTests.InteriorFixturesHoldOnNative(fixture: \"tile world\")": "Assert.True() Failure"
     }
   },
   {

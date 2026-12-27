@@ -1,1 +1,429 @@
 materials
+built material-models/material-channels.glb
+parts 13
+0 base=70:9f06efc79ec35204 normal=70:50bc2dad1b57e1e0 mr=70:5c1afa8542044981 emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=70:9f06efc79ec35204 normal=70:50bc2dad1b57e1e0 mr=70:5c1afa8542044981 emissive=70:820dfa13e286080a cutoff=00000000 factor=3fa00000 3f200000 3e800000
+2 base=70:9f06efc79ec35204 normal=70:50bc2dad1b57e1e0 mr=70:5c1afa8542044981 emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=70:9f06efc79ec35204 normal=70:50bc2dad1b57e1e0 mr=70:5c1afa8542044981 emissive=- cutoff=00000000 factor=80000000 00000000 00000000
+4 base=- normal=70:50bc2dad1b57e1e0 mr=- emissive=70:820dfa13e286080a cutoff=00000000 factor=3dcccccd 3e4ccccd 3e99999a
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=70:9f06efc79ec35204 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=70:9f06efc79ec35204 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=70:9f06efc79ec35204 normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+9 base=70:9f06efc79ec35204 normal=- mr=- emissive=- cutoff=3e800000 factor=00000000 00000000 00000000
+10 base=70:9f06efc79ec35204 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+11 base=- normal=- mr=- emissive=- cutoff=00000000 factor=3ea8f5c3 3f28f5c3 3f7d70a4
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=70:9f06efc79ec35204 normal=70:50bc2dad1b57e1e0 mr=70:5c1afa8542044981 emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built material-models/material-images.glb
+parts 8
+0 base=70:0d760da140dfea6f normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=70:ddf0cc4c278a6328 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=70:ba504433552e5640 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=70:e49c005f4811f79a normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=material-models/material-texture.png:70:255871f575aaaae6 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=material-models/files/wood%20a.png:70:8b345af10b88a7ef normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=textures/white-pixel.png:69:bc06f3d3c6c0e1b2 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=material-models/material-texture.png:70:255871f575aaaae6 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=70:0d760da140dfea6f normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built material-models/material-invalid.glb
+# strict load refused: ModelException
+parts 17
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=12:34da3626506b986c normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=12:af183a412e760116 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=12:d08b42b3f5cd2d62 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=12:71474f03a4c10cd2 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=48:b9c3d0ebceb1cdd6 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+9 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+10 base=48:1f252bfcd90a2452 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+11 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+12 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+13 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+14 base=48:7e575f8750a2f932 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+15 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+16 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 2 base=12:34da3626506b986c normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built material-models/material-overrides.glb
+parts 9
+0 base=70:6340982904775cd9 normal=70:7116151cb50af154 mr=70:894d6b41f2eddf28 emissive=70:686ab74866e9a288 cutoff=00000000 factor=3f800000 3f800000 3f800000
+1 base=70:7116151cb50af154 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=70:894d6b41f2eddf28 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=70:686ab74866e9a288 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=70:c47feb4b5f4c4a37 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=70:183bb51bf75f8e2f normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=70:2b00619ddbaedfaf normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=70:395ff8910a1f44eb normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=70:6340982904775cd9 normal=70:7116151cb50af154 mr=70:894d6b41f2eddf28 emissive=70:686ab74866e9a288 cutoff=00000000 factor=3f800000 3f800000 3f800000
+built material-models/material-single.glb
+parts 2
+3 base=70:98471f99d2d01c42 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 2 base=70:b3abe2956fbac5dd normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built material-models/material-skinned.glb
+parts 3
+0 base=70:894d6b41f2eddf28 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=70:f6c8b21ab7d91d4f normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=70:5a053410678194e9 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+2 base=70:f6c8b21ab7d91d4f normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=70:5a053410678194e9 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 0 base=70:894d6b41f2eddf28 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built material-models/material-untextured.glb
+parts 2
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=3f400000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 1 base=- normal=- mr=- emissive=- cutoff=3f400000 factor=00000000 00000000 00000000
+built models/cubic.glb
+parts NoTriangles
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/external-image.glb
+parts 1
+0 base=textures/white%2Dpixel.png:69:bc06f3d3c6c0e1b2 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=textures/white%2Dpixel.png:69:bc06f3d3c6c0e1b2 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-colors.glb
+parts 3
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-modes.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-placement.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-quantized.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-unused-node.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/geometry-vec3-tangents.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/indices-u32.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/normalised.glb
+parts NoTriangles
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built models/numbers.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=3d4ccccd 3e2aaaab 3e800001
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=3d4ccccd 3e2aaaab 3e800001
+built models/sparse.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/clips-pointer-missing.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/clips-pointer.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/clips.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-17.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-300.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-40.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-fallback.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-heap.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-reflection.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skeleton-small-scales.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skin-different-skins.glb
+parts 3
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 3
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+built skin-models/skin-float.glb
+parts 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+built skin-models/skin-no-node-skin.glb
+parts 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+built skin-models/skin-sparse-binds.glb
+parts 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 1
+- base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single - base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+built skin-models/skin-u16.glb
+parts 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+built skin-models/skin-u8.glb
+parts 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+built skin-models/skin-zero.glb
+parts 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 2
+1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 1 base=- normal=- mr=- emissive=- cutoff=3f000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Render3D/assets/asteroid.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Render3D/assets/testmodel.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/bell_tower.glb
+parts 10
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+9 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/blacksmith.glb
+parts 8
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/house_1.glb
+parts 9
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/house_2.glb
+parts 9
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+7 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+8 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/house_3.glb
+parts 5
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/inn.glb
+parts 7
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+5 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+6 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/buildings/well.glb
+parts 5
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+3 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+4 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/character/Player.glb
+parts 3
+0 base=791732:9734eb9d13288c12 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=35958:2980107c913ed732 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=650601:06e62b332c11cde2 normal=1401442:0f0c1dae3a52ec90 mr=846337:335b39635e52385e emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned 3
+0 base=791732:9734eb9d13288c12 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=35958:2980107c913ed732 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+2 base=650601:06e62b332c11cde2 normal=1401442:0f0c1dae3a52ec90 mr=846337:335b39635e52385e emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+single 0 base=791732:9734eb9d13288c12 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_ceiling.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_doorframe.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_floor.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_landing.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_stair.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/dungeon/dungeon_wall.glb
+parts 1
+0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=- normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/oak_a.glb
+parts 2
+0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+1 base=125629:75760809f2745cf9 normal=- mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/oak_b.glb
+parts 2
+0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+1 base=125629:75760809f2745cf9 normal=- mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/pine_a.glb
+parts 2
+0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+1 base=52703:7f2c2ce4160d78b3 normal=- mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/pine_b.glb
+parts 2
+0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+1 base=52703:7f2c2ce4160d78b3 normal=- mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/pine_c.glb
+parts 2
+0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+1 base=52703:7f2c2ce4160d78b3 normal=- mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=188456:8a27aa2bf63b536d normal=255870:8d6c068f317925f1 mr=- emissive=- cutoff=3e4ccccd factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/rock_a.glb
+parts 1
+0 base=394306:113b44e9c45b9eaf normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=394306:113b44e9c45b9eaf normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/rock_b.glb
+parts 1
+0 base=394306:113b44e9c45b9eaf normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=394306:113b44e9c45b9eaf normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+repo KhaozEngine.Showcase/assets/props/signpost.glb
+parts 2
+0 base=405:f016253b7e90d0b0 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+1 base=305:8189fb537a5fe1e3 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000
+skinned NoSkinnedMesh
+single 0 base=405:f016253b7e90d0b0 normal=- mr=- emissive=- cutoff=00000000 factor=00000000 00000000 00000000

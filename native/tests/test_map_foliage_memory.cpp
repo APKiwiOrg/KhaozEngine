@@ -24,7 +24,7 @@ namespace counted = khaoz::test;
 // Each list entry owns at least two source bytes. Reserves and vector growth take at most 96N,
 // text 80N, validation and pack indexes 32N, and growing decoded density 8N.
 constexpr std::size_t bytes_per_input_byte = 216;
-constexpr std::size_t fixed_bytes = 64 * 1024;
+constexpr std::size_t fixed_bytes = 65'536;
 
 static_assert(sizeof(foliage::stored_chunk) + sizeof(foliage::chunk) + sizeof(foliage::coord) +
                   sizeof(std::string_view) <=

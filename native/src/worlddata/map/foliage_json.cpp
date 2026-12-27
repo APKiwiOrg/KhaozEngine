@@ -35,11 +35,11 @@ bool writes_plain(char ch) {
            std::string_view("\"&'+<>`\\").find(ch) == std::string_view::npos;
 }
 
-wide_integer power_of_five(int exponent) noexcept {
+wide_integer power_of_five(unsigned exponent) noexcept {
     wide_integer result(1);
     wide_integer factor(5);
     while (exponent != 0) {
-        if ((exponent & 1) != 0)
+        if ((exponent & 1U) != 0)
             result = result * factor;
         exponent >>= 1;
         if (exponent != 0)
@@ -55,7 +55,7 @@ struct decimal_midpoint {
 
 decimal_midpoint midpoint_of(std::int64_t odd_mantissa, int binary_exponent) noexcept {
     if (binary_exponent < 0)
-        return {wide_integer(odd_mantissa) * power_of_five(-binary_exponent), binary_exponent};
+        return {wide_integer(odd_mantissa) * power_of_five(static_cast<unsigned>(-binary_exponent)), binary_exponent};
     int exponent = 0;
     while (binary_exponent > 0 && odd_mantissa % 5 == 0) {
         odd_mantissa /= 5;
@@ -88,16 +88,16 @@ wide_integer decimal_digits(std::string_view significant) noexcept {
 
 // Utf8Parser counts fractional leading zeros when marking its digit buffer's discarded tail.
 // https://github.com/dotnet/runtime/blob/v10.0.0/src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Utf8Parser/Utf8Parser.Number.cs
-template <typename Float> Float managed_midpoint(std::string_view token, Float nearest) noexcept {
+template <typename Float> Float managed_midpoint(std::string_view token, Float nearest) {
     constexpr bool single = std::is_same_v<Float, float>;
     constexpr std::size_t buffer_digits = single ? 113 : 768;
-    constexpr int fraction_bits = single ? 23 : 52;
+    constexpr unsigned fraction_bits = single ? 23U : 52U;
     constexpr int exponent_bias = single ? 127 : 1023;
     using bit_type = std::conditional_t<single, std::uint32_t, std::uint64_t>;
     constexpr auto sign_bit = bit_type{1} << (sizeof(bit_type) * 8 - 1);
     constexpr auto implicit_bit = bit_type{1} << fraction_bits;
     const auto bits = std::bit_cast<bit_type>(nearest);
-    if ((bits & 1) != 0 || token.size() <= buffer_digits)
+    if ((bits & bit_type{1}) != 0 || token.size() <= buffer_digits)
         return nearest;
     if (token.starts_with('-'))
         token.remove_prefix(1);
@@ -118,7 +118,8 @@ template <typename Float> Float managed_midpoint(std::string_view token, Float n
     const auto fraction = magnitude & (implicit_bit - 1);
     const auto significand = exponent_field == 0 ? fraction : fraction + implicit_bit;
     const auto odd = 2 * static_cast<std::int64_t>(significand) + 1;
-    const auto midpoint = midpoint_of(odd, std::max(exponent_field, 1) - exponent_bias - fraction_bits - 1);
+    const auto midpoint =
+        midpoint_of(odd, std::max(exponent_field, 1) - exponent_bias - static_cast<int>(fraction_bits) - 1);
 
     const auto fraction_places = point == std::string_view::npos ? 0 : mantissa.size() - point - 1;
     const auto trailing_zeros = mantissa.size() - last - 1 - (point != std::string_view::npos && point > last);

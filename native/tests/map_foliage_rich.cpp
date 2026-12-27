@@ -73,7 +73,7 @@ void materials(fields& row, dice& roll) {
     auto allowed = std::vector<tree>{};
     auto declared = std::vector<tree>{};
     for (std::size_t i = 0, count = roll.below(4); i < count; ++i) {
-        const auto material = static_cast<std::int64_t>(1 + i * 72);
+        const auto material = 1 + static_cast<std::int64_t>(i) * 72;
         declared.push_back(object({{"resourceId", text(pick(roll, ids))},
                                    {"kind", text(roll.below(2) == 0 ? "Water" : "Ordinary")},
                                    {"id", number(material)}}));
@@ -217,6 +217,7 @@ map_trace::tree rich(std::uint32_t seed, bool stored) {
     std::vector<map_trace::tree> packs;
     std::vector<map_trace::tree> layers;
     const auto count = seed % 16 == 0 ? 0 : 1 + roll.below(3);
+    layers.reserve(count);
     for (std::size_t i = 0; i < count; ++i)
         layers.push_back(make_layer(roll, i, stored ? &packs : nullptr));
     map_trace::shuffle(roll, layers);

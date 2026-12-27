@@ -120,6 +120,33 @@ public sealed class MapFoliageCodecTests
         Compare("foliage-rich-groups.tsv", groups.ToString());
     }
 
+    [Fact]
+    public void ProductionSectionByteCeilingAdmitsItsExactSize()
+    {
+        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE") is not null) return;
+        const int limit = (int)MapFoliagePayloadLimits.MaxUtf8Bytes;
+        var bytes = new byte[limit + 1];
+        System.Array.Fill(bytes, (byte)'a');
+        "{\"payloadVersion\":1,\"layers\":[],\"padding\":\""u8.CopyTo(bytes);
+        foreach (int extra in new[] { 0, 1 })
+        {
+            int length = limit + extra;
+            bytes[length - 2] = (byte)'"';
+            bytes[length - 1] = (byte)'}';
+            using JsonDocument json = JsonDocument.Parse(bytes.AsMemory(0, length));
+            var error = Assert.Throws<MapDocumentException>(() => MapFoliageJson.Read(json.RootElement));
+            bytes[length - 2] = (byte)'a';
+            bytes[length - 1] = (byte)'a';
+            if (extra == 0) Assert.Equal(MapDocumentRefusal.SchemaMemberUnknown, error.Reason);
+            else
+            {
+                Assert.Equal(MapDocumentRefusal.FoliageSectionByteLimitExceeded, error.Reason);
+                Assert.Equal(length, error.ActualByteCount);
+                Assert.Equal(limit, error.Limit);
+            }
+        }
+    }
+
     static (MapFoliageSet Set, MapFoliageStorageIndex? Index) Read(JsonElement value, bool stored)
     {
         if (stored) return MapFoliageStorage.ReadManifest(value);

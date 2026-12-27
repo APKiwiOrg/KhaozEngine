@@ -192,23 +192,29 @@ TEST_CASE("seeded foliage roots and shared damages agree with the managed loader
         full.open(*path, std::ios::binary);
     for (bool stored : {false, true}) {
         const std::string_view form = stored ? "stored" : "inline";
-        const auto run = [&](std::string_view kind, std::uint32_t start, std::uint32_t count, int edits, int bytes) {
+        struct trace_group {
+            std::uint32_t start;
+            std::uint32_t count;
+            int edits = 0;
+            std::optional<map_trace::byte_damage> byte_kind = std::nullopt;
+        };
+        const auto run = [&](std::string_view kind, trace_group group) {
             std::string name(form);
             name.append("/").append(kind);
             std::string all;
             std::uint32_t accepted = 0;
-            for (std::uint32_t index = 0; index < count; ++index) {
-                const auto seed = start + index;
+            for (std::uint32_t index = 0; index < group.count; ++index) {
+                const auto seed = group.start + index;
                 auto tree = map_foliage_cases::rich(seed, stored);
                 map_trace::dice roll{seed + 0x72b9c5a7U};
-                if (bytes < 0) {
-                    for (int edit = 0; edit < edits; ++edit)
+                if (!group.byte_kind) {
+                    for (int edit = 0; edit < group.edits; ++edit)
                         map_trace::damage_member(tree, roll, "layers");
                 }
                 auto text = map_trace::serialize(tree);
-                if (bytes >= 0) {
-                    for (int edit = 0; edit < edits; ++edit)
-                        map_trace::damage_bytes(text, roll, static_cast<map_trace::byte_damage>(bytes));
+                if (const auto bytes = group.byte_kind) {
+                    for (int edit = 0; edit < group.edits; ++edit)
+                        map_trace::damage_bytes(text, roll, *bytes);
                 }
                 const auto answer = root_answer(map_foliage_cases::whole_root(text, stored), stored);
                 accepted += answer.starts_with('D');
@@ -220,32 +226,67 @@ TEST_CASE("seeded foliage roots and shared damages agree with the managed loader
                 if (full.is_open())
                     full << name << '\t' << line;
             }
-            if (edits == 0)
-                CHECK(accepted == count);
+            if (group.edits == 0)
+                CHECK(accepted == group.count);
             groups.append(name)
                 .append("\t")
-                .append(std::to_string(count))
+                .append(std::to_string(group.count))
                 .append("\t")
                 .append(std::to_string(accepted))
                 .append("\t")
                 .append(hash_text(all))
                 .push_back('\n');
         };
-        run("valid", 0, 1000, 0, -1);
+        run("valid", {.start = 0, .count = 1000});
         constexpr std::array<std::string_view, 5> byte_names{"flip", "remove", "move", "repeat", "cut"};
         for (int edits = 1; edits <= 3; ++edits) {
             const auto ordinal = static_cast<std::uint32_t>(edits - 1);
-            run("member-" + std::to_string(edits), 20'000 + ordinal * 2000, edits == 1 ? 1334U : 1333U, edits, -1);
+            run("member-" + std::to_string(edits),
+                {.start = 20'000 + ordinal * 2000, .count = edits == 1 ? 1334U : 1333U, .edits = edits});
             for (std::size_t kind = 0; kind < byte_names.size(); ++kind) {
                 const auto group = ordinal * 5 + static_cast<std::uint32_t>(kind);
                 std::string name(byte_names[kind]);
                 name.append("-").append(std::to_string(edits));
-                run(name, 40'000 + group * 200, group < 5 ? 134U : 133U, edits, static_cast<int>(kind));
+                run(name, {.start = 40'000 + group * 200,
+                           .count = group < 5 ? 134U : 133U,
+                           .edits = edits,
+                           .byte_kind = static_cast<map_trace::byte_damage>(kind)});
             }
         }
     }
     compare("foliage-rich-rows.tsv", rows);
     compare("foliage-rich-groups.tsv", groups);
+}
+
+TEST_CASE("the production foliage byte ceiling admits its exact size") {
+    if (map_trace::environment("KE_FOLIAGE_PRIVATE"))
+        return;
+    std::string text(R"({"payloadVersion":1,"layers":[],"padding":")");
+    text.resize(foliage::max_section_bytes + 1, 'a');
+    for (const auto extra : {0U, 1U}) {
+        const auto length = foliage::max_section_bytes + extra;
+        text[length - 2] = '"';
+        text[length - 1] = '}';
+        std::optional<refusal> result;
+        try {
+            (void)foliage::read(json_value::document(std::string_view(text).substr(0, length)), false);
+        } catch (const refusal_error& error) {
+            result = error.detail;
+        }
+        text[length - 2] = 'a';
+        text[length - 1] = 'a';
+        if (!result) {
+            FAIL("the section byte probe must reach a typed refusal");
+            continue;
+        }
+        if (extra == 0) {
+            CHECK(result->reason == refusal_reason::schema_member_unknown);
+        } else {
+            CHECK(result->reason == refusal_reason::foliage_section_byte_limit_exceeded);
+            CHECK(result->actual_byte_count() == length);
+            CHECK(result->limit() == foliage::max_section_bytes);
+        }
+    }
 }
 
 TEST_SUITE_END();

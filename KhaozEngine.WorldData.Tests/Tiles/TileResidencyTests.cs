@@ -233,17 +233,51 @@ public sealed class TileResidencyTests
         var replacement = Capture(journal, doc, TileReadScope.Full);
         Assert.Equal(B, Assert.Single(replacement.Entries).Key);
         replacement.Adopt();
-        doc.Reorder(B, A);
+        // A region that takes A's slot moves B to another place, and no record names B.
+        RegionCoord between = new(2, 0);
+        Assert.True(doc.DetachRegion(A));
+        doc.GetOrCreateRegion(between);
+        doc.RestoreRegion(region);
         Assert.Empty(journal.Capture(OnlyA).Entries);
         var order = Capture(journal, doc, TileReadScope.Full);
-        Assert.Equal(2, order.Entries.Length);
+        Assert.Equal(3, order.Entries.Length);
+        Assert.Single(order.Entries, entry => entry.Key == B);
         Assert.All(order.Entries, entry => Assert.Equal(KHAOZ_WORLDSTORE_EDIT, entry.Cause));
         order.Adopt();
         Assert.Empty(journal.Capture(TileReadScope.Full).Entries);
-        doc.Reorder(A, B);
+        // The slot that was freed last is filled first, so A comes back in front of B.
+        Assert.True(doc.DetachRegion(A));
+        Assert.True(doc.DetachRegion(between));
+        doc.RestoreRegion(region);
         region.Planes[0].Heights![0]++;
         Assert.Empty(journal.Capture(OnlyA).Entries);
-        Assert.Equal(2, journal.Capture(TileReadScope.Full).Entries.Length);
+        var back = journal.Capture(TileReadScope.Full).Entries;
+        Assert.Equal(3, back.Length);
+        Assert.Single(back, entry => entry.Key == B);
+    }
+
+    [Fact]
+    public void AnOrderChangeThatEveryRecordCallsResidencyIsAnEdit()
+    {
+        using var files = new TileFormatParityTests.ManifestFile([]);
+        var saved = new TileWorldDocument { Id = "tracked", PlaneCount = 1 };
+        RegionCoord between = new(2, 0);
+        foreach (var key in (RegionCoord[])[A, B, between]) saved.GetOrCreateRegion(key);
+        TileWorldFile.Save(saved, files.Directory);
+        var source = TileWorldSource.Open(files.Directory);
+        var doc = source.Document;
+        Assert.NotNull(source.EnsureLoaded(A));
+        Assert.NotNull(source.EnsureLoaded(B));
+        var journal = doc.StartTileTracking();
+        // Both loads still wait, so neither key gets an entry from the order. A comes back behind B.
+        Assert.True(source.Unload(A));
+        Assert.NotNull(source.EnsureLoaded(between));
+        Assert.NotNull(source.EnsureLoaded(A));
+
+        var moved = Capture(journal, doc, TileReadScope.Full);
+        Assert.Equal(3, moved.Entries.Length);
+        Assert.All(moved.Entries, entry => Assert.Equal(KHAOZ_WORLDSTORE_RESIDENCY, entry.Cause));
+        Assert.Equal(KHAOZ_WORLDSTORE_EDIT, moved.Batch.OrderCause);
     }
 
     [Fact]

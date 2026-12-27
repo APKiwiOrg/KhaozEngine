@@ -37,6 +37,8 @@ public enum TileOverlayShape : byte
 /// <see cref="Index"/> (row-major, z then x).</summary>
 public sealed class TilePlaneData
 {
+    internal TileRegion? Region { get; set; }
+
     /// <summary>Height of each tile's SW corner in centimetres. Null on plane 0 means 0 everywhere, null on a
     /// higher plane means "derive from plane 0 plus the document's plane height" (see
     /// TileWorldDocument.CornerHeightCm, which resolves this).</summary>

@@ -408,11 +408,10 @@ doc.GetOrCreateRegion(new RegionCoord(0, 0)).Dirty = true;    // see below
 - A layer copies what it is made from. Writing to that array afterwards does not change the world.
 - Setting a plane to a layer keeps that layer. Two planes or variables can name the same one, and a write through
   either shows in both. Two layers are equal only when they are the same object. Compare values with `SequenceEqual`.
-- A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` before a
-  normal save. The same holds when you replace a layer.
-- One thread writes a document, and with it every name of its layers. No other thread may read a layer meanwhile, not even
-  one value, because a write can move the layer to other memory. Give that thread a copy, for example `ToArray()`.
-  Several threads may read a document that nobody writes, trims or saves meanwhile.
+- Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` before a normal save.
+- One thread writes a layer. A reader on another thread may read one value during a write and sees the old or the
+  new value. Use `Copy()` on the writing thread for a stable view of the whole layer, or `ToArray()` for a managed copy.
+  Live document queries still require the document to stay unchanged while they run.
 - `foreach` over a layer reads each value as its turn comes and allocates nothing. LINQ, and a walk through `IEnumerable<T>`
   or another interface, allocates a small enumerator.
 - **A missing library shows at the first layer.** An empty document works without it, also to save and load one. The
@@ -429,11 +428,11 @@ Three objects keep that safe:
 | Object | Rule |
 | --- | --- |
 | The native buffer | Holds the values, counted in native code. It goes with its last holder, on any thread |
-| `TileLayerBuffer`, internal | One native share. It never points to other memory. The share ends when no code can reach the buffer any more, also after the finalizer of another object handed its layer back |
+| `TileNativeBlock`, internal | One native share. It never points to other memory. The share ends when no code can reach the block any more, also after the finalizer of another object handed its layer back |
 | `TileLayer<T>` | The only object that can move to another buffer, and only on the thread that writes the document |
 
-- Whoever hands a buffer out calls `Lend` or `Share` on the document's thread. Both mark it first, and nobody takes the
-  mark off. A write into a marked buffer copies it into a new one and leaves the old one as it was.
+- `Lend` and `Copy()` mark the block on the writing thread. The first write to a marked block takes a new block and
+  records the change on the layer's region. An unmarked block has already been accounted for by placement or an earlier write.
 - A snapshot gets layers of its own over the same buffers. So no thread reads a layer that another one can move.
 - A bulk read holds the buffer and not the layer, so it goes on over the old values when the layer moves. It lasts for no
   call into a game, because the next read after such a call has to see what the game wrote.

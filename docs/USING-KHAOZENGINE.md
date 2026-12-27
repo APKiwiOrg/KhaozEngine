@@ -15307,9 +15307,9 @@ document's getters and setters has nothing to change, apart from the rows on oth
 | Array functions | `Array.Fill`, `Clone`, ranges, spans and `ref` access do not work on a layer. Take `ToArray()`, change it and make a new layer |
 | Loops of every frame | `foreach` over a layer allocates nothing, as over an array. LINQ, and a walk through `IEnumerable<T>` or another interface, allocates a small enumerator |
 | The source array | A layer copies the array it is made from. Writing to the array afterwards no longer changes the world |
-| Saving, as before | A write through a layer does not mark its region as changed. Use the document's setters, or set `Dirty` yourself before a normal save |
+| Saving | Direct writes leave `Dirty` alone. Use the document's setters, or set `Dirty` yourself before a normal save |
 | Writes that fail | A setter that throws no longer marks its region as changed, for example on a plane that the region does not have. Its layer is as it was |
-| Other threads | A thread that read an array while another one wrote it got the old or the new value. With a layer that is not allowed, because a write can move the layer to other memory. Give the reading thread a copy, for example `ToArray()`. That includes a `TileWorldMapSource` and a `TileGroundSampler`: both read the live document and already asked for no edit meanwhile. Several threads may read one document as long as nobody writes, trims or saves it |
+| Other threads | A read of one layer value during a write sees the old or the new value. Take `Copy()` or `ToArray()` on the writing thread for a stable whole-layer view. Live document queries such as `TileWorldMapSource` and `TileGroundSampler` still require the document to stay unchanged while they run |
 | Your own serializer | It sees a list of numbers, where a byte layer used to be base64, and it cannot read that back. Use the region file format |
 | The native library | The first layer needs it, whether it comes from code or from a file, as Terrain already does. An empty document works without it. If it is missing, the first layer throws the load refusal, an `InvalidOperationException`, and leaves the document as it was |
 

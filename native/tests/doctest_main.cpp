@@ -25,7 +25,8 @@
 namespace {
 struct CaseCounter final : doctest::IReporter {
     inline static unsigned completed = 0;
-    inline static const char* running = nullptr;
+    // Only Windows reads it.
+    [[maybe_unused]] inline static const char* running = nullptr;
 
     explicit CaseCounter(const doctest::ContextOptions&) {}
 

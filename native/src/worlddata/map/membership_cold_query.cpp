@@ -60,6 +60,8 @@ class cold_kernel_input {
         return input_.spaces().find(chain.back()->id);
     }
 
+    void require_lineage(std::size_t space) const { static_cast<void>(get_chain(space, space_link::parent)); }
+
     std::size_t parent(std::size_t space) const {
         const auto& row = std::get<space_record>(input_.spaces()[space].record->value);
         return row.parent ? space_for(input_, *row.parent) : no_space;

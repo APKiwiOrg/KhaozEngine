@@ -115,9 +115,26 @@ internal sealed record MapPreparedSpaceFixture(MapScopedSurfaces View, IReadOnly
                     new(frame, [], [Strip(1, 1, 3, 3)]), 1.25f, 1.75f));
             }
         }
+        void Parent(string id, MapRecordRef parent)
+        {
+            int at = floor.Records.FindIndex(r => r.Id == id);
+            floor.Records[at] = (MapSpaceDoc)floor.Records[at] with { Parent = parent };
+        }
+        if (fault == "parent-cycle")
+        {
+            Parent(cave.Id, outside);
+            Parent(outside.Id, cave);
+        }
+        if (fault == "broken-parent")
+        {
+            var self = FloorRef("b-self");
+            floor.Records.Add(new MapSpaceDoc(self.Id, MapSpaceKind.Cave, FloorRef("missing"), self, [], [], [], []));
+            Parent(cave.Id, self);
+        }
         if (index % 2 == 0)
             floor.Records.Reverse();
-        var view = room || limits is not null
+        bool effective = fault is "parent-cycle" or "broken-parent";
+        var view = room || effective || limits is not null
             ? MapScopedSurfaces.CompleteEffective(new MapEffectiveContext(surfaces, new Dictionary<string, MapEffectiveTransform>(),
                 new string('0', 64), [new MapStoreyDoc(1, "storey", "Storey", null)]), limits)
             : MapScopedSurfaces.CompleteView(surfaces);

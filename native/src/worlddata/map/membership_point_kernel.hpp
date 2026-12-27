@@ -89,6 +89,7 @@ template <typename Input> class membership_point_kernel {
         std::ranges::fill(removed, 0);
         if (input_.prune_ancestors())
             for (const auto& part : answers) {
+                input_.require_lineage(part.space);
                 auto parent = input_.parent(part.space);
                 while (parent != no_space) {
                     const auto owner = input_.owner(parent);

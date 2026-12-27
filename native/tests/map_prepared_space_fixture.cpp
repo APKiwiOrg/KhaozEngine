@@ -195,6 +195,20 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
                                    1.75F}});
         }
     }
+    const auto parent_of = [&](std::string_view id, map::record_ref parent) {
+        auto row = std::ranges::find(floor->records, id, &map::topology_record::id);
+        std::get<map::space_record>(row->value).parent = parent;
+    };
+    if (fault == "parent-cycle") {
+        parent_of(cave.id, outside);
+        parent_of(outside.id, cave);
+    }
+    if (fault == "broken-parent") {
+        const auto self = floor_ref("b-self");
+        floor->records.push_back(
+            {self.id, map::space_record{map::space_kind::cave, floor_ref("missing"), self, {}, {}, {}, {}}});
+        parent_of(cave.id, self);
+    }
     if (linked_floor)
         std::ranges::reverse(floor->records);
 
@@ -220,11 +234,12 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;
-    view.has_effective_context = room || limits.has_value();
+    const bool effective = room || limits || fault == "parent-cycle" || fault == "broken-parent";
+    view.has_effective_context = effective;
     if (limits)
         view.scope.limits = *limits;
     view.lists_every_surface = true;
-    if (room || limits)
+    if (effective)
         view.building.storeys = storeys_;
     for (std::size_t i = 0; i < centres.size(); ++i)
         REQUIRE(map::frame_world(frame, {2 * (lx + static_cast<std::int64_t>(i)) + 1, 2 * lz + 1, 2}, centres[i]) ==

@@ -272,7 +272,7 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump != nullptr)
             details.open(std::filesystem::path(dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -291,9 +291,11 @@ TEST_SUITE("map_support") {
                                           "room-hole",
                                           "nested-room",
                                           "nested-room",
-                                          "self-cross-room"};
+                                          "self-cross-room",
+                                          "parent-cycle",
+                                          "broken-parent"};
         const khaoz::fp::FpScope fp;
-        for (int scenario = 0; scenario < seeds + 19; ++scenario) {
+        for (int scenario = 0; scenario < seeds + static_cast<int>(extra_faults.size()); ++scenario) {
             const auto seed = scenario < seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - seeds)];
             const std::string_view fault =
                 scenario < seeds ? "" : extra_faults[static_cast<std::size_t>(scenario - seeds)];
@@ -368,7 +370,7 @@ TEST_SUITE("map_support") {
                 emit("named:" + support_text(map::select_support(cold, named, true, world)));
             }
         }
-        groups.push_back(group.row("cold-support", seeds + 19));
+        groups.push_back(group.row("cold-support", seeds + static_cast<int>(extra_faults.size())));
         compare("space-cold-cases.tsv", rows);
         compare("space-cold-groups.tsv", groups);
     }

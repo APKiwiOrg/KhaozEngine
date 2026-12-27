@@ -17,7 +17,15 @@ public sealed class MapColdSpaceTraceTests
     [Fact]
     public void ColdMembershipColumnsAndSupportMatchNative()
     {
-        const int seeds = 32, cases = seeds + 19;
+        const int seeds = 32;
+        (int Seed, string Fault)[] extra =
+        [
+            (2, "alias-chain"), (6, "equal-floor"), (1, "floor-hole"), (2, "competing"), (1, "short-band"),
+            (7, "portal-over-face-miss"), (2, "seam-tie"), (2, "independent-tie"), (2, ""), (2, ""), (2, ""), (4, ""),
+            (4, ""), (4, ""), (6, "concave-room"), (6, "room-hole"), (6, "nested-room"), (6, "nested-room"),
+            (6, "self-cross-room"), (2, "parent-cycle"), (2, "broken-parent"),
+        ];
+        int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };
         var scopes = new List<string> { "scene\tframe-x\tframe-z\tx0\tz0\tx1\tz1\tsnapshot\tdigest\tpolicy\tcomplete" };
         var readable = new List<string> { "scene\tplace\tanswer" };
@@ -27,12 +35,7 @@ public sealed class MapColdSpaceTraceTests
         var words = new MapGroundWords();
         for (int scenario = 0; scenario < cases; scenario++)
         {
-            int seed = scenario < seeds ? scenario : scenario switch { 32 => 2, 33 => 6, 34 => 1, 35 => 2, 36 => 1, 37 => 7, 43 or 44 or 45 => 4, >= 46 => 6, _ => 2 };
-            string fault = scenario switch {
-                32 => "alias-chain", 33 => "equal-floor", 34 => "floor-hole", 35 => "competing", 36 => "short-band", 37 => "portal-over-face-miss",
-                38 => "seam-tie", 39 => "independent-tie", 46 => "concave-room", 47 => "room-hole",
-                48 or 49 => "nested-room", 50 => "self-cross-room", _ => ""
-            };
+            var (seed, fault) = scenario < seeds ? (scenario, "") : extra[scenario - seeds];
             var fixture = MapPreparedSpaceFixture.Make(seed, fault, scenario == 49 ? new(MaxRecordDepth: 0) : null);
             var view = fixture.View;
             if (scenario is >= 40 and <= 45)

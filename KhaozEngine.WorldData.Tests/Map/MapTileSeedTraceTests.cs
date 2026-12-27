@@ -115,7 +115,7 @@ public sealed class MapTileSeedTraceTests
 
     static string Accepted(MapTileLists lists, MapDocument? document, string folder, byte[] bytes, bool verifyFile)
     {
-        string hash = MapDocumentHash.OfLists(lists, Load.Registry);
+        string hash = MapCanonical.HashHex(writer => MapCanonical.WriteTileBody(writer, lists, Compact, schemaRef: null));
         var accumulator = new MapAuthoredContentDigest();
         if (accumulator.AddFinding(lists.Placements, lists.Spawns, lists.PlayerSpawns, lists.SculptTiles) is { } error)
             return Error(error.Reason, error.FieldPath, error.Index);
@@ -138,7 +138,9 @@ public sealed class MapTileSeedTraceTests
             }
         }
         string world = MapDocumentHash.OfWorld(document);
-        string identity = MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document), content, [], Closure, Identity);
+        string identity = document.Tiles is null && lists.Placements.Count == 0
+            ? MapAuthoredIdentityV2.Compute(document, Closure, Identity)
+            : MapAuthoredIdentityProjection.Compute(MapSurfaceSemantics.RootDigest(document), content, [], Closure, Identity);
         var snapshots = new MapTileFileDoc
         {
             Placements = lists.Placements.ToList(),
@@ -146,7 +148,8 @@ public sealed class MapTileSeedTraceTests
             PlayerSpawns = lists.PlayerSpawns.ToList(),
             Sculpt = lists.SculptTiles.Select(row => new MapSculptTileDoc { TileX = row.TileX, TileZ = row.TileZ, Deltas = row.Deltas }).ToList(),
         };
-        return $"D|{Hash(JsonSerializer.Serialize(snapshots, Compact))}|{hash}|{content}|{world}|{identity}";
+        string snapshot = MapCanonical.HashHex(writer => JsonSerializer.Serialize(writer, snapshots, Compact));
+        return $"D|{snapshot}|{hash}|{content}|{world}|{identity}";
     }
 
     static string Error(MapDocumentRefusal reason, string? field, int? index) =>

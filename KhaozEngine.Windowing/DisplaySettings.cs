@@ -45,8 +45,8 @@ namespace KhaozEngine.Windowing
         /// <c>AcquireWaitMs</c> at 15.175 ms against a 16.669 ms median frame, a human windowed pass on a display
         /// pinned to 120 Hz sat at 120 fps, and toggling vsync OFF mid-session jumped to 700 fps and beyond with
         /// visible tearing, which is what proves the pacing came from vsync rather than from any other
-        /// bottleneck. <see cref="GpuBackendKind.Direct3D11Native"/> and
-        /// <see cref="GpuBackendKind.VulkanNative"/> throttle the CPU from vsync as their incumbents did
+        /// bottleneck.
+        /// <see cref="GpuBackendKind.VulkanNative"/> throttles the CPU from vsync as its incumbent did
         /// (decision M-W3 of <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>).
         /// </para>
         /// <para>

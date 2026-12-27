@@ -77,8 +77,8 @@ namespace KhaozEngine.Windowing
         /// for 15.175 ms against a 16.669 ms median frame (91 percent of every frame), a human windowed pass on a
         /// display pinned to 120 Hz sat at 120 fps, and toggling vsync OFF mid-session jumped to 700 fps and
         /// beyond with visible tearing, which rules out any other bottleneck as the source of the pacing. A
-        /// <see cref="GpuBackendKind.Direct3D11Native"/> or <see cref="GpuBackendKind.VulkanNative"/> present
-        /// throttles from vsync as its incumbent's did (decision M-W3 of
+        /// <see cref="GpuBackendKind.VulkanNative"/> present throttles from vsync as its incumbent's did
+        /// (decision M-W3 of
         /// <c>docs/design/METAL-NATIVE-BACKEND-DESIGN-2026-08-09.md</c>). This is the arm #380's present-pacing
         /// work will revisit.
         /// </para>

@@ -38,7 +38,9 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("GraphicsBackendGlobalState")]
     public sealed class WindowedProviderAdoptionTests
     {
-        const GpuBackendKind NativeKind = GpuBackendKind.Direct3D11Native;
+        // The live kind this system does not default to, so a failed request has somewhere to fall back to.
+        static readonly GpuBackendKind NativeKind = GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS())
+            == GpuBackendKind.MetalNative ? GpuBackendKind.VulkanNative : GpuBackendKind.MetalNative;
 
         private sealed class OwnerThreadProvider : IGpuBackendProvider, IGpuWindowHostPreparation
         {
@@ -123,11 +125,7 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>
-        /// A provider that creates a device successfully and hands back one belonging to a DIFFERENT backend. The
-        /// pair chosen is the realistic one: the incumbent <see cref="GpuBackendKind.Direct3D11"/> under a
-        /// selection that says <see cref="GpuBackendKind.Direct3D11Native"/>, two implementations of the same API,
-        /// which is both the bug a half-wired provider actually produces and the pair a reader is least likely to
-        /// catch in a session log.
+        /// A provider that creates a device successfully and hands back one belonging to a DIFFERENT backend.
         /// </summary>
         [Fact]
         public void CreateForWindow_SurfacesAMismatchedAdoptedDevice_RatherThanFallingBack()

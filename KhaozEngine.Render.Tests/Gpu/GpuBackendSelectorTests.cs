@@ -13,13 +13,12 @@ namespace KhaozEngine.Tests.Gpu
     /// </summary>
     public sealed class GpuBackendSelectorTests
     {
-        // --- env override wins, case-insensitive. The three native tokens name a live backend; the four
-        // retired tokens still name an API a tester means, so they run that API's native backend (18.0.0). ---
+        // --- env override wins, case-insensitive. A live token names its backend, a retired one runs the
+        // replacement. ---
 
         [Theory]
         [InlineData("metal-native", GpuBackendKind.MetalNative)]
         [InlineData("vulkan-native", GpuBackendKind.VulkanNative)]
-        [InlineData("d3d11-native", GpuBackendKind.Direct3D11Native)]
         public void Select_EnvOverride_Wins(string env, GpuBackendKind expected)
         {
             // OS would otherwise pick Linux->VulkanNative; the override must beat it (except where they
@@ -30,26 +29,22 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData("METAL-NATIVE", GpuBackendKind.MetalNative)]
         [InlineData("  Vulkan-Native  ", GpuBackendKind.VulkanNative)]
-        [InlineData("D3D11-Native", GpuBackendKind.Direct3D11Native)]
         public void Select_EnvOverride_IsCaseInsensitiveAndTrimmed(string env, GpuBackendKind expected)
         {
             // Windows would otherwise pick VulkanNative; override must beat it.
             Assert.Equal(expected, GpuBackendSelector.Select(env, OSPlatformKind.Windows));
         }
 
-        /// <summary>
-        /// A RETIRED token runs that API's native backend instead of refusing the boot. Refusing would turn every
-        /// soak script, CI leg and shell alias in the fleet that still says <c>KE_GRAPHICS_BACKEND=metal</c> into
-        /// a crash, for a variable whose whole purpose is to get a run going. <c>gl</c> has no native successor
-        /// (the engine never had an OpenGL backend), so it lands on the platform default.
-        /// </summary>
+        /// <summary>A retired token runs its replacement instead of refusing the boot.</summary>
         [Theory]
         [InlineData("metal", OSPlatformKind.Linux, GpuBackendKind.MetalNative)]
         [InlineData("METAL", OSPlatformKind.Windows, GpuBackendKind.MetalNative)]
         [InlineData("vulkan", OSPlatformKind.MacOS, GpuBackendKind.VulkanNative)]
         [InlineData("  Vulkan  ", OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
-        [InlineData("d3d11", OSPlatformKind.Linux, GpuBackendKind.Direct3D11Native)]
-        [InlineData("direct3d11", OSPlatformKind.MacOS, GpuBackendKind.Direct3D11Native)]
+        [InlineData("d3d11", OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
+        [InlineData("direct3d11", OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
+        [InlineData("d3d11-native", OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
+        [InlineData("direct3d11-native", OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
         [InlineData("gl", OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
         [InlineData("opengl", OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
         [InlineData("Gl", OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
@@ -66,7 +61,8 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData("metal", GpuBackendKind.Metal, GpuBackendKind.MetalNative)]
         [InlineData("vulkan", GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative)]
-        [InlineData("direct3d11", GpuBackendKind.Direct3D11, GpuBackendKind.Direct3D11Native)]
+        [InlineData("direct3d11", GpuBackendKind.Direct3D11, GpuBackendKind.VulkanNative)]
+        [InlineData("d3d11-native", GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative)]
         [InlineData("gl", GpuBackendKind.OpenGL, GpuBackendKind.VulkanNative)]
         public void Resolve_RetiredEnvOverride_RecordsTheRedirect(
             string env, GpuBackendKind retired, GpuBackendKind ran)
@@ -143,13 +139,10 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         // --- the exact KE_GRAPHICS_BACKEND values the cross-platform-gpu CI matrix sets per leg, asserted
-        // regardless of the host OS so the override drives the backend (and thus the per-backend golden path).
-        // Each string below is the matrix's `backend` key verbatim. The three incumbent legs went with the
-        // Veldrid backend in 18.0.0, so the matrix is three native legs and every key here ends in -native. ---
+        // regardless of the host OS so the override drives the backend (and thus the per-backend golden path). ---
 
         [Theory]
         [InlineData("metal-native", GpuBackendKind.MetalNative)]           // macos-26 leg
-        [InlineData("direct3d11-native", GpuBackendKind.Direct3D11Native)] // windows-latest leg
         [InlineData("vulkan-native", GpuBackendKind.VulkanNative)]         // ubuntu-latest leg
         public void Select_CiMatrixBackendOverride_HonoredOnEveryOs(string env, GpuBackendKind expected)
         {
@@ -184,7 +177,6 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData("vulkan-native", GpuBackendKind.VulkanNative)]
         [InlineData("vk-native", GpuBackendKind.VulkanNative)]              // short form
-        [InlineData("direct3d11-native", GpuBackendKind.Direct3D11Native)]  // alias
         [InlineData("metal-native", GpuBackendKind.MetalNative)]
         public void Resolve_ValidOverride_IsHonoredAndKeepsTheRawValue(string env, GpuBackendKind expected)
         {
@@ -199,7 +191,7 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData(" Vulkan-Native ", GpuBackendKind.VulkanNative)]
         [InlineData("METAL-NATIVE", GpuBackendKind.MetalNative)]
-        [InlineData("\tD3D11-Native\n", GpuBackendKind.Direct3D11Native)]
+        [InlineData("\tVk-Native\n", GpuBackendKind.VulkanNative)]
         public void Resolve_ValidOverride_PreservesOriginalCaseAndWhitespace(string env, GpuBackendKind expected)
         {
             GpuBackendSelection selection = GpuBackendSelector.Resolve(env, OSPlatformKind.Linux);
@@ -268,9 +260,9 @@ namespace KhaozEngine.Tests.Gpu
         // player's in-game graphics setting, handed in as data so KhaozEngine.Gpu does no file IO. ---
 
         [Theory]
-        [InlineData(OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native)]
+        [InlineData(OSPlatformKind.Windows, GpuBackendKind.MetalNative)]
         [InlineData(OSPlatformKind.MacOS, GpuBackendKind.VulkanNative)]
-        [InlineData(OSPlatformKind.Linux, GpuBackendKind.Direct3D11Native)]
+        [InlineData(OSPlatformKind.Linux, GpuBackendKind.MetalNative)]
         public void Resolve_PreferenceWithNoOverride_BeatsTheOsProbe(OSPlatformKind os, GpuBackendKind preference)
         {
             GpuBackendSelection selection = GpuBackendSelector.Resolve(null, os, preference);
@@ -282,30 +274,28 @@ namespace KhaozEngine.Tests.Gpu
         }
 
         /// <summary>
-        /// A STORED preference for a RETIRED member (18.0.0). It reports <c>FallbackAfterFailure</c> with the
+        /// A STORED preference for a RETIRED member. It reports <c>FallbackAfterFailure</c> with the
         /// retired member on <c>RequestedBackend</c>, which is the signal a consuming game already acts on, and
         /// acting on it CLEARS the setting. That is the only thing that gets the player off a dead choice
         /// permanently. It is rejected here, ahead of <c>GpuBackendProviders.Require</c>, because Require throws
         /// by contract and a saved settings file must never be able to make the engine throw at boot.
         /// <para>
         /// WHERE IT LANDS IS <c>NativeReplacementFor</c>, the same map the environment token takes, and the two
-        /// must not disagree. The player chose that API by name, so the faithful replacement is its native
-        /// backend, and where that cannot be created the ordinary creation fallback still takes them to the
-        /// default and warns.
+        /// must not disagree.
         /// </para>
         /// </summary>
         [Theory]
         [InlineData(OSPlatformKind.MacOS, GpuBackendKind.Metal, GpuBackendKind.MetalNative)]
-        // A stored Direct3D 11 on Windows names an API over the platform's Vulkan default, and the redirect must
-        // not quietly reverse that.
-        [InlineData(OSPlatformKind.Windows, GpuBackendKind.Direct3D11, GpuBackendKind.Direct3D11Native)]
+        // Neither Direct3D 11 member has an implementation left, so both take the platform default.
+        [InlineData(OSPlatformKind.Windows, GpuBackendKind.Direct3D11, GpuBackendKind.VulkanNative)]
+        [InlineData(OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative)]
+        [InlineData(OSPlatformKind.MacOS, GpuBackendKind.Direct3D11Native, GpuBackendKind.MetalNative)]
         [InlineData(OSPlatformKind.Linux, GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative)]
         // The row that moved. A stored Metal on Windows names an API, and the API's native backend is what
         // answers for it, exactly as the env token does.
         [InlineData(OSPlatformKind.Windows, GpuBackendKind.Metal, GpuBackendKind.MetalNative)]
         [InlineData(OSPlatformKind.Windows, GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative)]
-        // OpenGL is the one arm that still answers the platform default, because the engine never had an OpenGL
-        // implementation and NativeReplacementFor maps it to ProbeOS.
+        // OpenGL takes the platform default too.
         [InlineData(OSPlatformKind.Linux, GpuBackendKind.OpenGL, GpuBackendKind.VulkanNative)]
         [InlineData(OSPlatformKind.MacOS, GpuBackendKind.OpenGL, GpuBackendKind.MetalNative)]
         [InlineData(OSPlatformKind.Windows, GpuBackendKind.OpenGL, GpuBackendKind.VulkanNative)]
@@ -334,6 +324,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(OSPlatformKind.Windows, "d3d11", GpuBackendKind.Direct3D11)]
         [InlineData(OSPlatformKind.Windows, "metal", GpuBackendKind.Metal)]
         [InlineData(OSPlatformKind.MacOS, "d3d11", GpuBackendKind.Direct3D11)]
+        [InlineData(OSPlatformKind.Windows, "d3d11-native", GpuBackendKind.Direct3D11Native)]
         [InlineData(OSPlatformKind.Linux, "gl", GpuBackendKind.OpenGL)]
         public void Resolve_ARetiredMember_AnswersTheSameBackend_StoredOrPinned(
             OSPlatformKind os, string token, GpuBackendKind retired)
@@ -366,9 +357,9 @@ namespace KhaozEngine.Tests.Gpu
             // skipping the player's choice and landing on the OS probe. The raw text is still carried so the
             // "your env var did nothing" warning survives.
             GpuBackendSelection selection =
-                GpuBackendSelector.Resolve("vulcan", OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native);
+                GpuBackendSelector.Resolve("vulcan", OSPlatformKind.Windows, GpuBackendKind.MetalNative);
 
-            Assert.Equal(GpuBackendKind.Direct3D11Native, selection.Backend);
+            Assert.Equal(GpuBackendKind.MetalNative, selection.Backend);
             Assert.Equal(GpuBackendSource.UserPreference, selection.Source);
             Assert.Equal("vulcan", selection.RequestedOverride);
         }
@@ -418,10 +409,10 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuBackendKind.Metal)]
         [InlineData(GpuBackendKind.Vulkan)]
         [InlineData(GpuBackendKind.Direct3D11)]
+        [InlineData(GpuBackendKind.Direct3D11Native)]
         public void IsBackendSupported_IsAlwaysFalse_ForARetiredMember(GpuBackendKind retired)
         {
-            // The engine never had an OpenGL implementation, and the other three lost theirs with the Veldrid
-            // incumbent in 18.0.0. Offering any of them to a player would be offering a choice that cannot boot.
+            // None of these has an implementation. Offering one to a player would offer a choice that cannot boot.
             Assert.True(GpuBackendSelector.IsRetired(retired));
             Assert.False(GpuBackendSelector.IsBackendSupported(retired));
         }
@@ -456,7 +447,6 @@ namespace KhaozEngine.Tests.Gpu
             {
                 GpuBackendKind.MetalNative,
                 GpuBackendKind.VulkanNative,
-                GpuBackendKind.Direct3D11Native,
             };
             Assert.Equal(supported.OrderBy(k => Array.IndexOf(order, k)).ToArray(), supported.ToArray());
             Assert.Equal(supported, GpuBackendSelector.SupportedBackends());
@@ -467,12 +457,12 @@ namespace KhaozEngine.Tests.Gpu
         {
             // The exact contract a consuming game reads to decide "clear the stored preference".
             var requested = new GpuBackendSelection(
-                GpuBackendKind.Direct3D11Native, GpuBackendSource.UserPreference, null);
+                GpuBackendKind.MetalNative, GpuBackendSource.UserPreference, null);
 
             GpuBackendSelection fell = GpuBackendSelector.AfterFallback(requested, GpuBackendKind.VulkanNative);
 
             Assert.Equal(GpuBackendKind.VulkanNative, fell.Backend);              // what actually runs
-            Assert.Equal(GpuBackendKind.Direct3D11Native, fell.RequestedBackend); // what the player picked and lost
+            Assert.Equal(GpuBackendKind.MetalNative, fell.RequestedBackend); // what the player picked and lost
             Assert.Equal(GpuBackendSource.FallbackAfterFailure, fell.Source);
         }
 

@@ -178,20 +178,19 @@ namespace KhaozEngine.Gpu
         /// with the setting that caused it unreachable from inside the game. It reports
         /// <see cref="GpuBackendSource.FallbackAfterFailure"/> instead, which is exactly the signal a consuming
         /// game clears a stored preference on. A stored RETIRED member takes the same exemption, since the
-        /// selector has already redirected it onto its API's native backend and that backend may have no package
-        /// on this OS. An <see cref="GpuBackendSource.EnvironmentOverride"/> still throws, because a soak session
+        /// selector has already redirected it onto its replacement. An <see cref="GpuBackendSource.EnvironmentOverride"/> still throws, because a soak session
         /// that pinned a variable must never quietly measure something else, and so does an explicitly named
         /// <c>Create*(kind)</c>, which arrives here with no fallback allowance at all.
         /// <see cref="GpuBackendSelection.CameFromStoredPreference"/> is where that line is drawn.
         /// </para>
         /// <para>
         /// A RETIRED backend throws <see cref="GpuBackendRetiredException"/> here, and it throws AHEAD of the
-        /// registry lookup. That ordering is decision 5.2 of the removal design rather than tidiness: the four
-        /// members retired in 18.0.0 have no provider, so leaving them to
+        /// registry lookup. That ordering is decision 5.2 of the removal design rather than tidiness: a
+        /// retired member has no provider, so leaving it to
         /// <see cref="GpuBackendProviders.Require"/> would report a retirement as a forgotten registration and
         /// send a reader off to add a package reference that would not help. Nothing a PLAYER can store reaches
         /// this, because <see cref="GpuBackendSelector.Resolve(string?, OSPlatformKind, GpuBackendKind?)"/>
-        /// redirects a stored preference and an environment token onto the API's native backend first.
+        /// redirects a stored preference and an environment token onto the replacement first.
         /// </para>
         /// <para>
         /// Returns null when creation should be attempted, or the reason to warn with and fall back on. With
@@ -216,13 +215,7 @@ namespace KhaozEngine.Gpu
             {
                 GpuBackendKind replacement = GpuBackendSelector.NativeReplacementFor(
                     backend, GpuBackendSelector.DetectOS());
-                throw new GpuBackendRetiredException(GpuBackendRetiredRefusal.BackendRetired,
-                    GpuBackendRetiredException.BuildMessage(backend, replacement))
-                {
-                    Backend = backend,
-                    Replacement = replacement,
-                    RetirementVersion = new Version(18, 0, 0),
-                };
+                throw new GpuBackendRetiredException(backend, replacement);
             }
 
             if (!GpuBackendProviders.TryGet(backend, out provider) || provider is null)

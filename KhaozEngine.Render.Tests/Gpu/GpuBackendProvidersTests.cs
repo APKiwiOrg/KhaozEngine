@@ -21,9 +21,7 @@ namespace KhaozEngine.Tests.Gpu
     [Collection("GpuBackendProvidersSerial")]
     public sealed class GpuBackendProvidersTests
     {
-        // The appended member itself, which decision I1 reserved ordinal 4 for and which now exists. Used ONLY in
-        // the read-only assertions here: once KhaozEngine.Gpu.D3D11 ships, registering a fake provider under this
-        // kind would fight the real one the test assembly registers for it.
+        // An appended member, used only in read-only assertions.
         const GpuBackendKind AppendedKind = GpuBackendKind.Direct3D11Native;
 
         // A value no GpuBackendKind member will plausibly ever take, for every test that REGISTERS something. It

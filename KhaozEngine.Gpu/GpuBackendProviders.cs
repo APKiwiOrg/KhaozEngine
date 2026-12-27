@@ -40,7 +40,6 @@ namespace KhaozEngine.Gpu
         // Diagnostic data only. An appended or unnamed backend keeps the generic convention and needs no entry.
         static readonly Dictionary<GpuBackendKind, string> RegistrationMethods = new()
         {
-            [GpuBackendKind.Direct3D11Native] = "KhaozEngineD3D11.Register()",
             [GpuBackendKind.VulkanNative] = "KhaozEngineVulkan.Register()",
             [GpuBackendKind.MetalNative] = "KhaozEngineMetal.Register()",
         };
@@ -84,8 +83,8 @@ namespace KhaozEngine.Gpu
             => $"No graphics backend provider is registered for {backend}. That backend lives in an opt-in package "
                 + "outside KhaozEngine.Gpu, one package per backend, and registering it is one explicit call the "
                 + "consuming app makes at startup: KhaozEngine.Gpu.<Backend> exposes a single static "
-                + "KhaozEngine<Backend>.Register(), so KhaozEngine.Gpu.D3D11 exposes KhaozEngineD3D11.Register() "
-                + "and KhaozEngine.Gpu.Vulkan exposes KhaozEngineVulkan.Register(). Referencing the package is "
+                + "KhaozEngine<Backend>.Register(), so KhaozEngine.Gpu.Vulkan exposes "
+                + "KhaozEngineVulkan.Register(). Referencing the package is "
                 + "not enough on its own: the CLR loads an assembly lazily on first type reference, so a "
                 + "self-registering module initializer would run on some machines and not others. A windowed game "
                 + "gets this for free, because AppWindow calls GpuBackends.RegisterResolvedIfUnregistered() at "
@@ -119,7 +118,7 @@ namespace KhaozEngine.Gpu
 
         /// <summary>
         /// Register the provider that creates devices for <paramref name="backend"/>. Called once at consumer
-        /// startup, from the backend package's own entry point (<c>KhaozEngineD3D11.Register()</c>).
+        /// startup, from the backend package's own entry point (<c>KhaozEngineVulkan.Register()</c>).
         /// <para>
         /// The kind is a parameter rather than a property of the provider so there is exactly one statement of
         /// which backend this is. The remaining half of that invariant is enforced where it matters: adopting a
@@ -175,7 +174,7 @@ namespace KhaozEngine.Gpu
         /// fallback onto a different backend.
         /// <para>
         /// A RETIRED backend throws <see cref="GpuBackendRetiredException"/> instead, and the check sits AHEAD of
-        /// the registry lookup for the reason decision 5.2 gives: the four members retired in 18.0.0 have no
+        /// the registry lookup for the reason decision 5.2 gives: a retired member has no
         /// provider and never will, so the missing-provider message would send a reader off to add a package
         /// reference that cannot help. <c>GpuDeviceContext.PreflightProvider</c> makes the same check first, and
         /// this one is what covers a consumer calling <see cref="Require"/> directly to drive a backend
@@ -188,13 +187,7 @@ namespace KhaozEngine.Gpu
             {
                 GpuBackendKind replacement = GpuBackendSelector.NativeReplacementFor(
                     backend, GpuBackendSelector.DetectOS());
-                throw new GpuBackendRetiredException(GpuBackendRetiredRefusal.BackendRetired,
-                    GpuBackendRetiredException.BuildMessage(backend, replacement))
-                {
-                    Backend = backend,
-                    Replacement = replacement,
-                    RetirementVersion = new Version(18, 0, 0),
-                };
+                throw new GpuBackendRetiredException(backend, replacement);
             }
 
             return _providers.TryGetValue(backend, out IGpuBackendProvider? provider)

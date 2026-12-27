@@ -6,26 +6,12 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>
-    /// The 18.0.0 retirement of the four <see cref="GpuBackendKind"/> members the deleted Veldrid backend
-    /// implemented, checked at the three places a consumer meets it: a stored preference, a
-    /// <c>KE_GRAPHICS_BACKEND</c> token, and a backend named outright in code.
-    /// <para>
-    /// THE SHAPE IS NOT SYMMETRIC ACROSS THE THREE, on purpose, and that asymmetry is the feature. A saved
-    /// settings file must never be able to make the engine throw at boot, so a stored preference self-heals and
-    /// is reported through the ordinary <see cref="GpuBackendSource.FallbackAfterFailure"/> path the consuming
-    /// game already clears a stored choice on. A token in a soak script must keep the run going, so it redirects
-    /// with a warning. Code that NAMES a retired member is a compile-time decision by a developer, so it throws.
-    /// </para>
-    /// <para>
-    /// Section 5.2 of <c>docs/design/VELDRID-REMOVAL-DESIGN-2026-08-22.md</c> rules out the fourth possibility,
-    /// which is the tidy-looking one: repointing the member at its API's native implementation. That would move
-    /// every Windows tester's stored <c>Direct3D11</c> onto a different implementation with no rebuild signal and
-    /// no player notice, and the whole soak measurement rests on knowing which implementation ran.
-    /// </para>
+    /// The retired <see cref="GpuBackendKind"/> members, checked where a consumer meets them: a stored preference
+    /// and a <c>KE_GRAPHICS_BACKEND</c> token self-heal, a backend named in code throws.
     /// </summary>
     public sealed class BackendRetirementTests
     {
-        /// <summary>The retirement list itself, pinned. Four members, and no live one on it.</summary>
+        /// <summary>The retirement list itself, pinned, with no live member on it.</summary>
         [Theory]
         [InlineData(GpuBackendKind.Metal, true)]
         [InlineData(GpuBackendKind.Vulkan, true)]
@@ -33,8 +19,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuBackendKind.OpenGL, true)]
         [InlineData(GpuBackendKind.MetalNative, false)]
         [InlineData(GpuBackendKind.VulkanNative, false)]
-        [InlineData(GpuBackendKind.Direct3D11Native, false)]
-        public void IsRetired_NamesTheFourVeldridMembersAndNothingElse(GpuBackendKind kind, bool expected)
+        [InlineData(GpuBackendKind.Direct3D11Native, true)]
+        public void IsRetired_NamesTheMembersWithNoImplementation(GpuBackendKind kind, bool expected)
             => Assert.Equal(expected, GpuBackendSelector.IsRetired(kind));
 
         /// <summary>
@@ -49,28 +35,22 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(1, (int)GpuBackendKind.Vulkan);
             Assert.Equal(2, (int)GpuBackendKind.Direct3D11);
             Assert.Equal(3, (int)GpuBackendKind.OpenGL);
+            Assert.Equal(4, (int)GpuBackendKind.Direct3D11Native);
         }
 
         // --- a stored preference: the player's saved choice, which must never crash a boot ---
 
         /// <summary>
-        /// THE ROW THIS WHOLE RETIREMENT IS BUILT AROUND. A settings file written by a 17.x build still says
-        /// <c>Direct3D11</c>, and a Windows tester launching an 18.0.0 build has to get a running game. The
-        /// engine self-heals to the platform's native backend and reports
-        /// <see cref="GpuBackendSource.FallbackAfterFailure"/>, which is exactly the signal a consuming game
-        /// already handles by clearing the stored choice and telling the player.
+        /// A stored retired member gets a running game and reports what was asked and what runs, which is the
+        /// signal a game clears the stored choice on.
         /// </summary>
         [Theory]
-        [InlineData(GpuBackendKind.Direct3D11, OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native)]
+        [InlineData(GpuBackendKind.Direct3D11, OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
+        [InlineData(GpuBackendKind.Direct3D11Native, OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
         [InlineData(GpuBackendKind.Metal, OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
         [InlineData(GpuBackendKind.Vulkan, OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
-        // A cross-platform stored value, which is what a settings file copied between machines produces. It
-        // resolves to the API it NAMED, the same as the env token does, and the creation path then falls back to
-        // this platform's default because no Direct3D 11 package can register on a Mac. Resolution says what the
-        // player asked for, creation says what the machine can do, and collapsing the two here is what made a
-        // stored Vulkan on Windows silently mean Direct3D 11.
-        [InlineData(GpuBackendKind.Direct3D11, OSPlatformKind.MacOS, GpuBackendKind.Direct3D11Native)]
-        // OpenGL has no native replacement anywhere, so every platform answers its own default.
+        // A settings file copied between machines takes that machine's default.
+        [InlineData(GpuBackendKind.Direct3D11Native, OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
         [InlineData(GpuBackendKind.OpenGL, OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
         public void AStoredPreferenceForARetiredBackend_SelfHealsAndReportsFallback(
             GpuBackendKind stored, OSPlatformKind os, GpuBackendKind expected)
@@ -110,7 +90,7 @@ namespace KhaozEngine.Tests.Gpu
             string line = GpuDeviceContext.SelectionLine(GpuBackendSelector.Resolve(
                 null, OSPlatformKind.Windows, GpuBackendKind.Direct3D11));
 
-            Assert.Equal("GPU backend: Direct3D11Native (fallback, Direct3D11 retired)", line);
+            Assert.Equal("GPU backend: VulkanNative (fallback, Direct3D11 retired)", line);
             Assert.DoesNotContain("failed", line, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -123,9 +103,9 @@ namespace KhaozEngine.Tests.Gpu
         {
             string line = GpuDeviceContext.SelectionLine(GpuBackendSelector.AfterFallback(
                 new GpuBackendSelection(GpuBackendKind.VulkanNative, GpuBackendSource.UserPreference, null),
-                GpuBackendKind.Direct3D11Native));
+                GpuBackendKind.MetalNative));
 
-            Assert.Equal("GPU backend: Direct3D11Native (fallback, VulkanNative failed)", line);
+            Assert.Equal("GPU backend: MetalNative (fallback, VulkanNative failed)", line);
         }
 
         /// <summary>
@@ -141,7 +121,7 @@ namespace KhaozEngine.Tests.Gpu
 
             var info = new TelemetrySessionInfo().WithGpu(selection, "Microsoft Basic Render Driver", null, null);
 
-            Assert.Equal("Direct3D11Native", info.GpuBackend);
+            Assert.Equal("VulkanNative", info.GpuBackend);
             Assert.Equal("FallbackAfterFailure", info.GpuBackendSource);
             Assert.Equal("Direct3D11", info.GpuRequestedBackend);
         }
@@ -159,6 +139,8 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData("vulkan", GpuBackendKind.Vulkan)]
         [InlineData("d3d11", GpuBackendKind.Direct3D11)]
         [InlineData("direct3d11", GpuBackendKind.Direct3D11)]
+        [InlineData("d3d11-native", GpuBackendKind.Direct3D11Native)]
+        [InlineData("direct3d11-native", GpuBackendKind.Direct3D11Native)]
         [InlineData("gl", GpuBackendKind.OpenGL)]
         [InlineData("opengl", GpuBackendKind.OpenGL)]
         public void TheRetiredTokens_StillParseToTheRetiredMember(string token, GpuBackendKind expected)
@@ -177,7 +159,8 @@ namespace KhaozEngine.Tests.Gpu
         [Theory]
         [InlineData("metal", OSPlatformKind.MacOS, GpuBackendKind.MetalNative)]
         [InlineData("vulkan", OSPlatformKind.Linux, GpuBackendKind.VulkanNative)]
-        [InlineData("d3d11", OSPlatformKind.Windows, GpuBackendKind.Direct3D11Native)]
+        [InlineData("d3d11", OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
+        [InlineData("d3d11-native", OSPlatformKind.Windows, GpuBackendKind.VulkanNative)]
         // The API is named across platforms too: a Mac asked for Vulkan gets the native Vulkan backend, which is
         // a real answer, unlike the retired member.
         [InlineData("vulkan", OSPlatformKind.MacOS, GpuBackendKind.VulkanNative)]
@@ -206,20 +189,18 @@ namespace KhaozEngine.Tests.Gpu
                 GpuDeviceContext.SelectionLine(
                     GpuBackendSelector.Resolve("metal", OSPlatformKind.MacOS)));
 
-        /// <summary>
-        /// The WARN itself, read as a string rather than through the logger, the same way
-        /// <c>GpuDeviceContext.FallbackWarning</c> and the unrecognized-override warning are: a test asserting on
-        /// a reconstruction of a log line passes while the line itself says something else.
-        /// </summary>
-        [Fact]
-        public void TheRetirementWarning_NamesTheRetirementTheReleaseAndTheReplacement()
+        /// <summary>The warning names the release that removed each member and what runs instead.</summary>
+        [Theory]
+        [InlineData(GpuBackendKind.Metal, GpuBackendKind.MetalNative, "18.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11, GpuBackendKind.VulkanNative, "25.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11Native, GpuBackendKind.VulkanNative, "25.0.0")]
+        public void TheRetirementWarning_NamesTheReleaseAndTheReplacement(
+            GpuBackendKind retired, GpuBackendKind replacement, string release)
         {
-            string warning = GpuBackendSelector.RetirementWarning(
-                GpuBackendKind.Metal, GpuBackendKind.MetalNative);
+            string warning = GpuBackendSelector.RetirementWarning(retired, replacement);
 
-            Assert.Contains("Metal names the Veldrid backend removed in 18.0.0", warning, StringComparison.Ordinal);
-            Assert.Contains("Running MetalNative instead", warning, StringComparison.Ordinal);
-            Assert.Contains("metal-native", warning, StringComparison.Ordinal);
+            Assert.Contains(release, warning, StringComparison.Ordinal);
+            Assert.Contains($"Running {replacement} instead", warning, StringComparison.Ordinal);
         }
 
         /// <summary>
@@ -234,7 +215,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Contains("metal-native", warning, StringComparison.Ordinal);
             Assert.Contains("vulkan-native", warning, StringComparison.Ordinal);
-            Assert.Contains("d3d11-native", warning, StringComparison.Ordinal);
+            Assert.DoesNotContain("d3d11", warning, StringComparison.Ordinal);
             // The retired tokens are substrings of their native successors, so the assertion has to be about the
             // token list rather than about the word: no bare token stands on its own between the separators.
             foreach (string retired in new[] { "metal", "vulkan", "d3d11", "gl" })
@@ -252,12 +233,13 @@ namespace KhaozEngine.Tests.Gpu
         /// forgotten registration and send a reader off to add a package reference that would not help.
         /// </summary>
         [Theory]
-        [InlineData(GpuBackendKind.Metal, GpuBackendKind.MetalNative)]
-        [InlineData(GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative)]
-        [InlineData(GpuBackendKind.Direct3D11, GpuBackendKind.Direct3D11Native)]
-        [InlineData(GpuBackendKind.OpenGL, null)]
+        [InlineData(GpuBackendKind.Metal, GpuBackendKind.MetalNative, "18.0.0")]
+        [InlineData(GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative, "18.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11, null, "18.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11Native, null, "25.0.0")]
+        [InlineData(GpuBackendKind.OpenGL, null, "18.0.0")]
         public void NamingARetiredBackend_ThrowsTheRetiredExceptionRatherThanTheMissingProviderOne(
-            GpuBackendKind retired, GpuBackendKind? replacement)
+            GpuBackendKind retired, GpuBackendKind? replacement, string release)
         {
             var ex = Assert.Throws<GpuBackendRetiredException>(
                 () => GpuDeviceContext.PreflightProvider(
@@ -265,7 +247,7 @@ namespace KhaozEngine.Tests.Gpu
 
             Assert.Equal(retired, ex.Backend);
             Assert.Equal(GpuBackendRetiredRefusal.BackendRetired, ex.Reason);
-            Assert.Equal(new Version(18, 0, 0), ex.RetirementVersion);
+            Assert.Equal(Version.Parse(release), ex.RetirementVersion);
             Assert.Equal(replacement ?? GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()), ex.Replacement);
             Assert.False(GpuBackendSelector.IsRetired(ex.Replacement));
         }
@@ -278,18 +260,19 @@ namespace KhaozEngine.Tests.Gpu
         /// the two entry points cannot give the same reader different reasons for the same fact.
         /// </summary>
         [Theory]
-        [InlineData(GpuBackendKind.Metal, GpuBackendKind.MetalNative)]
-        [InlineData(GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative)]
-        [InlineData(GpuBackendKind.Direct3D11, GpuBackendKind.Direct3D11Native)]
-        [InlineData(GpuBackendKind.OpenGL, null)]
+        [InlineData(GpuBackendKind.Metal, GpuBackendKind.MetalNative, "18.0.0")]
+        [InlineData(GpuBackendKind.Vulkan, GpuBackendKind.VulkanNative, "18.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11, null, "18.0.0")]
+        [InlineData(GpuBackendKind.Direct3D11Native, null, "25.0.0")]
+        [InlineData(GpuBackendKind.OpenGL, null, "18.0.0")]
         public void RequiringARetiredBackend_ThrowsTheRetiredException_RatherThanNamingAMissingPackage(
-            GpuBackendKind retired, GpuBackendKind? replacement)
+            GpuBackendKind retired, GpuBackendKind? replacement, string release)
         {
             var ex = Assert.Throws<GpuBackendRetiredException>(() => GpuBackendProviders.Require(retired));
 
             Assert.Equal(retired, ex.Backend);
             Assert.Equal(GpuBackendRetiredRefusal.BackendRetired, ex.Reason);
-            Assert.Equal(new Version(18, 0, 0), ex.RetirementVersion);
+            Assert.Equal(Version.Parse(release), ex.RetirementVersion);
             Assert.Equal(replacement ?? GpuBackendSelector.ProbeOS(GpuBackendSelector.DetectOS()), ex.Replacement);
             Assert.False(GpuBackendSelector.IsRetired(ex.Replacement));
             Assert.DoesNotContain("Register()", ex.Message, StringComparison.Ordinal);
@@ -315,6 +298,7 @@ namespace KhaozEngine.Tests.Gpu
         [InlineData(GpuBackendKind.Metal)]
         [InlineData(GpuBackendKind.Vulkan)]
         [InlineData(GpuBackendKind.Direct3D11)]
+        [InlineData(GpuBackendKind.Direct3D11Native)]
         [InlineData(GpuBackendKind.OpenGL)]
         public void IsBackendSupported_IsFalseForEveryRetiredMember(GpuBackendKind retired)
             => Assert.False(GpuBackendSelector.IsBackendSupported(retired));

@@ -10,51 +10,8 @@ using Xunit;
 namespace KhaozEngine.Tests.Gpu
 {
     /// <summary>
-    /// The APPEND AUDIT for <see cref="GpuBackendKind.Direct3D11Native"/>: one test per site that switches on a
-    /// backend kind, compares against one, or derives a string from one. Section 4.3 of
-    /// <c>docs/design/D3D11-NATIVE-BACKEND-DESIGN-2026-08-02.md</c> enumerates thirteen, and this file walks all
-    /// of them in the order that table lists them (decision I5). Device-free, so the whole audit runs under a
-    /// plain <c>dotnet test</c> on any OS.
-    /// <para>
-    /// Why an audit and not a sweep after the fact. Appending an enum member is safe for the ENUM. It is not safe
-    /// for the code around it, and the failure shape is the problem: a C# switch expression carrying a discard
-    /// does NOT throw for an unlisted member, so THREE of the thirteen sites degraded the new backend silently.
-    /// Two dropped its driver-threading diagnostics, leaving a session that still looks healthy while the two
-    /// telemetry fields written to diagnose exactly this backend go missing. The third asked Veldrid for a METAL
-    /// device on Windows, which fails naming an API nobody selected.
-    /// </para>
-    /// <para>
-    /// Three rows of the table are deliberately not asserted here, and each is a decision rather than a gap.
-    /// <c>VeldridMap.SupportsCompletionFences</c> (deleted in 18.0.0) switched on Veldrid's own
-    /// <c>GraphicsBackend</c> and not on <see cref="GpuBackendKind"/> at all, so it was never an append site (it
-    /// is in the table only so a later reader does not re-raise it). <c>VeldridGpuDevice</c>'s Metal
-    /// frame-capture check lived inside the Veldrid wrapper, which a provider-built device never became, so the
-    /// native kind could not reach it. And the fourth creation-path row is asserted through its observable
-    /// behaviour below rather than by naming a private switch.
-    /// </para>
-    /// <para>
-    /// Rows 3, 6 and 8 are asserted in <see cref="GpuBackendKindAppendAuditRegistryTests"/> instead of here,
-    /// because they are the ones that touch the process-wide provider registry under the REAL kind and so cannot
-    /// share the parallel pool. Everything in this class is pure, so it does.
-    /// </para>
-    /// <para>
-    /// THE SECOND APPEND, <see cref="GpuBackendKind.VulkanNative"/>, walks the same thirteen sites in
-    /// <c>GpuBackendKindVulkanAppendAuditTests</c>, and THE THIRD, <see cref="GpuBackendKind.MetalNative"/>, in
-    /// <c>GpuBackendKindMetalAppendAuditTests</c>. Each append's own rows live in their own file rather than here
-    /// for the file-size ratchet's reason, and the split is legible: this file is the audit that DISCOVERED the
-    /// sites, the other two are the audits that answered them again and record where the appends differ (four
-    /// rows do for Vulkan, three for Metal, and Metal's three are the ones that degrade SILENTLY). What stays
-    /// here is every row where the appends share ONE assertion rather than having one each: the pinned ordinals,
-    /// the family predicates, and the theories that walk every member.
-    /// </para>
-    /// <para>
-    /// The enumeration is thirteen rows and the real count is fifteen. Both extras were found by landing the
-    /// second append rather than by reading the table: <c>GpuBackendProviders.RequiresProvider</c>, which stopped
-    /// being an append site once it was stated as membership rather than a switch, and the unrecognized-override
-    /// warning's token list, asserted below. Section 4.2 of
-    /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c> records both against the table, so the next
-    /// append inherits the full list.
-    /// </para>
+    /// The first append audit: the sites that switch on a backend kind or derive a string from one, for the kind
+    /// that was appended first. The registry rows of the live kinds are in the Vulkan and Metal audits.
     /// </summary>
     public sealed class GpuBackendKindAppendAuditTests
     {
@@ -151,12 +108,6 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.Equal(kind.IsDirect3D11(), D3D11ThreadingProbe.IsApplicable(kind, isWindows: true));
         }
 
-        // --- row 3: the CreateForWindow / CreateHeadless Veldrid switches, the worst of the three. Asserted in
-        // GpuBackendKindAppendAuditRegistryTests below, because pinning "nothing registered" is now itself a
-        // registry mutation: GpuTestGate registers the real provider when GpuFactAttribute reaches it during
-        // discovery. The Render.Tests module initializer also keeps filtered plain-Fact registration tests
-        // covered through KhaozEngine.TestSupport.Gpu/D3D11BackendRegistration.cs. ---
-
         /// <summary>
         /// The fourteenth site, and the one section 4.3 does not list because it did not exist when the table was
         /// written. <see cref="GpuBackendProviders.RequiresProvider"/> was "everything the built-in path does not
@@ -234,18 +185,6 @@ namespace KhaozEngine.Tests.Gpu
             GpuBackendSelection selection = GpuBackendSelector.Resolve(value, OSPlatformKind.Windows);
             Assert.Equal(GpuBackendSource.UnrecognizedOverride, selection.Source);
             Assert.Equal(value, selection.RequestedOverride);
-        }
-
-        /// <summary>The whole point of the token: it is what a field soak sets, so it has to reach the selection.</summary>
-        [Fact]
-        public void ANativeTokenOverride_WinsOverTheWindowsProbe_AndReportsItself()
-        {
-            GpuBackendSelection selection =
-                GpuBackendSelector.Resolve("d3d11-native", OSPlatformKind.Windows);
-
-            Assert.Equal(GpuBackendKind.Direct3D11Native, selection.Backend);
-            Assert.Equal(GpuBackendSource.EnvironmentOverride, selection.Source);
-            Assert.Equal("d3d11-native", selection.RequestedOverride);
         }
 
         // --- the FIFTEENTH site, and the one BOTH appends walked past: the token list the unrecognized-override
@@ -329,9 +268,6 @@ namespace KhaozEngine.Tests.Gpu
             return warning.Substring(open + 1, close - open - 1).Split('/');
         }
 
-        // --- row 6: GpuBackendSelector.IsBackendSupported, asserted in GpuBackendKindAppendAuditRegistryTests
-        // below. It registers a provider under the real kind, so it belongs off the parallel pool. ---
-
         // --- row 7: GpuBackendSelector.ProbeOS, FLIPPED at 17.40.0 (the decision of 2026-08-22, ahead of I4's
         // remaining gates) ---
 
@@ -353,9 +289,6 @@ namespace KhaozEngine.Tests.Gpu
             Assert.Equal(expected, GpuBackendSelector.ProbeOS(os));
             Assert.False(GpuBackendSelector.IsRetired(GpuBackendSelector.ProbeOS(os)));
         }
-
-        // --- row 8: GpuBackendSelector._windowCandidates, likewise asserted in
-        // GpuBackendKindAppendAuditRegistryTests below, for the same reason. ---
 
         // --- rows 9 and 10: FrameCap.Resolve and DisplaySettings.RequiresFrameCapWarning ---
         // Correct by DEFAULT (the native kind falls into the uncapped arm, identical to the incumbent), recorded
@@ -490,26 +423,6 @@ namespace KhaozEngine.Tests.Gpu
                 GpuBackendKind.Direct3D11Native, "direct3d11", familyOverride: true));
         }
 
-        // --- row 13: GpuDeviceContext.CreateOrFallBack's requested-versus-fallback comparison ---
-
-        /// <summary>
-        /// A value comparison, not a switch, so it is invisible to any arm sweep. What it decides is whether a
-        /// failed request has anywhere to go: a request that already IS the platform default short-circuits the
-        /// guard, because falling back onto the backend that just refused would warn about a change that is not
-        /// one and then fail again for the same reason.
-        /// <para>
-        /// The fallback target is <see cref="GpuBackendSelector.ProbeOS"/>, and no platform defaults to
-        /// <see cref="GpuBackendKind.Direct3D11Native"/>, so a failed Direct3D 11 request falls back to Vulkan on
-        /// Windows and nothing ever falls back onto Direct3D 11.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void ADirect3D11Request_IsItsOwnFallback_OnNoPlatform()
-        {
-            foreach (OSPlatformKind os in Enum.GetValues<OSPlatformKind>())
-                Assert.NotEqual(GpuBackendKind.Direct3D11Native, GpuBackendSelector.ProbeOS(os));
-        }
-
         // --- decision I4: no new telemetry field ---
 
         /// <summary>
@@ -534,196 +447,6 @@ namespace KhaozEngine.Tests.Gpu
             // and 2 exist to keep true.
             Assert.True(info.DriverCommandLists);
             Assert.False(info.DriverConcurrentCreates);
-        }
-    }
-
-    /// <summary>
-    /// Rows 3, 6 and 8 of the append audit, split out of <see cref="GpuBackendKindAppendAuditTests"/> because
-    /// they are the ones that touch the provider registry under the real
-    /// <see cref="GpuBackendKind.Direct3D11Native"/> kind, and the registry plus the support cache behind it are
-    /// process-wide.
-    /// <para>
-    /// What that costs on the parallel pool is a rare red with no bug under it:
-    /// <c>GpuBackendSelectorTests.IsBackendSupported_NeverThrows_ForAnyBackend</c> walks every enum member and
-    /// probes it, so a concurrent run of it lands on a fake in the window where it is registered and bumps the
-    /// very probe counter row 6 asserts is exactly one. Registering under a SENTINEL kind is the other way out and
-    /// is what <c>GpuBackendProvidersTests</c> does, but these rows are auditing the REAL member, which is the
-    /// whole point of them, so the collection is the fix. The cost is three tests off the pool, not the other
-    /// twenty-odd pure ones.
-    /// </para>
-    /// <para>
-    /// Every row here that means "nothing is registered" now says so with an explicit
-    /// <c>BackendProviderScope(kind, provider: null)</c>, because nothing is no longer the ambient state:
-    /// <c>KhaozEngine.Gpu.D3D11</c> exists and <c>GpuTestGate</c> registers its REAL provider when
-    /// <c>GpuFactAttribute</c> reaches the gate during test discovery. A thin module-initializer belt remains in
-    /// <c>KhaozEngine.Render.Tests</c> for registry tests that carry no <c>[GpuFact]</c>.
-    /// Pinning the unregistered behaviour explicitly is the stronger form anyway: it asserts what the
-    /// code does when no provider is present rather than what it happens to do given today's ambient
-    /// registration, so it keeps holding the day a second backend package registers here too.
-    /// </para>
-    /// </summary>
-    [Collection("GraphicsBackendGlobalState")]
-    public sealed class GpuBackendKindAppendAuditRegistryTests
-    {
-        // --- row 3: the CreateForWindow / CreateHeadless Veldrid switches, the worst of the three ---
-
-        /// <summary>
-        /// The native kind never reached the Veldrid creation switch, because every entry into that path branches
-        /// on <see cref="GpuBackendProviders.RequiresProvider"/> first. With nothing registered the observable
-        /// outcome is the provider-missing exception naming the one line that fixes it, NOT a Veldrid failure
-        /// about Metal, which is what the discard arm produced before this change.
-        /// </summary>
-        [Fact]
-        public void CreateForWindow_OnTheNativeKind_NeverAsksVeldridForAMetalDevice()
-        {
-            using (Unregistered(GpuBackendKind.Direct3D11Native))
-            {
-                GpuBackendProviderMissingException ex = Assert.Throws<GpuBackendProviderMissingException>(
-                    () => GpuDeviceContext.CreateForWindow(default, 640, 480, true, GpuBackendKind.Direct3D11Native));
-
-                Assert.Equal(GpuBackendKind.Direct3D11Native, ex.Backend);
-                Assert.DoesNotContain("Metal", ex.Message);
-                // The known backend keeps its own remedy beside the generic convention.
-                Assert.Equal(GpuBackendProviderMissingRefusal.ProviderNotRegistered, ex.Reason);
-                Assert.Equal("KhaozEngine<Backend>.Register()", ex.RegistrationConvention);
-                Assert.Equal("KhaozEngineD3D11.Register()", ex.RegistrationMethod);
-            }
-        }
-
-        // --- row 6: GpuBackendSelector.IsBackendSupported ---
-
-        /// <summary>
-        /// Veldrid cannot answer for a backend it does not implement, so the native kind is routed to its
-        /// provider's own functional probe. With no provider the answer is false, and it is not cached as false,
-        /// so registering later still gets to answer for real.
-        /// </summary>
-        [Fact]
-        public void IsBackendSupported_AsksTheNativeProvider_NotVeldrid()
-        {
-            using (Unregistered(GpuBackendKind.Direct3D11Native))
-            {
-                Assert.False(GpuBackendSelector.IsBackendSupported(GpuBackendKind.Direct3D11Native));
-
-                var provider = new FakeBackendProvider(GpuBackendKind.Direct3D11Native) { Supported = true };
-                using (Registered(GpuBackendKind.Direct3D11Native, provider))
-                {
-                    Assert.True(GpuBackendSelector.IsBackendSupported(GpuBackendKind.Direct3D11Native));
-                    Assert.Equal(1, provider.SupportProbes);
-                }
-
-                Assert.False(GpuBackendSelector.IsBackendSupported(GpuBackendKind.Direct3D11Native));
-            }
-        }
-
-        // --- row 8: GpuBackendSelector._windowCandidates, FLIPPED at 17.40.0 with the default ---
-
-        /// <summary>
-        /// The native kind is OFFERED now, and the objection that kept it off the list is answered rather than
-        /// waived: a settings screen offers an API and not an implementation of one, and the native row is what
-        /// "Direct3D 11" MEANS from this release. The incumbent row beside it is the one-release opt-out.
-        /// <para>
-        /// Asserted with the provider registered and reporting SUPPORTED, because the offered list is probed:
-        /// with no provider the kind answers unsupported and a game that never took the package still sees the
-        /// list it always saw. That half is pinned below.
-        /// </para>
-        /// </summary>
-        [Fact]
-        public void SupportedBackends_OffersTheNativeKind_ToAPlayer()
-        {
-            using (Registered(GpuBackendKind.Direct3D11Native,
-                new FakeBackendProvider(GpuBackendKind.Direct3D11Native) { Supported = true }))
-            {
-                Assert.Contains(GpuBackendKind.Direct3D11Native, GpuBackendSelector.SupportedBackends());
-            }
-        }
-
-        /// <summary>
-        /// The other half: with NO provider registered the native kind is not offered, so repinning the engine
-        /// cannot put a row in a game's graphics dropdown that its own process could never create.
-        /// </summary>
-        [Fact]
-        public void SupportedBackends_OmitsTheNativeKind_WhenNoProviderIsRegistered()
-        {
-            using (Unregistered(GpuBackendKind.Direct3D11Native))
-            {
-                Assert.DoesNotContain(GpuBackendKind.Direct3D11Native, GpuBackendSelector.SupportedBackends());
-            }
-        }
-
-        static BackendProviderScope Registered(GpuBackendKind backend, IGpuBackendProvider provider)
-            => new(backend, provider);
-
-        // Temporarily takes the backend OUT of the registry and puts back whatever was there. Named so a reader
-        // sees the intent at the call site: these rows assert what happens with no provider, which is a state the
-        // test has to create now rather than one it inherits.
-        static BackendProviderScope Unregistered(GpuBackendKind backend) => new(backend, provider: null);
-    }
-
-    /// <summary>
-    /// The headless creation path's provider branch, which only became reachable from a test when the selector
-    /// learned the <c>d3d11-native</c> token: <see cref="GpuDeviceContext.CreateHeadless()"/> resolves the backend
-    /// from the live environment, so before the token existed no environment value could name a provider-backed
-    /// kind and the branch could only be reasoned about.
-    /// <para>
-    /// It needs a process-wide environment mutation, hence the non-parallel collection. That is not
-    /// bookkeeping: <c>GoldenCompare</c> reads the same variable to pick a golden family, so a golden test running
-    /// concurrently with this one would look for a reference under whichever backend this test had set.
-    /// </para>
-    /// </summary>
-    [Collection("GraphicsBackendGlobalState")]
-    public sealed class HeadlessProviderCreationTests
-    {
-        /// <summary>
-        /// The whole selection-to-adoption path in one call, driven the way a soak session drives it: name the
-        /// backend in <c>KE_GRAPHICS_BACKEND</c> and get a device from the registered provider, with its own
-        /// driver-threading answer carried through onto the context.
-        /// </summary>
-        [Fact]
-        public void CreateHeadless_OnANamedProviderBackend_AdoptsTheProvidersDevice()
-        {
-            var device = new FakeGpuDevice(GpuBackendKind.Direct3D11Native);
-            var caps = new GpuThreadingCaps(DriverCommandLists: true, DriverConcurrentCreates: false);
-            var provider = new FakeBackendProvider(GpuBackendKind.Direct3D11Native)
-            {
-                Device = device,
-                ThreadingCaps = caps,
-            };
-
-            using (new EnvScope(GpuBackendSelector.EnvVarName, "d3d11-native"))
-            using (new BackendProviderScope(GpuBackendKind.Direct3D11Native, provider))
-            {
-                using GpuDeviceContext ctx = GpuDeviceContext.CreateHeadless();
-
-                Assert.Same(device, ctx.GpuDevice);
-                Assert.Equal(GpuBackendKind.Direct3D11Native, ctx.Backend);
-                Assert.Equal(GpuBackendSource.EnvironmentOverride, ctx.Selection.Source);
-                Assert.Equal(caps, ctx.ThreadingCaps);
-
-                Assert.Equal(1, provider.HeadlessCreations);
-                Assert.Equal(0, provider.WindowedCreations);
-                // Headless has never probed and never fallen back on any backend: it propagates its failure, so a
-                // headless run cannot quietly change backend and file its golden images under one that never
-                // rendered them.
-                Assert.Equal(0, provider.SupportProbes);
-            }
-        }
-
-        /// <summary>
-        /// And with nothing registered it throws naming the missing registration, rather than falling through to
-        /// the Veldrid switch whose discard arm used to ask for a Metal device.
-        /// </summary>
-        [Fact]
-        public void CreateHeadless_OnANamedProviderBackend_ThrowsWhenNothingIsRegistered()
-        {
-            using (new EnvScope(GpuBackendSelector.EnvVarName, "direct3d11-native"))
-            using (new BackendProviderScope(GpuBackendKind.Direct3D11Native, provider: null))
-            {
-                GpuBackendProviderMissingException ex = Assert.Throws<GpuBackendProviderMissingException>(
-                    GpuDeviceContext.CreateHeadless);
-
-                Assert.Equal(GpuBackendKind.Direct3D11Native, ex.Backend);
-                Assert.DoesNotContain("Metal", ex.Message);
-            }
         }
     }
 

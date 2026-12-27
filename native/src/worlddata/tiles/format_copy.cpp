@@ -4,6 +4,7 @@
 #include "common/fp_scope.hpp"
 #include "manifest_rows.hpp"
 #include "region_rows.hpp"
+#include "region_source.hpp"
 #include "version_facts.hpp"
 
 #include <cstring>

@@ -483,17 +483,6 @@ khaoz_status set_canonical(document& owner, const fp::FpScope& scope, uint64_t r
     return KHAOZ_OK;
 }
 
-khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
-                                             std::optional<catalog_block> replacement) {
-    transaction tx(previous);
-    if (replacement)
-        tx.replace(tile_key(catalog_kind), std::move(*replacement), change_cause::edit);
-    khaoz_tiles_publication_info info{next.lineage, 0, next.binding, next.selection, 0};
-    tx.set(tile_key(admission_kind), std::move(next));
-    info.generation = tx.commit(owner);
-    return info;
-}
-
 khaoz_status apply_patch(document& owner, const fp::FpScope& scope, const patch_view& patch, refusal_detail& refusal) {
     refusal = {};
     patch.info = {};

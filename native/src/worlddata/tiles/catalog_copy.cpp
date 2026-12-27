@@ -1,6 +1,7 @@
 #include "catalog_copy.hpp"
 
 #include "abi/utf8.hpp"
+#include "admission.hpp"
 #include "catalog_rows.hpp"
 #include "common/fp_scope.hpp"
 #include "wire.hpp"
@@ -10,6 +11,27 @@
 
 namespace khaoz::worlddata::tiles {
 namespace {
+
+khaoz_tiles_publication_info publish_catalog(document& owner, const version& previous, admission next,
+                                             std::optional<catalog_block> replacement) {
+    const auto* old = admission_of(previous);
+    const bool changed = !old || *old != next;
+    khaoz_tiles_publication_info info{next.lineage, previous.generation(), next.binding, next.selection, 0};
+    if (!replacement && !changed)
+        return info;
+    try {
+        constexpr auto cause = change_cause::edit;
+        if (replacement)
+            owner.draft<catalog_block>(tile_key(catalog_kind), cause) = std::move(*replacement);
+        if (changed)
+            owner.draft<admission_block>(tile_key(admission_kind), cause).value = std::move(next);
+        info.generation = owner.publish()->generation();
+        return info;
+    } catch (...) {
+        owner.discard_drafts();
+        throw;
+    }
+}
 
 khaoz_status deny(refusal_detail& error, khaoz_tiles_admission_reason reason) {
     error.admission_reason = reason;

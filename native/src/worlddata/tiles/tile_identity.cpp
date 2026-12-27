@@ -2,7 +2,9 @@
 
 #include "../json/dotnet_number_text.hpp"
 #include "../json/utf16_text.hpp"
+#include "catalog.hpp"
 #include "common/fp_scope.hpp"
+#include "region_source.hpp"
 
 #include <algorithm>
 #include <array>

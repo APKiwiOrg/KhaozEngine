@@ -10,8 +10,8 @@
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/product_cache.hpp"
 #include "worlddata/tiles/catalog_copy.hpp"
-#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/product_read.hpp"
+#include "worlddata/tiles/region_source.hpp"
 
 #include <algorithm>
 #include <array>

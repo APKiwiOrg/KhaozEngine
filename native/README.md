@@ -3278,7 +3278,14 @@ Wide water fractions keep one 64-bit limb per part inline. Larger parts use the 
 span. The caller supplies a separate scratch span for intermediate arithmetic. Both spans stay
 separate from live operands. Arithmetic publishes its result only when the supplied storage fits.
 Negation, absolute value, minimum and maximum can share a large operand's result storage, which
-must outlive the returned value. Binary64 conversion truncates the numerator and denominator to
+must outlive the returned value. `wide_rational_storage::result_limbs` and
+`wide_rational_storage::scratch_limbs` give sufficient capacity from the longest operand part
+in limbs. Pass `true` to `scratch_limbs` for comparison, which needs no result span.
+Binary64 input needs at most 17 result limbs and no scratch. C# was faster when adding fractions from about
+16 limbs per part, a size the recorded map never reached, and the next stage will count how
+often arithmetic leaves the inline path.
+
+Binary64 conversion truncates the numerator and denominator to
 their leading 53 bits, saturates each part to infinity when required, then divides them.
 
 `wide-rationals.tsv` and `wide-rational-edges.tsv` carry the same proof for wide water fractions,

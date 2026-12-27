@@ -14,6 +14,8 @@ using namespace khaoz::worlddata::map;
 struct source_part {
     int bit;
     std::uint64_t low;
+    int extra_bit{-1};
+    bool below_power{};
 };
 
 struct source_fraction {

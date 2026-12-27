@@ -3,11 +3,25 @@
 #include "exact_value.hpp"
 #include "wide_magnitude.hpp"
 
+#include <limits>
+
 namespace khaoz::worlddata::map {
 
 struct wide_rational_storage {
     wide_detail::mutable_words result;
     wide_detail::mutable_words scratch;
+
+    static constexpr std::size_t result_limbs(std::size_t longest_operand_part) noexcept {
+        constexpr auto max = std::numeric_limits<std::size_t>::max();
+        return longest_operand_part > (max - 1) / 4 ? max : 4 * longest_operand_part + 1;
+    }
+
+    static constexpr std::size_t scratch_limbs(std::size_t longest_operand_part, bool compare_only = false) noexcept {
+        constexpr auto max = std::numeric_limits<std::size_t>::max();
+        const std::size_t factor = compare_only ? 4 : 30;
+        const std::size_t extra = compare_only ? 0 : 6;
+        return longest_operand_part > (max - extra) / factor ? max : factor * longest_operand_part + extra;
+    }
 };
 
 struct wide_fraction_parts {
@@ -18,15 +32,15 @@ struct wide_fraction_parts {
 
 class wide_rational {
   public:
-    static constexpr std::size_t inline_bits = 64;
-
     static wide_rational from(exact_value value) noexcept;
     static wide_rational from(std::int64_t value) noexcept;
     static exact_status from_double(double value, wide_rational_storage storage, wide_rational& out) noexcept;
     static exact_status make(wide_fraction_parts parts, wide_rational_storage storage, wide_rational& out) noexcept;
 
     int sign() const noexcept { return sign_; }
-    wide_fraction_parts parts() const noexcept { return {sign_, numerator_.view(), denominator_.view()}; }
+    // The view ends when the value is assigned or destroyed.
+    wide_fraction_parts parts() const& noexcept { return {sign_, numerator_.view(), denominator_.view()}; }
+    wide_fraction_parts parts() const&& = delete;
 
     exact_status add(const wide_rational& other, wide_rational_storage storage, wide_rational& out) const noexcept;
     exact_status subtract(const wide_rational& other, wide_rational_storage storage, wide_rational& out) const noexcept;

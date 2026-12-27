@@ -82,9 +82,14 @@ answer evaluate(const khaoz::fp::FpScope& scope, std::string_view op, const samp
         out.value = wide_rational::from(bounded(input));
     else if (op == "from-long")
         out.value = wide_rational::from(std::bit_cast<std::int64_t>(input.a.numerator.low));
-    else if (op == "from-double")
-        out.status = wide_rational::from_double(std::bit_cast<double>(input.binary64), memory.output(), out.value);
-    else if (op == "xz-order") {
+    else if (op == "from-double" || op == "double-roundtrip") {
+        wide_rational result;
+        out.status = wide_rational::from_double(std::bit_cast<double>(input.binary64), memory.output(), result);
+        if (op == "from-double")
+            out.value = result;
+        else if (out.status == exact_status::ok)
+            out.scalar = double_bits(scope, result);
+    } else if (op == "xz-order") {
         int order = 0;
         out.status = wide_xz{a, b}.compare({b, input.index % 2 == 0 ? b : a}, memory.scratch, order);
         out.scalar = order;

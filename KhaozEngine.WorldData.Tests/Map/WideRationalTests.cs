@@ -24,9 +24,9 @@ public sealed class WideRationalTests
         var edges = new List<string> { "operation\tclass\tseed\tindex\tA B binary64-bits\tstatus scalar value" };
         var pending = RequiredGroups();
         int count = 0;
-        foreach (string op in Operations.Append("from-double"))
+        foreach (string op in Operations.Concat(new[] { "from-double", "double-roundtrip" }))
         {
-            if (op == "from-double") Generate(op, "binary64", 8192);
+            if (op is "from-double" or "double-roundtrip") Generate(op, "binary64", 8192);
             else
             {
                 Generate(op, "small", 11000);
@@ -61,7 +61,8 @@ public sealed class WideRationalTests
                 var value = WideExpected.Evaluate(op, input, a, b);
                 value.Write(binary);
                 if (value.Status != 0) refusals++;
-                bool readable = kind == "borders" && i < 8 || op == "from-double" && i is 0 or 1 or 2047 or 4095;
+                bool readable = kind == "borders" && (i < 8 || op == "to-double" && i is >= 16 and < 20)
+                    || kind == "binary64" && i is 0 or 1 or 2047 or 4095 or 6142 or 8190;
                 if (readable || dump is not null)
                 {
                     string edge = FormattableString.Invariant($"{op}\t{kind}\t{Seed}\t{i}\t{WideExpected.Describe(a)} {WideExpected.Describe(b)} {input.Binary64}\t{value}");
@@ -69,7 +70,7 @@ public sealed class WideRationalTests
                     dump?.WriteLine(edge);
                 }
             }
-            if (op == "from-double" || kind == "borders" && op is ("divide" or "narrow" or "xz-narrow"))
+            if (kind == "binary64" || kind == "borders" && op is ("divide" or "narrow" or "xz-narrow"))
                 Assert.True(refusals >= 1);
             var hash = Convert.ToHexStringLower(SHA256.HashData(rows.GetBuffer().AsSpan(0, (int)rows.Length)));
             groups.Add(FormattableString.Invariant($"{op}\t{kind}\t{Seed}\t{size}\t{refusals}\t{hash}"));
@@ -79,7 +80,7 @@ public sealed class WideRationalTests
 
     private static HashSet<(string Op, string Kind)> RequiredGroups()
     {
-        var groups = new HashSet<(string, string)> { ("from-double", "binary64") };
+        var groups = new HashSet<(string, string)> { ("from-double", "binary64"), ("double-roundtrip", "binary64") };
         foreach (var op in "make add subtract multiply divide negate abs compare equals min max sign narrow to-double xz-order xz-narrow".Split(' '))
             foreach (var kind in "small word borders spill bits128 bits256 bits512 equal-denominator multiple-denominator cancellation large".Split(' '))
                 groups.Add((op, kind));

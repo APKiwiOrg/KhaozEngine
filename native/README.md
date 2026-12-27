@@ -4359,30 +4359,50 @@ The native writer stages the complete patch before creating drafts and publishes
 canonical overrides and read coverage in one worldstore version. Complete canonical
 content is bound to its resident block revision. A partial replacement drops that override.
 
-A layer can be in native memory before a patch names it. `khaoz_tiles_layer_create` makes a buffer of elements with one
-or two bytes, zeroed or with a copy of the given values, and returns its token and the address of its values. Every
-length is allowed whose bytes fit 32 bits, and a layer without elements has an address as well. The caller may write
-through the address until the first patch that names the token. After that nobody may write it, not even while the token
-lives. Every version that shares the buffer would show the write, and the next patch with that token would count as
-unchanged. A changed layer needs a new buffer. The address is good for as long as the token lives, and a token that nobody
-released lives through the exit handlers of the process. A thread that still reads then reads the values.
-Every layer of a managed tile document is such a buffer, see the [TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
+A [block](src/worlddata/tiles/native_block.hpp) is one counted piece of native memory, aligned to 16. It holds the values
+of one layer, one byte or two for each, or the rows of one list of a region, of objects or of markers.
+`khaoz_tiles_block_create` makes one from a copy of what it is given and returns its token and address. A layer is made of
+the given values, or of zeros, at any length whose bytes fit 32 bits, and one without elements has an address too.
+`khaoz_tiles_layer_create` makes the same block from an element size.
 
-`khaoz_tiles_layer_release` lets a token go, once and on any thread, a finalizer included. It waits for no patch. The
-buffer stays with the versions that share it and goes with its last holder. A token that is zero, was released or was
-never handed out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`.
-`khaoz_tiles_layer_usage` counts the living buffers of the process, their bytes and their holders. A token is one holder,
-and so is each layer of a stored region. Versions that share the whole region count once.
+The caller may write a layer through that address until the first patch that names the token. After that nobody may write
+it, not even while the token lives. Every version that shares the block would show the write, and the next patch with that
+token would count as unchanged. A changed layer needs a new block. Nobody ever writes a block of rows. The address is good
+for as long as the token lives, and a token that nobody released lives through the exit handlers of the process. A thread
+that still reads then reads the values. Every layer of a managed tile document is such a block, see the
+[TileWorld README](../KhaozEngine.TileWorld/README.md#layers).
+
+Layers and rows share one table of tokens, so either release call, `khaoz_tiles_block_release` or
+`khaoz_tiles_layer_release`, lets any of them go, once and on any thread, a finalizer included. It waits for no patch. The
+block stays with whatever shares it and goes with its last holder. A token that is zero, was released or was never handed
+out is `KHAOZ_ERROR_STALE_HANDLE`, and a token of another kind is `KHAOZ_ERROR_WRONG_KIND`. `khaoz_tiles_block_usage` and
+`khaoz_tiles_layer_usage` give the same three counts over all blocks of the process: the living ones, their bytes and
+their holders. A token is one holder, and so is each layer of a stored region. Versions that share the whole region count
+once.
+
+A block of rows starts with one fixed record for each object (40 bytes) or marker (28 bytes) and has its texts right
+behind the last one, so a whole list is one token, one copy and one life. A text of a row is a place in those texts,
+offset and length in UTF-16 units. The units are never checked or changed, so half a surrogate pair stays. A null text has
+the length `KHAOZ_TILES_NO_TEXT` and the offset 0, and an empty one may stand at the very end. The tags of a row are one
+run: their count, then the length and the units of each, both numbers in two units with the low half first. A null list
+has no run and an empty one has the count 0.
+
+The block copies the rows and texts first and then checks the copy, because what a caller sends may stand at any address
+and may change under the check. A place outside the texts, a run that does not end where its place does, a size that 32
+bits cannot count and a block of rows without a row are `KHAOZ_ERROR_INVALID_ARGUMENT`. This is the only check of rows.
+[`row_list`](src/worlddata/tiles/rows.hpp) reads a block and checks only its kind, and `row_builder` makes a list in C++
+and stores equal texts once. A hash only finds a candidate there, and a compare of all units decides.
 
 The tag of a patch says how the layers of its regions travel. In a `KHAOZ_TILES_TRUSTED_LIVE` patch the rows of a region
 hold them as bytes. In a `KHAOZ_TILES_SHARED_LIVE` patch every upserted region has a table with one record for each plane
 instead: six tokens in the bit order of the coverage, the coverage, the presence and reserved zeros. The rows leave the
 fields 6 to 11 out and count their fields without them. Their plane count and the coverage of each plane match the table.
-A present layer lies inside the coverage and names a living token with its element size. Every other token is zero. A
+A present layer lies inside the coverage and names a living block of its kind of values, so a token of rows is invalid.
+Every other token is zero. A
 layer can have any length, as in rows. With its layers written out, a region has to fit the 32 bits that count rows. No
 other row of a patch has a table. The managed writer of a live document always sends the second kind.
 
-A patch takes its own share of each buffer while it reads the records, before it stages anything. A release beside a
+A patch takes its own share of each block while it reads the records, before it stages anything. A release beside a
 running patch is safe, but one that comes before that moment makes the patch `KHAOZ_ERROR_STALE_HANDLE`. So keep every
 token that a patch names until the call returns. An invalid record makes the patch `KHAOZ_ERROR_INVALID_ARGUMENT`, even
 beside a stale token. Only a patch that is otherwise valid is stale. Another family, lineage or base is refused before the
@@ -4431,15 +4451,15 @@ and releasing retired blocks take place outside that mutex. The internal
 `khaoz/worlddata/read.hpp` interface exposes the leased snapshot, changes and product
 stamps to native consumers.
 
-A tile region keeps each layer of a plane in a counted [buffer](src/worlddata/tiles/layer.hpp). Versions between which the
-region did not change hold the same buffers, and a draft of a region starts with those of the stored one. No version
-changes one. An edited layer is a new buffer, so an older version keeps the values it was published with. The last holder
-frees a buffer, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
+A tile region keeps each [layer](src/worlddata/tiles/layer.hpp) of a plane in a counted block. Versions between which the
+region did not change hold the same blocks, and a draft of a region starts with those of the stored one. No version
+changes one. An edited layer is a new block, so an older version keeps the values it was published with. The last holder
+frees a block, on whichever thread it runs. An absent layer, an empty one and one outside the coverage are three
 different things.
 
-A patch that sends the layers of a region as bytes brings all of them in new buffers, and one that names tokens shares the
-buffers of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
-generation. Two layers in one buffer are equal without a look at their values. When the region is unchanged or nothing is
+A patch that sends the layers of a region as bytes brings all of them in new blocks, and one that names tokens shares the
+blocks of the tokens. The region counts as changed when any row would differ from the stored ones, apart from the
+generation. Two layers in one block are equal without a look at their values. When the region is unchanged or nothing is
 published, the patch leaves no holder behind.
 
 Change sets report net changes in block key order. Each row carries the kind in the

@@ -54,8 +54,8 @@ const region_plane& ground_of(const version& snapshot, region_coord region) {
     return body->planes.front();
 }
 
-layer_usage plus(const layer_usage& usage, std::size_t buffers, std::size_t bytes, std::size_t holders) {
-    return {usage.buffers + buffers, usage.bytes + bytes, usage.holders + holders};
+block_usage plus(const block_usage& usage, std::size_t buffers, std::size_t bytes, std::size_t holders) {
+    return {usage.blocks + buffers, usage.bytes + bytes, usage.holders + holders};
 }
 
 /// Six layers of other lengths on each of two planes, tags, null tags and null slots.
@@ -142,6 +142,7 @@ struct breakable_patch {
     /// One byte for each element, and a token that no longer lives.
     test::owned_layer bytes{std::span<const std::uint8_t>(std::vector<std::uint8_t>(8))};
     khaoz_worldstore_token stale{};
+    test::owned_marker_block rows_of_markers;
 
     static region_block body(region_coord region) {
         auto body = test::empty_region(region, 2);
@@ -223,6 +224,7 @@ std::vector<patch_fault> table_faults() {
         {"one byte in place of two", [](auto& p) { p.token(heights_slot) = p.bytes.token; }},
         {"two bytes in place of one", [](auto& p) { p.token(shape_slot) = p.token(heights_slot); }},
         {"a token of another kind", [](auto& p) { p.token(heights_slot) = p.world.owner.token; }},
+        {"a token of rows in place of two bytes", [](auto& p) { p.token(heights_slot) = p.rows_of_markers.token; }},
         {"another coverage than the rows", [](auto& p) { p.plane().coverage = 0x1d; }},
         {"a plane less than the rows", [](auto& p) { --p.row().plane_count; }},
         {"a plane more than the rows",
@@ -296,13 +298,13 @@ TEST_SUITE("tiles_shared_patch") {
         for (const auto& fault : faults) {
             CAPTURE(fault.name);
             breakable_patch patch;
-            const auto held = measure_layers();
+            const auto held = measure_blocks();
             fault.plant(patch);
             CHECK(patch.world.send() == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(patch.world.refusal.present == 0);
             CHECK(patch.world.info.generation == 0);
             CHECK(patch.world.current()->generation() == 0);
-            CHECK((measure_layers() == held));
+            CHECK((measure_blocks() == held));
         }
         for (const int tag : {0, 1, KHAOZ_TILES_SHARED_LIVE + 1}) {
             CAPTURE(tag);
@@ -375,11 +377,11 @@ TEST_SUITE("tiles_shared_patch") {
             CAPTURE(zero);
             breakable_patch patch;
             patch.token(heights_slot) = zero ? 0 : patch.stale;
-            const auto held = measure_layers();
+            const auto held = measure_blocks();
             CHECK(patch.world.send() == KHAOZ_ERROR_STALE_HANDLE);
             CHECK(patch.world.refusal.present == 0);
             CHECK(patch.world.current()->generation() == 0);
-            CHECK((measure_layers() == held));
+            CHECK((measure_blocks() == held));
         }
     }
 
@@ -432,7 +434,7 @@ TEST_SUITE("tiles_shared_patch") {
     }
 
     TEST_CASE("TwoVersionsShareTheLayersThatKeepTheirToken") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             const edited_home edited;
             const auto &before = ground_of(*edited.first, home), &after = ground_of(*edited.second, home);
@@ -440,43 +442,43 @@ TEST_SUITE("tiles_shared_patch") {
             CHECK(required_row(before.settings).data() == required_row(after.settings).data());
             CHECK((required_row(before.heights).at(7) == 25 && required_row(after.heights).at(7) == 99));
             // Four tokens, and three layers in each of two bodies.
-            CHECK((measure_layers() ==
+            CHECK((measure_blocks() ==
                    plus(start, ground_layers + 1, ground_bytes + heights_bytes, 4 + 2 * ground_layers)));
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("ALeaseOnAnOlderVersionKeepsItsLayersAfterTheNewerOne") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             test::RetainedLease lease;
             {
                 edited_home edited;
                 lease.token = std::exchange(edited.older.token, 0);
             }
-            CHECK((measure_layers() == plus(start, ground_layers, ground_bytes, ground_layers)));
+            CHECK((measure_blocks() == plus(start, ground_layers, ground_bytes, ground_layers)));
             std::shared_ptr<const version> older;
             REQUIRE(acquire_leased_version(lease.token, older) == KHAOZ_OK);
             const auto& heights = required_row(ground_of(*older, home).heights);
             CHECK(std::ranges::count(heights, 25) == static_cast<std::ptrdiff_t>(tiles_in_region));
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("APatchThatPublishesNothingLeavesNoHolder") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             patched_world world(KHAOZ_TILES_SHARED_LIVE);
             world.add(test::resident(ground(home)));
             world.add(test::resident(ground(east)));
             const auto base = world.publish()->generation();
             world.clear();
-            const auto published = measure_layers();
+            const auto published = measure_blocks();
             world.add(test::resident(ground(east, 99)));
-            const auto held = measure_layers();
+            const auto held = measure_blocks();
             CHECK((held == plus(published, ground_layers, ground_bytes, ground_layers)));
             const auto left_alone = [&] {
-                CHECK((measure_layers() == held));
+                CHECK((measure_blocks() == held));
                 CHECK(world.current()->generation() == base);
             };
             SUBCASE("refused, because a resident is missing") {
@@ -501,40 +503,40 @@ TEST_SUITE("tiles_shared_patch") {
                     if (test::allocation_failure_pending())
                         break;
                     REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-                    REQUIRE((measure_layers() == held));
+                    REQUIRE((measure_blocks() == held));
                     REQUIRE(world.current()->generation() == base);
                 }
                 CHECK(failures > ground_layers);
                 CHECK(world.info.generation == base + 1);
                 // The three layers of the replaced body went, and the new one shares the tokens.
-                CHECK((measure_layers() == plus(published, 0, 0, ground_layers)));
+                CHECK((measure_blocks() == plus(published, 0, 0, ground_layers)));
                 // No allocation met the last failure, so another patch has to.
                 test::fail_allocation_after(0);
                 CHECK(world.send() == KHAOZ_ERROR_OUT_OF_MEMORY);
                 CHECK_FALSE(test::allocation_failure_pending());
             }
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("ADocumentCanEndBeforeItsTokens") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             patched_world world(KHAOZ_TILES_SHARED_LIVE);
             world.add(test::resident(ground(home)));
             static_cast<void>(world.publish());
             REQUIRE(khaoz_worldstore_destroy_document(world.owner.token) == KHAOZ_OK);
-            CHECK((measure_layers() == plus(start, ground_layers, ground_bytes, ground_layers)));
+            CHECK((measure_blocks() == plus(start, ground_layers, ground_bytes, ground_layers)));
             CHECK(world.send() == KHAOZ_ERROR_STALE_HANDLE);
-            CHECK((measure_layers() == plus(start, ground_layers, ground_bytes, ground_layers)));
+            CHECK((measure_blocks() == plus(start, ground_layers, ground_bytes, ground_layers)));
             for (auto& layer : world.shared.front().layers)
                 CHECK(layer.release() == KHAOZ_OK);
-            CHECK((measure_layers() == start));
+            CHECK((measure_blocks() == start));
         }
     }
 
     TEST_CASE("TokensReleasedBesideAPatchLeaveItWholeOrRefused") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             patched_world world(KHAOZ_TILES_SHARED_LIVE);
             for (std::int32_t rx = 0; rx < 8; ++rx)
@@ -551,13 +553,13 @@ TEST_SUITE("tiles_shared_patch") {
             finalizer.join();
             REQUIRE((status == KHAOZ_OK || status == KHAOZ_ERROR_STALE_HANDLE));
             const std::size_t regions = status == KHAOZ_OK ? 8 : 0;
-            CHECK((measure_layers() ==
+            CHECK((measure_blocks() ==
                    plus(start, regions * ground_layers, regions * ground_bytes, regions * ground_layers)));
             const auto snapshot = world.current();
             for (std::size_t rx = 0; rx < regions; ++rx)
                 CHECK(std::ranges::count(required_row(ground_of(*snapshot, {static_cast<std::int32_t>(rx), 0}).heights),
                                          25) == static_cast<std::ptrdiff_t>(tiles_in_region));
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 }

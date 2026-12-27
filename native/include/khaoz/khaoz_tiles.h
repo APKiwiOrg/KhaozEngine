@@ -197,6 +197,10 @@ enum khaoz_tiles_refusal_reason {
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_WIDTH_INVALID = 143,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_BREAKUP_OUTSIDE_RANGE = 144,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED = 145,
+    KHAOZ_TILES_REASON_OBJECT_ALREADY_PLACED = 146,
+    KHAOZ_TILES_REASON_MARKER_ALREADY_PLACED = 147,
+    KHAOZ_TILES_REASON_PLANE_ALREADY_PLACED = 148,
+    KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED = 149,
 };
 
 /* Detail uses a little-endian u32 count followed by (u16 tag, u8 type, u8 present, u32 byte length, payload). */
@@ -396,7 +400,44 @@ typedef struct khaoz_tiles_patch_region {
     uint32_t reserved2;
 } khaoz_tiles_patch_region;
 
-/* A buffer has one holder in its token and one in every layer of a stored region that shares it. */
+/* What a block holds. The values of a layer, or the rows of one list of a region with their texts. */
+enum khaoz_tiles_block_kind {
+    KHAOZ_TILES_BLOCK_BYTES = 1,
+    KHAOZ_TILES_BLOCK_SHORTS = 2,
+    KHAOZ_TILES_BLOCK_OBJECTS = 3,
+    KHAOZ_TILES_BLOCK_MARKERS = 4
+};
+
+/* A run of UTF-16 units in the block of its row, counted in units from the start of its texts. No unit is changed or checked, */
+/* so half a surrogate pair stays what it is. A null text has the length KHAOZ_TILES_NO_TEXT and the offset 0. */
+typedef struct khaoz_tiles_text_place {
+    uint32_t offset;
+    uint32_t length;
+} khaoz_tiles_text_place;
+
+#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu
+
+/* Tags are one run of units: their count in two units, low half first, then for each its length in two units and its own units. */
+/* A null tag has the length KHAOZ_TILES_NO_TEXT. A null list has no run, an empty one has the count 0. */
+typedef struct khaoz_tiles_object_slot {
+    int64_t id;
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+    int32_t rotation;
+    khaoz_tiles_text_place archetype;
+    khaoz_tiles_text_place tags;
+} khaoz_tiles_object_slot;
+
+typedef struct khaoz_tiles_marker_slot {
+    int32_t x;
+    int32_t z;
+    int32_t plane;
+    khaoz_tiles_text_place name;
+    khaoz_tiles_text_place tags;
+} khaoz_tiles_marker_slot;
+
+/* A block has one holder in its token and one in every layer of a stored region that shares it. */
 typedef struct khaoz_tiles_layer_counts {
     uint64_t buffers;
     uint64_t bytes;
@@ -1489,8 +1530,21 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_create(uint32_t element_size
                                                            khaoz_worldstore_token* layer, void** data);
 /* Release each token once, on any thread. The publications that share the buffer keep it. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_release(khaoz_worldstore_token layer);
-/* Counts the living buffers of the process, their bytes and their holders. */
+/* Counts the living blocks of the process, their bytes and their holders, rows included. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_layer_usage(khaoz_tiles_layer_counts* counts);
+
+/* Makes a block with a copy of what it is given, and one share of it. A layer has values, or null for zeros, and no texts. */
+/* Rows have at least one row, and their texts follow the last row at once. Rows are checked here and never again: a place */
+/* outside the texts, a run of tags that ends elsewhere or a size past 32 bits is KHAOZ_ERROR_INVALID_ARGUMENT. So nobody */
+/* writes rows through data. A layer may be written there until a patch or a version names its token. Layers and rows share */
+/* one table of tokens, so the release calls of both work for either. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_create(uint32_t kind, uint32_t count, const void* values,
+                                                           const uint16_t* texts, uint32_t text_units,
+                                                           khaoz_worldstore_token* block, void** data);
+/* Release each token once, on any thread. The versions that hold the block keep it. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_release(khaoz_worldstore_token block);
+/* Counts the living blocks of the process, their bytes and their holders. */
+KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_block_usage(khaoz_tiles_layer_counts* counts);
 
 /* Region rows carry layer and list coverage. Ordinals count upserted and retained residents in enumeration order. */
 /* Source upserts resolve against the indexed header. Causes are khaoz_worldstore_change_cause values. */

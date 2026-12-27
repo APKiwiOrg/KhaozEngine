@@ -45,10 +45,10 @@ static_assert(!std::is_assignable_v<decltype(std::declval<heights_layer&>()[0]),
 static_assert(!std::is_assignable_v<decltype(*std::declval<heights_layer&>().begin()), std::int16_t>);
 static_assert(std::is_same_v<decltype(std::declval<heights_layer&>().data()), const std::int16_t*>);
 static_assert(!std::is_convertible_v<std::span<const std::int16_t>, heights_layer>);
-static_assert(!std::is_convertible_v<const layer_buffer&, heights_layer>);
-static_assert(!std::is_copy_constructible_v<layer_buffer> && !std::is_move_constructible_v<layer_buffer>);
-static_assert(!std::is_constructible_v<layer_buffer, const heights_layer&>);
-static_assert(!std::is_constructible_v<layer_buffer, const layer_share&>);
+static_assert(!std::is_convertible_v<const native_block&, heights_layer>);
+static_assert(!std::is_copy_constructible_v<native_block> && !std::is_move_constructible_v<native_block>);
+static_assert(!std::is_constructible_v<native_block, const heights_layer&>);
+static_assert(!std::is_constructible_v<native_block, const block_share&>);
 static_assert(std::is_convertible_v<const heights_layer&, std::span<const std::int16_t>>);
 static_assert(!layer_element<std::int32_t> && !layer_element<std::int8_t> && !layer_element<bool>);
 
@@ -305,7 +305,7 @@ template <class T> void check_lengths() {
         CHECK(test::live_allocations() == memory);
         auto source = counting<T>(length);
         const auto wanted = source;
-        const auto before = measure_layers();
+        const auto before = measure_blocks();
         const layer<T> values(source);
         std::ranges::fill(source, T{});
         CHECK(values.size() == length);
@@ -316,8 +316,8 @@ template <class T> void check_lengths() {
         CHECK(std::bit_cast<std::uintptr_t>(values.data()) % 16 == 0);
         CHECK_THROWS_AS(static_cast<void>(values.at(length)), std::out_of_range);
         CHECK(std::ranges::count(layer<T>(length), T{}) == static_cast<std::ptrdiff_t>(length));
-        CHECK((measure_layers() ==
-               layer_usage{before.buffers + 1, before.bytes + length * sizeof(T), before.holders + 1}));
+        CHECK((measure_blocks() ==
+               block_usage{before.blocks + 1, before.bytes + length * sizeof(T), before.holders + 1}));
 
         const layer<T> again(wanted), longer(counting<T>(length + 1));
         CHECK(again.data() != values.data());
@@ -366,35 +366,32 @@ TEST_SUITE("tiles_layer") {
         check_lengths<std::uint8_t>();
     }
 
-    TEST_CASE("ALayerSharesTheBufferItIsMadeFrom") {
-        const auto start = measure_layers();
-        auto buffer = std::make_unique<layer_buffer>(layer_shape{2, 5});
-        CHECK((buffer->shape().element_size == 2 && buffer->shape().count == 5));
-        CHECK(std::ranges::count(buffer->values<std::uint16_t>(), 0) == 5);
-        buffer->values<std::uint16_t>()[4] = 65535;
-        std::optional<layer<std::uint16_t>> keys(std::in_place, *buffer);
-        const heights_layer heights(*buffer);
-        CHECK(required_row(keys).data() == buffer->values<std::uint16_t>().data());
+    TEST_CASE("ALayerSharesTheBlockItIsMadeFrom") {
+        const auto start = measure_blocks();
+        auto block = std::make_unique<native_block>(KHAOZ_TILES_BLOCK_SHORTS, 5U);
+        CHECK((block->kind() == KHAOZ_TILES_BLOCK_SHORTS && block->count() == 5));
+        CHECK(std::ranges::count(layer_values<std::uint16_t>(*block), 0) == 5);
+        layer_values<std::uint16_t>(*block)[4] = 65535;
+        std::optional<layer<std::uint16_t>> keys(std::in_place, *block);
+        const heights_layer heights(*block);
+        CHECK(required_row(keys).data() == layer_values<std::uint16_t>(*block).data());
         CHECK((required_row(keys).at(4) == 65535 && heights.at(4) == -1));
-        CHECK_THROWS_AS(static_cast<void>(layer<std::uint8_t>(*buffer)), std::invalid_argument);
-        CHECK_THROWS_AS(static_cast<void>(buffer->values<std::uint8_t>()), std::invalid_argument);
+        CHECK_THROWS_AS(static_cast<void>(layer<std::uint8_t>(*block)), std::invalid_argument);
+        CHECK_THROWS_AS(static_cast<void>(layer_values<std::uint8_t>(*block)), std::invalid_argument);
 
         // Every one of them is a holder, the object that can write too.
-        CHECK((measure_layers() == layer_usage{start.buffers + 1, start.bytes + 10, start.holders + 3}));
-        buffer.reset();
+        CHECK((measure_blocks() == block_usage{start.blocks + 1, start.bytes + 10, start.holders + 3}));
+        block.reset();
         keys = layer<std::uint16_t>(3);
         CHECK(heights.at(4) == -1);
-        CHECK((measure_layers() == layer_usage{start.buffers + 2, start.bytes + 16, start.holders + 2}));
+        CHECK((measure_blocks() == block_usage{start.blocks + 2, start.bytes + 16, start.holders + 2}));
     }
 
-    TEST_CASE("ABufferRefusesAnotherShape") {
-        const auto start = measure_layers();
-        for (const std::size_t size : {0U, 3U, 4U})
-            CHECK_THROWS_AS(static_cast<void>(layer_buffer(layer_shape{size, 1})), std::invalid_argument);
-        // Its number of bytes wraps to zero.
-        constexpr layer_shape too_long{2, std::numeric_limits<std::size_t>::max() / 2 + 1};
-        CHECK_THROWS_AS(static_cast<void>(layer_buffer(too_long)), std::length_error);
-        CHECK((measure_layers() == start));
+    TEST_CASE("ABlockOfValuesRefusesAKindOfRows") {
+        const auto start = measure_blocks();
+        for (const auto kind : {KHAOZ_TILES_BLOCK_OBJECTS, KHAOZ_TILES_BLOCK_MARKERS})
+            CHECK_THROWS_AS(static_cast<void>(native_block(kind, 1U)), std::invalid_argument);
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("VersionsShareWhatAPatchLeavesAlone") {
@@ -402,12 +399,12 @@ TEST_SUITE("tiles_layer") {
         input.residents = {ground(home), ground(east)};
         auto edited = input;
         test::set_tile(edited.residents.back().planes.front().heights, 7, 99);
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             test::product_document document;
             auto first = document.publish(input).snapshot;
-            const auto held = measure_layers();
-            CHECK((held == layer_usage{start.buffers + 2 * ground_layers, start.bytes + 2 * ground_bytes,
+            const auto held = measure_blocks();
+            CHECK((held == block_usage{start.blocks + 2 * ground_layers, start.bytes + 2 * ground_bytes,
                                        start.holders + 2 * ground_layers}));
             const auto second = document.publish(edited).snapshot;
             const auto &before = ground_of(*first, home), &after = ground_of(*second, home);
@@ -417,37 +414,37 @@ TEST_SUITE("tiles_layer") {
             CHECK(required_row(ground_of(*first, east).heights).at(7) == 25);
             CHECK(required_row(ground_of(*second, east).heights).at(7) == 99);
             // A patch of bytes brings every layer of a changed region again, in new buffers.
-            CHECK(measure_layers().bytes == held.bytes + ground_bytes);
+            CHECK(measure_blocks().bytes == held.bytes + ground_bytes);
 
             // The layers that only the first version had go with it.
             first.reset();
-            CHECK((measure_layers() == held));
+            CHECK((measure_blocks() == held));
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("ADraftSharesTheLayersThatItDoesNotReplace") {
         constexpr auto key = tile_key(region_kind, home);
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             document owner;
             owner.draft<region_block>(key, change_cause::edit) = ground(home);
             const auto first = owner.publish();
-            const auto held = measure_layers();
+            const auto held = measure_blocks();
             test::set_tile(owner.draft<region_block>(key, change_cause::edit).planes.front().settings, 3, 1);
             const auto second = owner.publish();
             const auto &before = ground_of(*first, home), &after = ground_of(*second, home);
             CHECK(required_row(before.heights).data() == required_row(after.heights).data());
             CHECK(required_row(before.underlay).data() == required_row(after.underlay).data());
             CHECK((required_row(before.settings).at(3) == 0 && required_row(after.settings).at(3) == 1));
-            CHECK((measure_layers() ==
-                   layer_usage{held.buffers + 1, held.bytes + region_tiles, held.holders + ground_layers}));
+            CHECK((measure_blocks() ==
+                   block_usage{held.blocks + 1, held.bytes + region_tiles, held.holders + ground_layers}));
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("TheLastHolderLetsABufferGoOnItsOwnThread") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         std::latch let_go{1};
         std::int64_t read = 0;
         std::jthread reader;
@@ -469,16 +466,16 @@ TEST_SUITE("tiles_layer") {
             });
         }
         // The document and its lease are gone. The reader has the only version.
-        CHECK((measure_layers() ==
-               layer_usage{start.buffers + ground_layers, start.bytes + ground_bytes, start.holders + ground_layers}));
+        CHECK((measure_blocks() ==
+               block_usage{start.blocks + ground_layers, start.bytes + ground_bytes, start.holders + ground_layers}));
         let_go.count_down();
         reader.join();
         CHECK(read == std::int64_t{25} * region_tiles);
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("HoldersComeAndGoOnTwoThreads") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             std::optional<heights_layer> shared(std::in_place, region_tiles, std::int16_t{3});
             std::latch ready{3};
@@ -496,17 +493,17 @@ TEST_SUITE("tiles_layer") {
             ready.arrive_and_wait();
             shared.reset();
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("NoLayerStaysBehindAPatchThatPublishesNothing") {
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         {
             region_patch patch;
             patch.put(ground(home));
             patch.put(ground(east));
             REQUIRE(patch.send() == KHAOZ_OK);
-            const auto held = measure_layers();
+            const auto held = measure_blocks();
             const auto base = patch.generation();
 
             auto changed = ground(east);
@@ -514,7 +511,7 @@ TEST_SUITE("tiles_layer") {
             const auto rows = encode_region_rows(changed);
             changed.planes.clear();
             const auto left_alone = [&] {
-                CHECK((measure_layers() == held));
+                CHECK((measure_blocks() == held));
                 CHECK(patch.generation() == base);
             };
 
@@ -545,12 +542,12 @@ TEST_SUITE("tiles_layer") {
                     if (test::allocation_failure_pending())
                         break;
                     REQUIRE(status == KHAOZ_ERROR_OUT_OF_MEMORY);
-                    REQUIRE((measure_layers() == held));
+                    REQUIRE((measure_blocks() == held));
                     REQUIRE(patch.generation() == base);
                 }
                 CHECK(failures > 2 * ground_layers);
                 CHECK(patch.generation() == base + 1);
-                CHECK((measure_layers() == held));
+                CHECK((measure_blocks() == held));
                 // No allocation met the last failure, so another patch has to.
                 test::fail_allocation_after(0);
                 const auto last = patch.send();
@@ -558,7 +555,7 @@ TEST_SUITE("tiles_layer") {
                 CHECK_FALSE(test::allocation_failure_pending());
             }
         }
-        CHECK((measure_layers() == start));
+        CHECK((measure_blocks() == start));
     }
 
     TEST_CASE("BodiesAreComparedByWhatTheirRowsHold") {
@@ -635,7 +632,7 @@ TEST_SUITE("tiles_layer") {
         patch.put(home, rows_of(1, 1));
         REQUIRE(patch.send() == KHAOZ_OK);
         const auto base = patch.generation();
-        const auto start = measure_layers();
+        const auto start = measure_blocks();
         auto bad_text = rows_of(1, 1);
         bad_text.at(bad_text.find("oak")) = '\xff';
         for (const auto& rows : {rows_of(0, 1), rows_of(1, 0x41), bad_text}) {
@@ -643,7 +640,7 @@ TEST_SUITE("tiles_layer") {
             patch.put(home, rows);
             CHECK(patch.send() == KHAOZ_ERROR_INVALID_ARGUMENT);
             CHECK(patch.generation() == base);
-            CHECK((measure_layers() == start));
+            CHECK((measure_blocks() == start));
         }
     }
 

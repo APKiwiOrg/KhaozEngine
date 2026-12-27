@@ -42,6 +42,23 @@ class owned_layer {
     void* data{};
 };
 
+/// The token of a block of one marker without texts, which is no layer. It goes with the object.
+class owned_marker_block {
+  public:
+    owned_marker_block() {
+        khaoz_tiles_marker_slot row{};
+        row.name = row.tags = {0, KHAOZ_TILES_NO_TEXT};
+        void* data = nullptr;
+        if (khaoz_tiles_block_create(KHAOZ_TILES_BLOCK_MARKERS, 1, &row, nullptr, 0, &token, &data) != KHAOZ_OK)
+            throw std::runtime_error("No block of rows");
+    }
+    ~owned_marker_block() { khaoz_tiles_block_release(token); }
+    owned_marker_block(const owned_marker_block&) = delete;
+    owned_marker_block& operator=(const owned_marker_block&) = delete;
+
+    khaoz_worldstore_token token{};
+};
+
 /// One field of some rows with its whole header.
 struct wire_field {
     std::uint32_t id;

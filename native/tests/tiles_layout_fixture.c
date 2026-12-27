@@ -136,6 +136,23 @@ CHECK_LAYOUT(khaoz_tiles_layer_counts, 24, 8);
 CHECK_OFFSET(khaoz_tiles_layer_counts, buffers, 0);
 CHECK_OFFSET(khaoz_tiles_layer_counts, bytes, 8);
 CHECK_OFFSET(khaoz_tiles_layer_counts, holders, 16);
+CHECK_LAYOUT(khaoz_tiles_text_place, 8, 4);
+CHECK_OFFSET(khaoz_tiles_text_place, offset, 0);
+CHECK_OFFSET(khaoz_tiles_text_place, length, 4);
+CHECK_LAYOUT(khaoz_tiles_object_slot, 40, 8);
+CHECK_OFFSET(khaoz_tiles_object_slot, id, 0);
+CHECK_OFFSET(khaoz_tiles_object_slot, x, 8);
+CHECK_OFFSET(khaoz_tiles_object_slot, z, 12);
+CHECK_OFFSET(khaoz_tiles_object_slot, plane, 16);
+CHECK_OFFSET(khaoz_tiles_object_slot, rotation, 20);
+CHECK_OFFSET(khaoz_tiles_object_slot, archetype, 24);
+CHECK_OFFSET(khaoz_tiles_object_slot, tags, 32);
+CHECK_LAYOUT(khaoz_tiles_marker_slot, 28, 4);
+CHECK_OFFSET(khaoz_tiles_marker_slot, x, 0);
+CHECK_OFFSET(khaoz_tiles_marker_slot, z, 4);
+CHECK_OFFSET(khaoz_tiles_marker_slot, plane, 8);
+CHECK_OFFSET(khaoz_tiles_marker_slot, name, 12);
+CHECK_OFFSET(khaoz_tiles_marker_slot, tags, 20);
 CHECK_LAYOUT(khaoz_tiles_patch_region, 56, 8);
 CHECK_OFFSET(khaoz_tiles_patch_region, rx, 0);
 CHECK_OFFSET(khaoz_tiles_patch_region, rz, 4);
@@ -768,7 +785,7 @@ _Static_assert(KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE == 1 && KHAOZ_TILES_WRITE_MAR
 _Static_assert(KHAOZ_TILES_HAS_REGION == 1 && KHAOZ_TILES_HAS_PLANE == 2 && KHAOZ_TILES_HAS_OBJECT_ID == 4,
                "scalar presence bits");
 _Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 &&
-                   KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED == 145,
+                   KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED == 149,
                "reason range");
 _Static_assert(KHAOZ_TILES_FIELD_SOURCE == 1 && KHAOZ_TILES_FIELD_FIELD == 2 && KHAOZ_TILES_FIELD_EXPECTED_HASH == 3 &&
                    KHAOZ_TILES_FIELD_ACTUAL_HASH == 4 && KHAOZ_TILES_FIELD_FIRST_SOURCE == 5 &&

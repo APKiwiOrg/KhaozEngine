@@ -43,8 +43,8 @@ struct region_block final : block {
 template <layer_element T> layer<T> decode_layer(std::span<const std::byte> bytes) {
     if (bytes.size() % sizeof(T) != 0)
         throw invalid_manifest_row{};
-    layer_buffer buffer({sizeof(T), bytes.size() / sizeof(T)});
-    const auto values = buffer.values<T>();
+    native_block made(block_kind_of<T>, block_count(bytes.size() / sizeof(T)));
+    const auto values = layer_values<T>(made);
     for (std::size_t i = 0; i < values.size(); ++i) {
         if constexpr (sizeof(T) == 1) {
             values[i] = std::to_integer<T>(bytes[i]);
@@ -54,7 +54,7 @@ template <layer_element T> layer<T> decode_layer(std::span<const std::byte> byte
             values[i] = std::bit_cast<T>(static_cast<std::uint16_t>(low | (high << 8U)));
         }
     }
-    return layer<T>(buffer);
+    return layer<T>(made);
 }
 
 } // namespace khaoz::worlddata::tiles

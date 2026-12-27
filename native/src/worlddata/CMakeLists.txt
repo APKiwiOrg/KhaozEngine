@@ -117,6 +117,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/manifest_clearance.cpp
     tiles/manifest_rows.cpp
     tiles/layer.cpp
+    tiles/native_block.cpp
+    tiles/rows.cpp
     tiles/region.cpp
     tiles/region_read.cpp
     tiles/region_rows.cpp
@@ -524,7 +526,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_allocations.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_flights.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer.cpp" "${PROJECT_SOURCE_DIR}/tests/test_tiles_layer_abi.cpp"
-        "${PROJECT_SOURCE_DIR}/tests/test_tiles_shared_patch.cpp")
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_shared_patch.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_tiles_rows_block.cpp")
     target_include_directories(khaoz_native_tiles_allocation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_native_tiles_allocation_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings Threads::Threads)
@@ -538,10 +541,12 @@ if(BUILD_TESTING)
         --test-suite=tiles_flights)
     khaoz_add_doctest(worlddata.TilesLayer 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer)
-    khaoz_add_doctest(worlddata.TilesLayerAbi 9 TARGET khaoz_native_tiles_allocation_tests
+    khaoz_add_doctest(worlddata.TilesLayerAbi 11 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_layer_abi)
     khaoz_add_doctest(worlddata.TilesSharedPatch 12 TARGET khaoz_native_tiles_allocation_tests
         --test-suite=tiles_shared_patch)
+    khaoz_add_doctest(worlddata.TilesRowsBlock 6 TARGET khaoz_native_tiles_allocation_tests
+        --test-suite=tiles_rows_block)
 
     add_executable(khaoz_native_terrain_chunk_tests
         "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp" "${PROJECT_SOURCE_DIR}/tests/test_terrain_chunk_samples.cpp")

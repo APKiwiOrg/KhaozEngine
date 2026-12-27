@@ -237,6 +237,10 @@ internal enum khaoz_tiles_refusal_reason
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_WIDTH_INVALID = 143,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_FEATHER_BREAKUP_OUTSIDE_RANGE = 144,
     KHAOZ_TILES_REASON_GROUND_MATERIAL_ANTI_TILING_UNDEFINED = 145,
+    KHAOZ_TILES_REASON_OBJECT_ALREADY_PLACED = 146,
+    KHAOZ_TILES_REASON_MARKER_ALREADY_PLACED = 147,
+    KHAOZ_TILES_REASON_PLANE_ALREADY_PLACED = 148,
+    KHAOZ_TILES_REASON_LAYER_ALREADY_PLACED = 149,
 }
 
 internal enum khaoz_tiles_wire_type
@@ -502,6 +506,61 @@ internal unsafe partial struct khaoz_tiles_patch_region
 
     [NativeTypeName("uint32_t")]
     public uint reserved2;
+}
+
+internal enum khaoz_tiles_block_kind
+{
+    KHAOZ_TILES_BLOCK_BYTES = 1,
+    KHAOZ_TILES_BLOCK_SHORTS = 2,
+    KHAOZ_TILES_BLOCK_OBJECTS = 3,
+    KHAOZ_TILES_BLOCK_MARKERS = 4,
+}
+
+internal partial struct khaoz_tiles_text_place
+{
+    [NativeTypeName("uint32_t")]
+    public uint offset;
+
+    [NativeTypeName("uint32_t")]
+    public uint length;
+}
+
+internal partial struct khaoz_tiles_object_slot
+{
+    [NativeTypeName("int64_t")]
+    public long id;
+
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    [NativeTypeName("int32_t")]
+    public int rotation;
+
+    public khaoz_tiles_text_place archetype;
+
+    public khaoz_tiles_text_place tags;
+}
+
+internal partial struct khaoz_tiles_marker_slot
+{
+    [NativeTypeName("int32_t")]
+    public int x;
+
+    [NativeTypeName("int32_t")]
+    public int z;
+
+    [NativeTypeName("int32_t")]
+    public int plane;
+
+    public khaoz_tiles_text_place name;
+
+    public khaoz_tiles_text_place tags;
 }
 
 internal partial struct khaoz_tiles_layer_counts
@@ -2676,6 +2735,18 @@ internal static unsafe partial class KhaozNative
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_block_create([NativeTypeName("uint32_t")] uint kind, [NativeTypeName("uint32_t")] uint count, [NativeTypeName("const void *")] void* values, [NativeTypeName("const uint16_t *")] ushort* texts, [NativeTypeName("uint32_t")] uint text_units, [NativeTypeName("khaoz_worldstore_token *")] ulong* block, void** data);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_block_release([NativeTypeName("khaoz_worldstore_token")] ulong block);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
+    public static extern int khaoz_tiles_block_usage(khaoz_tiles_layer_counts* counts);
+
+    [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
+    [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_apply_patch([NativeTypeName("khaoz_worldstore_token")] ulong document, [NativeTypeName("const khaoz_tiles_patch_desc *")] khaoz_tiles_patch_desc* desc, khaoz_tiles_publication_info* info, khaoz_tiles_refusal* refusal);
 
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
@@ -2841,4 +2912,7 @@ internal static unsafe partial class KhaozNative
     [DllImport("khaoz_native", CallingConvention = CallingConvention.Cdecl, ExactSpelling = true)]
     [return: NativeTypeName("khaoz_status")]
     public static extern int khaoz_tiles_release_refusal([NativeTypeName("khaoz_worldstore_token")] ulong detail);
+
+    [NativeTypeName("#define KHAOZ_TILES_NO_TEXT 0xFFFFFFFFu")]
+    public const uint KHAOZ_TILES_NO_TEXT = 0xFFFFFFFFU;
 }

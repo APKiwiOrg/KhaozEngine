@@ -19,12 +19,12 @@ template <layer_element T>
 khaoz_status share_layer(khaoz_worldstore_token token, bool present, std::optional<layer<T>>& values) {
     if (!present)
         return token == 0 ? KHAOZ_OK : KHAOZ_ERROR_INVALID_ARGUMENT;
-    std::shared_ptr<const layer_buffer> buffer;
-    if (const auto status = acquire_layer(token, buffer); status != KHAOZ_OK)
+    std::shared_ptr<const native_block> block;
+    if (const auto status = acquire_block(token, block); status != KHAOZ_OK)
         return status == KHAOZ_ERROR_STALE_HANDLE ? status : KHAOZ_ERROR_INVALID_ARGUMENT;
-    if (buffer->shape().element_size != sizeof(T))
+    if (block->kind() != block_kind_of<T>)
         return KHAOZ_ERROR_INVALID_ARGUMENT;
-    values.emplace(*buffer);
+    values.emplace(*block);
     return KHAOZ_OK;
 }
 

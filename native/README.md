@@ -3377,7 +3377,7 @@ missing display name stays absent.
 
 The water trace compares the compact block digest and both root digests against C#. For each root
 form it covers 1,000 valid roots, 2,000 roots with one to three member edits, and 1,000 roots with
-one to three byte edits. The directed fixture covers 49 kinds in each form. The allocation suite
+one to three byte edits. The directed fixture covers 50 kinds in each form. The allocation suite
 checks the retained block's live heap against a linear input bound and injects failure at every
 allocation of a whole-root read with water.
 

@@ -44,6 +44,7 @@ first-media-before-body	"kind":"Water"	"kind":"ghost"	"surfaceY":2.5	"surfaceY":
 first-ring-before-frame	"d":64	"d":0	"datum":"WorldY0"	"datum":"bad"
 first-rect-before-ring	"d":64	"d":0	"minX":"-2"	"minX":"oops"
 first-domain-before-covers	"datum":"WorldY0"	"datum":"bad"	"slotX":"0"	"slotX":"oops"
-first-covers-before-level	"slotX":"0"	"slotX":"oops"	"surfaceY":2.5	"surfaceY":null
+null-level-before-codec	"slotX":"0"	"slotX":"oops"	"surfaceY":2.5	"surfaceY":null
+first-covers-before-level	"slotX":"0"	"slotX":"oops"	"surfaceY":2.5	"surfaceY":false
 unknown-path	"displayName":"pool"	"a.b":"pool"
 duplicate-case	"displayName":"pool"	"displayName":"pool","DisplayName":"else"

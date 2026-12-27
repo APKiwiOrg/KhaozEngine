@@ -97,22 +97,6 @@ std::string directed() {
     return rows;
 }
 
-std::string private_water(const char* input) {
-    std::ifstream file(input, std::ios::binary);
-    REQUIRE(file.is_open());
-    const std::string bytes(std::istreambuf_iterator<char>(file), {});
-    std::string encoded;
-    json_value::document(bytes).for_each_member([&](const raw_text& name, const json_value& value) {
-        if (name.raw != "water")
-            return;
-        const auto water = read_water(value, "$.water");
-        const khaoz::fp::FpScope scope;
-        form_writer writer(scope, encoded, member_order::written);
-        water->write(writer);
-    });
-    return encoded;
-}
-
 void compare(const char* filename, const std::string& actual) {
     auto file = open_fixture(filename);
     std::istringstream received(actual);
@@ -183,13 +167,30 @@ TEST_CASE("water boundary and first refusal rows match the managed trace") {
         file << rows;
     }
     compare("water-directed-answers.tsv", rows);
-    const char* input = std::getenv("KE_WATER_PRIVATE_INPUT");
-    const char* output = std::getenv("KE_WATER_PRIVATE_OUTPUT");
-    if (input != nullptr && output != nullptr) {
-        std::ofstream saved(output, std::ios::binary);
-        REQUIRE(saved.is_open());
-        saved << private_water(input);
-    }
+}
+
+TEST_CASE("the retained media and bodies preserve authored order") {
+    constexpr std::string_view domain = R"({"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},
+        "heightUnitMetres":{"numerator":1,"denominator":2},"rowDirection":"PositiveZ","datum":"WorldY0"},
+        "rects":[],"rings":[]})";
+    const auto input =
+        std::string(R"({"formatVersion":9,"water":{"media":[{"key":"z","kind":"Water","wadeSpeedScale":1},
+            {"key":"a","kind":"Water","wadeSpeedScale":1}],"bodies":[
+            {"id":"z","surfaceY":1,"medium":"z","renderMaterial":"mat","covers":[],"domain":)")
+            .append(domain)
+            .append(R"(},{"id":"a","surfaceY":1,"medium":"a","renderMaterial":"mat","covers":[],"domain":)")
+            .append(domain)
+            .append("}]}}");
+    const auto result = read_map_root(input);
+    REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(result));
+    const auto* water = std::get<std::shared_ptr<const map_root>>(result)->water();
+    REQUIRE(water != nullptr);
+    REQUIRE(water->media().size() == 2);
+    REQUIRE(water->bodies().size() == 2);
+    CHECK(water->media()[0].key == "z");
+    CHECK(water->media()[1].key == "a");
+    CHECK(water->bodies()[0].id == "z");
+    CHECK(water->bodies()[1].id == "a");
 }
 
 TEST_SUITE_END();

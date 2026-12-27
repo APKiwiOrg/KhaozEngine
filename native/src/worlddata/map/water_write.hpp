@@ -1,10 +1,10 @@
 #pragma once
 
 #include "../json/json_writer.hpp"
+#include "map_write.hpp"
 #include "normal_form.hpp"
 #include "surface_records.hpp"
 
-#include <charconv>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -41,9 +41,7 @@ inline void scalar(form_writer& out, std::int32_t value) { out.integer(value); }
 template <typename T> void scalar(json::writer& out, T value) { out.value(value); }
 
 template <typename Writer> void write_decimal(Writer& out, std::int64_t value) {
-    char buffer[20];
-    const auto end = std::to_chars(buffer, buffer + sizeof(buffer), value).ptr;
-    scalar(out, std::string_view(buffer, static_cast<std::size_t>(end - buffer)));
+    with_signed_decimal(value, [&](std::string_view text) { scalar(out, text); });
 }
 
 template <typename Writer, typename T> auto write_scalar(Writer& out, std::string_view name, T value) {

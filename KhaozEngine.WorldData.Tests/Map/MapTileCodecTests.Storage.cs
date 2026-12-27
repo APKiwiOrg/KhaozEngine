@@ -9,6 +9,37 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 
 public sealed partial class MapTileCodecTests
 {
+    [Fact]
+    public void Checked_tile_hashes_are_opt_in_while_pinned_tiles_always_verify()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "khaoz-map-hash-choice-" + Guid.NewGuid().ToString("N"));
+        var coord = new MapTileCoord(-1, 0);
+        string stale = new('a', 64);
+        Directory.CreateDirectory(MapTileFile.ShardPath(directory, coord));
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "map.json"), """
+                {"formatVersion":9,"id":"test","bounds":{"minX":-20,"minZ":-20,"maxX":20,"maxZ":20},
+                "schemeVersion":1,"tileSize":17,"sculptCellSize":0.5,"tiles":[{"x":-1,"z":0,"hash":"
+                """ + stale + "\"}]}");
+            File.WriteAllText(MapTileFile.PathOf(directory, coord, stale), """{"spawns":[{"id":"changed","archetypeId":"npc","x":-1}]}""");
+
+            var accepted = MapTileFile.Read(directory, coord, stale, new(), 17, 0.5f);
+            var checkedError = Assert.Throws<MapDocumentException>(() =>
+                MapTileFile.Read(directory, coord, stale, new() { VerifyTileHashes = true }, 17, 0.5f));
+            var closure = MapAssetClosure.Load([], new MapDirectoryAssetSource(directory));
+            var pinnedError = Assert.Throws<MapDocumentException>(() => MapStoredSurfaceSource.Open(directory).IdentityContentDigest(closure));
+
+            Assert.Equal("changed", Assert.Single(accepted.Spawns).Id);
+            Assert.Equal(MapDocumentRefusal.DigestMismatch, checkedError.Reason);
+            Assert.Equal("tile lists", checkedError.DigestKind);
+            Assert.Equal(MapDocumentRefusal.DigestMismatch, pinnedError.Reason);
+            Assert.Equal("tile content", pinnedError.DigestKind);
+            Assert.Equal(stale, pinnedError.ExpectedHash);
+        }
+        finally { Directory.Delete(directory, recursive: true); }
+    }
+
     [Theory]
     [InlineData("short")]
     [InlineData("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")]

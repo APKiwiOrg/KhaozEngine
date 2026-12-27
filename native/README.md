@@ -3391,9 +3391,9 @@ The hash omits the schema annotation and null optional record members.
 
 The tile loader accepts exactly 64 lowercase hex digits before constructing a path.
 Tiles use signed decimal coordinates under `tiles/s_<x >> 4>_<z >> 4>/`. The loader opens
-a file once, checks the size on that handle against the 64 MiB budget, and checks
-the canonical digest after parsing. A checked read also validates the tile's findings,
-while an identity read can verify the pinned content before applying its own checks.
+a file once and checks the size on that handle against the 64 MiB budget.
+A checked read validates the tile and can opt into canonical digest verification.
+A pinned read always verifies the canonical digest before the identity checks.
 
 The world hash composes the manifest digest and one coordinate-and-hash row per occupied
 tile, strictly ascending by (Z, X). A tiled world uses the pinned index without opening

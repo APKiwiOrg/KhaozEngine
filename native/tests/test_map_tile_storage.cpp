@@ -83,12 +83,19 @@ TEST_CASE("a tile snapshot is size-checked before parsing and hashes the decoded
         file << R"({"spawns":[{"id":"renamed","archetypeId":"kind","x":-1}]})";
         REQUIRE(static_cast<bool>(file));
     }
-    const auto mismatch = read_map_tile(source, coord, digest, grid);
+    CHECK(std::holds_alternative<map_tile_content>(read_map_tile(source, coord, digest, grid)));
+    const auto mismatch = read_map_tile(source, coord, digest, grid, map_tile_read_mode::checked_with_hash);
     REQUIRE(std::holds_alternative<map_tile_failure>(mismatch));
     const auto& failure = std::get<map_tile_failure>(mismatch).first;
     CHECK(failure.reason == refusal_reason::digest_mismatch);
     CHECK(failure.expected_hash().view() == digest);
     CHECK(failure.digest_kind().view() == "tile lists");
+    const auto pinned_mismatch = read_map_tile(source, coord, digest, grid, map_tile_read_mode::pinned);
+    REQUIRE(std::holds_alternative<map_tile_failure>(pinned_mismatch));
+    const auto& pinned_error = std::get<map_tile_failure>(pinned_mismatch).first;
+    CHECK(pinned_error.reason == refusal_reason::digest_mismatch);
+    CHECK(pinned_error.expected_hash().view() == digest);
+    CHECK(pinned_error.digest_kind().view() == "tile content");
 
     {
         std::ofstream file(path, std::ios::binary | std::ios::trunc);

@@ -142,7 +142,8 @@ std::string wide_answer(unsigned count, bool duplicate, const std::string& sourc
             std::ofstream file(path, std::ios::binary);
             REQUIRE(static_cast<bool>(file << json));
         }
-        const auto checked = read_map_tile(source, tile.coord, hash, {static_cast<float>(world.size), 0.5F});
+        const auto checked = read_map_tile(source, tile.coord, hash, {static_cast<float>(world.size), 0.5F},
+                                           map_tile_read_mode::checked_with_hash);
         REQUIRE(std::holds_alternative<map_tile_content>(checked));
         line.append("|").append(hash).append(":").append(
             map_tile_cases::snapshot(std::get<map_tile_content>(checked).lists));

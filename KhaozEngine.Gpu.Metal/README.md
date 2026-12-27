@@ -579,11 +579,12 @@ uses it has finished. A texture can leave the totals at its release, as on the c
 resource count include both active and free recording upload blocks. The device-wide allocation also includes
 texture setup uploads that the command buffers own.
 
-Staged buffer writes in one recording share aligned ranges in blocks of at least 256 KiB, rounded up to a
-power of two for larger writes. The device retains up to 8 MiB of free blocks after completion or discard,
-which covers the small writes across three streamed frames, and writes that need a larger block allocate it
-once per recording. Each free block expires after 256 completed submissions without reuse, allowing dozens of
-submissions per frame across all three slots.
+Staged buffer writes of one recording share a block, each at the alignment its copy needs. A block has 256 KiB,
+or the next power of two that holds the write, up to 8 MiB. A larger write gets a buffer of exactly its length,
+which is released when the GPU has finished with it. The device keeps at most 8 MiB of free blocks after
+completion or discard, more than the smaller writes of three streamed frames need. A free block that nothing
+takes for 256 completed submissions is released, so one large load does not hold memory for the whole session,
+while a steady frame keeps its blocks even with dozens of submissions per frame in flight.
 
 Cold `MTLDevice.currentAllocatedSize` snapshots use the existing NSUInteger binding under the device's
 lifecycle lock. They describe device-wide native allocation, including internal/driver resources, and

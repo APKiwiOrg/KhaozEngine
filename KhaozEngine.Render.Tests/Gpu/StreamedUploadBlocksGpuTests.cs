@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Render3D;
 using Xunit;
 using Xunit.Abstractions;
@@ -8,25 +9,17 @@ using static KhaozEngine.Tests.Gpu.GpuMemoryTotals;
 
 namespace KhaozEngine.Tests.Gpu;
 
-[Trait("NativeRendererGpu", "Required")]
 public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
 {
     const int Width = 640, Height = 400, Characters = 24, FramesInFlight = 3;
 
-    [GpuTheory]
+    [UploadBlocksTheory]
     [InlineData(true, 0)]
     [InlineData(false, 1)]
     public void ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget(bool gpuSkinning, int maxBuffers)
     {
         using var context = GpuDeviceContext.CreateHeadless();
         IGpuDevice device = context.GpuDevice;
-        bool supportsUploadBlocks = device.Backend switch
-        {
-            GpuBackendKind.MetalNative => MetalTestProvider.RunsCpp,
-            GpuBackendKind.VulkanNative => VulkanTestProvider.RunsCpp,
-            _ => false,
-        };
-        if (!supportsUploadBlocks) return;
 
         using var target = device.Factory.CreateTexture(GpuTextureDescription.Texture2D(
             Width, Height, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
@@ -82,4 +75,14 @@ public sealed class StreamedUploadBlocksGpuTests(ITestOutputHelper output)
         using (GpuRecording.Open(device, commands, nameof(StreamedUploadBlocksGpuTests)))
             scene.RenderInternal(commands, Width, Height, framebuffer);
     }
+}
+
+sealed class UploadBlocksTheoryAttribute : TheoryAttribute
+{
+    public UploadBlocksTheoryAttribute() => Skip = GpuBackendSelector.Select() switch
+    {
+        GpuBackendKind.MetalNative when MetalTestProvider.RunsCpp => GpuTestGate.SkipReason(),
+        GpuBackendKind.VulkanNative when VulkanTestProvider.RunsCpp => GpuTestGate.SkipReason(),
+        _ => "Requires the C++ Metal or C++ Vulkan provider.",
+    };
 }

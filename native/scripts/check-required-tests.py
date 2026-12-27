@@ -2220,12 +2220,6 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | RENDERER_CONTRACT_CASES | REQUIRED["managed-gpu-render-programs"])
-STREAMED_UPLOAD_CASES = {
-    "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
-    f"(gpuSkinning: {gpu}, maxBuffers: {limit})" for gpu, limit in ((True, 0), (False, 1))
-}
-NATIVE_RENDERER_DISPATCH_CASES |= STREAMED_UPLOAD_CASES
-
 WINDOW_LIFE_CASES = {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life": "d3d11-native",
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.VulkanNative_follows_an_SDL_window_through_its_life": "vulkan-native",

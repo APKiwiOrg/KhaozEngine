@@ -794,11 +794,13 @@ six physical face slices, and whole copies match and traverse all physical slice
 check the native pixel format pair before encoding. Combined depth and stencil uses packed staging layouts. A transfer between those staging layouts and a Private image
 requires separate native planes.
 
-Metal and Vulkan take the smallest free upload block that fits and pack aligned writes within each recording.
-Blocks are 256 KiB or the next power of two that fits, and up to 8 MiB return to the free pool after completion
-or discard. Larger blocks are allocated for the recording and released afterward. Both active and free blocks
-count toward staging capacity, and a free block expires after 256 completed submissions without reuse, leaving
-room for dozens of submissions per frame across the three default slots.
+Metal and Vulkan share one upload block pool (`src/gpu/upload_blocks.hpp`). Writes of a recording pack into
+blocks of 256 KiB, or the next power of two that holds the write, taking the smallest free one that fits. A write
+above 8 MiB gets a buffer of exactly its length that is not kept. Blocks come back when the GPU finishes their
+submission or the recording is discarded, at most 8 MiB stay free, and a free block is released after 256
+completed submissions without reuse. That count is never a time, and leaves a steady frame its blocks with dozens
+of submissions per frame across the three default frames in flight. Used and free blocks count as staging
+capacity.
 
 Private image uploads accumulate in the device setup batch. A submission commits setup in front of
 its own work. A drain reserves one submitted prefix and its pending setup, then waits for their completion

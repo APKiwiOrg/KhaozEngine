@@ -810,6 +810,10 @@
     [
       "KhaozEngine.Render.Tests",
       "KhaozEngine.Tests.Gpu.Scene3DConstructionCostGpuTests.A_second_scene_on_the_same_Metal_device_compiles_no_library"
+    ],
+    [
+      "KhaozEngine.Render.Tests",
+      "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
     ]
   ],
   "control_required": {
@@ -873,6 +877,10 @@
       [
         "KhaozEngine.Render.Tests",
         "KhaozEngine.Tests.Gpu.MetalCandidateRefusalTests.DisposedCompiledFactoryRevokesAdmission"
+      ],
+      [
+        "KhaozEngine.Render.Tests",
+        "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget"
       ]
     ]
   },
@@ -1196,6 +1204,10 @@
       "(input: \"\", expected: null)",
       "(input: \"control\", expected: \"control\")",
       "(input: \"candidate\", expected: \"candidate\")"
+    ],
+    "KhaozEngine.Tests.Gpu.StreamedUploadBlocksGpuTests.ASteadyStreamedFrameStaysInsideItsUploadAllocationBudget": [
+      "(gpuSkinning: False, maxBuffers: 1)",
+      "(gpuSkinning: True, maxBuffers: 0)"
     ]
   }
 }

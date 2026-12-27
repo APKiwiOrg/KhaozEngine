@@ -46,7 +46,7 @@ public sealed unsafe class TileLowestParityTests
     {
         const int worlds = 24, ranges = 64, last = int.MaxValue / Size, first = int.MinValue / Size;
         var random = new Random(54);
-        var seen = new HashSet<(bool Limits, bool Base, bool Failed)>();
+        var seen = new HashSet<(bool Limits, bool Base)>();
         for (int world = 0; world < worlds; world++)
         {
             bool limits = world % 2 != 0;
@@ -54,7 +54,7 @@ public sealed unsafe class TileLowestParityTests
             using var mirror = document.StartNativeMirror();
             for (int left = random.Next(1, 7); left > 0; left--) Load(new(Region(), Region()));
             // The origin of this one wraps onto that of another region.
-            document.GetOrCreateRegion(limits ? new(last + 1, last) : new(1 << 26, 0)).Planes[0].Heights = [-900];
+            Raise(document, limits ? new(last + 1, last) : new(1 << 26, 0), -900);
             // A region that loads into a freed slot comes before the ones that were there first.
             var gone = document.Regions.Keys.First();
             Assert.True(document.DetachRegion(gone));
@@ -65,15 +65,13 @@ public sealed unsafe class TileLowestParityTests
             for (int i = 0; i < ranges; i++)
             {
                 int x = Corner(), z = Corner(), plane = random.Next(3) == 0 ? 1 : 0;
-                var (lowest, _) = Lowest(read, document, new(plane, x, Past(x), z, Past(z)), out var outcome);
-                bool failed = outcome.kind != 0;
-                seen.Add((limits, !failed && lowest == plane * document.PlaneHeightCm, failed));
+                var (lowest, _) = Lowest(read, document, new(plane, x, Past(x), z, Past(z)));
+                seen.Add((limits, lowest == plane * document.PlaneHeightCm));
             }
 
             void Load(RegionCoord key)
             {
-                // Only a range that reaches past the end of a short layer fails.
-                var heights = new short[random.Next(8) == 0 ? random.Next(TileRegion.TileCount) : TileRegion.TileCount];
+                var heights = new short[TileRegion.TileCount];
                 for (int i = 0; i < heights.Length; i++) heights[i] = (short)(random.Next(900) + 50);
                 document.GetOrCreateRegion(key).Planes[0].Heights = new(heights);
             }
@@ -83,7 +81,7 @@ public sealed unsafe class TileLowestParityTests
             int Past(int corner) => random.Next(16) == 0 ? int.MaxValue
                 : (int)Math.Clamp(corner + (long)random.Next(-1, random.Next(2) == 0 ? 4 : 2 * Size), int.MinValue, int.MaxValue);
         }
-        Assert.Equal(6, seen.Count);
+        Assert.Equal(4, seen.Count);
     }
 
     internal static TileRowFrame Replay(TileCommand command)

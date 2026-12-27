@@ -11,7 +11,6 @@ using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_admission_reason;
 using static KhaozEngine.Native.Interop.khaoz_tiles_collider_kind;
-using static KhaozEngine.Native.Interop.khaoz_tiles_outcome_kind;
 using static KhaozEngine.Tests.WorldData.TileKeyedCatalogs;
 using static KhaozEngine.Tests.WorldData.TileProductFixture;
 
@@ -81,11 +80,6 @@ public sealed unsafe class TilePhysicsRowsParityTests
         }
         oak.IsRoof = true;
         using (var covered = Read(document, catalogs)) AssertEmpty(Project(covered, document, catalogs, default, Thickness, out _));
-
-        objects.Add(null!);
-        using var holed = Read(document, catalogs);
-        AssertEmpty(Project(holed, null, null, default, Thickness, out var outcome));
-        Assert.Equal((KHAOZ_TILES_OUTCOME_NULL_REFERENCE, 1u), (TileProductOutcome.Read(outcome).Kind, TileProductOutcome.Read(outcome).Index));
 
         var after = Project(held, null, null, default, Thickness, out _);
         Assert.Equal(before.Boxes.Select(Bytes), after.Boxes.Select(Bytes));

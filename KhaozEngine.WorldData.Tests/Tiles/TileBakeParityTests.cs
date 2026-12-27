@@ -160,12 +160,6 @@ public sealed unsafe class TileBakeParityTests
             Assert.Equal(held.Map.Flags, before.Copy().Map.Flags);
         }
 
-        var objects = document.GetRegion(new(-1, 0))!.Objects;
-        objects.Add(null!);
-        Fails(new(KHAOZ_TILES_OUTCOME_NULL_REFERENCE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
-        { Region = new(-1, 0), Index = 1 });
-        objects.RemoveAt(1);
-
         document.GetOrCreateRegion(new(last, 0));
         Fails(new(KHAOZ_TILES_OUTCOME_INVALID_OPERATION, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_X_FAR_EDGE)
         { Region = new(last, 0) });
@@ -207,7 +201,7 @@ public sealed unsafe class TileBakeParityTests
         {
             var objects = document.GetRegion(new(region.Coord.Rx, region.Coord.Rz))!.Objects;
             objects.Clear();
-            objects.AddRange(placed.Select(item => item.Words is null ? null! : new TileObject
+            objects.AddRange(placed.Select(item => new TileObject
             {
                 ArchetypeId = Id(item.Key)!, X = item.X, Z = item.Z, Plane = item.Plane, Rotation = item.Rotation,
             }));

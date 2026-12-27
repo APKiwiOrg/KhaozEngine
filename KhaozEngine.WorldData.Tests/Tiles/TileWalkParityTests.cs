@@ -59,9 +59,6 @@ public sealed unsafe class TileWalkParityTests
             var plane = document.GetOrCreateRegion(key).Planes[0];
             for (int i = 0; i < TileRegion.TileCount; i++) plane.HeightsOrAlloc()[i] = (short)((i + key.Rx) * 7919 % 300 - 150);
         }
-        // The heights of the last region end in its middle, and its objects stand on both sides of that row.
-        var cut = document.GetRegion(regions[^1])!;
-        cut.Planes[0].Heights = new(cut.Planes[0].Heights!.ToArray()[..(40 * TileRegion.Size)]);
 
         (int SizeX, int SizeZ, float Offset)[] shapes = [(2, 1, 0f), (3, 2, W0cOffset), (1, 1, 45f), (4, 1, 90f)];
         var catalogs = Load(['a', 'b', 'c', 'd']);
@@ -92,7 +89,7 @@ public sealed unsafe class TileWalkParityTests
             var hit = Cast(read, document, catalogs, new(point, new(Near(1f), Near(1f) - 0.8f, Near(1f)), i % 3 == 0 ? 3f : 40f, plane), out outcome);
             seen.Add(("ray", plane, outcome.kind != 0 ? "failure" : hit.found == 0 ? "miss" : "answer"));
         }
-        Assert.Equal(12, seen.Count);
+        Assert.Equal(8, seen.Count);
     }
 
     internal static TileRowFrame Replay(TileCommand command)

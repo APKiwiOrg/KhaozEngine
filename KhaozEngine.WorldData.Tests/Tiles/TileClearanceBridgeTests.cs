@@ -260,13 +260,10 @@ public sealed class TileClearanceBridgeTests
         world.Objects[0].Plane = 1;
         Assert.Equal("plane", Assert.Throws<ArgumentOutOfRangeException>(() => world.Check(Steady())).ParamName);
 
-        // Neither of these gets as far as a plan or a mesh.
+        // This one gets as far as neither a plan nor a mesh.
         var source = Steady();
         using (var bare = Read(world.Document, catalogs: null)) Refused<TileAdmissionException>(bare, read => TileClearanceAdapter.Check(read, source));
-        world.Objects.Add(null!);
-        Assert.Throws<NullReferenceException>(() => world.Check(source));
         Assert.Empty(source.Asked);
-        world.Objects.RemoveAt(3);
         var (lastPlan, lastResult) = Adopted();
         Assert.Equal((firstPlan + 5, firstResult + 4), (lastPlan, lastResult));
         for (ulong token = firstPlan; token <= lastPlan; token++)

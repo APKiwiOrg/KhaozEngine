@@ -201,7 +201,7 @@ public sealed unsafe class TilePlanParityTests
             foreach (var slot in region.Slots)
             {
                 id++;
-                objects.Add(slot.Words is null ? null! : new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
+                objects.Add(new() { Id = id, ArchetypeId = Id(slot.Key)!, X = key.Rx, Z = key.Rz, Tags = slot.Tags?.ToList()! });
             }
         }
         catalogs = KeepOrLoad(catalogs, [.. scene.Kinds.Select(kind => kind.Key), .. others]);

@@ -2,13 +2,16 @@
 #include "failing_allocations.hpp"
 #include "map_page_rich.hpp"
 #include "map_patch_trace.hpp"
+#include "map_test_folder.hpp"
 #include "worlddata/common/sha256.hpp"
+#include "worlddata/json/json_reader.hpp"
 #include "worlddata/map/patch_storage.hpp"
 #include "worlddata/map/surface_storage_index.hpp"
 #include "worlddata/tiles/byte_codec.hpp"
 
 #include <array>
 #include <cstddef>
+#include <fstream>
 #include <memory_resource>
 #include <new>
 #include <optional>
@@ -28,9 +31,27 @@ using namespace khaoz::worlddata::map;
 namespace test = khaoz::test;
 using test::fail_each_allocation;
 
-// The most heap one decode takes, as a multiple of its input, for the inputs that make each reader take the most.
-constexpr std::size_t patch_bound = 52;
-constexpr std::size_t page_bound = 36;
+struct heap_bound {
+    std::size_t multiplier;
+    std::size_t fixed_bytes;
+
+    [[nodiscard]] constexpr std::size_t for_input(std::size_t bytes) const noexcept {
+        return multiplier * bytes + fixed_bytes;
+    }
+};
+
+static_assert(sizeof(json::node) <= 16);
+static_assert(sizeof(local_patch_issue) <= 24);
+static_assert(sizeof(std::string) <= 32);
+static_assert(sizeof(surface_index_entry) <= 256);
+
+// Parsing: 20N for yyjson growth, 22N for retained text marks and 3N for the input copy.
+constexpr std::size_t json_heap = 20 + 22 + 3;
+constexpr std::size_t heap_fixed_bytes = 16'384;
+// Patch: arena, record IDs, findings, Base64 and diagnostic strings.
+constexpr heap_bound patch_bound{json_heap + 128 + 3 + 32 + 3 + 5, heap_fixed_bytes};
+// Page: child vectors, duplicate-name nodes and path growth exceed the later 40N for typed rows and their checks.
+constexpr heap_bound page_bound{json_heap + 24 + 16 + 3, heap_fixed_bytes};
 
 constexpr patch_key_view ground{"ground", 0, 0};
 
@@ -68,9 +89,14 @@ std::vector<input> heavy_patches() {
     const auto vertex = std::string(R"({"surfaceId":"g","address":{"x":"0","z":"0","d":1}})");
     const auto side = std::string(R"({"patch":)").append(key) + R"(,"from":)" + vertex + R"(,"to":)" + vertex + '}';
     const auto zeros = joined(520'000, [](std::size_t) { return std::string("0"); });
+    auto zero_pairs = one_record_patch(R"({"type":"seam","id":"s","first":)" + side + R"(,"second":)" + side +
+                                       R"(,"pairs":[)" + zeros + "]}");
+    auto pretty_pairs = zero_pairs;
+    pretty_pairs.insert(1, 2, ' ');
     return {
-        {"zero-pairs", one_record_patch(R"({"type":"seam","id":"s","first":)" + side + R"(,"second":)" + side +
-                                        R"(,"pairs":[)" + zeros + "]}")},
+        {"zero-pairs", std::move(zero_pairs)},
+        {"pretty-zero-pairs", std::move(pretty_pairs)},
+        {"dense-text-faults", one_record_patch(joined(260'000, [](std::size_t) { return std::string("\"\xff\""); }))},
         {"many-tags",
          one_record_patch(space(joined(100'000, [](std::size_t i) { return '"' + std::to_string(i) + '"'; })))},
         {"many-openings", one_record_patch(joined(9'000,
@@ -96,6 +122,8 @@ std::vector<input> heavy_pages() {
     const auto ids = joined(43'000, [](std::size_t i) { return '"' + name(i) + '"'; });
     return {
         {"zeros", '[' + joined(524'000, [](std::size_t) { return std::string("0"); }) + ']'},
+        {"pretty-child-growth", "[  " + joined(262'145, [](std::size_t) { return std::string("0"); }) + ']'},
+        {"dense-text-faults", '[' + joined(260'000, [](std::size_t) { return std::string("\"\xff\""); }) + ']'},
         {"empty-arrays", '[' + joined(349'000, [](std::size_t) { return std::string("[]"); }) + ']'},
         {"names", '{' + joined(131'000, [](std::size_t i) { return '"' + name(i) + "\":0"; }) + '}'},
         {"full-entry",
@@ -116,14 +144,20 @@ template <typename Result> bool refused_for_memory(const Result& result) {
 
 /// Every allocation of the read fails once. Each failure is reported as such and leaves nothing behind.
 template <typename Read> void survives_each_failure(Read read) {
+    bool released = true;
     fail_each_allocation([] {},
                          [&] {
                              const auto live = test::live_allocations();
                              const bool reported = read();
-                             const auto left = test::live_allocations();
-                             CHECK(left == live);
+                             released &= test::live_allocations() == live;
                              return reported;
                          });
+    CHECK(released);
+}
+
+bool file_refused_for_memory(const surface_file_read& result) {
+    const auto* failure = std::get_if<surface_storage_failure>(&result);
+    return failure != nullptr && failure->detail && out_of_memory(*failure->detail);
 }
 
 bool decode_patch_out_of_memory(std::string_view bytes) {
@@ -145,7 +179,7 @@ TEST_SUITE("map_memory") {
             const auto peak = watch.peak();
             const auto* error = std::get_if<patch_error>(&result);
             CHECK((error == nullptr || !out_of_memory(error->first)));
-            CHECK(peak <= patch_bound * heavy.bytes.size());
+            CHECK(peak <= patch_bound.for_input(heavy.bytes.size()));
         }
     }
 
@@ -158,7 +192,7 @@ TEST_SUITE("map_memory") {
             const auto result = decode_surface_index(heavy.bytes, {{0, 0, 1, 1}, digest, 1}, "s");
             const auto peak = watch.peak();
             CHECK_FALSE(refused_for_memory(result));
-            CHECK(peak <= page_bound * heavy.bytes.size());
+            CHECK(peak <= page_bound.for_input(heavy.bytes.size()));
         }
     }
 
@@ -180,6 +214,9 @@ TEST_SUITE("map_memory") {
         auto found = one_record_patch({});
         found.replace(found.find("AAAAAAAAAAA="), 12, "AAAAAAAFAAA=");
         survives_each_failure([&] { return decode_patch_out_of_memory(found); });
+        const auto damaged = one_record_patch(R"({"type":"\ud800","id":"r"})");
+        REQUIRE(std::holds_alternative<patch_error>(decode_surface_patch(damaged, ground)));
+        survives_each_failure([&] { return decode_patch_out_of_memory(damaged); });
     }
 
     TEST_CASE("a page read survives every failed allocation") {
@@ -194,6 +231,11 @@ TEST_SUITE("map_memory") {
             survives_each_failure(
                 [&] { return refused_for_memory(decode_surface_index(index.bytes, expected_index, index.surface)); });
         }
+        constexpr std::string_view damaged =
+            R"({"surfaceId":"\ud800","covers":{"minX":0,"minZ":0,"maxXExclusive":1,"maxZExclusive":1},"pages":[]})";
+        const directory_page_ref expected{"s", {0, 0, 1, 1}, std::string(64, '0')};
+        REQUIRE(std::holds_alternative<refusal>(decode_surface_directory(damaged, expected)));
+        survives_each_failure([&] { return refused_for_memory(decode_surface_directory(damaged, expected)); });
     }
 
     TEST_CASE("a file read, an index and a lookup survive every failed allocation") {
@@ -202,10 +244,19 @@ TEST_SUITE("map_memory") {
         const auto digest = tiles::digest_hex(sha256(bytes));
         const std::array files{surface_memory_file{surface_file_kind::index, digest, bytes, {}}};
         const surface_memory_source source(files);
+        survives_each_failure([&] { return file_refused_for_memory(source.read(surface_file_kind::index, digest)); });
+
+        const map_trace::scratch_folder temp;
+        const auto box = temp.path / "tiles" / "surfaces" / "i";
+        std::filesystem::create_directories(box);
+        std::ofstream(box / (digest + ".json"), std::ios::binary) << contents;
+        const auto root_utf8 = temp.path.u8string();
+        const std::string root(root_utf8.begin(), root_utf8.end());
+        REQUIRE(std::holds_alternative<std::vector<std::byte>>(
+            surface_folder_source(root).read(surface_file_kind::index, digest)));
         survives_each_failure([&] {
-            const auto result = source.read(surface_file_kind::index, digest);
-            const auto* failure = std::get_if<surface_storage_failure>(&result);
-            return failure != nullptr && failure->detail && out_of_memory(*failure->detail);
+            const surface_folder_source folder(root);
+            return file_refused_for_memory(folder.read(surface_file_kind::index, digest));
         });
 
         const std::array<std::string_view, 1> surfaces{"s"};
@@ -219,6 +270,8 @@ TEST_SUITE("map_memory") {
         std::optional<std::vector<directory_page_ref>> manifest;
         std::optional<std::vector<resident_surface_directory>> directories;
         std::optional<std::vector<resident_surface_index>> indexes;
+        const auto live_without_index = test::live_allocations();
+        bool released = true;
         fail_each_allocation(
             [&] {
                 surface_index_entry entry{};
@@ -228,10 +281,19 @@ TEST_SUITE("map_memory") {
                 indexes.emplace({resident_surface_index{digest, {entry}}});
             },
             [&] {
-                const auto result = surface_storage_index::make(std::move(*manifest), surfaces, std::move(*directories),
-                                                                std::move(*indexes));
-                return refused_for_memory(result);
+                bool reported = false;
+                {
+                    const auto result = surface_storage_index::make(std::move(*manifest), surfaces,
+                                                                    std::move(*directories), std::move(*indexes));
+                    reported = refused_for_memory(result);
+                }
+                indexes.reset();
+                directories.reset();
+                manifest.reset();
+                released &= test::live_allocations() == live_without_index;
+                return reported;
             });
+        CHECK(released);
 
         const auto made = make();
         const auto* index = std::get_if<surface_storage_index>(&made);

@@ -27,6 +27,8 @@ void closed_values(node root) {
         const bool object = parent.kind() == value_kind::object;
         if (parent.size() == 0)
             return;
+        if (stack.empty())
+            children.reserve(parent.size() * (object ? 2 : 1));
         stack.push_back({children.size(), 0, parent.size(), path.size(), object, {}});
         if (object) {
             parent.for_each_member_node([&](node name, node value) {

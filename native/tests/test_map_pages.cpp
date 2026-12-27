@@ -1,10 +1,10 @@
 #include "map_page_trace.hpp"
+#include "map_test_folder.hpp"
 #include "map_trace_environment.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -20,6 +20,8 @@ namespace {
 
 using namespace khaoz::worlddata::map;
 using map_page_trace::name;
+using map_trace::long_path;
+using map_trace::scratch_folder;
 namespace fs = std::filesystem;
 
 void compare_trace(const char* fixture, const std::string& text) {
@@ -45,35 +47,6 @@ void compare_trace(const char* fixture, const std::string& text) {
     }
     CHECK(pos == text.size());
 }
-
-// The test makes and removes folders past MAX_PATH, which Windows allows only behind the \\?\ prefix.
-fs::path long_path(const fs::path& path) {
-#ifdef _WIN32
-    return fs::path(L"\\\\?\\" + fs::absolute(path).wstring());
-#else
-    return path;
-#endif
-}
-
-class scratch_folder {
-  public:
-    scratch_folder()
-        : path(fs::temp_directory_path() /
-               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
-          cleanup_(long_path(path)) {
-        REQUIRE(fs::create_directory(path));
-    }
-
-    ~scratch_folder() {
-        std::error_code error;
-        fs::remove_all(cleanup_, error);
-    }
-
-    const fs::path path;
-
-  private:
-    const fs::path cleanup_;
-};
 
 class restore_working_folder {
   public:

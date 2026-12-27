@@ -35,6 +35,8 @@ support_status project(membership_status status) noexcept {
         return not_representable;
     case membership_status::pose_not_built:
         return pose_not_built;
+    case membership_status::context_unprepared:
+        return context_unprepared;
     default:
         return invalid;
     }

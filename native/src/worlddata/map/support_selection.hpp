@@ -19,6 +19,7 @@ enum class support_status : std::uint8_t {
     not_representable,
     invalid,
     pose_not_built,
+    context_unprepared,
 };
 
 struct support_face_key {

@@ -421,6 +421,11 @@ void collect_column(const fp::FpScope& fp, const membership_cold_view& view, con
     std::vector<const membership_part*> cuts;
     cuts.reserve(raw.size());
     for (const auto& item : raw) {
+        // Only rooms carve: without a prism every part of the column stands as it is.
+        if (adapter.prism_count() == 0) {
+            append(item);
+            continue;
+        }
         cuts.clear();
         for (const auto& cut : raw)
             if (item.owner != cut.owner && adapter.ancestor(item.occupied, cut.occupied))

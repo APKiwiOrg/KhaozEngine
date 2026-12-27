@@ -72,7 +72,7 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     const auto lx = x * 64 + column, lz = z * 64 + row;
     const auto vertex = [&](int dx) { return map::lattice_vertex{"floor", {lx + dx, lz, 1}}; };
     interval_ = {vertex(0), vertex(1), vertex(2)};
-    bottom_ = {map::chain_vertex{vertex(0), 25}, {vertex(1), 38}, {vertex(2), 25}};
+    bottom_ = {map::chain_vertex{vertex(0), 25}, {vertex(1), 38}, {vertex(2), 25}, {}};
     const bool linked_floor = index % 2 == 0;
     if (linked_floor)
         for (auto& knot : bottom_)
@@ -171,13 +171,15 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
         }
         const auto rectangles = std::span<const map::water_rect>{room_rect_}.first(rectangle ? 1 : 0);
         const auto rings = std::span<const map::water_ring>{rings_}.first(ring_count);
-        floor->records.push_back({"room-prism", map::prism_domain{room_ref,
-                                                                  fault == "wrong-parent" ? outside : cave,
-                                                                  "",
-                                                                  fault == "missing-storey" ? "missing" : "storey",
-                                                                  {frame.lattice, rectangles, rings},
-                                                                  fault == "prism-precision" ? 1e-25F : 1.0F,
-                                                                  2}});
+        floor->records.push_back(
+            {"room-prism", map::prism_domain{room_ref,
+                                             fault == "wrong-parent" ? outside : cave,
+                                             fault == "null-instance" ? std::optional<std::string_view>{}
+                                                                      : std::optional<std::string_view>{""},
+                                             fault == "missing-storey" ? "missing" : "storey",
+                                             {frame.lattice, rectangles, rings},
+                                             fault == "prism-precision" ? 1e-25F : 1.0F,
+                                             2}});
         if (fault == "nested-room") {
             const auto inner = floor_ref("e-room");
             static constexpr std::array<std::string_view, 1> tags{"inner"};
@@ -209,6 +211,33 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
             {self.id, map::space_record{map::space_kind::cave, floor_ref("missing"), self, {}, {}, {}, {}}});
         parent_of(cave.id, self);
     }
+    if (fault == "child-cave") {
+        const auto child = floor_ref("e-child");
+        floor->records.push_back({child.id, map::space_record{map::space_kind::cave, cave, {}, {}, {}, {}, {}}});
+        auto footprint = *std::ranges::find(floor->records, std::string_view{"footprint"}, &map::topology_record::id);
+        footprint.id = "child-footprint";
+        std::get<map::space_footprint>(footprint.value).space = child;
+        floor->records.push_back(footprint);
+    }
+    const auto chain_of = [&](std::string_view id) -> map::boundary_chain& {
+        return std::get<map::boundary_chain>(std::ranges::find(floor->records, id, &map::topology_record::id)->value);
+    };
+    if (fault == "chain-mid") {
+        const map::lattice_vertex middle{"floor", {2 * lx + 1, 2 * lz, 2}};
+        bottom_ = {bottom_[0], map::chain_vertex{middle, {}}, bottom_[1], bottom_[2]};
+        chain_of("bottom").vertices = bottom_;
+    }
+    if (fault == "chain-height")
+        bottom_[1].height_units = 38;
+    if (fault == "chain-top-height")
+        top_[0].height_units.reset();
+    if (fault == "chain-edge-unsourced") {
+        bottom_[0].height_units = bottom_[2].height_units = 25;
+        bottom_[1].height_units = 38;
+        chain_of("bottom").source_patch.reset();
+    }
+    if (fault == "chain-authored-sourced")
+        chain_of("bottom").kind = map::chain_kind::authored;
     if (linked_floor)
         std::ranges::reverse(floor->records);
 
@@ -234,7 +263,8 @@ prepared_fixture::prepared_fixture(int index, std::string_view fault, std::optio
     view.reads = std::span{reads_}.first(read_count);
     view.records = records_;
     view.witness.complete = true;
-    const bool effective = room || limits || fault == "parent-cycle" || fault == "broken-parent";
+    const bool effective =
+        room || limits || fault == "parent-cycle" || fault == "broken-parent" || fault == "child-cave";
     view.has_effective_context = effective;
     if (limits)
         view.scope.limits = *limits;

@@ -272,7 +272,8 @@ TEST_SUITE("map_support") {
         std::ofstream details;
         if (dump)
             details.open(std::filesystem::path(*dump) / "cold.native.tsv");
-        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6, 6, 6, 6, 6, 2, 2};
+        constexpr std::array extra_seeds{2, 6, 1, 2, 1, 7, 2, 2, 2, 2, 2, 4, 4, 4, 6,
+                                         6, 6, 6, 6, 2, 2, 2, 2, 2, 2, 2, 2, 6, 2};
         constexpr std::array extra_faults{"alias-chain",
                                           "equal-floor",
                                           "floor-hole",
@@ -293,7 +294,15 @@ TEST_SUITE("map_support") {
                                           "nested-room",
                                           "self-cross-room",
                                           "parent-cycle",
-                                          "broken-parent"};
+                                          "broken-parent",
+                                          "child-cave",
+                                          "chain-mid",
+                                          "chain-height",
+                                          "chain-top-height",
+                                          "chain-edge-unsourced",
+                                          "chain-authored-sourced",
+                                          "null-instance",
+                                          "outside-scope"};
         const khaoz::fp::FpScope fp;
         for (int scenario = 0; scenario < seeds + static_cast<int>(extra_faults.size()); ++scenario) {
             const auto seed = scenario < seeds ? scenario : extra_seeds[static_cast<std::size_t>(scenario - seeds)];
@@ -317,6 +326,8 @@ TEST_SUITE("map_support") {
             }
             if (scenario == 49)
                 fixture.view.scope.limits.record_depth = 0;
+            if (fault == "outside-scope")
+                fixture.view.scope.min_y = 1e-25F;
             const map::membership_cold_view cold(fixture.view);
             std::size_t place = 0;
             const auto emit = [&](const std::string& answer) {
@@ -368,6 +379,20 @@ TEST_SUITE("map_support") {
                 auto named = request;
                 named.surface = "floor";
                 emit("named:" + support_text(map::select_support(cold, named, true, world)));
+            }
+            const auto at = [&](std::size_t centre) {
+                return map::exact_point{fixture.centres[centre].x, height, fixture.centres[centre].z};
+            };
+            const auto first =
+                map::query_cold_membership(cold, map::cold_presentation(fp, fixture.view.scope, at(0)), at(0));
+            if (!first.prepared) {
+                emit("crossed-none");
+            } else {
+                const auto other = map::query_cold_membership(
+                    cold, map::cold_presentation(fp, fixture.view.scope, at(1)), at(1), {}, &*first.prepared);
+                emit(other.observation.status == map::membership_status::context_unprepared
+                         ? std::string("crossed:unprepared")
+                         : "crossed:" + cold_text(other.observation, false));
             }
         }
         groups.push_back(group.row("cold-support", seeds + static_cast<int>(extra_faults.size())));

@@ -24,6 +24,8 @@ public sealed class MapColdSpaceTraceTests
             (7, "portal-over-face-miss"), (2, "seam-tie"), (2, "independent-tie"), (2, ""), (2, ""), (2, ""), (4, ""),
             (4, ""), (4, ""), (6, "concave-room"), (6, "room-hole"), (6, "nested-room"), (6, "nested-room"),
             (6, "self-cross-room"), (2, "parent-cycle"), (2, "broken-parent"),
+            (2, "child-cave"), (2, "chain-mid"), (2, "chain-height"), (2, "chain-top-height"),
+            (2, "chain-edge-unsourced"), (2, "chain-authored-sourced"), (6, "null-instance"), (2, "outside-scope"),
         ];
         int cases = seeds + extra.Length;
         var groups = new List<string> { "group\tcount\titems\tkinds\tsha256" };
@@ -42,6 +44,16 @@ public sealed class MapColdSpaceTraceTests
             {
                 MapPatchStatus[] states = [MapPatchStatus.KnownEmpty, MapPatchStatus.Unloaded, MapPatchStatus.Missing];
                 view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, states[(scenario - 40) % 3]), view.Scope, []);
+            }
+            if (fault == "outside-scope")
+            {
+                var moved = view.Scope with
+                {
+                    LocalMin = view.Scope.LocalMin with { X = view.Scope.LocalMin.X + 4096 },
+                    LocalMax = view.Scope.LocalMax with { X = view.Scope.LocalMax.X + 4096 },
+                    MinY = 1e-25f,
+                };
+                view = MapScopedSurfaces.Acquire(new MapSpacePatchStateSource(view, MapPatchStatus.Present), moved, []);
             }
             var scope = view.Scope;
             var witness = view.ReadWitness;
@@ -76,6 +88,14 @@ public sealed class MapColdSpaceTraceTests
                 var named = MapSupportSelection.Compute(support, request with { SurfaceId = "floor" }, null, true, world);
                 Emit("named:" + Support(named.Result) + ":" + string.Join('|', named.Candidates.Select(Candidate)));
             }
+
+            var centres = Points(fixture).Skip(3).Select(p => new MapExactPoint(p.X, new(3, 2), p.Z)).ToArray();
+            membership.QueryExact(centres[0], [], null, out var first);
+            if (first is null)
+                Emit("crossed-none");
+            else
+                try { Emit("crossed:" + Membership(membership.QueryExact(centres[1], first), null)); }
+                catch (MapBoundContextException) { Emit("crossed:unprepared"); }
 
             void Emit(string answer)
             {

@@ -18,7 +18,7 @@ internal sealed class MapSpacePatchStateSource(MapScopedSurfaces original, MapPa
     {
         var read = _reads.FirstOrDefault(candidate => candidate.Key == key);
         if (read is null) return new(key, MapPatchStatus.KnownEmpty, null, null, null, 0);
-        return key.SurfaceId == "ceiling" ? new(key, ceiling, null, null, null, 0) : read;
+        return key.SurfaceId == "ceiling" && ceiling != MapPatchStatus.Present ? new(key, ceiling, null, null, null, 0) : read;
     }
 
     public MapPatchFindResult FindPatches(MapSurfaceScope scope)

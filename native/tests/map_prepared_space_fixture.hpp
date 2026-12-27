@@ -31,7 +31,7 @@ class prepared_fixture {
     std::array<std::int32_t, 2> footprint_slots_{};
     std::array<std::int32_t, 1> opening_slots_{};
     std::array<map::lattice_vertex, 3> interval_{};
-    std::array<map::chain_vertex, 3> bottom_{};
+    std::array<map::chain_vertex, 4> bottom_{};
     std::array<map::chain_vertex, 2> top_{};
     std::array<map::water_rect, 1> room_rect_{};
     std::array<map::vertex_pair, 2> seam_vertices_{};

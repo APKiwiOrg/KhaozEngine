@@ -10,7 +10,7 @@
 
 namespace {
 
-using khaoz::render::animation::lanes::processor_runs_fused_fast;
+using khaoz::render::animation::lanes::processor_has_fused_multiply_add;
 using khaoz::render::animation::slerp_trig::arc_cosine_last;
 using khaoz::render::animation::slerp_trig::sine_last;
 namespace probe = khaoz::render::animation::trig_probe;
@@ -53,7 +53,7 @@ void check_trig_bits() {
 
 TEST_SUITE("RenderAnimation") {
     TEST_CASE("SlerpTrigKeepsThePortableBitsAtRoundingAndDomainEdges") {
-        if (processor_runs_fused_fast())
+        if (processor_has_fused_multiply_add())
             check_trig_bits();
     }
 }

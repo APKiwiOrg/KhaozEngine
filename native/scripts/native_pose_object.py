@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check what the Windows object of pose_passes_fma.cpp, which is built for AVX2, shows the linker."""
+"""Check what the Windows object of pose_passes_fma.cpp, which clang-cl builds, shows the linker."""
 
 import argparse
 import re
@@ -9,16 +9,17 @@ from pathlib import Path
 ENTRY_POINTS = ("sample_fast", "composite_fast", "blend_fast", "compose_fast")
 # Constants whose name is their value, so every copy the linker could keep holds the same bytes.
 CONSTANTS = ("__real@", "__xmm@", "__ymm@")
-# What the object may take from elsewhere. Code from elsewhere is built for the SSE2 floor.
+# Public definitions besides those, each with the reason it is harmless.
+DEFINITIONS = {
+    "_Avx2WmemEnabledWeakValue": "a zero that a C runtime header defines in every file that includes it",
+}
+# What the object may take from elsewhere.
 UNDEFINED = {
     "cr_sinf": "the slow path of a sine, CORE-MATH",
     "cr_acosf": "the slow path of an arc cosine, CORE-MATH",
     "?to_matrix_by_products@animation@render@khaoz@@": "the matrix of a nonfinite pose, from pose_math.cpp",
-    "memcpy": "copies of poses, the C runtime",
-    "memmove": "copies of poses, the C runtime",
+    "memmove": "the copy of the rest pose, the C runtime",
     "_fltused": "marks an object that uses floating point, the C runtime",
-    "__security_cookie": "stack protection of the slow sine's arrays",
-    "__security_check_cookie": "stack protection of the slow sine's arrays",
 }
 SYMBOL = re.compile(r"^\[\s*\d+\]\(sec\s+(-?\d+)\)\(fl 0x[0-9a-fA-F]+\)\(ty\s+[0-9a-fA-F]+\)"
                     r"\(scl\s+(\d+)\)\s+\(nx \d+\)\s+0x([0-9a-fA-F]+)\s+(\S+)")
@@ -55,7 +56,7 @@ def symbol_violations(listing):
                 violations.append(f"{name}: an undefined symbol outside the allowed list")
         elif point := entry_point(name):
             found[point] += 1
-        elif not name.startswith(CONSTANTS):
+        elif not name.startswith(CONSTANTS) and name not in DEFINITIONS:
             violations.append(f"{name}: a public definition beside the entry points")
     if not symbols:
         violations.append("the listing holds no symbol")
@@ -66,7 +67,7 @@ def symbol_violations(listing):
 def check_pose_object(object_path, objdump):
     listing = subprocess.check_output([str(objdump), "--syms", str(object_path)], text=True)
     if violations := symbol_violations(listing):
-        raise ValueError(f"{Path(object_path).name} is not safe to build for AVX2:\n  " + "\n  ".join(violations))
+        raise ValueError(f"{Path(object_path).name} shows the linker more than it may:\n  " + "\n  ".join(violations))
 
 
 def main():

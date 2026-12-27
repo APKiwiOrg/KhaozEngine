@@ -9,10 +9,12 @@ import subprocess
 
 from native_build_recipe import needs_pinned_llvm, read_recipe, worldmath_llvm_identity
 from native_build_tools import install_worldmath_llvm
-from native_isa import audit_target_flags, is_avx2_source
+from native_isa import audit_target_flags
+from native_pdb_lines import check_pose_lines
 from native_pose_object import check_pose_object
 from native_source import NATIVE, committed_files, export_snapshot, source_identity, verify_contents
 from native_stage import LIBRARIES, domain_set, sha256
+from native_sub_builds import POSE_PASSES, WORLDMATH
 from ninja_qualification import COMPILE_EVIDENCE, shipping_compile_commands, shipping_notice_inputs
 
 
@@ -29,32 +31,34 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
                  "-DCMAKE_SUPPRESS_REGENERATION=ON"]
     if ninja is not None:
         configure.append(f"-DCMAKE_MAKE_PROGRAM:FILEPATH={ninja.as_posix()}")
-    worldmath_subbuild = needs_pinned_llvm(rid, domains)
+    pinned_llvm = needs_pinned_llvm(rid, domains)
+    pose_passes = rid == "win-x64" and "render" in domains
+    sub_builds = [sub_build for sub_build, selected in ((WORLDMATH, pinned_llvm), (POSE_PASSES, pose_passes)) if selected]
     clang_cl = None
-    if worldmath_subbuild:
+    if pinned_llvm:
         target = read_recipe(snapshot)["shipping"][rid]
         llvm = target["build_tools"]["clang-cl"]
         clang_cl, builtins = install_worldmath_llvm(llvm, build / "llvm-toolchain", archive_cache)
         configure.extend([f"-DKHAOZ_NATIVE_CORE_MATH_CLANG_CL:FILEPATH={clang_cl.as_posix()}",
                           f"-DKHAOZ_NATIVE_CORE_MATH_BUILTINS:FILEPATH={builtins.as_posix()}"])
     subprocess.run(configure, cwd=snapshot, check=True)
-    commands = shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild)
+    commands = shipping_compile_commands(build, sub_builds=sub_builds)
     for command in commands:
         translation_unit = (Path(command["directory"]) / command["file"]).resolve()
         if not translation_unit.is_relative_to(build):
             raise ValueError(f"Native compile source is outside the qualified build: {translation_unit}")
-    flags = audit_target_flags(rid, commands, worldmath_clang=clang_cl)
+    flags = audit_target_flags(rid, commands, clang_cl=clang_cl)
     subprocess.run([cmake, "--build", str(build)], cwd=snapshot, check=True)
     verify_contents(snapshot.parent, tracked)
-    if shipping_compile_commands(build, worldmath_subbuild=worldmath_subbuild) != commands:
+    if shipping_compile_commands(build, sub_builds=sub_builds) != commands:
         raise ValueError("Ninja's native compile commands changed during the build")
     pose_object = None
-    if rid == "win-x64" and "render" in domains:
-        passes = [command for command in commands if is_avx2_source(rid, command)]
-        if len(passes) != 1:
-            raise ValueError(f"Expected one AVX2 pose pass in a Windows render build, found {len(passes)}")
-        pose_object = Path(passes[0]["directory"]) / passes[0]["output"]
+    if pose_passes:
+        # The sub-build compiles that one file, which shipping_compile_commands has made sure of.
+        compiled = next(entry for entry in commands if Path(entry["directory"]).name == POSE_PASSES.directory)
+        pose_object = Path(compiled["directory"]) / compiled["output"]
         check_pose_object(pose_object, clang_cl.with_name("llvm-objdump.exe"))
+        check_pose_lines(build / LIBRARIES[rid])
     database = build / COMPILE_EVIDENCE
     database.write_text(json.dumps(commands, indent=2) + "\n", encoding="utf-8")
     receipt = {
@@ -63,7 +67,7 @@ def build_qualified(rid, preset, build, domains, native=NATIVE, *, cmake="cmake"
         "build_library_sha256": sha256(build / LIBRARIES[rid]),
         "notice_inputs": shipping_notice_inputs(build, snapshot, commands),
     }
-    if worldmath_subbuild:
+    if pinned_llvm:
         receipt["worldmath_llvm"] = worldmath_llvm_identity(rid, domains, target)
     if pose_object is not None:
         receipt["pose_object"] = {"path": pose_object.resolve().relative_to(build).as_posix(),

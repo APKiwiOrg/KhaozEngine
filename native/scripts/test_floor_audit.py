@@ -116,38 +116,47 @@ class FloorAuditTests(unittest.TestCase):
         dependency_flags = ["-clang:-MD", f"-clang:-MT{output}", f"-clang:-MF{output}.d"]
         row = {"file": source, "directory": str(build / "worldmath-core-math"), "output": output,
                "arguments": [str(clang), *baseline, *dependency_flags, "/c", "--", source]}
-        self.assertEqual(audit_target_flags("win-x64", [row], worldmath_clang=clang), ["/arch:sse2"])
+        self.assertEqual(audit_target_flags("win-x64", [row], clang_cl=clang), ["/arch:sse2"])
         for flag in ("/MD", "/fp:fast", "/clang:-march=x86-64-v2", "/clang:-ffp-contract=fast",
                      "-clang:-MP", "-clang:-MMD", "-clang:-std=c11", "-clang:-std=gnu17"):
             rejected = {**row, "arguments": [*row["arguments"][:-2], flag, "--", source]}
             with self.subTest(flag=flag), self.assertRaises(ValueError):
-                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+                audit_target_flags("win-x64", [rejected], clang_cl=clang)
         for index, wrong_flag in ((1, "-clang:-MTwrong.obj"), (2, "-clang:-MF../outside.d"),
                                   (2, "-clang:-MF"), (0, "-clang:-MT" + output)):
             wrong_dependencies = dependency_flags.copy()
             wrong_dependencies[index] = wrong_flag
             rejected = {**row, "arguments": [str(clang), *baseline, *wrong_dependencies, "/c", "--", source]}
             with self.subTest(flag=wrong_flag), self.assertRaises(ValueError):
-                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+                audit_target_flags("win-x64", [rejected], clang_cl=clang)
         for tail in (["--", "different.c"], ["--", source, "/arch:AVX2"]):
             rejected = {**row, "arguments": [*row["arguments"][:-2], *tail]}
             with self.subTest(tail=tail), self.assertRaises(ValueError):
-                audit_target_flags("win-x64", [rejected], worldmath_clang=clang)
+                audit_target_flags("win-x64", [rejected], clang_cl=clang)
         with self.assertRaises(ValueError):
-            audit_target_flags("win-x64", [row], worldmath_clang=build / "different/clang-cl.exe")
+            audit_target_flags("win-x64", [row], clang_cl=build / "different/clang-cl.exe")
 
-    def test_allows_avx2_for_the_windows_fast_pose_pass_and_no_other_file(self):
-        def row(source, *arches):
-            return {"file": source, "command": " ".join(("cl.exe", *arches, "/c", source))}
+    def test_the_pose_sub_build_compiles_with_exactly_its_listed_options(self):
+        build = Path(__file__).resolve().parent
+        clang = (build / "llvm/bin/clang-cl.exe").resolve()
+        source = "src/render/animation/pose_passes_fma.cpp"
+        output = "CMakeFiles/khaoz_pose_passes.dir/__/pose_passes_fma.cpp.obj"
+        listed = ["/DWIN32", "/D_WINDOWS", "/EHsc", "/O2", "/Ob2", "/DNDEBUG", "-std:c++20", "-MT", "-Z7", "/W4", "/WX",
+                  "/permissive-", "/clang:-march=x86-64", "/clang:-fno-fast-math", "/clang:-ffp-contract=off"]
+        structural = ["/nologo", "-TP", r"-IC:\build\source\native\src", "-clang:-MD", f"-clang:-MT{output}",
+                      f"-clang:-MF{output}.d", "/Fdpose.pdb"]
 
-        floor = row(r"C:\build\source\native\src\render\animation\pose_passes.cpp", "/arch:SSE2")
-        fast = r"C:\build\source\native\src\render\animation\pose_passes_fma.cpp"
-        self.assertEqual(audit_target_flags("win-x64", [floor, row(fast, "/arch:AVX2")]), ["/arch:sse2"])
-        for rejected in (row(fast, "/arch:SSE2"), row(fast), row(fast, "/arch:SSE2", "/arch:AVX2"),
-                         row(fast, "/arch:AVX512"), row(floor["file"], "/arch:AVX2"),
-                         row(r"C:\build\source\native\src\other\pose_passes_fma.cpp", "/arch:AVX2")):
-            with self.subTest(command=rejected["command"]), self.assertRaises(ValueError):
-                audit_target_flags("win-x64", [floor, rejected])
+        def row(options):
+            return {"file": source, "directory": str(build / "render-pose-passes"), "output": output,
+                    "arguments": [str(clang), *options, *structural, "/c", "--", source]}
+
+        self.assertEqual(audit_target_flags("win-x64", [row(listed)], clang_cl=clang), ["/arch:sse2"])
+        refused = [[*listed, option] for option in ("/arch:AVX2", "/fp:precise", "/MD", "/GL", "/DKHAOZ_OTHER",
+                                                    "/clang:-std=gnu11", "/clang:-mfma", "/clang:-march=x86-64-v3")]
+        refused += [[option for option in listed if option != dropped] for dropped in listed]
+        for options in refused:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                audit_target_flags("win-x64", [row(options)], clang_cl=clang)
 
     def test_allows_no_elf_isa_note_or_the_baseline_x64_note(self):
         for rid, note in (("linux-x64", ""), ("linux-arm64", ""),

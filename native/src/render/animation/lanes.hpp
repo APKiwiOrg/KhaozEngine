@@ -114,7 +114,7 @@ static KHAOZ_ANIMATION_INLINE float dot(four a, four b) noexcept {
     return vget_lane_f32(vpadd_f32(sums, sums), 0);
 }
 
-static inline bool processor_runs_fused_fast() noexcept { return true; }
+static inline bool processor_has_fused_multiply_add() noexcept { return true; }
 
 #else
 
@@ -141,13 +141,12 @@ KHAOZ_ANIMATION_FMA_TARGET static KHAOZ_ANIMATION_INLINE sine_block fused_add(si
     return _mm256_fmadd_pd(a, b, c);
 }
 
-// NOLINTNEXTLINE(bugprone-easily-swappable-parameters): a * b + c, in the order of std::fma.
-static KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
+static KHAOZ_ANIMATION_INLINE double fused_add(double lhs, double rhs, double addend) noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
-    return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c)));
+    return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(lhs), _mm_set_sd(rhs), _mm_set_sd(addend)));
 #else
-    __asm__("vfmadd231sd {%2, %1, %0|%0, %1, %2}" : "+x"(c) : "x"(a), "x"(b));
-    return c;
+    __asm__("vfmadd231sd {%2, %1, %0|%0, %1, %2}" : "+x"(addend) : "x"(lhs), "x"(rhs));
+    return addend;
 #endif
 }
 static KHAOZ_ANIMATION_INLINE double sqrt_double(double value) noexcept {
@@ -221,21 +220,13 @@ static KHAOZ_ANIMATION_INLINE float dot(four a, four b) noexcept {
     return _mm_cvtss_f32(_mm_add_ss(sums, _mm_movehl_ps(sums, sums)));
 }
 
-// FMA instructions are VEX encoded, so the system has to save the AVX registers too. Windows builds the fast fused
-// file with /arch:AVX2, where MSVC may also use AVX2, BMI1 and BMI2 anywhere.
-static inline bool processor_runs_fused_fast() noexcept {
+// FMA instructions are VEX encoded, so the system has to save the AVX registers too.
+static inline bool processor_has_fused_multiply_add() noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
     std::array<int, 4> registers{};
-    __cpuid(registers.data(), 0);
-    if (registers[0] < 7)
-        return false;
     __cpuid(registers.data(), 1);
-    constexpr int features = (1 << 12) | (1 << 27) | (1 << 28);
-    if ((registers[2] & features) != features || (_xgetbv(0) & 6U) != 6U)
-        return false;
-    __cpuidex(registers.data(), 7, 0);
-    constexpr int extended = (1 << 3) | (1 << 5) | (1 << 8);
-    return (registers[1] & extended) == extended;
+    constexpr int needed = (1 << 12) | (1 << 27) | (1 << 28);
+    return (registers[2] & needed) == needed && (_xgetbv(0) & 6U) == 6U;
 #else
     return __builtin_cpu_supports("fma") != 0;
 #endif
@@ -245,7 +236,7 @@ static inline bool processor_runs_fused_fast() noexcept {
 
 // The form every fused batch of this process uses, chosen once.
 static inline form form_for(bool fused) noexcept {
-    static const bool fast = processor_runs_fused_fast();
+    static const bool fast = processor_has_fused_multiply_add();
     if (!fused)
         return form::two_step;
     return fast ? form::fused_fast : form::fused_slow;

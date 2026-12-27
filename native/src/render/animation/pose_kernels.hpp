@@ -59,14 +59,7 @@ static KHAOZ_ANIMATION_INLINE four slerp(four from, four to, float amount, slerp
         second = amount * sign;
     } else if constexpr (Form == form::fused_fast) {
         const float omega = slerp_trig::arc_cosine(cos_omega).value;
-        const four arguments = set(omega, (1.0F - amount) * omega, amount * omega, 0.0F);
-#if defined(_MSC_VER) && !defined(__clang__)
-        // MSVC does not inline through a function pointer, and GCC refuses the direct call from a baseline template.
-        static_cast<void>(sine);
-        const four sines = slerp_trig::sine(arguments).value;
-#else
-        const four sines = sine(arguments).value;
-#endif
+        const four sines = sine(set(omega, (1.0F - amount) * omega, amount * omega, 0.0F)).value;
         const float inverse_sin = 1.0F / get<0>(sines);
         first = get<1>(sines) * inverse_sin;
         second = get<2>(sines) * inverse_sin * sign;

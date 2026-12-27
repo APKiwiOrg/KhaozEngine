@@ -24,8 +24,10 @@ configures an MSVC build and refuses a compiler that gets it wrong. Install the 
 and open the developer shell with `-vcvars_ver=14.44` for a local build.
 Qualified Windows builds with `worlddata` or `render` extract LLVM from the recipe's verified archive into the build
 directory. The stage records the LLVM version and archive SHA-256. Pass `--archive-cache` to reuse the
-download. Clang-cl builds the vendored CORE-MATH C files and links the matching static builtins into the
-MSVC library. For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL` to that release's clang-cl.
+download. Clang-cl builds the vendored CORE-MATH C files, and the pose loops of `render`, and links the matching static
+builtins into the MSVC library. Each is a small project that the same Ninja builds
+([`ClangClSubBuild.cmake`](cmake/ClangClSubBuild.cmake)). For a local CMake build, set `KHAOZ_NATIVE_CORE_MATH_CLANG_CL`
+to that release's clang-cl. Another version builds with a warning, and the library is not a qualified one.
 
 | RID | CMake preset | Runtime requirements |
 | --- | --- | --- |
@@ -75,7 +77,7 @@ and lint jobs use the same domains and install their prerequisites from
 
 Physics and world data compile with precise floating-point options and contraction disabled.
 [`check-native-build-flags.py`](scripts/check-native-build-flags.py) checks those options on first-party
-targets, Jolt and CORE-MATH, including the Windows clang-cl sub-build. It also keeps Jolt FP options
+targets, Jolt and CORE-MATH, including the Windows clang-cl sub-builds. It also keeps Jolt FP options
 out of shared translation units.
 [`check-native-fp-scope.py`](scripts/check-native-fp-scope.py) confines direct FP environment writes
 in first-party source to [`FpScope`](src/common/fp_scope.hpp) and explicit test probes, and requires
@@ -1134,18 +1136,20 @@ the fused multiply and add of the calling runtime, and takes `acos` and `sin` fr
 links `khaoz_core_math` whether or not it selects `worlddata`.
 
 The four pose loops are in `pose_passes.cpp`, and the fused form that uses the processor's instruction is in
-`pose_passes_fma.cpp`. Windows builds that one file with `/arch:AVX2 /fp:precise` in place of the SSE2 floor, because
-MSVC can not raise the instruction set for one function, and its mix of legacy SSE and FMA instructions was slower
-than C#. There the start asks the processor for FMA, AVX2, BMI1, BMI2 and saved AVX registers, and elsewhere for FMA
-alone. Without them the slow fused form runs, with the same bits. Every function in the headers of these loops has
-internal linkage, so a copy built for AVX2 can not stand in for one that has to run on every processor.
+`pose_passes_fma.cpp`. cl builds that second file slower than C#, so Windows builds it with the pinned clang-cl, as a
+sub-build beside the CORE-MATH one, with the floor and the floating point of the cl files. Its FMA code is marked
+function by function, and the start asks the processor for FMA and saved AVX registers before it calls in. Without
+them the slow fused form runs, with the same bits. Every function in the headers of these loops has internal linkage,
+so no copy clang-cl builds can stand in for one that has to run on every processor.
 
-The qualified build holds that rule. The flag audits require precise floating point, no contraction and the static
-runtime for both files, and `/arch:AVX2` for `pose_passes_fma.cpp` and no other file. After a Windows build with
+The qualified build holds these rules. The flag audits require precise floating point, no contraction and the static
+runtime for both files, and refuse any other forwarded option in the clang-cl sub-build. After a Windows build with
 `render`, [`native_pose_object.py`](scripts/native_pose_object.py) reads the symbols of that object with the recipe's
-`llvm-objdump`. The object may define its four entry points and the constants whose name is their value, and may take
-from elsewhere only the names listed there, each with its reason. Any other public or weak symbol fails the build, as
-do thread-safe statics and code that runs when the library loads. Static data stays inside the object and is allowed.
+`llvm-objdump`. The object may define its four entry points, the constants whose name is their value and one zero from
+the C runtime headers, and may take from elsewhere only the names listed there, each with its reason. Any other public
+or weak symbol fails the build, as do thread-safe statics and code that runs when the library loads. Static data stays
+inside the object and is allowed. [`native_pdb_lines.py`](scripts/native_pdb_lines.py) then asks DbgHelp for the source
+line of each entry point, so a crash inside them resolves through `khaoz_native.pdb`.
 
 ## Render domain
 

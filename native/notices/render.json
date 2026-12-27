@@ -1,0 +1,7 @@
+{
+  "core-math": {
+    "all": [
+      "third_party/core-math/LICENSE"
+    ]
+  }
+}

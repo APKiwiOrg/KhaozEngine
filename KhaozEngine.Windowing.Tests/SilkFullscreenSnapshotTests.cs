@@ -1,4 +1,5 @@
 using System;
+using KhaozEngine.Gpu;
 using KhaozEngine.Windowing;
 using Xunit;
 using static KhaozEngine.Tests.Windowing.SilkWindowPlacementTests;
@@ -53,14 +54,75 @@ public sealed class SilkFullscreenSnapshotTests
         window.ApplyDisplay(new DisplaySettings(PresentMode.Vsync, 0, mode, width, height, x, y));
         window.EnsureVisible();
         Assert.Equal(mode, window.WindowMode);
+        AssertBounds(Covered(monitor, mode), window);
         window.WindowMode = WindowMode.Windowed;
         AssertBounds(At(50, 50), window);
-        if (monitor != 0) return;
+        if (monitor == 1)
+        {
+            // A windowed place on a corner of the other monitor is a place, not its fullscreen bounds.
+            var (full, work) = SilkPlacementHost.Monitors[monitor];
+            foreach (var corner in new[] { full.Origin, work.Origin })
+            {
+                using var next = new SilkPlacementHost().Open();
+                next.ApplyDisplay(new DisplaySettings(PresentMode.Vsync, 0, mode, 640, 480, corner.X, corner.Y));
+                next.WindowMode = WindowMode.Windowed;
+                AssertBounds(At(corner.X, corner.Y), next);
+            }
+            return;
+        }
 
         // Saved after a size was chosen in a menu, only the monitor's origin is left of the fullscreen bounds.
         window.ApplyDisplay(new DisplaySettings(PresentMode.Vsync, 0, mode, 1280, 720, x, y));
         window.WindowMode = WindowMode.Windowed;
         AssertBounds((50, 50, 1280, 720), window);
+    }
+
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void A_snapshot_moves_only_a_windowed_window_to_a_connected_monitor(WindowMode mode)
+    {
+        var (x, y, width, height) = Covered(1, mode);
+        var onSecond = new DisplaySettings(PresentMode.Vsync, 0, mode, width, height, x, y);
+
+        var other = mode == WindowMode.BorderlessFullscreen ? WindowMode.ExclusiveFullscreen : WindowMode.BorderlessFullscreen;
+        using (var full = new SilkPlacementHost().Open())
+        {
+            full.WindowMode = mode;
+            full.ApplyDisplay(onSecond with { WindowMode = other });
+            AssertBounds(Covered(0, other), full);
+        }
+
+        // No window is moved on Wayland, so a saved place picks no monitor there.
+        using (var unplaced = new SilkPlacementHost { Kind = GpuWindowKind.Wayland, GivesPosition = true }.Open())
+        {
+            unplaced.ApplyDisplay(onSecond);
+            var shown = Covered(0, mode);
+            Assert.Equal((shown.Width, shown.Height), (unplaced.WindowWidth, unplaced.WindowHeight));
+        }
+
+        using var window = new SilkPlacementHost().Open();
+        window.MoveToMonitor(1);
+        // A place on no monitor picks none, and each mode gets one that is nearest to the monitor it must not take.
+        int beyond = mode == WindowMode.BorderlessFullscreen ? -5000 : 9000;
+        window.ApplyDisplay(onSecond with { X = beyond, Y = 50, Width = 640, Height = 480 });
+        AssertBounds(Covered(mode == WindowMode.BorderlessFullscreen ? 1 : 0, mode), window);
+    }
+
+    [Theory]
+    [InlineData(WindowMode.BorderlessFullscreen)]
+    [InlineData(WindowMode.ExclusiveFullscreen)]
+    public void The_launch_monitor_outranks_the_monitor_of_a_snapshot(WindowMode mode)
+    {
+        using var window = new SilkPlacementHost().Open();
+        window.InitialMonitor = InitialMonitor.At(1);
+        var (x, y, width, height) = Covered(0, mode);
+        window.ApplyDisplay(new DisplaySettings(PresentMode.Vsync, 0, mode, width, height, x, y));
+        AssertBounds(Covered(1, mode), window);
+        window.ApplyLaunchPlacement();
+        AssertBounds(Covered(1, mode), window);
+        window.WindowMode = WindowMode.Windowed;
+        AssertBounds(Centred(1), window);
     }
 
     [Theory]

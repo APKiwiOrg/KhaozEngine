@@ -47,13 +47,6 @@ namespace KhaozEngine.Gpu
     /// repointing <see cref="Direct3D11"/> at <see cref="Direct3D11Native"/> would move every Windows tester's
     /// stored choice onto a different implementation with no rebuild signal and no player notice.
     /// </para>
-    /// <para>
-    /// WHICH sites degrade silently is not a fixed list, and the third append is where that stopped being a
-    /// formality. <see cref="MetalNative"/> is the first appended member for which the two software frame-cap
-    /// sites are NOT correct by default: they apply a real cap only on Metal, so an append that left them alone
-    /// would take the cap away from the native Mac client and say nothing. Read the append's own section rather
-    /// than assuming the previous one's answers carry.
-    /// </para>
     /// </remarks>
     public enum GpuBackendKind
     {

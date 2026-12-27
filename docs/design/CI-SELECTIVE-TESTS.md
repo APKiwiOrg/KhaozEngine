@@ -132,7 +132,7 @@ to be prose may skip compilation and still run whole-tree convention guards.
 Native correctness uses the same scope rules on pull requests, merge groups and main pushes. GPU selects
 the dependency closures of canonical-solution test projects with device-gated tests. Foliage
 selects `map-doc` and `render`, terrain selects `tile-world-physics`, and Windows console selects
-its two probe compile roots. Every full scope selects all four workflows. Foliage and Windows
+its two probe compile roots with `foundation`, `windowing` and `game`. Every full scope selects all four workflows. Foliage and Windows
 console publish their own required verdicts. Each verdict requires Scope and every selected test
 to pass. Shared assets,
 the GPU build scripts, the Windows console smoke script and the shader build tool are full overrides. The tool

@@ -2,20 +2,7 @@ using System;
 
 namespace KhaozEngine.Windowing
 {
-    /// <summary>
-    /// Game clock: separates real delta time from a scaled simulation delta. Set
-    /// <see cref="TimeScale"/> for slow-mo (&lt;1), normal (1), or fast-forward (&gt;1), and
-    /// <see cref="Pause"/>/<see cref="Resume"/> to freeze the sim while real time keeps running (UI,
-    /// transitions). Pause is orthogonal to <see cref="TimeScale"/>: resuming restores the intended speed.
-    /// Drive it once per frame from the raw <c>float</c> frame delta (<c>AppWindow.Frame.Dt</c>).
-    /// <see cref="Paused"/>/<see cref="Resumed"/> fire on transitions.
-    /// <para>Each <see cref="Update"/> also samples a UTC wall clock and reports the gap to the previous
-    /// frame as <see cref="RealWallGapSeconds"/> (with <see cref="LastRealTimestamp"/>). Unlike the frame
-    /// <c>dt</c> (a QueryPerformanceCounter-backed value that does not reliably advance across OS
-    /// sleep/S3/hibernate), the wall gap survives a suspend, so a game can detect that a large real-time gap
-    /// just happened (offline catch-up, timer re-sync). It is a separate signal and never feeds the scaled/real
-    /// deltas.</para>
-    /// </summary>
+    /// <summary>Splits each <c>AppWindow.Frame.Dt</c> into an unscaled and a scaled simulation delta, with pause and a wall-clock gap.</summary>
     public sealed class GameClock
     {
         readonly Func<DateTimeOffset> _now;
@@ -51,13 +38,13 @@ namespace KhaozEngine.Windowing
         /// </summary>
         public long FrameCount { get; private set; }
 
-        /// <summary>Last frame's unscaled delta in seconds.</summary>
+        /// <summary>Last frame's unscaled delta in seconds, at most 0.1 when it comes from the frame loop.</summary>
         public float RealDeltaSeconds { get; private set; }
 
         /// <summary>Last frame's simulation delta: <see cref="RealDeltaSeconds"/> * scale, or 0 when paused.</summary>
         public float ScaledDeltaSeconds { get; private set; }
 
-        /// <summary>Running total of real (unscaled) seconds across all <see cref="Update"/> calls.</summary>
+        /// <summary>Total of the unscaled deltas, which falls behind the wall clock on frames longer than the 100 ms clamp.</summary>
         public float ElapsedRealSeconds { get; private set; }
 
         /// <summary>Running total of scaled (simulation) seconds; does not advance while paused.</summary>
@@ -83,7 +70,7 @@ namespace KhaozEngine.Windowing
         /// <summary>Clear an explicit pause, restoring the current <see cref="TimeScale"/>.</summary>
         public void Resume() { _paused = false; RaiseIfChanged(); }
 
-        /// <summary>Advance once per frame, before consumers read the deltas. <paramref name="dtSeconds"/> is the raw frame delta.</summary>
+        /// <summary>Advance once per frame with <c>Frame.Dt</c>, before consumers read the deltas.</summary>
         public void Update(float dtSeconds)
         {
             FrameCount++;
@@ -92,8 +79,8 @@ namespace KhaozEngine.Windowing
             ElapsedRealSeconds += RealDeltaSeconds;
             ElapsedScaledSeconds += ScaledDeltaSeconds;
 
-            // Wall-clock gap: a separate signal from the sim delta, robust to OS suspend. Clamp backward clock
-            // steps (NTP/DST) to 0. The first Update has no previous frame, so it reports a 0 gap.
+            // A wall clock, because the performance counter behind Frame.Dt does not reliably advance across OS sleep.
+            // A backward clock step (NTP, DST) clamps to 0.
             DateTimeOffset now = _now();
             if (_hasLastTimestamp)
             {

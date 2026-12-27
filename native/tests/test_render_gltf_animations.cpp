@@ -167,7 +167,8 @@ TEST_SUITE("RenderGltfAnimations") {
                 CHECK(track.channels == static_cast<std::uint32_t>(clip_channels::scale));
                 nodes.push_back(track.node);
             }
-            CHECK(nodes == (row.node ? std::vector<std::int32_t>{*row.node} : std::vector<std::int32_t>{}));
+            const auto expected = row.node ? std::vector<std::int32_t>{*row.node} : std::vector<std::int32_t>{};
+            CHECK(nodes == expected);
         }
 
         // Only the clips ask for the node, so the file itself loads.

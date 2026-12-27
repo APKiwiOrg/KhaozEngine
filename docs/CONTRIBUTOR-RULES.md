@@ -384,6 +384,11 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It l
 change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
 `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
+Nearly every native change reaches all managed test projects that load the library, over three hours of tests. A
+working run takes the tests of the projects that changed themselves and then the shortest ones, 15 minutes by their
+measured times. The verdict names the projects it leaves to Product CI. When the change is about one of those, run the
+classes that matter yourself.
+
 The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
 part, including test-host startup, and gives any longer class its own part. The last part runs every class the
 other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of

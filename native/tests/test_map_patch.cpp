@@ -4,6 +4,7 @@
 #include <doctest/doctest.h>
 
 #include <array>
+#include <cstdint>
 #include <memory_resource>
 #include <ostream>
 #include <string>
@@ -92,6 +93,27 @@ TEST_SUITE("map_patch") {
             CHECK(error->reason == refusal_reason::work_capacity_exceeded);
             REQUIRE(error->has(refusal_field::actual_byte_count));
             CHECK(error->actual_byte_count() == static_cast<std::int64_t>(bytes_at_64));
+        }
+    }
+
+    TEST_CASE("unknown boundary side is refused before a blank reference") {
+        constexpr std::uint8_t invalid_side = 255;
+        const std::array invalid{boundary_ref{record_ref{"", key}, static_cast<boundary_side>(invalid_side)}};
+        const std::span<const boundary_ref> entries(invalid);
+        const std::span<const boundary_ref> empty;
+        for (const bool walls : {true, false}) {
+            CAPTURE(walls);
+            const topology_record record{
+                "room",
+                space_record{space_kind::cave, {}, {}, {}, walls ? entries : empty, walls ? empty : entries, {}}};
+            const auto result = surface_record_digest(key, record);
+            const auto* error = std::get_if<refusal>(&result);
+            REQUIRE(error != nullptr);
+            CHECK(error->reason == refusal_reason::schema_enum_unsupported);
+            CHECK(error->field_path().view() == "side");
+            CHECK(error->enum_type().view() == "MapSide");
+            REQUIRE(error->has(refusal_field::actual_integer));
+            CHECK(error->actual_integer() == invalid_side);
         }
     }
 

@@ -6,6 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using KhaozEngine.MapDoc;
+using KhaozEngine.MapDoc.Spaces;
 using KhaozEngine.MapDoc.Surfaces;
 using Xunit;
 
@@ -32,6 +33,23 @@ public sealed class MapPatchTraceTests
         var input = MapPatchTraceInputs.Directed(FixtureFolder)
             .Single(row => row.Name == MapPatchTraceInputs.PrismOverflowCase);
         Assert.Throws<ArgumentException>(() => MapPatchTraceRow.Evaluate(MapPatchTraceInputs.Bytes(input.Wire), false));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnknownBoundarySidePrecedesBlankReference(bool walls)
+    {
+        const byte invalidSide = 255;
+        MapPatchKey anchor = MapPatchTraceRow.Key;
+        var boundary = new MapBoundaryRef(new MapRecordRef("", anchor), (MapSide)invalidSide);
+        var record = new MapSpaceDoc("room", MapSpaceKind.Cave, null, null, [],
+            walls ? [boundary] : [], walls ? [] : [boundary], []);
+        var error = Assert.Throws<MapDocumentException>(() => MapSurfaceSemantics.RecordDigest(anchor, record));
+        Assert.Equal(MapDocumentRefusal.SchemaEnumUnsupported, error.Reason);
+        Assert.Equal("side", error.FieldPath);
+        Assert.Equal(typeof(MapSide), error.EnumType);
+        Assert.Equal((long)invalidSide, error.ActualInteger);
     }
 
     [Theory]

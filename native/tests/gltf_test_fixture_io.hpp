@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <set>
 #include <span>
 #include <sstream>
 #include <string>
@@ -111,6 +112,23 @@ inline constexpr std::array arithmetic_forms{
 inline std::filesystem::path repository_root() {
     const auto given = khaoz::test::env_value("KHAOZ_REPOSITORY_ROOT");
     return given.empty() ? KHAOZ_REPOSITORY_ROOT : given;
+}
+
+inline constexpr char repository_list[] = "fixtures/gltf/repository-models.txt";
+
+// The models of the repository that the committed lists name.
+inline std::set<std::string> repository_models() {
+    std::set<std::string> models;
+    for (const auto& row : lines_of(read_text(repository_list))) {
+        if (row.starts_with("model "))
+            REQUIRE(models.insert(row.substr(6)).second);
+    }
+    REQUIRE(models.size() == 24);
+    return models;
+}
+
+inline bool has_repository_models(const std::filesystem::path& root, const std::set<std::string>& models) {
+    return std::ranges::any_of(models, [&](const auto& path) { return std::filesystem::exists(root / path); });
 }
 
 } // namespace khaoz::test::gltf

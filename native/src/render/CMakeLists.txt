@@ -212,6 +212,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_damage.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_document.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_geometry.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_material_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_budget.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
@@ -291,6 +292,8 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfSkinned 5 --test-suite=RenderGltfSkinned)
     khaoz_add_doctest(render.Cpu.GltfGeometryParity 1 --test-suite=RenderGltfGeometryParity)
     khaoz_add_doctest(render.Cpu.GltfGeometryRepositoryModels 1 --test-suite=RenderGltfGeometryRepositoryModels)
+    khaoz_add_doctest(render.Cpu.GltfMaterialParity 1 --test-suite=RenderGltfMaterialParity)
+    khaoz_add_doctest(render.Cpu.GltfMaterialRepositoryModels 1 --test-suite=RenderGltfMaterialRepositoryModels)
 
     # Its own program, because it replaces operator new to make allocations fail.
     add_executable(khaoz_render_gltf_memory_tests
@@ -314,7 +317,12 @@ if(BUILD_TESTING)
                     skin-models/skeleton-40.glb skin-models/skeleton-fallback.glb skin-models/skeleton-heap.glb
                     skin-models/skeleton-reflection.glb skin-models/skeleton-small-scales.glb
                     skin-models/skin-different-skins.glb skin-models/skin-float.glb skin-models/skin-no-node-skin.glb
-                    skin-models/skin-u16.glb skin-models/skin-u8.glb skin-models/skin-zero.glb)
+                    skin-models/skin-u16.glb skin-models/skin-u8.glb skin-models/skin-zero.glb
+                    materials.txt material-models/material-channels.glb material-models/material-images.glb
+                    material-models/material-invalid.glb material-models/material-overrides.glb
+                    material-models/material-single.glb material-models/material-skinned.glb
+                    material-models/material-untextured.glb material-models/material-texture.png
+                    "material-models/files/wood a.png")
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/gltf/${fixture}" COPYONLY)
     endforeach()
@@ -322,13 +330,15 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Cpu.GltfRepositoryModels 1 --test-suite=RenderGltfRepositoryModels)
     set_tests_properties(render.Cpu.GltfGeometryParity render.Cpu.GltfGeometryRepositoryModels
                          render.Cpu.GltfSkinParity render.Cpu.GltfSkinRepositoryModels
+                         render.Cpu.GltfMaterialParity render.Cpu.GltfMaterialRepositoryModels
                          render.Cpu.GltfParity render.Cpu.GltfRepositoryModels PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
     # A build without the models skips, which the required tests refuse on a hosted job.
     set_tests_properties(render.Cpu.GltfRepositoryModels render.Cpu.GltfGeometryRepositoryModels
-                         render.Cpu.GltfSkinRepositoryModels
+                         render.Cpu.GltfSkinRepositoryModels render.Cpu.GltfMaterialRepositoryModels
                          PROPERTIES SKIP_RETURN_CODE 77)
     set_source_files_properties("${PROJECT_SOURCE_DIR}/tests/test_render_gltf_parity.cpp"
                                 "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_skin_parity.cpp"
+                                "${PROJECT_SOURCE_DIR}/tests/test_render_gltf_material_parity.cpp"
         TARGET_DIRECTORY khaoz_native_tests PROPERTIES COMPILE_DEFINITIONS "KHAOZ_REPOSITORY_ROOT=\"${PROJECT_SOURCE_DIR}/..\"")
 
     function(khaoz_add_render_driver_tests)

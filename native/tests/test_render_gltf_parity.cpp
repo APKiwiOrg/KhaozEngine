@@ -233,22 +233,6 @@ std::string geometry_facts(const loaded_document& document, work_count baseline,
 }
 
 constexpr char geometry_fixtures[] = "fixtures/gltf";
-constexpr char repository_list[] = "fixtures/gltf/repository-models.txt";
-
-std::set<std::string> repository_models() {
-    std::set<std::string> models;
-    for (const auto& row : lines_of(read_text(repository_list))) {
-        if (row.starts_with("model "))
-            REQUIRE(models.insert(row.substr(6)).second);
-    }
-    REQUIRE(models.size() == 24);
-    return models;
-}
-
-bool has_repository_models(const std::filesystem::path& root, const std::set<std::string>& models) {
-    return std::ranges::any_of(models, [&](const auto& path) { return std::filesystem::exists(root / path); });
-}
-
 void compare_geometry(const arithmetic_case& arithmetic, const std::filesystem::path& root, std::string_view prefix,
                       std::set<std::string> remaining) {
     INFO(arithmetic.tag);

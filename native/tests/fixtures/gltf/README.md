@@ -36,3 +36,17 @@ source arrays for the `skin-models/` fixtures and the repository's Player.glb. E
 arithmetic form. The native tests compare all three forms on every platform. Each model records one row for every
 entry point, including refusals. Hashes use FNV-1a over the field bytes in managed order. The coverage comparison
 rebuilds the collector's original arrays from the native occurrence, primitive, material and influence records.
+
+`materials.txt` records what `GltfLoader` picks for each rigid and skinned material part and for the single form, for
+the models in `models/`, `skin-models/` and `material-models/` and for the repository's models. One list serves every
+platform, since no number in it depends on the arithmetic form. A row gives the material index, each map as the length
+and FNV-1a hash of its encoded bytes, with the path under the list's root in front for an external file, the cutoff
+and the emissive factor as float bits. The rows come from the loader's own `ChannelImage`, `ReadEmissiveFactor`,
+`ReadAlphaCutoff` and `FirstTexturedMaterial`, before anything is decoded. A model that strict loading refuses has a
+line that starts with `#` and is read again without validation, so that the loader's rule for each image is still on
+record.
+
+The models in `material-models/` cover what no model of the repository has: each texture override in its order, an
+emissive map beside a factor of zero, a material without `pbrMetallicRoughness`, an unused material with a map before
+a used one, images from a view, a data URI, a file and both at once, an escaped path and one through `..`, BLEND and
+MASK with a cutoff of 0 and images that are empty, short, unknown or of each type with a good and a bad header.

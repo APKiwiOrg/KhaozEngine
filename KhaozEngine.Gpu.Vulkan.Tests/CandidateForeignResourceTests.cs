@@ -60,6 +60,49 @@ public sealed partial class CandidateTests
     }
 
     [NativeTheory]
+    [InlineData("map")]
+    [InlineData("fenced-map")]
+    [InlineData("unmap")]
+    [InlineData("update")]
+    public void AnotherProvidersTextureIsRefusedAsForeign(string operation)
+    {
+        using var device = Open();
+        using var staging = CreateTexture(device, GpuTextureUsage.Staging);
+        using var fence = device.Factory.CreateFence();
+        using var foreign = new ForeignTexture();
+        var readback = Assert.IsAssignableFrom<IGpuFencedReadback>(device);
+
+        void Apply(IGpuTexture texture)
+        {
+            switch (operation)
+            {
+                case "map": device.Map(texture, GpuMapMode.Read); device.Unmap(texture); break;
+                case "fenced-map": readback.MapForRead(texture, fence); device.Unmap(texture); break;
+                case "unmap": device.Unmap(texture); break;
+                case "update": device.UpdateTexture(texture, new byte[4], 0, 0, 1, 1); break;
+                default: throw new ArgumentOutOfRangeException(nameof(operation));
+            }
+        }
+
+        var refusal = Assert.Throws<GpuResourceOwnershipArgumentException>(() => Apply(foreign));
+        Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, "texture", GpuBackendKind.VulkanNative),
+            (refusal.Reason, refusal.ParamName, refusal.ExpectedBackend));
+        Assert.Equal(typeof(ForeignTexture), refusal.ActualType);
+        Assert.Equal(typeof(CppGpuTexture), refusal.ExpectedType);
+        if (operation == "fenced-map")
+        {
+            using var commands = device.Factory.CreateCommandList();
+            commands.Begin();
+            commands.End();
+            device.Submit(commands, fence);
+            device.WaitForIdle();
+        }
+        if (operation == "unmap") device.Map(staging, GpuMapMode.Read);
+        Apply(staging);
+        AssertValidated(device);
+    }
+
+    [NativeTheory]
     [InlineData(GpuResourceKind.UniformBuffer)]
     [InlineData(GpuResourceKind.TextureReadOnly)]
     [InlineData(GpuResourceKind.Sampler)]

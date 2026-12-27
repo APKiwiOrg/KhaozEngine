@@ -10,6 +10,13 @@ namespace khaoz::worlddata::json {
 
 struct read_error final : std::exception {};
 
+inline constexpr std::size_t default_json_depth = 64;
+
+struct read_options {
+    bool strict = false;
+    std::size_t max_depth = default_json_depth;
+};
+
 enum class text_fault : std::uint8_t { none, utf8, surrogate };
 
 enum class token : std::uint8_t {
@@ -29,7 +36,7 @@ enum class token : std::uint8_t {
 // Utf8JsonReader defers string decoding until a caller consumes the token.
 class token_reader {
   public:
-    explicit token_reader(std::string_view text) : text_(text) {}
+    explicit token_reader(std::string_view text, read_options options = {});
 
     [[nodiscard]] std::string_view text() const { return value_; }
     [[nodiscard]] bool escaped() const { return escaped_; }
@@ -50,10 +57,11 @@ class token_reader {
     void number();
 
     std::string_view text_;
+    read_options options_;
     std::string_view value_;
     std::size_t pos_ = 0;
     std::size_t depth_ = 0;
-    std::bitset<64> objects_;
+    std::bitset<default_json_depth> objects_;
     token last_ = token::none;
     bool escaped_ = false;
     text_fault fault_ = text_fault::none;

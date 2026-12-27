@@ -25,6 +25,8 @@ WITHOUT_GPU = ("native/src/audio/", "native/src/physics/", "native/src/worlddata
 HOSTED_GPU = re.compile(r"native/src/(gpu|render)/|native/include/khaoz/khaoz_(assets|gpu|render)|native/managed/[\w.]*(Assets|Gpu|Render)"
                         r"|KhaozEngine\.[^/]*(Gpu|Render)|tools/KhaozEngine\.ShaderBuild/|build/(KhaozEngine\.Shaders|slangc)")
 VULKAN_BACKEND = re.compile(r"native/src/gpu/.*vulkan|KhaozEngine\.Gpu\.Vulkan/")
+# Only the dev presets read these headers, and no job builds with one.
+PRECOMPILED = "native/cmake/precompiled/"
 # The jobs of Product CI that hold what the gate leaves out.
 PRODUCT, LINT = "Linux x64 product", "Test: native-lint"
 # Seconds of steps that never ran here, and the share of a part's limit that its steps may fill.
@@ -59,6 +61,7 @@ class Notes:
     later: list = field(default_factory=list)  # A working run leaves it to --final.
     hosted: list = field(default_factory=list)  # A pull request cannot merge before Product CI passed it.
     by_hand: list = field(default_factory=list)  # Commands for what neither the gate nor Product CI does.
+    dev_only: list = field(default_factory=list)  # Neither this run nor Product CI builds these.
 
 
 @dataclass
@@ -188,6 +191,8 @@ class Planner:
             elif path.startswith("native/") and is_compiled(path) and not path.startswith("native/third_party/"):
                 if readers := gate.build.readers(path):
                     chosen.add(readers[0])
+                elif path in self.changed and path.startswith(PRECOMPILED):
+                    notes.dev_only.append(path)
                 elif path in self.changed:
                     notes.hosted.append(f"{path}, which no source reads that this host compiles: Build: native")
         notes.hosted.append(f"lint of {len(units.keys() - chosen)} other sources: {LINT}")

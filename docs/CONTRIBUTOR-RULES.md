@@ -384,6 +384,11 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It l
 change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
 `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
+The renderer faults run in the parts of Product CI, from
+[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py), and the gate holds them together against
+their whole roster. Only the dev presets read `native/cmake/precompiled`, so the verdict of a final run names a changed
+header there as built by nobody.
+
 Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
 other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its
 job, which runs it where the change reaches it. No run of the gate takes the tests of the scripts, so run those of a

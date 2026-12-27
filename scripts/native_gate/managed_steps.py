@@ -138,8 +138,8 @@ class ManagedTests(ManagedStep):
             raise StepFailed(f"{len(unknown)} of {len(ran)} tests failed: {', '.join(unknown[:3])}{more}")
         if code != 0 and not failed:
             raise StepFailed(f"vstest exited with {code} although no test failed")
-        # The classes of a part may be gone by now. The run counts the tests of all parts together.
-        divided = "classes" in self.details or "without" in self.details
+        # A part may have no test by now. The run counts the tests of all parts together.
+        divided = any(label in self.details for label in ("classes", "without", "part"))
         if not ran and not divided:
             raise StepFailed("no test ran")
         classes = {}

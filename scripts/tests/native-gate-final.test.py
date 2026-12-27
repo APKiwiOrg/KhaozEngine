@@ -2,7 +2,8 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, GateCase, lint, without
+from native_gate_fixture import (DOCUMENTS, EVERY_SOURCE, GPU, GUARDS, MAC_SOURCES, ON_NATIVE, RENDER_CPP, ROSTERS, GateCase, lint,
+                                 without)
 
 WHOLE_TREE = {name for name in GUARDS if name != "doc-versions"}
 RENDERED = lint("src/render/render.cpp")
@@ -32,7 +33,7 @@ class Final(GateCase):
     def test_takes_what_hosted_ci_cannot_show_of_a_native_change(self):
         self.assertEqual(self.first.code, 0, self.first.output)
         self.assertEqual(self.first.states("passed"), {
-            "native build", "managed build 1", "Vulkan renderer roster", *DOCUMENTS, *WHOLE_TREE, *ON_NATIVE, *MAC_SOURCES, *RENDERED, *GPU})
+            "native build", "managed build 1", *ROSTERS, *DOCUMENTS, *WHOLE_TREE, *ON_NATIVE, *MAC_SOURCES, *RENDERED, *GPU})
         self.assertNotIn("can miss a test", self.first.output)
         formatted = (self.fixture.root / self.first.steps["format"]["log"]).read_text()
         self.assertIn("native/src/gpu/gpu.cpp", formatted)
@@ -43,6 +44,13 @@ class Final(GateCase):
                      "the tests of the repository's scripts: .*Test: native-lint", f"lint of {others} other sources: Test: native-lint"):
             self.assertRegex("\n".join(self.first.summary["left to Product CI"]), line)
             self.assertRegex(self.first.output, line)
+
+    def test_names_a_header_that_only_the_dev_presets_read_as_built_by_nobody(self):
+        header = "native/cmake/precompiled/standard.hpp"
+        self.fixture.write(header, "#include <vector>\n")
+        notes = self.plan()[1]
+        self.assertIn(header, notes.dev_only)
+        self.assertFalse([line for line in notes.hosted if header in line])
 
     def test_takes_no_receipt_of_a_working_run(self):
         self.assertLessEqual(DOCUMENTS, self.working.states("passed"), self.working.output)
@@ -58,7 +66,7 @@ class Final(GateCase):
         self.fixture.append("native/tests/fixture.cpp", "// A comment.\n")
         self.fixture.commit("native comment")
         self.assertEqual(self.listed("--final", "--base", "HEAD~3").keys(),
-                         self.first.states("passed") - {"native build", "Vulkan renderer roster"} | lint("tests/fixture.cpp"))
+                         self.first.states("passed") - {"native build", *ROSTERS} | lint("tests/fixture.cpp"))
 
     def test_leaves_native_steps_out_when_nothing_native_changed(self):
         self.assertEqual(self.plan(("KhaozEngine.Plain/Plain.cs", "class Another { }\n"))[0],

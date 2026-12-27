@@ -29,7 +29,7 @@ class Failures(GateCase):
         failed = {
             *DOCUMENTS, *ON_NATIVE, *lint("src/render/render.cpp"), "Plain.Tests ordinary", "Render.Tests ordinary",
             "Tests ordinary", "Physics.Tests native", "Physics.Tests ordinary", *METAL, "Vulkan managed goldens",
-            "Vulkan renderer 2", "Vulkan renderer faults", "Vulkan candidate", "Vulkan candidate waits"}
+            "Vulkan renderer 2", "Vulkan renderer faults 1", "Vulkan candidate", "Vulkan candidate waits"}
         self.assertEqual(run.states("failed") | run.states("not run"), failed, run.output)
         for name, reason in {"Tests ordinary": "no test ran", "Physics.Tests native": "stopped before the run was complete",
                              "Physics.Tests ordinary": "although no test failed", "Plain.Tests ordinary": "1 of 2 tests failed"}.items():

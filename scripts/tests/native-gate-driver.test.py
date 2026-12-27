@@ -38,18 +38,18 @@ class Driver(GateCase):
 
     def test_a_known_failure_is_excused_for_its_text_alone(self):
         self.assertIn("1 known failures", self.gate().output)
-        self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'two' regressed"}}), "Vulkan renderer faults", "F.Two.A")
+        self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'two' regressed"}}), "Vulkan renderer faults 2", "F.Two.A")
         run = self.gate(faults={"failures": {"F.Two.A": ""}})
         self.assertEqual((run.code, run.steps), (2, {}), run.output)
 
     def test_a_known_failure_that_no_test_has_fails_the_suite(self):
         self.only(self.gate(faults={"failures": {"F.Two.A": "golden 'one' regressed", "F.Gone.A": "golden"}}),
-                  "Vulkan renderer faults", "F.Gone.A")
+                  "Vulkan renderer faults roster", "F.Gone.A")
         self.only(self.gate(renderer={"failures": {"G.Gone.A": "golden"}}), "Vulkan renderer roster", "G.Gone.A")
 
     def test_a_known_failure_that_did_not_run_fails_the_suite(self):
         self.fixture.replace(RENDER_TESTS, "F.Two.A outcome=Failed", "F.Two.A outcome=NotExecuted")
-        self.only(self.gate(), "Vulkan renderer faults", "F.Two.A")
+        self.only(self.gate(), "Vulkan renderer faults roster", "F.Two.A")
 
     def test_a_known_failure_that_passes_is_named(self):
         run = self.gate(renderer={"failures": {"G.One.A": "golden"}})
@@ -66,7 +66,7 @@ class Driver(GateCase):
         self.fixture.rid = "linux-x64"
         self.addCleanup(setattr, self.fixture, "rid", "osx-arm64")
         run = self.gate()
-        self.assertEqual(run.states("failed"), {"Vulkan candidate", "Vulkan renderer faults"}, run.output)
+        self.assertEqual(run.states("failed"), {"Vulkan candidate", "Vulkan renderer faults 2"}, run.output)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 import unittest
 
-from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, GPU, ON_NATIVE, SUITES, GateCase, lint
+from native_gate_fixture import DOCUMENTS, EVERY_SOURCE, GPU, ON_NATIVE, ROSTERS, SUITES, GateCase, lint
 from native_gate.parts import read_results
 from native_gate.receipts import read_json
 from native_gate.run import run_planned_part
@@ -28,7 +28,7 @@ class Receipts(GateCase):
     def test_a_file_that_no_project_holds_selects_every_suite(self):
         self.assertEqual(self.first.code, 0, self.first.output)
         self.assertEqual(self.first.states("passed"), {
-            "native build", "managed build 1", "Vulkan renderer roster", *DOCUMENTS, *ON_NATIVE, *EVERY_SOURCE, *SUITES})
+            "native build", "managed build 1", *ROSTERS, *DOCUMENTS, *ON_NATIVE, *EVERY_SOURCE, *SUITES})
         self.assertRegex(self.first.output, r"left to --final \(2\)\n  lint of every source that only a Mac compiles\n  guards over the whole tree")
 
     def test_a_working_run_says_that_it_can_miss_a_test(self):
@@ -77,7 +77,7 @@ class Receipts(GateCase):
     def test_a_changed_gate_script_reruns_everything(self):
         self.fixture.append("scripts/native_gate/steps.py", "# changed\n")
         steps = self.listed()
-        self.assertEqual({name for name in self.first.steps if name not in steps}, {"native build", "Vulkan renderer roster"})
+        self.assertEqual({name for name in self.first.steps if name not in steps}, {"native build", *ROSTERS})
 
     def test_a_ci_environment_reads_no_receipt(self):
         for _ in range(2):

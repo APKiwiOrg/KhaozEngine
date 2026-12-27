@@ -88,6 +88,10 @@ def managed_projects(root):
     return (root / "native/ci/managed-tests.txt").read_text().split()
 """
 SHARDS = "print('NativeRendererGpu=Required')\n"
+FAULT_PARTS = """FAULT_PARTS = ("1", "2")
+def fault_filter(part):
+    return {"1": "FullyQualifiedName~F.One.", "2": "FullyQualifiedName~F.Two."}[part]
+"""
 LISTS = [{"suite": "Vulkan candidate", "reason": "no driver here", "absent": ["V.Absent.A"]},
          {"suite": "Vulkan renderer faults", "reason": "it draws them differently", "failures": {"F.Two.A": "golden 'one' regressed"}}]
 SCOPE = """full: build/** test-shared/** *.*proj *.props *.slnx
@@ -139,7 +143,8 @@ def files():
         "native/scripts/generate-bindings.sh": 'exec python3 "$(dirname "$0")/bindings.py"\n',
         "native/KhaozEngine.Native.csproj": project("KhaozEngine.Native"),
         "native/managed/KhaozNative.Render.g.cs": "// bindings\n",
-        "scripts/gpu-test-shards.py": SHARDS, "scripts/native-gate-moltenvk.json": json.dumps(LISTS), "scripts/example.sh": "exit 0\n",
+        "scripts/gpu-test-shards.py": SHARDS, "native/scripts/native_gpu_fault_parts.py": FAULT_PARTS,
+        "scripts/native-gate-moltenvk.json": json.dumps(LISTS), "scripts/example.sh": "exit 0\n",
         "KhaozEngine.Plain/Plain.cs": "class Plain { }\n",
         "KhaozEngine.Plain.Tests/Tests.cs": cases("P.One.A", "P.Two.A"),
         "KhaozEngine.Audio.Tests/Tests.cs": cases("S.One.A"),
@@ -361,8 +366,10 @@ RENDER_CPP, RENDER_TESTS, VULKAN_TESTS = "native/src/render/render.cpp", f"{REND
 ORDINARY = {f"{name} ordinary" for name in ("Audio.Tests", "Plain.Tests", "Physics.Tests", "Render.Tests", "Tests")}
 METAL = {"Metal renderer", "Metal managed goldens", "Metal candidate"}
 SHARDED = {f"Vulkan renderer {number}" for number in range(1, 4)}
-GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults", "Vulkan candidate", "Vulkan candidate waits"}
+GPU = METAL | SHARDED | {"Vulkan managed goldens", "Vulkan renderer faults 1", "Vulkan renderer faults 2", "Vulkan candidate", "Vulkan candidate waits"}
 SUITES = ORDINARY | GPU | {"Physics.Tests native"}
+# The suites that run in parts and are held together.
+ROSTERS = {"Vulkan renderer roster", "Vulkan renderer faults roster"}
 NATIVE_CHECKS = {"build flags", "floating point scope", "native interface", "library interface", "generated bindings"}
 ON_NATIVE = {"native tests", "format", *NATIVE_CHECKS}
 MAC_SOURCES = lint("src/gpu/metal/device.cpp", "src/platform/host.cpp")

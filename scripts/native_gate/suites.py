@@ -2,14 +2,15 @@
 
 import posixpath
 import re
+import runpy
 
 from .managed_steps import ORDINARY, REGISTERED, ManagedTests
 from .receipts import read_json, write_json
-from .rosters import class_of
 from .tools import cache_folder
 
 RENDER = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
 VULKAN = "KhaozEngine.Gpu.Vulkan.Tests/KhaozEngine.Gpu.Vulkan.Tests.csproj"
+FAULT_PARTS = "native/scripts/native_gpu_fault_parts.py"
 # A suite that takes longer runs in parts of about this many seconds.
 SPLIT_ABOVE, SPLIT = 150, 100
 
@@ -60,20 +61,30 @@ class Suites:
                          {**METAL, "KE_METAL_REQUIRED": "1"}, libraries=CANDIDATE_LIBRARIES)]
 
     def vulkan(self):
-        faults = sorted({class_of(name) for name in self.gate.rosters.required("managed-gpu-render-faults")})
         candidate = {"vulkan": True, "libraries": CANDIDATE_LIBRARIES}
         return [
             *self._steps("Vulkan renderer", RENDER, self.gate.projects.gpu_filter("vulkan-native"), VULKAN_SYNC,
                          "vulkan-native-renderer", vulkan=True),
             *self._steps("Vulkan managed goldens", RENDER, GOLDENS, {**VULKAN_SYNC, "KE_RENDERER": "managed"}, vulkan=True),
-            *self._steps("Vulkan renderer faults", RENDER, "|".join(f"FullyQualifiedName~{name}." for name in faults),
-                         {**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"}, "managed-gpu-render-faults", vulkan=True,
-                         loader="khaoz_gpu_wait_fixture"),
+            *self._faults(),
             *self._steps("Vulkan candidate", VULKAN, "Category=Native&VulkanFixture!=Required", VULKAN_CANDIDATE, "managed-gpu",
                          **candidate),
             *self._steps("Vulkan candidate waits", VULKAN, "Category=Native&VulkanFixture=Required",
                          {**VULKAN_CANDIDATE, "KE_VULKAN_VALIDATION": "1"}, "managed-gpu-wait", loader="khaoz_gpu_wait_fixture",
                          **candidate)]
+
+    def _faults(self):
+        """The renderer faults in Product CI's parts, held together against their whole roster."""
+        plan = runpy.run_path(str(self.gate.root / FAULT_PARTS))
+        name = "Vulkan renderer faults"
+        expected = self.gate.rosters.expected(name, "managed-gpu-render-faults")
+        absent = [f"FullyQualifiedName!={test}" for test in expected.get("absent", ())]
+        steps = [ManagedTests(self.gate, f"{name} {part}", projects=[RENDER], expected=expected, part=part, vulkan=True,
+                              loader="khaoz_gpu_wait_fixture", filter="&".join([plan["fault_filter"](part), *absent]),
+                              environment={**VULKAN_SYNC, "KE_NATIVE_RENDER_FAULT_TESTS": "1"})
+                 for part in plan["FAULT_PARTS"]]
+        self.divided[name] = {"expected": expected, "steps": [step.name for step in steps]}
+        return steps
 
     def _steps(self, name, project, choice, environment, suite=None, **details):
         """One step, or one for each part of a long suite. The last part takes every class no other part names."""

@@ -2074,7 +2074,7 @@ P9_RENDERER_CASES = {
 
 READBACK_FIXTURE_CASES = {
     f'KhaozEngine.Tests.Gpu.NativeRendererReadbackFixtureTests.ReadbackFixturesHoldOnNative(fixture: "{fixture}")'
-    for fixture in ("cascade store intent", "frustum culled caster", "hlod crossfade shadows", "prop crossfade shadows",
+    for fixture in ("cascade skinned casters", "frustum culled caster", "hlod crossfade shadows", "prop crossfade shadows",
                     "early culled casters", "compacted refit", "temporal counts", "cut shimmer", "cascade cut")
 }
 

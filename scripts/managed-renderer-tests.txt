@@ -49,6 +49,7 @@
 1 paired KhaozEngine.Render.Tests/Gpu/WindowSceneRun.cs captures the managed frames of a window pair
 1 paired KhaozEngine.Render.Tests/Render3D/NativeSceneRendererTests.Assets.cs the managed arm of a pair
 1 paired KhaozEngine.Render.Tests/Render3D/Scene3DMipmapTests.cs the mip chain is held on both renderers
+1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/CascadeStoreIntentGpuTests.cs managed cascade store intent
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereFogGoldenTests.Particle.cs particle pass targets
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereFogHorizonGpuTests.cs atmosphere renderer LUTs
 1 reads-managed-objects KhaozEngine.Render.Tests/Gpu/AtmosphereHorizonGpuTests.cs atmosphere renderer LUTs

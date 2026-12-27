@@ -310,6 +310,39 @@ TEST_SUITE("worlddata_json") {
         same_escape(all_bytes);
     }
 
+    TEST_CASE("UnescapedTakesEveryEscapeOutOfRawText") {
+        using namespace std::string_view_literals;
+        struct row {
+            std::string_view raw;
+            std::string_view text;
+        };
+        constexpr std::array rows{
+            row{""sv, ""sv},
+            row{"no escape \xc3\xa9 here"sv, "no escape \xc3\xa9 here"sv},
+            row{R"(\")"sv, "\""sv},
+            row{R"(\\)"sv, "\\"sv},
+            row{R"(\/)"sv, "/"sv},
+            row{R"(\b)"sv, "\b"sv},
+            row{R"(\f)"sv, "\f"sv},
+            row{R"(\n)"sv, "\n"sv},
+            row{R"(\r)"sv, "\r"sv},
+            row{R"(\t)"sv, "\t"sv},
+            row{R"(\u0000)"sv, "\0"sv},
+            row{R"(\u007f)"sv, "\x7f"sv},
+            row{R"(\u0080)"sv, "\xc2\x80"sv},
+            row{R"(\u07FF)"sv, "\xdf\xbf"sv},
+            row{R"(\u0800)"sv, "\xe0\xa0\x80"sv},
+            row{R"(\uffff)"sv, "\xef\xbf\xbf"sv},
+            row{R"(\uD83D\uDE00)"sv, "\xf0\x9f\x98\x80"sv},
+            row{R"(\udbff\udfff)"sv, "\xf4\x8f\xbf\xbf"sv},
+            row{R"(a\\nb\u0041\uD800\uDC00z)"sv, "a\\nbA\xf0\x90\x80\x80z"sv},
+        };
+        for (const auto& [raw, text] : rows) {
+            CAPTURE(raw);
+            CHECK(unescaped(raw) == text);
+        }
+    }
+
     TEST_CASE("Base64EncodingAndJsonValuesMatchScalarEncoding") {
         auto sample = sample_bytes(51298);
         const auto check = [](byte_span bytes) {

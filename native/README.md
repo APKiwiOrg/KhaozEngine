@@ -3354,6 +3354,8 @@ names. When a document has marks, the [JSON reader](src/worlddata/json/json_read
 yyjson a same-length copy with only the marked spans blanked. In-situ parsing preserves each
 string's byte position, so a checked read can identify a mark even when another string has the
 same spelling. This keeps syntax checks independent of when a managed loader decodes text.
+The token reader gives names and strings as their raw text, and `unescaped` in
+[js_escape.cpp](src/worlddata/json/js_escape.cpp) takes the escapes out for every caller that reads with it.
 
 - Manifest and world metadata reads materialize root names during the format version lookup.
   A duplicate or an invalid name fails there in source order. After version admission,

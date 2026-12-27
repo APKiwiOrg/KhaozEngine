@@ -2,6 +2,7 @@
 
 #include "refusal.hpp"
 
+#include <algorithm>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -93,7 +94,8 @@ struct map_tile_lists {
     [[nodiscard]] std::optional<std::string_view> view(map_tile_text value) const noexcept {
         if (!value.has_value())
             return std::nullopt;
-        return std::string_view(text).substr(value.start, value.size);
+        const auto start = std::min(value.start, text.size());
+        return std::string_view(text.data() + start, std::min(value.size, text.size() - start));
     }
 };
 

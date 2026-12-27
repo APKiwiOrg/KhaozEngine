@@ -35,40 +35,43 @@ pinned_map_content_result pinned_content(const map_root& root, std::string_view 
     for (const auto& entry : root.tiles()) {
         const map_tile_coord coord{entry.x, entry.z};
         auto read = read_map_tile(directory, coord, entry.hash, grid, map_tile_read_mode::pinned);
-        if (auto* error = std::get_if<map_tile_failure>(&read))
-            return std::move(*error);
-        const auto& tile = std::get<map_tile_content>(read);
+        const auto* tile = std::get_if<map_tile_content>(&read);
+        if (tile == nullptr)
+            return std::move(*std::get_if<map_tile_failure>(&read));
 
         const auto path = map_tile_path({}, coord, entry.hash);
-        if (const auto* error = std::get_if<refusal>(&path))
-            return map_tile_failure{*error};
-        const auto name = std::get<std::filesystem::path>(path).filename().string();
-        auto valid = validate_map_tile(tile, grid, "pinned tile", name);
-        if (auto* error = std::get_if<refusal>(&valid))
-            return map_tile_failure{pinned_content_error(std::move(*error), entry)};
-        auto& findings = std::get<map_tile_findings>(valid);
-        if (!findings.empty()) {
+        const auto* location = std::get_if<std::filesystem::path>(&path);
+        if (location == nullptr)
+            return map_tile_failure{*std::get_if<refusal>(&path)};
+        const auto name = location->filename().string();
+        auto valid = validate_map_tile(*tile, grid, "pinned tile", name);
+        auto* findings = std::get_if<map_tile_findings>(&valid);
+        if (findings == nullptr)
+            return map_tile_failure{pinned_content_error(std::move(*std::get_if<refusal>(&valid)), entry)};
+        if (!findings->empty()) {
             // MSVC may move the second argument before it reads the first, even in braces.
-            auto first = pinned_content_error(findings.front(), entry);
-            return map_tile_failure{std::move(first), std::move(findings)};
+            auto first = pinned_content_error(findings->front(), entry);
+            return map_tile_failure{std::move(first), std::move(*findings)};
         }
-        if (auto error = digest.add(tile.lists))
+        if (auto error = digest.add(tile->lists))
             return map_tile_failure{pinned_content_error(std::move(*error), entry)};
     }
     auto finished = digest.finish();
-    if (auto* error = std::get_if<refusal>(&finished))
-        return map_tile_failure{std::move(*error)};
-    return std::move(std::get<std::string>(finished));
+    auto* text = std::get_if<std::string>(&finished);
+    if (text == nullptr)
+        return map_tile_failure{std::move(*std::get_if<refusal>(&finished))};
+    return std::move(*text);
 }
 
 } // namespace
 
 map_hash_result hash_map_document_content(const map_root& root) noexcept {
     const auto read = read_map_document_lists(root);
-    if (const auto* error = std::get_if<refusal>(&read))
-        return *error;
+    const auto* lists = std::get_if<map_tile_lists>(&read);
+    if (lists == nullptr)
+        return *std::get_if<refusal>(&read);
     map_content_digest digest;
-    if (auto error = digest.add(std::get<map_tile_lists>(read)))
+    if (auto error = digest.add(*lists))
         return *error;
     return digest.finish();
 }

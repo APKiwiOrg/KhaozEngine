@@ -160,13 +160,16 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
         if (auto invalid = validate(root, options))
             return *invalid;
         const auto& digest = root.native_digest();
-        if (const auto* missing = std::get_if<no_digest>(&digest))
-            return *missing;
-        if (const auto* error = std::get_if<digest_refusal>(&digest))
-            return *error->detail;
+        const auto* rooted = std::get_if<std::string>(&digest);
+        if (rooted == nullptr) {
+            if (const auto* missing = std::get_if<no_digest>(&digest))
+                return *missing;
+            return *std::get_if<digest_refusal>(&digest)->detail;
+        }
         const auto content = hash_map_document_content(root);
-        if (const auto* error = std::get_if<refusal>(&content))
-            return *error;
+        const auto* authored = std::get_if<std::string>(&content);
+        if (authored == nullptr)
+            return *std::get_if<refusal>(&content);
 
         std::vector<std::string> digests;
         std::vector<authored_patch_fact> patches;
@@ -174,12 +177,13 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
         patches.reserve(root.patches().size());
         for (const auto& patch : root.patches()) {
             const auto calculated = surface_patch_digest(patch);
-            if (const auto* error = std::get_if<refusal>(&calculated))
-                return *error;
-            const auto& hex = digests.emplace_back(hex_text(std::get<digest256>(calculated)));
+            const auto* bytes = std::get_if<digest256>(&calculated);
+            if (bytes == nullptr)
+                return *std::get_if<refusal>(&calculated);
+            const auto& hex = digests.emplace_back(hex_text(*bytes));
             patches.push_back({patch.data().key, hex});
         }
-        return project(std::get<std::string>(digest), std::get<std::string>(content), patches, closure, options);
+        return project(*rooted, *authored, patches, closure, options);
     });
 }
 
@@ -191,14 +195,17 @@ pinned_authored_identity_result hash_pinned_map_identity(const map_root& root, s
         if (auto invalid = validate(root, options))
             return map_tile_failure{std::move(*invalid)};
         const auto& digest = root.native_digest();
-        if (const auto* missing = std::get_if<no_digest>(&digest))
-            return *missing;
-        if (const auto* error = std::get_if<digest_refusal>(&digest))
-            return map_tile_failure{*error->detail};
+        const auto* rooted = std::get_if<std::string>(&digest);
+        if (rooted == nullptr) {
+            if (const auto* missing = std::get_if<no_digest>(&digest))
+                return *missing;
+            return map_tile_failure{*std::get_if<digest_refusal>(&digest)->detail};
+        }
         auto content = hash_pinned_map_content(root, directory);
-        if (auto* error = std::get_if<map_tile_failure>(&content))
-            return std::move(*error);
-        return project(std::get<std::string>(digest), std::get<std::string>(content), patches, closure, options);
+        const auto* authored = std::get_if<std::string>(&content);
+        if (authored == nullptr)
+            return std::move(*std::get_if<map_tile_failure>(&content));
+        return project(*rooted, *authored, patches, closure, options);
     });
 }
 

@@ -21,9 +21,10 @@ std::string coordinates(map_tile_coord coord) { return std::to_string(coord.x) +
 
 std::filesystem::path tile_location(std::string_view directory, map_tile_coord coord, std::string_view digest) {
     auto path = std::filesystem::path(std::u8string(directory.begin(), directory.end()));
-    auto shard = "s_" + coordinates({coord.x >> 4, coord.z >> 4});
-    auto file = "t_" + coordinates(coord);
-    file.append(".").append(digest).append(".json");
+    std::string shard = "s_";
+    shard.append(coordinates({coord.x >> 4, coord.z >> 4}));
+    std::string file = "t_";
+    file.append(coordinates(coord)).append(".").append(digest).append(".json");
     return path / "tiles" / shard / file;
 }
 
@@ -62,22 +63,26 @@ refusal read_failure(const surface_storage_failure& error, map_tile_coord coord,
 map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,
                                   map_tile_grid grid, map_tile_read_mode mode) {
     auto location = map_tile_path(directory, coord, digest);
-    if (const auto* error = std::get_if<refusal>(&location))
-        return map_tile_failure{*error, {}};
+    const auto* path = std::get_if<std::filesystem::path>(&location);
+    if (path == nullptr)
+        return map_tile_failure{*std::get_if<refusal>(&location), {}};
 
-    const auto& path = std::get<std::filesystem::path>(location);
-    auto snapshot = read_tile_snapshot(path, digest, max_map_tile_bytes);
-    const auto path_name = path_text(path);
-    if (const auto* error = std::get_if<surface_storage_failure>(&snapshot))
-        return map_tile_failure{read_failure(*error, coord, digest, directory, path_name, mode), {}};
+    auto snapshot = read_tile_snapshot(*path, digest, max_map_tile_bytes);
+    const auto path_name = path_text(*path);
+    const auto* bytes = std::get_if<std::vector<std::byte>>(&snapshot);
+    if (bytes == nullptr) {
+        const auto& error = *std::get_if<surface_storage_failure>(&snapshot);
+        return map_tile_failure{read_failure(error, coord, digest, directory, path_name, mode), {}};
+    }
 
-    const auto& bytes = std::get<std::vector<std::byte>>(snapshot);
-    const std::string_view input(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    const std::string_view input(reinterpret_cast<const char*>(bytes->data()), bytes->size());
     const bool pinned = mode == map_tile_read_mode::pinned;
     const auto read_context = pinned ? std::string_view("pinned tile") : directory;
     const auto read_path = pinned ? path_text(tile_location(read_context, coord, digest)) : path_name;
     auto parsed = parse_map_tile(input, coord, read_context, read_path);
-    if (const auto* error = std::get_if<refusal>(&parsed)) {
+    auto* content = std::get_if<map_tile_content>(&parsed);
+    if (content == nullptr) {
+        const auto* error = std::get_if<refusal>(&parsed);
         // PinnedTile wraps unreadable DTO text before a converter can attach a document refusal.
         if (pinned && error->reason == reason::schema_malformed && !error->has(refusal_field::field_path) &&
             !error->has(refusal_field::line_number))
@@ -85,39 +90,39 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
         const auto detail = pinned ? pinned_corrupt(*error, digest) : *error;
         return map_tile_failure{detail, {}};
     }
-    auto& content = std::get<map_tile_content>(parsed);
     if (pinned) {
-        const auto hashed = hash_map_tile(content.lists);
-        if (const auto* error = std::get_if<refusal>(&hashed)) {
+        const auto hashed = hash_map_tile(content->lists);
+        const auto* actual = std::get_if<std::string>(&hashed);
+        if (actual == nullptr) {
+            const auto* error = std::get_if<refusal>(&hashed);
             const auto detail = error->reason == reason::out_of_memory
                                     ? *error
                                     : pinned_unavailable(coord, digest, surface_patch_status::corrupt);
             return map_tile_failure{detail, {}};
         }
-        const auto& actual = std::get<std::string>(hashed);
-        if (actual != digest)
+        if (*actual != digest)
             return map_tile_failure{pinned_corrupt(refusal(reason::digest_mismatch)
                                                        .tile_x(coord.x)
                                                        .tile_z(coord.z)
                                                        .digest_kind("tile content")
-                                                       .actual_hash(std::string_view(actual)),
+                                                       .actual_hash(std::string_view(*actual)),
                                                    digest),
                                     {}};
     } else {
-        auto checked = validate_map_tile(content, grid, directory, path_text(path.filename()));
-        if (const auto* error = std::get_if<refusal>(&checked))
-            return map_tile_failure{*error, {}};
-        auto& findings = std::get<map_tile_findings>(checked);
-        if (!findings.empty()) {
-            auto first = findings.front();
-            return map_tile_failure{std::move(first), std::move(findings)};
+        auto checked = validate_map_tile(*content, grid, directory, path_text(path->filename()));
+        auto* findings = std::get_if<map_tile_findings>(&checked);
+        if (findings == nullptr)
+            return map_tile_failure{*std::get_if<refusal>(&checked), {}};
+        if (!findings->empty()) {
+            auto first = findings->front();
+            return map_tile_failure{std::move(first), std::move(*findings)};
         }
         if (mode == map_tile_read_mode::checked_with_hash) {
-            if (auto error = verify_map_tile_hash(content, digest, directory, path_name))
+            if (auto error = verify_map_tile_hash(*content, digest, directory, path_name))
                 return map_tile_failure{*error, {}};
         }
     }
-    return std::move(content);
+    return std::move(*content);
 }
 
 } // namespace

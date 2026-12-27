@@ -106,10 +106,10 @@ map_hash_result hash_map_tile(const map_tile_lists& lists) noexcept {
 std::optional<refusal> verify_map_tile_hash(const map_tile_content& tile, std::string_view expected,
                                             std::string_view source, std::string_view path) noexcept {
     const auto hashed = hash_map_tile(tile.lists);
-    if (const auto* error = std::get_if<refusal>(&hashed))
-        return *error;
-    const auto& actual = std::get<std::string>(hashed);
-    if (actual == expected)
+    const auto* actual = std::get_if<std::string>(&hashed);
+    if (actual == nullptr)
+        return *std::get_if<refusal>(&hashed);
+    if (*actual == expected)
         return std::nullopt;
     return refusal(refusal_reason::digest_mismatch)
         .source_name(source)
@@ -118,7 +118,7 @@ std::optional<refusal> verify_map_tile_hash(const map_tile_content& tile, std::s
         .tile_z(tile.coord.z)
         .digest_kind("tile lists")
         .expected_hash(expected)
-        .actual_hash(std::string_view(actual));
+        .actual_hash(std::string_view(*actual));
 }
 
 } // namespace khaoz::worlddata::map

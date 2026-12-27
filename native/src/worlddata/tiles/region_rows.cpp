@@ -25,26 +25,11 @@ template <class Visit> void covered_layers(auto& plane, const Visit& visit) {
     });
 }
 
-bool pairs_up(std::u16string_view units) noexcept {
-    constexpr auto high = [](char16_t unit) { return unit >= 0xd800U && unit <= 0xdbffU; };
-    constexpr auto low = [](char16_t unit) { return unit >= 0xdc00U && unit <= 0xdfffU; };
-    for (std::size_t index = 0; index < units.size(); ++index) {
-        if (high(units[index])) {
-            ++index;
-            if (index == units.size() || !low(units[index]))
-                return false;
-        } else if (low(units[index])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 void write_text(writer& out, u32 id, text_ref text) {
     const auto* units = text.units();
     if (!units) {
         out.string(id, std::nullopt);
-    } else if (pairs_up(*units)) {
+    } else if (json::pairs_up(*units)) {
         std::string bytes;
         bytes.reserve(units->size());
         json::append_utf8(bytes, *units);

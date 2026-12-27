@@ -75,6 +75,7 @@ add_library(khaoz_native_worlddata_objects OBJECT
     tiles/ground_ray.cpp
     tiles/ground_triangles.cpp
     tiles/patch.cpp
+    tiles/handover_read.cpp
     tiles/product_read.cpp
     tiles/version_facts.cpp
     tiles/channel_inputs.cpp

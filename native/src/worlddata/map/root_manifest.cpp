@@ -156,7 +156,7 @@ void check_manifest_index(manifest_index& index, std::span<const root_surface> s
         surface_detail::reject_surface(*refused);
 
     // MapTileIndex sorts by (z, x) and then refuses the first tile that it has seen already.
-    std::ranges::stable_sort(index.tiles, {}, [](const root_tile& tile) { return std::pair(tile.z, tile.x); });
+    std::ranges::sort(index.tiles, {}, [](const root_tile& tile) { return std::pair(tile.z, tile.x); });
     const auto twice = std::ranges::adjacent_find(index.tiles, [](const root_tile& left, const root_tile& right) {
         return left.x == right.x && left.z == right.z;
     });

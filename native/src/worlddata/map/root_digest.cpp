@@ -87,8 +87,12 @@ std::optional<std::vector<patch_digest>> patches_of(const digest_source& source,
         if (!id || key.surface_id != *id)
             continue;
         const auto digest = surface_patch_digest(patch);
-        if (!std::holds_alternative<digest256>(digest))
+        if (const auto* const failed = std::get_if<refusal>(&digest)) {
+            // Running out of memory is no property of the value.
+            if (failed->reason == refusal_reason::out_of_memory)
+                surface_detail::reject_surface(*failed);
             return std::nullopt;
+        }
         result.push_back({key, std::get<digest256>(digest)});
     }
     return result;
@@ -102,10 +106,15 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
             return false;
         sorted.push_back(&row);
     }
-    std::ranges::stable_sort(sorted, [](const surface_row* left, const surface_row* right) {
+    // Equal ids keep the order of the file, which their places give. A stable sort takes a buffer and goes on
+    // without it, so a failed allocation would pass unseen.
+    std::ranges::sort(sorted, [](const surface_row* left, const surface_row* right) {
         const auto first = id_of(*left);
         const auto second = id_of(*right);
-        return second && (!first || surface_detail::ordinal_less{}(*first, *second));
+        const auto before = [](const auto& one, const auto& other) {
+            return other && (!one || surface_detail::ordinal_less{}(*one, *other));
+        };
+        return before(first, second) || (!before(second, first) && left < right);
     });
     const auto type = type_named("MapSurfaceRef");
     bool known = true;
@@ -132,6 +141,12 @@ bool write_surfaces(const digest_source& source, form_writer& out, value_reading
     return known;
 }
 
+struct asset_row {
+    std::optional<std::string> id;
+    json_value value;
+    std::size_t at;
+};
+
 // MapSurfaceRootProjection orders the assets by their id before it writes them.
 bool write_assets(const std::optional<json_value>& assets, std::size_t list_value, form_writer& out,
                   value_reading& reading) {
@@ -139,7 +154,7 @@ bool write_assets(const std::optional<json_value>& assets, std::size_t list_valu
         out.array([] {});
         return true;
     }
-    std::vector<std::pair<std::optional<std::string>, json_value>> sorted;
+    std::vector<asset_row> sorted;
     bool known = assets->kind() == json_kind::array;
     if (known) {
         assets->for_each_element([&](std::size_t, const json_value& asset) {
@@ -151,16 +166,20 @@ bool write_assets(const std::optional<json_value>& assets, std::size_t list_valu
             std::optional<std::string> text;
             if (id && id->kind() == json_kind::string)
                 text = readable_text(id->string());
-            sorted.emplace_back(std::move(text), asset);
+            sorted.push_back({std::move(text), asset, sorted.size()});
         });
     }
-    std::ranges::stable_sort(sorted, [](const auto& left, const auto& right) {
-        return right.first && (!left.first || surface_detail::ordinal_less{}(*left.first, *right.first));
+    // Equal ids keep the order of the file.
+    std::ranges::sort(sorted, [](const asset_row& left, const asset_row& right) {
+        const auto before = [](const auto& one, const auto& other) {
+            return other && (!one || surface_detail::ordinal_less{}(*one, *other));
+        };
+        return before(left.id, right.id) || (!before(right.id, left.id) && left.at < right.at);
     });
     const auto element = value_at(list_value).reference;
     out.array([&] {
-        for (const auto& [id, asset] : sorted)
-            write_value(element, asset, out, reading);
+        for (const auto& row : sorted)
+            write_value(element, row.value, out, reading);
     });
     return known;
 }

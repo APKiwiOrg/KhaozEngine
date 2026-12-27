@@ -51,7 +51,7 @@ void form_writer::quoted(std::string_view utf8) {
 void form_writer::object(std::vector<member> members) {
     begin_value();
     if (order_ == member_order::ordinal)
-        std::ranges::stable_sort(members, surface_detail::ordinal_less{}, &member::name);
+        std::ranges::sort(members, surface_detail::ordinal_less{}, &member::name);
     output_.push_back('{');
     bool first = true;
     for (const auto& entry : members) {

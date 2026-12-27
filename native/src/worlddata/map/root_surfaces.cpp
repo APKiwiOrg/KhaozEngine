@@ -187,7 +187,7 @@ std::optional<std::string> surface_digest(const root_surface& surface, std::vect
                            const auto anchor = parent.anchor.value_or(surface_page_key{});
                            auto tags = span.domain_tags;
                            // A null tag sorts first, as StringComparer.Ordinal does.
-                           std::ranges::stable_sort(tags, [](const auto& left, const auto& right) {
+                           std::ranges::sort(tags, [](const auto& left, const auto& right) {
                                return right && (!left || surface_detail::ordinal_less{}(*left, *right));
                            });
                            out.object({

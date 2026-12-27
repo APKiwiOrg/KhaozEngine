@@ -50,7 +50,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     /// <summary>Adds one item at the end.</summary>
     public void Add(T item) => Insert(_count, item);
 
-    /// <summary>Adds all of the items at the end, or none of them.</summary>
+    /// <summary>Adds all of the items at the end, or none of them. It reads them all before it adds the first.</summary>
     public void AddRange(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -166,7 +166,8 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
     public int FindIndex(Predicate<T> match)
     {
         ArgumentNullException.ThrowIfNull(match);
-        for (int i = 0; i < _count; i++)
+        // As in List<T>, an item that the predicate adds is not asked.
+        for (int i = 0, end = _count; i < end && i < _count; i++)
             if (match(_items[i])) return i;
         return -1;
     }
@@ -278,7 +279,7 @@ public sealed class TileList<T> : IList<T>, IReadOnlyList<T> where T : class
             foreach (T item in items)
             {
                 // List<T> adds while it walks, so a sequence that walks this list ends there. The raised version ends it here too.
-                _version = version + 1;
+                _version++;
                 walked.Add(item);
             }
             return walked.ToArray();

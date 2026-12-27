@@ -20,6 +20,7 @@ public class TileListTests
         var random = new Random(3117);
         PlaceKeeper? keeper = kept ? new PlaceKeeper() : null;
         TileList<Item> list = keeper is null ? new TileList<Item>() : new TileList<Item>(keeper);
+        if (keeper is not null) keeper.List = list;
         List<Item> model = [];
         for (int step = 0; step < 20_000; step++)
         {
@@ -42,6 +43,9 @@ public class TileListTests
             Assert.Equal(changed ? 1 : 0, keeper.Changes - heard);
             Assert.Equal(model.Count, keeper.Placed.Count);
             Assert.True(keeper.Placed.SetEquals(model));
+            if (!changed) continue;
+            Assert.True(Enumerable.SequenceEqual<object>(model, keeper.ItemsWhenHeard, ReferenceEqualityComparer.Instance));
+            Assert.Equal(model.Count, keeper.PlacedWhenHeard);
         }
     }
 
@@ -100,8 +104,11 @@ public class TileListTests
             case 11:
                 // A List<T> keeps the item that it added before the walk ended. This list adds all or nothing, so its model stays.
                 List<Item> copy = [.. model];
-                Exception? theirs = Record.Exception(() => copy.AddRange(Walking(copy)));
-                Exception? mine = Record.Exception(() => list.AddRange(Walking(list)));
+                // Prepend opens the list only after an item of its own. An empty List<T> has that item by then.
+                bool late = count > 0 && random.Next(2) == 0;
+                IEnumerable<Item> Sent(IEnumerable<Item> items) => late ? items.Prepend(fresh) : Walking(items);
+                Exception? theirs = Record.Exception(() => copy.AddRange(Sent(copy)));
+                Exception? mine = Record.Exception(() => list.AddRange(Sent(list)));
                 Assert.Equal(theirs?.GetType(), mine?.GetType());
                 break;
             case 12:
@@ -452,7 +459,8 @@ public class TileListTests
         Assert.NotSame(place, elsewhere);
         free.Add("c");
         Assert.Equal(new[] { "a", "b" }, elsewhere!.ToArray());
-        Assert.Equal((1, 0), (owner.Changes, other.Changes));
+        elsewhere.Add("x");
+        Assert.Equal((1, 1), (owner.Changes, other.Changes));
 
         Assert.True(TileList<string>.Exchange(ref place, ["d"], owner));
         free.Add("e");
@@ -509,7 +517,10 @@ public class TileListTests
     private sealed class PlaceKeeper : ITileListKeeper<Item>
     {
         public HashSet<Item> Placed { get; } = new(ReferenceEqualityComparer.Instance);
+        public TileList<Item>? List { get; set; }
         public int Changes { get; private set; }
+        public Item[] ItemsWhenHeard { get; private set; } = [];
+        public int PlacedWhenHeard { get; private set; }
         public bool Refuses { get; set; }
 
         public void Take(ReadOnlySpan<Item> items)
@@ -523,7 +534,13 @@ public class TileListTests
 
         public void Release(Item item) => Assert.True(Placed.Remove(item));
 
-        public void Changed() => Changes++;
+        // The call comes last, so the list and the places are as they stay.
+        public void Changed()
+        {
+            Changes++;
+            ItemsWhenHeard = List?.ToArray() ?? [];
+            PlacedWhenHeard = Placed.Count;
+        }
     }
 
     private sealed class Heard : ITileListKeeper<string>

@@ -4944,6 +4944,17 @@ Reference the package explicitly. `NativeMapView` and `NativeMapSnapshot` share 
 `MapScene3DSink` and typed registration/frame inputs. One owner spans all intersecting memberships,
 all LODs, light radius and motion padding. `RequestReplacement` and `Invalidate` preserve accepted draws
 until the entire pending generation is publishable. Retirement retains its upload charge until release.
+Overlapping windows keep their accepted plans and GPU handles across `SetWindows` when scope and limits match and
+source, closure, proofs and policy are the same objects. A new policy object prepares every window again, and so does a
+map opened with `MapDocumentSource.OpenTiled`. Publication gives kept resources the new epoch. Only new or changed plans consume preparation
+allowances, including `MaxSelectedResources`, `MaxPatchScopes`, `MaxPreparedFaces` and foliage context limits.
+The accepted payload stays resident and the lower preparation demand reduces peak CPU bytes.
+Repeated placements share their decoded CPU mesh and material maps within each batch. Their lower
+byte demand can fit `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` where a map previously refused, exposing a later limit if one binds.
+Preparation charges `MaxResidentCpuBytes` before allocating, and returns unused credit between windows.
+`MaxQueuedBytes` still bounds queued allowances and preparation alongside `MaxPreparedBytes` and
+`MaxPlanBytes`. A replacement can fit the resident ceiling and continue to publication or a later refusal.
 Canonical water cells keep identical payloads across windows and separate requested/acquired witnesses.
 Neighbouring cells of one water compile share native reads and resolved inputs while `MaxPreparedBytes` has room.
 Shared work adds nothing to `MaxPatchScopes`, `MaxPreparedFaces` or `MapFoliageContextLimits.MaxSourceUtf8Bytes`.
@@ -13722,8 +13733,10 @@ it for posed surfaces than for unposed ones. A preparation whose workspace fits 
 refusal, which can name another limit.
 Frozen column pages retain exact geometry, with inline Int64 coefficient tokens and ledger-owned large magnitudes.
 The 1,925-bit coefficient ceiling, normalization, boundary ownership, first-match rank and typed refusals are unchanged.
-Footprint geometry shares only with a complete effective geometry identity, including source generation, versions,
-instance path, exact transform, lattice, ordered slots and compilation policy. Cells and frozen bound rows remain
+Footprint polygons share across acquired scopes when source generation, closure, footprint record and its version,
+lattice patch, frame, effective surface pose and ordered slots agree. `FootprintCacheHits` counts these matches.
+The lower preparation charge can fit `MaxPreparedBytes`, `MaxPlanBytes`, the build's `MaxQueuedBytes` ceiling or
+`MaxResidentCpuBytes` and proceed to publication or a later refusal. Cells and frozen bound rows remain
 private to each view, as do query registers and stamps. Cells outside footprints still prepare eagerly for indoor and
 portal consumers. Queries never grow geometry or request capacity.
 Buffer `RetainedBytes` is reachable inventory, including shared and borrowed obligations. Its sum across buffers can

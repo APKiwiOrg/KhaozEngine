@@ -104,6 +104,20 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 - Terrain preparation shares a cell index for each feather outline across mesh parts and releases it when
   required workspace needs the allowance.
 - MapDoc scoped acquisition checks changes to engine-owned patch reservations without rebuilding their sorted snapshots.
+- Map residency charges live preparation and decode against `MaxResidentCpuBytes` before allocation. A
+  replacement can fit the resident ceiling and publish or reach a later refusal.
+- Unchanged resident map windows keep their accepted CPU plans and GPU handles during replacement.
+  Only new or changed windows consume `MaxPlanBytes`, `MaxPreparedBytes`, `MaxQueuedBytes`, `MaxSelectedResources`,
+  `MaxPatchScopes`, `MaxPreparedFaces` and foliage context preparation allowances. This lowers the resident CPU peak.
+  A map can now fit one of these limits or `MaxResidentCpuBytes` and continue to publication or a later refusal.
+- Placement batches share CPU mesh and material payloads by asset, tier and part. A map can fit
+  `MaxPlanBytes`, `MaxPreparedBytes`, the build's `MaxQueuedBytes` ceiling or `MaxResidentCpuBytes`
+  and continue to publication or a later refusal.
+- Windows and roof cohorts can share identical footprint polygons across acquired scopes. The lower
+  preparation charge can fit the plan, prepared, queued build or resident CPU byte ceiling and
+  proceed to publication or a later refusal.
+- `MapScene3DSink.Release` touches only the references of the released handle. Removing a large map window walked
+  every reference of the scene for each of its handles, which could stop one update for seconds.
 - Scoped water compilation reuses complete native patch queries and resolved inputs across cells while retaining each cell's own witness.
   A map can now fit `MaxPatchScopes`, `MaxPreparedFaces` or `MaxSourceUtf8Bytes` and continue to completion or reach a
   later refusal.

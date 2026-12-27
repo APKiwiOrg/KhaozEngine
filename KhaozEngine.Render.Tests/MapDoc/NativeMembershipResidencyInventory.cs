@@ -22,7 +22,7 @@ internal static class NativeMembershipResidencyInventory
             // Plan control, four empty batches, empty picker, private membership and this window's Group control.
             bytes += new MapAcquisitionInventoryOracle().Scene(plan.Scene) + context +
                 1024 + 512 + 1024 + 512 + 512 + 512 + MembershipAdmissionFixtures.Private(cells: cells) + 512;
-            bytes += 8L * plan.Inventory.Water.Cells.Count + 128L * plan.Resources.Count;
+            bytes += 8L * plan.Inventory.Water.Cells.Count + 128L * plan.Resources.Count + MapRenderInventoryAudit.BindingBytes(plan);
             foreach (var resource in plan.Resources)
             {
                 var water = Assert.IsType<MapWaterResource>(resource.Payload);

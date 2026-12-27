@@ -1,3 +1,4 @@
+#include "patch_checks.hpp"
 #include "patch_read.hpp"
 
 namespace khaoz::worlddata::map::patch_wire {
@@ -54,29 +55,7 @@ class record_reader {
         const auto count = array_count(value, 4096, "slotCells");
         const auto cells =
             read_array(storage_, value, count, [](node item, std::size_t) { return number<std::int32_t>(item); });
-        if (count == 0)
-            reject(refusal(refusal_reason::value_outside_range)
-                       .field_path("slotCells")
-                       .actual_count(0)
-                       .minimum_integer(1)
-                       .maximum_integer(4096));
-        std::int32_t previous = -1;
-        for (std::size_t index = 0; index < count; ++index) {
-            const auto cell = cells[index];
-            const auto outside = cell < 0 || cell >= 4096;
-            if (outside || cell <= previous) {
-                auto error = refusal(outside ? refusal_reason::value_outside_range : refusal_reason::order_invalid)
-                                 .field_path("slotCells")
-                                 .index(static_cast<std::int32_t>(index))
-                                 .actual_integer(cell);
-                if (index != 0)
-                    error.previous_integer(previous);
-                if (outside)
-                    error.minimum_integer(0).maximum_integer(4095);
-                reject(error);
-            }
-            previous = cell;
-        }
+        check_slot_cells(cells);
         return cells;
     }
 
@@ -99,13 +78,7 @@ class record_reader {
         members(value, {"type", "id", "kind", "sourcePatch", "vertices"});
         const auto vertices = property(value, "vertices");
         const auto count = array_count(vertices, 4097, "vertices");
-        if (count < 2)
-            reject(refusal(refusal_reason::value_outside_range)
-                       .record_id(id)
-                       .field_path("vertices")
-                       .actual_count(static_cast<std::int64_t>(count))
-                       .minimum_integer(2)
-                       .maximum_integer(4097));
+        check_chain_length(count, id);
         const auto source = property(value, "sourcePatch");
         return {enumeration(property(value, "kind"), chain_kind::authored, "kind", "MapChainKind"),
                 source.kind() == value_kind::null ? std::nullopt : std::optional(key(source)),

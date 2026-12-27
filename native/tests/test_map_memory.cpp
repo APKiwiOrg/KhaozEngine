@@ -143,9 +143,9 @@ TEST_SUITE("map_memory") {
             const test::byte_watch watch;
             const auto result = decode_surface_patch(heavy.bytes, ground);
             const auto peak = watch.peak();
-                        const auto* error = std::get_if<patch_error>(&result);
-                        CHECK((error == nullptr || !out_of_memory(error->first)));
-                        CHECK(peak <= patch_bound * heavy.bytes.size());
+            const auto* error = std::get_if<patch_error>(&result);
+            CHECK((error == nullptr || !out_of_memory(error->first)));
+            CHECK(peak <= patch_bound * heavy.bytes.size());
         }
     }
 
@@ -157,8 +157,8 @@ TEST_SUITE("map_memory") {
             const test::byte_watch watch;
             const auto result = decode_surface_index(heavy.bytes, {{0, 0, 1, 1}, digest, 1}, "s");
             const auto peak = watch.peak();
-                        CHECK_FALSE(refused_for_memory(result));
-                        CHECK(peak <= page_bound * heavy.bytes.size());
+            CHECK_FALSE(refused_for_memory(result));
+            CHECK(peak <= page_bound * heavy.bytes.size());
         }
     }
 

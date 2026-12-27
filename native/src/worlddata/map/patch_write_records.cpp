@@ -1,3 +1,4 @@
+#include "patch_checks.hpp"
 #include "patch_write.hpp"
 
 #include "int128.hpp"
@@ -138,29 +139,7 @@ void bound(writer& json, std::string_view name, const bound_ref& input) {
 }
 
 void slots(writer& json, std::span<const std::int32_t> input) {
-    if (input.empty() || input.size() > 4096)
-        reject(refusal(refusal_reason::value_outside_range)
-                   .field_path("slotCells")
-                   .actual_count(static_cast<std::int64_t>(input.size()))
-                   .minimum_integer(1)
-                   .maximum_integer(4096));
-    std::int32_t previous = -1;
-    for (std::size_t i = 0; i < input.size(); ++i) {
-        const auto cell = input[i];
-        const auto outside = cell < 0 || cell >= 4096;
-        if (outside || cell <= previous) {
-            auto error = refusal(outside ? refusal_reason::value_outside_range : refusal_reason::order_invalid)
-                             .field_path("slotCells")
-                             .index(static_cast<std::int32_t>(i))
-                             .actual_integer(cell);
-            if (i != 0)
-                error.previous_integer(previous);
-            if (outside)
-                error.minimum_integer(0).maximum_integer(4095);
-            reject(error);
-        }
-        previous = cell;
-    }
+    check_slot_cells(input);
     checked_list(json, "slotCells", input, [](writer& w, auto cell) { w.value(cell); });
 }
 
@@ -185,13 +164,7 @@ class record_writer {
 
     void operator()(const boundary_chain& input) const {
         start("chain");
-        if (input.vertices.size() < 2 || input.vertices.size() > 4097)
-            reject(refusal(refusal_reason::value_outside_range)
-                       .record_id(id_)
-                       .field_path("vertices")
-                       .actual_count(static_cast<std::int64_t>(input.vertices.size()))
-                       .minimum_integer(2)
-                       .maximum_integer(4097));
+        check_chain_length(input.vertices.size(), id_);
         enum_value<chain_kind::authored>(json_, "kind", input.kind, "MapChainKind");
         json_.name("sourcePatch");
         if (input.source_patch)

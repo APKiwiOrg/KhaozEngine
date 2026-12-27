@@ -3350,6 +3350,8 @@ allocation in turn on seeded inputs and check for the out-of-memory reason and l
 The writer checks its size where the managed codec does: after each record, after every 64 entries of
 a list and at the end of each list. The reason is the same. The byte count of a refusal depends on when
 a writer empties its buffer, so the traces compare the reason and leave that number out.
+A prism outside the binary32 range fails during encoding. C++ reports `ValueNonfinite` and
+the managed writer throws an untyped `ArgumentException`.
 
 The patch traces compare encoded bytes, patch and record digests, refusal identifiers and finding order.
 `patch-inputs.tsv` contains directed input payloads. `patch-cases.tsv` contains their expected replies,

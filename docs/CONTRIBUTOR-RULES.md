@@ -606,6 +606,9 @@ measurement, fixed 3x verdict and deterministic suite split are documented in
 The engine's GPU matrix uses hosted `metal-native`, `vulkan-native`, `windows-vulkan-native` and
 `managed-vulkan-native` legs. The first three run on pull requests, merge groups and selected pushes. The managed
 3D renderer's row runs weekly and by dispatch.
+No pull request runs the managed 3D renderer's full suite. **A change to code or shaders that the managed 3D renderer
+draws with needs one green run of that row on the branch before it lands:**
+`gh workflow run cross-platform-gpu.yml --ref <branch> -f legs=managed-vulkan-native`.
 The Vulkan and Metal legs test the provider that `Register()` seats, on the verified library of a Product CI
 run, and fail without that library. Bakes use the same provider.
 Goldens are backend-family artifacts. A new or changed golden must be baked by the relevant CI leg.

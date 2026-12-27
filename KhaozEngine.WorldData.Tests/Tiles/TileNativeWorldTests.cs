@@ -258,7 +258,7 @@ public sealed partial class TileNativeWorldTests
             using var before = first.Hold();
             Assert.True(doc.DeleteRegion(Home));
             using var after = world.Ask().Hold();
-            var entries = TileBridgeTests.Changes(before.ProductLease(out _), after.ProductLease(out _));
+            var entries = TileVersionReads.Changes(before.ProductLease(out _), after.ProductLease(out _));
             var gone = Assert.Single(entries, entry => entry.key.kind == regionKind && entry.key.x == Home.Rx && entry.key.z == Home.Rz);
             Assert.Equal((byte)KHAOZ_WORLDSTORE_REMOVED, gone.kind);
             Assert.Equal((byte)KHAOZ_WORLDSTORE_EDIT, gone.cause);

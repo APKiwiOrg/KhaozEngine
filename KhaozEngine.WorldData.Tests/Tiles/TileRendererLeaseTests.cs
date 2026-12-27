@@ -36,7 +36,7 @@ public sealed class TileRendererLeaseTests
     private static void AssertAdmitted(TileRendererLease lease)
     {
         foreach (var operation in (khaoz_tiles_operation[])[KHAOZ_TILES_WORLD_IDENTITY, KHAOZ_TILES_CATALOG_IDENTITY])
-            Assert.Equal(lease.Generation, TilePatchTests.Check(lease.Token, Ask(lease, operation)).generation);
+            Assert.Equal(lease.Generation, TileVersionReads.Check(lease.Token, Ask(lease, operation)).generation);
     }
 
     private static unsafe khaoz_status_code StatusOf(ulong token, khaoz_tiles_requirement request)
@@ -108,7 +108,7 @@ public sealed class TileRendererLeaseTests
         using (var again = Acquire(owner, catalogs)) Assert.Equal(next.Token, again.Token);
         Assert.Equal(held.Generation + 1, next.Generation);
         // A block that both versions share is no change, so the older one keeps only these of its own.
-        Assert.All(TileBridgeTests.Changes(held.Token, next.Token), change =>
+        Assert.All(TileVersionReads.Changes(held.Token, next.Token), change =>
             Assert.Equal((Edited.Rx, Edited.Rz, next.Generation), (change.key.x, change.key.z, change.generation)));
     }
 
@@ -124,7 +124,7 @@ public sealed class TileRendererLeaseTests
 
         Assert.Equal(before.Lineage, after.Lineage);
         Assert.Equal(KHAOZ_TILES_WRONG_BINDING, Assert.Throws<TileAdmissionException>(() =>
-            TilePatchTests.Check(after.Token, Ask(before, KHAOZ_TILES_CATALOG))).Reason);
+            TileVersionReads.Check(after.Token, Ask(before, KHAOZ_TILES_CATALOG))).Reason);
         AssertAdmitted(after);
         AssertAdmitted(before);
     }

@@ -87,7 +87,7 @@ public sealed class TileLayerTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static unsafe ulong PublishAndLease(RegionCoord kept, RegionCoord edited)
     {
-        using var owner = TilePatchTests.Create(out var token);
+        using var owner = TileVersionReads.Create(out var token);
         Publish(token, kept, edited);
         khaoz_worldstore_lease_info lease;
         Assert.Equal((int)khaoz_status_code.KHAOZ_OK, KhaozNative.khaoz_worldstore_lease_current(token, &lease));
@@ -97,7 +97,7 @@ public sealed class TileLayerTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void CheckPublished(ulong lease, RegionCoord edited)
     {
-        var plane = TilePatchTests.ReadRows(lease, edited).Region.Planes[0];
+        var plane = TileVersionReads.ReadRows(lease, edited).Region.Planes[0];
         Assert.Equal(Ramp(Count), plane.Heights);
         Assert.Equal(Enumerable.Repeat((byte)TileSettings.Indoors, Count), plane.Settings);
         Assert.Null(plane.Underlay);

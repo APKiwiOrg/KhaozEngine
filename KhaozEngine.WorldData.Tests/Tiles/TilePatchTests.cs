@@ -7,6 +7,7 @@ using KhaozEngine.Tests.Native;
 using KhaozEngine.Tests.WorldData.Tiles.Oracle;
 using KhaozEngine.TileWorld;
 using Xunit;
+using static KhaozEngine.Tests.WorldData.TileVersionReads;
 using static KhaozEngine.Native.Interop.KhaozNative;
 using static KhaozEngine.Native.Interop.khaoz_status_code;
 using static KhaozEngine.Native.Interop.khaoz_tiles_action;
@@ -17,26 +18,6 @@ namespace KhaozEngine.Tests.WorldData;
 
 public sealed unsafe class TilePatchTests
 {
-    internal static TileStoreHandle Create(out ulong token)
-    {
-        var desc = new khaoz_worldstore_document_desc
-        {
-            byte_size = (uint)sizeof(khaoz_worldstore_document_desc), abi_version = KHAOZ_NATIVE_ABI_VERSION,
-        };
-        ulong id;
-        Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_create_document(&desc, &id));
-        token = id;
-        return TileStoreHandle.AdoptDocument(id);
-    }
-
-    internal static TileStoreHandle Lease(ulong token, out khaoz_worldstore_lease_info info)
-    {
-        khaoz_worldstore_lease_info current;
-        Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_lease_current(token, &current));
-        info = current;
-        return TileStoreHandle.AdoptLease(current.lease);
-    }
-
     internal static khaoz_tiles_requirement Request(TileCommit commit, khaoz_tiles_operation operation) => new()
     {
         byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
@@ -57,16 +38,6 @@ public sealed unsafe class TilePatchTests
             Projections = compared.ToImmutable(),
             OrderCause = image.AllResidents ? khaoz_worldstore_change_cause.KHAOZ_WORLDSTORE_EDIT : null,
         };
-    }
-
-    internal static khaoz_tiles_admission_result Check(ulong lease, khaoz_tiles_requirement request)
-    {
-        khaoz_tiles_admission_result result;
-        khaoz_tiles_refusal refusal;
-        int status = khaoz_tiles_check_admission(lease, &request, &result, &refusal);
-        TileNativeRefusal.ThrowIfFailed(status, refusal);
-        Assert.Equal(1, result.admitted);
-        return result;
     }
 
     [Fact]
@@ -289,19 +260,4 @@ public sealed unsafe class TilePatchTests
         }
     }
 
-    internal static TileRegionRows ReadRows(ulong lease, RegionCoord key)
-    {
-        var coord = new khaoz_tiles_region_coord { rx = key.Rx, rz = key.Rz };
-        khaoz_tiles_region_buffers buffers = default;
-        khaoz_tiles_region_counts counts;
-        khaoz_tiles_refusal refusal;
-        Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, khaoz_tiles_read_region(lease, coord, &buffers, &counts, &refusal));
-        var rows = new byte[counts.rows_required];
-        fixed (byte* destination = rows)
-        {
-            buffers = new() { rows = destination, row_capacity = (uint)rows.Length };
-            Assert.Equal((int)KHAOZ_OK, khaoz_tiles_read_region(lease, coord, &buffers, &counts, &refusal));
-        }
-        return TileRegionRows.Decode(rows);
-    }
 }

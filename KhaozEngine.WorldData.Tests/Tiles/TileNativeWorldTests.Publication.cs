@@ -53,7 +53,7 @@ public sealed partial class TileNativeWorldTests
             using var latest = current.Hold();
             Assert.Equal(2, Region(in latest, Home).Region.Plane(0).Underlay![0]);
             Assert.Equal(Region(in initial, Far).Revision, Region(in latest, Far).Revision);
-            var changes = TileBridgeTests.Changes(initial.ProductLease(out _), latest.ProductLease(out _));
+            var changes = TileVersionReads.Changes(initial.ProductLease(out _), latest.ProductLease(out _));
             Assert.DoesNotContain(changes, row => row.key is { area: 2, kind: 0 or 2 });
         }
         finally { world.End(); }
@@ -405,13 +405,13 @@ public sealed partial class TileNativeWorldTests
             var reordered = world.Publish();
             using var latest = reordered.Hold();
             Assert.Equal(new[] { Far, Home }, Manifest(in latest).Manifest.Regions.Select(row => new RegionCoord(row.Rx, row.Rz)));
-            var changes = TileBridgeTests.Changes(earlier.ProductLease(out _), latest.ProductLease(out _));
+            var changes = TileVersionReads.Changes(earlier.ProductLease(out _), latest.ProductLease(out _));
             var order = Assert.Single(changes, row => row.key is { area: 2, kind: orderKind });
             Assert.Equal((byte)(edit ? KHAOZ_WORLDSTORE_EDIT : KHAOZ_WORLDSTORE_RESIDENCY), order.cause);
 
             Assert.True(source.Unload(Home));
             using var departed = world.Publish().Hold();
-            changes = TileBridgeTests.Changes(latest.ProductLease(out _), departed.ProductLease(out _));
+            changes = TileVersionReads.Changes(latest.ProductLease(out _), departed.ProductLease(out _));
             var hash = Assert.Single(changes, row => row.key is { area: 2, kind: sourceKind });
             Assert.Equal((byte)KHAOZ_WORLDSTORE_RESIDENCY, hash.cause);
         }

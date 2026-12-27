@@ -60,17 +60,6 @@ public sealed class TileBridgeTests
         Snapshot(step, read.Generation, read.AdmittedBindingForTests, true, region.Planes[0].Heights![0], denial);
     }
 
-    internal static unsafe khaoz_worldstore_change[] Changes(ulong from, ulong to)
-    {
-        khaoz_worldstore_change_counts counts;
-        Assert.Equal((int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY, khaoz_worldstore_read_changes(from, to, null, 0, &counts));
-        var changes = new khaoz_worldstore_change[counts.required];
-        fixed (khaoz_worldstore_change* rows = changes)
-            Assert.Equal((int)KHAOZ_OK, khaoz_worldstore_read_changes(from, to, rows, (uint)changes.Length, &counts));
-        Assert.Equal((uint)changes.Length, counts.written);
-        return changes;
-    }
-
     private static khaoz_tiles_admission_reason Denial(in TileNativeRead read,
         khaoz_tiles_operation operation, RegionCoord key = default) =>
         Refused<TileAdmissionException>(read, r => r.Admit(operation, key)).Reason;

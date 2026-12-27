@@ -40,7 +40,7 @@ internal static unsafe class TileNativeWorldReadback
     }
 
     internal static TileRegionRows Region(in TileVersionHold hold, RegionCoord key) =>
-        TilePatchTests.ReadRows(hold.ProductLease(out _), key);
+        TileVersionReads.ReadRows(hold.ProductLease(out _), key);
 
     internal static TileRegion ReadRegion(TileVersion version, RegionCoord key)
     {

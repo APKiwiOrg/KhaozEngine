@@ -165,7 +165,7 @@ public sealed class TileNativeWorldCauseTests
     }
 
     private static khaoz_worldstore_change[] Changes(in TileVersionHold before, in TileVersionHold after) =>
-        TileBridgeTests.Changes(before.ProductLease(out _), after.ProductLease(out _));
+        TileVersionReads.Changes(before.ProductLease(out _), after.ProductLease(out _));
 
     private static void AssertChange(khaoz_worldstore_change[] changes, ushort kind, RegionCoord key,
         khaoz_worldstore_change_kind action, khaoz_worldstore_change_cause cause)

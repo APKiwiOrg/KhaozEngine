@@ -305,7 +305,7 @@ public sealed class TileRepublishTests
         {
             using var read = subject.Read(out patch);
             Assert.True(subject.Mirror.TryAcquireRendererLease(subject.Catalogs, out var next, out _));
-            var changes = _last is null || _last.Generation == next.Generation ? [] : TileBridgeTests.Changes(_last.Token, next.Token).Select(change =>
+            var changes = _last is null || _last.Generation == next.Generation ? [] : TileVersionReads.Changes(_last.Token, next.Token).Select(change =>
                 (change.key.area, change.key.kind, change.key.x, change.key.z, Change: change.kind, change.cause, change.generation));
             var receipt = new Receipt(step, read.Generation, string.Join(' ', read.AcknowledgedForTests),
                 string.Join(' ', changes), Order(read));
@@ -436,8 +436,8 @@ public sealed class TileRepublishTests
         if (ending == "disposed while it was pending") return;
 
         // Native code can already read what is committed, whether the document has adopted it or not.
-        using var current = TilePatchTests.Lease(subject.Mirror.WriterForTests, out var lease);
-        Assert.Equal(committed ? 500 : 0, TilePatchTests.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
+        using var current = TileVersionReads.Lease(subject.Mirror.WriterForTests, out var lease);
+        Assert.Equal(committed ? 500 : 0, TileVersionReads.ReadRows(lease.lease, A).Region.Planes[0].Heights![0]);
     }
 
     [NativeFact]
@@ -455,7 +455,7 @@ public sealed class TileRepublishTests
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (short Height, ushort Underlay) FirstTile(TileRendererLease lease)
     {
-        var plane = TilePatchTests.ReadRows(lease.Token, A).Region.Planes[0];
+        var plane = TileVersionReads.ReadRows(lease.Token, A).Region.Planes[0];
         return (plane.Heights![7], plane.Underlay![7]);
     }
 

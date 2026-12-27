@@ -145,7 +145,7 @@ public sealed class TileLayerMemoryTests
     private static void CheckFirstVersion(ulong lease)
     {
         int at = TilePlaneData.Index(3, 3);
-        TilePlaneData ground = TilePatchTests.ReadRows(lease, default).Region.Planes[0], west = TilePatchTests.ReadRows(lease, new(-1, 0)).Region.Planes[0];
+        TilePlaneData ground = TileVersionReads.ReadRows(lease, default).Region.Planes[0], west = TileVersionReads.ReadRows(lease, new(-1, 0)).Region.Planes[0];
         Assert.Equal((25, 9, 0), (ground.Heights![at], ground.Underlay![at], west.Settings![at]));
     }
 }

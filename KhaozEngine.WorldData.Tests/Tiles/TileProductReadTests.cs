@@ -28,7 +28,7 @@ public sealed class TileProductReadTests
             byte_size = (uint)sizeof(khaoz_tiles_requirement), abi_version = KHAOZ_NATIVE_ABI_VERSION,
             operation = (byte)operation, context = context,
         };
-        return TilePatchTests.Check(lease, request).generation;
+        return TileVersionReads.Check(lease, request).generation;
     }
 
     private static khaoz_tiles_admission_reason Reason(ulong lease, khaoz_tiles_read_context context,

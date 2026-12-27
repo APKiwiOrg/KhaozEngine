@@ -31,7 +31,7 @@ internal static class TileCoverChannelRows
         {
             BuildCover => Batches(command),
             LayLattice => ReadSpans(command).Select(Scanned),
-            _ => ReadTurned(command).Select(row => CoverChannelOracle.Matrix(row, Elements(Transform(row.Plant)))),
+            _ => ReadTurned(command).Select(row => CoverChannelOracle.Matrix(Elements(Transform(row.Plant)))),
         };
         return TileOracleTests.AssertRows(command, [.. answers.SelectMany(WaterChannelOracle.Frame)]);
     }

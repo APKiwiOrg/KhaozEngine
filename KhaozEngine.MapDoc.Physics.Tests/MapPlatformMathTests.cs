@@ -14,7 +14,7 @@ namespace KhaozEngine.Tests.MapDoc.Physics;
 public sealed class MapPlatformMathTests
 {
     [Fact]
-    public void MapAssemblies_UsePortableMathExceptForDeclaredMembers()
+    public void MapAndTerrainAssemblies_UsePortableMathExceptForDeclaredMembers()
     {
         var allowed = new HashSet<(string Assembly, string Type, string Method)>
         {
@@ -22,7 +22,8 @@ public sealed class MapPlatformMathTests
             ("KhaozEngine.MapDoc.Render3D", "System.Numerics.Matrix4x4", "CreatePerspectiveFieldOfView"), // Snapshot camera projection is outside portable map geometry.
         };
         var violations = new List<string>();
-        foreach (Assembly assembly in new[] { typeof(MapResolver).Assembly, typeof(MapCaptureDependencies).Assembly, typeof(MapBackendPoseAdapter).Assembly })
+        foreach (Assembly assembly in new[] { typeof(MapResolver).Assembly, typeof(MapCaptureDependencies).Assembly, typeof(MapBackendPoseAdapter).Assembly,
+            typeof(KhaozEngine.Terrain.GroundCoverDistribution).Assembly })
         {
             using var stream = File.OpenRead(assembly.Location);
             using var pe = new PEReader(stream);

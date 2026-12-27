@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 using KhaozEngine.Terrain;
 
 namespace KhaozEngine.Tests.Terrain;
@@ -118,9 +119,24 @@ public static class GroundCoverTraceFixtures
             normal.X, normal.Y, normal.Z, 0f,
             forward.X, forward.Y, forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        Matrix4x4 transform = Matrix4x4.CreateScale(Scale(settings, c.Scale)) *
-            Matrix4x4.CreateRotationY(Yaw(c.Yaw)) * alignment * Matrix4x4.CreateTranslation(position);
+        float sin = PortableMath.Sin(Yaw(c.Yaw)), cos = PortableMath.Cos(Yaw(c.Yaw));
+        var turn = new Matrix4x4(cos, 0f, -sin, 0f, 0f, 1f, 0f, 0f, sin, 0f, cos, 0f, 0f, 0f, 0f, 1f);
+        Matrix4x4 transform = Fused(Fused(Fused(Matrix4x4.CreateScale(Scale(settings, c.Scale)), turn), alignment),
+            Matrix4x4.CreateTranslation(position));
         return new GroundCoverInstance(PickModel(settings, c.Model), position, transform, c.Rank);
+    }
+
+    private static Matrix4x4 Fused(Matrix4x4 left, Matrix4x4 right)
+    {
+        Matrix4x4 product = default;
+        for (int row = 0; row < 4; row++)
+            for (int column = 0; column < 4; column++)
+            {
+                float sum = right[0, column] * left[row, 0];
+                for (int term = 1; term < 4; term++) sum = MathF.FusedMultiplyAdd(right[term, column], left[row, term], sum);
+                product[row, column] = sum;
+            }
+        return product;
     }
 
     /// <summary>The lattice bounds the released generator scans for an area.</summary>

@@ -1213,7 +1213,8 @@ The [`worldstore`](../native/include/khaoz/khaoz_worldstore.h),
 [`worldmath`](../native/include/khaoz/khaoz_worldmath.h),
 [`terrain`](../native/include/khaoz/khaoz_terrain.h) and comparison-only
 [`tiles`](../native/include/khaoz/khaoz_tiles.h) areas form its C ABI.
-`KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling and document edits.
+`KhaozEngine.Terrain` references `KhaozEngine.Native` for terrain sampling, document edits and the portable turn of a
+ground cover instance.
 CORE-MATH, yyjson, fast_float and HACL* are vendored in the native build.
 World data's [shared SHA-256 codec](../native/src/worlddata/common/sha256.hpp) uses the scalar HACL*
 implementation through a private C adapter. Its [base64 codec](../native/src/worlddata/common/base64.hpp)

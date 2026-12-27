@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using KhaozEngine.Native;
 
 namespace KhaozEngine.Tests.WorldData.TerrainOracle;
 internal sealed class GroundCoverCandidateEvaluator
@@ -90,8 +91,29 @@ internal sealed class GroundCoverCandidateEvaluator
             normal.X, normal.Y, normal.Z, 0f,
             forward.X, forward.Y, forward.Z, 0f,
             0f, 0f, 0f, 1f);
-        return Matrix4x4.CreateScale(scale) * Matrix4x4.CreateRotationY(yaw) * alignment *
-               Matrix4x4.CreateTranslation(position);
+        // Matrix4x4.CreateRotationY with portable sine and cosine, so every system draws the same plant.
+        float sin = PortableMath.Sin(yaw), cos = PortableMath.Cos(yaw);
+        var turn = new Matrix4x4(
+            cos, 0f, -sin, 0f,
+            0f, 1f, 0f, 0f,
+            sin, 0f, cos, 0f,
+            0f, 0f, 0f, 1f);
+        return Fused(Fused(Fused(Matrix4x4.CreateScale(scale), turn), alignment), Matrix4x4.CreateTranslation(position));
+    }
+
+    // Operator * fuses these sums only where the processor can, cover_transform.cpp does it everywhere.
+    static Matrix4x4 Fused(in Matrix4x4 left, in Matrix4x4 right)
+    {
+        Matrix4x4 product = default;
+        for (int row = 0; row < 4; row++)
+            for (int column = 0; column < 4; column++)
+            {
+                float sum = right[0, column] * left[row, 0];
+                for (int term = 1; term < 4; term++)
+                    sum = MathF.FusedMultiplyAdd(right[term, column], left[row, term], sum);
+                product[row, column] = sum;
+            }
+        return product;
     }
 
     GroundCoverModel PickModel(float pick)

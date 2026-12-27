@@ -8,8 +8,9 @@ Issues (the `kind/roadmap` label), not a checked-in roadmap file.
 
 2026-12-10
 
-- Map yaw rotations and support slopes use correctly rounded math across platforms. Placement, rendering and collision answers
-  can move by the last bit where the platform math library rounded differently.
+- Map yaw rotations, support slopes and the turn of a terrain package plant use correctly rounded math across platforms.
+  Placement, rendering and collision answers and the matrices of plants can move by the last bit where the platform math
+  library rounded differently. A plant is now the same on every system.
 
 - **Breaking.** The C++ backends in `khaoz_native` are the default graphics backends. Windows runs Vulkan instead
   of Direct3D 11, Linux runs the C++ Vulkan backend and macOS the C++ Metal backend. Backend kinds, tokens,

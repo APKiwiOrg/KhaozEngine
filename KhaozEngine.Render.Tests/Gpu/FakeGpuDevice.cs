@@ -334,8 +334,11 @@ namespace KhaozEngine.Tests.Gpu
             Pipelines.Add(pipeline);
             return pipeline;
         }
+        internal Action? OnCreateCommandList { get; set; }
+
         public IGpuCommandList CreateCommandList()
         {
+            OnCreateCommandList?.Invoke();
             var cl = new NullGpuCommandList(this);
             CommandLists.Add(cl);
             return cl;

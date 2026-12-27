@@ -665,6 +665,7 @@ public sealed partial class AppWindowDisposalTests
                 if (FindWindow(title) == id) gpuHoldsWindow = false;
             },
         });
+        window.CloseRetry = OneAttempt;
         window.Show();
         id = Window(title);
         Assert.Equal(1, IsVisible(id));

@@ -10,6 +10,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -151,7 +152,7 @@ void check_manifest_index(manifest_index& index, std::span<const root_surface> s
     for (const auto& surface : surfaces)
         if (surface.id)
             names.emplace_back(*surface.id);
-    const auto made = surface_storage_index::make(index.directory, names);
+    const auto made = surface_storage_index::make(std::move(index.directory), names);
     if (const auto* refused = std::get_if<refusal>(&made))
         surface_detail::reject_surface(*refused);
 
@@ -163,6 +164,8 @@ void check_manifest_index(manifest_index& index, std::span<const root_surface> s
     if (twice != index.tiles.end())
         surface_detail::reject_surface(
             refusal(reason::identity_duplicate).tile_x(twice->x).tile_z(twice->z).subject_kind("tile index entry"));
+
+    index.directory = std::get<surface_storage_index>(made).directory();
 }
 
 } // namespace khaoz::worlddata::map

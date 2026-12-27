@@ -3290,9 +3290,9 @@ no tree of the file, and no exception leaves it. It refuses in C#'s order:
 
 It does not make C#'s check of the whole document. A root that only that check refuses is read.
 
-The result holds the id, version, bounds, tile size, sculpt cell size, surfaces, embedded patches and,
-for a manifest, the directory pages and the tiles in (z, x) order. `member` gives the place of any
-other root member.
+The result holds the id, version, bounds, tile size, sculpt cell size, surfaces and embedded patches.
+A manifest also holds directory pages ordered by ordinal surface ID, minimum Z and minimum X, and
+tiles ordered by (z, x). `member` gives the place of any other root member.
 
 Two digests come with it, C#'s `OfManifest` and the native root digest `kemap/native-root/2`, both
 byte for byte. Instead of a digest there is a reason when a block has no reader yet (`water`,

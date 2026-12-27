@@ -384,10 +384,16 @@ sources with `metal` or `cocoa` in their path or `__APPLE__` in their text. It l
 change of nothing but prose it runs the checks of the documents and the tree. Without a change under `native/`,
 `build/`, the tool lists or the gate it leaves out the native tests, the native checks and lint.
 
-The renderer faults run in the parts of Product CI, from
-[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py), and the gate holds them together against
-their whole roster. Only the dev presets read `native/cmake/precompiled`, so the verdict of a final run names a changed
-header there as built by nobody.
+The gate uses the host's measured class times to divide long managed suites. It aims for about 110 seconds per
+part, including test-host startup, and gives any longer class its own part. The last part runs every class the
+other parts leave out. Worktrees share the split. The gate renews it when it misses a measured class or a part of
+several classes takes more than 150 seconds, so a busy machine does not change the filters and drop their receipts.
+A complete test result supplies class times even when a test failed.
+
+The renderer faults start with the filters of Product CI from
+[`native_gpu_fault_parts.py`](../native/scripts/native_gpu_fault_parts.py). The gate can split each filter further
+and checks all results against the whole fault roster. Only the dev presets read `native/cmake/precompiled`, so
+the verdict of a final run names a changed header there as built by nobody.
 
 Product CI has to pass before a merge as well, so a final run leaves it the managed test projects, the compile of the
 other projects, the tests of the repository's scripts and the lint of the other sources. The verdict names each with its

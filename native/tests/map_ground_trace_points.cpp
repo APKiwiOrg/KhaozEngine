@@ -1,10 +1,13 @@
 #include "map_ground_trace.hpp"
 
+#include "common/fp_scope.hpp"
 #include "worlddata/map/exact_affine.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <ostream>
+#include <span>
 
 namespace map_ground_tests {
 namespace {
@@ -172,11 +175,8 @@ void cell_answers(const map::ground_shape_view& shape, const map::ground_frame& 
     }
 }
 
-void parent_answer(const map::ground_shape_view& shape, exact_xz point, random_source& random, words& into) {
-    const auto face = static_cast<std::size_t>(random.below(static_cast<int>(shape.faces.size())));
-    const std::int32_t cell = shape.faces[face].slot_cell;
-    const auto parent = static_cast<std::uint8_t>(random.below(4));
-    const auto answer = map::ground_parent_face(shape, {cell, parent}, point);
+void parent_answer(const map::ground_shape_view& shape, map::parent_triangle which, exact_xz point, words& into) {
+    const auto answer = map::ground_parent_face(shape, which, point);
     if (answer.status == map::answer_status::none) {
         into.add(1);
     } else if (answer.status == map::answer_status::not_representable) {
@@ -281,28 +281,77 @@ class classifier {
 
 } // namespace
 
+namespace {
+
+/// One seeded question, with every draw it needs taken before any point is asked.
+struct question {
+    int kind = 0;
+    std::optional<exact_xz> point;
+    map::parent_triangle parent{};
+    std::array<std::size_t, 2> band{};
+};
+
+std::vector<question> draw(const map::ground_shape_view& shape, int count, random_source& random) {
+    places source(shape, random);
+    std::vector<question> drawn(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        auto& next = drawn[static_cast<std::size_t>(i)];
+        next.kind = random.below(8);
+        try {
+            next.point = source.place(next.kind);
+        } catch (const overflow&) {
+            continue;
+        }
+        if (i % 4 == 2) {
+            const auto face = static_cast<std::size_t>(random.below(static_cast<int>(shape.faces.size())));
+            next.parent = {shape.faces[face].slot_cell, static_cast<std::uint8_t>(random.below(4))};
+        }
+        if (i % 16 == 1) {
+            for (auto& vertex : next.band)
+                vertex = static_cast<std::size_t>(random.below(static_cast<int>(shape.exact.size())));
+        }
+    }
+    return drawn;
+}
+
+/// Asks one point, then a few, then all the rest, so each answer has to follow its own point.
+std::vector<map::ground_answer> ask(const map::ground_shape_view& shape, const std::vector<question>& drawn) {
+    std::vector<exact_xz> points;
+    for (const auto& next : drawn) {
+        if (next.point)
+            points.push_back(*next.point);
+    }
+    std::vector<map::ground_answer> answers(points.size());
+    std::size_t first = 0;
+    for (const std::size_t batch : {std::size_t{1}, std::size_t{5}, points.size()}) {
+        const auto size = std::min(batch, points.size() - first);
+        map::ground_heights(shape, std::span(points).subspan(first, size), std::span(answers).subspan(first, size));
+        first += size;
+    }
+    return answers;
+}
+
+} // namespace
+
 long long run_points(const compiled_case& of, int count, random_source random, words& into, group& tallied) {
     const auto& shape = of.shape()->data();
     if (shape.faces.empty())
         return 0;
-    long long asked = 0;
-    places source(shape, random);
+    const auto drawn = draw(shape, count, random);
+    const auto answers = ask(shape, drawn);
+    std::size_t asked = 0;
     const classifier kinds(shape);
     for (int i = 0; i < count; ++i) {
-        const int kind = random.below(8);
-        into.add(kind);
-        exact_xz point;
-        try {
-            point = source.place(kind);
-        } catch (const overflow&) {
+        const auto& next = drawn[static_cast<std::size_t>(i)];
+        into.add(next.kind);
+        if (!next.point) {
             into.add(-1);
             continue;
         }
-        ++asked;
+        const auto point = *next.point;
+        const auto& answer = answers[asked++];
         into.add(point.x);
         into.add(point.z);
-        map::ground_answer answer{};
-        map::ground_heights(shape, {&point, 1}, {&answer, 1});
         into.add(static_cast<std::int64_t>(answer.status));
         if (answer.status == map::answer_status::hit) {
             into.add(answer.face);
@@ -310,20 +359,19 @@ long long run_points(const compiled_case& of, int count, random_source random, w
         }
         const bool held = answer.status != map::answer_status::none;
         tallied.tally(static_cast<int>(held ? kinds.of(answer.face, point) : place_kind::outside));
-        if (kind == 4)
+        if (next.kind == 4)
             tallied.tally(static_cast<int>(place_kind::beside));
         if (i % 4 == 0)
             cell_answers(shape, shape.frame, point, into);
         if (i % 4 == 2)
-            parent_answer(shape, point, random, into);
+            parent_answer(shape, next.parent, point, into);
         if (i % 16 == 1) {
-            const auto size = static_cast<int>(shape.exact.size());
-            const auto low = shape.exact[static_cast<std::size_t>(random.below(size))].y;
-            const auto high = shape.exact[static_cast<std::size_t>(random.below(size))].y;
+            const auto low = shape.exact[next.band[0]].y;
+            const auto high = shape.exact[next.band[1]].y;
             into.add(map::ground_meets_height(shape, low, high) ? 1 : 0);
         }
     }
-    return asked;
+    return static_cast<long long>(asked);
 }
 
 } // namespace map_ground_tests

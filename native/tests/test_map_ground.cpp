@@ -1,5 +1,6 @@
 #include "map_ground_trace.hpp"
 
+#include "common/fp_scope.hpp"
 #include "worlddata/map/ground_legacy.hpp"
 
 #include <doctest/doctest.h>
@@ -7,6 +8,7 @@
 #include <charconv>
 #include <fstream>
 #include <ostream>
+#include <span>
 #include <sstream>
 
 using namespace map_ground_tests;
@@ -244,6 +246,30 @@ constexpr std::array<counted_group, 5> point_groups{{{theme::mixed, "points-Mixe
                                                      {theme::far_away, "points-Far", 900, 70},
                                                      {theme::heights, "points-Heights", 700, 70}}};
 
+/// A patch whose cells rise to one side, all present with an underlay and an overlay.
+ground_case tile(int width, int depth) {
+    ground_case made;
+    made.width = width;
+    made.depth = depth;
+    for (int z = 0; z <= depth; ++z) {
+        for (int x = 0; x <= width; ++x)
+            made.heights.push_back(x * 100 + z * 30 + x * z * 7);
+    }
+    for (int i = 0; i < width * depth; ++i)
+        made.cells.insert(made.cells.end(), {1, 0, 2, 0, 0, 0, 0, 0});
+    made.presence.assign(static_cast<std::size_t>((width * depth + 63) / 64), 0);
+    for (int i = 0; i < width * depth; ++i)
+        made.presence[static_cast<std::size_t>(i / 64)] |= std::uint64_t{1} << static_cast<unsigned>(i % 64);
+    return made;
+}
+
+map::validated_ground validated(const map::ground_surface& surface, const compiled_case& of) {
+    const auto checked = map::validate_ground(surface, of.patch);
+    const auto* ground = std::get_if<map::validated_ground>(&checked);
+    REQUIRE(ground != nullptr);
+    return *ground;
+}
+
 std::string joined(const std::vector<std::string>& columns) {
     std::string row;
     for (const auto& column : columns)
@@ -321,6 +347,65 @@ TEST_SUITE("map_ground") {
         matches(tables_row(20000, into));
         CHECK(shapes >= 20000);
         CHECK(points >= 500000);
+    }
+
+    TEST_CASE("no answer goes past the memory the caller gave") {
+        const auto made = tile(1, 1);
+        const auto of = compile_case(made.input, made.wire());
+        REQUIRE(of.shape() != nullptr);
+        const auto& shape = of.shape()->data();
+        const map::exact_xz middle{fraction("1/2"), fraction("1/2")};
+
+        std::array<map::face_height, 2> faces{{{999, {}}, {999, {}}}};
+        const auto cell = map::ground_cell_heights(shape, 0, middle, std::span(faces).first(1));
+        CHECK(cell.count == 2);
+        CHECK(faces[0].face == 0);
+        CHECK(faces[1].face == 999);
+
+        const std::array<map::exact_xz, 2> points{middle, middle};
+        std::array<map::ground_answer, 2> answers{};
+        answers[1].face = 999;
+        map::ground_heights(shape, points, std::span(answers).first(1));
+        CHECK(answers[0].status == map::answer_status::hit);
+        CHECK(answers[1].face == 999);
+
+        auto old = tile(2, 1);
+        old.input.policy = 1;
+        old.input.rows = 1;
+        old.cells[0] = 0;
+        old.cells[8] = 0;
+        const auto tiles = compile_case(old.input, old.wire());
+        const auto surface = tiles.input.surface();
+        const auto ground = validated(surface, tiles);
+        std::array<map::fallback_cell, 2> cells{};
+        cells[1].slot_cell = -7;
+        CHECK(map::list_fallback_cells(ground, map::cell_mask::all(), std::span(cells).first(1)) == 2);
+        CHECK(cells[0].slot_cell == 0);
+        CHECK(cells[1].slot_cell == -7);
+    }
+
+    TEST_CASE("a cell outside the patch or the slot counts for nothing") {
+        auto made = tile(2, 2);
+        made.min_x = 10;
+        made.min_z = 20;
+        const auto of = compile_case(made.input, made.wire());
+        const auto surface = of.input.surface();
+        const auto ground = validated(surface, of);
+        CHECK(map::count_cell_faces(ground, map::slot_cell(11, 21)) == 2);
+        for (const auto outside : {map::slot_cell(9, 21), map::slot_cell(12, 20), map::slot_cell(10, 19),
+                                   map::slot_cell(10, 22), -1, 4096}) {
+            CAPTURE(outside);
+            CHECK(map::count_cell_faces(ground, outside) == 0);
+        }
+
+        map::cell_mask mask;
+        CHECK_FALSE(mask.add(-1));
+        CHECK_FALSE(mask.add(4096));
+        CHECK_FALSE(mask.contains(-1));
+        CHECK_FALSE(mask.contains(4096));
+        CHECK(mask.add(4095));
+        CHECK(mask.contains(4095));
+        CHECK_FALSE(mask.contains(4094));
     }
 
     TEST_CASE("a ground without memory is refused") {

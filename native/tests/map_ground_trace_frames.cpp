@@ -1,5 +1,6 @@
 #include "map_ground_trace.hpp"
 
+#include "common/fp_scope.hpp"
 #include "worlddata/map/ground_legacy.hpp"
 
 #include <doctest/doctest.h>

@@ -28,7 +28,7 @@ rerecord timing table, temporal outline, resolve, shadowed-frame and visibility-
 They keep their existing Fact/GpuFact attributes and capability requirements. Nothing moves or is deleted.
 Run these on demand through `cross-platform-gpu.yml` with `renderTestFilter=Category=Diagnostic`, or
 narrow the filter, for example `Category=Diagnostic&FullyQualifiedName~TemporalResolveCostPerfGpuTests`.
-The dispatch input replaces the default exclusion. Hosted Metal, WARP and llvmpipe retain their existing
+The dispatch input replaces the default exclusion. Hosted Metal and llvmpipe retain their existing
 capability gates and software-adapter refusals. A software result cannot certify hardware performance.
 Paid `gpu-hosted-bench.yml` measurement mode keeps its explicit filter and separate owner authorization.
 Historical timing receipts remain evidence for their original commits and workloads.
@@ -98,7 +98,7 @@ Precise Metal vertex and carry emission now ships the pinned helper templates wi
 instead of `[[clang::optnone]]`, after the signed-zero correction. Helper arithmetic and shader sources
 stay fixed. Fast math remains disabled for precise stages, preventing contraction and reassociation
 without forcing an unoptimized helper call per operation. Unrecognized helper forms still refuse.
-The MSL emission identity changes only for precise programs. Default emission, Vulkan and Direct3D 11
+The MSL emission identity changes only for precise programs. Default emission and Vulkan
 keep their existing policies. Exact published-word readback still runs for every covered row.
 
 An earlier synthetic-fixture Metal run on Apple M2 Max at commit `96174f0ad` retained nine observed
@@ -153,7 +153,7 @@ grew to about 14.6 GB ([#1912](https://github.com/APKiwiOrg/KhaozEngine/issues/1
 [current pair](performance/renderer/index-full-linux-t4-baseline-full-windows-t4-baseline.md) for USD 2.36 of GitHub billing:
 a 4-minute Linux pilot and 10- and 16-minute Linux and Windows full units, reusing the Windows pilot from `faccc53b8`, whose
 renderer code is identical. Implementation approval never authorizes a dispatch, pilot, retry, profiler capture or follow-up
-measurement. Software Vulkan and WARP can establish
+measurement. Software Vulkan can establish
 correctness only. They cannot establish a hardware floor or a T4 result.
 
 The free `legs` job builds `tools/Renderer.Perf.Verify` from the trusted `github.workflow_sha`
@@ -166,7 +166,8 @@ workflow to the preset. A disagreement refuses. PowerShell's existing outer guar
 After admission, the free `renderer-tooling-validation` prerequisite validates both the resolved
 authorization SHA B and the trusted `github.workflow_sha` implementation, deduplicating identical refs.
 Its reusable `tooling-validation.yml` matrix runs the entire headless tooling suite on Ubuntu lavapipe,
-Windows D3D11 WARP and macOS Metal, then runs the single native FFT bound correctness fact with zero skips.
+Windows and macOS Metal. The Ubuntu and macOS rows then run the single native FFT bound correctness fact with
+zero skips. The Windows row stays headless, since a hosted Windows runner has no software driver for it.
 Checkout credentials are read-only and measurement opt-in is removed. The paid `renderer-bench` matrix
 requires both admission and this validation to succeed. Failed, skipped or cancelled validation refuses
 allocation, including reruns. The reusable workflow also refuses completion if its required renderer matrix was skipped, failed or
@@ -208,9 +209,9 @@ job cap also covers external setup and builds.
 | Paid unit | Unit seconds | Steady frame milliseconds | Cold frame milliseconds | Job minutes | Maximum billed minutes | USD per minute | Maximum USD |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | Linux Vulkan pilot | 600 | 10,000 | 120,000 | 12 | 15 | 0.052 | 0.780 |
-| Windows D3D11 pilot | 600 | 10,000 | 120,000 | 20 | 23 | 0.102 | 2.346 |
+
 | Linux Vulkan full | 1,500 | 10,000 | 120,000 | 35 | 38 | 0.052 | 1.976 |
-| Windows D3D11 or Vulkan full | 1,500 | 10,000 | 120,000 | 50 | 53 | 0.102 | 5.406 |
+| Windows Vulkan full | 1,500 | 10,000 | 120,000 | 50 | 53 | 0.102 | 5.406 |
 
 The Windows full job cap is 50 minutes because external setup on that runner varies widely. In the
 [locked Windows full unit](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40599810511) the GRID
@@ -237,7 +238,7 @@ Linux T4 pilots retained no later frame above 10 seconds, but these pilot observ
 establish a timing bound for unmeasured full schedules or Windows Vulkan.
 
 The modeled maximum billed minutes are the job cap plus an explicit three-minute cleanup allowance.
-The maximum unit cost is those billed minutes times the leg rate. Windows pilot
+The maximum unit cost is those billed minutes times the leg rate. A Windows pilot
 [run 40435928569](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40435928569/job/121964605577)
 hit its former 12-minute cap during the build but lasted 14 minutes 17 seconds. Its 2 minutes 17 seconds
 overrun rounds up to three whole billed minutes. This reserves cleanup headroom without extending
@@ -323,22 +324,7 @@ creations. Cold creation remains visible in raw counters and outside measured di
 submissions, completion backpressure and native allocations remain separate backend diagnostics.
 The one batch completion drain and final validation readback occur outside frame brackets.
 
-On Direct3D 11 the batch completion drain also waits for query availability, because a completed later fence
-does not make Direct3D 11 query data available. The free WARP full rehearsal
-[run 40628799283](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/40628799283) refused at `S4/TotalOnly/0`
-when the last frame of a drained batch still read S_FALSE, although its final timestamp and disjoint ends came
-before the drained fence in stream order and were flushed. After the fence drain, every pending slot reads its
-disjoint and timestamp queries once without flushing, then repeats flushing `GetData` on each unavailable query
-until all return S_OK, bounded by the unit deadline. The drain span includes this wait. The wait never reads or
-substitutes a value, so a query still unavailable at the bound keeps the strict Pending refusal and disjoint data
-stays Invalid. Vulkan query results are available at fence completion, so Vulkan pools have no wait and record
-nothing.
-
-Each wait is batch telemetry under `completion.queryWait.<ordinal>.`, where the ordinal is the frame's position in
-its batch: `ready`, `polls`, `elapsedTicks`, `fenceTarget`, `fenceCompleted` and `drainTarget`, then
-`<query>.notReady` and `<query>.finalHresult` for `disjoint` and each `timestamp.<index>`. `polls` counts flushing
-rounds, so an already available batch records zero. A query's HRESULT sequence is `notReady` S_FALSE reads, the
-first of them non-flushing, followed by `finalHresult`. A failing HRESULT throws and refuses instead.
+Vulkan query results are available at fence completion, so the batch drain needs no query wait.
 
 Construction capture records conditioning pipelines as `Cold` with their counted nonnegative frame
 indices. Cold setup outside frame brackets has no frame index. Only the conditioning operation may
@@ -348,13 +334,11 @@ still refuses execution and compiler correspondence.
 Unit startup admits every manifest control before the first scene session. Each control also admits
 its whole storage-buffer bindings before creating control resources or recording a frame.
 `GpuCapabilities.MaxStorageBufferRangeBytes` retains the selected Vulkan physical device's
-`maxStorageBufferRange`. Direct3D 11 uses the smaller of its feature-level resource-size guarantee
-from the selected adapter's dedicated video memory and its full raw-view limit. An unknown range
+`maxStorageBufferRange`.  An unknown range
 refuses compute controls. A compatibility refusal names the control, required bytes and admitted
 device bytes. The buffers, schedule and complete output checks never shrink to fit a device.
 Control 7 fixes a 128 MiB input and 128 MiB output on every leg, local size 256 and 1024 by 128 groups.
-This uses the portable 134,217,728-byte storage range advertised by lavapipe and guaranteed by
-Direct3D 11 for WARP. Each frame transforms all 33,554,432 words. Final validation checks every output
+This uses the portable 134,217,728-byte storage range advertised by lavapipe. Each frame transforms all 33,554,432 words. Final validation checks every output
 word once after completion. The large stream remains four times control 8's 32 MiB buffers. Its bandwidth numerator
 is 256 MiB of reads plus writes per frame. A device below 128 MiB still refuses before the first session.
 
@@ -385,8 +369,7 @@ interval prevents the entire numerical timing distribution and achieved mean or 
 counts are diagnostic, and positive samples never form a substitute subset. Equal query values do
 not prove zero execution cost or redundant-clear elimination. Frequency-derived tick period is not
 an execution-time upper bound, so no such bound or zero reference is invented. Invalid, disjoint,
-pending, missing, nonmonotonic and failed timing keeps its existing refusal. Headless D3D11 traces
-check both recording modes and all three controls, while positive scene and observable-work timing
+pending, missing, nonmonotonic and failed timing keeps its existing refusal. Positive scene and observable-work timing
 guards continue to detect a zero outer bracket around real work.
 
 The [consumer reference](USING-KHAOZENGINE.md#gpu-timestamps-without-waiting) owns the public observer
@@ -403,8 +386,8 @@ those proofs from outstanding native acceptance and diagnostic collection work.
 ## Water optics campaign
 
 `water-optics-v2` is a separate paid campaign with a maximum of USD 7.382, beside the unchanged USD 22
-v1 envelope. It admits one Linux Vulkan T4 attempt and one Windows D3D11 T4 attempt. Windows Vulkan,
-software adapters and standard software runners refuse paid admission. Each attempt still needs the
+v1 envelope. It admits one Linux Vulkan T4 attempt and one Windows Vulkan T4 attempt. Software
+adapters and standard software runners refuse paid admission. Each attempt still needs the
 exact owner authorization described above. Implementation and a valid manifest grant no dispatch
 consent. There is no automatic retry or transfer of unused v1 budget.
 
@@ -418,16 +401,13 @@ five v1 recipes and their identities unchanged.
 
 | Preset | Admitted leg and adapter | Conditioning | Scene blocks | Controls | Total frames |
 | --- | --- | --- | --- | --- | ---: |
-| `water-optics-v2` | Linux Vulkan or Windows D3D11, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
+| `water-optics-v2` | Linux Vulkan or Windows Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
 | `rehearsal-water-optics-v2` | Linux Vulkan, lavapipe on `ubuntu-24.04` | 300 S5 frames | 36, each 64 warm-up plus 128 measured | 1 to 12, each 32 plus 64 | 8,364 |
-| `rehearsal-water-optics-v2-single` | Windows D3D11, WARP on `windows-2025-vs2026` | 300 S5 frames | 12, each 32 warm-up plus 64 measured | 1 to 12, each 32 plus 64 | 2,604 |
 
 Paid v2 and the lavapipe rehearsal use three rotated iterations and the alternating layout order
-described above. WARP uses only the first iteration, retaining all six recipes in S0 to S5 order and
-both layouts. Conditioning runs `conditioning:S5/TotalOnly/0` on outdoors M5 ON to warm both opt-in
+described above. Conditioning runs `conditioning:S5/TotalOnly/0` on outdoors M5 ON to warm both opt-in
 pipelines and the FFT kernels. Its first frame alone receives the cold limit. Paid v2 and lavapipe
-admit 49 operations, comprising conditioning, 36 scene blocks and twelve controls. WARP admits 25 operations,
-comprising conditioning, twelve scene blocks and twelve controls. Construction storage and
+admit 49 operations, comprising conditioning, 36 scene blocks and twelve controls. Construction storage and
 compiler correspondence follow the admitted schedule's exact operation bound. Manifest-free inventory
 decoding uses the table's largest bound, then admission and verification enforce the selected one.
 The v1 full schedules retain 43 operations, pilots nine and all-controls rehearsal thirteen.
@@ -442,15 +422,10 @@ Both v2 rehearsals keep the existing zero-budget and zero-campaign-maximum rule,
 limits of 19,800 unit seconds, 60,000 steady-frame milliseconds, 120,000 cold-frame milliseconds and
 350 job minutes. They retain the same correctness and non-promotion rules as v1 rehearsals. The
 shorter Linux schedule exercises all 49 operations because the v1 full lavapipe rehearsal took
-5 hours 13 minutes, leaving insufficient room for 19,632 frames in a six-hour hosted job. Since M5,
-lit WARP frames run 50 to 65 percent slower ([#1640](https://github.com/APKiwiOrg/KhaozEngine/issues/1640)),
-so the paid frame count would need eight hours or more. WARP therefore runs one iteration. Its
-2,604 frames at a worst case near 3.8 seconds per frame take about 9,900 seconds, within the
-19,800-second unit deadline and 350-minute job cap.
+5 hours 13 minutes, leaving insufficient room for 19,632 frames in a six-hour hosted job. 
 
-Together the rehearsals cover every recipe, profile, layout and control on both backends. WARP
-covers the S5 cold frame on D3D11, while lavapipe exercises the complete 49-operation publication
-end to end. The campaign size gate scales the lavapipe rehearsal's measured bytes to the paid
+The lavapipe rehearsal exercises every recipe, profile, layout and control, and the complete 49-operation
+publication end to end. The campaign size gate scales the lavapipe rehearsal's measured bytes to the paid
 19,632 frames.
 
 The first campaign ran at workload `4d5914ea2`. Both rehearsals completed, and lavapipe's bytes scaled
@@ -458,7 +433,6 @@ to about 95 MB against 256 MiB. Both paid units were promotable with the clock l
 in 538 and 687 unit seconds, and billed 14 Linux and 21 Windows minutes, USD 2.870 at list price. The
 published pair is [docs/performance/water-optics/](performance/water-optics/index-water-optics-v2-linux-water-optics-v2-windows.md),
 and its profile deltas are the measured M2 and M5 cost.
-
 
 `water-optics-v3` measures underwater caustics in its own USD 7.382 campaign. Its six recipes live under
 `water-optics-v3/{village,outdoors}/{off,m5-on,m3-on}`. S0 to S2 are village OFF, M5 ON and M3 ON,
@@ -476,15 +450,14 @@ no FFT dispatches or mip copies. FFT exclusion is a diagnostic correctness check
 
 | Preset | Admitted leg and adapter | Conditioning | Scene blocks | Controls | Total frames |
 | --- | --- | --- | --- | --- | ---: |
-| `water-optics-v3` | Linux Vulkan or Windows D3D11, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
+| `water-optics-v3` | Linux Vulkan or Windows Vulkan, NVIDIA T4 hardware | 1,200 S5 frames | 36, each 192 warm-up plus 256 measured | 1 to 12, each 64 plus 128 | 19,632 |
 | `rehearsal-water-optics-v3` | Linux Vulkan, lavapipe on `ubuntu-24.04` | 300 S5 frames | 36, each 64 warm-up plus 128 measured | 1 to 12, each 32 plus 64 | 8,364 |
-| `rehearsal-water-optics-v3-single` | Windows D3D11, WARP on `windows-2025-vs2026` | 300 S5 frames | 12, each 32 warm-up plus 64 measured | 1 to 12, each 32 plus 64 | 2,604 |
 
 V3 retains v2's iterations, rotated block order, layouts, controls, operation bounds, hardware legs,
 clock, limits and per-leg billing caps. Conditioning runs `conditioning:S5/TotalOnly/0` on outdoors
 M3 ON, warming all three opt-in paths. The 120,000 ms cold limit applies only to its first frame.
 The rehearsals retain zero unit cost, zero campaign maximum, 19,800 unit seconds and 350 job minutes.
-WARP rehearsal approval must recheck the software margin with caustics before a paid proposal.
+A software rehearsal approval must recheck the margin with caustics before a paid proposal.
 
 The campaign table supplies recipes, pairs, campaign maxima and legs to schedules and admission.
 `publish-profiles` accepts a complete paid v2 pair or a complete paid v3 pair. Mixed campaigns refuse.
@@ -535,25 +508,23 @@ conditioning. This is startup correctness, not thermal conditioning. Each fresh 
 its own resources and timestamps for 64 counted frames. Three-frame completion retains 769 batches. Production cleanup, same-adapter compiler replay, publication and
 directory certification remain required.
 
-An approved successful all-controls rehearsal on each software leg precedes paid full units. The full
+An approved successful all-controls rehearsal on the software leg precedes paid full units. The full
 scene rehearsal remains selectable with its finite cap, but its complete schedule has not fit within
 the hosted six-hour job. The all-controls schedule exercises the six additional full-only control
 shapes without making full-scene completion a prerequisite or claiming scene coverage.
 
-An explicit allowlist binds each v1 schedule to `linux-vulkan` with `mesa-lavapipe-software` or
-`windows-d3d11` with `microsoft-warp-software`. The pinned standard runners and bootstrap belong to
+An explicit allowlist binds each v1 schedule to `linux-vulkan` with `mesa-lavapipe-software`. The
+pinned standard runner and bootstrap belong to
 [CROSS-PLATFORM.md](CROSS-PLATFORM.md#free-software-renderer-rehearsal). Actual Vulkan CPU-class or Mesa
-llvmpipe software identity is required on Linux. Windows requires the actual DXGI software adapter
-(WARP), checked before D3D11's single cold timestamp calibration. The End-tail probe and single
-resolve remain required. Hardware refuses rehearsal admission, while performance keeps requiring
+llvmpipe software identity is required. Hardware refuses rehearsal admission, while performance keeps requiring
 non-software NVIDIA T4 identity. The shared timestamp ring still refuses software by default. Only
 the rehearsal session explicitly opts in, and missing timestamp or completion capability still refuses.
 
 | Rehearsal schedule | Unit seconds | Steady frame milliseconds | Cold frame milliseconds | Job minutes | Maximum billed minutes | Rate and maximum cost |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Pilot on either leg | 5,400 | 60,000 | 120,000 | 120 | 120 | USD 0 |
-| Full on either leg | 19,800 | 60,000 | 120,000 | 350 | 350 | USD 0 |
-| All controls on either leg | 5,400 | 60,000 | 120,000 | 120 | 120 | USD 0 |
+| Pilot | 5,400 | 60,000 | 120,000 | 120 | 120 | USD 0 |
+| Full | 19,800 | 60,000 | 120,000 | 350 | 350 | USD 0 |
+| All controls | 5,400 | 60,000 | 120,000 | 120 | 120 | USD 0 |
 
 Owner and campaign approval references remain required, with a zero-cost campaign instead of the
 paid campaign cap. The full job cap stays inside the hosted six-hour limit. These conservative first
@@ -576,22 +547,14 @@ first-attempt rule and exact declared runtime/environment map described in
 is not permission to run. Each leg and schedule needs its own exact approval.
 
 A completed Linux run proves its approved production schedule, Vulkan shader/query/fence lifecycle,
-compiler replay and Linux publication path on that software host. A completed Windows run covers its
-Windows runtime, WARP identity, D3D11 query/fence/End-tail lifecycle, shader/control execution, DXBC
-replay and Windows publication path. Neither certifies a future T4 image, GRID installation, NVIDIA
+compiler replay and Linux publication path on that software host. It certifies no a future T4 image, GRID installation, NVIDIA
 driver/compiler behavior, physical synchronization, clocks, paid billing or unchanged paid deadlines.
-Neither establishes a hardware floor, reference rate or performance comparison. Different software
+Nor does it establish a hardware floor, a reference rate or a performance comparison. Different software
 ordering can conceal physical synchronization defects, and a green run does not inject device loss.
 
 ## Cold backend evidence
 
-Vulkan, D3D11 and Metal implement the optional pipeline/compiler and resource-memory contracts. The
-[D3D11 package reference](../KhaozEngine.Gpu.D3D11/README.md#optional-compiler-and-memory-diagnostics)
-owns its switches, exact artifact/state/configuration identities, reflection provenance, payload
-accounting and asynchronous invocation API. Reflection and invocation collection have separate opt-ins.
-Leave invocation queries out of both timed baseline layouts. Intermediate DXBC slots never supply
-physical register, spill or achieved-occupancy evidence. D3D11 committed allocation, residency and
-budget remain unavailable, independently of supported ordinary rendering and timestamps.
+Vulkan and Metal implement the optional pipeline/compiler and resource-memory contracts. 
 
 The [Metal package reference](../KhaozEngine.Gpu.Metal/README.md#optional-compiler-and-memory-diagnostics)
 owns its exact source/state/configuration identities, bounded cold counter metadata, compute limits
@@ -725,7 +688,7 @@ events once. A successful stamp cannot escape that correction owner through a la
 Precollection encodes the retained root, inventory and completion shape before optional replay.
 The unchanged 16,777,216-byte completion reserve includes four option tables requiring up to
 6,717,440 encoded bytes. Vulkan headroom A admits T=min(16384,floor((A-786432)/4096)) and
-R=786432+4096*T, refusing A below 786432. D3D11 reserves 1,048,576 bytes. Each native reader receives
+R=786432+4096*T, refusing A below 786432.  Each native reader receives
 the exact frozen request, with one outstanding reservation and checked actual-byte commits. Native
 reports are retained through refusal. No cap increase, frame pruning or native-field truncation is
 an admission remedy. Live verification precedes completion sampling and the final accounting stamp.
@@ -954,7 +917,6 @@ The Slang control bundle starts a new series because it changes the authorized c
 Comparisons across the GLSL and Slang series refuse. A bundle-era baseline uses new units and fresh
 authorizations.
 
-
 ## Publishing a baseline
 
 Build the offline verifier through the Release setup above, then publish a received full pair with
@@ -967,7 +929,7 @@ dotnet tools/Renderer.Perf.Verify/bin/Release/net10.0/Renderer.Perf.Verify.dll p
 The request schema is `khaozengine.renderer-baseline-request/1`. JSON is capped at 1 MiB and depth
 32. Duplicate or unknown fields, missing required values, null array entries and nonfinite numbers
 refuse. It requires `outputDirectory` and
-exactly two `legs`, one `linux-vulkan` and one `windows-d3d11`. Each leg supplies `leg`, `directory`,
+exactly two `legs`, one `linux-vulkan` and one `windows-vulkan`. Each leg supplies `leg`, `directory`,
 `reportName`, `runUrl`, integer `billedMinutes`, `manifestSha256`, `workloadSha`, `workflowSha` and
 `harnessSha256`. The hashes name the expected approved evidence, independently of the received report.
 The run URL must name that report's first attempt in `APKiwiOrg/KhaozEngine`, including
@@ -1030,7 +992,7 @@ dotnet tools/Renderer.Perf.Verify/bin/Release/net10.0/Renderer.Perf.Verify.dll p
 ```
 
 Profile publication shares baseline directory verification, native identity admission and promotion
-checks. It accepts matching paid `water-optics-v2` or `water-optics-v3` presets, one Linux Vulkan and one Windows D3D11 leg
+checks. It accepts matching paid `water-optics-v2` or `water-optics-v3` presets, one Linux Vulkan and one Windows Vulkan leg
 with shared workload and baseline source. Rehearsals and v1 presets refuse. Supplied actual billed
 minutes must fit the preset's 38-minute Linux and 53-minute Windows caps. Cost checks use decimal USD
 and the preset's USD 7.382 campaign maximum. The request remains bounded to 1 MiB. Publication does not
@@ -1045,8 +1007,8 @@ and deterministic-ordering rules apply. `NotProfile` replaces `NotFull` for a wr
 Profile deltas compare S0 to S1 (village OFF to M2 ON), S1 to S2 (village M2 ON to M5 ON), S3 to S4
 (outdoors OFF to M2 ON) and S4 to S5 (outdoors M2 ON to M5 ON) for v2. V3 uses the same scene pairs for
 OFF to M5 ON and M5 ON to M3 ON in each scene, within each unit. Each layout retains
-its admitted iterations and a combined descriptive row, with one iteration for the WARP rehearsal
-and three for paid campaigns and lavapipe. Every shared metric has candidate-minus-baseline
+its admitted iterations and a combined descriptive row, with three
+iterations for paid campaigns and lavapipe. Every shared metric has candidate-minus-baseline
 mean, median, nearest-rank p95 and p99 deltas and a relative mean percent. Unavailable values retain
 their causes. A zero baseline mean has no percentage. The Markdown shows `gpu.frame` first, followed
 by each named pass, with separate backend series and no significance or regression-budget claim.

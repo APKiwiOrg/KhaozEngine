@@ -254,9 +254,6 @@ if ($rehearsal) {
     Require ($lockedClock -is [long] -and $lockedClock -eq 1095) 'Paid T4 graphics clock must be an explicit 1095 MHz integer'
 }
 Require ($manifest.preset -cne 'pilot' -or $env:LEGS -cne 'windows-vulkan') 'Windows Vulkan has no initial pilot'
-if ($null -ne $waterOptics -and !$rehearsal) {
-    Require ($env:LEGS -cin $waterOptics.legs) "Windows Vulkan is not an approved leg for the $($manifest.preset) campaign."
-}
 $linuxT4RatePerMinuteUsd = 0.052d
 $windowsT4RatePerMinuteUsd = 0.102d
 # Windows full allows for the slow GRID setup and clock query seen in run 40599810511.

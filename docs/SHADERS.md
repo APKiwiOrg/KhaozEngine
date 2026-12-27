@@ -4,8 +4,8 @@ Engine and custom programs are authored in Slang and compiled at build time. Eac
 embeds a bundle with SPIR-V, MSL, HLSL and the reflected binding table. Load it with
 `GpuShaderBundle.FromAssembly` and pass a typed graphics or compute program to the factory.
 Port legacy GLSL to Slang and rebuild the assembly that embeds it. The shader build tool and its pinned
-Slang compiler run on the build host. Vulkan loads the bundled SPIR-V, while Direct3D 11 and Metal compile
-the bundled HLSL and MSL with their native compilers.
+Slang compiler run on the build host. Vulkan loads the bundled SPIR-V and Metal compiles
+the bundled MSL with its native compiler. No backend compiles the bundled HLSL.
 
 ## Engine programs
 
@@ -157,12 +157,6 @@ the same relative anchor. All eight programs use the [model framebuffer output v
 Preparation and drawing create the required pipelines on first use. Changes to active
 opaque outputs rebuild the required pipelines before publishing the replacement.
 
-The Windows FXC validation compiles all 32 colour keys and five caster keys from the embedded
-bundle with their named entries. It checks both sides of the vertex and pixel register linkage,
-including lane masks, output widths and floating-point endpoint types. The 16 opaque keys also check the material
-sampling cut against their full variants with the same outputs. The [capture procedure](CROSS-PLATFORM.md#authoring-shaders-that-pass-on-all-three-backends)
-records the optimized pixel listings and both stage payload pins for those keys.
-
 ### Lit ground
 
 `ground.splat` and `ground.tile` load at model renderer construction. Their `-motion` programs load
@@ -263,7 +257,7 @@ before clustered lighting. Surviving pixels use the saved dissolve mask and thre
 All routes use [precise vertex math](#precise-vertex-math) and share the carry's binary32 arithmetic
 helpers for projection. The reducer rounds each product, then sums x, y, z and w in order. Metal
 can contract within an expression even with fast math off. Its product helper rounds with FMA and
-negative zero. Direct3D 11 uses `precise` for both products and sums. Fragments use default math.
+negative zero. The HLSL marks both products and sums `precise`. Fragments use default math.
 These routes have no vertex streams. The vertex ID starts at zero and the shader adds the
 draw's first corner to find the index. Pull set 1 on cascades and set 2 elsewhere carry the current
 records, static indices, dynamic draw uniform and previous records in order. Vulkan allocates three
@@ -320,7 +314,7 @@ barriers separate the reads and writes in each in-place stage.
 All bindings are in set 0 and visible to compute. Both passes use the same 80-byte uniform block with
 three cascade vectors followed by timing and foam vectors.
 
-| Pass | Binding | Resource | Metal slot | D3D11 register |
+| Pass | Binding | Resource | Metal slot | HLSL register |
 |---|---|---|---|---|
 | Both | 0 | `Params`, uniform buffer | buffer 0 | `b0` |
 | Row | 1 | `H0Buf`, read-write byte-address buffer for 16-byte spectrum elements | buffer 1 | `u0` |
@@ -329,7 +323,7 @@ three cascade vectors followed by timing and foam vectors.
 | Column | 2 | `FoamBuf`, read-write byte-address buffer for 4-byte foam values | buffer 2 | `u1` |
 | Column | 3 | `OceanMap`, storage texture | texture 0 | `u2` |
 
-The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so D3D11 needs no typed
+The column shader uses store-only `WTexture2DArray<float4>` with `rgba16f`, so no target needs a typed
 UAV load. For `C` cascades, the array's first `C` layers carry displacement and its next `C` layers
 carry slope, foam and Jacobian. `water.surface` and `water.clipmap` sample displacement in the vertex
 stage and derivatives and foam in the fragment stage.
@@ -358,7 +352,7 @@ preserves all current pipelines for retry.
 
 Only `water.bounded` uses set 1. Binding 0 holds local-to-render and render-to-local matrices in a
 256-byte dynamic slot. Binding 1 reads original-domain triangles through a read-only byte-address
-buffer, matching the raw Direct3D 11 view. The count is at byte 4 and each triangle has three
+buffer, matching the raw view the HLSL declares. The count is at byte 4 and each triangle has three
 16-byte points starting after the 16-byte header. The fragment transforms the displaced position
 back to the mesh domain before testing either winding, with shared edges included.
 
@@ -458,7 +452,7 @@ with `ProgramId`, `Variant` and `EntryPoint`.
   step requires a graphics program's vertex and fragment reflection to agree. Each entry file declares
   exactly the resources its program binds. A variant that adds resources guards their declarations with its
   manifest define. Shared modules declare types and functions without bound resources, since slangc numbers
-  imported resources after the entry file's own and would break the Direct3D 11 register rule.
+  imported resources after the entry file's own and would break the HLSL register rule.
 - Declare resources in set then binding order, which keeps every register file in the order that rule needs.
 - A vertex stage with user varyings returns one flat struct. slangc 2026.23 crashes emitting Metal for a
   vertex output that nests a struct of two or more varyings
@@ -517,7 +511,7 @@ the destination-preserving blend attachment.
 Put shared types and functions in a named module under the root manifest folder. For example,
 `khaoz/shared.slang` declares `module "khaoz.shared";` and a program in any family imports it with
 `import khaoz.shared;`. Shared modules declare no global resources because slangc numbers an imported module's
-globals after the entry file's own, which would break the Direct3D 11 register rule.
+globals after the entry file's own, which would break the HLSL register rule.
 
 Render3D keeps its shared modules in `Shaders/khaoz/`. A compute module may own workgroup-local scratch
 because it requires no pipeline binding.
@@ -571,7 +565,7 @@ Each entry allows only the fields for its kind. A stage carries `entryPoint`, ba
 `hlsl`. For compute, the loader verifies
 that SPIR-V declares exactly one compute entry named `main` and that its single literal `LocalSize` matches
 `workgroupSize`. It refuses a `BuiltIn WorkgroupSize` decoration because Vulkan gives it precedence over the
-literal mode. Metal and Direct3D 11 use the stored Slang entry point name.
+literal mode. Metal uses the stored Slang entry point name.
 
 The bindings are the program's binding table, sorted by set then binding, which every backend reads in place of
 reflecting the emitted code. Each binding names its Slang parameter and carries:
@@ -580,7 +574,7 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 - `kind`, the `GpuResourceKind` member name for the reflected resource.
 - `metal`, its index in the Metal argument table its kind selects. A buffer index above 15 is refused with
   `MetalIndexInStreamRange` naming the parameter, because the engine's vertex streams count down from buffer 30.
-- `hlsl`, its Direct3D 11 register index in register space zero, in the file its kind selects.
+- `hlsl`, its HLSL register index in register space zero, in the file its kind selects.
 
 | Slang resource | Kind | Metal table | HLSL file |
 |---|---|---|---|
@@ -591,7 +585,7 @@ reflecting the emitted code. Each binding names its Slang parameter and carries:
 | `WTexture*` or `RWTexture*`, non-multisampled 1D, 2D or 3D, including 1D and 2D array forms | `TextureReadWrite` | Texture | `u` |
 | `SamplerState` | `Sampler` | Sampler | `s` |
 
-Declare storage buffers as `ByteAddressBuffer` or `RWByteAddressBuffer` because Direct3D 11 binds
+Declare storage buffers as `ByteAddressBuffer` or `RWByteAddressBuffer` because the HLSL declares
 full-range raw views for both storage buffer kinds. Use byte offsets that match the host records, as
 the lit and ocean FFT programs do.
 
@@ -642,7 +636,7 @@ every embedding assembly and requires the family files to cover its payloads exa
 shipped assembly roster with declared shader manifests and available binaries from managed runtime package
 projects, including projects outside the Render.Tests dependency graph.
 A pass on macOS, Linux and Windows proves the bundles are byte-identical across hosts.
-After a deliberate shader change, run the goldens on all three backends first, then
+After a deliberate shader change, run the goldens on every backend first, then
 `scripts/update-shader-bundle-hashes.sh`, and read the diff: a moved line names the program, stage and
 payload that changed.
 
@@ -716,7 +710,7 @@ ID, which covers the paths in its debug information, so the tool project maps it
 slangc emits each compile's dependencies through `-depfile`.
 A hit requires the same SHA-256 for each recorded, LF-normalized dependency and a matching hash for the entry
 itself. The tool recompiles missing or damaged entries and replaces them through a rename. It reruns SPIR-V
-validation when enabled, and runs the entry point, reflection agreement and Direct3D 11 linkage checks on cached
+validation when enabled, and runs the entry point, reflection agreement and HLSL linkage checks on cached
 outputs too.
 [Slang dependency file writer](https://github.com/shader-slang/slang/blob/v2026.23/source/slang/slang-emit-dependency-file.cpp)
 
@@ -919,15 +913,6 @@ Backend factories can also supply `Backend` and `Command`.
   `MetalBundleBufferIndexOutOfRange` and two bindings sharing a slot in one argument table with
   `MetalResourceUseDuplicate`. Both refusals carry the program id as `Label`, plus `Set`, `Binding` and
   `ArgumentIndex`. Compute table refusals also carry `Stage`. The physical index collision refusal carries `Space`.
-- Direct3D 11 compiles each stage's bundled HLSL at runtime with FXC (`vs_5_0`, `ps_5_0` and `cs_5_0`),
-  from its Slang entry point name. Each stage's DXBC goes through the disk cache under its own key, which
-  covers the stage's HLSL, entry point, profile and effective flags, so two programs with the same stage share
-  one entry. The compiled vertex input signature must have contiguous `TEXCOORD` indices.
-  `CreateComputeShader(GpuComputeProgram)` exposes the three baked workgroup dimensions. Default compute uses
-  the ordinary FXC flags. Precise compute adds IEEE strictness. Shader creation queues the compile, and
-  pipeline creation validates the layouts and registers without joining it. Sharing a queued compute result
-  also requires the same workgroup dimensions, program id and variant, because the result carries the
-  dimensions and FXC failures name the program.
 
 See [precise compute math](#precise-compute-math) for how each backend applies the bundle's precision flag.
 
@@ -951,41 +936,30 @@ the layout at set N is binding M of set N, so:
 The rule is exact so a program and layout pair that creates a pipeline on one backend creates it on every
 backend. Without it Vulkan would accept an unread element that Metal's layout-shape check refuses.
 
-### Direct3D 11 registers
+### HLSL registers
 
-Writable bindings for textures and storage buffers are compute-only. Direct3D 11 graphics UAV binding is
-tracked in [#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program
-that declares a writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
-
-Direct3D 11 binds by register, and a program's HLSL names the registers slangc assigned, so a pipeline also
-checks that they agree with the engine's register rule (`D3D11RegisterScheme`): each kind takes the next
-register of its file in layout order, and set N's registers start after every register the layouts before it
-use. After the binding check passes, any binding whose bundled HLSL register differs from the register its
-position gives throws `ShaderValidationException` with reason `D3D11RegisterMismatch`, the program id as
-`Label`, and the first such `Set` and `Binding` in set then binding order. Compute refusals also carry
-`Stage`. Without the check the pipeline would bind the wrong resource with no error. Because the bindings
-match the layouts one to one, the rule gives each binding its rank in set then binding order among the
-bindings of its register file. Read-only textures and storage buffers share `t`, and writable textures and
-storage buffers share `u`.
+Writable bindings for textures and storage buffers are compute-only, tracked for graphics in
+[#490](https://github.com/APKiwiOrg/KhaozEngine/issues/490). The build refuses a graphics program that declares a
+writable binding with `ManifestInvalid`, `ProgramId` and `Parameter`.
 
 Use `pickPackedLane` for a runtime lane within a loaded vector, as in the point-light cluster header and slot
 tables and the water-volume words. FXC rejects runtime component indexing of a vector read from storage.
 
 slangc numbers each register file in declaration order, so a program declares each file's parameters in set
-then binding order. Parameters from different files may interleave freely. The test fixture
+then binding order. Read-only textures and storage buffers share `t`, and writable textures and storage buffers
+share `u`. Parameters from different files may interleave freely. The test fixture
 [`tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang`](../tools/KhaozEngine.ShaderBuild.Tests/Fixtures/sprite.slang)
 declares its set 1 buffer before its set 0 texture and sampler. The build step checks the rule and refuses a
-program that breaks it with `ManifestInvalid` naming the parameter, so only a bundle the build step did not
-write can meet the runtime refusal.
+program that breaks it with `ManifestInvalid` naming the parameter.
 
-### Direct3D 11 varyings
+### HLSL varyings
 
-A `.slang` program also follows the Direct3D 11 varying rules, because FXC matches input layouts by semantic
-and packs each stage's signature into registers. Direct3D 11 links the stages by register. A user
+A `.slang` program also follows the HLSL varying rules, because an HLSL compiler matches input layouts by
+semantic and packs each stage's signature into registers, and Direct3D links the stages by register. A user
 varying is a vertex input, vertex output or fragment input that is not a system value (`SV_`).
 
 - Every user varying carries the semantic `TEXCOORD<location>`, where the location is its Vulkan location.
-  The input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
+  An input layout names vertex location N `TEXCOORDN`, and slangc emits no semantic for a field that declares
   none, which FXC rejects.
 - The vertex output and the fragment input declare their user varyings in ascending location order. The same
   location then lands in the same register in both stages only when the fragment input declares all of the
@@ -1012,9 +986,8 @@ sampling coordinate from pixel position. This keeps `TEXCOORD0` live before `SV_
 fragment signature, matching the fullscreen vertex register order under FXC. The temporal resolve family
 uses vertex-index fullscreen entries and keeps fragment inputs specific to each pass.
 
-FXC runs only on Windows, so the build step checks all four rules on every program and refuses one that breaks
-any of them with `ManifestInvalid`, naming the entry point and the varying. Without the check a program that
-passes on macOS and Linux would fail only on Direct3D 11. The check reads the SPIR-V reflection, because
+The build step checks all four rules on every program and refuses one that breaks
+any of them with `ManifestInvalid`, naming the entry point and the varying. The check reads the SPIR-V reflection, because
 slangc's HLSL reflection numbers varyings in declaration order and ignores `vk::location`. slangc gives a
 system-value parameter no binding, so a bindingless `SV_Position` parameter counts as the vertex output or the
 fragment input by stage.
@@ -1030,7 +1003,7 @@ visibility into classification. Scaled grids use the combined depth and visibili
 
 A program's `fragmentTargetDefines` map selects fragment-only defines while building the bundle.
 Metal uses `KHAOZ_TEMPORAL_HALF` for narrow accumulation and `KHAOZ_TEMPORAL_CURRENT_LOADS` for
-the checked decision. Vulkan and Direct3D 11 use single precision and gather the current block.
+the checked decision. Vulkan uses single precision and gathers the current block.
 Both history blocks use gathers on all three targets. The build checks that target defines preserve
 the entry's resource and stage interfaces. Device creation uses the stored program for the selected
 backend. Temporal rendering no longer rewrites GLSL or invokes shader source or profile callbacks.
@@ -1051,15 +1024,6 @@ its square with `NoContraction` for history confidence. The lock release keeps i
 in the qualified fallback. The depth store uses integer texture loads, so its declared sampler keeps its
 layout slot even though the emitted fragment does not use it.
 
-The Windows FXC step compiles both stages of each active temporal capture role with the stored HLSL entry
-points and native optimized SM 5.0 settings. To capture the fragment listings, dispatch `cross-platform-gpu.yml`
-with `legs=direct3d11-native` and `dumpDxbc=true`. The capture fact fails after printing the listings so the
-test runner retains them. On that commit, run `scripts/recapture-taa-dxbc.py <run-id>` to preview the fixture
-changes, then use `--write` after inspecting them. Each active listing has a `.hlsl.sha256` companion for
-the exact fragment HLSL passed to FXC. Ordinary validation grades the bundled Vulkan and Metal stages as
-well as native FXC and the captured listings. Historical GLSL-based listings keep their `.glsl.sha256` companions in
-`KhaozEngine.Render.Tests/Fixtures/taa-visibility-dxbc`.
-
 The raw shader corpus retains its historical temporal GLSL rows. Current temporal stage hashes and binding
 layouts come from the Render3D bundle, which also supplies the renderer performance tooling's temporal identity.
 
@@ -1079,8 +1043,6 @@ A manifest program with `"vertexPreciseMath": true` uses precise arithmetic in i
 - Metal compiles the precise vertex stage with fast math off.
   Metal can still contract operations within an expression. Pulled coverage uses FMA with negative
   zero to round each product before its ordered additions. The fragment stage keeps fast math on.
-- Direct3D 11 compiles the precise vertex stage with the FXC `IeeeStrictness` flag. Pulled coverage also marks each product and sum `precise` so FXC preserves its
-  operation boundaries. The flag is part of that stage's cache key.
 
 ### Precise compute math
 
@@ -1094,8 +1056,6 @@ An omitted manifest flag keeps the default compile settings.
   `GpuShaderPolicyUnsupportedException`, reason `FloatControlsUnavailable` and stage `Compute`.
 - Metal compiles the bundled MSL with fast math off for a precise compute stage. It uses the stored
   entry point and canonical Metal binding table, with the workgroup dimensions from the bundle.
-- Direct3D 11 compiles the bundled HLSL at `cs_5_0` with FXC `IeeeStrictness` for a precise compute
-  stage. The effective flags partition both in-flight compilation and the DXBC cache.
 
 When the precise SPIR-V path encounters an invalid magic word, `ShaderValidationException` reports
 `SpirvMagicInvalid` with `Label`, `ActualMagic` and `ExpectedMagic`. An instruction that overruns the
@@ -1120,17 +1080,11 @@ setting for compute. The stage artifact stays
 Metal percent-escapes `%`, `,`, `=`, `;` and `|` inside bundle names in compiler flags. This preserves
 the ordinal program and variant pair even when a name contains a field or stage separator.
 
-On Direct3D 11 each stage's source digest is its bundled HLSL (`khaozengine.bundle-hlsl/1`), its artifact digest
-is the DXBC handed to the device, its entry point is the Slang entry point name, and the code-generation
-options are the FXC flags, profile and entry point with `frontend=khaozengine.shader-bundle/1`.
-A bundled compute pipeline records one `compute` stage with its program id, variant and X, Y and Z
-workgroup dimensions.
-
 The frontend marker identifies the compiled source route. The JSON envelope has its own format version.
 
 ### Factory request observation
 
-The managed Direct3D 11, Vulkan and Metal factories have an internal shader request observer for render
+The managed Vulkan and Metal factories have an internal shader request observer for render
 tests. Each compiled graphics or compute request goes through it once. Registration is scoped to the test and restored on exit. An active observer sees the
 backend, compile policy, program id and variant, and the entry point and digest
 of each target payload before the backend compiles, checks a cache or queues work. The observer is unset

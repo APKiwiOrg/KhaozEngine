@@ -3,8 +3,7 @@
 KhaozEngine's custom stack (Render2D / Render3D) runs on the engine's own graphics backends. Each desktop OS
 gets one, and the GPU golden-snapshot net verifies rendering on each one through a CI matrix. The
 Veldrid incumbent was removed in 18.0.0. The engine builds Slang shaders into bundles embedded in the
-owning assemblies. Vulkan consumes bundled SPIR-V, Metal compiles bundled MSL and Direct3D 11 compiles
-bundled HLSL with FXC. [Shader programs and loading](SHADERS.md) describes the shared contract.
+owning assemblies. Vulkan consumes bundled SPIR-V and Metal compiles bundled MSL. [Shader programs and loading](SHADERS.md) describes the shared contract.
 
 ## Equipment coverage verification boundary
 
@@ -13,7 +12,7 @@ from native acceptance. The free tooling suite `coverage` builds the outside-sol
 process tests with `KE_GPU_TESTS=0`, a nonempty executed inventory and zero skips. It supplies no native
 correctness or cost result.
 
-Native carry/publication checks require separately approved Metal, Direct3D 11 WARP and Vulkan units.
+Native carry/publication checks require separately approved Metal and Vulkan units.
 The Vulkan unit also requires synchronization validation of the cross-frame read of the previous output
 slot. That read remains open because hazard tracking resets at Begin. Headless scheduling tests do not
 prove it. G1 to G5 have accepted evidence, recorded in
@@ -41,23 +40,22 @@ Both backends are C++ in the `khaoz_native` library of `KhaozEngine.Native`, whi
 `NativeLibraryUnavailable`. The [native package README](../native/README.md#gpu-domain) describes the library.
 The managed Vulkan and Objective-C Metal providers stay in the packages as controls for the comparison suites.
 
-Direct3D 11 (`KhaozEngine.Gpu.D3D11`, `Direct3D11Native`, `.direct3d11-native.txt`) is a choice on Windows, by a
-stored preference or `KE_GRAPHICS_BACKEND=d3d11-native`. The retired member is `Direct3D11`, named by
-`KE_GRAPHICS_BACKEND=d3d11`, and the software rasterizer is WARP.
+Direct3D 11 was removed in 25.0.0. A stored Direct3D 11 choice or `KE_GRAPHICS_BACKEND=d3d11-native` starts the
+platform default with a warning, and naming a Direct3D 11 kind in code throws `GpuBackendRetiredException`. The
+way back is an engine version before 25.0.0 in the pin of the game.
 
 **Windows needs a graphics driver with Vulkan 1.3**, timeline semaphores, synchronization2 and dynamic
 rendering. Windows has no software Vulkan driver, so a PC without a driver from the maker of its GPU does not
-start, where Direct3D 11 ran on WARP. The engine does not fall back to Direct3D 11. The refusal reaches the
-game with a [reason to act on](../KhaozEngine.Gpu.Vulkan/README.md#refusals), and its text names the driver and
-the variable.
+start. The refusal reaches the game with a [reason to act on](../KhaozEngine.Gpu.Vulkan/README.md#refusals), and
+its text names what helps.
 
 Veldrid backends were retired in `18.0.0` after the OS probe switched to the engine's backends in `17.40.0`.
-Their four `GpuBackendKind` values (`Metal`, `Vulkan`, `Direct3D11`, `OpenGL`) remain in the append-only enum
-for saved preferences. An old environment token selects the corresponding current backend and warns.
+Their four `GpuBackendKind` values (`Metal`, `Vulkan`, `Direct3D11`, `OpenGL`) and `Direct3D11Native` remain in the
+append-only enum for saved preferences. An old environment token selects the corresponding current backend and warns.
 A stored preference reports `FallbackAfterFailure` so the game clears it. See "Retired backend members" below.
 
-**The three native backends stopped being opt-in in `18.0.0` too.** They ship in the `Game2D` and `Game3D`
-umbrellas now, all three of them whatever the build machine is, because `KhaozEngine.Gpu` builds no device of
+**The native backends are not opt-in.** They ship in the `Game2D` and `Game3D`
+umbrellas, both of them whatever the build machine is, because `KhaozEngine.Gpu` builds no device of
 its own any more: an umbrella carrying `Gpu` without a backend would carry a stack that cannot create a device.
 A foreign backend is inert (platform-guarded, its interop behind `NoInlining` bodies the JIT never compiles off
 its platform), and only the running platform's is REGISTERED.
@@ -65,7 +63,7 @@ its platform), and only the running platform's is REGISTERED.
 **Each backend has OWNED its own golden family since `17.41.0`**: it was a guest in the incumbent's family
 until then, which made its CI leg a verification of the incumbent's committed references on the incumbent's own
 rasterizer, and row 2 of the Veldrid removal
-([#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683)) promoted all three ahead of the delete. The three
+([#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683)) promoted them ahead of the delete. The
 families were seeded as byte-identical COPIES of the incumbent ones rather than baked, so the guest-era
 agreement between two implementations survives as committed bytes. The macOS row is the one whose rasterizer
 column reads "none": those are the only families baked on real hardware, and the only legs in this matrix where
@@ -73,10 +71,11 @@ a golden disagreement is about a GPU rather than about a software rasterizer.
 
 Backend selection is centralized in `KhaozEngine.Gpu.GpuBackendSelector`:
 
-- `Select()` reads the `KE_GRAPHICS_BACKEND` env override (`metal-native` / `vulkan-native` / `d3d11-native`,
-  case-insensitive, with `mtl-native`, `vk-native` and `direct3d11-native` as aliases), otherwise probes the OS
-  (macOS → `MetalNative`, Windows, Linux and others → `VulkanNative`). The four retired tokens
-  (`metal` / `vulkan` / `d3d11` / `direct3d11` / `gl` / `opengl`) still PARSE, and run the native successor.
+- `Select()` reads the `KE_GRAPHICS_BACKEND` env override (`metal-native` / `vulkan-native`,
+  case-insensitive, with `mtl-native` and `vk-native` as aliases), otherwise probes the OS
+  (macOS → `MetalNative`, Windows, Linux and others → `VulkanNative`). The retired tokens
+  (`metal` / `vulkan` / `d3d11` / `direct3d11` / `d3d11-native` / `direct3d11-native` / `gl` / `opengl`) still PARSE,
+  and run a live backend.
   There is exactly ONE default per platform
   since `18.0.0`, which is what makes the fallback guard in `GpuDeviceContext` a complete statement: the second
   map that used to sit beside the probe, `GpuBackendSelector.IncumbentFor(os)`, was deleted with the backend it
@@ -96,29 +95,26 @@ Backend selection is centralized in `KhaozEngine.Gpu.GpuBackendSelector`:
   so the golden tests need no SDL2. It takes no preference, and it falls back to the platform default when a
   provider-backed default fails (see below).
 
-## Retired backend members (18.0.0)
+## Retired backend members
 
-`Metal`, `Vulkan`, `Direct3D11` and `OpenGL` are retired tokens. `GpuBackendSelector.IsRetired` is the
-predicate, `NativeReplacementFor(kind, os)` is the map (`Metal` → `MetalNative`, `Vulkan` → `VulkanNative`,
-`Direct3D11` → `Direct3D11Native`, and `OpenGL` → the platform default, because the engine never had an OpenGL
-implementation and is not gaining one). They are NOT repointed at the native implementations, which is the
-tidy-looking move the removal design rules out by name: repointing would silently move every Windows tester's
-stored `Direct3D11` onto a different implementation with no rebuild signal and no player notice.
+`Metal`, `Vulkan`, `Direct3D11` and `OpenGL` were retired in 18.0.0 and `Direct3D11Native` in 25.0.0.
+`GpuBackendSelector.IsRetired` is the predicate, `NativeReplacementFor(kind, os)` is the map (`Metal` →
+`MetalNative`, `Vulkan` → `VulkanNative`, and both Direct3D 11 kinds and `OpenGL` → the platform default, because
+the engine has no implementation of those APIs).
 
 Three paths reach a retired member and each answers differently, on purpose:
 
-- **`KE_GRAPHICS_BACKEND=metal`** (or `vulkan`, `d3d11`, `direct3d11`, `gl`, `opengl`) runs the native
+- **`KE_GRAPHICS_BACKEND=metal`** (or any other retired token) runs the
   successor and WARNs, recording the retired member on `RequestedBackend`. Refusing the boot would turn every
   soak script, CI leg and shell alias in the fleet that still names one into a crash, for a variable whose
   whole purpose is to get a run going.
-- **A stored `UserPreference`** for a retired member self-heals to that API's own native backend, the same
+- **A stored `UserPreference`** for a retired member self-heals to its successor, the same
   `NativeReplacementFor` map the token takes, and reports `FallbackAfterFailure` with the retired member on
   `RequestedBackend`. That is the signal a consuming game already acts on, and acting on it clears the setting,
-  which is the only thing that gets the player off a dead choice permanently. On Windows a stored `Direct3D11`
-  therefore gives one start on Direct3D 11, and the next one runs Vulkan. It is rejected AHEAD of
+  which is the only thing that gets the player off a dead choice permanently. It is rejected AHEAD of
   `GpuBackendProviders.Require`, because `Require` throws by contract and a saved settings file must never be
   able to make the engine throw at boot. Where the replacement has no package on this OS (a stored
-  `Direct3D11` on a Mac), creation falls back to the platform default and warns rather than throwing.
+  `Vulkan` on a Mac), creation falls back to the platform default and warns rather than throwing.
 - **Naming one in code**, through `GpuDeviceContext.CreateForWindow` / `CreateHeadless` with an explicit
   selection, throws `GpuBackendRetiredException`, naming the retirement and the native to use. A caller that
   named one in source is a caller that has to be edited. `GpuBackendProviders.Require` throws the same
@@ -126,7 +122,7 @@ Three paths reach a retired member and each answers differently, on purpose:
   rather than about a package that no longer exists.
 
 `GpuBackendSelector.SupportedBackends()` never offers a retired member, so a settings dropdown built from it
-cannot hand a player a new dead preference. `IsBackendSupported` answers false for all four.
+cannot hand a player a new dead preference. `IsBackendSupported` answers false for each of them.
 
 ### When the chosen backend cannot start (17.23.0)
 
@@ -136,8 +132,7 @@ caused it lives inside the client that then will not start. Two mechanisms, and 
 - **`GpuBackendSelector.IsBackendSupported` / `SupportedBackends()`** are a FUNCTIONAL probe, not a guess: the
   question is routed to the backend's own registered provider. The C++ Vulkan and Metal backends open a whole
   device to answer, so ask before the frame loop starts. A game's settings UI must
-  offer only what `SupportedBackends()` returns. On Windows it lists Direct3D 11 only when that provider is
-  registered, which an ordinary start does only for a stored or pinned choice. A result is cached against the provider that produced it, so it
+  offer only what `SupportedBackends()` returns. A result is cached against the provider that produced it, so it
   lasts the process lifetime and is re-probed when a different provider instance is registered for that
   backend. No RETIRED member
   is ever reported supported, `OpenGL` included, so a dropdown built from this list cannot hand a player a new
@@ -164,7 +159,7 @@ caused it lives inside the client that then will not start. Two mechanisms, and 
   the same for a headless host.
 - **`CreateHeadless()` falls back as well since 17.40.0**, in both of the ways a request can fail: the
   unregistered provider above, and a REGISTERED provider that refuses this machine. A pinned backend propagates
-  everything on that path too, which is what keeps each of the three legs below capturing goldens under the name
+  everything on that path too, which is what keeps each of the legs below capturing goldens under the name
   it pinned.
 
 The fallback is REPORTED, never repaired: `Source` becomes `FallbackAfterFailure`, `Backend` is what actually
@@ -182,32 +177,19 @@ and `FallbackFailure` preserve both attempts.
 A RETIRED member never reaches any of this. It is answered before the provider registry: as an env token by
 the redirect, as a stored preference by the self-heal, and in code by `GpuBackendRetiredException`.
 
-On Direct3D11 there is a second line worth reading before anything else, added in 17.22.0. `GpuDeviceContext`
-logs the driver's `D3D11_FEATURE_DATA_THREADING` (`GpuThreadingCaps`, also on `GpuDeviceContext.ThreadingCaps` /
-`AppWindow.ThreadingCaps`) and WARNs when `DriverCommandLists` is FALSE. That case means the driver cannot build
-deferred-context command lists, so the D3D11 runtime emulates them in software and pays a fixed cost per recorded
-command. It is a plausible explanation for a Windows box being many times slower than the same hardware on
-Vulkan, and it is invisible without this line. Null on every other backend and off Windows, which is why the line
-only appears on D3D11.
-
-17.24.0 adds two more lines under the same backend line. `GPU adapter: <name>` is logged on EVERY backend (on
-Direct3D11 it is exactly the DXGI adapter description), reachable as `GpuDeviceContext.AdapterDescription` /
-`AppWindow.AdapterDescription`. On Windows the engine also scans the process's loaded modules against a list of
-known overlay and capture injectors (`GpuInjectedModules`, on `GpuDeviceContext.InjectedModules` /
-`AppWindow.InjectedModules`) and WARNs on any match, because that software hooks Direct3D and causes stutter,
-corrupted frames, and driver crashes that read as engine bugs. That scan is gated on Windows rather than on the
-backend, so a Windows Vulkan session logs it too. A null result means the scan never ran and is deliberately
-distinct from an empty one, which means it ran and found nothing.
-
-For chasing a Direct3D11 threading stall specifically, `KE_D3D11_PREVENT_THREADING_OPTIMIZATIONS=1` adds
-`D3D11_CREATE_DEVICE_PREVENT_INTERNAL_THREADING_OPTIMIZATIONS` at device creation and logs an INFO line proving
-it was on. It is a probe, not a fix: it can cost performance, so it is off by default.
+`GPU adapter: <name>` is logged under the backend line on every backend, and is reachable as
+`GpuDeviceContext.AdapterDescription` / `AppWindow.AdapterDescription`. On Windows the engine also scans the
+process's loaded modules against a list of known overlay and capture injectors (`GpuInjectedModules`, on
+`GpuDeviceContext.InjectedModules` / `AppWindow.InjectedModules`) and WARNs on any match, because that software
+hooks the graphics API and causes stutter, corrupted frames, and driver crashes that read as engine bugs. A null
+result means the scan never ran and is deliberately distinct from an empty one, which means it ran and found
+nothing.
 
 ## Backend-aware goldens
 
 `GoldenCompare.GoldenPath(name)` resolves `KhaozEngine.Render.Tests/Gpu/goldens/<name>.<backend>.txt` where
 `<backend>` = `GoldenCompare.GoldenBackendToken(GpuBackendSelector.Select())`. Each rendering API has its own
-reference grid because a software rasterizer (lavapipe, WARP) does not match Apple Metal pixel-for-pixel.
+reference grid because a software rasterizer (lavapipe) does not match Apple Metal pixel-for-pixel.
 Per-backend goldens absorb that while still catching region-scale regressions: a pass that stops drawing, a wrong
 sampler address mode or texture slot, a broken shader (coarse 32×18 grid, per-channel tolerance of 0.01, see
 "Tolerance and rebakes" below). They do not see sparse, thin or low-contrast detail or intermediate targets, as
@@ -216,25 +198,13 @@ measured in section 3 of [GOLDEN-TEST-AUDIT-2026-09-23.md](design/GOLDEN-TEST-AU
 The textured mesh golden also has a companion that checks bundled shader routing on the same scene
 and uses the same backend and reference grid. [Factory request observation](SHADERS.md#factory-request-observation)
 
-**THREE FAMILIES SINCE `18.0.0`.** The token is a mapping rather than the enum name, and it has been through
-two moves. Until `17.41.0` it mapped seven kinds onto four families: `GpuBackendKind.Direct3D11Native` resolved
-to `direct3d11`, `VulkanNative` to `vulkan` and `MetalNative` to `metal`, so each native backend was held to
-the incumbent's already-committed references, unmodified, on the same rasterizer at the same tolerance. That
-was the strongest free proof a native port had. Row 2 of the Veldrid removal
-([#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683)) ended it, because the incumbents that owned those
-families were being deleted and a family whose owner is gone is a set of references nothing may ever re-bake.
-Row 4 then deleted the four incumbent families outright with the backend
-([#687](https://github.com/APKiwiOrg/KhaozEngine/issues/687)). What is left is one family per live backend,
-named after it and spelled the way `KE_GRAPHICS_BACKEND` accepts it, hyphen included: `metal-native`,
-`vulkan-native`, `direct3d11-native`. A RETIRED member has no family, and cannot acquire one, because it
-resolves to its native successor before any golden path is built.
+**TWO FAMILIES.** There is one family per live backend, named after it and spelled the way
+`KE_GRAPHICS_BACKEND` accepts it, hyphen included: `metal-native` and `vulkan-native`. The token is a mapping
+rather than the enum name. A RETIRED member has no family, and cannot acquire one, because it resolves to a live
+backend before any golden path is built.
 
-**What was lost is what happens NEXT, not what is committed.** The three native families were seeded as
-byte-identical COPIES of the incumbent ones rather than baked, and `GoldenFamilyCopyGoldenTests` asserted the
-copy cell for cell over all 120 grids until row 4 deleted it with the families it read, so every guest-era
-green run is still exactly what the committed bytes record. From `17.41.0` on, though, a native family is a
-reference only its own producer has ever agreed with, and its value is regression detection rather than
-correctness evidence.
+**A family is a reference only its own producer has agreed with**, so its value is regression detection rather
+than correctness evidence.
 
 `KE_UPDATE_GOLDENS` still REFUSES to write when the running backend does not OWN its family, unless
 `KE_GOLDEN_FAMILY_OVERRIDE=1` says the shared family is being moved on purpose. **No live backend trips that
@@ -246,17 +216,16 @@ have compared against.
 **The two Metal paths that used to move together are one path now.** They were held to the same grids until
 `17.41.0`, so a behavioural change to either was a change to the other's reference, and then to two families
 holding identical bytes. `17.39.0` is the worked example from that era: `GpuRasterizerState.DepthClipEnabled`
-was read by Direct3D 11 and Vulkan and by neither Metal path, both of which derived the clip mode from the
+was read by the other APIs and by neither Metal path, both of which derived the clip mode from the
 depth test instead ([#598](https://github.com/APKiwiOrg/KhaozEngine/issues/598)), and the repair shipped as the
 vendored Veldrid fork's `4.9.104` plus the matching `KhaozEngine.Gpu.Metal` change in one release. Fixing only
 the native one would have reddened the native leg against grids the incumbent baked.
 `DepthClipModeGpuTests` is the row that holds the contract, and it is backend-agnostic on purpose so every leg
 asserts it rather than one.
 
-The Metal goldens (`scene2d.metal-native.txt`, `scene3d.metal-native.txt`, baked on a real Apple GPU), the
-Direct3D11 goldens (`scene2d.direct3d11-native.txt`, `scene3d.direct3d11-native.txt`, baked on WARP) and the
-Vulkan goldens (`scene2d.vulkan-native.txt`, `scene3d.vulkan-native.txt`, baked on lavapipe) are all committed
-and verified on every macOS / Windows / Linux run respectively.
+The Metal goldens (`scene2d.metal-native.txt`, `scene3d.metal-native.txt`, baked on a real Apple GPU) and the
+Vulkan goldens (`scene2d.vulkan-native.txt`, `scene3d.vulkan-native.txt`, baked on lavapipe) are committed and
+verified on every macOS, Linux and Windows run.
 
 The 2D golden loads a libre font bundled in the test project (`KhaozEngine.Render.Tests/Assets/Roboto-Regular.ttf`,
 Apache-2.0) rather than an OS system-font path, so its glyph input is identical on every runner.
@@ -274,7 +243,7 @@ The engine's committed-grid compare fails on any cell channel that moves by more
 `GoldenCompare.Tolerance`, 0.01. It does not inherit `GoldenGrid.DefaultTolerance` (0.06), which stays the
 consumer default games golden-test their own scenes with. The value is measured in
 [GOLDEN-TEST-AUDIT-2026-09-23.md](design/GOLDEN-TEST-AUDIT-2026-09-23.md) sections 2 and 6. Same-backend
-captures are bit-identical from run to run on all three legs, real Metal matches the hosted Metal leg pixel for
+captures are bit-identical from run to run on every leg, real Metal matches the hosted Metal leg pixel for
 pixel, and every committed grid reproduced within 0.0005 at the audit. At 0.06 six measured feature deletions
 still passed (the starfield, the debug ring, the edge outline, bloom, MSAA and the cascade blend band). At 0.01
 five of the six fail.
@@ -305,7 +274,7 @@ leg and the default filter. It refuses combined coverage inputs, `all`, free-for
 refs and attempts after one. This mode uses GitHub's hosted runners exclusively.
 
 The dispatch-only workflow uses GitHub's T4 larger runners, `gpu-t4-linux` for Linux Vulkan and
-`gpu-t4-windows` for Windows Direct3D 11 and Vulkan. The organization runner group `gpu-bench` admits this
+`gpu-t4-windows` for Windows Vulkan. The organization runner group `gpu-bench` admits this
 workflow on main only. A machine.dev on-demand T4 offers the same GPU at about a third of the Linux rate.
 Its g4dn.xlarge has 16 GB of RAM, and before [#1912](https://github.com/APKiwiOrg/KhaozEngine/issues/1912) a v1
 full unit's test process grew to about 14.6 GB, so the kernel killed both Linux full attempts there (runs
@@ -332,8 +301,8 @@ the existing pinned PowerShell bootstrap, GRID setup, NVIDIA adapter selection a
 
 The paid presets are `pilot`, `full` and `water-optics-v2`. The v2 campaign uses the full T4 runner
 caps: `gpu-t4-linux` for `linux-vulkan` with 35 job minutes, or `gpu-t4-windows` for
-`windows-d3d11` with 50. Both require the 1,095 MHz clock and emit the `performance` execution class.
-Windows Vulkan refuses v2 admission. Before any paid runner is allocated, the trusted `legs` job
+`windows-vulkan` with 50. Both require the 1,095 MHz clock and emit the `performance` execution class.
+Before any paid runner is allocated, the trusted `legs` job
 reads manifests with exact property names, no duplicate fields or null array entries, and exact integer
 or decimal numbers. A field table verified against the managed record constructors checks every
 object's complete field set, value kinds and nullability, including record arrays and the string-valued
@@ -348,7 +317,8 @@ or steady frame limits and a UTF-8 byte order mark all refuse before the separat
 That step requires successful admission, so no paid runner is allocated on a refusal. The subsequent
 free `renderer-tooling-validation` job runs the complete outside-solution tooling suite at both immutable
 requested and trusted SHAs, deduplicating equal refs, on `ubuntu-26.04`, `windows-latest` and `macos-26`.
-It also requires the one FFT bound correctness fact to pass without a skip on lavapipe, WARP and Metal.
+It also requires the one FFT bound correctness fact to pass without a skip on lavapipe and Metal. The Windows row
+stays headless.
 `renderer-bench` needs both free jobs to succeed before its matrix can allocate. A failed, skipped or
 cancelled tooling gate blocks it, and the first-attempt condition still refuses reruns. The generic
 `bench` job keeps only its existing `legs` prerequisite. This free validation is separate from the
@@ -385,8 +355,7 @@ temporal and water variants, generated visibility exports, backend-selected chec
 programs, plus the frozen outdoors recipe's specialized FFT kernels and controls.
 The deterministic name-ordered hashes are retained in `shader-sources.json`.
 Cold inspection checks the selected native vendor `0x10de`, device `0x1eb8`, software-adapter flag,
-driver, recording mode and timestamp capability. D3D11 uses one cold two-query calibration
-submission, with no scene frame and no retry. Vulkan reads the selected device's timestamp limits
+driver, recording mode and timestamp capability. Vulkan reads the selected device's timestamp limits
 and pipeline-cache identity. A disabled or unavailable cache identity refuses admission.
 Layouts are frozen on inert headless devices, with no extra native discovery frames.
 Cold ocean setup records, submits and drains its prepared compute work before warm-up, without
@@ -447,13 +416,13 @@ validity, manifest/workload/authorization/workflow hashes, run ID, attempt, back
 IDs. The typed publication owner verifies the provisional directory before completion and stamps only its two reserved accounting slots. The trusted workflow then calls the same managed directory verifier on the stamped files. An `always()`
 upload preserves partial reports, exact manifest bytes, admission facts, frozen layouts, shader source
 hashes, control definitions, per-block work models and host telemetry, including failures.
-The production unit captures construction, disposes production, then performs bounded cold replay and reads before registered-file publication. All use the original coldStart and deadline. Byte parsing alone cannot certify sidecar integrity. D3D11 and Metal now implement optional backend diagnostics, but these
+The production unit captures construction, disposes production, then performs bounded cold replay and reads before registered-file publication. All use the original coldStart and deadline. Byte parsing alone cannot certify sidecar integrity. Vulkan and Metal implement optional backend diagnostics, but these
 interfaces alone do not establish native compiler retention or achieved occupancy. See the
 [backend evidence boundary](RENDERER-PERFORMANCE.md#cold-backend-evidence).
 
 Implementation ships no executable approval manifest and authorizes no dispatch or measurement.
 Task 15 must reconcile and review integration, obtain each precise pilot approval, verify native
-control output and compiler retention including Windows FXC, inspect clocks and marker perturbation,
+control output and compiler retention, inspect clocks and marker perturbation,
 confirm complete counts and End-tail ownership, check native artifact sizes under the 256 MiB cap,
 and record actual billed minutes. It must review the cold ocean recording, submission and drain as
 startup work and deadline cost. Review the production skipped-transient-row callbacks and their native
@@ -468,18 +437,16 @@ The v1 `rehearsal`, `rehearsal-full` and `rehearsal-controls` presets and both w
 use the same `gpu-hosted-bench.yml` and one fixed `Measure_authorized_unit` fact. The
 [renderer reference](RENDERER-PERFORMANCE.md#software-correctness-rehearsal) owns their exact schedules,
 separate limits, non-promotion reason, diagnostic drift and evidence boundary. The trusted selector
-admits only these standard hosted software mappings for each admitted schedule and leg:
+admits only this standard hosted software mapping for each admitted schedule and leg:
 
 | Leg | Pinned runner image family | Backend selector | Adapter policy | Device selection |
 | --- | --- | --- | --- | --- |
 | `linux-vulkan` | `ubuntu-24.04` | `vulkan-native` | `mesa-lavapipe-software` | `KE_VULKAN_DEVICE=llvmpipe` |
-| `windows-d3d11` | `windows-2025-vs2026` | `direct3d11-native` | `microsoft-warp-software` | `KE_D3D11_ADAPTER=warp` |
 
-The v1 rehearsals admit both mappings. `rehearsal-water-optics-v2` admits only Linux lavapipe, and
-`rehearsal-water-optics-v2-single` admits only Windows D3D11 WARP for one iteration. Both v2
-rehearsals emit `rehearsal`, require a null graphics clock, and retain the full rehearsal limits of
-19,800 unit seconds and 350 job minutes. Their budgets and campaign maximums remain exactly zero. The
-[water optics contract](RENDERER-PERFORMANCE.md#water-optics-campaign) owns their separate frame counts.
+`rehearsal-water-optics-v2` and `rehearsal-water-optics-v3` emit `rehearsal`, require a null graphics clock, and
+retain the full rehearsal limits of 19,800 unit seconds and 350 job minutes. Their budgets and campaign maximums
+remain exactly zero. The [water optics contract](RENDERER-PERFORMANCE.md#water-optics-campaign) owns their separate
+frame counts.
 
 `windows-vulkan` has no software rehearsal class. Paid presets retain their T4 runner labels,
 NVIDIA ICD mapping and strict promotion verdict. Software rehearsals use the runner image family as
@@ -504,13 +471,12 @@ keep their existing steady limit. Neither the unit deadline nor the hosted job c
 
 The trusted checkout repeats authorization on the selected host. The isolated checksum-pinned SDK,
 exact runtime/environment admission, Release builds, production workloads, compiler replay,
-publication and always-on upload are shared with performance execution. Windows WARP skips GRID
-bootstrap and uses the same pinned Windows SDK ZIP. Its Vulkan device selector is empty. Validation
-layers remain off on both software legs.
+publication and always-on upload are shared with performance execution. Validation
+layers remain off on the software leg.
 
 Linux rehearsal installs Mesa Vulkan and looks up `/lvp_icd[^/]*\.json$` in
 `dpkg -L mesa-vulkan-drivers`, failing if absent. Both `VK_DRIVER_FILES` and `VK_ICD_FILENAMES` point
-at that discovered file, and `KE_VULKAN_REQUIRED=1` requires Vulkan. The D3D adapter variable is empty.
+at that discovered file, and `KE_VULKAN_REQUIRED=1` requires Vulkan.
 The approved runtime map includes those effective values and the isolated .NET host/root values.
 The observed standard Ubuntu map also includes `DOTNET_MULTILEVEL_LOOKUP=0`, `DOTNET_NOLOGO=1` and
 `DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1`, which the T4 partner image lacked.
@@ -524,7 +490,7 @@ standard-image maps do not establish partner-image inheritance. Any image,
 SDK-root or ICD path drift requires corrected approval rather than ignored environment entries.
 
 The trusted `VerifyRehearsal` mode accepts only the approved software leg and requires one passed
-test with zero skips, completed publication, actual software Vulkan or D3D11 identity, Complete
+test with zero skips, completed publication, actual software Vulkan identity, Complete
 compiler collection, the fixed sole non-promotion reason and managed directory certification.
 `Verify` retains the paid promotion and native T4 requirements and refuses every rehearsal report.
 The all-controls preset uses this same matrix, fixed fact, native control workloads, managed verifier
@@ -680,12 +646,11 @@ independent of ordinary Product CI test outcomes. They use the current run's RID
 builds them and verified retained parts when Scope finds them. Each leg attests the image loaded by
 its Jolt canary, including the producer attempt and upload digest. Every standalone job on the Vulkan or Metal
 backend reuses a retained stage of a Product CI run for the same `native/` tree, kept for seven days, and fails
-without one. Only the Direct3D 11 and FXC jobs may build a world-data library on the test runner instead, because
-that library has no GPU domain. The same rule holds for the sync workflow and the Vulkan legs of the hosted bench.
+without one. The same rule holds for the sync workflow and the Vulkan legs of the hosted bench.
 Provider comparisons record their own receipts.
 
 The Sunday 18:00 UTC schedule still runs all legs in full, including both Vulkan validation
-tiers and Direct3D 11. The standalone workflow calls the Vulkan sync validation workflow when that tier is
+tiers and the managed renderer row. The standalone workflow calls the Vulkan sync validation workflow when that tier is
 selected. PRs instantiate only the matrix on the stock providers, which contributes to the Product CI verdict.
 
 ### Native 3D renderer checks
@@ -1389,11 +1354,6 @@ a seat. The bundled GLFW crashes during startup on compositors without one. Wayl
 only the Wayland socket. With an X display beside it the SDL host would take X11, because Weston offers no window frames.
 [GLFW issue #2517](https://github.com/glfw/glfw/issues/2517)
 
-Direct3D 11 on an SDL window has hosted evidence only. The `Direct3D11_follows_an_SDL_window_through_its_life` replay
-shows and resizes such a window, takes it through both fullscreen modes, minimizes and restores it, and waits for a
-shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
-that the job log names. No packed window cell and no hardware run covers this pair.
-
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
 and pinned driver. A local diagnostic build can exercise the same path. Qualification requires the verified stage.
@@ -1479,7 +1439,7 @@ process from the packaged feed. Gate 3 requires them by the names below.
 | --- | --- |
 | Unsupported runtime on `linux-musl-x64`, through both the Vulkan wrapper and the native gate | `refusals/unsupported-rid` |
 | X11 window on a loader without a driver | `refusals/missing-driver-window` |
-| Windows session where only Direct3D 11 opens, with its WARP control | `refusals/d3d11-only` |
+| Windows session where only Direct3D 11 opens, with its WARP control device | `refusals/d3d11-only` |
 | Adapter that opens headlessly and refuses X11 presentation, with per-adapter findings | `refusals/presentation-refused` |
 | Vulkan window on Win32, X11 or Wayland with armed validation and zero errors | `window/win32-*` and `window/linux-*` |
 
@@ -1683,11 +1643,6 @@ The NativeAOT cells treat trim and AOT diagnostics as errors. The C++ Vulkan and
 backends use source-generated JSON for their graphics pipeline witnesses in both modes. The Vulkan
 backend reads pipeline compiler reports through the same source-generated context.
 
-Known gap: the stock start is not qualified under NativeAOT on Windows. Direct3D 11 is reachable from a
-stock start there, and six Vortice generics behind it are not trim safe. The win-x64 NativeAOT cell is
-published without the stock start, and the gate lists the gap in its result. No game publishes that
-way. The gap ends when the Direct3D 11 backend is removed.
-
 Vulkan headless cells request `On` (`KE_VULKAN_VALIDATION=1`). The receipt compares the
 parsed mode with the device diagnostic configuration and checks arming and errors separately.
 The packed window cells request synchronization validation. Product CI requests `Sync`
@@ -1732,7 +1687,8 @@ the display and the SHA-256 digests of the fixture, ICD manifest and driver. A m
 profile blocks qualification. Successful window jobs use their own unmodified drivers.
 
 A fresh Windows runner leaves system Vulkan discovery intact.
-In the same session a pinned Direct3D 11 WARP control must succeed, then the pinned C++ Vulkan
+In the same session the probe creates one Direct3D 11 device on WARP with a plain `D3D11CreateDevice` call, which
+must succeed, then the pinned C++ Vulkan
 backend must refuse with a specific unsupported requirement, zero physical devices or
 an identified set of rejected adapters. A machine that opens Vulkan cannot qualify this
 case. Neither a separate WARP job nor the hardware player verdict can replace it.
@@ -2056,7 +2012,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP and Windows Vulkan rows. |
+| `all` | Set `bake=false`, `renderer=managed`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract and Windows Vulkan rows. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
 | `vulkan-window-system-probe` | Require both providers on all six profiles with verified stages and present fences. |
@@ -2151,7 +2107,7 @@ rosters against discovery, TRX and device records. An injected validation error 
 under its fixture purpose. Any extra error fails. Matched failures and approved provider
 skips remain visible on the differential routes. The packed golden verdict is separate.
 For each Windows scene, the collector bounds the channel difference between the frozen
-Vulkan grid and the live WARP render. It adds the observed worst WARP delta from its
+Vulkan grid and the committed `metal-native` grid. It adds the observed worst Metal delta from its
 committed grid to the largest distance between that grid and the frozen Vulkan grid,
 plus 0.0001 for the two four-decimal roundings. Every bound must fit the separate 0.20
 portability limit. The 0.01 per-backend checks remain in force.
@@ -2217,8 +2173,8 @@ Filtered dispatches retain detailed output from passing tests on every leg in th
 Leave it empty for release verification and the standard full-suite policy. The filter is passed through
 a quoted environment value, never interpolated into shell source.
 
-The matrix has four legs. `metal-native`, `direct3d11-native` and `vulkan-native` each own the golden family
-named after them. The fourth is described next.
+The matrix has four legs. `metal-native` and `vulkan-native` each own the golden family named after them. The
+other two are described next.
 
 #### Windows Vulkan leg
 
@@ -2229,9 +2185,9 @@ would prove a different binary.
 
 It is the Windows leg of the landing path. Pull requests, merge groups and selected pushes run its golden
 subset in one job, the weekly schedule and a dispatch its full suite. The `fullSuite` column of the leg table
-in the workflow decides that for each leg. `scheduled` is this shape. `weekly`, the word of Direct3D 11, keeps a
+in the workflow decides that for each leg. `scheduled` is this shape. `weekly`, the word of the managed renderer row, keeps a
 leg off pull requests, merge groups and pushes. The planner gives the cache saves to the first Windows leg the
-trigger runs. FXC validation has [its own job](#fxc-shader-validation).
+trigger runs.
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
@@ -2244,7 +2200,7 @@ Three cases of `TemporalEntryIdentityGpuTests` are skipped by name on this drive
 entry points further apart than the software rule measured on Linux lavapipe allows, with equal values on both
 providers. The skip is bound to the compiler version in the device name, so the cases run again when the pin
 moves. The roster approves these three cases with their arguments on Windows with that compiler, and nothing
-else. The Linux Vulkan leg runs them under that rule. The Metal and Direct3D 11 legs compare them bit for
+else. The Linux Vulkan leg runs them under that rule. The Metal leg compares them bit for
 bit. Lavapipe 25.3.3 fails the same three with the same values.
 
 When a test fails on this leg, dispatch it with `vulkanImplementation=both` and a `renderTestFilter`. The two
@@ -2265,17 +2221,20 @@ The leg verifies the committed `vulkan-native` goldens, which the Linux leg bake
 a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
 and on the [headless Windows route](#dedicated-hosted-headless-qualification).
 
-#### FXC shader validation
+#### Managed renderer row
 
-`windows-latest / FXC shader validation` compiles the shipped Direct3D 11 programs with FXC and checks the
-Vortice struct sizes. It opens no device, so it does not belong to one backend leg. The job runs whenever a
-Windows leg runs, beside it and not before or after it. The Windows full suites leave its test classes out, so
-the weekly run compiles them once. `fxc-filter` in `scripts/gpu-test-shards.py` holds the selection.
+`legs=managed-vulkan-native` runs the whole suite of the Linux Vulkan leg with `KE_RENDERER=managed`, in jobs named
+`ubuntu-latest / vulkan-native-managed-renderer / <shard>`. It is the one full suite that pins the managed 3D
+renderer, and it stays while that renderer does. It takes the Linux leg's runner, lavapipe, strict validation,
+serialisation and shard tables on the stock provider. The `weekly` tier keeps it off pull requests, merge groups and
+pushes. It verifies the `vulkan-native` goldens and never writes them, so a bake dispatch leaves it out, and so does
+a dispatch that picks a provider. The planner adds no `sync` row or receipt for it, and its `full suite` check is its
+own.
 
 #### Trying the landing shape
 
 `planFor=pull_request` or `planFor=merge_group` makes a dispatch plan the jobs that trigger would get, golden
-subset, parallel tests and FXC job included. It takes no other provider, renderer, filter or bake. The run is a
+subset and parallel tests included. It takes no other provider, renderer, filter or bake. The run is a
 trial. It writes no full qualification record, and the Gate 3 collector finds none of the full-suite jobs in it.
 
 #### Shards and tiers
@@ -2287,7 +2246,7 @@ and xUnit collection concurrency to one. Metal and reduced-selection paths retai
 The Windows full tier never runs `KhaozEngine.Render.Tests` beside another test assembly. Sharded (below), it
 runs in its own jobs. Unsharded, which is a bake dispatch, the job runs the solution without
 `KhaozEngine.Render.Tests` first, retaining parallel execution among those assemblies, then runs `Render.Tests`
-alone. WARP saturates the hosted runner's CPUs and can starve
+alone. A software rasterizer saturates the hosted runner's CPUs and can starve
 loopback HTTP and MCP hosts that run alongside it
 ([#1396](https://github.com/APKiwiOrg/KhaozEngine/issues/1396),
 [#720](https://github.com/APKiwiOrg/KhaozEngine/issues/720)). The non-render solution is derived from the current
@@ -2296,8 +2255,7 @@ the job, and both retain the trx logger, blame sequence files and combined suite
 
 **Every leg's full suite is sharded across hosted runners
 ([#1438](https://github.com/APKiwiOrg/KhaozEngine/issues/1438)).** On one runner each, `vulkan-native` took 2h40m
-in run `38991082421` (2h15m of it in `Render.Tests`) and `direct3d11-native` spent 46 minutes in `Render.Tests`
-alone in run `39010325116`. The pre-tag release gate dispatches this workflow, so the slowest job sets the release
+in run `38991082421` (2h15m of it in `Render.Tests`). The pre-tag release gate dispatches this workflow, so the slowest job sets the release
 time. Every full leg shards on `schedule` and `workflow_dispatch` when the run neither bakes nor sets
 `renderTestFilter`. A merge group shards Metal only, and a merge group that reuses a PR run runs only those Metal
 shards. A selected push without queue coverage runs the full Metal
@@ -2321,16 +2279,10 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   `KhaozEngine.Movement.Tests`. Their assemblies took 8.55 and 8.03 of the serial non-Render suite's 15.25 and
   14.99 minutes in runs `39039926687` and `39072468288`, whose `rest` jobs reached 20m03s and 20m00s.
   The generated `rest` solution excludes those projects.
-  On Direct3D 11 it runs only `KhaozEngine.Catalog.Tests`. The Windows `rest` job took 14m24s and 18m55s in those
-  runs, then 22m54s in the Windows-only control `39074411898`. Catalog.Tests took 16.30 minutes there against
-  13.01 for MapEditor.Tests. Isolating the longest assembly gives it its own host, while every other Windows
-  test project defaults to `rest`. The unsharded Windows isolation pass still includes every non-Render project.
-- `projects-2` on Direct3D 11 runs `KhaozEngine.MapEditor.Tests` and `KhaozEngine.Server.Tests`. With one assembly
-  at a time, Windows `rest` took 20.0 test-minutes in run `39085526893`, 5.68 of them MapEditor.Tests and 5.32
-  Server.Tests, so those two move out and leave about 9 minutes on `rest`.
+  
 - `render-1` to `render-N` each run one slice of `KhaozEngine.Render.Tests`. Each backend has its own slice
   table in `scripts/gpu-test-shards.py`, because the rasterizers disagree about what is expensive:
-  `metal-native` has 2 slices, `direct3d11-native` 3, `vulkan-native` 11 and `windows-vulkan-native` 9. The
+  `metal-native` has 2 slices, `vulkan-native` and the managed renderer row 11 and `windows-vulkan-native` 9. The
   [headless Windows route](#dedicated-hosted-headless-qualification) has 13.
   Every table is an ordered first-match
   partition over `FullyQualifiedName`: a test belongs to the first slice whose rules match it, and the last slice
@@ -2350,7 +2302,7 @@ suite in one job. A selected pull request runs one golden job per backend. Each 
   starts a class only as one of the runner's 3 workers frees, the longer half of the chain started 10 minutes
   in, and the named collections run one at a time after every parallel class. The halves are now 15 and 14.5
   minutes and `render-1` also takes the `TemporalD` and `TemporalE` classes, for an estimated 22 and 23 test
-  minutes at the median class order. The Direct3D 11 slices stayed under that run's `rest` job and are unchanged.
+  minutes at the median class order. 
   `ShadowCascadeCullPerfGpuTests.A_small_caster_fixture_draws_fewer_instances_with_culling` now uses a
   small near/far fixture and fixed draw-count observations. It runs in Windows' catch-all `render-4` and
   Vulkan's S-prefix `render-9`. Its dedicated Windows `render-1` and Vulkan `render-2` slices are removed,
@@ -2376,8 +2328,8 @@ caches. PR runs restore the entry `main` saved. The
 [measurement record](verification/2026-10-18-gpu-shard-build-cost-1472.md) compares scoped builds with per-OS
 output sharing.
 
-So a default-input dispatch expands to 4 Metal, 6 Direct3D 11, 13 Linux Vulkan and 10 Windows Vulkan jobs
-plus the `sync` job and the FXC job.
+So a default-input dispatch expands to 4 Metal, 13 Linux Vulkan, 10 Windows Vulkan and 13 managed renderer jobs
+plus the `sync` job.
 The org shares five concurrent hosted macOS slots
 ([GitHub Actions limits](https://docs.github.com/en/actions/reference/limits)). Sharding the complete Metal
 suite in the merge queue shortens the estimated landing critical path from about 145 to 108 minutes.
@@ -2398,7 +2350,8 @@ The suite each leg runs is split by trigger, from measured hosted-runner cost
 (`KE_GPU_TESTS=1`, `fail-fast: false`).
 
 Metal uses the `landing` tier. Both Vulkan legs use the `scheduled` tier because full software-rendered
-suites spend much of their time compiling pipelines. Direct3D 11 uses the `weekly` tier. On selected pull requests the three jobs use
+suites spend much of their time compiling pipelines. The managed renderer row uses the `weekly` tier. On selected
+pull requests the three jobs use
 the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens,
 `FoliageGpuTests` and the managed bloom check
 `BloomGpuTests.Bloom_reads_the_current_frame_before_mip_filtered_downscale`.
@@ -2538,22 +2491,7 @@ the reduced selection from [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), whi
   verbosity on exactly the runs that arm one, which is every run of this leg. Those are the two halves it takes
   for the line to reach the artifact at all, and they read the same predicate, so the artifact cannot exist
   with the engine's half of it missing.
-- **GitHub-hosted D3D11 native leg (2x billing)**: the engine's own `KhaozEngine.Gpu.D3D11` backend
-  (`KE_GRAPHICS_BACKEND=direct3d11-native`), the WHOLE suite on the weekly `schedule` (Sunday 18:00 UTC) and on
-  `workflow_dispatch`, sharded across six jobs as described above. It runs on no pull request, merge group or
-  push. A change that can only break Direct3D 11 shows in the weekly run, so dispatch `legs=direct3d11-native`
-  before landing one. It OWNS the
-  `direct3d11-native` golden family since `17.41.0`: it verifies the committed `.direct3d11-native.txt` grids
-  on WARP and bakes them on a bake dispatch. It pins `KE_D3D11_ADAPTER=warp` instead of inheriting the implicit
-  fallback, so a runner image that grows a paravirtual adapter cannot quietly change the rasterizer under the
-  family. That variable is read only by the native backend's adapter selection. The shaders it loads are
-  compiled by a real HLSL compiler in the [FXC job](#fxc-shader-validation) on every landing.
-  `ComputeTimestampGpuTests` exercises the supported timestamp branch on pinned WARP, including compute
-  output and A18's green draw-pixel probe after replacing the bound framebuffer. Its test-output helper
-  records the branch and resolved disjoint frequency in the TRX artifact even with summary console logging.
-  D3D11 uses timestamp queries inside a disjoint batch, with non-flushing `GetData` reads after completion.
-  Invalid disjoint data and zero frequency never produce measured time. The native correctness test drains
-  once because Submit and resolve never flush. Use one disjoint batch per frame or less.
+
 - **GitHub-hosted Vulkan native leg (1x)**: the engine's own `KhaozEngine.Gpu.Vulkan` backend
   (`KE_GRAPHICS_BACKEND=vulkan-native`), the reduced selection from
   [`GOLDEN_FILTER`](../scripts/gpu-test-shards.py), which runs the goldens, `FoliageGpuTests` and the
@@ -2648,8 +2586,8 @@ A custom `renderTestFilter` can omit this control from the matrix selection, so 
 requesting a filtered strict proof. The separate sync job retains the control in its fixed subset.
 
 **A dispatch can run the whole matrix with the GPU shader caches OFF** (`disableGpuDiskCache`, default
-false). It disables both backend disk caches through
-`KE_D3D11_SHADER_CACHE` and `KE_VULKAN_PIPELINE_CACHE`. Both accept a directory path or one of
+false). It disables the Vulkan disk cache through
+`KE_VULKAN_PIPELINE_CACHE`, which accepts a directory path or one of
 `off`, `0`, `false`, `no` and `none` to disable the cache. Blank values use the default local-app-data
 location. The Vulkan pipeline cache is driver-produced data. Shader module reuse within a Vulkan device
 is keyed by the effective SPIR-V bytes.
@@ -2658,12 +2596,12 @@ The prior cacheless investigation for [#614](https://github.com/APKiwiOrg/KhaozE
 the retired Metal source-emission cache. With its historical harness on real Metal, the cold run
 wrote 32 entries in about 3 s of emission and a warm run took 140 ms. The current Metal path
 compiles bundled MSL to native libraries. Scene construction checks validate which bundled programs
-were submitted, and native cache tests cover the DXBC and Vulkan pipeline caches.
+were submitted, and native cache tests cover the Vulkan pipeline cache.
 
 Historically the test step selected only golden-named tests, so any `[GpuFact]` class
 without "Golden" in its name never ran on ANY backend (`Scene3DTextureUnloadTests`, `WaterQueueTests`,
-`RenderServiceTests`, and dozens of other classes were never exercised on Metal/D3D11/Vulkan). Every GPU
-test runs on the full Metal landing suite and on all three backends on schedule and dispatch regardless
+`RenderServiceTests`, and dozens of other classes were never exercised on Metal or Vulkan). Every GPU
+test runs on the full Metal landing suite and on every leg on schedule and dispatch regardless
 of what it is called. The name is not a CI contract, and neither is the directory: `[GpuFact]` classes live across
 many namespaces (Render3D, Terrain, MapEditor, MapEditTool, ParticlesRender3D, Snapshot, and more, some
 25 files outside `KhaozEngine.Render.Tests/Gpu` alone), so a path or name filter is not a coverage contract
@@ -2671,10 +2609,9 @@ either. The first full-suite sweeps surfaced 13 real Windows portability bugs, a
 contract violation in three test classes that only Vulkan enforces, and the lavapipe host-crash
 instability above - all of which the former golden-only filter had been hiding.
 
-D3D11, Metal and Vulkan refuse `Draw` and `DrawIndexed` without a bound framebuffer with
+Metal and Vulkan refuse `Draw` and `DrawIndexed` without a bound framebuffer with
 `GpuBoundFramebufferException`, `GpuBoundFramebufferRefusal.FramebufferNotBound` and the corresponding
-`Command`. D3D11's headless trace exercises the same check as its device emitter, before either bind flush.
-Its immediate and default deferred drivers refuse at the draw call, with no draw appended on refusal.
+`Command`. 
 `Begin` resets the recorded target, so every recording binds its own framebuffer
 ([#1688](https://github.com/APKiwiOrg/KhaozEngine/issues/1688)).
 
@@ -2686,14 +2623,12 @@ of pending clears. Graphics and compute bindings are separate, survive framebuff
 and reset at `Begin`, so state from a prior recording cannot silently supply a forgotten pipeline
 ([#1690](https://github.com/APKiwiOrg/KhaozEngine/issues/1690)).
 
-D3D11 constant-buffer binds also share Metal and Vulkan's `GpuDynamicBindingRangeException` refusals.
-`OffsetMisaligned` reports a composed offset off D3D11's required 256-byte boundary. `WindowOutsideSegment`
-reports `rangeOffset + appliedDynamicOffset + rangeBytes > segmentStride`, checked before alignment.
-Both carry `Set`, `Binding`, `RangeOffset`, `DynamicOffset`, `RangeBytes` and the ring's `SegmentStride` when
-present. Alignment also carries `ComposedOffset`, `RingBase` and `AlignmentBytes`. Immediate recording,
-default deferred recording and headless tracing share the check at the resource-set bind call, before a
-record changes or an op is appended. An aligned window ending exactly at the segment end is accepted
-([#1689](https://github.com/APKiwiOrg/KhaozEngine/issues/1689)).
+Metal and Vulkan constant-buffer binds share the `GpuDynamicBindingRangeException` refusals.
+`OffsetMisaligned` reports a composed offset off the required alignment. `WindowOutsideSegment` reports
+`rangeOffset + appliedDynamicOffset + rangeBytes > segmentStride`, checked before alignment. Both carry `Set`,
+`Binding`, `RangeOffset`, `DynamicOffset`, `RangeBytes` and the ring's `SegmentStride` when present. Alignment also
+carries `ComposedOffset`, `RingBase` and `AlignmentBytes`. An aligned window ending exactly at the segment end is
+accepted ([#1689](https://github.com/APKiwiOrg/KhaozEngine/issues/1689)).
 
 `KE_GPU_TESTS` accepts two values. `1` is strict (CI and the dev Mac): tests run, and a device-creation
 failure is a test error, never a skip, so CI cannot go green with zero GPU coverage. `probe` is for
@@ -2702,9 +2637,7 @@ skips them with the probe's failure reason when it does not.
 
 A test may additionally declare a device CAPABILITY it needs: `[GpuFact(RequiresCompletionFences = true)]`
 skips, naming the backend, on a device that reports no `GpuCapabilities.SupportsCompletionFences`.
-The historical Veldrid D3D11 route lacked completion fences, tracked by issue #423. Native Vulkan,
-Direct3D11Native and Metal support them. Native D3D11 signals completion through `D3D11FenceSubsystem`,
-`D3D11GpuDevice.Submit` and `D3D11CommandDrivers.Submit`, so its native leg runs these tests.
+Both backends support them.
 This is the only skip strict mode allows. If no device can be created at all, the capability probe reports
 nothing and the test still errors, so a leg with a broken device can never go quiet.
 
@@ -2742,13 +2675,13 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 
 | trigger                          | behaviour                                                                     |
 | -------------------------------- | ----------------------------------------------------------------------------- |
-| Selected pull request | Metal, Linux Vulkan and Windows Vulkan run the golden subset as one job each, beside the FXC job |
-| Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Both Vulkan legs run the golden subset, beside the FXC job |
-| Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets and FXC job stand |
-| Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
-| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
-| `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| Selected pull request | Metal, Linux Vulkan and Windows Vulkan run the golden subset as one job each |
+| Selected merge group | Metal runs four full-suite shards and publishes its suite verdict. Both Vulkan legs run the golden subset |
+| Selected merge group reusing a PR run | Metal alone runs its four full-suite shards on the retained `osx-arm64` stage. The PR run's golden subsets stand |
+| Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset |
+| `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (the Vulkan legs serialized, the Linux ones under `strict` validation, every leg sharded, `metal-native` across four jobs, `vulkan-native` and `managed-vulkan-native` thirteen each and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
+| `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` job), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the two owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg and the managed renderer row sit it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact.  The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2764,9 +2697,6 @@ Software rasterizers on the runners (no real GPU):
   variable has exactly one reader, the native backend's physical-device selection.
 - Windows Vulkan → a pinned **lavapipe** build, see the [Windows Vulkan leg](#windows-vulkan-leg). An elevated
   Vulkan loader ignores `VK_DRIVER_FILES`, so the setup script selects the driver through the registry.
-- Windows D3D11 → **WARP** software adapter, which the runtime falls back to automatically when no hardware
-  adapter is present. The leg does not ride that accident: it pins `KE_D3D11_ADAPTER=warp`, so the rasterizer
-  under the Windows family is stated rather than inherited from the runner image.
 
 **Linux native assets are staged beside the assemblies.** Silk.NET probes its distro-specific
 `runtimes/<rid>/native` directory, while packages provide assets under portable RIDs. The shared
@@ -2779,15 +2709,15 @@ The historical GLSL compiler startup failure in [#691](https://github.com/APKiwi
 exposed the same resolver mismatch. Current graphics uses embedded shader bundles.
 
 Net result: **every leg is blocking, none of them informational**, `metal-native` (macOS),
-`direct3d11-native` (Windows/WARP), `vulkan-native` (Linux/lavapipe) and `windows-vulkan-native`
-(Windows/lavapipe). The RASTERIZERS are long validated,
-with months of green runs behind them under the Veldrid incumbent that used to share each one. The three
+`vulkan-native` (Linux/lavapipe), `windows-vulkan-native` (Windows/lavapipe) and the weekly
+`managed-vulkan-native` (Linux/lavapipe). The RASTERIZERS are long validated,
+with months of green runs behind them under the Veldrid incumbent that used to share each one. The
 BACKENDS block by design rather than by record: a native backend's CI leg is its continuous exercise, so it
 gates from its first run, and their first recorded evidence is rollout gate 1 on
 [#460](https://github.com/APKiwiOrg/KhaozEngine/issues/460),
 [#529](https://github.com/APKiwiOrg/KhaozEngine/issues/529) and
 [#566](https://github.com/APKiwiOrg/KhaozEngine/issues/566). The overall workflow is green only when every
-selected leg verifies. A `bake=true` dispatch runs the three owning legs.
+selected leg verifies. A `bake=true` dispatch runs the two owning legs.
 
 **There is no escape-hatch leg any more.** Each incumbent leg used to be deliberately uncoupled from its native
 sibling's health, installing no validation layer, arming no Metal tier and setting neither `KE_VULKAN_REQUIRED`
@@ -2798,7 +2728,7 @@ fixed rather than escaped from.
 ### Per-backend golden flow
 
 1. **Push, pull request and merge group verify.** Each leg verifies the committed goldens of its own FAMILY (`.metal-native.txt`,
-   `.direct3d11-native.txt`, `.vulkan-native.txt`). Since `17.41.0` every leg owns the family it verifies. A family with no committed goldens **fails with
+   `.vulkan-native.txt`). Since `17.41.0` every leg owns the family it verifies. A family with no committed goldens **fails with
    "golden ... missing ... bake it"**.
 2. **Generate a new backend's goldens:** run the workflow manually with `bake = true`. Every leg renders
    with `KE_UPDATE_GOLDENS=1` and uploads artifacts named `goldens-<backend>`
@@ -2830,7 +2760,7 @@ appends its worst-cell delta (via `GoldenDeltaLog`) to `golden-deltas.<backend>.
 a PASS as well as a fail, and a failure-only upload could only ever show that number after something had already
 broken. The two `<backend>` slots are the same token since `17.41.0`: the ARTIFACT is named for the leg and the
 FILE inside it is named for the golden family the leg verified, and every leg now owns the family named after
-it, so `golden-deltas-direct3d11-native` contains `golden-deltas.direct3d11-native.txt`. **THAT WAS NOT TRUE
+it, so `golden-deltas-vulkan-native` contains `golden-deltas.vulkan-native.txt`. **THAT WAS NOT TRUE
 BEFORE, and old artifacts still carry the old shape**: while the native backends were guests, a native leg's
 artifact carried the SHARED family's filename, so downloading both Windows artifacts of a pre-`17.41.0` run
 gives two same-named `golden-deltas.direct3d11.txt` files that are two implementations measured against one set
@@ -2839,7 +2769,7 @@ cross-backend reference family.
 
 **A sharded full suite appends the shard to every per-run artifact name**
 ([#1438](https://github.com/APKiwiOrg/KhaozEngine/issues/1438)): `golden-deltas-vulkan-native-render-3`,
-`pool-watch-direct3d11-native-projects-2`, `vulkan-validation-strict-vulkan-native-render-1`, and likewise for the
+`pool-watch-windows-vulkan-native-rest`, `vulkan-validation-strict-vulkan-native-render-1`, and likewise for the
 golden, HLSL and crash evidence. On Metal that includes `metal-validation-debug-layer-metal-native-render-2` and
 `device-evidence-metal-native-rest`: every shard is its own boot, so each records its own device and runs the
 device-loss detector over its own log. Each artifact holds that shard's tests alone, so a full reading is every
@@ -2919,7 +2849,7 @@ PASSED:
   a same-boot control is deleted, and a green run of this leg is the only baseline left. The step is `continue-on-error` with `|| true` on every command,
   because a diagnostic that can redden the leg it is diagnosing would be a second flake on top of the one being
   chased.
-- **`pool-watch-direct3d11-native`** is the thread pool starvation watchdog's evidence from the Windows full
+- **`pool-watch-windows-vulkan-native`** is the thread pool starvation watchdog's evidence from the Windows full
   tier ([#720](https://github.com/APKiwiOrg/KhaozEngine/issues/720),
   [#553](https://github.com/APKiwiOrg/KhaozEngine/issues/553)). `POOL_WATCH_ARMED` sets `KE_POOL_WATCH=1` for
   that tier alone, and `KhaozEngine.Server.Tests` and `KhaozEngine.MapEditor.Tests` then arm
@@ -2930,7 +2860,7 @@ PASSED:
   process and can take minutes, so logging must not opt a test host into that operation. The armed line records
   whether dumping is enabled. An armed line with nothing after it is a clean run. The same tier adds a trx logger,
   so an episode's timestamps can be laid against every test that was running beside it. An unsharded run's
-  artifact carries those files from both passes. A shard's are in its `shard-trx-direct3d11-native-<shard>`
+  artifact carries those files from both passes. A shard's are in its `shard-trx-windows-vulkan-native-<shard>`
   artifact instead, kept a week ([#1461](https://github.com/APKiwiOrg/KhaozEngine/issues/1461)). Retention is three days. Explicit dumps use the same directory and can be read
   with `dotnet-dump analyze`, `threadpool` and `clrstack -all`.
 
@@ -2959,46 +2889,31 @@ first attempt. Merge groups use their head SHA. Reruns and pushes to main each u
 
 | Workflow | Sunday UTC | Hosted check |
 | --- | --- | --- |
-| `cross-platform-gpu.yml` | 18:00 | Full GPU suites on Metal, Direct3D 11 and Vulkan, including Vulkan sync validation |
+| `cross-platform-gpu.yml` | 18:00 | Full GPU suites on Metal and Vulkan, the managed renderer row and Vulkan sync validation |
 | `foliage-conformance.yml` | 18:17 | One Release build of the MapDoc and Render test roots per OS. Both conformance filters must execute and pass every test on Linux, macOS and Windows |
 | `terrain-format.yml` | 18:34 | One Release build per OS followed by the committed terrain certificate fixture on Linux, macOS and Windows |
 | `windows-console.yml` | 18:51 | Build the probe and driver from source and verify subsystem and console behavior on Windows |
 
-## Authoring shaders that pass on all three backends
+## Authoring shaders that pass on every backend
 
 Slang programs follow the [shader authoring rules](SHADERS.md#writing-a-program) for exact resource layouts,
-Metal buffer indices and Direct3D 11 registers and graphics varyings. Bundled compute also requires the same
+Metal buffer indices and HLSL registers and graphics varyings. Bundled compute also requires the same
 literal workgroup size on all three targets.
 
-The three backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
-D3D11 or Vulkan. The golden matrix above has caught the failures below.
+The backends do NOT fail the same way, so a shader that renders correctly on Metal can be silently wrong on
+Vulkan. The golden matrix above has caught the failures below.
 
 - **Keep fragment input interpolants contiguous from location 0.** The legacy terrain splat shader
   rendered flat white when the historical GLSL translator dropped an unused interpolant. A gap misaligned
-  the remaining interpolant registers on D3D11/WARP. In Slang, declare the fragment's live interpolants
+  the remaining interpolant registers on Direct3D 11. In Slang, declare the fragment's live interpolants
   contiguously from zero. Give any extra vertex outputs locations above the fragment's live block.
 - **Keep vertex input and fragment interpolant signatures contiguous.** A hole in the original cascade
-  vertex input signature corrupted WARP draws later in the frame. Cascade and point shadow stages use
-  a negligible `1e-30` scale on unused vertex attributes so FXC retains the full input layout. Inverted
+  vertex input signature corrupted later draws on Direct3D 11. Cascade and point shadow stages use
+  a negligible `1e-30` scale on unused vertex attributes so the HLSL keeps the full input layout. Inverted
   dissolve keeps its complement interpolant live before any cutout or interior-cut inputs.
-  `D3D11FxcValidationTests` checks the compiled shadow programs' input signatures in HLSL and DXBC.
-  [Slang varying rules](SHADERS.md#direct3d-11-varyings) describe the required declaration order.
-- **The opaque foliage FXC capture uses the shipped bundle.** Dispatch `cross-platform-gpu` on the
-  source branch with `legs=direct3d11-native`, `tier=push`, `bake=false`, `dumpDxbc=false` and
-  `renderTestFilter=FullyQualifiedName~DumpFoliageOpaqueDisassembly`. The FXC job takes the dump. It deliberately fails
-  after writing the `foliage-dxbc-direct3d11-native` artifact. It includes the actual FXC linkage and
-  pixel costs of all 37 foliage keys, plus full numbered pixel listings for the 16 opaque keys.
-  Require the complete marker, match the entry names and HLSL hashes to the embedded bundle, and
-  import contiguous listing lines with the terminal newline retained. Run
-  `FoliageOpaqueDxbcFixtureTests` on Windows with the dump disarmed to compare the exact listings.
-  The [bundled fixtures](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/bundled/) come from
-  [Windows FXC run 46733168373](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/46733168373)
-  on commit `a7d8a3fac`, captured by FXC 10.1 on `windows-2025-vs2026` image `20261123.321.1`.
-  The [archive](../KhaozEngine.Render.Tests/Fixtures/foliage-opaque-dxbc/archive/) retains the four
-  historical GLSL listings and source pins from
-  [Windows FXC run 42442873750, job 128615660172](https://github.com/APKiwiOrg/KhaozEngine/actions/runs/42442873750/job/128615660172),
-  captured by FXC 10.1 on `windows-2025-vs2026` image `20261103.298.1`.
-  Existing temporal DXBC fixtures keep their empty stale-source allowance.
+  `EmittedHlslTests` checks the shadow programs' input signatures in the bundled HLSL.
+  [HLSL varying rules](SHADERS.md#hlsl-varyings) describe the required declaration order.
+
 - **Emitted MSL ends the fragment at a discard.** In the historical GLSL path, SPIRV-Cross emitted a bare
   `discard_fragment()`, and the rest of `main0` kept running on the discarded fragment. Once a
   shader grew, discarded pixels held stale memory in every colour attachment on Apple GPUs, with Metal shader
@@ -3018,16 +2933,16 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   `MetalConditionalTextureOrderGpuTests` verifies both runtime branches. Samples can be conditional
   and ordered as the shader needs. Existing shipped shaders may keep their historical sequence.
 - **TAA key-shadow visibility is a format and capability contract.** Key shadows use the same explicit 16-fetch
-  bilinear 3x3 comparison PCF on Metal, Direct3D 11 and Vulkan. Lit variants export final visibility as R8 and
+  bilinear 3x3 comparison PCF on Metal and Vulkan. Lit variants export final visibility as R8 and
   transparent writers preserve it. Motion plus visibility requires five colour attachments. Below five, retain
   the supported four-attachment layout and filter-only resolve, with a one-time capability report. This does not
   raise the Vulkan device floor. Matched-sample MSAA visibility layouts explicitly resolve R8 before sampling.
   The shared mean uses finite current-centre/expected-history depths and finite samples, with relative tolerance
-  0.02. Integer exponent tests preserve non-finite rejection under optimized FXC. Strict `abs(d) > 0.1` compares
+  0.02. Integer exponent tests preserve non-finite rejection under fast math. Strict `abs(d) > 0.1` compares
   stored R8 means. Under round-to-nearest UNORM conversion, an exact input 0.1 stores as 26/255. A driver that
   truncates stores 25/255 instead, so the exact boundary case differs because release compares stored values.
   Release clears lock/hold only and retains weight/display share.
-  Both entries preserve exact visibility bytes, jitter and state decisions. Hardware/WARP colour is exact, with
+  Both entries preserve exact visibility bytes, jitter and state decisions. Hardware colour is exact, with
   only the existing software-Vulkan colour exception. Histories follow colour lifetime and copy once per frame.
   The [amendment 35 proof](design/TEMPORAL-RESOLVE.md#plan-amendments) records per-driver
   accepted tail, rim and grain costs. A Vulkan zero-message count is not independent validation evidence when
@@ -3036,7 +2951,7 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   hosted Vulkan run before they establish new native validation evidence.
 - **A texture LOD bias that must hold on every backend scales the tap's gradients, never sampler state and never a
   `bias` argument.** Metal samplers carry no LOD bias (`GpuCapabilities.SamplerLodBias` is false there), so a
-  sampler's `mipLodBias` applies on Direct3D 11 and Vulkan and is dropped on Metal (`SamplerLodBiasGpuTests` builds
+  sampler's `mipLodBias` applies on Vulkan and is dropped on Metal (`SamplerLodBiasGpuTests` builds
   one on every backend). `texture(s, uv, bias)` cross-compiles to an MSL `bias()` argument, to HLSL `SampleBias` and
   to the SPIR-V `Bias` operand, but on Apple GPUs that argument through an anisotropic sampler does not shift the LOD
   as it does through a trilinear one: a dark model texture at Quality measured 18 percent over its error baseline
@@ -3046,14 +2961,14 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   for a bias argument, so every material tap takes
   that form. Bundled models use `SampleGrad` in `khaoz.material`. Splat, tile and relief ground
   hoist the world-position derivatives in `khaoz.ground` and pass them to `SampleGrad`.
-  A gradient scale of 1.0 leaves the tap unchanged across all three backends when temporal anti-aliasing is off.
+  A gradient scale of 1.0 leaves the tap unchanged on every backend when temporal anti-aliasing is off.
   `MaterialMipBiasShaderContractTests` fails a material program that samples around it.
 - **A 1x1 default material texture keeps the device's linear sampler, never an anisotropic one.** Real model
   material maps sample through the anisotropic material sampler, but each slot that falls back to its 1x1 default
   (white albedo, flat normal, zero roughness, white emissive) binds `IGpuDevice.LinearSampler`, because every map
   has its own sampler binding (`ModelRenderer.MaterialSampling.cs`). An anisotropic filter averages several probes,
   and nothing in any backend's contract promises that such an average of one constant texel returns that texel to
-  the bit. The defaults therefore keep the sampler that has sampled them exactly on all three backends since
+  the bit. The defaults therefore keep the sampler that has sampled them exactly on every backend since
   5.35.1, which is what keeps every untextured mesh byte-identical at any anisotropy.
   `MaterialSamplerBindingTests` fails a set that binds a default through the material sampler.
 - **lavapipe reports anisotropic filtering and samples the material tap trilinearly.** The Vulkan backend creates
@@ -3061,15 +2976,13 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   `samplerAnisotropy`, and lavapipe reports it, but llvmpipe returns the trilinear image through the model tap:
   `MaterialAnisotropyGoldenTests` measured the same far-band contrast at 16x and at 1 (0.0346), where Metal keeps
   2.55 times as much. The Vulkan leg's goldens of textured scenes therefore carry the trilinear look, and that test
-  holds lavapipe to the trilinear image as it holds a device without the feature. WARP and Apple GPUs filter
-  anisotropically, so the property is measured there. A temporal fact on textured ground can read differently on
-  WARP for the same reason, and `TemporalDeviceClass` states such a bound apart (#1776).
-- **A read map drains the device on Metal and Vulkan and not on Direct3D 11.** `Map` of a staging resource for
-  reading waits for the whole device on Metal and on Vulkan, and only for the mapped resource on Direct3D 11, so no
-  readback on the seam is free of a stall on every backend. That is why the temporal counts are sampled on request
+  holds lavapipe to the trilinear image as it holds a device without the feature. Apple GPUs filter
+  anisotropically, so the property is measured there.
+- **A read map drains the device.** `Map` of a staging resource for reading waits for the whole device on Metal and
+  on Vulkan, so no readback through `Map` is free of a stall. That is why the temporal counts are sampled on request
   (`Scene3D.RequestTemporalCounts()`) rather than every frame. The one read that never stalls is
   `IGpuDevice.TryReadBuffer`, which collects a recorded staging copy only after its fence reports completion and
-  answers `false` until then on all three backends (`ComputeAsyncReadbackGpuTests`).
+  answers `false` until then on every backend (`ComputeAsyncReadbackGpuTests`).
 - **One uniform buffer per pipeline, RETIRED.** The rule was written against the Veldrid Metal
   backend, where a STAGE referencing fewer buffers than the declared layout array puts before them made
   Veldrid's per-kind declaration count and SPIRV-Cross's emission disagree: a fragment function reading set 1
@@ -3084,9 +2997,9 @@ D3D11 or Vulkan. The golden matrix above has caught the failures below.
   `docs/DEPENDENCY-SEAMS.md`'s "ONE uniform buffer per pipeline" section is the full history and the
   measurement.
 - **A new render feature needs a pixel-READBACK assertion, not just "it did not throw".** Any `[GpuFact]` test
-  runs on the full Metal landing suite and on all three backends on schedule and dispatch, regardless of its name,
+  runs on the full Metal landing suite and on every leg on schedule and dispatch, regardless of its name,
   so this is no longer a naming trap, but the underlying lesson stands: the original splat tests asserted no
-  throw with no pixel readback, so the D3D11 leg ran them and still let the white-terrain bug through.
+  throw with no pixel readback, so a leg ran them and still let the white-terrain bug through.
 
 For a backend-specific failure, inspect the payload in the owning project's generated
 `obj/Release/net10.0/khaoz.shaders.json` after a normal Release build. Select the program id and variant,

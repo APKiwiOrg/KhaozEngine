@@ -67,6 +67,10 @@ if(BUILD_TESTING)
     add_subdirectory(tests)
 endif()
 
+if("worlddata" IN_LIST KHAOZ_NATIVE_DOMAINS OR "render" IN_LIST KHAOZ_NATIVE_DOMAINS)
+    include(src/worlddata/math/core-math.cmake)
+endif()
+
 foreach(domain IN LISTS KHAOZ_NATIVE_DOMAINS)
     if(NOT domain MATCHES "^[a-z][a-z0-9_]*$" OR domain STREQUAL "core")
         message(FATAL_ERROR "Invalid optional native domain: ${domain}")

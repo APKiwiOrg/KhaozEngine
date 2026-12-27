@@ -16,7 +16,7 @@ endif()
 
 set(core_math_build "${PROJECT_BINARY_DIR}/worldmath-core-math")
 set(core_math_archive "${core_math_build}/khaoz_core_math.lib")
-set(core_math_project "${CMAKE_CURRENT_SOURCE_DIR}/windows")
+set(core_math_project "${CMAKE_CURRENT_LIST_DIR}/windows")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${core_math_project}/CMakeLists.txt")
 execute_process(
     COMMAND "${CMAKE_COMMAND}" -S "${core_math_project}" -B "${core_math_build}" -G Ninja

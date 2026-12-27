@@ -1,4 +1,5 @@
 #include "map_foliage_cases.hpp"
+#include "map_foliage_rich.hpp"
 #include "map_root_trace.hpp"
 #include "map_trace_environment.hpp"
 
@@ -8,7 +9,9 @@
 
 #include <doctest/doctest.h>
 
+#include <array>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -177,6 +180,72 @@ TEST_CASE("foliage storage and authored digest agree with the managed codec") {
     }
     compare("foliage-rows.tsv", rows);
     compare("foliage-groups.tsv", groups);
+}
+
+TEST_CASE("seeded foliage roots and shared damages agree with the managed loader") {
+    if (map_trace::environment("KE_FOLIAGE_PRIVATE"))
+        return;
+    std::string groups = "group\tplaces\taccepted\tsha256\n";
+    std::string rows = "case\tplace\tanswer\n";
+    std::ofstream full;
+    if (const auto path = map_trace::environment("KE_FOLIAGE_FULL_TRACE"))
+        full.open(*path, std::ios::binary);
+    for (bool stored : {false, true}) {
+        const std::string_view form = stored ? "stored" : "inline";
+        const auto run = [&](std::string_view kind, std::uint32_t start, std::uint32_t count, int edits, int bytes) {
+            std::string name(form);
+            name.append("/").append(kind);
+            std::string all;
+            std::uint32_t accepted = 0;
+            for (std::uint32_t index = 0; index < count; ++index) {
+                const auto seed = start + index;
+                auto tree = map_foliage_cases::rich(seed, stored);
+                map_trace::dice roll{seed + 0x72b9c5a7U};
+                if (bytes < 0) {
+                    for (int edit = 0; edit < edits; ++edit)
+                        map_trace::damage_member(tree, roll, "layers");
+                }
+                auto text = map_trace::serialize(tree);
+                if (bytes >= 0) {
+                    for (int edit = 0; edit < edits; ++edit)
+                        map_trace::damage_bytes(text, roll, static_cast<map_trace::byte_damage>(bytes));
+                }
+                const auto answer = root_answer(map_foliage_cases::whole_root(text, stored), stored);
+                accepted += answer.starts_with('D');
+                auto line = std::to_string(seed);
+                line.append("\t").append(answer).push_back('\n');
+                all.append(line);
+                if (index % 31 == 0)
+                    rows.append(name).append("\t").append(line);
+                if (full.is_open())
+                    full << name << '\t' << line;
+            }
+            if (edits == 0)
+                CHECK(accepted == count);
+            groups.append(name)
+                .append("\t")
+                .append(std::to_string(count))
+                .append("\t")
+                .append(std::to_string(accepted))
+                .append("\t")
+                .append(hash_text(all))
+                .push_back('\n');
+        };
+        run("valid", 0, 1000, 0, -1);
+        constexpr std::array<std::string_view, 5> byte_names{"flip", "remove", "move", "repeat", "cut"};
+        for (int edits = 1; edits <= 3; ++edits) {
+            const auto ordinal = static_cast<std::uint32_t>(edits - 1);
+            run("member-" + std::to_string(edits), 20'000 + ordinal * 2000, edits == 1 ? 1334U : 1333U, edits, -1);
+            for (std::size_t kind = 0; kind < byte_names.size(); ++kind) {
+                const auto group = ordinal * 5 + static_cast<std::uint32_t>(kind);
+                std::string name(byte_names[kind]);
+                name.append("-").append(std::to_string(edits));
+                run(name, 40'000 + group * 200, group < 5 ? 134U : 133U, edits, static_cast<int>(kind));
+            }
+        }
+    }
+    compare("foliage-rich-rows.tsv", rows);
+    compare("foliage-rich-groups.tsv", groups);
 }
 
 TEST_SUITE_END();

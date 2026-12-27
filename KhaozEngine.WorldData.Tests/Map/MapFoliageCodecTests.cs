@@ -65,6 +65,61 @@ public sealed class MapFoliageCodecTests
                 .Select(row => FormattableString.Invariant($"{row.Value}\t{row.Key}")));
     }
 
+    [Fact]
+    public void SeededFoliageRootsMatchNative()
+    {
+        if (Environment.GetEnvironmentVariable("KE_FOLIAGE_PRIVATE") is not null) return;
+        var groups = new StringBuilder("group\tplaces\taccepted\tsha256\n");
+        var rows = new StringBuilder("case\tplace\tanswer\n");
+        using var full = Environment.GetEnvironmentVariable("KE_FOLIAGE_FULL_TRACE") is { } path ? File.CreateText(path) : null;
+        foreach (bool stored in new[] { false, true })
+        {
+            string form = stored ? "stored" : "inline";
+            Run("valid", 0, 1000, 0, -1);
+            string[] byteNames = ["flip", "remove", "move", "repeat", "cut"];
+            for (int edits = 1; edits <= 3; ++edits)
+            {
+                uint ordinal = (uint)(edits - 1);
+                Run(FormattableString.Invariant($"member-{edits}"), 20_000 + ordinal * 2000, edits == 1 ? 1334U : 1333U, edits, -1);
+                for (int kind = 0; kind < byteNames.Length; ++kind)
+                {
+                    uint group = ordinal * 5 + (uint)kind;
+                    Run(FormattableString.Invariant($"{byteNames[kind]}-{edits}"), 40_000 + group * 200, group < 5 ? 134U : 133U, edits, kind);
+                }
+            }
+
+            void Run(string kind, uint start, uint count, int edits, int byteKind)
+            {
+                string name = form + "/" + kind;
+                var all = new StringBuilder();
+                uint accepted = 0;
+                for (uint index = 0; index < count; ++index)
+                {
+                    uint seed = start + index;
+                    JsonTree tree = MapFoliageRich.Make(seed, stored);
+                    var roll = new Dice(seed + 0x72b9c5a7U);
+                    if (byteKind < 0)
+                        for (int edit = 0; edit < edits; ++edit)
+                            MapJsonDamage.Member(tree, roll, "layers");
+                    byte[] bytes = tree.Serialize();
+                    if (byteKind >= 0)
+                        for (int edit = 0; edit < edits; ++edit)
+                            bytes = MapJsonDamage.Bytes(bytes, roll, byteKind);
+                    string answer = RootAnswer(WholeRoot(bytes, stored), stored);
+                    if (answer.StartsWith('D')) accepted++;
+                    string line = FormattableString.Invariant($"{seed}\t{answer}\n");
+                    all.Append(line);
+                    if (index % 31 == 0) rows.Append(name).Append('\t').Append(line);
+                    if (full is not null) full.Write(name + "\t" + line);
+                }
+                if (edits == 0) Assert.Equal(count, accepted);
+                groups.Append(FormattableString.Invariant($"{name}\t{count}\t{accepted}\t{Hash(Encoding.UTF8.GetBytes(all.ToString()))}\n"));
+            }
+        }
+        Compare("foliage-rich-rows.tsv", rows.ToString());
+        Compare("foliage-rich-groups.tsv", groups.ToString());
+    }
+
     static (MapFoliageSet Set, MapFoliageStorageIndex? Index) Read(JsonElement value, bool stored)
     {
         if (stored) return MapFoliageStorage.ReadManifest(value);

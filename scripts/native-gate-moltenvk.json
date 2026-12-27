@@ -7,13 +7,6 @@
     }
   },
   {
-    "suite": "Vulkan candidate waits",
-    "reason": "the managed row opens the managed Vulkan backend, and the loader hides MoltenVK from it",
-    "failures": {
-      "KhaozEngine.Tests.Gpu.VulkanCandidate.CandidateTests.ALostDeviceClosesWithItsPipelineAndNoOtherBackend(backend: \"managed\")": "VK_ERROR_INCOMPATIBLE_DRIVER"
-    }
-  },
-  {
     "suite": "Vulkan renderer",
     "reason": "MoltenVK renders these goldens outside their tolerance, with the managed renderer as well",
     "failures": {

@@ -17,9 +17,11 @@ public sealed class Scene3DConstructionCostGpuTests
 {
     const string ModelProgram = "model.rigid";
 
-    [MetalCandidateFact]
+    [MetalCandidateTheory]
+    [InlineData(RendererKind.Managed)]
+    [InlineData(RendererKind.Native)]
     [SupportedOSPlatform("macos")]
-    public void A_second_scene_on_the_same_Metal_device_compiles_no_library()
+    public void A_second_scene_on_the_same_Metal_device_compiles_no_library(RendererKind renderer)
     {
         using var device = new CppMetalProvider().CreateHeadless().Device;
         using var fresh = new CppMetalProvider().CreateHeadless().Device;
@@ -29,7 +31,11 @@ public sealed class Scene3DConstructionCostGpuTests
         Assert.Empty(CompiledSources(device));
         Assert.Equal(first, CompiledSources(fresh));
 
-        static string[] CompiledSources(IGpuDevice device) => MetalLibraryCompileObservation.Capture(device, () => BuildScene(device))
+        string[] CompiledSources(IGpuDevice device) => MetalLibraryCompileObservation.Capture(device, () =>
+            {
+                if (renderer == RendererKind.Native) DrawNativeFrame(device);
+                else BuildScene(device);
+            })
             .Select(compile => compile.Source).Order(StringComparer.Ordinal).ToArray();
     }
 
@@ -61,6 +67,27 @@ public sealed class Scene3DConstructionCostGpuTests
         if (first.Shaders is D3D11ShaderSet) AssertReusedDxbc(first, second);
     }
 
+    // The native renderer compiles what a frame draws with, so its scene has to draw one.
+    static void DrawNativeFrame(IGpuDevice gpu)
+    {
+        const int Size = 64;
+        using var target = gpu.Factory.CreateTexture(GpuTextureDescription.Texture2D(
+            Size, Size, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
+        using var framebuffer = gpu.Factory.CreateFramebuffer(null, target);
+        using var commands = gpu.Factory.CreateCommandList();
+        using var scene = new Scene3D(gpu, framebuffer.Outputs, renderer: RendererKind.Native);
+        var stage = new FrontStage(Size, Size, 4.5f);
+        stage.Setup(scene, AntiAliasing.Off);
+        scene.Begin();
+        stage.Wall(scene);
+        scene.PrepareFrame(Size, Size);
+        using (GpuRecording.Open(gpu, commands, nameof(DrawNativeFrame)))
+            scene.RenderInternal(commands, Size, Size, framebuffer);
+        gpu.Submit(commands);
+        gpu.WaitForIdle();
+        Assert.Equal(RendererKind.Native, scene.LastFrameRenderer);
+    }
+
     static Construction BuildScene(IGpuDevice gpu)
     {
         using var target = gpu.Factory.CreateTexture(GpuTextureDescription.Texture2D(
@@ -74,7 +101,7 @@ public sealed class Scene3DConstructionCostGpuTests
         {
             trace.Run(() =>
             {
-                using var scene = new Scene3D(device, framebuffer.Outputs, null);
+                using var scene = new Scene3D(device, framebuffer.Outputs, renderer: RendererKind.Managed);
                 var pipeline = Assert.Single(device.Pipelines, entry =>
                     device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
                     && program.Id == ModelProgram && program.Variant.Length == 0);

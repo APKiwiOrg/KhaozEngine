@@ -1394,8 +1394,9 @@ shows and resizes such a window, takes it through both fullscreen modes, minimiz
 shown frame after each step but the minimize. It runs in the Windows native build of Product CI, on the software adapter
 that the job log names. No packed window cell and no hardware run covers this pair.
 
-`VulkanNative_follows_an_SDL_window_through_its_life` takes a `vulkan-native` window through the same steps. It runs
-on Windows when the GPU tests are on and select that backend, and returns at once everywhere else.
+`VulkanNative_follows_an_SDL_window_through_its_life` takes a `vulkan-native` window through the same steps.
+The Windows native build of Product CI installs [pinned lavapipe](#windows-vulkan-leg) and requires both replays to pass.
+The Vulkan replay reports a named skip unless Windows Vulkan testing is enabled with `KE_WINDOWS_VULKAN_TESTS=1`.
 
 Stage the branch in Product CI before dispatching the probe. Each hosted application job resolves its verified
 RID part for the committed native inputs. Both receipts must match the expected checkout, ABI, loaded library digest
@@ -2224,8 +2225,6 @@ The matrix has four legs. `metal-native`, `direct3d11-native` and `vulkan-native
 named after them. The fourth is described next.
 
 #### Windows Vulkan leg
-
-Product CI installs pinned lavapipe for the Windows native build. Its managed render gate requires both SDL window life replays.
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
 `windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for

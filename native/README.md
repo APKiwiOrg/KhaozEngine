@@ -5363,10 +5363,8 @@ refusal also runs against the staged shipping library. The startup refusals run 
 which has only the core exports, and `khaoz_native_platform_partial_fixture`, which is the platform fixture
 without its metrics export. Their provider failure control runs against `khaoz_native_platform_fixture`. The
 capture replay uses SDL's headless dummy driver, which supports relative mouse mode. On Windows the host state
-replay and `Direct3D11_follows_an_SDL_window_through_its_life` use SDL's real driver. The second opens the
-Direct3D 11 backend on the staged shipping library. The job pins no adapter, so the engine takes the one DXGI ranks
-first for performance. `run-managed-tests.py` prints that adapter's name when the case passes, and a failure
-includes it.
+replay and both [SDL window life replays](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification) use SDL's real driver.
+`run-managed-tests.py` requires both replays in the Windows native build and prints the adapters they report.
 
 List a test project in [managed-tests.txt](ci/managed-tests.txt) using one repository-relative
 project path per line. Each RID's native build runs the listed projects against its staged shipping
@@ -5376,6 +5374,7 @@ stage waits for the native build. Leave it off a suite that needs test-only fixt
 omits, or references Render3D, whose shaders the second job would compile again.
 Both jobs set `KE_NATIVE_TESTS=1` and use the filter
 `(Category=Native|Category=NativePhysics)&VulkanFixture!=Required&GpuCandidate!=Required`.
+The Windows Render invocation also selects `WindowsVulkan=Required`.
 The staged Jolt canary must pass. The Linux Vulkan candidate
 gate runs cases marked `VulkanFixture=Required` with its dedicated loader fixture. The Linux Vulkan
 candidate step and the macOS `Test: native Metal renderer programs` step require a passing real-bundle

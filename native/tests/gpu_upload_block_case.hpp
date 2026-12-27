@@ -13,7 +13,7 @@ class upload_block_case {
   public:
     static constexpr uint32_t in_flight = 3;
     static constexpr uint32_t frames = in_flight + 1;
-    static constexpr uint64_t capacity_per_block = 512 * 1024;
+    static constexpr uint64_t capacity_per_block = uint64_t{512} * 1024;
 
     explicit upload_block_case(khaoz_gpu_handle owner) : owner_(owner) {
         auto desc = record<khaoz_gpu_buffer_desc>();

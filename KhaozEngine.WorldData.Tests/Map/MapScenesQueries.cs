@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using KhaozEngine.MapDoc;
 using KhaozEngine.MapDoc.Scene;
@@ -14,13 +15,14 @@ internal static class MapScenesQueries
 {
     internal static (MapScenesWriter Space, MapScenesWriter Ground, MapScenesWriter Water) Measure(string name, MapScopedScene scene)
     {
-        var space = new MapScenesWriter();
-        var ground = new MapScenesWriter();
-        var liquid = new MapScenesWriter();
+        Vector3[] probes = Points(name).ToArray();
+        var space = PointStream(probes.Length);
+        var ground = PointStream(probes.Length);
+        var liquid = PointStream(probes.Length);
         var membership = new MapSpaceMembership(scene.SurfaceView);
         var support = new MapSupportQuery(scene.SurfaceView);
         var water = new MapWaterQuery(scene.SurfaceView, scene.Water ?? new MapWaterSet());
-        foreach (Vector3 position in Points(name))
+        foreach (Vector3 position in probes)
         {
             var point = new MapFramePoint(WorldFrame.Origin, position);
             WriteSpace(space, point, membership.Query(point));
@@ -28,6 +30,14 @@ internal static class MapScenesQueries
             WriteWater(liquid, point, water.Sample(point));
         }
         return (space, ground, liquid);
+    }
+
+    static MapScenesWriter PointStream(int count)
+    {
+        var writer = new MapScenesWriter();
+        writer.Add(count);
+        writer.EndRow();
+        return writer;
     }
 
     static IEnumerable<Vector3> Points(string name)
@@ -74,8 +84,12 @@ internal static class MapScenesQueries
         if (result.Face is { } face) writer.Add(face);
         writer.Add(result.Normal.HasValue);
         if (result.Normal is { } normal) writer.Add(normal);
-        writer.Add(result.Via?.Id);
-        if (result.Via is { } via) writer.Add(via.Anchor);
+        writer.Add(result.Via is not null);
+        if (result.Via is { } via)
+        {
+            writer.Add(via.Id);
+            writer.Add(via.Anchor);
+        }
         WriteCompatibility(writer, result.Compatibility);
         writer.EndRow();
     }

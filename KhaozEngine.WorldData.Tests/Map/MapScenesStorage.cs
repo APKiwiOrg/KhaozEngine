@@ -44,13 +44,12 @@ internal static class MapScenesStorage
 
     internal static IEnumerable<string> Rows(string directory)
     {
-        foreach (string name in MapScenesBuilder.Names)
+        foreach (string name in MapScenesBuilder.Names.Order(StringComparer.Ordinal))
         {
-            foreach (var part in MapScenesOracle.Stored(name, Path.Combine(directory, name)))
+            IEnumerable<MapScenesPart> parts = MapScenesOracle.Stored(name, Path.Combine(directory, name));
+            if (name == "river") parts = parts.Concat(MapScenesRefusals.Read(directory));
+            foreach (var part in parts.OrderBy(part => part.Product, StringComparer.Ordinal).ThenBy(part => part.Part, StringComparer.Ordinal))
                 yield return part.Record(name);
-            if (name == "river")
-                foreach (var part in MapScenesRefusals.Read(directory))
-                    yield return part.Record(name);
         }
     }
 

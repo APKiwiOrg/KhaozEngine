@@ -176,10 +176,10 @@ internal static class MapScenesBuilder
             asset["supportResourceIds"] = new JsonArray();
             asset["lightResourceIds"] = new JsonArray();
         });
-        MapAssetRef water = source.Add("water-material", """
-            {"schema":"kemap/render-material","payloadVersion":1,"baseColour":[0.25,0.5,0.75,1],
-             "roughness":0.7,"metallic":0.1,"alphaCutoff":0,"albedo":null,"normal":null,"roughnessMap":null}
-            """);
+        MapAssetRef water = source.Add("water-material",
+            """{"schema":"kemap/render-material","payloadVersion":1,"baseColour":[0.25,0.5,0.75,1],"""
+            + "\n \""
+            + """roughness":0.7,"metallic":0.1,"alphaCutoff":0,"albedo":null,"normal":null,"roughnessMap":null}""");
         var extra = new JsonArray(NativeAssetFixtures.Resource(water, "Material"));
         if (house) extra.Add(NativeAssetFixtures.Resource(House(source), "Prefab", "mesh", "collider", "selection", "material", "lod"));
         var manifest = source.Add("root-scene", new JsonObject

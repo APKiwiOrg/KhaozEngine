@@ -81,8 +81,9 @@ internal sealed class MapScenesWriter
 
     internal void Add(MapOccupiedFragment? value)
     {
-        Add(value?.Id);
+        Add(value is not null);
         if (value is null) return;
+        Add(value.Id);
         Add(value.SpaceId);
         Add(value.Lower.OwnerId);
         Add(value.Lower.Role);

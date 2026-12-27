@@ -17,6 +17,10 @@ internal static class MapScenesProducts
         writer.Add(result.Witness.ScopeDigest);
         writer.Add(result.Witness.CompleteForScope);
         writer.Add(result.Witness.WholeWorldComplete);
+        writer.Add(result.Witness.Required.Count);
+        writer.Add(result.Witness.Present.Count);
+        writer.Add(result.Witness.KnownEmpty.Count);
+        writer.Add(result.Witness.Unavailable.Count);
         writer.EndRow();
         Rows("required", result.Witness.Required);
         Rows("present", result.Witness.Present);
@@ -48,6 +52,10 @@ internal static class MapScenesProducts
             writer.Add(patch.Key);
             writer.Add((int)patch.Role);
             Anchor(writer, patch.Anchor);
+            writer.Add(patch.ExactVertices.Count);
+            writer.Add(patch.Faces.Count);
+            writer.Add(patch.Paint.Count);
+            writer.EndRow();
             for (int i = 0; i < patch.ExactVertices.Count; i++)
             {
                 var id = patch.VertexIds[i];
@@ -82,6 +90,9 @@ internal static class MapScenesProducts
             using var ownership = strip.PreparationOwnership;
             var writer = new MapScenesWriter();
             Anchor(writer, strip.Anchor);
+            writer.Add(strip.ExactVertices.Count);
+            writer.Add(strip.Faces.Count);
+            writer.EndRow();
             for (int i = 0; i < strip.ExactVertices.Count; i++)
             {
                 writer.Add(strip.ExactVertices[i]);
@@ -126,6 +137,7 @@ internal static class MapScenesProducts
             writer.Add(cell.Medium.WadeSpeedScale);
             writer.Add(cell.RenderMaterial);
             writer.Add(cell.PayloadDigest);
+            writer.Add(cell.Regions.Count);
             writer.EndRow();
             foreach (var region in cell.Regions)
             {
@@ -151,7 +163,6 @@ internal static class MapScenesProducts
         writer.Add(anchor.X);
         writer.Add(anchor.Y);
         writer.Add(anchor.Z);
-        writer.EndRow();
     }
 
     static void Face(MapScenesWriter writer, MapCompiledFace face)

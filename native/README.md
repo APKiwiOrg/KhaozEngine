@@ -4456,70 +4456,143 @@ probes follow the grid. The scenes cover a portal, shaft and room in a cave
 column, a river spanning four patches, rotated two-storey prefab copies with a
 roof group, shore plants on two supports and a flooded cave below a river.
 
-Each answer line is map, product, part and value, separated by tabs. A line
-beginning with `#` is a comment. Products and parts use ordinal key order. Digest
-rows quote the C# projection directly. Other successful rows are lowercase
-SHA-256 of a UTF-8 stream without a BOM. Each record ends in LF, including
-the last record. Fields are separated by a single tab, without a trailing tab.
+Each answer row starts with map, product and part. Both tables sort all rows
+by that key using ordinal comparison at each level, including refusals.
+The remaining fields are the value. Lines beginning with `#` are comments.
+Digest rows quote the C# digest directly. Other successful rows contain the
+lowercase SHA-256 of a UTF-8 stream without a BOM. In the tables and hash
+streams, fields use single tabs with no trailing tab and every row ends in
+LF, including the last.
 
-- Integers and enum values are signed decimal, and booleans are `0` or `1`.
-  Binary32 and binary64 values are eight and sixteen lowercase hex digits
-  respectively, with sign and payload bits intact. A rational is numerator
-  then denominator. A point or vector is X, Y, Z. A nullable numeric or
-  structured field begins with a presence boolean, followed by its value
-  only when present.
-- A null string is `-`. Each other string begins with `+`. Its UTF-8 bytes
-  between 32 and 126 inclusive are literal except for percent. All other
-  bytes and percent use percent followed by two lowercase hex digits.
-- A patch key is surface ID, slot X and slot Z. A face key is owner ID,
-  optional patch key, primitive index, parent triangle, child and side.
-  An occupied fragment is its nullable ID, followed when present by its
-  space ID, lower owner, lower role, lower semantic digest, upper owner,
-  upper role and upper semantic digest.
-- Acquisition emits status, scope digest and the scope and world completeness
-  flags. It then emits one row per required, present, known-empty and
-  unavailable key, in that order. Each row has its group, resource kind,
-  resource ID and optional metadata digest. Pages read and storage generation
-  names are outside this logical answer.
-- Faces begin with patch key and role for patches, then the integer anchor.
-  A patch vertex row contains surface ID, lattice X, Z and denominator,
-  exact world point and submission offset. A wall vertex row has just the
-  exact point and offset. Face rows hold key, role, three vertex indices and
-  normal. Patch paint rows follow with face key, underlay, overlay, coverage
-  and feather flags.
-- The space, ground and water point streams begin each row with the probe
-  vector. The remaining fields follow the three writer methods in
-  [MapScenesQueries.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesQueries.cs).
-  Counted arrays are emitted in their published order. The water product
-  separately records compile status and the number of canonical cells, then
-  hashes each cell's key, surface, medium, material, digest and exact regions
-  as written by [MapScenesProducts.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesProducts.cs).
-- Placements emit identity, position, yaw, scale and tags, followed by roof
-  intent for each observer and mode. Plant batches emit chunk identity,
-  status, dependency digest and counts, then candidate decisions followed by
-  accepted samples. A plant rotation is X, Y, Z, W and its matrix is row
-  major. Field order is in
-  [MapScenesObjects.cs](../KhaozEngine.WorldData.Tests/Map/MapScenesObjects.cs).
-- Refusal values are readable name-value fields rather than digests. The
-  three malformed monolithic copies are under `refusals/`. To test a tiled
-  refusal, copy the river directory and replace the payload of floor slot
-  (-1, -1) with `refusals/wrong-hash.json`, or remove that payload for
-  `missing-payload`. Absolute storage paths are rendered relative to the
-  fixture root. Exception prose is excluded.
+In a hash stream, integers and enum values are decimal and booleans are
+`0` or `1`. Binary32 and binary64 are eight and sixteen lowercase hex
+digits respectively, with sign and payload bits intact. A rational is
+numerator then denominator. A vector is binary32 X, Y, Z. An exact point is
+three rationals in X, Y, Z order. A bounds value is binary64 min X, Y, Z
+then max X, Y, Z.
+
+A string starts with a presence byte. `-` stands alone for null and `+`
+precedes the bytes of a present string. Bytes 32 through 126 are literal
+except for percent. Percent and all other bytes use percent followed by
+two lowercase hex digits. A nullable number or structure starts with a
+separate boolean field. `0` has no payload fields and `1` is followed by
+the fields of the value.
+
+Each compound value occupies fields in a single row.
+
+- A patch key contains surface ID, slot X and slot Z.
+- A face key contains owner ID, optional patch key, primitive index, parent
+  triangle, child index, side.
+- An occupied fragment starts with a presence boolean, then ID, space ID,
+  lower owner, lower role, lower semantic digest, upper owner, upper role,
+  upper semantic digest when present.
+- A compatibility tag starts with a presence boolean, then patch key, slot
+  cell and policy string when present.
+- A placement contains placement ID, asset ID, kind, optional numeric ID,
+  position vector, binary32 yaw in radians, binary32 scale, tag count and
+  that many tag strings in list order.
+
+#### World-data hash streams
+
+Every variable-length list begins with its decimal count, in the header or
+record named below. A zero count adds no list entries. Lists follow the
+order published by the measured C# operation unless specified otherwise.
+A product with no keyed items emits no item rows, such as `plants` for a
+map with no layers. Summary parts such as `water/status` still emit their
+header and zero counts.
+
+- **Acquisition.** The parts are `border` and `full`. The header is status,
+  scope digest, complete-for-scope flag, whole-world-complete flag and four
+  counts in required, present, known-empty, unavailable order. Each list
+  writes one row per key with its group name as a string, resource kind,
+  resource ID and optional metadata digest. The group strings are `required`,
+  `present`, `known-empty` and `unavailable`.
+- **Patch faces.** The part is `surface/slot-x/slot-z`. The header is patch
+  key, role, integer anchor X, Y, Z and counts for vertices, faces and paint.
+  Each vertex row is surface ID, lattice X, Z and denominator, exact world
+  point and submission offset vector. Each face row is face key, role, vertex
+  indices A, B, C and normal vector. Each paint row is face key, underlay,
+  overlay, overlay covers and feather.
+- **Wall faces.** The part is `wall/strip-id`. The header is integer anchor
+  X, Y, Z and counts for vertices and faces. Vertex rows are exact world
+  point and submission offset vector. Face rows have the same layout as patch
+  face rows.
+- **Points.** The parts are `space`, `ground` and `water`. Each stream begins
+  with a row containing the probe count. Every probe row begins with the
+  position vector and the status of the corresponding query. Space then
+  writes space ID, optional occupied fragment, parent count and parent IDs,
+  domain-key count and domain keys, and the lower compatibility tag. Ground
+  writes binary32 world Y, space ID, optional face key, optional normal
+  vector, optional Via record, and the compatibility tag. A present Via
+  record is the referenced ID and its anchor patch key after the presence
+  boolean. Water writes body ID, space ID, medium, binary32 lower Y, upper Y
+  and nominal surface Y, the upper-is-free-surface flag, lower and upper
+  boundary IDs and the optional occupied fragment.
+- **Placements and roofs.** The part is `roofs`. The first row is the
+  placement count, followed by one placement per row. The next row is the
+  count of roof queries, one per observer and mode, with observers in fixture
+  order and mode in numeric enum order. Each query row writes the observer
+  vector, mode, status, space ID and roof count. Each roof row writes
+  placement ID and the colour-visible, cast-shadows, camera-boom-blocks and
+  sky-picking-blocks flags, in that order. With no placements or roof queries
+  the stream is two rows, each containing only `0`.
+- **Plants.** The part is `layer-id/chunk-x/chunk-z`. The header is layer ID,
+  chunk X, chunk Z, status, dependency digest, decision count and sample
+  count. All decision rows precede the sample rows. Both row types start with
+  candidate address (layer ID, support owner ID, X, Z). A decision continues
+  with occupied space ID, reason and distribution kind. A sample continues
+  with distribution version, policy ID, policy version, binary32 policy
+  normal-boundary height, occupied space ID, asset ID, optional face key,
+  visible material, material-resource count and material resource IDs,
+  position vector, binary32 rotation X, Y, Z, W, scale and thinning rank,
+  then the sixteen binary32 transform components in row-major order.
+- **Water cells.** The `status` part has one row with compile status and cell
+  count. Each cell part is the lowercase digest of the canonical water cell
+  key as defined by
+  [MapWaterScopedCompiler.CellId](../KhaozEngine.MapDoc/Water/MapWaterScopedCompiler.cs).
+  Its stream begins with body ID, space ID, fragment ID, storage-owner tile
+  X, Z, cell X, Z, geometry policy, binary32 surface Y, medium key, medium
+  kind, binary32 wade-speed scale, render material, payload digest and region
+  count. Each region starts with a row of space ID, kind, optional occupied
+  fragment and triangle count. Each triangle row contains exact points A, B,
+  C.
+
+Refusal values are readable `name=value` fields. Their order is `reason`, `source`, `path`, `field`, `line`, `byte-in-line`, `patch`,
+`status`, `subject`, `expected`, `actual`, `expected-bytes`,
+`actual-bytes`, `version`, `supported`. Reasons, statuses and subject
+kinds are enum names. The patch is surface ID, slot X and slot Z joined
+by slashes. Supported versions are comma-separated decimals. Source and
+storage paths use forward slashes and are relative to the test copy when
+absolute. Exception prose is excluded. The three malformed monolithic
+files are under `refusals/`. To test a tiled refusal, copy the river
+directory and replace the payload of floor slot (-1, -1) with
+`refusals/wrong-hash.json`, or remove that payload for `missing-payload`.
+
+#### CPU render hash streams
 
 Render.Tests owns `render-answers.tsv` because its existing references and
-friend access reach the optional MapDoc.Render3D adapter. The world-data test
-project remains GPU-free. The render oracle uses CPU placement-cell inventory,
-terrain preparation and water preparation. It records each mesh's resource
-key, binary64 bounds, digest, vertex and index counts, vertices in
-position/normal/colour/UV/tangent order, and 32-bit indices as decimal integers.
-Terrain then writes face provenance and material layers. Water then writes
-its clip bytes as one hex string. Placement cells write their key, exact
-coverage and ordered members with roof flags and binary64 poses. The
-[render writer](../KhaozEngine.Render.Tests/MapDoc/MapScenesRenderProducts.cs)
-defines the field order. Its motion padding is 1 m and its water look has
-zero swell and procedural waves. The render window allows 4,096 candidate
-patches because a roof placement-cell read spans a full placement region.
+friend access reach the optional MapDoc.Render3D adapter. The world-data
+test project remains GPU-free. The render oracle uses CPU placement-cell
+inventory, terrain preparation and water preparation.
+
+- **Placement cells.** The `count` part is a row with the cell count. A cell
+  part is `layer-id/x/z/plane/cohort` and starts with layer ID, cell X, cell
+  Z, plane, cohort, coverage bounds and member count. Each member row
+  contains a placement, its roof flag and its effective pose as binary64 X,
+  Y, Z, yaw in radians and scale.
+- **Meshes.** The part is `owner-id/part-id/lod`. The header is owner ID,
+  part ID, LOD, resource bounds, payload digest, vertex count and index
+  count. Each vertex row contains binary32 position XYZ, normal XYZ, colour
+  RGBA, UV and tangent XYZW. Each index row has one unsigned decimal 32-bit
+  index. A terrain mesh then emits one face-key row per triangle (index count
+  divided by three) and one row per material layer through end of stream. A
+  material row is material ID, resource ID, binary32 tint RGBA and binary32
+  tiles per metre. A water mesh ends with one string of lowercase hex for its
+  clip bytes, two digits per byte in byte order.
+
+The render motion padding is 1 m and its water look has zero swell and
+procedural waves. The render window allows 4,096 candidate patches because
+a roof placement-cell read spans a full placement region.
 
 With the Release WorldData.Tests assembly built and the WorldData native
 library staged, pass `map-scenes-renew <empty-directory>` to the test assembly

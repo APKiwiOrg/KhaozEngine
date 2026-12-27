@@ -14,6 +14,8 @@ internal static class MapScenesObjects
     internal static MapScenesWriter Placements(string map, MapScopedScene scene)
     {
         var writer = new MapScenesWriter();
+        writer.Add(scene.Placements.Count);
+        writer.EndRow();
         foreach (var placement in scene.Placements)
         {
             writer.Add(placement);
@@ -27,8 +29,11 @@ internal static class MapScenesObjects
             "shore" => [new(2.5f, 2, .5f), new(2.5f, 3.5f, .5f)],
             _ => [],
         };
+        MapRoofMode[] modes = Enum.GetValues<MapRoofMode>();
+        writer.Add(observers.Length * modes.Length);
+        writer.EndRow();
         foreach (var position in observers)
-            foreach (var mode in Enum.GetValues<MapRoofMode>())
+            foreach (var mode in modes)
             {
                 var result = MapRoofPolicy.Evaluate(scene, new(WorldFrame.Origin, position), mode);
                 writer.Add(position);

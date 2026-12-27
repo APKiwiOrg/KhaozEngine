@@ -17,7 +17,11 @@
     <Compile Include="../KhaozEngine.MapDoc.Tests/Storage/ScopeFixtures.cs" Link="Map/Shared/ScopeFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Editing/ConversionFixtures.cs" Link="Map/Shared/ConversionFixtures.cs" />
     <Compile Include="../KhaozEngine.MapDoc.Tests/Spaces/FilteredSurfaceSourceFixtures.cs" Link="Map/Shared/FilteredSurfaceSourceFixtures.cs" />
-    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/*Fixtures.cs" Link="Map/Shared/%(Filename)%(Extension)" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterCaveFixtures.cs" Link="Map/Shared/WaterCaveFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterCompilerFixtures.cs" Link="Map/Shared/WaterCompilerFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterContainmentFixtures.cs" Link="Map/Shared/WaterContainmentFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterFixtures.cs" Link="Map/Shared/WaterFixtures.cs" />
+    <Compile Include="../KhaozEngine.MapDoc.Tests/Water/WaterQueryFixtures.cs" Link="Map/Shared/WaterQueryFixtures.cs" />
     <None Update="Goldens/math.trace.sha256" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />

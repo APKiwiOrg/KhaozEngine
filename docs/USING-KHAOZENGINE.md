@@ -752,6 +752,14 @@ differences before repinning:
 - A `Render3DSnapshot` capture of one frame draws two on the native renderer, so the draw callback runs twice.
 - A golden bake is refused on the native renderer with `GoldenBakeRequiresManaged`. Set `KE_RENDERER=managed` for it.
 - A refused frame throws `NativeRendererException` with its `Reason`. A game that does not catch it ends.
+- Begin, prepare and record frames, upload assets (including `LoadSurfaceMaps`), release resources, unload assets
+  and dispose the native scene on the thread that created it. A call refused with `WrongThread` can be repeated
+  on that thread.
+- If a GPU device supplies a native token but starting the native renderer fails, the scene constructor throws.
+  To use the managed renderer, select it before recreating the scene. The constructor has no automatic fallback
+  for a failed native startup.
+- `DebugReadSplatAlbedoMip` requires the managed renderer. On a native scene it throws
+  `NativeRendererException` with reason `SplatAlbedoReadbackRequiresManaged`.
 - A custom host calls `PrepareFrame(width, height)` before it opens the frame command list. The call without a size
   prepares nothing natively, and the draw is then refused with `FrameNotPrepared`. After native 3D recording, bind the
   window framebuffer again before recording later passes on the list. `GameApp3D` and `Render3DSurface` do both.

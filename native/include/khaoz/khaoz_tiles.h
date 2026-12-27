@@ -463,10 +463,8 @@ typedef struct khaoz_tiles_plane_blocks {
     khaoz_worldstore_token layers[6];
 } khaoz_tiles_plane_blocks;
 
-/* Loaded regions bring every block. Zero is an empty list. A known region may have a null hash, which identity and file
- * writes refuse. */
-/* The loaded order takes the Edit cause if any arrival or departure is an edit. Otherwise it takes Residency, including
- * an empty first order. */
+/* Loaded regions bring every block. Zero is an empty list. A known region without a hash is taken, but its identity */
+/* and its file are refused. The order of the loaded regions changes by an edit if one that came or left is an edit. */
 typedef struct khaoz_tiles_region_blocks {
     int32_t rx;
     int32_t rz;
@@ -1621,8 +1619,8 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_prepare_version(khaoz_worldstore_t
                                                               khaoz_worldstore_lease_info* lease,
                                                               khaoz_tiles_refusal* refusal);
 /* Shows the newest hand-over version from a live lease of this document. Already shown succeeds without changing it. */
-/* KHAOZ_OK carries a refusal for an older or abandoned version (STALE_BASE), foreign lease (WRONG_LINEAGE) or legacy
- * version (WRONG_FAMILY). */
+/* A refusal says STALE_BASE for an older or an abandoned version, WRONG_LINEAGE for a lease of another document and */
+/* WRONG_FAMILY for a version of a patch. */
 /* If the prepared lease was released before publishing, abandon the hidden versions. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_publish_version(khaoz_worldstore_token document,
                                                               khaoz_worldstore_token lease,

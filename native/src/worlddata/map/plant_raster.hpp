@@ -1,0 +1,29 @@
+#pragma once
+
+#include "plant_chunk_view.hpp"
+
+#include "common/fp_scope.hpp"
+
+#include <optional>
+
+namespace khaoz::worlddata::map {
+
+struct plant_rect {
+    float min_x;
+    float min_z;
+    float max_x;
+    float max_z;
+};
+
+/// MapFoliageDistribution.Rectangle. Nothing when an edge leaves binary32.
+[[nodiscard]] std::optional<plant_rect> plant_chunk_rectangle(const fp::FpScope& scope,
+                                                              const plant_chunk_view& chunk) noexcept;
+
+/// Whether the released raster coordinate of a world point lies on the raster.
+[[nodiscard]] bool plant_on_raster(const fp::FpScope& scope, const foliage::layer& layer, float x, float z) noexcept;
+
+/// MapFoliageSupport.RasterDensity. Nothing when a sample lies in a chunk that is not resident.
+[[nodiscard]] std::optional<float> plant_raster_density(const fp::FpScope& scope, const plant_chunk_view& chunk,
+                                                        float x, float z) noexcept;
+
+} // namespace khaoz::worlddata::map

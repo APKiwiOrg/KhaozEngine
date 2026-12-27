@@ -86,8 +86,8 @@ name_role role_of(std::string_view name) {
     return name_role::ordinary;
 }
 
-bool admits_null(name_role role, name_role parent) {
-    switch (role) {
+bool admits_null(const property_name& name, name_role parent) {
+    switch (name.role) {
     case name_role::nullable:
     case name_role::indoor_span:
         return true;
@@ -170,7 +170,7 @@ class capacity_walk {
             array(value, name, path_);
             break;
         case json_kind::null:
-            if (!admits_null(name.role, parent))
+            if (!admits_null(name, parent))
                 reject(refusal(reason::schema_value_required).field_path(std::string_view(path_)));
             return;
         default:

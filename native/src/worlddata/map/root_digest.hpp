@@ -4,6 +4,7 @@
 #include "root_surfaces.hpp"
 #include "typed_value.hpp"
 
+#include <exception>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -27,7 +28,9 @@ struct digest_source {
 /// The MapDocument member of the type table with this name, and its value in the file.
 [[nodiscard]] std::optional<json_value> root_value(const digest_source& source, std::string_view name);
 
-struct digest_refusal_error {
+struct digest_refusal_error final : std::exception {
+    explicit digest_refusal_error(const refusal& value) noexcept : detail(value) {}
+
     refusal detail;
 };
 

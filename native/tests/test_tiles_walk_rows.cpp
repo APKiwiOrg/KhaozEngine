@@ -321,7 +321,7 @@ TEST_SUITE("tiles_walk_rows") {
                                            stored_object("post", {257, 0, 0})})},
                           {flat, post});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const auto is_empty = [](const walk_product& product) {
             return product.surfaces.empty() && product.text_utf16le.empty();
         };
@@ -347,7 +347,7 @@ TEST_SUITE("tiles_walk_rows") {
         finds_nothing(world, {9, 9}, 0);
         input.catalog.emplace().archetypes = {walkable("flat", {1, 1}, std::nullopt),
                                               walkable("post", {1, 1}, slots{})};
-        finds_nothing(document.publish(input), holed, 0);
+        finds_nothing(document.publish_drafted(input), holed, 0);
     }
 
     TEST_CASE("TapsNameEveryRegionAnAnchorHeightLooksIn") {
@@ -453,7 +453,7 @@ TEST_SUITE("tiles_walk_rows") {
         auto& short_body = input.residents.emplace_back(level(broken, 100, {stored_object("post", {257, 0, 0})}));
         short_body.planes.front().heights.emplace(66, std::int16_t{100});
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr walk_room whole{1, 8};
@@ -529,7 +529,7 @@ TEST_SUITE("tiles_walk_rows") {
         auto short_body = level(broken, 100, {stored_object("pier", {256, 0, 0}), stored_object("pier", {257, 0, 0})});
         short_body.planes.front().heights.emplace(66, std::int16_t{100});
         test::product_document document;
-        const auto world = document.publish(catalog_world(
+        const auto world = document.publish_drafted(catalog_world(
             {level(home, 100, {pier(5), pier(9), stored_object("post", {5, 6, 0}), pier(13)}), std::move(short_body)},
             {walkable("pier", {1, 1}, surfaces), walkable("post", {1, 1}, slots{std::nullopt})}));
 

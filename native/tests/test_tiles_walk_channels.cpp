@@ -191,7 +191,7 @@ TEST_SUITE("tiles_walk_channels") {
                                    {walkable("post", {1, 1}, slots{deck(0.5F)})});
         input.residents.front().planes.front().heights.emplace(1, std::int16_t{0});
         // The check of a request lets Reach pass over short heights, so only Walk may read one.
-        const auto low = read_channels(*document.publish(input).snapshot, home);
+        const auto low = read_channels(*document.publish_drafted(input).snapshot, home);
         CHECK_FALSE(low.walk);
         CHECK(low.walk_outcome.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS);
         CHECK(lists(low, {surface_source{home, 0, 0, 0}}));

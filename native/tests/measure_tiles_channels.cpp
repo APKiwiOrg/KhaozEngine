@@ -23,7 +23,9 @@
 #include "common/fp_scope.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
-#include "tiles_shared_region.hpp"
+#include "tiles_handover_rows.hpp"
+#include "tiles_product_delta.hpp"
+#include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
 #include "worlddata/store/version.hpp"
 
@@ -67,7 +69,7 @@ template <class Number> Number number(std::string_view text) {
     return value;
 }
 
-/// The rows of one full patch, as the managed workload exported them.
+/// The header, catalog and region rows exported by the managed workload.
 struct exported_world {
     std::string header, catalog;
     std::vector<std::pair<region_coord, std::string>> regions;
@@ -100,29 +102,26 @@ exported_world read_world(const std::filesystem::path& folder) {
     return world;
 }
 
-const std::uint8_t* bytes_of(const std::string& rows) {
-    const void* data = rows.data();
-    return static_cast<const std::uint8_t*>(data);
-}
-
 struct published_world {
     version_lease snapshot;
     std::uint64_t lineage, binding;
 };
 
-khaoz_tiles_patch_region row_of(const std::pair<region_coord, std::string>& stored, std::size_t ordinal) {
-    const auto& [coord, rows] = stored;
-    khaoz_tiles_patch_region region{};
-    region.rx = coord.rx;
-    region.rz = coord.rz;
-    region.action = KHAOZ_TILES_UPSERT;
-    region.rows = bytes_of(rows);
-    region.row_bytes = static_cast<std::uint32_t>(rows.size());
-    region.ordinal = static_cast<std::uint32_t>(ordinal);
-    return region;
+khaoz::test::product_input authored_world(const exported_world& world) {
+    khaoz::test::product_input input;
+    require(decode_manifest_rows(world.header, input.header), "The rows of the header are broken");
+    catalog_block selected;
+    require(decode_catalog_rows(world.catalog, selected), "The rows of the catalog are broken");
+    input.catalog = selected.rows();
+    for (const auto& [coord, rows] : world.regions) {
+        region_block body;
+        std::uint64_t revision = 0;
+        require(decode_region_rows(rows, body, revision) && body.coord == coord, "The rows of a region are broken");
+        input.residents.push_back(khaoz::test::copy_region(body));
+    }
+    return input;
 }
 
-/// A document that takes whole worlds, as the managed side sends them after every edit, or one region alone.
 class measured_document {
   public:
     measured_document() {
@@ -133,88 +132,48 @@ class measured_document {
     measured_document(const measured_document&) = delete;
     measured_document& operator=(const measured_document&) = delete;
 
-    [[nodiscard]] published_world publish(const exported_world& world);
-    khaoz_tiles_publication_info send(const std::pair<region_coord, std::string>& stored);
-    /// Every resident in one patch, under the catalog of the last one.
-    khaoz_tiles_publication_info send_all(const std::string& header, std::span<const khaoz_tiles_patch_region> regions,
-                                          khaoz_tiles_patch_tag tag);
+    [[nodiscard]] published_world publish(const exported_world& world) {
+        const auto input = authored_world(world);
+        std::shared_ptr<document> writer;
+        require(acquire_document(document_, writer) == KHAOZ_OK, "No writer");
+        khaoz::test::handover_rows rows;
+        {
+            const auto base = writer->lease_current();
+            add_changed_parts(rows, input, *base);
+            add_changed_regions(rows, input, *base);
+        }
+        auto shown = send(rows, static_cast<std::uint32_t>(input.residents.size()));
+        require(std::cmp_equal(std::ranges::distance(loaded_regions(*shown.snapshot)), input.residents.size()) &&
+                    std::cmp_equal(std::ranges::distance(known_regions(*shown.snapshot)),
+                                   required_row(input.header.regions).size()),
+                "Wrong world membership");
+        return shown;
+    }
+
+    published_world send(const khaoz::test::handover_rows& rows, std::uint32_t loaded) {
+        const auto desc = rows.records(last_, loaded);
+        khaoz_tiles_publication_info info{};
+        khaoz_worldstore_lease_info lease{};
+        khaoz_tiles_refusal refusal{};
+        auto status = khaoz_tiles_prepare_version(document_, &desc, &info, &lease, &refusal);
+        std::shared_ptr<const version> snapshot;
+        if (status == KHAOZ_OK && !refusal.present)
+            status = khaoz_tiles_publish_version(document_, lease.lease, &refusal);
+        if (status == KHAOZ_OK && !refusal.present)
+            status = acquire_leased_version(lease.lease, snapshot);
+        if (lease.lease)
+            khaoz_worldstore_release_lease(lease.lease);
+        if (refusal.detail)
+            khaoz_tiles_release_refusal(refusal.detail);
+        require(status == KHAOZ_OK && !refusal.present, "A hand-over was refused");
+        last_ = info;
+        return {version_lease(std::move(snapshot)), last_.lineage, last_.binding};
+    }
 
   private:
-    [[nodiscard]] khaoz_tiles_patch_desc next_patch(std::span<const khaoz_tiles_patch_region> regions) const;
-    [[nodiscard]] khaoz_tiles_patch_desc full_patch(const std::string& header,
-                                                    std::span<const khaoz_tiles_patch_region> regions) const;
-    void apply(const khaoz_tiles_patch_desc& patch);
-
     khaoz_worldstore_token document_{};
     khaoz_tiles_publication_info last_{};
 };
-
-khaoz_tiles_patch_desc measured_document::next_patch(std::span<const khaoz_tiles_patch_region> regions) const {
-    khaoz_tiles_patch_desc patch{};
-    patch.byte_size = static_cast<std::uint32_t>(sizeof(patch));
-    patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-    patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    patch.lineage = last_.lineage;
-    patch.expected_base = last_.generation;
-    patch.prior_binding = last_.binding;
-    patch.regions = regions.data();
-    patch.region_count = static_cast<std::uint32_t>(regions.size());
-    return patch;
-}
-
-khaoz_tiles_patch_desc measured_document::full_patch(const std::string& header,
-                                                     std::span<const khaoz_tiles_patch_region> regions) const {
-    auto patch = next_patch(regions);
-    patch.header = bytes_of(header);
-    patch.header_bytes = static_cast<std::uint32_t>(header.size());
-    patch.catalog_covered = patch.all_residents = patch.has_order_cause = 1;
-    patch.order_cause = KHAOZ_WORLDSTORE_EDIT;
-    return patch;
-}
-
-void measured_document::apply(const khaoz_tiles_patch_desc& patch) {
-    khaoz_tiles_refusal refusal{};
-    require(khaoz_tiles_apply_patch(document_, &patch, &last_, &refusal) == KHAOZ_OK && refusal.present == 0,
-            "A patch was refused");
-}
-
-khaoz_tiles_publication_info measured_document::send(const std::pair<region_coord, std::string>& stored) {
-    const auto region = row_of(stored, 0);
-    apply(next_patch({&region, 1}));
-    return last_;
-}
-
-khaoz_tiles_publication_info measured_document::send_all(const std::string& header,
-                                                         std::span<const khaoz_tiles_patch_region> regions,
-                                                         khaoz_tiles_patch_tag tag) {
-    auto patch = full_patch(header, regions);
-    patch.tag = static_cast<std::uint8_t>(tag);
-    apply(patch);
-    return last_;
-}
-
-published_world measured_document::publish(const exported_world& world) {
-    std::vector<khaoz_tiles_patch_region> regions;
-    regions.reserve(world.regions.size());
-    for (const auto& stored : world.regions)
-        regions.push_back(row_of(stored, regions.size()));
-    auto patch = full_patch(world.header, regions);
-    // The catalog of these worlds never changes.
-    if (last_.binding == 0) {
-        patch.catalog = bytes_of(world.catalog);
-        patch.catalog_bytes = static_cast<std::uint32_t>(world.catalog.size());
-        patch.catalog_action = KHAOZ_TILES_UPSERT;
-    }
-    apply(patch);
-
-    khaoz_worldstore_lease_info lease{};
-    std::shared_ptr<const version> snapshot;
-    require(khaoz_worldstore_lease_current(document_, &lease) == KHAOZ_OK &&
-                acquire_leased_version(lease.lease, snapshot) == KHAOZ_OK,
-            "No version");
-    khaoz_worldstore_release_lease(lease.lease);
-    return {version_lease(std::move(snapshot)), last_.lineage, last_.binding};
-}
 
 /// The version outlives the document that it was published through.
 published_world publish(const exported_world& world) { return measured_document().publish(world); }
@@ -374,16 +333,22 @@ template <class Build> void add_row(std::string_view name, Build build) {
     std::cout << name << "\tnative\tkernel\t1\t" << second << '\t' << second * 1000 << "\t0\t" << first << '\n';
 }
 
-/// One patch that brings a region of the world again as it is, which publishes nothing.
+/// A region handed over twice with the same blocks keeps the region in both versions.
 void measure_unchanged_region(const exported_world& world, region_coord region) {
     measured_document document;
     static_cast<void>(document.publish(world));
     const auto& stored = stored_region(world, region);
-    // The first patch that covers one region alone publishes that coverage.
-    const auto generation = document.send(stored).generation;
-    add_row("patch of an unchanged region", [&] {
-        auto info = std::make_unique<khaoz_tiles_publication_info>(document.send(stored));
-        return info->generation == generation ? std::move(info) : nullptr;
+    region_block body;
+    std::uint64_t revision = 0;
+    require(decode_region_rows(stored.second, body, revision), "The rows of the region are broken");
+    khaoz::test::handover_rows same;
+    same.add_loaded(body, false);
+    const auto loaded = static_cast<std::uint32_t>(world.regions.size());
+    const auto base = document.send(same, loaded);
+    const auto* previous = find_region(*base.snapshot, region);
+    add_row("hand-over of an unchanged region", [&] {
+        const auto next = document.send(same, loaded);
+        return find_region(*next.snapshot, region) == previous ? previous : nullptr;
     });
 }
 
@@ -407,57 +372,41 @@ region_block with_one_edit(const std::string& rows) {
     return body;
 }
 
-/// One edited region in every kind of full patch. Each patch brings the other of two versions, so each one publishes.
+/// Alternate one region's height block while all the other blocks stay in place.
 void measure_edits(const exported_world& world, region_coord region) {
     measured_document document;
-    auto generation = document.publish(world).snapshot->generation();
+    static_cast<void>(document.publish(world));
     const auto& stored = stored_region(world, region);
-    const std::array rows{stored, std::pair(region, encode_region_rows(with_one_edit(stored.second)))};
-    khaoz::test::shared_region shared(with_one_edit(stored.second));
-    const auto edited = with_one_edit(encode_region_rows(with_one_edit(stored.second)));
-    const auto& heights = required_row(edited.planes.at(0).heights);
-    const khaoz::test::owned_layer other_heights(std::span(heights.data(), heights.size()));
-    std::array tables{shared.planes, shared.planes};
-    std::span(tables[0].at(0).layers)[0] = other_heights.token;
+    const auto edited = with_one_edit(stored.second);
+    region_block original;
+    std::uint64_t revision = 0;
+    require(decode_region_rows(stored.second, original, revision), "The rows of the region are broken");
+    std::array<khaoz::test::handover_rows, 2> rows;
+    const auto& first = rows.front().add_loaded(original, false);
+    auto& other = rows.back().add_loaded(edited, false);
+    const auto original_planes = std::span(first.planes, first.plane_count);
+    std::vector<khaoz_tiles_plane_blocks> shared(original_planes.begin(), original_planes.end());
+    shared.front().layers[0] = other.planes[0].layers[0];
+    other.planes = shared.data();
+    other.objects = first.objects;
+    other.markers = first.markers;
 
-    enum class form : std::uint8_t { all_inline, one_inline, one_shared };
-    const auto add_edits = [&](std::string_view name, form kind) {
-        std::array<std::vector<khaoz_tiles_patch_region>, 2> patches;
-        for (std::size_t version = 0; version < patches.size(); ++version)
-            for (const auto& resident : world.regions) {
-                const bool changed = resident.first == region;
-                auto& row =
-                    patches[version].emplace_back(row_of(changed ? rows[version] : resident, patches[version].size()));
-                if (!changed && kind != form::all_inline) {
-                    row.action = KHAOZ_TILES_RETAIN;
-                    row.rows = nullptr;
-                    row.row_bytes = 0;
-                } else if (changed && kind == form::one_shared) {
-                    row.rows = bytes_of(shared.rows);
-                    row.row_bytes = static_cast<std::uint32_t>(shared.rows.size());
-                    row.planes = tables[version].data();
-                    row.plane_count = static_cast<std::uint32_t>(tables[version].size());
-                }
-            }
-        const auto tag = kind == form::one_shared ? KHAOZ_TILES_SHARED_LIVE : KHAOZ_TILES_TRUSTED_LIVE;
-        std::size_t version = 0;
-        const auto send = [&] {
-            version ^= 1U;
-            const auto next = document.send_all(world.header, patches.at(version), tag).generation;
-            return std::exchange(generation, next) + 1 == next ? &generation : nullptr;
-        };
-        // The first shared patch finds other buffers in the base, and the later ones find their own.
-        require(send() && send(), "A patch did not change its region");
-        add_row(name, send);
-    };
-    add_edits("edit in a full patch", form::all_inline);
-    add_edits("edit with the others retained", form::one_inline);
-    add_edits("shared edit with the others retained", form::one_shared);
+    const auto loaded = static_cast<std::uint32_t>(world.regions.size());
+    const auto base = document.send(rows.front(), loaded);
+    auto previous = find_region(*base.snapshot, region)->generation();
+    std::size_t choice = 0;
+    add_row("hand-over of one changed height layer", [&] {
+        choice ^= 1U;
+        const auto next = document.send(rows.at(choice), loaded);
+        const auto* body = find_region(*next.snapshot, region);
+        return body && std::exchange(previous, body->generation()) != body->generation() ? body : nullptr;
+    });
+    const auto& heights = required_row(edited.planes.at(0).heights);
     add_row("layer of 4096 values made and released", [&] {
         khaoz_worldstore_token token{};
         void* data = nullptr;
         const bool made = khaoz_tiles_layer_create(2, 4096, heights.data(), &token, &data) == KHAOZ_OK;
-        return made && khaoz_tiles_layer_release(token) == KHAOZ_OK ? &generation : nullptr;
+        return made && khaoz_tiles_layer_release(token) == KHAOZ_OK ? heights.data() : nullptr;
     });
 }
 

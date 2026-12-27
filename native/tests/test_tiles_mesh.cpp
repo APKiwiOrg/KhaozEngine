@@ -322,7 +322,7 @@ TEST_SUITE("tiles_mesh") {
         plane.heights.emplace(tile_index(10, 1), std::int16_t{25});
         plane.overlay_shape.emplace(3, tile_cut::Full);
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         constexpr mesh_room whole{6, 6};

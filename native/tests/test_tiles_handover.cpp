@@ -90,20 +90,22 @@ TEST_SUITE("tiles_handover") {
         constexpr auto local = channels::every_channel & ~channels::catalog_channels;
         constexpr auto uses_catalog = channels::every_channel & ~(tile_channel::Height | tile_channel::Ground);
         auto& near = input.residents.front();
-        SUBCASE("A tile, object, marker and next object id") {
+        SUBCASE("A tile, an object and a marker") {
             test::set_tile(near.planes.front().underlay, 13, 4);
             test::handover_rows tiles;
-            tiles.add_loaded(near, false);
+            const auto& tile_row = tiles.add_loaded(near, false);
             step("tile", tiles, 3, {local, 0});
             near.objects.push_back(test::stored_object("oak", {3, 2, 0}));
-            ++input.header.next_object_id;
             test::handover_rows objects;
-            objects.add_loaded(near, false);
-            objects.set_header(input.header);
-            step("object and next id", objects, 3, {local, 0});
+            auto& object_row = objects.add_loaded(near, false);
+            object_row.planes = tile_row.planes;
+            object_row.markers = tile_row.markers;
+            step("object", objects, 3, {local, 0});
             near.markers.push_back({std::string("gate"), 4, 2, 0, std::nullopt});
             test::handover_rows markers;
-            markers.add_loaded(near, false);
+            auto& marker_row = markers.add_loaded(near, false);
+            marker_row.planes = object_row.planes;
+            marker_row.objects = object_row.objects;
             step("marker", markers, 3, {local, 0});
         }
         SUBCASE("Names, equal headers, foliage, clearance and catalog bindings") {
@@ -208,6 +210,7 @@ TEST_SUITE("tiles_handover") {
 
     TEST_CASE("SharedBlocksKeepTheirDigestAndLosingTheLastStrayChangesReach") {
         auto input = test::catalog_world({test::empty_region(near_region), test::empty_region(far_region)});
+        input.catalog = test::world_catalog();
         auto& near = input.residents.front();
         near.objects.push_back(test::stored_object("oak", {64, 2, 0}));
         test::handover_document document;
@@ -223,6 +226,7 @@ TEST_SUITE("tiles_handover") {
         const auto repeat = document.prepare(start, 2);
         CHECK(diff(*first.snapshot, *repeat.snapshot).empty());
         CHECK(region_digest(*repeat.snapshot, near_region) == digest);
+        const auto distant = generations_at(repeat, far_region);
         test::handover_rows home;
         near.objects.front().x = 63;
         home.add_loaded(near, false);
@@ -232,6 +236,11 @@ TEST_SUITE("tiles_handover") {
         REQUIRE(stray != changes.end());
         CHECK(stray->kind == change_kind::removed);
         CHECK(region_digest(*fixed.snapshot, near_region) != digest);
+        const auto after = generations_at(fixed, far_region);
+        constexpr auto affected = tile_channel::Reach | tile_channel::Cover | tile_channel::CoverFlat;
+        for (std::size_t i = 0; i < distant.size(); ++i)
+            if ((channels::region_channels.at(i) & affected) != 0)
+                CHECK(after.at(i) != distant.at(i));
     }
 
     TEST_CASE("AStrayBesideAnotherOneStaysWhenOnlyItsGroundChanges") {

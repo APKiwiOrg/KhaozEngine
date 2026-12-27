@@ -1,6 +1,7 @@
 #include "abi/tiles_product_io.hpp"
 #include "doctest_shared_ptr.hpp"
 #include "tiles_outcome_rows.hpp"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/tiles/product_read.hpp"
@@ -73,7 +74,7 @@ std::vector<std::uint8_t> take_detail(khaoz_worldstore_token token) {
 
 TEST_SUITE("tiles_product_read") {
     TEST_CASE("EveryGapWinsOverAllLaterOnes") {
-        test::product_document world;
+        test::legacy_product_document world;
         const auto publication = world.publish(test::complete_world());
         for (const auto need : {product_need::world, product_need::catalog, product_need::clearance})
             check_admitted(publication, need);
@@ -133,7 +134,7 @@ TEST_SUITE("tiles_product_read") {
     }
 
     TEST_CASE("AMissingLayerAtTheOriginKeepsItsZeroIdentifiers") {
-        test::product_document world;
+        test::legacy_product_document world;
         auto input = test::complete_world();
         const auto complete = world.publish(input);
         std::shared_ptr<const version> owner;
@@ -205,7 +206,7 @@ TEST_SUITE("tiles_product_read") {
     }
 
     TEST_CASE("EachPublicationIsAdmittedOnItsOwnCoverageAndSelection") {
-        auto world = std::make_unique<test::product_document>();
+        auto world = std::make_unique<test::legacy_product_document>();
         auto input = test::complete_world();
         const auto first = world->publish(input);
         requirement identity{};
@@ -248,7 +249,7 @@ TEST_SUITE("tiles_product_read") {
         check_gap(admit_product(*deselected.snapshot, deselected.context, product_need::catalog),
                   {KHAOZ_TILES_CATALOG_UNAVAILABLE, {}, {}, {}});
 
-        test::product_document other;
+        test::legacy_product_document other;
         const auto foreign = other.publish(test::complete_world());
         check_gap(admit_product(*first.snapshot, foreign.context, product_need::world),
                   {KHAOZ_TILES_WRONG_LINEAGE, {}, {}, {}});
@@ -258,7 +259,7 @@ TEST_SUITE("tiles_product_read") {
     }
 
     TEST_CASE("OmittedClearanceSettingsRefuseAndClearedOnesAreAnEmptyPlan") {
-        test::product_document world;
+        test::legacy_product_document world;
         auto input = test::complete_world();
         const auto declared = world.publish(input);
         const auto* settings = product_view_of(*declared.snapshot, product_need::clearance).clearance;
@@ -311,7 +312,7 @@ TEST_SUITE("tiles_product_read") {
     TEST_CASE("OnlyAReachedValueFailsAndItKeepsItsOriginalAddress") {
         test::product_document world;
         auto input = test::short_layer_world();
-        const auto one_plane = world.publish(input);
+        const auto one_plane = world.publish_drafted(input);
         const auto view = product_view_of(*one_plane.snapshot, product_need::world);
         const auto* body = view.resident(origin);
         REQUIRE(body);
@@ -366,7 +367,7 @@ TEST_SUITE("tiles_product_read") {
         CHECK(reached(view, {0, 0, -1}, underlay_layer) == document_plane(-1));
 
         input.header.plane_count = 2;
-        const auto two_planes = world.publish(input);
+        const auto two_planes = world.publish_drafted(input);
         check_admitted(two_planes, product_need::world);
         const auto edited = product_view_of(*two_planes.snapshot, product_need::world);
         const product_outcome region_plane_one{KHAOZ_TILES_OUTCOME_ARGUMENT_OUT_OF_RANGE,
@@ -567,7 +568,7 @@ TEST_SUITE("tiles_product_read") {
 
     TEST_CASE("AProductReadEndsInARefusalAFailureOrADelivery") {
         test::product_document world;
-        const auto publication = world.publish(test::short_layer_world());
+        const auto publication = world.publish_drafted(test::short_layer_world());
         auto context = publication.context;
         std::array<std::int16_t, 2> heights{-7, -7};
         std::uint32_t written = 0, required = 0;

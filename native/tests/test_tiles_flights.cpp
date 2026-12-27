@@ -405,7 +405,7 @@ TEST_SUITE("tiles_flights") {
             test::product_document document;
             auto input = channels::keyed_world({home, east, north});
             input.residents.at(1).planes.front().settings.emplace(1);
-            const auto broken = document.publish(input);
+            const auto broken = document.publish_drafted(input);
             const version_lease snapshot(broken.snapshot);
             snapshot->remember(version_fact::interiors_sound);
             const auto asked = channels::world_request_of(broken.context);
@@ -544,7 +544,7 @@ TEST_SUITE("tiles_flights") {
             past_the_check = true;
         }
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const version_lease snapshot(world.snapshot);
         if (past_the_check)
             snapshot->remember(version_fact::readable);

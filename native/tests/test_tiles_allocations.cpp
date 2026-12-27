@@ -128,7 +128,7 @@ TEST_CASE("GenerationsAllocateNothing" * doctest::test_suite("tiles_allocations"
         CAPTURE(row.name);
         test::product_document document;
         const auto before = test::scalar_allocations();
-        const auto world = document.publish(row.input);
+        const auto world = document.publish_drafted(row.input);
         // A counter that nothing moves would pass every check below.
         REQUIRE(test::scalar_allocations() > before);
         // The first read of a version also proves its facts.
@@ -268,7 +268,7 @@ TEST_CASE("AFillAllocatesNothing" * doctest::test_suite("tiles_allocations")) {
 TEST_CASE("ARefusedReadBuildsNothing" * doctest::test_suite("tiles_allocations")) {
     using namespace tile_channel;
     test::product_document document;
-    const auto world = document.publish(
+    const auto world = document.publish_drafted(
         world_with([](auto& input) { input.residents.back().planes.front().overlay.emplace(1, std::uint16_t{9}); }));
     const version_lease snapshot(world.snapshot);
     tile_product_cache cache;
@@ -292,7 +292,7 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
     SUBCASE("A builder meets a value that the check has let pass") {
         auto input = planted_world(1);
         input.residents.front().planes.at(1).underlay.emplace(1, test::cover::soil_key);
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const version_lease snapshot(world.snapshot);
         snapshot->remember(version_fact::readable);
         read.run(cache, snapshot, request_of(world.context, {3, 0}, 0, every_channel));
@@ -306,7 +306,7 @@ TEST_CASE("AFailedReadKeepsWhatItBuiltBefore" * doctest::test_suite("tiles_alloc
         read.check_failed(KHAOZ_ERROR_INTERNAL);
     }
     SUBCASE("The last allocation fails") {
-        const auto world = document.publish(test::complete_world());
+        const auto world = document.publish_drafted(test::complete_world());
         const version_lease snapshot(world.snapshot);
         const auto request = request_of(world.context, {0, 0}, 0, every_channel);
         tile_product_cache twin;

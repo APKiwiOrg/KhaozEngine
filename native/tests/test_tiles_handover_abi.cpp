@@ -1,4 +1,5 @@
 #include "tiles_handover_fixture.hpp"
+#include "tiles_patch_product_fixture.hpp"
 
 #include <array>
 #include <ostream>
@@ -55,8 +56,8 @@ TEST_SUITE("tiles_handover_abi") {
         invalid.regions = &row;
         std::array duplicate{row, row};
         khaoz_tiles_byte_view wrong_view{0, KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
-
         bool leased = true;
+
         SUBCASE("Null records") { argument = nullptr; }
         SUBCASE("Null lease output") { leased = false; }
         SUBCASE("Wrong size") { --invalid.byte_size; }
@@ -70,6 +71,16 @@ TEST_SUITE("tiles_handover_abi") {
         SUBCASE("Same region twice") {
             invalid.regions = duplicate.data();
             invalid.region_count = invalid.loaded_count = 2;
+        }
+        SUBCASE("One loaded and one known at the same coordinate") {
+            auto& known_row = duplicate.back();
+            known_row.state = KHAOZ_TILES_REGION_KNOWN;
+            known_row.arrived = 0;
+            known_row.planes = nullptr;
+            known_row.plane_count = 0;
+            known_row.markers = 0;
+            invalid.regions = duplicate.data();
+            invalid.region_count = 2;
         }
         SUBCASE("Loaded without arriving") { row.arrived = 0; }
         SUBCASE("A row token in a layer slot") { std::span(plane.layers).front() = wrong_block.token; }
@@ -205,7 +216,7 @@ TEST_SUITE("tiles_handover_abi") {
         auto input = test::empty_world();
         input.header.regions = {
             manifest_region{far_region.rx, far_region.rz, std::u16string{u'A', static_cast<char16_t>(isolated)}}};
-        test::product_document legacy;
+        test::legacy_product_document legacy;
         test::handover_document handover;
         const auto patch = legacy.publish(input);
         const auto hidden = handover.prepare_world(input);

@@ -248,7 +248,7 @@ TEST_SUITE("tiles_physics_rows") {
              level(broken, 100, {numbered(7, "post", {130, 5, 0})}, 2)},
             {boxed(walkable("post", {1, 1}, std::nullopt)), walkable("ramp", {1, 1}, test::walk::slots{std::nullopt})});
         test::product_document document;
-        const auto world = document.publish(input);
+        const auto world = document.publish_drafted(input);
         const auto fails = [](const projection& found, const product_outcome& wanted) {
             CHECK((found.rows.boxes.empty() && found.rows.decks.empty()));
             CHECK((found.outcome == wanted));
@@ -265,7 +265,7 @@ TEST_SUITE("tiles_physics_rows") {
         fails(project(world, home), past_the_end(remote));
         fails(project(world, remote), past_the_end(remote));
         input.residents.front().objects.at(1) = numbered(2, "elm", {257, 0, 0});
-        fails(project(document.publish(input), home), past_the_end(home));
+        fails(project(document.publish_drafted(input), home), past_the_end(home));
 
         const auto lifted = project(world, home, 1);
         CHECK((!lifted.outcome.failed() && lifted.rows.boxes.empty() && lifted.rows.decks.empty()));
@@ -274,7 +274,7 @@ TEST_SUITE("tiles_physics_rows") {
 
     TEST_CASE("PhysicsExportFillsBothArraysOrNeither") {
         test::product_document document;
-        auto world = document.publish(post_world());
+        auto world = document.publish_drafted(post_world());
         auto context = world.context;
         const auto lease = world.lease.token;
         for (const auto room : {authored_room{0, 0}, authored_room{0, 1}, authored_room{1, 0}}) {
@@ -335,7 +335,7 @@ TEST_SUITE("tiles_physics_rows") {
             return body;
         }();
         test::product_document document;
-        const auto world = document.publish(
+        const auto world = document.publish_drafted(
             catalog_world({level(home, 100, {numbered(1, "pier", {5, 5, 0}), numbered(2, "pier", {9, 5, 0})}), cut},
                           {pier, walkable("ramp", {1, 1}, test::walk::slots{std::nullopt})}));
 
@@ -378,7 +378,7 @@ TEST_SUITE("tiles_physics_rows") {
                               boxes_end = at::boxes + sizeof(khaoz_tiles_authored_row),
                               decks_end = at::decks + sizeof(khaoz_tiles_authored_row);
         test::product_document document;
-        const auto world = document.publish(post_world());
+        const auto world = document.publish_drafted(post_world());
         const auto run = [&](const authored_call& tried, khaoz_status status) {
             CAPTURE(tried.boxes_place);
             CAPTURE(tried.decks_place);

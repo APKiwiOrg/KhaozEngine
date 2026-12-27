@@ -217,7 +217,7 @@ TEST_SUITE("tiles_bake") {
         for (const auto& [name, input, expected] : worlds) {
             CAPTURE(name);
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             product_outcome outcome;
             const auto baked = bake_collision(khaoz::fp::FpScope{}, *world.snapshot, outcome);
             CHECK((outcome == expected));
@@ -234,7 +234,7 @@ TEST_SUITE("tiles_bake") {
 
         for (const auto& input : {world_of({}), world_of({soil({last_key - 1, 0}), soil({0, last_key - 1})})}) {
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const owned_result control(world);
             const auto regions = static_cast<std::uint32_t>(input.residents.size());
             const auto copy = read_result(control.token, {regions, regions * one_region.flags, regions});
@@ -305,8 +305,8 @@ TEST_SUITE("tiles_bake") {
         test::product_document document, other;
         test::exported_map map;
         const auto input = world_of({with_objects(soil(home), {oak({limit, 4, 0})})});
-        auto world = document.publish(input);
-        const auto foreign = other.publish(input);
+        auto world = document.publish_drafted(input);
+        const auto foreign = other.publish_drafted(input);
         map.publish(test::two_plane_map());
         const auto flags = map.current();
         // The world fails at its footprint edge, so an answer without an outcome never reached the bake.
@@ -361,11 +361,11 @@ TEST_SUITE("tiles_bake") {
         refused(world, unbound, KHAOZ_TILES_WRONG_BINDING);
         auto bare = input;
         bare.catalog.reset();
-        const auto cleared_catalog = document.publish(bare);
+        const auto cleared_catalog = document.publish_drafted(bare);
         refused(cleared_catalog, cleared_catalog.context, KHAOZ_TILES_CATALOG_UNAVAILABLE);
 
         // One plane fewer would still fit, and would need eight gigabytes.
-        const auto vast = document.publish(world_of({soil(home)}, 1048576));
+        const auto vast = document.publish_drafted(world_of({soil(home)}, 1048576));
         const auto oversized = bake(vast.lease.token, vast.context);
         check_clear(oversized, KHAOZ_ERROR_UNSUPPORTED);
         CHECK(all_zero(oversized.refusal));

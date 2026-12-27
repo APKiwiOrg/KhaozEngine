@@ -335,7 +335,7 @@ TEST_SUITE("tiles_rebake") {
         for (const auto& [name, input, stored, dirty, plane, expected] : rebakes) {
             CAPTURE(name);
             test::product_document document;
-            const auto world = document.publish(input);
+            const auto world = document.publish_drafted(input);
             const prior_map prior(clear_map(2, stored));
             product_outcome outcome;
             const auto baked = rebake_collision(khaoz::fp::FpScope{}, *world.snapshot,
@@ -380,7 +380,7 @@ TEST_SUITE("tiles_rebake") {
     TEST_CASE("RebakeExportAdmitsTheWorldBeforeThePriorMap") {
         constexpr tile_rect dirty{5, 5, 1, 1};
         test::product_document document;
-        const auto world = document.publish(world_of({soil(home)}));
+        const auto world = document.publish_drafted(world_of({soil(home)}));
         prior_map prior(clear_map(1, {home}));
         const auto request = rebake_request(prior, dirty);
         CHECK((copy_result(owned_result(world, request).token) == result_rows{{1, {home}, flat(1)}, {}}));
@@ -428,7 +428,7 @@ TEST_SUITE("tiles_rebake") {
 
         // One plane fewer would still fit, and would need eight gigabytes.
         constexpr std::int32_t vast = 1048576;
-        const auto tall = document.publish(world_of({soil(home)}, vast));
+        const auto tall = document.publish_drafted(world_of({soil(home)}, vast));
         const prior_map empty({{}, {}, vast});
         check_status(bake(tall.lease.token, tall.context, rebake_request(empty, dirty)), KHAOZ_ERROR_UNSUPPORTED);
         const owned_result beside(tall, rebake_request(empty, {200, 200, 1, 1}));

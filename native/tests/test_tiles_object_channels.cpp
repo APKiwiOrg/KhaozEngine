@@ -269,7 +269,7 @@ TEST_SUITE("tiles_object_channels") {
                                          {walkable("post", {1, 1}, {})});
         input.residents.front().planes.front().heights.emplace(1, std::int16_t{0});
         product_outcome heights;
-        CHECK_FALSE(read_objects(*document.publish(input).snapshot, heights));
+        CHECK_FALSE(read_objects(*document.publish_drafted(input).snapshot, heights));
         CHECK(heights.field == KHAOZ_TILES_OUTCOME_FIELD_HEIGHTS);
     }
 

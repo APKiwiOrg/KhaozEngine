@@ -302,7 +302,7 @@ TEST_SUITE("tiles_lowest") {
         const auto listed = [&](std::vector<test::region_draft> residents) {
             auto input = test::empty_world(2);
             input.residents = std::move(residents);
-            return document.publish(input);
+            return document.publish_drafted(input);
         };
         const region_coord west{0, 1}, flat{5, 5};
         const auto south = lifted({1, 0}, 400), southwest = lifted({0, 0}, 300);
@@ -376,7 +376,7 @@ TEST_SUITE("tiles_lowest") {
         input.residents = {lifted({0, 0}, 500)};
         input.residents.front().planes.front().heights.emplace(tiles_per_region - 1, std::int16_t{500});
         test::product_document document;
-        auto world = document.publish(input);
+        auto world = document.publish_drafted(input);
         auto context = world.context;
         const auto lease = world.lease.token;
         std::int16_t lowest{};

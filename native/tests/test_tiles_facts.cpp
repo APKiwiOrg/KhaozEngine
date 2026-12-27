@@ -1,3 +1,4 @@
+#include "tiles_patch_product_fixture.hpp"
 #include "worlddata/tiles/version_facts.hpp"
 
 #include "common/fp_scope.hpp"
@@ -48,7 +49,7 @@ constexpr region_coord home{0, 0}, east{4, 0}, unloaded{0, 1};
 constexpr region_coord wrapped{67108864, 0}, wrapped_north{0, 67108864};
 constexpr auto strays = tile_key(strays_kind);
 
-std::shared_ptr<document> writer_of(const test::product_document& world) {
+std::shared_ptr<document> writer_of(const auto& world) {
     std::shared_ptr<document> writer;
     REQUIRE(acquire_document(world.token(), writer) == KHAOZ_OK);
     return writer;
@@ -120,20 +121,24 @@ test::product_input scoped(test::product_input input, std::size_t resident) {
 }
 
 /// The world of one publication and its only document.
-struct lone_world {
-    test::product_document document;
+template <class Document> struct fixture_world {
+    Document document;
     test::product_publication publication;
 
-    explicit lone_world(const test::product_input& input) : publication(document.publish(input)) {}
+    explicit fixture_world(const test::product_input& input) : publication(document.publish(input)) {}
     [[nodiscard]] const version& snapshot() const noexcept { return *publication.snapshot; }
 };
 
+using lone_world = fixture_world<test::product_document>;
+using legacy_lone_world = fixture_world<test::legacy_product_document>;
+
 /// Whether a version answers the same way twice and remembers the fact exactly when it holds.
 bool is_proved(const test::product_input& input) {
-    const lone_world world(input);
-    const bool readable = is_readable(world.snapshot());
-    CHECK(is_readable(world.snapshot()) == readable);
-    CHECK(world.snapshot().remembers(version_fact::readable) == readable);
+    test::product_document document;
+    const auto publication = document.publish_drafted(input);
+    const bool readable = is_readable(*publication.snapshot);
+    CHECK(is_readable(*publication.snapshot) == readable);
+    CHECK(publication.snapshot->remembers(version_fact::readable) == readable);
     return readable;
 }
 
@@ -188,12 +193,12 @@ TEST_SUITE("tiles_facts") {
             };
             for (const auto& row : worlds) {
                 CAPTURE(row.name);
-                const lone_world world(row.input);
+                const legacy_lone_world world(row.input);
                 check_needs(*writer_of(world.document), world.publication.context, row.expected);
             }
         }
         SUBCASE("versions drafted by hand") {
-            const lone_world world(test::complete_world());
+            const legacy_lone_world world(test::complete_world());
             const auto writer = writer_of(world.document);
             auto context = world.publication.context;
             const auto state = [&]() -> admission& {
@@ -257,7 +262,7 @@ TEST_SUITE("tiles_facts") {
     }
 
     TEST_CASE("StraysFollowThePublishedState") {
-        SUBCASE("full patches") {
+        SUBCASE("whole hand-overs") {
             test::product_document world;
             // Another catalog would publish a version of its own.
             const auto publish_post = [&](std::int32_t x) {
@@ -289,7 +294,7 @@ TEST_SUITE("tiles_facts") {
             CHECK_FALSE(world.publish(deleted).snapshot->find(strays));
         }
         SUBCASE("partial patches") {
-            test::product_document world;
+            test::legacy_product_document world;
             CHECK_FALSE(world.publish(post_world(256)).snapshot->find(strays));
             const auto outside = world.publish(scoped(post_world(10), 1)).snapshot;
             const auto* mark = outside->find(strays);
@@ -322,11 +327,13 @@ TEST_SUITE("tiles_facts") {
             CHECK_FALSE(patch_regions(*writer, {{east, KHAOZ_TILES_REMOVE, {}}})->find(strays));
         }
         SUBCASE("a load and an edit give the change their cause") {
-            const lone_world world(post_world(256));
-            const auto writer = writer_of(world.document);
-            const auto cause_of = [&](const std::vector<region_change>& changes) {
-                const auto before = writer->lease_current();
-                const auto rows = diff(*before, *patch_regions(*writer, changes));
+            test::handover_document world;
+            const auto start = world.prepare_world(post_world(256));
+            CHECK_FALSE(start.snapshot->find(strays));
+            const auto cause_of = [&](const test::handover_rows& changes, std::uint32_t loaded) {
+                const auto before = world.writer().lease_newest();
+                const auto after = world.prepare(changes, loaded);
+                const auto rows = diff(*before, *after.snapshot);
                 const auto row = std::ranges::find(rows, strays, &change_entry::key);
                 REQUIRE(row != rows.end());
                 return row->cause;
@@ -334,10 +341,13 @@ TEST_SUITE("tiles_facts") {
             const auto astray = body_with_post(home, 10'000);
             auto edited = test::empty_region(east);
             edited.planes.front().heights.emplace(4096, std::int16_t{5});
-            const region_change edit{east, KHAOZ_TILES_UPSERT, edited};
-            CHECK(cause_of({edit, {home, KHAOZ_TILES_UPSERT, astray, KHAOZ_WORLDSTORE_RESIDENCY}}) ==
-                  change_cause::residency);
-            CHECK(cause_of({{home, KHAOZ_TILES_REMOVE, {}, KHAOZ_WORLDSTORE_EDIT}}) == change_cause::edit);
+            test::handover_rows change;
+            change.add_loaded(edited, false);
+            change.add_loaded(astray, false, KHAOZ_WORLDSTORE_RESIDENCY);
+            CHECK(cause_of(change, 2) == change_cause::residency);
+            test::handover_rows remove;
+            remove.add_state(home, KHAOZ_TILES_REGION_GONE);
+            CHECK(cause_of(remove, 1) == change_cause::edit);
         }
         SUBCASE("regions from files") {
             filed_world world({home, wrapped_north, wrapped});
@@ -352,15 +362,18 @@ TEST_SUITE("tiles_facts") {
             world.install(wrapped_north);
             CHECK(world.owner.lease_current()->find(strays) == mark);
 
-            const auto removed = patch_regions(
-                world.owner, {{wrapped_north, KHAOZ_TILES_REMOVE, {}}, {wrapped, KHAOZ_TILES_REMOVE, {}}});
-            CHECK_FALSE(removed->find(strays));
-            CHECK(product_generation(std::span(&strays, 1), *removed) == removed->generation());
+            auto input = world.content();
+            test::product_document live;
+            CHECK(live.publish(input).snapshot->find(strays));
+            std::erase_if(input.residents, [](const auto& row) { return row.coord != home; });
+            const auto removed = live.publish(input);
+            CHECK_FALSE(removed.snapshot->find(strays));
+            CHECK(product_generation(std::span(&strays, 1), *removed.snapshot) == removed.snapshot->generation());
         }
     }
 
     TEST_CASE("AHandDraftedMismatchIsRefused") {
-        const lone_world world(post_world(258));
+        const legacy_lone_world world(post_world(258));
         CHECK_FALSE(first_mismatch(world.snapshot()));
         const auto writer = writer_of(world.document);
         const auto set_post_x = [&](std::int32_t x) {
@@ -463,7 +476,7 @@ TEST_SUITE("tiles_facts") {
         }
 
         SUBCASE("the same edits through the writer") {
-            test::product_document written;
+            test::legacy_product_document written;
             static_cast<void>(written.publish(post_world(258)));
             auto edited = post_world(10);
             edited.header.regions.emplace();
@@ -476,7 +489,7 @@ TEST_SUITE("tiles_facts") {
 
     TEST_CASE("AnOrderIsSearchedPastItsFirstMarks") {
         constexpr std::int32_t regions = 65537;
-        const lone_world world(test::empty_world());
+        const legacy_lone_world world(test::empty_world());
         const auto writer = writer_of(world.document);
         const auto order = [&]() -> auto& {
             return writer->draft<tile_block<std::vector<region_coord>>>(tile_key(order_kind), change_cause::edit).value;
@@ -527,12 +540,13 @@ TEST_SUITE("tiles_facts") {
             auto input = test::complete_world();
             input.catalog.emplace(test::world_catalog()).archetypes.front().is_roof = true;
             edit(input, input.residents.back());
-            const lone_world world(input);
-            const auto view = product_view_of(world.snapshot(), product_need::catalog);
+            test::product_document document;
+            const auto publication = document.publish_drafted(input);
+            const auto view = product_view_of(*publication.snapshot, product_need::catalog);
             const auto found = first_without_interiors(view);
             // A version remembers a proof, and a failed one runs again.
             CHECK((first_without_interiors(view) == found));
-            CHECK(world.snapshot().remembers(version_fact::interiors_sound) == !found.has_value());
+            CHECK(publication.snapshot->remembers(version_fact::interiors_sound) == !found.has_value());
             return found;
         };
         const auto check = [&](std::optional<region_coord> expected, auto edit) {

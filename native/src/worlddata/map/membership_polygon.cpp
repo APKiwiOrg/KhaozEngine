@@ -53,7 +53,7 @@ bool membership_polygon::contains(const fp::FpScope& scope, exact_xz point) cons
 bool membership_polygon::contains_cell(const fp::FpScope& scope, exact_xz point) const noexcept {
     int direction = 0;
     for (std::size_t i = 0; i < edges_.size(); ++i) {
-        const auto side = edges_[i].equation.sign(scope, point).sign;
+        const auto side = edges_[i].equation.side(scope, point);
         if (side == 0) {
             if (i == 1 || i == 2)
                 return false;
@@ -79,7 +79,7 @@ bool membership_polygon::contains_ring(const fp::FpScope& scope, exact_xz point)
                 return previous || edge.owns;
             return edge.owns;
         }
-        const auto side = edge.equation.sign(scope, point).sign;
+        const auto side = edge.equation.side(scope, point);
         if (side == 0 && point != b && between(point.x, a.x, b.x) && between(point.z, a.z, b.z))
             return edge.owns;
         if (a.z <= point.z && b.z > point.z && side > 0)

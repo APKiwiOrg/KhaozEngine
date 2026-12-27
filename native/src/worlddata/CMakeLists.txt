@@ -217,7 +217,7 @@ else()
     set(worlddata_fp_environment_options -frounding-math)
 endif()
 target_compile_options(khaoz_native_worlddata_objects PRIVATE ${worlddata_fp_options})
-set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
+set_property(SOURCE map/exact_affine.cpp map/exact_geometry.cpp map/exact_interval.cpp map/exact_value.cpp map/wide_integer.cpp
     map/wide_rational_float.cpp map/ground_compile.cpp map/ground_lattice.cpp map/ground_legacy.cpp
     map/ground_query.cpp map/ground_vertices.cpp map/map_root.cpp map/water_block.cpp
     map/membership_patch_geometry.cpp map/membership_preflight.cpp map/membership_prepared_view.cpp
@@ -342,6 +342,8 @@ set_property(SOURCE map/exact_affine.cpp map/exact_interval.cpp map/exact_value.
     "${PROJECT_SOURCE_DIR}/tests/measure_tiles_channels.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_water.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
+    "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
     "${PROJECT_SOURCE_DIR}/tests/test_map_ground.cpp" "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_points.cpp"
     "${PROJECT_SOURCE_DIR}/tests/map_ground_trace_frames.cpp"
     APPEND PROPERTY COMPILE_OPTIONS ${worlddata_fp_environment_options})
@@ -383,6 +385,8 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_intervals.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_map_bounded.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_root.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_root_trace.cpp"
@@ -489,14 +493,14 @@ if(BUILD_TESTING)
     target_sources(khaoz_native_tests PRIVATE $<TARGET_OBJECTS:khaoz_native_worlddata_tests>)
     khaoz_add_doctest(worlddata.Store 18 --test-suite=worldstore)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
-    khaoz_add_doctest(worlddata.MapGround 5 --test-suite=map_ground)
+    khaoz_add_doctest(worlddata.MapGround 7 --test-suite=map_ground)
     khaoz_add_doctest(worlddata.MapSpaces 4 --test-suite=map_spaces)
     khaoz_add_doctest(worlddata.MapPatch 12 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
     khaoz_add_doctest(worlddata.MapPages 11 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapRoot 5 --test-suite=map_root)
     khaoz_add_doctest(worlddata.MapWater 3 --test-suite=map_water)
-    khaoz_add_doctest(worlddata.MapNumbers 5 --test-suite=map_numbers)
+    khaoz_add_doctest(worlddata.MapNumbers 7 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapRoot
         worlddata.MapNumbers worlddata.MapWideNumbers worlddata.MapWater worlddata.MapGround

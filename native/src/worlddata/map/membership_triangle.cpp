@@ -40,7 +40,7 @@ exact_status membership_triangle::prepare(const fp::FpScope& scope, const std::a
 
 bool membership_triangle::contains(const fp::FpScope& scope, exact_xz point, bool half_open) const noexcept {
     for (std::size_t i = 0; i < edges_.size(); ++i) {
-        const auto side = edges_[i].sign(scope, point).sign;
+        const auto side = edges_[i].side(scope, point);
         if (side * orientation_ < 0 || (side == 0 && half_open && (owned_edges_ & (1U << i)) == 0))
             return false;
     }

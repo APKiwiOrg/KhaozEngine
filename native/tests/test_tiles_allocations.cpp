@@ -427,11 +427,17 @@ TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doc
     body.objects.push_back(test::stored_object("oak", {1, 0, 0}));
     test::handover_rows changed;
     changed.add_loaded(body);
+    bool first = false, shown = false;
+    SUBCASE("The first hand-over") { first = true; }
+    SUBCASE("On a hidden base") {}
+    SUBCASE("On a base that is shown before the retry") { shown = true; }
     std::size_t failures = 0;
     for (;; ++failures) {
         CAPTURE(failures);
         test::handover_document document;
-        const auto base = document.prepare_world(world);
+        if (!first)
+            static_cast<void>(document.prepare_world(world));
+        const auto base = document.writer().lease_newest();
         auto updated = world.header;
         updated.display_name = std::string("a display name that requires an allocation");
         changed.set_header(updated);
@@ -465,9 +471,10 @@ TEST_CASE("EveryHandOverAllocationFailureKeepsTheHiddenBaseAndAllowsRetry" * doc
         CHECK(returned.token == 0);
         CHECK(refusal.present == 0);
         CHECK(measure_blocks() == held);
-        CHECK(document.writer().lease_newest().get() == base.snapshot.get());
-        CHECK_FALSE(find_region(*base.snapshot, body.coord));
-        REQUIRE(document.writer().publish(*base.snapshot));
+        CHECK(document.writer().lease_newest().get() == base.get());
+        CHECK_FALSE(find_region(*base, body.coord));
+        if (shown)
+            REQUIRE(document.writer().publish(*base));
         const auto retried = document.prepare(changed, 1);
         REQUIRE(find_region(*retried.snapshot, body.coord));
         CHECK(required_row(find_region(*retried.snapshot, body.coord)->planes.front().overlay).at(0) == 9);

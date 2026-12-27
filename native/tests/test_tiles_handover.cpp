@@ -233,4 +233,59 @@ TEST_SUITE("tiles_handover") {
         CHECK(stray->kind == change_kind::removed);
         CHECK(region_digest(*fixed.snapshot, near_region) != digest);
     }
+
+    TEST_CASE("AStrayBesideAnotherOneStaysWhenOnlyItsGroundChanges") {
+        auto input = test::catalog_world({test::empty_region(near_region), test::empty_region(far_region)});
+        auto &near = input.residents.front(), &far = input.residents.back();
+        near.objects.push_back(test::stored_object("oak", {64, 2, 0}));
+        far.objects.push_back(test::stored_object("oak", {0, 2, 0}));
+        test::handover_document document;
+        test::handover_rows start;
+        start.set_parts(input);
+        start.add_loaded(near);
+        start.add_loaded(far);
+        const auto first = document.prepare(start, 2);
+        REQUIRE(first.snapshot->find(tile_key(strays_kind)));
+        test::handover_rows next;
+        near.objects.front().x = 63;
+        next.add_loaded(near, false);
+        test::set_tile(far.planes.front().underlay, 13, 4);
+        next.add_loaded(far, false).objects = start.regions.back().objects;
+        CHECK(document.prepare(next, 2).snapshot->find(tile_key(strays_kind)));
+    }
+
+    TEST_CASE("AStreamThatKeepsAPartLeavesItAndNoBytesClearIt") {
+        auto input = test::complete_world();
+        input.header.foliage_layers = {test::cover::grass_on()};
+        input.header.foliage_action = block_action::replace;
+        input.header.markers = {manifest_marker{std::string("gate"), 9, 70, 0, std::nullopt}};
+        test::handover_document document;
+        const auto base = document.prepare_world(input);
+        const auto part = [](const test::product_publication& world, tile_kind kind) {
+            return tile_part<manifest>(*world.snapshot, kind);
+        };
+        CHECK(required_row(part(base, manifest_kind)->find_marker("gate")).x == 9);
+        REQUIRE(part(base, foliage_kind));
+        REQUIRE(part(base, clearance_kind));
+
+        auto kept = input.header;
+        kept.foliage_layers.reset();
+        kept.clearance.reset();
+        kept.foliage_action = kept.clearance_action = block_action::keep;
+        test::handover_rows keep;
+        keep.set_index(kept);
+        keep.desc.foliage = keep.desc.clearance = keep.desc.index;
+        const auto same = document.prepare(keep, 3);
+        for (const auto kind : {manifest_kind, foliage_kind, clearance_kind})
+            CHECK(part(same, kind) == part(base, kind));
+
+        const khaoz_tiles_byte_view nothing{sizeof(nothing), KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        test::handover_rows clear;
+        clear.desc.foliage = clear.desc.clearance = clear.desc.index = &nothing;
+        const auto bare = document.prepare(clear, 3);
+        CHECK_FALSE(part(bare, foliage_kind));
+        CHECK_FALSE(part(bare, clearance_kind));
+        CHECK(required_row(part(bare, manifest_kind)->markers).empty());
+        CHECK_FALSE(part(bare, manifest_kind)->find_marker("gate"));
+    }
 }

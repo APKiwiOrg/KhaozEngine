@@ -20,10 +20,15 @@ struct region_change {
     nullable_manifest_text hash;
 };
 
+struct named_markers {
+    decltype(manifest::markers) markers;
+    decltype(manifest::marker_index) places;
+};
+
 struct world_changes {
     std::optional<manifest> header;
     std::optional<manifest> foliage, clearance;
-    std::optional<std::vector<std::optional<manifest_marker>>> index;
+    std::optional<named_markers> index;
     block_action catalog_action = block_action::keep;
     std::optional<catalog_block> catalogs;
     std::vector<region_change> regions;

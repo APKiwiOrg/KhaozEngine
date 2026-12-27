@@ -28,7 +28,9 @@ constexpr std::uint32_t seed = 20261227;
 
 // The reasons no damaged copy meets. Each has a row of its own in the test case named above it, and a reason that is
 // in neither place fails the run.
-constexpr std::array<refusal_reason, 31> rows_elsewhere{
+constexpr std::array<refusal_reason, 32> rows_elsewhere{
+    // content: InstancedPrimitivesAreBoundedBeforeGeometryAllocates
+    refusal_reason::corners_over_budget,
     // container: AFileAndAJsonChunkPastTheirLimitsAreRefusedBeforeTheyAreRead
     refusal_reason::file_too_large,
     refusal_reason::json_too_large,
@@ -307,7 +309,7 @@ void damage_at_random(const std::string& model, const std::vector<std::byte>& bi
 }
 
 void check_reasons_met(const tally& counts) {
-    for (int value = 0; value <= static_cast<int>(refusal_reason::morph_target_empty); ++value) {
+    for (int value = 0; value <= static_cast<int>(refusal_reason::corners_over_budget); ++value) {
         const auto reason = static_cast<refusal_reason>(value);
         if (counts.met.contains(reason))
             continue;

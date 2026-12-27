@@ -6,6 +6,7 @@
 #include "tables.hpp"
 #include "work.hpp"
 
+#include <cstdint>
 #include <span>
 #include <vector>
 
@@ -15,6 +16,7 @@ struct checked_content {
     std::vector<checked_view> views;
     std::vector<checked_accessor> accessors;
     node_forest forest;
+    std::vector<std::uint32_t> mesh_uses;
     std::vector<image_kind> images; // by the bytes of its view, until load_document has those of a uri
 };
 

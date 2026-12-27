@@ -10,17 +10,20 @@
 namespace khaoz::render::gltf {
 namespace {
 
-// The joint count of the largest skin that uses each mesh.
-std::vector<std::optional<std::uint64_t>> joints_of_meshes(const document_tables& tables) {
-    std::vector<std::optional<std::uint64_t>> result(tables.meshes.size());
+std::vector<std::optional<std::uint64_t>> count_mesh_uses(const document_tables& tables, checked_content& content) {
+    std::vector<std::optional<std::uint64_t>> max_joints(tables.meshes.size());
+    content.mesh_uses.resize(tables.meshes.size());
     for (const node_row& node : tables.nodes) {
-        if (!node.mesh || !node.skin)
+        if (!node.mesh)
             continue;
-        const std::uint64_t joints = tables.skins[node.skin->get()].joints.size();
-        std::optional<std::uint64_t>& most = result[node.mesh->get()];
-        most = std::max(most.value_or(0), joints);
+        const std::uint32_t mesh = node.mesh->get();
+        ++content.mesh_uses[mesh];
+        if (node.skin) {
+            const std::uint64_t joints = tables.skins[node.skin->get()].joints.size();
+            max_joints[mesh] = std::max(max_joints[mesh].value_or(0), joints);
+        }
     }
-    return result;
+    return max_joints;
 }
 
 // min and max of every accessor that states them, and the keys of every sparse one, used or not.
@@ -36,9 +39,9 @@ void check_every_accessor(const document_tables& tables, accessor_scans& scans) 
     }
 }
 
-void check_meshes(const document_tables& tables, const checked_content& content, accessor_scans& scans) {
+void check_meshes(const document_tables& tables, checked_content& content, accessor_scans& scans) {
     const primitive_context context{content.accessors, content.views, tables.quantized};
-    const auto joints = joints_of_meshes(tables);
+    const auto joints = count_mesh_uses(tables, content);
     std::uint32_t ordinal = 0;
     for (std::size_t mesh = 0; mesh < tables.meshes.size(); ++mesh) {
         for (const primitive_row& primitive : tables.meshes[mesh].primitives) {

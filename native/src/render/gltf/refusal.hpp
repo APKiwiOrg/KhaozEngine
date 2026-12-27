@@ -124,7 +124,8 @@ enum class refusal_reason : std::uint8_t {
     material_value_out_of_range,
     image_view_target,
     primitive_attributes_empty,
-    morph_target_empty
+    morph_target_empty,
+    corners_over_budget
 };
 
 enum class gltf_table : std::uint8_t {

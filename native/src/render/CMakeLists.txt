@@ -46,6 +46,7 @@ add_library(khaoz_render_objects OBJECT
     gltf/accessor_scans.cpp
     gltf/content_checks.cpp
     gltf/document.cpp
+    gltf/geometry_budget.cpp
     gltf/glb.cpp
     gltf/json_tree_checks.cpp
     gltf/json_values.cpp
@@ -249,7 +250,7 @@ if(BUILD_TESTING)
     khaoz_add_doctest(render.Abi.Descriptors 3 --test-suite=RenderAbi)
     khaoz_add_doctest(render.Cpu.GltfAccessors 8 --test-suite=RenderGltfAccessors)
     khaoz_add_doctest(render.Cpu.GltfContainer 6 --test-suite=RenderGltfContainer)
-    khaoz_add_doctest(render.Cpu.GltfContent 9 --test-suite=RenderGltfContent)
+    khaoz_add_doctest(render.Cpu.GltfContent 11 --test-suite=RenderGltfContent)
     khaoz_add_doctest(render.Cpu.GltfDamage 3 --test-suite=RenderGltfDamage)
     khaoz_add_doctest(render.Cpu.GltfDocument 8 --test-suite=RenderGltfDocument)
 

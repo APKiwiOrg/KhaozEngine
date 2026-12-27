@@ -1,4 +1,5 @@
 #include "gltf_test_tables.hpp"
+#include "render/gltf/geometry_budget.hpp"
 
 #include <doctest/doctest.h>
 
@@ -233,6 +234,41 @@ constexpr std::array<rule, 10> rig_rules{{
 } // namespace
 
 TEST_SUITE("RenderGltfContent") {
+    TEST_CASE("InstancedPrimitivesAreBoundedBeforeGeometryAllocates") {
+        built_document document;
+        accessor_row positions;
+        positions.element = element_type::vec3;
+        positions.count = 126;
+        primitive_row primitive;
+        primitive.attributes = {{attribute_semantic::position, document.add(positions)}};
+        document.tables.meshes.push_back({.primitives = {primitive}});
+        document.tables.nodes.resize(65536);
+        for (auto& row : document.tables.nodes)
+            row.mesh = mesh_index::check(0, 1, {});
+        work_count work;
+        const auto allowed = document.check(work);
+        const auto before = work.elements();
+        CHECK(budget_geometry(document.tables, allowed, work) == 126 * std::uint32_t{65536});
+        CHECK(work.elements() - before == 126 * std::uint64_t{65536});
+
+        document.tables.accessors[0].count = 129;
+        const auto denied = document.check(work);
+        const auto before_refusal = work.elements();
+        CHECK_REFUSAL(refusal_of([&] { static_cast<void>(budget_geometry(document.tables, denied, work)); }),
+                      of_primitive(refusal_reason::corners_over_budget, 129 * std::uint64_t{65536}, 8388608));
+        CHECK(work.elements() == before_refusal);
+    }
+
+    TEST_CASE("GeometryUsesTheReaderVisitBudget") {
+        skinned_triangle document;
+        work_count work;
+        const auto content = document.check(work);
+        work.visit(limits::visited_elements.most - work.elements() - 2, {});
+        CHECK_REFUSAL(refusal_of([&] { static_cast<void>(budget_geometry(document.tables, content, work)); }),
+                      (refusal{refusal_reason::visits_over_budget, gltf_table::file, 0,
+                               limits::visited_elements.most + 1, limits::visited_elements.most}));
+    }
+
     TEST_CASE("EveryVertexAndIndexRuleRefusesWithItsOwnReason") {
         CHECK_FALSE(skinned_triangle{}.refused());
         expect(vertex_rules);

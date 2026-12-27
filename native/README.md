@@ -5525,9 +5525,48 @@ CTest JUnit results must include each required case, with no skipped or failed r
 Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
 CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
 a missing executable have other results and stay red. A physical Mac runs all six.
-On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
-A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
-[The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
+On Windows `khaoz_native_tests.exe` runs with page heap. Windows Server 2025 gives each heap block its own pages with
+the standard setting too, so both settings act alike:
+
+- A write into a released block, or past the last page of a block, stops at once with `0xc0000005`.
+- A write past the end of a block inside its last page stops with `0xc0000421` and stop code `f` when the block is
+  released, also when that is at process exit. Without page heap it goes unnoticed.
+- A second release stops with `0xc0000421` and stop code `7`.
+
+Its 294 tests take 11.5 seconds with page heap and 9.4 without
+([#2260](https://github.com/APKiwiOrg/KhaozEngine/issues/2260)).
+
+A crash of this program leaves a crash report in the job log and in the `native-crash-report-win-x64` artifact. The other
+native test programs leave none. They run without page heap, and a crash in one of them is red and prints the name of its
+case. The dump never leaves the runner, because a dump holds the memory and the environment of the process and both the
+log and the artifacts are public. The report holds the exception, the heap block it is about, the stack of the stopped
+thread, the stacks of every thread and the modules. It names a block in use with the stack that allocated it and a released block with the stack that
+released it. Page heap drops the stack of the allocation when a block is released, so the report cannot have it. When no
+block can be named, the report says why. Registers, stack words and other contents stay out. After heap damage a pointer
+can hold bytes of data. An address where the process had memory is a real address and no content, so the report shows it,
+and also one near null. For every other address it says `outside every library`. When the debugger fails or stops early,
+the report says that it is incomplete.
+
+[The page heap script](../scripts/windows-page-heap.ps1) arms page heap and writes the report. It takes the block from
+page heap's own records in the dump ([`windows_page_heap.py`](../scripts/windows_page_heap.py)), because `!heap -p -a` of
+Microsoft's debugger [prints nothing since version 10.0.22621](https://github.com/microsoft/WinDbg-Feedback/issues/99).
+Before the tests start, each run damages a block on purpose (`crash-report` in
+[`test_crash_report.cpp`](tests/test_crash_report.cpp)) and fails unless the report names it. No native test has run at that
+point, so the fault then lies in the crash report and not in the product. A new Windows can change the layout of page heap's
+records, which the reader takes from the public symbols of `ntdll`, and a new debugger can change its output.
+
+When that happens, every landing is red until the report is repaired. One small pull request gets landings moving again. It
+takes the call with `-Check` out of the step `Build and test Windows` in
+[`product-ci.yml`](../.github/workflows/product-ci.yml) and names an issue for the repair. Its own run is green, because
+a pull request runs its own version of the workflow. Page heap stays on without the call and a crash is still red, but its
+report can be wrong or missing until the repair puts the call back.
+
+The script also sets `KHAOZ_TEST_CRASH_DUMPS` to the name of the program, and [`doctest_main.cpp`](tests/doctest_main.cpp)
+lets Windows write a dump only in the program with this name. doctest itself ends a crashed process with `exit(1)`, which
+leaves nothing to read, so its handler is off on Windows. The runner prints the name of the crashed case instead, and the process keeps its real exit code. Windows
+ends a process over a damaged heap, a refused CRT parameter or a failed `/GS` check without asking it, so then only the
+CTest name and the stack name the case. No crash or failed assertion opens a dialog.
+
 Register filtered wrappers through `khaoz_add_doctest` with `nonempty` or an exact case count.
 Each selected optional domain declares its required CTest results in `ci/required-ctest/<domain>.txt`.
 The platform window lease rows need `gpu` and `platform` together, because the lease builds only when both

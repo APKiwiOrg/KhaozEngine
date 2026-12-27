@@ -93,14 +93,15 @@ def named_tests(node):
 
 
 def undeclared(names):
-    """The named tests whose class file no longer has a method of that name."""
-    listing = subprocess.check_output(["git", "grep", "-oE", "class [A-Za-z0-9_]+", "--", "*Test*.cs"], cwd=ROOT, text=True)
+    """The named tests whose class file no longer has a method of that name. A class or namespace stands for its tests."""
+    listing = subprocess.check_output(["git", "grep", "-oE", "(class|namespace) [A-Za-z0-9_.]+", "--", "*Test*.cs"], cwd=ROOT, text=True)
     files = defaultdict(set)
     for file, declaration in (line.split(":") for line in listing.splitlines()):
-        files[declaration.removeprefix("class ")].add(file)
+        files[declaration.split()[1]].add(file)
     methods = {name: set().union(*(re.findall(r"\b(\w+)\(", (ROOT / file).read_text(encoding="utf-8-sig"))
                                    for file in files[name])) for name in {test.split(".")[-2] for test in names}}
-    return sorted(test for test in names if test.split(".")[-1] not in methods[test.split(".")[-2]])
+    return sorted(test for test in names if test not in files
+                  and test.split(".")[-1] not in files.keys() | methods[test.split(".")[-2]])
 
 
 def edit(file, job, old, new):
@@ -115,7 +116,8 @@ class RosterTests(unittest.TestCase):
 
     def test_every_test_a_roster_names_is_declared(self):
         required = runpy.run_path(str(ROOT / "native/scripts/check-required-tests.py"))["REQUIRED"]
-        rosters = {path.name: json.loads(path.read_text()) for path in SCRIPTS.glob("*-suite-roster.json")}
+        rosters = {path.name: json.loads(path.read_text())
+                   for path in (*SCRIPTS.glob("*-suite-roster.json"), SCRIPTS / "tests-without-a-run.json")}
         for name, roster in (rosters | {"check-required-tests.py": required}).items():
             with self.subTest(name):
                 tests = named_tests(roster)

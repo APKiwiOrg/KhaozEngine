@@ -14,6 +14,7 @@ import tempfile
 import time
 
 from vulkan_hardware_host import KEEP_DRIVER, launch
+from vulkan_hardware_memory import RESERVE_MB
 
 CORE_PATTERN = Path("/proc/sys/kernel/core_pattern")
 STACK_SECONDS = 60
@@ -203,7 +204,7 @@ def watch(command, env, folder, seconds, stack_seconds, own, **options):
         scratch = Path(scratch)
         if any(Path(part).name == VSTEST for part in command):
             command = [*command, f"--Diag:{scratch / 'vstest.log'};tracelevel=warning"]
-        env = {**env, "VK_LOADER_DEBUG": "all", "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
+        env = {"VK_LOADER_DEBUG": "all", **env, "LD_DEBUG": "files", "LD_DEBUG_OUTPUT": str(scratch / "libraries")}
         started = time.monotonic()
         with dumps_in(scratch) as problem:
             ending = launch([*WITH_DUMPS, *command], env, folder / "run.log", seconds, **options)
@@ -230,14 +231,15 @@ def watch(command, env, folder, seconds, stack_seconds, own, **options):
             "crashes": crashes, "unread": unread, **({"error": problem} if problem else {})}, ending
 
 
-def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=None, show=lambda line: False):
+def capture(command, env, folder, seconds, stack_seconds=STACK_SECONDS, *, cwd=None, show=lambda line: False,
+            reserve_mb=RESERVE_MB):
     """Run the command as `launch` does, then take at most `stack_seconds` to say where a process of it crashed."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     command = [str(part) for part in command]
     before, own = set(folder.rglob("*")), {folder / "run.log"}
     try:
-        record, ending = watch(command, env, folder, seconds, stack_seconds, own, cwd=cwd, show=show)
+        record, ending = watch(command, env, folder, seconds, stack_seconds, own, cwd=cwd, show=show, reserve_mb=reserve_mb)
     finally:
         removed = drop_unknown(folder, before, own)
     record = {**record, "removed": removed}
@@ -250,12 +252,18 @@ def main():
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--stack-seconds", type=int, default=STACK_SECONDS)
+    parser.add_argument("--no-memory-reserve", action="store_true", help="leave a machine without memory to the kernel")
     parser.add_argument("command", nargs=argparse.REMAINDER, metavar="-- command")
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    record = capture(command, dict(os.environ), args.evidence, args.seconds, args.stack_seconds, show=lambda line: True)
+    record = capture(command, dict(os.environ), args.evidence, args.seconds, args.stack_seconds, show=lambda line: True,
+                     reserve_mb=0 if args.no_memory_reserve else RESERVE_MB)
     print((args.evidence / "crash.json").read_text(encoding="utf-8"))
-    return int(record["how"] != "finished" or record["code"] != 0 or bool(record["crashes"]))
+    if count := len(record["crashes"]):
+        print(f"::notice::{count} core dump(s) of crashed processes were read on this runner and deleted, because a dump holds "
+              f"the memory and the environment of its process. The report is in {args.evidence.name}.")
+    # The kernel can kill a process that is none of the command's. The exit code says whether the command got through.
+    return int(record["how"] == "hung" or record["code"] != 0 or bool(record["crashes"]))
 
 
 if __name__ == "__main__":

@@ -50,7 +50,27 @@ internal static class MapPatchTraceInputs
         rows.Add(("over-vertex-count", ArrayReplacement(chain, "vertices", 4_098)));
         string opening = rows[4].Item2;
         rows.Add(("over-slot-count", ArrayReplacement(opening, "slotCells", 4_097)));
+        void Encoded(string name, string records) => rows.Add((name, Valid(1, 1, 0, records)));
+        Encoded("encode-over-cap", PastCapRecord("a"));
+        Encoded("encode-cap-before-blank", PastCapRecord("a") + "," + PrismRecord("b", "null", "0"));
+        Encoded("encode-cap-before-infinity", PastCapRecord("a") + "," + PrismRecord("b", "\"s\"", "1e39"));
+        Encoded("encode-infinity-before-cap", PrismRecord("a", "\"s\"", "1e39") + "," + PastCapRecord("b"));
         return rows;
+    }
+
+    // An escape makes six canonical bytes of one, so a payload under the cap passes it when it is written.
+    private static string PastCapRecord(string id) =>
+        "{\"type\":\"space\",\"id\":\"" + id + "\",\"kind\":0,\"parent\":null,\"aliasOf\":null,\"domainTags\":[\""
+        + new string('+', 300_000) + "\"],\"walls\":[],\"portals\":[],\"links\":[]}";
+
+    private static string PrismRecord(string id, string storey, string lower)
+    {
+        const string owner = """{"id":"r","anchor":{"surfaceId":"g","slotX":"0","slotZ":"0"}}""";
+        return "{\"type\":\"prism\",\"id\":\"" + id + "\",\"payloadVersion\":1,\"space\":" + owner + ",\"parent\":" + owner
+            + ",\"instanceId\":null,\"storeyId\":" + storey
+            + ",\"footprint\":{\"frame\":{\"cellUnitMetres\":{\"numerator\":1,\"denominator\":1},"
+            + "\"heightUnitMetres\":{\"numerator\":1,\"denominator\":1},\"rowDirection\":\"PositiveZ\",\"datum\":\"WorldY0\"},"
+            + "\"rects\":[],\"rings\":[]},\"lowerY\":" + lower + ",\"upperY\":1}";
     }
 
     private static string WithArray(string source, string name, int count) =>

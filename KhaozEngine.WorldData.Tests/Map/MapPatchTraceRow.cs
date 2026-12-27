@@ -29,7 +29,13 @@ internal static class MapPatchTraceRow
                 row.Append('|').Append(MapSurfaceSemantics.RecordDigest(patch.Key, record));
             return row.ToString();
         }
-        catch (MapDocumentException error) { return "encode|" + Refused(error); }
+        // C#'s byte count of a refused write depends on when its writer empties a buffer, so it is left out.
+        catch (MapDocumentException error)
+        {
+            return "encode|" + System.Text.RegularExpressions.Regex.Replace(Refused(error), @"\|actual_byte_count=\d+", "");
+        }
+        // C# refuses a number that is not finite with an untyped exception. C++ names the reason.
+        catch (ArgumentException) { return "encode|refused|" + (int)MapDocumentRefusal.ValueNonfinite; }
     }
 
     private static string Refused(MapDocumentException error)

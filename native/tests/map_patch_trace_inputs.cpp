@@ -41,6 +41,38 @@ std::string zeros(unsigned count) {
     return items;
 }
 
+// An escape makes six canonical bytes of one, so a payload under the cap passes it when it is written.
+std::string past_cap_record(std::string_view id) {
+    return std::string(R"({"type":"space","id":")")
+        .append(id)
+        .append(R"(","kind":0,"parent":null,"aliasOf":null,"domainTags":[")")
+        .append(300'000, '+')
+        .append(R"("],"walls":[],"portals":[],"links":[]})");
+}
+
+struct prism_fault {
+    std::string_view id;
+    std::string_view storey;
+    std::string_view lower;
+};
+
+std::string prism_record(prism_fault fault) {
+    constexpr std::string_view owner = R"({"id":"r","anchor":{"surfaceId":"g","slotX":"0","slotZ":"0"}})";
+    return std::string(R"({"type":"prism","id":")")
+        .append(fault.id)
+        .append(R"(","payloadVersion":1,"space":)")
+        .append(owner)
+        .append(R"(,"parent":)")
+        .append(owner)
+        .append(R"(,"instanceId":null,"storeyId":)")
+        .append(fault.storey)
+        .append(R"(,"footprint":{"frame":{"cellUnitMetres":{"numerator":1,"denominator":1},)")
+        .append(R"("heightUnitMetres":{"numerator":1,"denominator":1},"rowDirection":"PositiveZ","datum":"WorldY0"},)")
+        .append(R"("rects":[],"rings":[]},"lowerY":)")
+        .append(fault.lower)
+        .append(R"(,"upperY":1})");
+}
+
 struct payload_field {
     std::string_view source;
     std::string_view name;
@@ -131,6 +163,13 @@ std::vector<input_case> directed() {
     inputs.push_back({"over-edge-count", count_at_root({sample, "edgeSubdivisions"}, 5)});
     inputs.push_back({"over-vertex-count", with_array({chain, "vertices"}, 4'098)});
     inputs.push_back({"over-slot-count", with_array({opening, "slotCells"}, 4'097)});
+    const auto encoded = [&](std::string name, const std::string& records) {
+        inputs.push_back({std::move(name), valid({1, 1}, 0, records)});
+    };
+    encoded("encode-over-cap", past_cap_record("a"));
+    encoded("encode-cap-before-blank", past_cap_record("a") + ',' + prism_record({"b", "null", "0"}));
+    encoded("encode-cap-before-infinity", past_cap_record("a") + ',' + prism_record({"b", R"("s")", "1e39"}));
+    encoded("encode-infinity-before-cap", prism_record({"a", R"("s")", "1e39"}) + ',' + past_cap_record("b"));
     return inputs;
 }
 

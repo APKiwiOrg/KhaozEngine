@@ -3338,7 +3338,9 @@ Decoder arena allocations have a limit of 128 times the input bytes plus 8 KiB. 
 and Base64 scratch are temporary. Managed malformed-JSON coordinates are absent from native refusals
 because the shared JSON reader reports a parse result without coordinates.
 A failed allocation, in the arena or in the JSON tree, returns the native out-of-memory reason.
-The writer checks its final byte count. The managed codec can report an earlier count from a flush checkpoint.
+The writer checks its size where the managed codec does: after each record, after every 64 entries of
+a list and at the end of each list. The reason is the same. The byte count of a refusal depends on when
+a writer empties its buffer, so the traces compare the reason and leave that number out.
 
 The patch traces compare encoded bytes, patch and record digests, refusal identifiers and finding order.
 `patch-inputs.tsv` contains directed input payloads. `patch-cases.tsv` contains their expected replies,
@@ -3439,7 +3441,8 @@ colon. A raw U+2028 or U+2029 in a single-line comment is invalid. Both are allo
 and block comments. The token reader also gives the text of `true`, `false` and `null`, and `position()`
 is the byte offset where it stands. After a refusal that is the offset at which System.Text.Json reports
 the fault. yyjson takes its memory from `operator new`, so a failed allocation throws `std::bad_alloc`
-and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit of its own.
+and never looks like bad JSON. The writer counts its bytes in `bytes_written()` and has no limit
+of its own.
 Nodes and their text views borrow the document during the read callback.
 Number nodes preserve their original tokens. Within that callback, fast_float rounds complete
 JSON numbers directly to the requested IEEE width on every RID, including signed zero,

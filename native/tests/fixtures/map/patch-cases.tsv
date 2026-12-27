@@ -356,3 +356,7 @@ over-dependency-count	refused|103|field_path=636f726e6572446570656e64656e6369657
 over-edge-count	refused|103|field_path=656467655375626469766973696f6e73|budget=656467655375626469766973696f6e73|actual_count=5|limit=4
 over-vertex-count	refused|103|field_path=7665727469636573|budget=7665727469636573|actual_count=4098|limit=4097
 over-slot-count	refused|103|field_path=736c6f7443656c6c73|budget=736c6f7443656c6c73|actual_count=4097|limit=4096
+encode-over-cap	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576
+encode-cap-before-blank	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576
+encode-cap-before-infinity	encode|refused|103|budget=537572666163655061746368456e636f6465644279746573|limit=1048576
+encode-infinity-before-cap	encode|refused|38

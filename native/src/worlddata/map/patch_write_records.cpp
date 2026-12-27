@@ -112,12 +112,12 @@ void ref(writer& json, std::string_view name, const std::optional<record_ref>& i
 
 void refs(writer& json, std::string_view name, std::span<const record_ref> input) {
     wire_count(input.size(), 32);
-    ordered_list(json, name, input, ref_order, [](writer& w, const record_ref& entry) { ref(w, entry); });
+    checked_ordered_list(json, name, input, ref_order, [](writer& w, const record_ref& entry) { ref(w, entry); });
 }
 
 void boundaries(writer& json, std::string_view name, std::span<const boundary_ref> input) {
     wire_count(input.size(), 40);
-    ordered_list(json, name, input, boundary_order, [](writer& w, const boundary_ref& entry) {
+    checked_ordered_list(json, name, input, boundary_order, [](writer& w, const boundary_ref& entry) {
         w.begin_object();
         ref(w, "record", entry.record);
         enum_value<boundary_side::back>(w, "side", entry.side, "MapSide");
@@ -161,7 +161,7 @@ void slots(writer& json, std::span<const std::int32_t> input) {
         }
         previous = cell;
     }
-    list(json, "slotCells", input, [](writer& w, auto cell) { w.value(cell); });
+    checked_list(json, "slotCells", input, [](writer& w, auto cell) { w.value(cell); });
 }
 
 class record_writer {
@@ -173,7 +173,7 @@ class record_writer {
         wire_count(input.pairs.size(), 64);
         edge(json_, "first", input.first);
         edge(json_, "second", input.second);
-        ordered_list(json_, "pairs", input.pairs, pair_order, [](writer& w, const vertex_pair& pair) {
+        checked_ordered_list(json_, "pairs", input.pairs, pair_order, [](writer& w, const vertex_pair& pair) {
             w.begin_object();
             w.name("first");
             vertex(w, pair.first);
@@ -198,7 +198,7 @@ class record_writer {
             write_key(json_, *input.source_patch);
         else
             json_.value(nullptr);
-        list(json_, "vertices", input.vertices, [](writer& w, const chain_vertex& entry) {
+        checked_list(json_, "vertices", input.vertices, [](writer& w, const chain_vertex& entry) {
             w.begin_object();
             w.name("vertex");
             vertex(w, entry.vertex);
@@ -223,7 +223,7 @@ class record_writer {
         wire_count(input.interval.size(), 40);
         ref(json_, "fromSpace", input.from_space);
         ref(json_, "toSpace", input.to_space);
-        list(json_, "interval", input.interval, vertex);
+        checked_list(json_, "interval", input.interval, vertex);
         ref(json_, "bandBottom", input.band_bottom);
         ref(json_, "bandTop", input.band_top);
     }
@@ -250,11 +250,12 @@ class record_writer {
         enum_value<space_kind::room>(json_, "kind", input.kind, "MapSpaceKind");
         ref(json_, "parent", input.parent);
         ref(json_, "aliasOf", input.alias_of);
-        ordered_list(json_, "domainTags", input.domain_tags, ordinal_compare, [](writer& w, std::string_view tag) {
-            if (blank(tag))
-                reject(refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag));
-            w.value(tag);
-        });
+        checked_ordered_list(
+            json_, "domainTags", input.domain_tags, ordinal_compare, [](writer& w, std::string_view tag) {
+                if (blank(tag))
+                    reject(refusal(refusal_reason::schema_value_required).field_path("domainTags").actual_text(tag));
+                w.value(tag);
+            });
         boundaries(json_, "walls", input.walls);
         boundaries(json_, "portals", input.portals);
         refs(json_, "links", input.links);
@@ -351,6 +352,7 @@ void write_records(writer& json, std::span<const topology_record> records) {
             w.begin_object();
             std::visit(record_writer(w, record.id), record.value);
             w.end_object();
+            checkpoint(w);
         });
 }
 

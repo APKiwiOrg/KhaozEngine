@@ -150,7 +150,9 @@ can absorb another contributor's staged files. Never use the shared stash for wo
   `KE_RENDERER=managed` only when it reads managed objects, is one arm of a paired row or tests the choice, and
   `scripts/managed-renderer-tests.txt` lists it with its group, number and reason. A row that is red on the native
   renderer is a renderer defect, never a reason to pin it. `scripts/check-managed-renderer-tests.py` fails CI on a
-  mention that is not listed and on a listed number that is too high, so the list only shrinks.
+  mention that is not listed, a stale file or a count above the number found. Adding a file or increasing its count
+  requires the reviewer to accept the updated list. A test that wraps a GPU device can draw with the managed renderer
+  without naming it, which the check cannot see.
 - A test that needs private state uses an internal `<Thing>ForTests` seam beside the type, never reflection.
   A seam returns the narrowest thing the test reads: a value, a count, an identity predicate or token, a
   snapshot copy or a genuine read-only view. It never returns a live mutable collection behind an

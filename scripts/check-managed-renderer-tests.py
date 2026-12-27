@@ -7,7 +7,7 @@ from pathlib import Path
 
 LIST = "scripts/managed-renderer-tests.txt"
 GROUPS = ("reads-managed-objects", "paired", "tests-the-choice")
-KIND = re.compile(r"\bRendererKind\.Managed\b")
+KIND = re.compile(r"\bRendererKind\s*\.\s*Managed\b")
 # The variable can be set through a constant, so a file that names it also counts each "managed" string.
 VARIABLE = re.compile(r'\bKE_RENDERER["=]')
 VALUE = re.compile(r'"managed"|\bKE_RENDERER=managed\b', re.IGNORECASE)
@@ -16,7 +16,8 @@ VALUE = re.compile(r'"managed"|\bKE_RENDERER=managed\b', re.IGNORECASE)
 def is_test_source(path):
     folders = path.split("/")[:-1]
     return path.endswith(".cs") and any(
-        folder.endswith(".Tests") or folder.startswith("KhaozEngine.TestSupport") for folder in folders)
+        folder.endswith(".Tests") or folder.startswith("KhaozEngine.TestSupport")
+        or folder in ("test-shared", "KhaozEngine.Gpu.TestKit") for folder in folders)
 
 
 def mentions(text):

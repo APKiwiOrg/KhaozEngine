@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The list of tests that name the managed renderer can only shrink."""
+"""The list must match the tests that name the managed renderer."""
 import os
 import pathlib
 import subprocess
@@ -47,6 +47,14 @@ class CheckManagedRendererTests(unittest.TestCase):
         self.assert_refused(self.run_check(LISTED[1:]), "not-listed", PINNED)
         self.assert_refused(self.run_check(LISTED, {PINNED: SOURCES[PINNED] * 2}), "not-listed", PINNED)
         self.assert_refused(self.run_check(LISTED[:1]), "not-listed", BY_VARIABLE)
+
+    def test_managed_names_in_shared_fixtures_and_across_whitespace_are_refused(self):
+        for path, source in (
+                (PINNED, "var renderer = RendererKind \n    .Managed;"),
+                ("test-shared/Fixture.cs", SOURCES[PINNED]),
+                ("KhaozEngine.Gpu.TestKit/Fixture.cs", SOURCES[PINNED])):
+            with self.subTest(path=path):
+                self.assert_refused(self.run_check(LISTED[1:], {PINNED: "", path: source}), "not-listed", path)
 
     def test_a_number_that_is_too_high_is_refused(self):
         self.assert_refused(self.run_check([LISTED[0].replace("1 ", "2 ", 1), LISTED[1]]), "too-high", PINNED)

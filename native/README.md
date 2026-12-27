@@ -3375,7 +3375,9 @@ input encoding, and ill-formed byte sequences become U+FFFD, as with `File.ReadA
 The reader checks JSON syntax, duplicate members, the closed schema, DTO values, and sculpt
 delta counts in that order. It keeps binary32 values as read, including negative zero and
 subnormals. Invalid JSON has the authored line and byte position. A wrong value
-has no position because C# counts it in its normalized DTO copy.
+has no position because C# counts it in its normalized DTO copy. C# fails on `"sculpt": null` and
+`"sculpt": [null]` with a bare exception and no refusal
+([#2379](https://github.com/APKiwiOrg/KhaozEngine/issues/2379)), and the C++ reader refuses both.
 
 In a whole-map file the same record codec reads the members retained by `map_root`.
 The terrain override converter recognizes exact member names and keeps the last sculpt

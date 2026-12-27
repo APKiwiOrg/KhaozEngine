@@ -1,7 +1,9 @@
 using System;
+using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
 using KhaozEngine.Gpu;
+using KhaozEngine.Native.Interop;
 
 namespace KhaozEngine.Windowing;
 
@@ -14,6 +16,7 @@ public sealed partial class AppWindow
     bool _disposing;
     ExceptionDispatchInfo? _disposalFailure;
 
+    internal GpuCloseRetry CloseRetry { get; set; } = new();
     internal bool IsDisposed => _disposalPhase == DisposalPhase.Complete;
     bool DisposalStarted => _disposing || _disposalPhase != DisposalPhase.Drain;
 
@@ -35,13 +38,11 @@ public sealed partial class AppWindow
         if (_disposalPhase != DisposalPhase.Drain) return _disposalFailure;
 
         _disposing = true;
-        try { _gpu?.DrainForClose(); }
-        catch (Exception failure) when (failure is IGpuCloseOutcome { CloseInconclusive: true })
+        try { CloseRetry.Run(() => _gpu?.DrainForClose(), HideWindowDuringClose, ProcessEventsDuringClose); }
+        catch (Exception failure) when (!GpuCloseRetry.IsInconclusive(failure))
         {
-            HideWindowDuringClose();
-            throw;
+            _disposalFailure ??= ExceptionDispatchInfo.Capture(failure);
         }
-        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
         finally { _disposing = false; }
         _disposalPhase = DisposalPhase.ManagedResources;
         return _disposalFailure;
@@ -105,24 +106,41 @@ public sealed partial class AppWindow
 
     Exception? CloseGpu()
     {
-        try { _gpu?.Dispose(); }
+        try { CloseRetry.Run(DisposeGpu, HideWindowDuringClose, ProcessEventsDuringClose); }
         catch (GpuDiagnosticFailureException failure)
         {
-            bool surfaceFailure = _gpu?.Backend == GpuBackendKind.VulkanNative;
-            foreach (var item in failure.Failures)
-            {
-                if (item.Error is not IGpuCloseOutcome outcome) continue;
-                surfaceFailure = true;
-                if (!outcome.CloseInconclusive) continue;
-                HideWindowDuringClose();
-                ExceptionDispatchInfo.Throw(item.Error);
-            }
-            if (surfaceFailure)
+            if (_gpu?.Backend == GpuBackendKind.VulkanNative || failure.Failures.Any(item => item.Error is IGpuCloseOutcome))
                 _disposalFailure ??= ExceptionDispatchInfo.Capture(failure);
             return failure;
         }
-        catch (Exception failure) { return failure; }
+        catch (Exception failure) when (!GpuCloseRetry.IsInconclusive(failure)) { return failure; }
         return null;
+    }
+
+    void DisposeGpu()
+    {
+        try { _gpu?.Dispose(); }
+        catch (GpuDiagnosticFailureException failure)
+        {
+            foreach (var item in failure.Failures)
+                if (GpuCloseRetry.IsInconclusive(item.Error)) ExceptionDispatchInfo.Throw(item.Error);
+            throw;
+        }
+    }
+
+    // Only the system's side of the events, because the device refuses a resize and the game's callbacks are over.
+    unsafe void ProcessEventsDuringClose()
+    {
+        try
+        {
+            if (!UsesNativeWindow) SilkWindow.DoEvents();
+            else
+            {
+                khaoz_platform_result result;
+                CheckNative(KhaozNative.khaoz_platform_pump(&result), result, "pump window events");
+            }
+        }
+        catch (Exception failure) { _disposalFailure ??= ExceptionDispatchInfo.Capture(failure); }
     }
 
     void HideWindowDuringClose()

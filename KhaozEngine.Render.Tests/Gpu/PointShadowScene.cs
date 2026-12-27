@@ -168,13 +168,13 @@ public sealed class PointShadowScene : IDisposable
         }
     }
 
-    /// <summary>Whether an atlas is allocated at all, which is what the released case asserts.</summary>
+    /// <summary>Whether the renderer still has the point shadow atlas.</summary>
     public bool HasAtlas
     {
         get
         {
             Device();
-            return _scene!.PointShadowTexture is not null;
+            return SkinnedFixturePreview.ReadPointShadowAtlas(_scene!).Length > 0;
         }
     }
 

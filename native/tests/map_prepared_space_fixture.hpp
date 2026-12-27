@@ -11,6 +11,9 @@ namespace map_space_tests {
 
 namespace map = khaoz::worlddata::map;
 
+/// The reason and every identifier of a refusal as one line.
+[[nodiscard]] std::string refusal_row(const map::space_refusal& error);
+
 class prepared_fixture {
   public:
     explicit prepared_fixture(int index, std::string_view fault = {},

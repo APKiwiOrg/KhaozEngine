@@ -115,15 +115,17 @@ TEST_SUITE("map_space_allocations") {
         struct scene {
             int seed;
             const char* fault;
+            std::size_t centre;
         };
-        for (const auto [seed, fault] : {scene{2, ""}, scene{6, ""}, scene{6, "nested-room"}}) {
+        for (const auto [seed, fault, centre_at] :
+             {scene{2, "", 0}, scene{6, "", 0}, scene{6, "nested-room", 0}, scene{1, "", 1}}) {
             map_space_tests::prepared_fixture fixture(seed, fault);
             open_scope(fixture);
             const map::membership_cold_view cold(fixture.view);
             const khaoz::fp::FpScope fp;
             map::membership_cold_scratch scratch;
             map::membership_cold_result single, column;
-            for (const auto at : {fixture.centres[0], fixture.portal_points[2]}) {
+            for (const auto at : {fixture.centres[centre_at], fixture.portal_points[2]}) {
                 auto world = centre(fixture);
                 world.x = at.x;
                 world.z = at.z;
@@ -138,7 +140,9 @@ TEST_SUITE("map_space_allocations") {
                 };
                 ask();
                 const auto before = counted::scalar_allocations();
-                ask();
+                // Enough asks for anything that only grows to reach its next size.
+                for (int repeat = 0; repeat < 64; ++repeat)
+                    ask();
                 const auto taken = counted::scalar_allocations() - before;
                 INFO("seed " << seed << " " << fault);
                 CHECK(taken == 0);

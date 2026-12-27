@@ -40,9 +40,9 @@ public sealed class TileLayerOutOfMemoryTests
     // A failure that the action did not use up must not reach the next test on this thread.
     private static void WithoutMemory(Action action)
     {
-        TileLayerBuffer.FailNextCreationForTests();
+        TileNativeBlock.FailNextCreationForTests();
         try { Assert.Throws<OutOfMemoryException>(action); }
-        finally { TileLayerBuffer.FailNextCreationForTests(false); }
+        finally { TileNativeBlock.FailNextCreationForTests(false); }
     }
 
     /// <summary>A second document over the same layers, as a build takes it.</summary>
@@ -50,8 +50,8 @@ public sealed class TileLayerOutOfMemoryTests
     {
         var snapshot = new TileWorldDocument { PlaneCount = document.PlaneCount, PlaneHeight = document.PlaneHeight };
         foreach (var (from, to) in document.GetRegion(default)!.Planes.Zip(snapshot.GetOrCreateRegion(default).Planes))
-            (to.Heights, to.Underlay, to.Overlay, to.OverlayShape, to.OverlayRotation, to.Settings) = (from.Heights?.Share(), from.Underlay?.Share(),
-                from.Overlay?.Share(), from.OverlayShape?.Share(), from.OverlayRotation?.Share(), from.Settings?.Share());
+            (to.Heights, to.Underlay, to.Overlay, to.OverlayShape, to.OverlayRotation, to.Settings) = (from.Heights?.Copy(), from.Underlay?.Copy(),
+                from.Overlay?.Copy(), from.OverlayShape?.Copy(), from.OverlayRotation?.Copy(), from.Settings?.Copy());
         return snapshot;
     }
 

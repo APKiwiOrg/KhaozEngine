@@ -45,15 +45,7 @@ internal sealed class TileRegionImage
     {
         if (Frozen is not { CanonicalWritable: true, Region: var frozen }) return [];
         var shell = new TileRegion(frozen.Coord, frozen.Planes.Length);
-        for (int i = 0; i < shell.Planes.Length; i++)
-        {
-            var plane = frozen.Planes[i];
-            shell.Planes[i] = new()
-            {
-                Heights = plane.Heights, Underlay = plane.Underlay, Overlay = plane.Overlay,
-                OverlayShape = plane.OverlayShape, OverlayRotation = plane.OverlayRotation, Settings = plane.Settings,
-            };
-        }
+        for (int i = 0; i < shell.Planes.Length; i++) shell.Planes[i] = frozen.Planes[i].Copy();
         shell.Objects.AddRange(frozen.Objects);
         shell.Markers.AddRange(frozen.Markers);
         return TileRegionFile.WriteCanonical(shell);
@@ -69,12 +61,12 @@ internal sealed class TileRegionImage
             var plane = region.Planes[i];
             copy.Planes[i] = new()
             {
-                Heights = (mask & 1) != 0 ? plane.Heights?.Share() : null,
-                Underlay = (mask & 2) != 0 ? plane.Underlay?.Share() : null,
-                Overlay = (mask & 4) != 0 ? plane.Overlay?.Share() : null,
-                OverlayShape = (mask & 8) != 0 ? plane.OverlayShape?.Share() : null,
-                OverlayRotation = (mask & 16) != 0 ? plane.OverlayRotation?.Share() : null,
-                Settings = (mask & 32) != 0 ? plane.Settings?.Share() : null,
+                Heights = (mask & 1) != 0 ? plane.Heights?.Copy() : null,
+                Underlay = (mask & 2) != 0 ? plane.Underlay?.Copy() : null,
+                Overlay = (mask & 4) != 0 ? plane.Overlay?.Copy() : null,
+                OverlayShape = (mask & 8) != 0 ? plane.OverlayShape?.Copy() : null,
+                OverlayRotation = (mask & 16) != 0 ? plane.OverlayRotation?.Copy() : null,
+                Settings = (mask & 32) != 0 ? plane.Settings?.Copy() : null,
             };
         }
         if (objects)

@@ -91,15 +91,20 @@ public class TileWorldDocumentTests
     }
 
     [Fact]
-    public void A_corner_above_a_short_ground_layer_throws_and_leaves_its_plane_derived()
+    public void A_short_ground_layer_is_refused_before_it_can_change_derived_heights()
     {
         var doc = new TileWorldDocument { Id = "w", DisplayName = "W" };
         TileRegion r = doc.GetOrCreateRegion(new RegionCoord(0, 0));
-        r.Plane(0).Heights = new TileLayer<short>([1, 2, 3]);
+        doc.SetCornerHeightCm(1, 0, 0, 50);
+        var ground = r.Plane(0).Heights;
         r.Dirty = false;
-        Assert.Throws<IndexOutOfRangeException>(() => doc.SetCornerHeightCm(1, 0, 1, 500));
+        var before = (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1));
+        var shortLayer = new TileLayer<short>([1, 2, 3]);
+        Assert.Throws<ArgumentException>(() => r.Plane(0).Heights = shortLayer);
+        Assert.Same(ground, r.Plane(0).Heights);
         Assert.Null(r.Plane(1).Heights);
         Assert.False(r.Dirty);
+        Assert.Equal(before, (doc.Now, r.ChangedAt, r.EditedAt, doc.CornerHeightCm(1, 0, 1)));
     }
 
     [Fact]

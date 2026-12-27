@@ -23,12 +23,12 @@ internal sealed class TileMovementSnapshot
         foreach (RegionCoord coord in regions)
         {
             TilePlaneData from = document.GetRegion(coord)!.Plane(0), to = _captured.GetOrCreateRegion(coord).Plane(0);
-            to.Heights = from.Heights?.Share();
-            to.Underlay = from.Underlay?.Share();
-            to.Overlay = from.Overlay?.Share();
-            to.OverlayShape = from.OverlayShape?.Share();
-            to.OverlayRotation = from.OverlayRotation?.Share();
-            to.Settings = from.Settings?.Share();
+            to.Heights = from.Heights?.Copy();
+            to.Underlay = from.Underlay?.Copy();
+            to.Overlay = from.Overlay?.Copy();
+            to.OverlayShape = from.OverlayShape?.Copy();
+            to.OverlayRotation = from.OverlayRotation?.Copy();
+            to.Settings = from.Settings?.Copy();
         }
         _ground = new(_captured, regions);
         _bounds = new(regions);

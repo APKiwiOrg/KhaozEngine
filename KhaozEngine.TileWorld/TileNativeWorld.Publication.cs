@@ -111,10 +111,6 @@ internal sealed unsafe partial class TileNativeWorld
             if (newest != Newest) newest?.Retire();
             reconciled = true;
         }
-        catch (Exception)
-        {
-            // Preserve the failure that prompted reconciliation. The unconfirmed owner is closed below.
-        }
         finally
         {
             GC.KeepAlive(writer);

@@ -43,7 +43,7 @@ std::variant<plant_scan, plant_status> plant_scan::of(const fp::FpScope& scope, 
     // A rectangle is ordered, so both sides hold at least one address. Their product can leave 64 bits.
     const auto width = static_cast<std::uint64_t>(scan.max_x_ - scan.min_x_) + 1;
     const auto depth = static_cast<std::uint64_t>(scan.max_z_ - scan.z_) + 1;
-    if (width > static_cast<std::uint64_t>(chunk.max_candidates) / depth)
+    if (width > static_cast<std::uint64_t>(chunk.limits.candidates) / depth)
         return plant_status::capacity_exceeded;
     return scan;
 }

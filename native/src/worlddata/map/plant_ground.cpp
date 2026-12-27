@@ -1,0 +1,359 @@
+#include "plant_ground.hpp"
+
+#include "ground_query.hpp"
+#include "map_text.hpp"
+#include "plant_raster.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <new>
+
+namespace khaoz::worlddata::map {
+namespace {
+
+float outward(double value, bool lower) noexcept {
+    const auto rounded = static_cast<float>(value);
+    constexpr auto infinity = std::numeric_limits<float>::infinity();
+    if (lower)
+        return static_cast<double>(rounded) > value ? std::nextafter(rounded, -infinity) : rounded;
+    return static_cast<double>(rounded) < value ? std::nextafter(rounded, infinity) : rounded;
+}
+
+bool present(const surface_patch_view& patch, std::int64_t x, std::int64_t z) noexcept {
+    if (x < 0 || x >= patch.rectangle.width || z < 0 || z >= patch.rectangle.depth)
+        return false;
+    const auto index = static_cast<std::size_t>(z * patch.rectangle.width + x);
+    return (patch.presence[index / 64] >> (index % 64) & 1U) != 0;
+}
+
+struct found_cell {
+    std::int64_t slot_x;
+    std::int64_t slot_z;
+    std::int64_t x;
+    std::int64_t z;
+    const surface_patch* patch;
+};
+
+} // namespace
+
+struct plant_ground::builder {
+    const fp::FpScope& scope;
+    const plant_chunk_view& chunk;
+    std::int64_t faces = 0;
+
+    /// The unposed paint surfaces that target a floor, lowest precedence first.
+    [[nodiscard]] std::vector<const effective_surface*> paint_of(std::string_view floor) const {
+        std::vector<const effective_surface*> sources;
+        for (const auto& target : chunk.paint_targets) {
+            if (target.target_id != floor)
+                continue;
+            const auto* surface = chunk.effective->surface(target.surface_id);
+            if (surface != nullptr && surface->ground.role == static_cast<std::uint8_t>(surface_role::paint_override) &&
+                !surface->pose)
+                sources.push_back(surface);
+        }
+        std::ranges::sort(sources, [](const effective_surface* a, const effective_surface* b) {
+            if (a->ground.paint_priority != b->ground.paint_priority)
+                return a->ground.paint_priority < b->ground.paint_priority;
+            return ordinal_compare(a->ground.id, b->ground.id) > 0;
+        });
+        return sources;
+    }
+
+    [[nodiscard]] plant_status paint(const effective_surface& floor, patch& into) const {
+        const auto& view = *chunk.effective;
+        for (const auto* source : paint_of(floor.ground.id)) {
+            for (const auto& read : view.reads) {
+                if (read.status != surface_patch_status::present || read.key.surface_id != source->ground.id ||
+                    read.payload == nullptr)
+                    continue;
+                if (into.paint.empty()) {
+                    const auto own = into.shape.data().paint;
+                    into.paint.assign(own.begin(), own.end());
+                }
+                const auto status =
+                    plant_apply_world_paint(scope, into.shape.data(), *source, *read.payload, into.paint);
+                if (status != plant_status::complete)
+                    return status;
+            }
+        }
+        return plant_status::complete;
+    }
+
+    /// The present cells of the range in z then x order. A patch that was read and is not there refuses.
+    [[nodiscard]] plant_status find(const effective_surface& surface, const lattice_rect& range,
+                                    std::vector<found_cell>& out) const {
+        const auto& view = *chunk.effective;
+        for (auto z = range.min_z; z < range.max_z; ++z) {
+            for (auto x = range.min_x; x < range.max_x; ++x) {
+                const patch_key_view key{surface.ground.id, floor_slot(x), floor_slot(z)};
+                const auto found = view.patch(key);
+                if (found.status != surface_patch_status::present &&
+                    found.status != surface_patch_status::known_empty) {
+                    if (view.read(key) != nullptr)
+                        return plant_status::unavailable;
+                    continue;
+                }
+                if (found.payload == nullptr)
+                    continue;
+                const auto& data = found.payload->data();
+                if (present(data, x - key.slot_x * slot_cells_per_side - data.rectangle.min_x,
+                            z - key.slot_z * slot_cells_per_side - data.rectangle.min_z))
+                    out.push_back({key.slot_x, key.slot_z, x, z, found.payload});
+            }
+        }
+        return plant_status::complete;
+    }
+
+    [[nodiscard]] plant_status fill(grid& into, plant_lattice& lattice, std::span<const found_cell> cells) {
+        const auto& surface = *into.surface;
+        const auto validated = validate_ground(surface.ground, *cells.front().patch);
+        if (const auto* error = std::get_if<refusal>(&validated))
+            return plant_status_of(*error);
+        const auto& ground = std::get<validated_ground>(validated);
+        cell_mask mask;
+        for (const auto& at : cells)
+            static_cast<void>(mask.add(slot_cell(at.x, at.z)));
+        const auto count = count_faces(ground, mask, true);
+        if (faces + count > chunk.limits.faces)
+            return plant_status::capacity_exceeded;
+        faces += count;
+        auto compiled = compile_ground(ground, {mask, static_cast<std::uint32_t>(count), true});
+        if (const auto* error = std::get_if<refusal>(&compiled))
+            return plant_status_of(*error);
+        const auto number = static_cast<std::uint32_t>(into.patches.size());
+        into.patches.push_back({std::move(std::get<ground_shape>(compiled)), {}});
+        if (const auto status = paint(surface, into.patches.back()); status != plant_status::complete)
+            return status;
+
+        const auto& data = cells.front().patch->data();
+        const auto width = into.cells.max_x - into.cells.min_x;
+        for (const auto& at : cells) {
+            const auto x = static_cast<std::int32_t>(at.x - at.slot_x * slot_cells_per_side - data.rectangle.min_x);
+            const auto z = static_cast<std::int32_t>(at.z - at.slot_z * slot_cells_per_side - data.rectangle.min_z);
+            const auto& authored = data.cells[static_cast<std::size_t>(z * data.rectangle.width + x)];
+            const auto heights = heights_of(data, x, z);
+            const auto sw = plant_metres(surface.ground.frame, heights.sw),
+                       se = plant_metres(surface.ground.frame, heights.se),
+                       nw = plant_metres(surface.ground.frame, heights.nw),
+                       ne = plant_metres(surface.ground.frame, heights.ne);
+            if (!sw || !se || !nw || !ne)
+                return plant_status::not_representable;
+            const auto sw_normal = lattice.normal(scope, at.x, at.z);
+            if (!sw_normal)
+                return lattice.error();
+            const auto se_normal = lattice.normal(scope, at.x + 1, at.z);
+            if (!se_normal)
+                return lattice.error();
+            const auto nw_normal = lattice.normal(scope, at.x, at.z + 1);
+            if (!nw_normal)
+                return lattice.error();
+            const auto ne_normal = lattice.normal(scope, at.x + 1, at.z + 1);
+            if (!ne_normal)
+                return lattice.error();
+            const auto split = split_sw_ne(heights, {authored.cut, authored.rotation, authored.topology});
+            if (const auto* error = std::get_if<refusal>(&split))
+                return plant_status_of(*error);
+            into.index[static_cast<std::size_t>((at.z - into.cells.min_z) * width + (at.x - into.cells.min_x))] =
+                static_cast<std::int32_t>(into.rows.size());
+            into.rows.push_back({{*sw, *se, *nw, *ne, *sw_normal, *se_normal, *nw_normal, *ne_normal},
+                                 authored,
+                                 number,
+                                 static_cast<std::uint16_t>(slot_cell(at.x, at.z)),
+                                 std::get<bool>(split),
+                                 ground.fallback(authored)});
+        }
+        return plant_status::complete;
+    }
+
+    [[nodiscard]] plant_status build(const effective_surface& surface, exact_xz minimum, exact_xz maximum, grid& into) {
+        const auto& frame = surface.ground.frame;
+        const auto unit = frame.lattice.cell_unit_metres;
+        exact_value size;
+        if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
+            return plant_status::not_representable;
+        const auto range = cell_range(frame, minimum, maximum);
+        if (const auto* error = std::get_if<refusal>(&range))
+            return plant_status_of(*error);
+        if (!std::holds_alternative<lattice_rect>(range))
+            return plant_status::not_representable;
+        auto cells = std::get<lattice_rect>(range);
+        // One cell of margin absorbs the float floor at the edges of the rectangle.
+        cells = {cells.min_x - 1, cells.min_z - 1, cells.max_x + 1, cells.max_z + 1};
+        const auto area = (static_cast<double>(cells.max_x) - static_cast<double>(cells.min_x)) *
+                          (static_cast<double>(cells.max_z) - static_cast<double>(cells.min_z));
+        if (area > 4.0 * static_cast<double>(chunk.limits.faces) + 64.0)
+            return plant_status::capacity_exceeded;
+        into = {&surface, size.to_single(), cells, {}, {}, {}};
+        into.index.assign(static_cast<std::size_t>((cells.max_x - cells.min_x) * (cells.max_z - cells.min_z)), -1);
+        plant_lattice lattice(*chunk.effective, surface, chunk.layer->sampling.normal_boundary_height, cells);
+        if (lattice.error() != plant_status::complete)
+            return lattice.error();
+
+        std::vector<found_cell> found;
+        if (const auto status = find(surface, cells, found); status != plant_status::complete)
+            return status;
+        std::ranges::stable_sort(found, [](const found_cell& a, const found_cell& b) {
+            return a.slot_z != b.slot_z ? a.slot_z < b.slot_z : a.slot_x < b.slot_x;
+        });
+        for (std::size_t first = 0; first < found.size();) {
+            auto last = first + 1;
+            while (last < found.size() && found[last].slot_x == found[first].slot_x &&
+                   found[last].slot_z == found[first].slot_z)
+                ++last;
+            const auto status = fill(into, lattice, std::span(found).subspan(first, last - first));
+            if (status != plant_status::complete)
+                return status;
+            first = last;
+        }
+        return plant_status::complete;
+    }
+};
+
+plant_surface_point plant_refused(plant_status status) noexcept {
+    plant_surface_point point;
+    point.status = status;
+    point.reason = plant_reason::refused;
+    return point;
+}
+
+std::variant<plant_ground, plant_status> plant_ground::prepare(const fp::FpScope& scope,
+                                                               const plant_chunk_view& chunk) noexcept {
+    const auto& view = *chunk.effective;
+    const auto& layer = *chunk.layer;
+    if (chunk.limits.prepare_scopes < 1)
+        return plant_status::capacity_exceeded;
+    switch (view.status) {
+    case space_acquire_status::incomplete:
+        return plant_status::unavailable;
+    case space_acquire_status::capacity_exceeded:
+        return plant_status::capacity_exceeded;
+    case space_acquire_status::not_representable:
+        return plant_status::not_representable;
+    case space_acquire_status::complete:
+        break;
+    }
+    // A space binding chooses its cells through membership.
+    if (layer.support.kind == foliage::support_kind::space)
+        return plant_status::not_built;
+    if (std::ranges::find(chunk.declared_floors, layer.support.id) == chunk.declared_floors.end())
+        return plant_status::missing_support;
+
+    try {
+        std::vector<const effective_surface*> floors;
+        for (const auto& surface : view.surfaces)
+            if (surface.ground.role == static_cast<std::uint8_t>(surface_role::support_floor) &&
+                surface.ground.id == layer.support.id)
+                floors.push_back(&surface);
+
+        double centre = 0, neighbour = 0;
+        for (const auto* floor : floors) {
+            if (floor->pose)
+                return plant_status::not_built;
+            const auto unit = floor->ground.frame.lattice.cell_unit_metres;
+            exact_value size;
+            if (exact_value::make(unit.numerator, unit.denominator, size) != exact_status::ok)
+                return plant_status::not_representable;
+            centre = std::max(centre, 0.5 * size.to_double(scope));
+            neighbour = std::max(neighbour, 1.5 * size.to_double(scope));
+        }
+        const double reach = layer.edge_fade > 0 ? neighbour + centre : centre;
+
+        const auto rectangle = plant_chunk_rectangle(scope, chunk);
+        if (!rectangle)
+            return plant_status::not_representable;
+        plant_exact_rect wanted;
+        if (exact_value::from_single(outward(rectangle->min_x - reach, true), wanted.minimum.x) != exact_status::ok ||
+            exact_value::from_single(outward(rectangle->min_z - reach, true), wanted.minimum.z) != exact_status::ok ||
+            exact_value::from_single(outward(rectangle->max_x + reach, false), wanted.maximum.x) != exact_status::ok ||
+            exact_value::from_single(outward(rectangle->max_z + reach, false), wanted.maximum.z) != exact_status::ok)
+            return plant_status::not_representable;
+        if (reach > 0) {
+            const auto acquired = plant_acquired(view.scope);
+            if (!acquired)
+                return plant_status::not_representable;
+            if (wanted.minimum.x < acquired->minimum.x || wanted.minimum.z < acquired->minimum.z ||
+                wanted.maximum.x > acquired->maximum.x || wanted.maximum.z > acquired->maximum.z)
+                return plant_status::unavailable;
+        }
+
+        plant_ground ground(chunk);
+        builder build{scope, chunk};
+        ground.grids_.reserve(floors.size());
+        for (const auto* floor : floors) {
+            auto& into = ground.grids_.emplace_back();
+            const auto status = build.build(*floor, wanted.minimum, wanted.maximum, into);
+            if (status != plant_status::complete)
+                return status;
+        }
+        return ground;
+    } catch (const std::bad_alloc&) {
+        return plant_status::capacity_exceeded;
+    }
+}
+
+plant_surface_point plant_ground::sample(const fp::FpScope& scope, float x, float z) const noexcept {
+    const auto density = plant_raster_density(scope, *chunk_, x, z);
+    if (!density)
+        return plant_refused(plant_status::unavailable);
+    return decide(scope, x, z, *density);
+}
+
+plant_surface_point plant_ground::decide(const fp::FpScope& scope, float x, float z, float density) const noexcept {
+    exact_xz point;
+    if (exact_value::from_single(x, point.x) != exact_status::ok ||
+        exact_value::from_single(z, point.z) != exact_status::ok)
+        return plant_refused(plant_status::not_representable);
+
+    const grid* chosen_grid = nullptr;
+    const cell* chosen = nullptr;
+    float fx = 0, fz = 0;
+    for (const auto& candidate : grids_) {
+        const float tx = x / candidate.cell_size;
+        const float tz = candidate.surface->ground.frame.lattice.rows == row_direction::negative_z
+                             ? -z / candidate.cell_size
+                             : z / candidate.cell_size;
+        const auto column = static_cast<std::int64_t>(std::floor(tx)), row = static_cast<std::int64_t>(std::floor(tz));
+        const auto& range = candidate.cells;
+        if (column < range.min_x || column >= range.max_x || row < range.min_z || row >= range.max_z)
+            continue;
+        const auto number = candidate.index[static_cast<std::size_t>((row - range.min_z) * (range.max_x - range.min_x) +
+                                                                     (column - range.min_x))];
+        if (number < 0)
+            continue;
+        chosen_grid = &candidate;
+        chosen = &candidate.rows[static_cast<std::size_t>(number)];
+        fx = tx - static_cast<float>(column);
+        fz = tz - static_cast<float>(row);
+    }
+    plant_surface_point result;
+    if (chosen == nullptr) {
+        result.owner = chunk_->layer->support.id;
+        return result;
+    }
+
+    const auto ground = plant_ground_at(scope, chosen->corners, chosen->data, chosen->split, fx, fz);
+    if (!ground)
+        return plant_refused(plant_status::not_representable);
+    const auto& patch = chosen_grid->patches[chosen->patch];
+    const auto& shape = patch.shape.data();
+    const auto answer = ground_parent_face(shape, {chosen->slot_cell, ground->parent}, point);
+    if (answer.status != answer_status::hit)
+        return plant_refused(plant_status::not_representable);
+    const auto& face = shape.faces[answer.face];
+    const plant_face key{shape.key, chosen->slot_cell, ground->parent, face.child};
+    const auto& painted = patch.paint.empty() ? shape.paint[answer.face] : patch.paint[answer.face];
+    const auto coverage = plant_coverage(scope, chunk_->paint_regions, key, painted, point);
+    result.reason = plant_material_reason(*chunk_->layer, coverage, chosen->data.flags, result.material);
+    if (density <= 0.0F)
+        result.reason = plant_reason::raster_zero;
+    result.owner = chosen_grid->surface->ground.id;
+    result.face = key;
+    result.height = ground->height;
+    result.normal = ground->normal;
+    result.density = result.reason == plant_reason::accepted ? std::clamp(density, 0.0F, 1.0F) : 0.0F;
+    return result;
+}
+
+} // namespace khaoz::worlddata::map

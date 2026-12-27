@@ -1,3 +1,4 @@
+#include "map_plant_ground_case.hpp"
 #include "map_plant_scan_case.hpp"
 
 #include "map_ground_trace.hpp"
@@ -6,10 +7,13 @@
 
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <ostream>
+#include <span>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -20,6 +24,54 @@ namespace {
 namespace map = khaoz::worlddata::map;
 
 constexpr int scan_cases = 150;
+constexpr int ground_cases = 160;
+
+/// The acquisition scope of a case, which the managed driver computes from its patches.
+void load_scope(std::ifstream& file, map::space_scope& scope) {
+    std::string row;
+    REQUIRE(std::getline(file, row));
+    if (row.ends_with('\r'))
+        row.pop_back();
+    std::istringstream columns(row);
+    std::array<std::string, 8> fields;
+    for (auto& field : fields)
+        REQUIRE(std::getline(columns, field, '\t'));
+    const auto number = [&](std::size_t field, auto value) {
+        const auto& text = fields[field];
+        REQUIRE(std::from_chars(text.data(), text.data() + text.size(), value).ec == std::errc{});
+        return value;
+    };
+    scope.frame = {number(2, std::int16_t{}), number(3, std::int16_t{})};
+    std::array<float, 4> bounds{};
+    for (std::size_t i = 0; i < bounds.size(); ++i)
+        bounds[i] = std::bit_cast<float>(number(i + 4, std::uint32_t{}));
+    scope.minimum = {bounds[0], bounds[1]};
+    scope.maximum = {bounds[2], bounds[3]};
+}
+
+void text(map_ground_tests::words& into, std::string_view value) {
+    into.add(value.size());
+    into.text(value);
+}
+
+void point(map_ground_tests::words& into, const map::plant_surface_point& answer) {
+    into.add(static_cast<int>(answer.status));
+    into.add(static_cast<int>(answer.reason));
+    text(into, answer.owner.value_or("-"));
+    into.add(answer.face ? 1 : 0);
+    if (answer.face) {
+        text(into, answer.face->patch.surface_id);
+        into.add(answer.face->patch.slot_x);
+        into.add(answer.face->patch.slot_z);
+        into.add(answer.face->slot_cell);
+        into.add(answer.face->parent);
+        into.add(answer.face->child);
+    }
+    into.add(answer.height);
+    into.add(answer.normal);
+    into.add(answer.density);
+    into.add(answer.material);
+}
 
 void compare(std::string_view name, const std::vector<std::string>& rows) {
     std::ifstream file("fixtures/map/" + std::string(name), std::ios::binary);
@@ -104,6 +156,85 @@ TEST_SUITE("map_plants") {
         }
         compare("plant-scan-cases.tsv", rows);
         compare("plant-scan-groups.tsv", groups);
+    }
+
+    TEST_CASE("support points of a chunk match the managed support") {
+        const khaoz::fp::FpScope scope;
+        std::ifstream scopes("fixtures/map/plant-ground-scopes.tsv", std::ios::binary);
+        REQUIRE(scopes.is_open());
+        std::string header;
+        REQUIRE(std::getline(scopes, header));
+        std::vector<std::string> rows{"theme\tcase\tstatus\tpoints\tsha256"};
+        std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
+        auto dump = details("ground.native.tsv");
+        for (std::size_t theme = 0; theme < map_plant_tests::ground_theme_names.size(); ++theme) {
+            const auto name = map_plant_tests::ground_theme_names[theme];
+            map_ground_tests::group group;
+            long long points = 0;
+            for (int index = 0; index < ground_cases; ++index) {
+                map_plant_tests::ground_case made(static_cast<map_plant_tests::ground_theme>(theme), index);
+                load_scope(scopes, made.effective.scope);
+                INFO(name, " case ", index);
+                const auto prepared = map::plant_ground::prepare(scope, made.view);
+                const auto* refused = std::get_if<map::plant_status>(&prepared);
+                const auto status = refused ? static_cast<int>(*refused) : 0;
+                map_ground_tests::words words;
+                words.add(status);
+                long long asked = 0;
+                if (refused) {
+                    group.tally(100 + status);
+                } else {
+                    auto begun = map::plant_scan::of(scope, made.view);
+                    REQUIRE(std::holds_alternative<map::plant_scan>(begun));
+                    auto& scan = std::get<map::plant_scan>(begun);
+                    map::plant_candidate candidate{};
+                    while (scan.next(scope, candidate)) {
+                        if (candidate.place != map::plant_candidate_place::on_raster)
+                            continue;
+                        const auto x = candidate.at.world_x, z = candidate.at.world_z;
+                        const auto answer = std::get<map::plant_ground>(prepared).sample(scope, x, z);
+                        group.tally(answer.status == map::plant_status::complete
+                                        ? static_cast<int>(answer.reason)
+                                        : 100 + static_cast<int>(answer.status));
+                        map_ground_tests::words one;
+                        one.add(x);
+                        one.add(z);
+                        point(one, answer);
+                        const auto digest = one.digest();
+                        words.text(digest);
+                        ++asked;
+                        if (dump.is_open())
+                            dump << name << '\t' << index << '\t' << std::bit_cast<std::uint32_t>(x) << '\t'
+                                 << std::bit_cast<std::uint32_t>(z) << '\t' << static_cast<int>(answer.status) << '\t'
+                                 << static_cast<int>(answer.reason) << '\t' << answer.owner.value_or("-") << '\t'
+                                 << (answer.face ? int{answer.face->slot_cell} : -1) << '\t'
+                                 << std::bit_cast<std::uint32_t>(answer.height) << '\t'
+                                 << std::bit_cast<std::uint32_t>(answer.normal.x) << '\t'
+                                 << std::bit_cast<std::uint32_t>(answer.density) << '\t' << answer.material << '\n';
+                    }
+                }
+                const auto digest = words.digest();
+                group.add(digest);
+                points += asked;
+                rows.push_back(std::string(name) + "\t" + std::to_string(index) + "\t" + std::to_string(status) + "\t" +
+                               std::to_string(asked) + "\t" + digest);
+            }
+            groups.push_back(group.row(name, points));
+        }
+        compare("plant-ground-cases.tsv", rows);
+        compare("plant-ground-groups.tsv", groups);
+    }
+
+    TEST_CASE("a posed floor has no support yet") {
+        const khaoz::fp::FpScope scope;
+        map_plant_tests::ground_case made(map_plant_tests::ground_theme::plain, 0);
+        std::vector<map::effective_surface> posed(made.effective.surfaces.begin(), made.effective.surfaces.end());
+        for (auto& surface : posed)
+            surface.pose = map::space_pose{0, 0, 0, 0, 1};
+        made.effective.surfaces = posed;
+        const auto prepared = map::plant_ground::prepare(scope, made.view);
+        REQUIRE(std::holds_alternative<map::plant_status>(prepared));
+        CHECK(std::get<map::plant_status>(prepared) == map::plant_status::not_built);
     }
 
 } // TEST_SUITE

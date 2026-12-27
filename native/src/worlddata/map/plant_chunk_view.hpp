@@ -1,13 +1,16 @@
 #pragma once
 
 #include "foliage.hpp"
+#include "ground_shape.hpp"
+#include "space_effective_view.hpp"
 
 #include <cstdint>
 #include <span>
+#include <string_view>
 
 namespace khaoz::worlddata::map {
 
-/// MapFoliageStatus with its numbers.
+/// MapFoliageStatus with its numbers. The last one is not C#'s: a posed surface or record has no answer yet.
 enum class plant_status : std::uint8_t {
     complete,
     missing_support,
@@ -16,17 +19,65 @@ enum class plant_status : std::uint8_t {
     ambiguous,
     capacity_exceeded,
     not_representable,
-    invalid
+    invalid,
+    not_built
+};
+
+/// MapFoliageReason with its numbers.
+enum class plant_reason : std::uint8_t {
+    accepted,
+    outside_domain,
+    raster_zero,
+    missing_underlay,
+    material_not_allowed,
+    water_material,
+    indoor,
+    solid,
+    roof_above,
+    door,
+    edge_zero,
+    density_rejected,
+    refused
+};
+
+/// The members of MapFoliageLimits that count things of the map.
+struct plant_limits {
+    std::int32_t candidates = 4'000'000;
+    std::int32_t prepare_scopes = 256;
+    std::int32_t faces = 262'144;
+};
+
+struct plant_paint_target {
+    std::string_view surface_id;
+    std::string_view target_id;
+};
+
+/// MapPaintRegion, the partial coverage of one face.
+struct plant_paint_region {
+    std::string_view owner_id;
+    patch_key_view patch;
+    std::int32_t primitive;
+    std::uint8_t parent_triangle;
+    std::uint16_t child;
+    std::uint8_t side;
+    paint_coverage material;
+    std::span<const exact_xz> polygon;
 };
 
 /// Borrows what one chunk of plants needs beside the effective view. The layer passed its validation.
 struct plant_chunk_view {
+    const map_effective_view* effective;
     const foliage::layer* layer;
     /// One entry for each of layer->chunks, which stand in row-major key order. Null for a chunk that is not
     /// resident, which is not the same as absent and zero.
     std::span<const foliage::density* const> densities;
     foliage::coord chunk;
-    std::int32_t max_candidates = 4'000'000;
+    /// The declared support floors, of which the effective view may hold a part.
+    std::span<const std::string_view> declared_floors;
+    std::span<const plant_paint_target> paint_targets;
+    /// By target in ordinal order, then as published.
+    std::span<const plant_paint_region> paint_regions;
+    plant_limits limits;
 };
 
 } // namespace khaoz::worlddata::map

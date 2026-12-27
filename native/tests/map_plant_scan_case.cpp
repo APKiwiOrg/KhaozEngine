@@ -60,7 +60,7 @@ scan_case::scan_case(scan_theme of, int index) {
             break;
         }
         const auto edge_count = across + 2 + dice.below(2);
-        view.max_candidates = edge_count * edge_count + dice.below(3) - 1;
+        view.limits.candidates = edge_count * edge_count + dice.below(3) - 1;
     }
 
     samples_.reserve(9);

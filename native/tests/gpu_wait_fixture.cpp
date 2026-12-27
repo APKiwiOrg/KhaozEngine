@@ -27,6 +27,7 @@
 #include <set>
 #include <span>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -100,6 +101,36 @@ struct buffer_write_observer {
     bool armed{};
 };
 buffer_write_observer write_observer;
+
+enum class readback_state : uint8_t { unseen, copied, host_ordered };
+
+struct readback_observer {
+    VkCommandBuffer command{};
+    readback_state state{};
+    bool armed{};
+
+    void copied(VkCommandBuffer recorded) {
+        if (!armed)
+            return;
+        command = recorded;
+        state = readback_state::copied;
+    }
+
+    template <class Barrier> void ordered(VkCommandBuffer recorded, std::span<const Barrier> barriers) {
+        if (recorded != command || state != readback_state::copied)
+            return;
+        constexpr auto stages = VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+        for (const auto& barrier : barriers) {
+            if ((barrier.srcStageMask & stages) != 0 && (barrier.srcAccessMask & VK_ACCESS_2_TRANSFER_WRITE_BIT) != 0 &&
+                (barrier.dstStageMask & VK_PIPELINE_STAGE_2_HOST_BIT) != 0 &&
+                (barrier.dstAccessMask & VK_ACCESS_2_HOST_READ_BIT) != 0)
+                state = readback_state::host_ordered;
+        }
+    }
+};
+readback_observer readback;
+bool hidden_coherent_memory{};
+uint32_t invalidated_ranges{};
 struct geometry_lifetime_observer {
     VkBuffer vertex{};
     VkBuffer index{};
@@ -1099,6 +1130,8 @@ VKAPI_ATTR void VKAPI_CALL pipeline_barrier(VkCommandBuffer command, const VkDep
             write_observer.barriers.assign(barriers.begin(), barriers.end());
             write_observer.memory_barriers.assign(memory.begin(), memory.end());
         }
+        readback.ordered(command, std::span(dependency->pBufferMemoryBarriers, dependency->bufferMemoryBarrierCount));
+        readback.ordered(command, std::span(dependency->pMemoryBarriers, dependency->memoryBarrierCount));
     }
     trampoline<PFN_vkCmdPipelineBarrier2>("vkCmdPipelineBarrier2")(command, dependency);
 }
@@ -1141,6 +1174,7 @@ VKAPI_ATTR void VKAPI_CALL copy_buffer(VkCommandBuffer command, VkBuffer source,
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        readback.copied(command);
         if (count != 0) {
             transfer_source.observe(source);
             upload.copied({.staging = source, .target = target});
@@ -1181,6 +1215,8 @@ template <witnessed Command, class... Args> VKAPI_ATTR void VKAPI_CALL witnessed
         std::lock_guard lock(control);
         if (!recorded_commands.forwards_transfer())
             return;
+        if constexpr (Command == witnessed::copy_image_to_buffer)
+            readback.copied(std::get<0>(std::forward_as_tuple(args...)));
     }
     const auto* name = witnessed_names.at(static_cast<size_t>(Command));
     trampoline<void(VKAPI_PTR*)(Args...)>(name)(args...);
@@ -1270,6 +1306,14 @@ VKAPI_ATTR VkResult VKAPI_CALL map_memory(VkDevice device, VkDeviceMemory memory
                                           VkDeviceSize size, VkMemoryMapFlags flags, void** data) {
     staging_map_pause.park();
     return find<PFN_vkMapMemory>(device, "vkMapMemory")(device, memory, offset, size, flags, data);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL invalidate_memory(VkDevice device, uint32_t count, const VkMappedMemoryRange* ranges) {
+    {
+        std::lock_guard lock(control);
+        invalidated_ranges += count;
+    }
+    return find<PFN_vkInvalidateMappedMemoryRanges>(device, "vkInvalidateMappedMemoryRanges")(device, count, ranges);
 }
 
 VKAPI_ATTR void VKAPI_CALL destroy_buffer(VkDevice device, VkBuffer buffer, const VkAllocationCallbacks* allocator) {
@@ -1519,6 +1563,8 @@ PFN_vkVoidFunction device_interception(std::string_view symbol) {
         return entry_point<PFN_vkVoidFunction>(destroy_command_pool);
     if (symbol == "vkMapMemory")
         return entry_point<PFN_vkVoidFunction>(map_memory);
+    if (symbol == "vkInvalidateMappedMemoryRanges")
+        return entry_point<PFN_vkVoidFunction>(invalidate_memory);
     if (symbol == "vkDestroyImage")
         return entry_point<PFN_vkVoidFunction>(destroy_image);
     if (symbol == "vkDestroyBuffer")
@@ -1992,6 +2038,17 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_control(gpu_f
     case gpu_fixture_command::vertex_layout_profile:
         portability.request();
         break;
+    case gpu_fixture_command::observe_readback_copy:
+        readback = {};
+        readback.armed = true;
+        break;
+    case gpu_fixture_command::hide_coherent_memory:
+        hidden_coherent_memory = true;
+        invalidated_ranges = 0;
+        break;
+    case gpu_fixture_command::show_coherent_memory:
+        hidden_coherent_memory = false;
+        break;
     case gpu_fixture_command::observe_transfer_source:
         transfer_source.arm();
         break;
@@ -2158,6 +2215,16 @@ extern "C" __attribute__((visibility("default"))) void gpu_fixture_last_buffer_w
     *out = write_observer.result;
 }
 
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_readback_state() {
+    std::lock_guard lock(control);
+    return static_cast<uint32_t>(readback.state);
+}
+
+extern "C" __attribute__((visibility("default"))) uint32_t gpu_fixture_invalidated_ranges() {
+    std::lock_guard lock(control);
+    return invalidated_ranges;
+}
+
 extern "C" __attribute__((visibility("default"))) void gpu_fixture_shader_modes(shader_modes* modes) {
     std::lock_guard lock(control);
     *modes = shader_modes_seen;
@@ -2193,6 +2260,24 @@ namespace {
 VKAPI_ATTR VkResult VKAPI_CALL no_present_queue(VkPhysicalDevice, uint32_t, VkSurfaceKHR, VkBool32* supported) {
     *supported = VK_FALSE;
     return VK_SUCCESS;
+}
+
+void hide_coherent(VkPhysicalDeviceMemoryProperties& memory) {
+    std::lock_guard lock(control);
+    if (!hidden_coherent_memory)
+        return;
+    for (auto& type : std::span(memory.memoryTypes, memory.memoryTypeCount))
+        type.propertyFlags &= ~static_cast<VkMemoryPropertyFlags>(VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+}
+
+VKAPI_ATTR void VKAPI_CALL memory_properties(VkPhysicalDevice adapter, VkPhysicalDeviceMemoryProperties* out) {
+    trampoline<PFN_vkGetPhysicalDeviceMemoryProperties>("vkGetPhysicalDeviceMemoryProperties")(adapter, out);
+    hide_coherent(*out);
+}
+
+VKAPI_ATTR void VKAPI_CALL memory_properties2(VkPhysicalDevice adapter, VkPhysicalDeviceMemoryProperties2* out) {
+    trampoline<PFN_vkGetPhysicalDeviceMemoryProperties2>("vkGetPhysicalDeviceMemoryProperties2")(adapter, out);
+    hide_coherent(out->memoryProperties);
 }
 
 PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
@@ -2231,6 +2316,10 @@ PFN_vkVoidFunction instance_dispatch(VkInstance instance, const char* name) {
         return entry_point<PFN_vkVoidFunction>(create_device);
     if (symbol == "vkEnumeratePhysicalDevices")
         return entry_point<PFN_vkVoidFunction>(enumerate_devices);
+    if (symbol == "vkGetPhysicalDeviceMemoryProperties")
+        return entry_point<PFN_vkVoidFunction>(memory_properties);
+    if (symbol == "vkGetPhysicalDeviceMemoryProperties2" || symbol == "vkGetPhysicalDeviceMemoryProperties2KHR")
+        return entry_point<PFN_vkVoidFunction>(memory_properties2);
     if (symbol == "vkGetPhysicalDeviceProperties2")
         return entry_point<PFN_vkVoidFunction>(properties);
     if (symbol == "vkGetPhysicalDeviceProperties")

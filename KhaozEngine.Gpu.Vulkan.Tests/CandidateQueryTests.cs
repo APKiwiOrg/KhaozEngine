@@ -126,6 +126,63 @@ public sealed partial class CandidateTests
     }
 
     [NativeFact]
+    public void TimestampTailRefusalsLeaveTheRecordingAdmitted()
+    {
+        using var device = Open();
+        using var pool = device.Factory.CreateTimestampPool(2);
+        using var commands = device.Factory.CreateCommandList();
+        using var fence = device.Factory.CreateFence();
+        var tail = Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(commands);
+        Assert.Equal(GpuRecordingStateRefusal.CommandOutsideRecording,
+            Assert.Throws<GpuRecordingStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
+        commands.Begin();
+        commands.BeginTimestamps(pool, 2);
+        var finalIndex = Assert.Throws<GpuTimestampRangeException>(() => tail.FinishTimestampsOnEnd(pool, 0));
+        Assert.Equal(GpuTimestampRefusal.FinalIndexRequired, finalIndex.Reason);
+        Assert.Equal(1u, finalIndex.FinalIndex);
+        Assert.Equal(2u, finalIndex.Count);
+        Assert.Equal(GpuTimestampRefusal.TailPrefixIncomplete,
+            Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
+        commands.WriteTimestamp(pool, 0);
+        tail.FinishTimestampsOnEnd(pool, 1);
+        Assert.Equal(GpuTimestampRefusal.TailAlreadyArmed,
+            Assert.Throws<GpuTimestampStateException>(() => tail.FinishTimestampsOnEnd(pool, 1)).Reason);
+        Assert.Equal(GpuTimestampRefusal.ManualFinalizationWhileArmed,
+            Assert.Throws<GpuTimestampStateException>(() => commands.EndTimestamps(pool)).Reason);
+        commands.End();
+        var refused = Assert.Throws<GpuTimestampArgumentException>(() => pool.TryResolve(fence, new ulong[1], out _));
+        Assert.Equal((GpuTimestampRefusal.OutputTooSmall, 1, 2u),
+            (refused.Reason, refused.SuppliedCount, refused.RequiredCount));
+        using var foreignFence = new ForeignFence();
+        var foreign = Assert.Throws<GpuResourceOwnershipArgumentException>(
+            () => pool.TryResolve(foreignFence, new ulong[2], out _));
+        Assert.Equal((GpuResourceOwnershipRefusal.ForeignBackend, "completion"), (foreign.Reason, foreign.ParamName));
+        device.Submit(commands, fence);
+        device.WaitForIdle();
+        Assert.Equal(GpuTimestampStatus.Ready, pool.TryResolve(fence, new ulong[2], out _));
+        AssertValidated(device);
+    }
+
+    [NativeFact]
+    public void DisposingAnArmedRecordingLeavesItsPoolUnresolved()
+    {
+        using var device = Open();
+        using var pool = device.Factory.CreateTimestampPool(1);
+        var abandoned = device.Factory.CreateCommandList();
+        abandoned.Begin();
+        abandoned.BeginTimestamps(pool, 1);
+        Assert.IsAssignableFrom<IGpuCommandListTimestampEnd>(abandoned).FinishTimestampsOnEnd(pool, 0);
+        abandoned.Dispose();
+
+        using var next = device.Factory.CreateCommandList();
+        next.Begin();
+        Assert.Equal(GpuTimestampRefusal.UnresolvedBatch,
+            Assert.Throws<GpuTimestampStateException>(() => next.BeginTimestamps(pool, 1)).Reason);
+        next.End();
+        AssertValidated(device);
+    }
+
+    [NativeFact]
     [Trait("VulkanFixture", "Required")]
     public void FinishedTailReportsTimestampDeviceLossWithoutPublishingTicks()
     {

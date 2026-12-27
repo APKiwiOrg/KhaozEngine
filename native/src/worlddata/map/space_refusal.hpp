@@ -9,11 +9,22 @@
 namespace khaoz::worlddata::map {
 
 enum class membership_status : std::uint8_t {
-    resolved, outside, missing_geometry, ambiguous, capacity_exceeded, not_representable, invalid, pose_not_built,
+    resolved,
+    outside,
+    missing_geometry,
+    ambiguous,
+    capacity_exceeded,
+    not_representable,
+    invalid,
+    pose_not_built,
 };
 
 enum class space_refinement_status : std::uint8_t {
-    complete, capacity_exceeded, not_representable, invalid, missing_geometry,
+    complete,
+    capacity_exceeded,
+    not_representable,
+    invalid,
+    missing_geometry,
 };
 
 struct space_refusal {

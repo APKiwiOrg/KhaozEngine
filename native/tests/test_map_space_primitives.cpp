@@ -51,21 +51,22 @@ exact_value beside(exact_value value, bool up) {
 std::vector<std::string> observer(int index) {
     const khaoz::fp::FpScope scope;
     random_source random(seed, index);
-    const map::membership_frame frame{
-        static_cast<std::int16_t>(random.below(4097) - 2048), static_cast<std::int16_t>(random.below(4097) - 2048)};
+    const map::membership_frame frame{static_cast<std::int16_t>(random.below(4097) - 2048),
+                                      static_cast<std::int16_t>(random.below(4097) - 2048)};
     const auto scalar = [&random](int width, int exponents, int offset) {
         const auto n = random.below(width) - width / 2;
         return std::ldexp(static_cast<float>(n), random.below(exponents) - offset);
     };
     const float x = scalar(2049, 100, 64), y = scalar(1025, 16, 8), z = scalar(2049, 100, 64);
     const auto infinity = std::numeric_limits<float>::infinity();
-    const std::array locals{x, std::nextafter(x, -infinity), std::nextafter(x, infinity), -0.0F, infinity,
-        0x1p-62F, 0x1p-63F, -0x1p63F};
+    const std::array locals{
+        x, std::nextafter(x, -infinity), std::nextafter(x, infinity), -0.0F, infinity, 0x1p-62F, 0x1p-63F, -0x1p63F};
     std::vector<std::string> rows;
     for (std::size_t i = 0; i < locals.size(); ++i) {
         map::exact_point world;
         const auto status = map::observer_world({i >= 3 ? map::membership_frame{} : frame, locals[i], y, z}, world);
-        rows.push_back(status == exact_status::ok ? ratio(world.x) + "," + ratio(world.y) + "," + ratio(world.z) : "refused");
+        rows.push_back(status == exact_status::ok ? ratio(world.x) + "," + ratio(world.y) + "," + ratio(world.z)
+                                                  : "refused");
     }
     return rows;
 }
@@ -76,7 +77,9 @@ struct grid {
     int unit;
     int flip = 1;
 
-    exact_xz point(int u, int v) const { return {fraction(x * 8LL + u * unit, 8), fraction(z * 8LL + v * unit * flip, 8)}; }
+    exact_xz point(int u, int v) const {
+        return {fraction(x * 8LL + u * unit, 8), fraction(z * 8LL + v * unit * flip, 8)};
+    }
     map::exact_point vertex(int u, int v, int y) const {
         const auto p = point(u, v);
         return {p.x, fraction(y, 3), p.z};
@@ -99,12 +102,13 @@ std::vector<std::string> polygon(int index) {
     std::array<map::membership_polygon_edge, 4> cell_edges;
     std::array<map::membership_polygon_edge, 6> ring_edges;
     REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::cell, quad, cell_edges, {}, cell) ==
-        exact_status::ok);
+            exact_status::ok);
     REQUIRE(map::membership_polygon::prepare(scope, map::membership_polygon_kind::ring, ring, ring_edges, {}, rings) ==
-        exact_status::ok);
+            exact_status::ok);
     std::vector<std::string> rows;
     const auto emit = [&](exact_xz point) {
-        rows.emplace_back(std::initializer_list<char>{bit(cell.contains(scope, point)), bit(rings.contains(scope, point))});
+        rows.emplace_back(
+            std::initializer_list<char>{bit(cell.contains(scope, point)), bit(rings.contains(scope, point))});
     };
     for (const auto p : ring) {
         emit(p);
@@ -128,16 +132,17 @@ std::vector<std::string> triangle(int index) {
         scene.x += 16;
     const auto h = random.below(201) - 100;
     const auto a = scene.vertex(0, 0, h), b = scene.vertex(4, 0, h + 4), c = scene.vertex(4, 4, h + 1),
-        d = scene.vertex(0, 4, h + 3);
+               d = scene.vertex(0, 4, h + 3);
     std::array<map::membership_triangle, 2> faces;
-    REQUIRE(map::membership_triangle::prepare(scope, index % 2 == 0 ? std::array{a, b, c} : std::array{c, b, a},
-        {}, faces[0]) == exact_status::ok);
+    REQUIRE(map::membership_triangle::prepare(scope, index % 2 == 0 ? std::array{a, b, c} : std::array{c, b, a}, {},
+                                              faces[0]) == exact_status::ok);
     REQUIRE(map::membership_triangle::prepare(scope, {a, c, d}, {}, faces[1]) == exact_status::ok);
     std::vector<std::string> rows;
     const auto emit = [&](exact_xz point) {
         std::optional<exact_value> height;
         REQUIRE(map::membership_height(scope, faces, point, height) == exact_status::ok);
-        auto row = std::string{bit(faces[0].contains(scope, point, true)), ',', bit(faces[1].contains(scope, point, true)), ','};
+        auto row = std::string{bit(faces[0].contains(scope, point, true)), ',',
+                               bit(faces[1].contains(scope, point, true)), ','};
         row += std::to_string(map::membership_direction(scope, faces, point));
         row += ',';
         row += height ? ratio(*height) : "-";
@@ -165,15 +170,18 @@ std::vector<std::string> lower(int index) {
         height = random.below(65536) - 32768;
     const map::surface_patch_view patch{key, rectangle, heights, cells, presence, {}, {}, {}};
     const map::ground_surface surface{"ground", map::imported_metre_centimetre, 0, 1};
-    const map::space_footprint footprint{{"space", key}, key, {},
-        {map::bound_kind::legacy_exterior_v1, "ground", {}}, {map::bound_kind::open_top, {}, {}}};
+    const map::space_footprint footprint{{"space", key},
+                                         key,
+                                         {},
+                                         {map::bound_kind::legacy_exterior_v1, "ground", {}},
+                                         {map::bound_kind::open_top, {}, {}}};
     auto physical = footprint;
     physical.lower.kind = map::bound_kind::support_floor;
     const auto cell = [&](int slot, const map::space_footprint& shape) {
         const auto result = map::classify_lower_patch("footprint", shape, surface, patch, slot);
         const auto& failure = result.failure;
         auto row = std::to_string(static_cast<int>(result.kind)) + "," + std::to_string(result.patch.slot_x) + "," +
-            std::to_string(result.patch.slot_z) + "," + std::to_string(result.slot) + ",";
+                   std::to_string(result.patch.slot_z) + "," + std::to_string(result.slot) + ",";
         row.append(result.tag ? result.tag->policy : "-").append(",");
         if (!failure)
             return row + "-1,-,0,-,-,-";
@@ -184,8 +192,8 @@ std::vector<std::string> lower(int index) {
         return row;
     };
     const int slot = rectangle.min_z * 64 + rectangle.min_x;
-    std::vector rows{cell(slot, footprint), cell(slot + 1, footprint), cell(slot + 64, footprint),
-        cell(slot + 65, footprint), cell(slot - 1, footprint), cell(slot + 1, physical)};
+    std::vector rows{cell(slot, footprint),      cell(slot + 1, footprint), cell(slot + 64, footprint),
+                     cell(slot + 65, footprint), cell(slot - 1, footprint), cell(slot + 1, physical)};
     constexpr std::array corners{1, 2, 4, 5};
     for (const auto corner : corners)
         heights[static_cast<std::size_t>(corner)] = 32768 + random.below(1000);
@@ -213,35 +221,36 @@ void compare_fixture(std::string_view name, const std::vector<std::string>& rows
 
 TEST_SUITE("map_spaces") {
 
-TEST_CASE("seeded coordinates and ownership and lower classification match C#") {
-    constexpr std::array names{"observer", "polygon", "triangle", "lower"};
-    constexpr std::array traces{observer, polygon, triangle, lower};
-    std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
-    std::vector<std::string> readable{"group\tcase\tplace\tanswer"};
-    const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
-    for (std::size_t kind = 0; kind < names.size(); ++kind) {
-        map_ground_tests::group group;
-        map_ground_tests::words words;
-        std::ofstream details;
-        if (dump != nullptr)
-            details.open(std::filesystem::path(dump) / (std::string(names[kind]) + ".native.tsv"));
-        for (int i = 0; i < cases; ++i) {
-            const auto answers = traces[kind](i);
-            for (std::size_t place = 0; place < answers.size(); ++place) {
-                auto row = std::string(names[kind]) + "\t" + std::to_string(i) + "\t" + std::to_string(place) + "\t" + answers[place];
-                words.clear();
-                words.text(row);
-                group.add(words.digest());
-                if (details.is_open())
-                    details << row << '\n';
-                if (i < 4)
-                    readable.push_back(std::move(row));
+    TEST_CASE("seeded coordinates and ownership and lower classification match C#") {
+        constexpr std::array names{"observer", "polygon", "triangle", "lower"};
+        constexpr std::array traces{observer, polygon, triangle, lower};
+        std::vector<std::string> groups{"group\tcount\titems\tkinds\tsha256"};
+        std::vector<std::string> readable{"group\tcase\tplace\tanswer"};
+        const auto* dump = std::getenv("KE_MAP_SPACES_DUMP");
+        for (std::size_t kind = 0; kind < names.size(); ++kind) {
+            map_ground_tests::group group;
+            map_ground_tests::words words;
+            std::ofstream details;
+            if (dump != nullptr)
+                details.open(std::filesystem::path(dump) / (std::string(names[kind]) + ".native.tsv"));
+            for (int i = 0; i < cases; ++i) {
+                const auto answers = traces[kind](i);
+                for (std::size_t place = 0; place < answers.size(); ++place) {
+                    auto row = std::string(names[kind]) + "\t" + std::to_string(i) + "\t" + std::to_string(place) +
+                               "\t" + answers[place];
+                    words.clear();
+                    words.text(row);
+                    group.add(words.digest());
+                    if (details.is_open())
+                        details << row << '\n';
+                    if (i < 4)
+                        readable.push_back(std::move(row));
+                }
             }
+            groups.push_back(group.row(names[kind], cases));
         }
-        groups.push_back(group.row(names[kind], cases));
+        compare_fixture("space-primitive-groups.tsv", groups);
+        compare_fixture("space-primitive-cases.tsv", readable);
     }
-    compare_fixture("space-primitive-groups.tsv", groups);
-    compare_fixture("space-primitive-cases.tsv", readable);
-}
 
 } // TEST_SUITE

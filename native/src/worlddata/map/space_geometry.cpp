@@ -10,8 +10,8 @@ patch_key_view patch_for_cell(std::string_view surface, lattice_cell cell) noexc
     return {surface, floor_slot(cell.x), floor_slot(cell.z)};
 }
 
-space_geometry_result<std::array<exact_xz, 4>> authored_cell(const effective_surface& surface,
-    patch_key_view key, std::int32_t slot) noexcept {
+space_geometry_result<std::array<exact_xz, 4>> authored_cell(const effective_surface& surface, patch_key_view key,
+                                                             std::int32_t slot) noexcept {
     if (surface.pose)
         return posed_geometry::not_built;
     const auto x = signed_product(key.slot_x, slot_cells_per_side);
@@ -24,8 +24,10 @@ space_geometry_result<std::array<exact_xz, 4>> authored_cell(const effective_sur
 
     const auto grid_x = low_int64(column), grid_z = low_int64(row);
     const std::array<lattice_address, 4> addresses{
-        lattice_address{grid_x, grid_z, 1}, {grid_x + 1, grid_z, 1},
-        {grid_x + 1, grid_z + 1, 1}, {grid_x, grid_z + 1, 1},
+        lattice_address{grid_x, grid_z, 1},
+        {grid_x + 1, grid_z, 1},
+        {grid_x + 1, grid_z + 1, 1},
+        {grid_x, grid_z + 1, 1},
     };
     std::array<exact_xz, 4> vertices;
     for (std::size_t i = 0; i < vertices.size(); ++i) {
@@ -36,8 +38,8 @@ space_geometry_result<std::array<exact_xz, 4>> authored_cell(const effective_sur
     return vertices;
 }
 
-space_geometry_result<std::optional<std::int32_t>> footprint_cell(const map_effective_view& view,
-    const space_footprint& footprint, exact_xz point) noexcept {
+space_geometry_result<std::optional<std::int32_t>>
+footprint_cell(const map_effective_view& view, const space_footprint& footprint, exact_xz point) noexcept {
     const auto* surface = view.surface(footprint.lattice.surface_id);
     if (surface == nullptr)
         return refusal(refusal_reason::reference_missing).surface_id(footprint.lattice.surface_id);
@@ -59,7 +61,7 @@ bool between(exact_value point, exact_value a, exact_value b) noexcept {
 
 bool on_segment(const fp::FpScope& scope, exact_xz point, exact_xz a, exact_xz b) noexcept {
     return a != b && between(point.x, a.x, b.x) && between(point.z, a.z, b.z) &&
-        exact_affine::orientation(scope, a, b, point).sign == 0;
+           exact_affine::orientation(scope, a, b, point).sign == 0;
 }
 
 } // namespace khaoz::worlddata::map

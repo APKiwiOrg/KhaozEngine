@@ -8,8 +8,9 @@
 namespace khaoz::worlddata::map {
 
 std::string_view record_type_name(const record_payload& payload) noexcept {
-    constexpr std::array names{"MapSurfaceSeam", "MapBoundaryChain", "MapWallStrip", "MapCavePortal",
-        "MapHorizontalOpening", "MapVerticalLink", "MapSpaceDoc", "MapPrismDomain", "MapSpaceFootprint"};
+    constexpr std::array names{"MapSurfaceSeam", "MapBoundaryChain",     "MapWallStrip",
+                               "MapCavePortal",  "MapHorizontalOpening", "MapVerticalLink",
+                               "MapSpaceDoc",    "MapPrismDomain",       "MapSpaceFootprint"};
     static_assert(names.size() == std::variant_size_v<record_payload>);
     return names[payload.index()];
 }
@@ -20,8 +21,8 @@ const effective_surface* map_effective_view::surface(std::string_view id) const 
 }
 
 const space_patch_read* map_effective_view::read(patch_key_view key) const noexcept {
-    const auto found = std::ranges::lower_bound(reads, key,
-        [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
+    const auto found = std::ranges::lower_bound(
+        reads, key, [](patch_key_view a, patch_key_view b) { return key_compare(a, b) < 0; }, &space_patch_read::key);
     return found == reads.end() || found->key != key ? nullptr : &*found;
 }
 
@@ -32,9 +33,9 @@ space_lookup_patch map_effective_view::patch(patch_key_view key) const noexcept 
     if (!has_effective_context || result.payload != nullptr)
         return result;
     const bool covered = result.status == surface_patch_status::unloaded &&
-        std::ranges::any_of(known_empty, [&](const space_empty_range& range) {
-            return range.surface_id == key.surface_id && range.slots.contains(key.slot_x, key.slot_z);
-        });
+                         std::ranges::any_of(known_empty, [&](const space_empty_range& range) {
+                             return range.surface_id == key.surface_id && range.slots.contains(key.slot_x, key.slot_z);
+                         });
     if (covered || (lists_every_surface && surface(key.surface_id) != nullptr))
         result.status = surface_patch_status::known_empty;
     return result;
@@ -45,7 +46,8 @@ space_lookup_record map_effective_view::record(record_ref reference) const noexc
     if (found == nullptr)
         return {surface_patch_status::unloaded, nullptr};
     if (found->payload == nullptr)
-        return {found->status == surface_patch_status::present ? surface_patch_status::missing : found->status, nullptr};
+        return {found->status == surface_patch_status::present ? surface_patch_status::missing : found->status,
+                nullptr};
     const auto records_in_patch = found->payload->data().records;
     const auto record = std::ranges::find(records_in_patch, reference.id, &topology_record::id);
     if (record != records_in_patch.end())

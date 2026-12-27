@@ -20,8 +20,9 @@ class membership_polygon {
   public:
     /// The vertex, edge and coefficient storage must outlive the polygon.
     [[nodiscard]] static exact_status prepare(const fp::FpScope& scope, membership_polygon_kind kind,
-        std::span<const exact_xz> vertices, std::span<membership_polygon_edge> edges,
-        std::span<std::byte> coefficients, membership_polygon& out) noexcept;
+                                              std::span<const exact_xz> vertices,
+                                              std::span<membership_polygon_edge> edges,
+                                              std::span<std::byte> coefficients, membership_polygon& out) noexcept;
 
     [[nodiscard]] const membership_rect& bounds() const noexcept { return bounds_; }
     [[nodiscard]] bool contains(const fp::FpScope& scope, exact_xz point) const noexcept;

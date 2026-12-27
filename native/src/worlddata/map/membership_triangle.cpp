@@ -6,7 +6,7 @@
 namespace khaoz::worlddata::map {
 
 exact_status membership_triangle::prepare(const fp::FpScope& scope, const std::array<exact_point, 3>& points,
-    std::span<std::byte> coefficients, membership_triangle& out) noexcept {
+                                          std::span<std::byte> coefficients, membership_triangle& out) noexcept {
     membership_triangle triangle;
     const std::array vertices{horizontal(points[0]), horizontal(points[1]), horizontal(points[2])};
     triangle.orientation_ = exact_affine::orientation(scope, vertices[0], vertices[1], vertices[2]).sign;
@@ -48,7 +48,7 @@ bool membership_triangle::contains(const fp::FpScope& scope, exact_xz point, boo
 }
 
 exact_status membership_triangle::height(const fp::FpScope& scope, exact_xz point,
-    std::optional<exact_value>& out) const noexcept {
+                                         std::optional<exact_value>& out) const noexcept {
     out.reset();
     if (!contains(scope, point))
         return exact_status::ok;
@@ -59,8 +59,8 @@ exact_status membership_triangle::height(const fp::FpScope& scope, exact_xz poin
     return status;
 }
 
-exact_status membership_height(const fp::FpScope& scope, std::span<const membership_triangle> triangles,
-    exact_xz point, std::optional<exact_value>& out) noexcept {
+exact_status membership_height(const fp::FpScope& scope, std::span<const membership_triangle> triangles, exact_xz point,
+                               std::optional<exact_value>& out) noexcept {
     out.reset();
     for (const auto& triangle : triangles) {
         const auto status = triangle.height(scope, point, out);
@@ -71,7 +71,7 @@ exact_status membership_height(const fp::FpScope& scope, std::span<const members
 }
 
 int membership_direction(const fp::FpScope& scope, std::span<const membership_triangle> triangles,
-    exact_xz point) noexcept {
+                         exact_xz point) noexcept {
     const membership_triangle* first = nullptr;
     for (const auto& triangle : triangles) {
         if (!triangle.contains(scope, point))

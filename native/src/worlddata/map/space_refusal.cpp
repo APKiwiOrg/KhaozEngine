@@ -15,9 +15,10 @@ bool geometry_capacity(const space_refusal& error) noexcept {
     if (error.detail.reason != work_capacity_exceeded)
         return false;
     const auto budget = error.detail.budget().view();
-    return budget == "WaterDomainPairChecks" || (!error.refinement_status &&
-        (budget == "MaxRecordReads" || budget == "MaxRecordDepth" || budget == "MaxInspectedFaces" ||
-         budget == "MaxRefinementFaces" || budget == "MaxRefinementVertices"));
+    return budget == "WaterDomainPairChecks" ||
+           (!error.refinement_status &&
+            (budget == "MaxRecordReads" || budget == "MaxRecordDepth" || budget == "MaxInspectedFaces" ||
+             budget == "MaxRefinementFaces" || budget == "MaxRefinementVertices"));
 }
 
 bool geometry_precision_failure(const space_refusal& error) noexcept {
@@ -28,8 +29,8 @@ bool geometry_precision_failure(const space_refusal& error) noexcept {
     if (!error.refinement_status && (error.arithmetic_cause || reason == geometry_not_representable))
         return true;
     const auto operation = error.detail.operation().view();
-    return reason == geometry_not_representable && operation != "RefinePolygonWide" &&
-        operation != "Normal" && operation != "paint intersection";
+    return reason == geometry_not_representable && operation != "RefinePolygonWide" && operation != "Normal" &&
+           operation != "paint intersection";
 }
 
 } // namespace
@@ -56,7 +57,7 @@ bool geometry_invalid(const space_refusal& error) noexcept {
 bool geometry_missing(const space_refusal& error) noexcept {
     if (error.refinement_status)
         return error.refinement_status != space_refinement_status::capacity_exceeded &&
-            error.refinement_status != space_refinement_status::not_representable;
+               error.refinement_status != space_refinement_status::not_representable;
     const auto operation = error.detail.operation().view();
     if (operation == "PrepareBounds" || operation == "Patch")
         return false;

@@ -15,7 +15,7 @@ constexpr auto short_min = std::numeric_limits<std::int16_t>::min();
 constexpr auto short_max = std::numeric_limits<std::int16_t>::max();
 
 space_refusal cell_failure(refusal_reason reason, std::string_view id, const space_footprint& footprint,
-    patch_key_view key, std::int32_t slot) noexcept {
+                           patch_key_view key, std::int32_t slot) noexcept {
     space_refusal error{reason};
     error.detail.record_id(id).patch(key).slot_cell(slot);
     if (footprint.lower.surface_id)
@@ -27,8 +27,10 @@ space_refusal cell_failure(refusal_reason reason, std::string_view id, const spa
 } // namespace
 
 std::optional<space_refusal> check_legacy_exterior(std::string_view id, const space_footprint& footprint,
-    std::string_view space, const space_record& record, const effective_surface* surface) noexcept {
-    if (footprint.lower.kind != bound_kind::legacy_exterior_v1 && footprint.upper.kind != bound_kind::legacy_exterior_v1)
+                                                   std::string_view space, const space_record& record,
+                                                   const effective_surface* surface) noexcept {
+    if (footprint.lower.kind != bound_kind::legacy_exterior_v1 &&
+        footprint.upper.kind != bound_kind::legacy_exterior_v1)
         return std::nullopt;
 
     const auto finding = [&](refusal_reason reason, std::string_view field) {
@@ -59,14 +61,14 @@ std::optional<space_refusal> check_legacy_exterior(std::string_view id, const sp
 }
 
 lower_cell_classification classify_lower_cell(const map_effective_view& view, std::string_view id,
-    const space_footprint& footprint, lattice_cell cell) noexcept {
+                                              const space_footprint& footprint, lattice_cell cell) noexcept {
     const auto patch = patch_for_cell(footprint.lower.surface_id.value_or(footprint.lattice.surface_id), cell);
     const auto slot = slot_cell(cell.x, cell.z);
     const auto found = view.record(footprint.space);
     const auto* space = found.record != nullptr ? std::get_if<space_record>(&found.record->value) : nullptr;
     if (space == nullptr) {
-        auto error = cell_failure(found.record == nullptr ? patch_unavailable : reference_kind_mismatch,
-            id, footprint, footprint.space.anchor, slot);
+        auto error = cell_failure(found.record == nullptr ? patch_unavailable : reference_kind_mismatch, id, footprint,
+                                  footprint.space.anchor, slot);
         error.patch_status = found.status;
         error.related_record_id = footprint.space.id;
         error.expected_record_type = "MapSpaceDoc";
@@ -92,7 +94,8 @@ lower_cell_classification classify_lower_cell(const map_effective_view& view, st
 }
 
 lower_cell_classification classify_lower_patch(std::string_view id, const space_footprint& footprint,
-    const ground_surface& surface, const surface_patch_view& patch, std::int32_t slot) noexcept {
+                                               const ground_surface& surface, const surface_patch_view& patch,
+                                               std::int32_t slot) noexcept {
     const auto& r = patch.rectangle;
     const auto x = slot % 64 - r.min_x, z = slot / 64 - r.min_z;
     if (x < 0 || x >= r.width || z < 0 || z >= r.depth)
@@ -102,7 +105,7 @@ lower_cell_classification classify_lower_patch(std::string_view id, const space_
         return {known_hole, patch.key, slot, {}, {}};
     const auto& cell = patch.cells[index];
     const bool fallback = surface.policy == static_cast<std::uint8_t>(presence_policy::legacy_tile_world) &&
-        (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0);
+                          (cell.underlay == 0 || (cell.flags & cell_no_draw) != 0);
     if (!fallback)
         return {physical, patch.key, slot, {}, {}};
     if (footprint.lower.kind == bound_kind::support_floor)
@@ -110,7 +113,10 @@ lower_cell_classification classify_lower_patch(std::string_view id, const space_
 
     const auto heights = heights_of(patch, x, z);
     const std::array<std::pair<std::string_view, std::int32_t>, 4> corners{{
-        {"h00", heights.sw}, {"h10", heights.se}, {"h01", heights.nw}, {"h11", heights.ne},
+        {"h00", heights.sw},
+        {"h10", heights.se},
+        {"h01", heights.nw},
+        {"h11", heights.ne},
     }};
     for (const auto& [field, height] : corners) {
         if (height < short_min || height > short_max) {

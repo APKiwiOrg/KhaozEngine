@@ -11,8 +11,8 @@ bool membership_owns_edge(exact_xz from, exact_xz to) noexcept {
 }
 
 exact_status membership_polygon::prepare(const fp::FpScope& scope, membership_polygon_kind kind,
-    std::span<const exact_xz> vertices, std::span<membership_polygon_edge> edges,
-    std::span<std::byte> coefficients, membership_polygon& out) noexcept {
+                                         std::span<const exact_xz> vertices, std::span<membership_polygon_edge> edges,
+                                         std::span<std::byte> coefficients, membership_polygon& out) noexcept {
     if (vertices.size() < 3 || (kind == membership_polygon_kind::cell && vertices.size() != 4))
         return exact_status::invalid_denominator;
     if (edges.size() < vertices.size())

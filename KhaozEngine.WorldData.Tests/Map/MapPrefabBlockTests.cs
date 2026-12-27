@@ -124,20 +124,8 @@ public sealed class MapPrefabBlockTests
                 // A whole-document finding is past codec admission. Read the admitted DTO to get its digests.
                 doc = Jsonc.ParseNode(text ?? ReadText(bytes))!.Deserialize<MapDocument>(ReadOptions)!;
             }
-            string admitted = $"D|{Digest(doc.Prefabs)}|{Digest(doc.BuildingIntent)}|{Digest(doc.NativeResourceTransforms)}";
-            try
-            {
-                return $"{admitted}|{MapDocumentHash.OfManifest(doc, LoadOptions.Registry)}|{MapSurfaceSemantics.RootDigest(doc)}";
-            }
-            catch (MapDocumentException ex)
-            {
-                return $"{admitted}|digest-refused|{MapRootReference.Refused(ex)}";
-            }
-            catch (JsonException ex)
-            {
-                var error = new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message) { FieldPath = ex.Path };
-                return $"{admitted}|digest-refused|{MapRootReference.Refused(error)}";
-            }
+            return $"D|{Digest(doc.Prefabs)}|{Digest(doc.BuildingIntent)}|{Digest(doc.NativeResourceTransforms)}|" +
+                $"{RootDigest(() => MapDocumentHash.OfManifest(doc, LoadOptions.Registry))}|{RootDigest(() => MapSurfaceSemantics.RootDigest(doc))}";
         }
         catch (MapDocumentException ex)
         {
@@ -147,6 +135,18 @@ public sealed class MapPrefabBlockTests
             or KeyNotFoundException or NotSupportedException or OverflowException or NullReferenceException)
         {
             return MapRootReference.Refused(new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message));
+        }
+    }
+
+    // The two digests are asked apart, so each one reports its own refusal.
+    static string RootDigest(Func<string> compute)
+    {
+        try { return compute(); }
+        catch (MapDocumentException ex) { return "refused:" + MapRootReference.Refused(ex); }
+        catch (JsonException ex)
+        {
+            return "refused:" + MapRootReference.Refused(
+                new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message) { FieldPath = ex.Path });
         }
     }
 

@@ -6,7 +6,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <utility>
 
 namespace khaoz::worlddata::map {
 namespace {
@@ -195,7 +194,7 @@ std::optional<json_value> root_value(const digest_source& source, std::string_vi
     return at < source.found.size() ? source.found[at] : std::nullopt;
 }
 
-static root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest hash_manifest(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -211,7 +210,7 @@ static root_digest manifest_digest_of(const digest_source& source, value_reading
     return hex_text(hash.digest());
 }
 
-static root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+static root_digest hash_native_root(const digest_source& source, value_reading& reading) {
     if (source.missing_block)
         return no_digest::block_not_read;
     std::string buffer;
@@ -241,14 +240,20 @@ static root_digest native_digest_of(const digest_source& source, value_reading& 
     return hex_text(hash.digest());
 }
 
-root_digest_pair root_digests_of(const digest_source& source, value_reading& reading) {
+template <typename Hash> static root_digest or_refusal(Hash hash, const digest_source& source, value_reading& reading) {
     try {
-        auto manifest = manifest_digest_of(source, reading);
-        return {std::move(manifest), native_digest_of(source, reading)};
+        return hash(source, reading);
     } catch (const digest_refusal_error& error) {
-        const digest_refusal failed{std::make_shared<const refusal>(error.detail)};
-        return {failed, failed};
+        return digest_refusal{std::make_shared<const refusal>(error.detail)};
     }
+}
+
+root_digest manifest_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_manifest, source, reading);
+}
+
+root_digest native_digest_of(const digest_source& source, value_reading& reading) {
+    return or_refusal(hash_native_root, source, reading);
 }
 
 } // namespace khaoz::worlddata::map

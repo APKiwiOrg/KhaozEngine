@@ -57,22 +57,21 @@ std::string answer(std::string_view bytes, root_form form) {
         return map_root_trace::refusal_row(*error);
     const auto& root = **std::get_if<std::shared_ptr<const map_root>>(&read);
     const auto digest = [](const root_digest& value) {
+        if (const auto* failure = std::get_if<digest_refusal>(&value))
+            return "refused:" + map_root_trace::refusal_row(*failure->detail);
         const auto* hex = std::get_if<std::string>(&value);
         return hex == nullptr ? std::string("-") : *hex;
     };
-    auto result = std::string("D|")
-                      .append(block_digest(root.prefabs()))
-                      .append("|")
-                      .append(block_digest(root.building_intent()))
-                      .append("|")
-                      .append(block_digest(root.resource_transforms()));
-    if (const auto* failure = std::get_if<digest_refusal>(&root.native_digest())) {
-        const auto* manifest_failure = std::get_if<digest_refusal>(&root.manifest_digest());
-        REQUIRE(manifest_failure != nullptr);
-        REQUIRE(manifest_failure->detail == failure->detail);
-        return result.append("|digest-refused|").append(map_root_trace::refusal_row(*failure->detail));
-    }
-    return result.append("|").append(digest(root.manifest_digest())).append("|").append(digest(root.native_digest()));
+    return std::string("D|")
+        .append(block_digest(root.prefabs()))
+        .append("|")
+        .append(block_digest(root.building_intent()))
+        .append("|")
+        .append(block_digest(root.resource_transforms()))
+        .append("|")
+        .append(digest(root.manifest_digest()))
+        .append("|")
+        .append(digest(root.native_digest()));
 }
 
 } // namespace

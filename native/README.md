@@ -3408,8 +3408,9 @@ The native digest checks the managed clone's written-byte ceiling. A canonical s
 most 32 bytes in place of at least one submitted byte, or retains its compact escaped string.
 The writer adds at most 96 bytes of defaults per child, which has at least eight distinct submitted
 syntax bytes. A 64-fold bound therefore skips counting for small sets. Larger sets are counted as
-written, including embedded raw patches and escaped strings in bounded chunks. A clone refusal leaves the root and its blocks available
-with a typed refusal on both digests. Nested overrides are bounded by the JSON reader depth. A set
+written, including embedded raw patches and escaped strings in bounded chunks. A clone refusal leaves the root and its
+blocks available with a typed refusal in place of the native digest. The manifest digest is written without a clone and
+keeps its value. Nested overrides are bounded by the JSON reader depth. A set
 can be read at that limit even when the serializer cannot write it inside the root digest.
 
 The prefab block trace compares all three compact block digests and both root digests with the

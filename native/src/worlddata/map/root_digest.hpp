@@ -34,11 +34,8 @@ struct digest_refusal_error final : std::exception {
     refusal detail;
 };
 
-struct root_digest_pair {
-    root_digest manifest;
-    root_digest native;
-};
-
-[[nodiscard]] root_digest_pair root_digests_of(const digest_source& source, value_reading& reading);
+/// Each digest carries its own refusal, because C# copies the prefab set for the native one only.
+[[nodiscard]] root_digest manifest_digest_of(const digest_source& source, value_reading& reading);
+[[nodiscard]] root_digest native_digest_of(const digest_source& source, value_reading& reading);
 
 } // namespace khaoz::worlddata::map

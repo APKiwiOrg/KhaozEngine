@@ -1,5 +1,7 @@
 #include "js_escape.hpp"
 
+#include "ascii_run.hpp"
+
 #include <cstddef>
 #include <string_view>
 
@@ -47,8 +49,12 @@ scalar decode_scalar(std::string_view utf8) {
     return {value, width};
 }
 
+constexpr bool plain(unsigned value) {
+    return value >= 0x20U && value < 0x7FU && value != '"' && value != '&' && value != '\'' && value != '+' &&
+           value != '<' && value != '>' && value != '`' && value != '\\';
+}
+
 void append_scalar(std::string& output, unsigned value) {
-    constexpr std::string_view blocked_ascii = "\"&'+<>`";
     switch (value) {
     case '\b':
         output += "\\b";
@@ -72,9 +78,7 @@ void append_scalar(std::string& output, unsigned value) {
         break;
     }
 
-    if (value >= 0x20U && value < 0x7FU && blocked_ascii.find(static_cast<char>(value)) == std::string_view::npos) {
-        output.push_back(static_cast<char>(value));
-    } else if (value <= 0xFFFFU) {
+    if (value <= 0xFFFFU) {
         append_hex_escape(output, value);
     } else {
         const unsigned pair = value - 0x10000U;
@@ -87,6 +91,13 @@ void append_scalar(std::string& output, unsigned value) {
 
 void append_escaped(std::string& output, std::string_view utf8) {
     while (!utf8.empty()) {
+        const auto run = ascii_run(utf8, plain);
+        if (run != 0) {
+            output.append(utf8.substr(0, run));
+            utf8.remove_prefix(run);
+            if (utf8.empty())
+                return;
+        }
         const auto decoded = decode_scalar(utf8);
         append_scalar(output, decoded.value);
         utf8.remove_prefix(decoded.bytes);

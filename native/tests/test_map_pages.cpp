@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <ostream>
 #include <stdexcept>
 
@@ -72,6 +73,17 @@ class scratch_folder {
 
   private:
     const fs::path cleanup_;
+};
+
+class restore_working_folder {
+  public:
+    ~restore_working_folder() {
+        std::error_code error;
+        fs::current_path(previous_, error);
+    }
+
+  private:
+    const fs::path previous_ = fs::current_path();
 };
 
 const surface_storage_failure& failed(const surface_file_read& result, surface_patch_status status) {
@@ -299,6 +311,66 @@ TEST_SUITE("map_pages") {
         fs::remove_all(base / "d");
         std::ofstream(base / "d", std::ios::binary) << "abc";
         CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::missing).detail);
+    }
+
+    TEST_CASE("folder roots resolve before the source opens a digest file") {
+        const scratch_folder temp;
+        const auto root = temp.path / "map";
+        const auto digest = map_page_trace::hash("abc");
+        const auto box = root / "tiles" / "surfaces" / "d";
+        const auto filename = digest + ".json";
+        fs::create_directories(box);
+        std::ofstream(box / filename, std::ios::binary) << "abc";
+
+        std::ifstream fixture("fixtures/map/storage-roots.tsv");
+        REQUIRE(fixture.is_open());
+        std::map<std::string, bool, std::less<>> expected;
+        for (std::string scenario; fixture >> scenario;) {
+            bool present = false;
+            REQUIRE(static_cast<bool>(fixture >> present));
+            expected.emplace(scenario, present);
+        }
+
+        const auto utf8 = [](const fs::path& path) {
+            const auto value = path.u8string();
+            return std::string(value.begin(), value.end());
+        };
+        const auto check = [&](std::string_view scenario, const surface_folder_source& source) {
+            CAPTURE(scenario);
+            const auto row = expected.find(scenario);
+            REQUIRE(row != expected.end());
+            const auto result = source.read(surface_file_kind::directory, digest);
+            CHECK(std::holds_alternative<std::vector<std::byte>>(result) == row->second);
+        };
+
+        check("missing-parent", surface_folder_source(utf8(temp.path / "missing" / ".." / "map")));
+        {
+            const restore_working_folder restore;
+            fs::current_path(temp.path);
+            const surface_folder_source source("map");
+            fs::current_path(root / "tiles");
+            check("relative-after-chdir", source);
+        }
+
+#ifdef _WIN32
+        check("ordinary-drive", surface_folder_source(utf8(root)));
+        check("trailing-dots", surface_folder_source(utf8(root) + "..."));
+        check("trailing-spaces", surface_folder_source(utf8(root) + "   "));
+        check("extended-slash", surface_folder_source(R"(\\?\)" + utf8(temp.path) + "/map"));
+        check("extended-dotdot", surface_folder_source(R"(\\?\)" + utf8(temp.path / "missing" / ".." / "map")));
+        const auto& native = root.native();
+        if (native.size() > 2 && native[1] == L':') {
+            const fs::path share(LR"(\\localhost\)" + native.substr(0, 1) + L'$' + native.substr(2));
+            std::error_code error;
+            if (fs::is_regular_file(share / "tiles" / "surfaces" / "d" / filename, error))
+                check("unc-share", surface_folder_source(utf8(share)));
+        }
+#else
+        const auto leaf = temp.path / "other" / "leaf";
+        fs::create_directories(leaf);
+        fs::create_directory_symlink(leaf, temp.path / "link");
+        check("symlink-parent", surface_folder_source(utf8(temp.path / "link" / ".." / "map")));
+#endif
     }
 
     TEST_CASE("a folder root past the Windows path limit is read") {

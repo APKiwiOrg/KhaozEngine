@@ -3,6 +3,7 @@
 #include "refusal.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -37,12 +38,13 @@ class surface_file_source {
 
 class surface_folder_source final : public surface_file_source {
   public:
-    explicit surface_folder_source(std::string root) noexcept : root_(std::move(root)) {}
+    explicit surface_folder_source(std::string_view root) noexcept;
 
   private:
     [[nodiscard]] surface_file_read read_verified_name(surface_file_kind kind, std::string_view name) const override;
 
-    std::string root_;
+    std::filesystem::path root_;
+    bool root_out_of_memory_ = false;
 };
 
 struct surface_memory_file {

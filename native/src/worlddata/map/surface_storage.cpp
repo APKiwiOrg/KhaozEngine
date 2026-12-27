@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <new>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #ifdef _WIN32
@@ -86,14 +87,16 @@ class payload_handle {
     const HANDLE handle;
 };
 
-// CreateFileW refuses a path over 260 characters unless it is absolute and carries the \\?\ prefix, as .NET gives it.
+bool extended_syntax(std::wstring_view path) { return path.starts_with(LR"(\\?\)") || path.starts_with(LR"(\??\)"); }
+
+// The root is already resolved. Adding the prefix here preserves both UNC and literal device paths.
 std::wstring extended_path(const std::filesystem::path& path) {
-    const auto full = std::filesystem::absolute(path).wstring();
-    if (full.starts_with(L"\\\\?\\") || full.starts_with(L"\\\\.\\"))
+    const auto& full = path.native();
+    if (extended_syntax(full) || full.starts_with(LR"(\\.\)"))
         return full;
-    if (full.starts_with(L"\\\\"))
-        return L"\\\\?\\UNC\\" + full.substr(2);
-    return L"\\\\?\\" + full;
+    if (full.starts_with(LR"(\\)"))
+        return LR"(\\?\UNC\)" + full.substr(2);
+    return LR"(\\?\)" + full;
 }
 
 surface_file_read read_file(const std::filesystem::path& path, std::string_view digest) {
@@ -181,10 +184,41 @@ surface_file_read surface_file_source::read(surface_file_kind kind, std::string_
     }
 }
 
+surface_folder_source::surface_folder_source(std::string_view root) noexcept {
+    if (root.empty() || root.find('\0') != std::string_view::npos || !abi::valid_utf8(root))
+        return;
+#ifdef _WIN32
+    if (root.find_first_not_of(' ') == std::string_view::npos)
+        return;
+#endif
+    try {
+        const std::filesystem::path requested(std::u8string(root.begin(), root.end()));
+#ifdef _WIN32
+        if (extended_syntax(requested.native())) {
+            root_ = requested;
+            return;
+        }
+#endif
+        std::error_code error;
+        auto absolute = std::filesystem::absolute(requested, error);
+        if (error)
+            return;
+#ifdef _WIN32
+        root_ = std::move(absolute);
+#else
+        root_ = absolute.lexically_normal();
+#endif
+    } catch (const std::bad_alloc&) {
+        root_out_of_memory_ = true;
+    } catch (...) {
+        root_.clear();
+    }
+}
+
 surface_file_read surface_folder_source::read_verified_name(surface_file_kind kind, std::string_view name) const {
-    if (root_.empty() || root_.find('\0') != std::string::npos || !abi::valid_utf8(root_))
-        return corrupt();
-    std::filesystem::path path(std::u8string(root_.begin(), root_.end()));
+    if (root_.empty())
+        return root_out_of_memory_ ? corrupt(refusal(reason::out_of_memory)) : corrupt();
+    auto path = root_;
     path /= "tiles";
     path /= "surfaces";
     path /= std::string(1, static_cast<char>(kind));

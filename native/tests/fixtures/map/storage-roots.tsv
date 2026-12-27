@@ -1,0 +1,9 @@
+missing-parent	1
+relative-after-chdir	1
+symlink-parent	1
+ordinary-drive	1
+trailing-dots	1
+trailing-spaces	1
+extended-slash	0
+extended-dotdot	0
+unc-share	1

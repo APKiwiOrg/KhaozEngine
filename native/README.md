@@ -3257,10 +3257,12 @@ python3 native/scripts/compare-tile-rows.py /tmp/rows
 
 The private world data reader opens directory, index and patch files by their lowercase SHA-256
 names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
-The folder source takes a UTF-8 root and follows links as the managed reader does. What it opens has
-to be a regular file, so a folder, a pipe or a device in a file's place is a corrupt store, and a pipe
-is refused without waiting for a writer. On Windows the path is made absolute and given the `\\?\`
-prefix, so a deep root works. A file where an ancestor folder is expected reports a missing payload.
+The folder source resolves its UTF-8 root at construction, using the current working directory and
+normalizing relative segments before it follows links. A folder, pipe or device at the payload path
+is a corrupt store. The reader refuses pipes without waiting for a writer. On Windows ordinary roots
+are normalized before joining the digest path, which is given the `\\?\`
+prefix for deep roots. An already extended root is kept verbatim. A file where an ancestor folder is
+expected reports a missing payload.
 The memory source uses the same snapshot checks.
 
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of

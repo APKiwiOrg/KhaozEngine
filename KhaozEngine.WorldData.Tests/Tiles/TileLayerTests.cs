@@ -439,9 +439,8 @@ public sealed class TileLayerTests
     }
 
     /// <summary>Counts what the runtime is told about native memory, for blocks of one size.</summary>
-    private sealed class ChargeListener : EventListener
+    private sealed class ChargeListener(long bytes) : EventListener
     {
-        private const long Bytes = 2 * Odd, End = Bytes + 1;
         private readonly ManualResetEventSlim _ended = new();
         private int _added, _removed;
 
@@ -455,16 +454,16 @@ public sealed class TileLayerTests
         {
             bool added = e.EventName == "IncreaseMemoryPressure";
             if (!added && e.EventName != "DecreaseMemoryPressure") return;
-            long bytes = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
-            if (bytes == Bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
-            else if (bytes == End && !added) _ended.Set();
+            long charge = Convert.ToInt64(e.Payload![0], CultureInfo.InvariantCulture);
+            if (charge == bytes) Interlocked.Increment(ref (added ? ref _added : ref _removed));
+            else if (charge == bytes + 1 && !added) _ended.Set();
         }
 
         /// <summary>The counts once every event before this call has come in.</summary>
         internal (int Added, int Removed) Finish()
         {
-            GC.AddMemoryPressure(End);
-            GC.RemoveMemoryPressure(End);
+            GC.AddMemoryPressure(bytes + 1);
+            GC.RemoveMemoryPressure(bytes + 1);
             Assert.True(_ended.Wait(TimeSpan.FromMinutes(1)), "The runtime reported no memory pressure.");
             return (Volatile.Read(ref _added), Volatile.Read(ref _removed));
         }
@@ -477,10 +476,28 @@ public sealed class TileLayerTests
     public void EachBufferIsChargedOnceAndGivenBackOnce()
     {
         Settle();
-        using var charges = new ChargeListener();
+        using var charges = new ChargeListener(2 * Odd);
         ChargeFiveBuffers();
         Settle();
         Assert.Equal((5, 5), charges.Finish());
+    }
+
+    [NativeFact]
+    public void RowPressureIncludesTheTextsAndIsReturnedWithTheBlock()
+    {
+        Settle();
+        const int textUnits = 2873;
+        using var charges = new ChargeListener(40 + 2 * textUnits);
+        ChargeRowBlock(textUnits);
+        Settle();
+        Assert.Equal((1, 1), charges.Finish());
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ChargeRowBlock(int textUnits)
+    {
+        TileObject[] items = [new() { ArchetypeId = new string('a', textUnits) }];
+        GC.KeepAlive(new TileRowWriter().Write(items));
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -357,6 +357,9 @@ of its own and raises no events. Document editing methods track `Dirty` and call
 The header, foliage, clearance, and source marker index each record their own change time. `CatalogPaths`
 is an ordered `TileList<string>`. Use its list methods, or materialise a separate `List<string>` with `ToList()`.
 
+The native row writer packs objects and markers into one block per list. Text follows the rows as UTF-16.
+Equal text and tag runs share storage. Absent and empty text or tag lists keep distinct encodings.
+
 - Regions: `GetRegion`, `GetOrCreateRegion`, `RegionAt`, `RequireRegion`, `RemoveRegion`, `DeleteRegion`,
   `RegionsTouching`.
   `RequireRegion` refuses a region that does not exist with `TileWorldRefusal.RegionMissing`. Both it and

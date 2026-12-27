@@ -1,0 +1,263 @@
+#include "counted_allocations.hpp"
+#include "khaoz/khaoz_animation.h"
+
+#include <doctest/doctest.h>
+
+#include <array>
+#include <cstdint>
+
+namespace {
+
+constexpr khaoz_animation_pose resting{{0, 1, 0}, {0, 0, 0, 1}, {1, 1, 1}};
+
+// A root and one child, both joints.
+struct two_nodes {
+    std::array<khaoz_animation_node, 2> nodes{{{-1, resting}, {0, resting}}};
+    std::array<int32_t, 2> joints{0, 1};
+
+    [[nodiscard]] khaoz_animation_skeleton_desc desc() const {
+        return {sizeof(khaoz_animation_skeleton_desc),
+                KHAOZ_ANIMATION_DESCRIPTOR_VERSION,
+                nodes.data(),
+                joints.data(),
+                2,
+                sizeof(khaoz_animation_node),
+                2,
+                0};
+    }
+};
+
+// Moves node 1 along x from 0 to 4 over one second.
+struct slide {
+    std::array<khaoz_animation_track, 1> tracks{{{1, KHAOZ_ANIMATION_CHANNEL_TRANSLATION, {0, 0, 2, 0}, {}, {}}}};
+    std::array<float, 2> times{0, 1};
+    std::array<float, 6> vectors{0, 0, 0, 4, 0, 0};
+
+    [[nodiscard]] khaoz_animation_clip_desc desc() const {
+        return {sizeof(khaoz_animation_clip_desc),
+                KHAOZ_ANIMATION_DESCRIPTOR_VERSION,
+                tracks.data(),
+                times.data(),
+                vectors.data(),
+                nullptr,
+                1,
+                sizeof(khaoz_animation_track),
+                2,
+                2,
+                0,
+                0};
+    }
+};
+
+khaoz_animation_token make_skeleton() {
+    khaoz_animation_token token{};
+    const two_nodes rig;
+    const auto desc = rig.desc();
+    REQUIRE(khaoz_animation_skeleton_create(&desc, &token, nullptr) == KHAOZ_OK);
+    return token;
+}
+
+khaoz_animation_token make_clip() {
+    khaoz_animation_token token{};
+    const slide keys;
+    const auto desc = keys.desc();
+    REQUIRE(khaoz_animation_clip_create(&desc, &token, nullptr) == KHAOZ_OK);
+    return token;
+}
+
+khaoz_animation_token make_animator(khaoz_animation_token skeleton) {
+    khaoz_animation_token token{};
+    const khaoz_animation_animator_desc desc{sizeof(desc), KHAOZ_ANIMATION_DESCRIPTOR_VERSION, skeleton, 0, 0};
+    REQUIRE(khaoz_animation_animator_create(&desc, &token, nullptr) == KHAOZ_OK);
+    return token;
+}
+
+// One player advancing a quarter second, with room for its locals and palette.
+struct player_call {
+    khaoz_animation_step step{};
+    std::array<khaoz_animation_pose, 2> locals{};
+    std::array<float, 32> palette{};
+
+    player_call(khaoz_animation_token animator, khaoz_animation_token clip) {
+        step.animator = animator;
+        step.operation = KHAOZ_ANIMATION_ADVANCE;
+        step.outputs = KHAOZ_ANIMATION_OUTPUT_LOCALS | KHAOZ_ANIMATION_OUTPUT_PALETTE;
+        step.source = KHAOZ_ANIMATION_SOURCE_PLAYER;
+        step.dt = 0.25F;
+        step.speed_multiplier = 1.0F;
+        step.first_base = KHAOZ_ANIMATION_NONE;
+        step.player.to_clip = clip;
+        step.player.to_duration = 1.0F;
+        step.player.blend = 1.0F;
+        step.player.flags = KHAOZ_ANIMATION_PLAYER_LOOPS;
+    }
+
+    [[nodiscard]] khaoz_animation_batch batch() {
+        khaoz_animation_batch result{};
+        result.size = sizeof(result);
+        result.version = KHAOZ_ANIMATION_DESCRIPTOR_VERSION;
+        result.steps = &step;
+        result.step_count = 1;
+        result.step_stride = sizeof(step);
+        result.locals = locals.data();
+        result.palette = palette.data();
+        result.local_capacity = 2;
+        result.joint_capacity = 2;
+        return result;
+    }
+
+    khaoz_status run(khaoz_animation_refusal* refusal = nullptr) {
+        const auto values = batch();
+        return khaoz_animation_step_batch(&values, refusal);
+    }
+};
+
+} // namespace
+
+TEST_SUITE("RenderAnimation") {
+    TEST_CASE("RefusedDescriptorsLeaveNoToken") {
+        khaoz_animation_refusal refusal{};
+        khaoz_animation_token token{7};
+        two_nodes forward;
+        forward.nodes[0].parent = 1;
+        const auto bent = forward.desc();
+        CHECK(khaoz_animation_skeleton_create(&bent, &token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_TOPOLOGY);
+        CHECK(refusal.element == 0);
+        CHECK(refusal.actual == 1);
+        CHECK(token == 0);
+
+        const slide keys;
+        auto short_times = keys.desc();
+        short_times.time_count = 1;
+        CHECK(khaoz_animation_clip_create(&short_times, &token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_RANGE);
+        CHECK(refusal.field == KHAOZ_ANIMATION_FIELD_TIMES);
+        CHECK(refusal.expected == 1);
+        CHECK(refusal.actual == 2);
+
+        auto wrong_size = keys.desc();
+        --wrong_size.size;
+        CHECK(khaoz_animation_clip_create(&wrong_size, &token, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_DESCRIPTOR_SIZE);
+        CHECK(token == 0);
+    }
+
+    TEST_CASE("ATokenAnswersOnlyWhileLiveAndForItsKind") {
+        const auto skeleton = make_skeleton();
+        const auto clip = make_clip();
+        std::array<khaoz_animation_pose, 2> poses{};
+        khaoz_animation_refusal refusal{};
+        CHECK(khaoz_animation_sample(clip, clip, 0.5F, 0, poses.data(), 2, &refusal) == KHAOZ_ERROR_WRONG_KIND);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_WRONG_KIND);
+        CHECK(khaoz_animation_sample(skeleton, clip, 0.5F, 0, poses.data(), 2, &refusal) == KHAOZ_OK);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_NONE);
+        CHECK(poses[1].translation[0] == 2.0F);
+
+        CHECK(khaoz_animation_release(clip, nullptr) == KHAOZ_OK);
+        CHECK(khaoz_animation_release(clip, &refusal) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_STALE_TOKEN);
+        // A later token never brings the released one back.
+        const auto next = make_clip();
+        CHECK(next != clip);
+        CHECK(khaoz_animation_sample(skeleton, clip, 0.5F, 0, poses.data(), 2, nullptr) == KHAOZ_ERROR_STALE_HANDLE);
+        CHECK(khaoz_animation_release(next, nullptr) == KHAOZ_OK);
+        CHECK(khaoz_animation_release(skeleton, nullptr) == KHAOZ_OK);
+    }
+
+    TEST_CASE("ARefusedBatchMovesNothing") {
+        const auto skeleton = make_skeleton();
+        const auto clip = make_clip();
+        player_call first(make_animator(skeleton), clip);
+        player_call second(make_animator(skeleton), clip);
+        second.step.first_local = 2;
+        second.step.first_joint = 2;
+
+        std::array<khaoz_animation_step, 2> steps{first.step, second.step};
+        std::array<khaoz_animation_pose, 3> locals{};
+        std::array<float, 64> palette{};
+        auto batch = first.batch();
+        batch.steps = steps.data();
+        batch.step_count = 2;
+        batch.locals = locals.data();
+        batch.palette = palette.data();
+        batch.local_capacity = 3;
+        batch.joint_capacity = 4;
+
+        khaoz_animation_refusal refusal{};
+        CHECK(khaoz_animation_step_batch(&batch, &refusal) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_CAPACITY);
+        CHECK(refusal.step == 1);
+        CHECK(refusal.expected == 4);
+        CHECK(refusal.actual == 3);
+        CHECK(steps[0].player.to_time == 0.0F);
+        CHECK(steps[0].revision == 0);
+        CHECK(palette[13] == 0.0F);
+
+        std::array<khaoz_animation_pose, 4> room{};
+        batch.locals = room.data();
+        batch.local_capacity = 4;
+        CHECK(khaoz_animation_step_batch(&batch, &refusal) == KHAOZ_OK);
+        CHECK(steps[0].player.to_time == 0.25F);
+        CHECK(steps[1].player.to_time == 0.25F);
+        CHECK(steps[0].revision == 1);
+        CHECK(room[1].translation[0] == 1.0F);
+        CHECK(room[3].translation[0] == 1.0F);
+        // The child stands one along x from a root that stands one up.
+        CHECK(palette[16 + 12] == 1.0F);
+        CHECK(palette[16 + 13] == 1.0F);
+    }
+
+    TEST_CASE("AStaleRevisionAndARepeatedAnimatorAreRefused") {
+        const auto skeleton = make_skeleton();
+        player_call call(make_animator(skeleton), make_clip());
+        REQUIRE(call.run() == KHAOZ_OK);
+        call.step.revision = 0;
+        khaoz_animation_refusal refusal{};
+        CHECK(call.run(&refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_STALE_REVISION);
+        CHECK(refusal.expected == 1);
+        CHECK(call.step.player.to_time == 0.25F);
+
+        call.step.revision = 1;
+        std::array<khaoz_animation_step, 2> twice{call.step, call.step};
+        auto batch = call.batch();
+        batch.steps = twice.data();
+        batch.step_count = 2;
+        CHECK(khaoz_animation_step_batch(&batch, &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_DUPLICATE_ANIMATOR);
+        // Both refusals let the animator go.
+        CHECK(call.run(&refusal) == KHAOZ_OK);
+        CHECK(call.step.player.to_time == 0.5F);
+    }
+
+    TEST_CASE("AWarmStepAllocatesNothingAndAFailedAllocationMovesNothing") {
+        const auto skeleton = make_skeleton();
+        const auto clip = make_clip();
+        player_call warm(make_animator(skeleton), clip);
+        REQUIRE(warm.run() == KHAOZ_OK);
+        REQUIRE(warm.run() == KHAOZ_OK);
+        const auto before = khaoz::test::scalar_allocations();
+        REQUIRE(warm.run() == KHAOZ_OK);
+        CHECK(khaoz::test::scalar_allocations() == before);
+
+        player_call cold(make_animator(skeleton), clip);
+        khaoz_animation_refusal refusal{};
+        khaoz::test::fail_allocation_after(0);
+        const auto status = cold.run(&refusal);
+        CHECK_FALSE(khaoz::test::allocation_failure_pending());
+        CHECK(status == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(refusal.reason == KHAOZ_ANIMATION_REASON_HOST_ALLOCATION);
+        CHECK(cold.step.player.to_time == 0.0F);
+        CHECK(cold.run() == KHAOZ_OK);
+        CHECK(cold.step.player.to_time == 0.25F);
+
+        khaoz_animation_token token{7};
+        const slide keys;
+        const auto desc = keys.desc();
+        khaoz::test::fail_allocation_after(0);
+        const auto created = khaoz_animation_clip_create(&desc, &token, &refusal);
+        CHECK(created == KHAOZ_ERROR_OUT_OF_MEMORY);
+        CHECK(token == 0);
+    }
+}

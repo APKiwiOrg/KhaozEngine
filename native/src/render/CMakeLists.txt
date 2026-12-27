@@ -137,7 +137,14 @@ add_library(khaoz_render_objects OBJECT
     staged_assets.cpp
     staged_buffer.cpp
     transparent_model_pipeline.cpp
-    vertex_scan.cpp)
+    vertex_scan.cpp
+    animation/animation_abi.cpp
+    animation/clocks.cpp
+    animation/evaluate.cpp
+    animation/pose_math.cpp
+    animation/registry.cpp
+    animation/step.cpp
+    animation/storage.cpp)
 if(MSVC)
     set(render_packer_fp /fp:precise)
 else()
@@ -150,6 +157,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
+    animation/clocks.cpp animation/evaluate.cpp animation/pose_math.cpp animation/storage.cpp animation/step.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 set_target_properties(khaoz_render_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(khaoz_render_objects PRIVATE "${PROJECT_SOURCE_DIR}/include" "${PROJECT_SOURCE_DIR}/src")
@@ -205,6 +213,16 @@ if(BUILD_TESTING)
     target_include_directories(khaoz_render_frame_storage_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
     target_link_libraries(khaoz_render_frame_storage_tests PRIVATE
         khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+
+    add_executable(khaoz_render_animation_tests
+        "${PROJECT_SOURCE_DIR}/tests/doctest_main.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/counted_allocations.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/test_render_animation.cpp")
+    set_target_properties(khaoz_render_animation_tests PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
+    target_include_directories(khaoz_render_animation_tests PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    target_link_libraries(khaoz_render_animation_tests PRIVATE
+        khaoz_native_objects khaoz_native_doctest khaoz_native_warnings)
+    khaoz_add_doctest(render.Cpu.Animation 5 TARGET khaoz_render_animation_tests --test-suite=RenderAnimation)
 
     khaoz_add_doctest(render.Cpu.RecordingSlots 2 --test-suite=RenderRecordingSlots)
     khaoz_add_doctest(render.Cpu.OutputLayout 2 --test-suite=RenderOutputLayout)

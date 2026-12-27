@@ -1117,6 +1117,22 @@ managed golden. Candidate allocation stacks there include managed runtime frames
 those frames could mask native leaks. The golden's Vulkan validation checks for leaked Vulkan
 objects at destruction. Host-memory paths reached only through the managed host have no leak check.
 
+## Animation area
+
+The `render` domain owns the [animation ABI](include/khaoz/khaoz_animation.h), which evaluates skeletal animation
+with no GPU device and no renderer. A skeleton, clip, mask or animator is a token from one process-wide table that
+checks kind and generation. A release ends the token at once, and a step that borrowed the contents keeps them.
+A replace publishes new contents under the old token.
+
+`khaoz_animation_step_batch` advances and poses any number of players and layer stacks in one call. The caller
+holds the clocks and passes them in each step, so the native side owns only scratch and the last pose. A batch is
+validated and computed whole before anything is written, so a refusal moves no clock and no animator. A warm step
+allocates nothing. Any thread may step an animator, one at a time.
+
+The evaluator keeps the operation order of the .NET runtime's quaternion, vector and matrix code in binary32, with
+the fused multiply and add of the calling runtime, and takes `acos` and `sin` from CORE-MATH. A build with `render`
+links `khaoz_core_math` whether or not it selects `worlddata`.
+
 ## Render domain
 
 The `render` domain requires `gpu`. The [render ABI](include/khaoz/khaoz_render.h) supports multiple

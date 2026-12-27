@@ -118,7 +118,7 @@ namespace KhaozEngine.Render3D
                 _distortionSprites.Count > 0, DistortionQuality, TemporalResolveActive);
         }
 
-        bool HasBoundWater()
+        internal bool HasBoundWater()
         {
             for (int i = 0; i < _waterPlanes.Count; i++)
                 if (_waterPlanes[i].Optics.IsBound) return true;

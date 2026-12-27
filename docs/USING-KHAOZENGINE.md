@@ -729,7 +729,8 @@ order a game sees is unchanged (`OnUpdate` still precedes `OnDraw3D`, which stil
 `GameApp3D` runs `Scene.BeginFrame(frame.Submission)` -> `OnDraw3D(Scene)` -> `Scene.PrepareFrame(width, height)` with the frame size
 in `OnPrepareWorld`, leaving
 `Surface3D.Render(frame)` in `OnRenderWorld` - so `Render3DSurface.Render`'s own `PrepareFrame` call finds the
-frame already prepared and no-ops, which is exactly what its documented idempotency is for. Override
+frame already prepared and no-ops, which is exactly what its documented idempotency is for. A frame without a
+size draws no 3D. Override
 `OnPrepareWorld` yourself only if you have per-frame GPU work of your own that needs its own command list.
 
 **3D renderer selection.** The native renderer draws 3D by default. It needs a native token from the GPU device,

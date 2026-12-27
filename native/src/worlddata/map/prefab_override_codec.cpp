@@ -7,7 +7,8 @@
 namespace khaoz::worlddata::map::prefab_wire {
 namespace {
 
-constexpr std::array<std::string_view, 7> names{"type", "child", "previous", "value", "transform", "assetId", "tags"};
+constexpr std::array<std::string_view, 7> override_fields{"type",      "child",   "previous", "value",
+                                                          "transform", "assetId", "tags"};
 
 enum class override_kind : std::uint8_t { remove, replace, add, transform, placement, unknown };
 constexpr std::array<std::string_view, 5> types{"Remove", "Replace", "Add", "Transform", "Placement"};
@@ -17,14 +18,15 @@ override_kind kind_of(std::string_view type) {
 }
 
 template <typename T>
-std::optional<T> read_optional(dto_reading& reading, const object_fields<names.size()>& fields, std::size_t field) {
+std::optional<T> read_optional(dto_reading& reading, const object_fields<override_fields.size()>& fields,
+                               std::size_t field) {
     if (fields.has(field))
         return read_dto<std::optional<T>>(reading, fields[field], "$");
     return std::nullopt;
 }
 
-prefab_override_value read_payload(dto_reading& reading, const object_fields<names.size()>& fields, override_kind kind,
-                                   std::string_view type, const prefab_child_key& child) {
+prefab_override_value read_payload(dto_reading& reading, const object_fields<override_fields.size()>& fields,
+                                   override_kind kind, std::string_view type, const prefab_child_key& child) {
     switch (kind) {
     case override_kind::remove:
         if (fields.has(2) && fields[2].kind() != json_kind::null)
@@ -56,7 +58,7 @@ void converter<prefab_override>::require(const json_value& value, std::string_vi
     if (!type)
         return;
     const auto kind = kind_of(*type);
-    const object_fields fields(value, names);
+    const object_fields fields(value, override_fields);
     fields.require(1, path);
     if (kind == override_kind::replace || kind == override_kind::add)
         fields.require(3, path);
@@ -76,7 +78,7 @@ prefab_override converter<prefab_override>::read(dto_reading& reading, const jso
     if (!type)
         refuse_value(path);
     const auto kind = kind_of(*type);
-    const auto all = std::span(names);
+    const auto all = std::span(override_fields);
     constexpr std::array<std::string_view, 3> with_value{"type", "child", "value"};
     constexpr std::array<std::string_view, 3> with_transform{"type", "child", "transform"};
     if (kind == override_kind::replace || kind == override_kind::add)
@@ -90,7 +92,7 @@ prefab_override converter<prefab_override>::read(dto_reading& reading, const jso
                              kind == override_kind::placement ? std::span<const std::string_view>(all.last(3))
                                                               : std::span<const std::string_view>{},
                              "$");
-    const object_fields fields(value, names);
+    const object_fields fields(value, override_fields);
     const auto child = read_dto<prefab_child_key>(reading, fields[1], "$");
     return {child, read_payload(reading, fields, kind, *type, child)};
 }

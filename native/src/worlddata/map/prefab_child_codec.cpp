@@ -9,8 +9,8 @@
 namespace khaoz::worlddata::map::prefab_wire {
 namespace {
 
-constexpr std::array<std::string_view, 9> names{"type",   "key",  "value",          "surface",   "patches",
-                                                "anchor", "name", "localTransform", "references"};
+constexpr std::array<std::string_view, 9> child_fields{"type",   "key",  "value",          "surface",   "patches",
+                                                       "anchor", "name", "localTransform", "references"};
 constexpr std::array<std::string_view, 2> optional{"localTransform", "references"};
 constexpr std::array<std::string_view, 8> placement_required{"id", "kind", "assetId", "x", "z", "yaw", "scale", "tags"};
 constexpr std::array<std::string_view, 4> placement_optional{"y", "numericId", "displayName", "supportBinding"};
@@ -56,9 +56,9 @@ constexpr std::array shapes{
 };
 
 constexpr auto kinds = [] {
-    std::array<std::string_view, shapes.size()> names{};
-    std::ranges::transform(shapes, names.begin(), &child_shape::type);
-    return names;
+    std::array<std::string_view, shapes.size()> types{};
+    std::ranges::transform(shapes, types.begin(), &child_shape::type);
+    return types;
 }();
 
 const child_shape& shape_of(std::string_view type) {
@@ -75,7 +75,7 @@ void check_placement(const json_value& value) {
         reject(refusal(reason::authored_ownership_mismatch).child_kind("Placement").field_path("$.value.numericId"));
 }
 
-prefab_child_value read_child_value(const child_shape& shape, const object_fields<names.size()>& fields,
+prefab_child_value read_child_value(const child_shape& shape, const object_fields<child_fields.size()>& fields,
                                     dto_reading& reading, const prefab_child_key& key, std::string_view path) {
     if (shape.read != nullptr)
         return shape.read(reading, fields[fields.find(shape.primary)]);
@@ -168,7 +168,7 @@ void converter<prefab_child>::require(const json_value& value, std::string_view 
     if (!type)
         return;
     const auto& shape = shape_of(*type);
-    const object_fields fields(value, names);
+    const object_fields fields(value, child_fields);
     fields.require(1, path);
     require_dto<prefab_child_key>(fields[1], member_path(path, "key"));
     const auto primary = fields.find(shape.primary);
@@ -195,7 +195,7 @@ prefab_child converter<prefab_child>::read(dto_reading& reading, const json_valu
     const auto& shape = shape_of(*type);
     const std::array<std::string_view, 4> required{"type", "key", shape.primary, shape.secondary};
     check_custom_members(value, std::span(required).first(shape.secondary.empty() ? 3 : 4), optional, "$");
-    const object_fields fields(value, names);
+    const object_fields fields(value, child_fields);
     if (shape.type == "Placement")
         check_placement(fields[2]);
     const auto key = read_dto<prefab_child_key>(reading, fields[1], "$");

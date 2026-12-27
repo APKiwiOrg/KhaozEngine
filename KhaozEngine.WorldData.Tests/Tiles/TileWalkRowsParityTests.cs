@@ -128,6 +128,7 @@ public sealed unsafe class TileWalkRowsParityTests
         Assert.Equal((2u, 1), (after[2].Values.surface_slot, after[2].Values.roof));
         Assert.Equal(before.Select(Bytes), Walk(held, null, null, default, 0, out _).Select(Bytes));
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Walk(read, null, null, default, 0, out _)).Reason);

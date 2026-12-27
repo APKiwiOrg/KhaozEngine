@@ -188,6 +188,7 @@ public sealed unsafe class TileBoxParityTests
             { Region = default(RegionCoord), Index = boxSlot }, null);
         }
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(new(), new() { X = 3, Z = 4 }, trunk), out _).found);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,

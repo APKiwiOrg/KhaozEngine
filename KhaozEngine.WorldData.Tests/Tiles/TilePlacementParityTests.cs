@@ -145,6 +145,7 @@ public sealed unsafe class TilePlacementParityTests
             Fails(edited, slot, new(KHAOZ_TILES_OUTCOME_INDEX_OUT_OF_RANGE, KHAOZ_TILES_PARAMETER_NONE, KHAOZ_TILES_OUTCOME_FIELD_OBJECTS)
             { Region = default(RegionCoord), Index = slot }, null);
 
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(1, Place(bare, document, null, Supplied(2, 1, 0f, default, 0, default), out _).resolved);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,

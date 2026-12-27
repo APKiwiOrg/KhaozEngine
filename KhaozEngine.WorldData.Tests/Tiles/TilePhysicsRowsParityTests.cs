@@ -84,6 +84,7 @@ public sealed unsafe class TilePhysicsRowsParityTests
         var after = Project(held, null, null, default, Thickness, out _);
         Assert.Equal(before.Boxes.Select(Bytes), after.Boxes.Select(Bytes));
         Assert.Equal(before.Decks.Select(Bytes), after.Decks.Select(Bytes));
+        TileNativeWorld.Of(document).End();
         using var bare = Read(document, null);
         Assert.Equal(KHAOZ_TILES_CATALOG_UNAVAILABLE,
             Refused<TileAdmissionException>(bare, read => Project(read, null, null, default, Thickness, out _)).Reason);

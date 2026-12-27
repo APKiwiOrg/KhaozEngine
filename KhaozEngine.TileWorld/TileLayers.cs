@@ -31,52 +31,107 @@ public enum TileOverlayShape : byte
     CornerThreeQuarter = 3,
 }
 
-/// <summary>The six dense layers of one plane of one region. Each layer is null until first written and
-/// nulled again by <see cref="Trim(int)"/> when it is entirely default, so a region file carries only what was
-/// authored. <see cref="Heights"/> above plane 0 is the one exception, see <see cref="Trim(int)"/>. Index with
-/// <see cref="Index"/> (row-major, z then x).</summary>
+/// <summary>The six dense layers of one plane, which belongs to at most one region at a time.</summary>
 public sealed class TilePlaneData
 {
+    private TileLayer<short>? _heights;
+    private TileLayer<ushort>? _underlay, _overlay;
+    private TileLayer<byte>? _overlayShape, _overlayRotation, _settings;
+
     internal TileRegion? Region { get; set; }
 
-    /// <summary>Height of each tile's SW corner in centimetres. Null on plane 0 means 0 everywhere, null on a
-    /// higher plane means "derive from plane 0 plus the document's plane height" (see
-    /// TileWorldDocument.CornerHeightCm, which resolves this).</summary>
-    public TileLayer<short>? Heights { get; set; }
+    /// <summary>Height of each tile's SW corner in centimetres. Null means zero on plane 0 and derived from plane 0 above it.</summary>
+    public TileLayer<short>? Heights { get => _heights; set => Set(ref _heights, value); }
     /// <summary>Ground material id, 0 = void (no ground drawn, tile blocked).</summary>
-    public TileLayer<ushort>? Underlay { get; set; }
+    public TileLayer<ushort>? Underlay { get => _underlay; set => Set(ref _underlay, value); }
     /// <summary>Overlay material id, 0 = none.</summary>
-    public TileLayer<ushort>? Overlay { get; set; }
+    public TileLayer<ushort>? Overlay { get => _overlay; set => Set(ref _overlay, value); }
     /// <summary><see cref="TileOverlayShape"/> per tile.</summary>
-    public TileLayer<byte>? OverlayShape { get; set; }
+    public TileLayer<byte>? OverlayShape { get => _overlayShape; set => Set(ref _overlayShape, value); }
     /// <summary>Quarter turns 0..3 per tile.</summary>
-    public TileLayer<byte>? OverlayRotation { get; set; }
+    public TileLayer<byte>? OverlayRotation { get => _overlayRotation; set => Set(ref _overlayRotation, value); }
     /// <summary><see cref="TileSettings"/> per tile.</summary>
-    public TileLayer<byte>? Settings { get; set; }
+    public TileLayer<byte>? Settings { get => _settings; set => Set(ref _settings, value); }
 
+    /// <summary>Whether every layer is absent.</summary>
     public bool IsEmpty =>
         Heights is null && Underlay is null && Overlay is null && OverlayShape is null && OverlayRotation is null && Settings is null;
 
+    /// <summary>Converts local coordinates to a layer index in row-major order, z then x.</summary>
     public static int Index(int lx, int lz) => lz * TileRegion.Size + lx;
 
-    /// <summary>Nulls any layer that is entirely default so the file form stays minimal. Pass the index of the
-    /// plane this data belongs to: <see cref="Heights"/> is only dropped on plane 0, because above plane 0 a
-    /// null height layer means "derive from plane 0 plus the plane lift", which is a DIFFERENT terrain from an
-    /// authored flat zero, and dropping it would silently lift the plane on the next load.</summary>
+    /// <summary>A free plane with layers that share memory with these until written. Call on the writing thread.</summary>
+    public TilePlaneData Copy() => new()
+    {
+        Heights = Heights?.Copy(),
+        Underlay = Underlay?.Copy(),
+        Overlay = Overlay?.Copy(),
+        OverlayShape = OverlayShape?.Copy(),
+        OverlayRotation = OverlayRotation?.Copy(),
+        Settings = Settings?.Copy(),
+    };
+
+    /// <summary>Drops all-zero layers for this plane index, keeping authored heights above plane 0.</summary>
     public void Trim(int planeIndex)
     {
-        if (planeIndex == 0 && Heights is not null && AllZero(Heights)) Heights = null;
-        if (Underlay is not null && AllZero(Underlay)) Underlay = null;
-        if (Overlay is not null && AllZero(Overlay)) Overlay = null;
-        if (OverlayShape is not null && AllZero(OverlayShape)) OverlayShape = null;
-        if (OverlayRotation is not null && AllZero(OverlayRotation)) OverlayRotation = null;
-        if (Settings is not null && AllZero(Settings)) Settings = null;
+        bool removed = planeIndex == 0 && DropZero(ref _heights);
+        removed |= DropZero(ref _underlay);
+        removed |= DropZero(ref _overlay);
+        removed |= DropZero(ref _overlayShape);
+        removed |= DropZero(ref _overlayRotation);
+        removed |= DropZero(ref _settings);
+        if (removed) Region?.TouchKeepingFile();
     }
 
-    static bool AllZero<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
+    private static bool DropZero<T>(ref TileLayer<T>? slot) where T : unmanaged, IEquatable<T>
     {
+        if (slot is not { } layer) return false;
         using var read = layer.Read();
-        return !read.Values.ContainsAnyExcept(default(T));
+        if (read.Values.ContainsAnyExcept(default(T))) return false;
+        layer.Plane = null;
+        slot = null;
+        return true;
+    }
+
+    private void Set<T>(ref TileLayer<T>? slot, TileLayer<T>? value) where T : unmanaged, IEquatable<T>
+    {
+        if (ReferenceEquals(slot, value)) return;
+        if (value is not null)
+        {
+            if (value.Length != TileRegion.TileCount)
+                throw new ArgumentException($"A plane layer must have {TileRegion.TileCount} values.", nameof(value));
+            if (value.Plane is { } owner)
+                throw new TileWorldException(TileWorldRefusal.LayerAlreadyPlaced, "The layer already belongs to a plane. Use Copy() for a second placement.")
+                {
+                    LayerName = owner.NameOf(value),
+                    Region = owner.Region?.Coord,
+                    Plane = owner.Region?.Planes.IndexOf(owner),
+                };
+            value.Plane = this;
+        }
+        if (slot is not null) slot.Plane = null;
+        slot = value;
+        Region?.Touch();
+    }
+
+    private string NameOf<T>(TileLayer<T> layer) where T : unmanaged, IEquatable<T>
+    {
+        if (ReferenceEquals(layer, _heights)) return "heights";
+        if (ReferenceEquals(layer, _underlay)) return "underlay";
+        if (ReferenceEquals(layer, _overlay)) return "overlay";
+        if (ReferenceEquals(layer, _overlayShape)) return "overlayShape";
+        if (ReferenceEquals(layer, _overlayRotation)) return "overlayRotation";
+        return "settings";
+    }
+
+    internal void MarkLayers()
+    {
+        _heights?.Lend();
+        _underlay?.Lend();
+        _overlay?.Lend();
+        _overlayShape?.Lend();
+        _overlayRotation?.Lend();
+        _settings?.Lend();
     }
 
     internal TileLayer<short> HeightsOrAlloc() => Heights ??= new(TileRegion.TileCount);

@@ -1,5 +1,5 @@
-#include "worlddata/map/map_tile_content.hpp"
 #include "worlddata/map/map_root.hpp"
+#include "worlddata/map/map_tile_content.hpp"
 
 #include <doctest/doctest.h>
 

@@ -14,7 +14,6 @@ std::uint32_t next(std::uint32_t& state) {
     return state;
 }
 
-
 } // namespace
 
 std::string input(bool document, std::string_view group, std::uint32_t index) {
@@ -22,9 +21,10 @@ std::string input(bool document, std::string_view group, std::uint32_t index) {
     constexpr std::array<std::string_view, 5> numbers{"-0", "1e-45", "16.999998", "8.75e-1", "3"};
     constexpr std::array<std::string_view, 5> identities{"z", "a", R"(\uE000)", R"(\uD800\uDC00)", "b"};
     const bool damage = group != "valid";
-    std::string text = document
-        ? R"({"formatVersion":9,"id":"trace","tileSize":17,"bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"playableBounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","numericIdHighWaterMark":"9223372036854775807")"
-        : R"({"$schema":"annotation")";
+    std::string text =
+        document
+            ? R"({"formatVersion":9,"id":"trace","tileSize":17,"bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"playableBounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","numericIdHighWaterMark":"9223372036854775807")"
+            : R"({"$schema":"annotation")";
     constexpr std::array<std::string_view, 3> names{"placements", "spawns", "playerSpawns"};
     for (std::size_t list = 0; list < names.size(); ++list) {
         text.append(",\"").append(names[list]).append("\":[");
@@ -36,14 +36,18 @@ std::string input(bool document, std::string_view group, std::uint32_t index) {
             if (row != 0)
                 text += ',';
             text.append(R"({"id":")").append(identities[(row + first) % identities.size()]).append(R"(","x":)");
-            text.append(numbers[next(seed) % numbers.size()]).append(R"(,"z":)").append(numbers[next(seed) % numbers.size()]);
+            text.append(numbers[next(seed) % numbers.size()])
+                .append(R"(,"z":)")
+                .append(numbers[next(seed) % numbers.size()]);
             if (list == 0) {
                 text.append(R"(,"kind":"kit","scale":)").append(numbers[2U + next(seed) % 3U]);
                 if (next(seed) % 2U == 0)
                     text.append(R"(,"y":null,"displayName":"display","numericId":")")
-                        .append(row == 0 ? "9223372036854775807" : std::to_string(row)).append("\"");
+                        .append(row == 0 ? "9223372036854775807" : std::to_string(row))
+                        .append("\"");
                 if (!document && next(seed) % 2U == 0)
-                    text.append(R"(,"supportBinding":{"kind":"Space","spaceId":"hall","referenceY":2,"searchAbove":0.5})");
+                    text.append(
+                        R"(,"supportBinding":{"kind":"Space","spaceId":"hall","referenceY":2,"searchAbove":0.5})");
             } else {
                 text.append(R"(,"enabled":)").append(next(seed) % 2U == 0 ? "false" : "true");
                 if (list == 1)

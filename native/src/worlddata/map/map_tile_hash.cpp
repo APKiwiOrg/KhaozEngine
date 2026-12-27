@@ -6,8 +6,8 @@
 #include "root_surfaces.hpp"
 #include "typed_value.hpp"
 
-#include "common/fp_scope.hpp"
 #include "../tiles/list_sort.hpp"
+#include "common/fp_scope.hpp"
 
 #include <new>
 #include <span>
@@ -33,7 +33,8 @@ template <typename Row> map_tile_row_refs<Row> select_rows(const map_tile_rows<R
 }
 
 map_tile_selection select_all(const map_tile_lists& lists) {
-    map_tile_selection result{select_rows(lists.placements), select_rows(lists.spawns), select_rows(lists.player_spawns), {}};
+    map_tile_selection result{
+        select_rows(lists.placements), select_rows(lists.spawns), select_rows(lists.player_spawns), {}};
     result.sculpt.reserve(lists.sculpt.size());
     for (const auto& row : lists.sculpt)
         result.sculpt.push_back(&row);
@@ -103,7 +104,7 @@ map_hash_result hash_map_tile(const map_tile_lists& lists) noexcept {
 }
 
 std::optional<refusal> verify_map_tile_hash(const map_tile_content& tile, std::string_view expected,
-                                           std::string_view source, std::string_view path) noexcept {
+                                            std::string_view source, std::string_view path) noexcept {
     const auto hashed = hash_map_tile(tile.lists);
     if (const auto* error = std::get_if<refusal>(&hashed))
         return *error;

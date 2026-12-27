@@ -23,7 +23,7 @@ using map_tile_path_result = std::variant<std::filesystem::path, refusal>;
 
 /// Resolves a tile by a validated lowercase digest and its signed coordinates.
 [[nodiscard]] map_tile_path_result map_tile_path(std::string_view directory, map_tile_coord coord,
-                                                std::string_view digest) noexcept;
+                                                 std::string_view digest) noexcept;
 
 /// Reads an entire tile snapshot and checks its canonical digest against the index.
 [[nodiscard]] map_tile_storage_result read_map_tile(std::string_view directory, map_tile_coord coord,

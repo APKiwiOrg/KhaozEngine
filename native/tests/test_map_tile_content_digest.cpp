@@ -51,8 +51,14 @@ TEST_CASE("authored content hashes equally as full lists or as one pinned tile a
         sculpt.append(",0");
     sculpt.append("]}");
     std::string document = R"({"formatVersion":9,"id":"example","tileSize":17,)";
-    document.append(placements).append(",").append(spawns).append(",").append(players)
-        .append(R"(,"terrainOverrides":{"cellSize":0.5,"tiles":[)").append(sculpt).append("]}}");
+    document.append(placements)
+        .append(",")
+        .append(spawns)
+        .append(",")
+        .append(players)
+        .append(R"(,"terrainOverrides":{"cellSize":0.5,"tiles":[)")
+        .append(sculpt)
+        .append("]}}");
     const auto loaded = read_map_root(document);
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(loaded));
     const auto whole = hash_map_document_content(*std::get<std::shared_ptr<const map_root>>(loaded));
@@ -63,11 +69,11 @@ TEST_CASE("authored content hashes equally as full lists or as one pinned tile a
     const auto path = folder.path.u8string();
     const std::string_view directory(reinterpret_cast<const char*>(path.data()), path.size());
     const std::string first = save_row(directory, {0, -1}, std::string("{").append(players).append("}"));
-    const std::string next = save_row(directory, {-1, 0}, std::string("{").append(placements)
-                                      .append(",\"sculpt\":[").append(sculpt).append("]}"));
+    const std::string next = save_row(
+        directory, {-1, 0}, std::string("{").append(placements).append(",\"sculpt\":[").append(sculpt).append("]}"));
     const std::string last = save_row(directory, {1, 0}, std::string("{").append(spawns).append("}"));
-    const std::string manifest = R"({"formatVersion":9,"id":"example","tileSize":17,"sculptCellSize":0.5,"tiles":[)"
-                                 + last + "," + first + "," + next + "]}";
+    const std::string manifest = R"({"formatVersion":9,"id":"example","tileSize":17,"sculptCellSize":0.5,"tiles":[)" +
+                                 last + "," + first + "," + next + "]}";
     const auto indexed = read_map_root(manifest, {.form = root_form::manifest, .feature_types = {}});
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(indexed));
     const auto pinned = hash_pinned_map_content(*std::get<std::shared_ptr<const map_root>>(indexed), directory);

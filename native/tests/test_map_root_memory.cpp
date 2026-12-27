@@ -207,15 +207,16 @@ TEST_CASE("counted bytes are those asked for") {
 TEST_CASE("refusal storage reports allocation failure and releases partial copies") {
     const refusal original = refusal(refusal_reason::schema_value_required).field_path("$.id").index(4);
     bool clean = true;
-    test::fail_each_allocation([] {}, [&] {
-        const auto live = test::live_allocations();
-        refusal copy = original;
-        copy.source_name("document");
-        const bool exhausted = copy.reason == refusal_reason::out_of_memory;
-        copy = refusal(refusal_reason::out_of_memory).field_path("$.unused");
-        clean &= test::live_allocations() == live;
-        return exhausted;
-    });
+    test::fail_each_allocation([] {},
+                               [&] {
+                                   const auto live = test::live_allocations();
+                                   refusal copy = original;
+                                   copy.source_name("document");
+                                   const bool exhausted = copy.reason == refusal_reason::out_of_memory;
+                                   copy = refusal(refusal_reason::out_of_memory).field_path("$.unused");
+                                   clean &= test::live_allocations() == live;
+                                   return exhausted;
+                               });
     CHECK(clean);
     CHECK(original.field_path().view() == "$.id");
     CHECK(original.index() == 4);

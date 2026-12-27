@@ -17,9 +17,7 @@
 namespace khaoz::worlddata::map {
 namespace {
 
-void append(sha256_stream& hash, std::string_view text) {
-    hash.append(std::as_bytes(std::span(text)));
-}
+void append(sha256_stream& hash, std::string_view text) { hash.append(std::as_bytes(std::span(text))); }
 
 class world_hasher {
   public:
@@ -68,7 +66,7 @@ class map_tile_buckets {
 
   private:
     template <typename Row>
-    void points(const map_tile_rows<Row>& rows, map_tile_row_refs<Row> map_tile_selection::*member) {
+    void points(const map_tile_rows<Row>& rows, map_tile_row_refs<Row> map_tile_selection::* member) {
         if (!rows)
             refuse_unreadable();
         for (const auto& row : *rows) {

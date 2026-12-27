@@ -34,14 +34,13 @@ std::int32_t tile_axis(float position, float tile_size) noexcept {
     return static_cast<std::int32_t>(floored);
 }
 
-map_tile_coord coordinates(float x, float z, float size) noexcept {
-    return {tile_axis(x, size), tile_axis(z, size)};
-}
+map_tile_coord coordinates(float x, float z, float size) noexcept { return {tile_axis(x, size), tile_axis(z, size)}; }
 
 class tile_validator {
   public:
     tile_validator(const map_tile_content& content, map_tile_grid grid, std::string_view source,
-                   std::string_view file) noexcept : content_(content), grid_(grid), source_(source), file_(file) {}
+                   std::string_view file) noexcept
+        : content_(content), grid_(grid), source_(source), file_(file) {}
 
     map_tile_findings collect() {
         const auto& lists = content_.lists;
@@ -68,7 +67,8 @@ class tile_validator {
         const auto& rows = content_.lists.sculpt;
         for (std::size_t i = 0; i < rows.size(); ++i) {
             const auto coord = rows[i].coord;
-            map_tile_finding_row finding{.sculpt = coord, .index = static_cast<std::int32_t>(i), .list = map_tile_list::sculpt};
+            map_tile_finding_row finding{
+                .sculpt = coord, .index = static_cast<std::int32_t>(i), .list = map_tile_list::sculpt};
             if (!seen.insert(coord).second)
                 finding.add(map_tile_issue::duplicate_sculpt);
             check_owner(static_cast<float>(coord.x) * span, static_cast<float>(coord.z) * span, finding);

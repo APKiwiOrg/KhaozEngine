@@ -4,7 +4,9 @@
 #include <string>
 #include <string_view>
 
-namespace khaoz::worlddata::map { struct map_tile_lists; }
+namespace khaoz::worlddata::map {
+struct map_tile_lists;
+}
 
 namespace map_tile_cases {
 

@@ -54,7 +54,8 @@ void write_binding(form_writer& out, const map_tile_lists& lists, const map_tile
 
 } // namespace
 
-void write_map_tile_row(form_writer& out, const map_tile_lists& lists, const map_tile_placement& row, bool display_name) {
+void write_map_tile_row(form_writer& out, const map_tile_lists& lists, const map_tile_placement& row,
+                        bool display_name) {
     members fields;
     add_text(fields, out, "id", lists.view(row.id));
     add_text(fields, out, "kind", lists.view(row.kind));

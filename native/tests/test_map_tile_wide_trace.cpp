@@ -1,6 +1,6 @@
+#include "map_test_folder.hpp"
 #include "map_tile_cases.hpp"
 #include "map_tile_wide_cases.hpp"
-#include "map_test_folder.hpp"
 #include "worlddata/map/authored_identity.hpp"
 #include "worlddata/map/content_digest.hpp"
 #include "worlddata/map/map_tile_storage.hpp"
@@ -110,12 +110,13 @@ std::string member_answer(std::string_view input) {
         return refusal_row(*error);
     const auto& hash = digest(tile_hash);
     const auto content = digest(accumulator.finish());
-    const auto index = accept_root(map_tile_cases::globals(17) +
-                                       R"(,"schemeVersion":1,"sculptCellSize":0.5,"tiles":[{"x":0,"z":0,"hash":")" +
-                                       hash + "\"}]}",
-                                   root_form::manifest);
+    const auto index =
+        accept_root(map_tile_cases::globals(17) +
+                        R"(,"schemeVersion":1,"sculptCellSize":0.5,"tiles":[{"x":0,"z":0,"hash":")" + hash + "\"}]}",
+                    root_form::manifest);
     const auto world = digest(hash_map_world(*index, root_form::manifest));
-    const auto identity = digest(project_authored_identity(digest(index->native_digest()), content, {}, closure, options));
+    const auto identity =
+        digest(project_authored_identity(digest(index->native_digest()), content, {}, closure, options));
     return "D|" + map_tile_cases::snapshot(tile.lists) + "|" + hash + "|" + content + "|" + world + "|" + identity;
 }
 
@@ -133,7 +134,8 @@ std::string wide_answer(unsigned count, bool duplicate, const std::string& sourc
         const auto hash = digest(hash_map_tile(lists));
         if (!line.empty())
             manifest += ',';
-        manifest += "{\"x\":" + std::to_string(tile.coord.x) + ",\"z\":" + std::to_string(tile.coord.z) + ",\"hash\":\"" + hash + "\"}";
+        manifest += "{\"x\":" + std::to_string(tile.coord.x) + ",\"z\":" + std::to_string(tile.coord.z) +
+                    ",\"hash\":\"" + hash + "\"}";
         const auto path = std::get<fs::path>(map_tile_path(source, tile.coord, hash));
         fs::create_directories(path.parent_path());
         {
@@ -142,7 +144,8 @@ std::string wide_answer(unsigned count, bool duplicate, const std::string& sourc
         }
         const auto checked = read_map_tile(source, tile.coord, hash, {static_cast<float>(world.size), 0.5F});
         REQUIRE(std::holds_alternative<map_tile_content>(checked));
-        line.append("|").append(hash).append(":").append(map_tile_cases::snapshot(std::get<map_tile_content>(checked).lists));
+        line.append("|").append(hash).append(":").append(
+            map_tile_cases::snapshot(std::get<map_tile_content>(checked).lists));
     }
     auto whole = accept_root(map_tile_cases::whole(world), root_form::document);
     auto index = accept_root(manifest.append("]}"), root_form::manifest);

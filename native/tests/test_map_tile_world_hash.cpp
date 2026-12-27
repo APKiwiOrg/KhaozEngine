@@ -42,8 +42,15 @@ TEST_CASE("world hashing agrees for separately bucketed and embedded content") {
         sculpt += ",0";
     sculpt += "]}";
     std::string body(header);
-    body.append(",").append(placements).append(",").append(spawns).append(",").append(players)
-        .append(R"(,"terrainOverrides":{"cellSize":0.5,"tiles":[)").append(sculpt).append("]}}");
+    body.append(",")
+        .append(placements)
+        .append(",")
+        .append(spawns)
+        .append(",")
+        .append(players)
+        .append(R"(,"terrainOverrides":{"cellSize":0.5,"tiles":[)")
+        .append(sculpt)
+        .append("]}}");
     const auto read = read_map_root(body);
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(read));
     const auto world = hash_map_world(*std::get<std::shared_ptr<const map_root>>(read), root_form::document);
@@ -56,14 +63,18 @@ TEST_CASE("world hashing agrees for separately bucketed and embedded content") {
         REQUIRE(std::holds_alternative<std::string>(hash));
         return std::get<std::string>(hash);
     };
-    const auto composed = tile_hash(std::string("{").append(placements).append(",\"sculpt\":[").append(sculpt).append("]}"),
-                                    {-1, 0});
+    const auto composed =
+        tile_hash(std::string("{").append(placements).append(",\"sculpt\":[").append(sculpt).append("]}"), {-1, 0});
     const auto npc = tile_hash(std::string("{").append(spawns).append("}"), {1, 0});
     const auto start = tile_hash(std::string("{").append(players).append("}"), {0, -1});
     std::string manifest(header);
     manifest.append(R"(,"schemeVersion":1,"sculptCellSize":0.5,"tiles":[{"x":1,"z":0,"hash":")")
-        .append(npc).append(R"("},{"x":-1,"z":0,"hash":")").append(composed)
-        .append(R"("},{"x":0,"z":-1,"hash":")").append(start).append(R"("}]})");
+        .append(npc)
+        .append(R"("},{"x":-1,"z":0,"hash":")")
+        .append(composed)
+        .append(R"("},{"x":0,"z":-1,"hash":")")
+        .append(start)
+        .append(R"("}]})");
     const auto tiled = read_map_root(manifest, {.form = root_form::manifest, .feature_types = {}});
     REQUIRE(std::holds_alternative<std::shared_ptr<const map_root>>(tiled));
     const auto indexed = hash_map_world(*std::get<std::shared_ptr<const map_root>>(tiled), root_form::manifest);

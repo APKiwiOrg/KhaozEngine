@@ -28,7 +28,8 @@ using khaoz::worlddata::sha256_stream;
 
 constexpr std::string_view closure = "613dde2af4e2fe48145df70e26ea6bb1137d350c328490e694d98c2c3a3217af";
 constexpr authored_options options{"headless", 3, "options", 2};
-constexpr std::string_view manifest_start = R"({"formatVersion":9,"id":"trace","tileSize":17,"bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"playableBounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","numericIdHighWaterMark":"9223372036854775807","schemeVersion":1,"sculptCellSize":0.5,"tiles":[)";
+constexpr std::string_view manifest_start =
+    R"({"formatVersion":9,"id":"trace","tileSize":17,"bounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"playableBounds":{"minX":-100,"minZ":-100,"maxX":100,"maxZ":100},"resolverIdentity":{"payloadVersion":1,"resolverVersion":2},"supportRecipe":"AuthoredBindingsV2","numericIdHighWaterMark":"9223372036854775807","schemeVersion":1,"sculptCellSize":0.5,"tiles":[)";
 
 std::string manifest(std::string_view hash, bool occupied) {
     std::string text(manifest_start);
@@ -38,14 +39,14 @@ std::string manifest(std::string_view hash, bool occupied) {
 }
 
 std::string error_row(const refusal& error) {
-    std::string row = "E|" + std::to_string(static_cast<unsigned>(error.reason)) + "|" + std::string(error.field_path().view());
+    std::string row =
+        "E|" + std::to_string(static_cast<unsigned>(error.reason)) + "|" + std::string(error.field_path().view());
     if (error.has(refusal_field::index))
         row.append("|").append(std::to_string(error.index()));
     return row;
 }
 
-template <typename Rows>
-void authored_rows(form_writer& out, const map_tile_lists& lists, const Rows& rows) {
+template <typename Rows> void authored_rows(form_writer& out, const map_tile_lists& lists, const Rows& rows) {
     out.array([&] {
         for (const auto& row : rows)
             write_map_tile_row(out, lists, row);
@@ -57,14 +58,26 @@ std::string snapshot_rows(const map_tile_lists& lists) {
     std::string buffer;
     sha256_stream hash;
     form_writer out(scope, buffer, member_order::written, hash);
-    out.object({{"placements", [&] {
-                     out.array([&] { for (const auto& row : *lists.placements) write_map_tile_row(out, lists, *row); });
+    out.object({{"placements",
+                 [&] {
+                     out.array([&] {
+                         for (const auto& row : *lists.placements)
+                             write_map_tile_row(out, lists, *row);
+                     });
                  }},
-                {"spawns", [&] {
-                     out.array([&] { for (const auto& row : *lists.spawns) write_map_tile_row(out, lists, *row); });
+                {"spawns",
+                 [&] {
+                     out.array([&] {
+                         for (const auto& row : *lists.spawns)
+                             write_map_tile_row(out, lists, *row);
+                     });
                  }},
-                {"playerSpawns", [&] {
-                     out.array([&] { for (const auto& row : *lists.player_spawns) write_map_tile_row(out, lists, *row); });
+                {"playerSpawns",
+                 [&] {
+                     out.array([&] {
+                         for (const auto& row : *lists.player_spawns)
+                             write_map_tile_row(out, lists, *row);
+                     });
                  }},
                 {"sculpt", [&] { authored_rows(out, lists, lists.sculpt); }}});
     out.flush();
@@ -82,17 +95,18 @@ std::string accepted(const map_tile_lists& lists, const map_root* document) {
     const auto content = std::get<std::string>(accumulator.finish());
     std::shared_ptr<const map_root> index;
     if (document == nullptr) {
-        const bool occupied = !lists.placements->empty() || !lists.spawns->empty() ||
-                              !lists.player_spawns->empty() || !lists.sculpt.empty();
+        const bool occupied = !lists.placements->empty() || !lists.spawns->empty() || !lists.player_spawns->empty() ||
+                              !lists.sculpt.empty();
         const auto rooted = read_map_root(manifest(hash, occupied), {.form = root_form::manifest, .feature_types = {}});
         index = std::get<std::shared_ptr<const map_root>>(rooted);
     }
-    const auto world = index ? hash_map_world(*index, root_form::manifest) : hash_map_world(*document, root_form::document);
-    const auto identity = index
-                              ? std::get<std::string>(project_authored_identity(
-                                    std::get<std::string>(index->native_digest()), content, {}, closure, options))
-                              : std::get<std::string>(hash_map_document_identity(*document, closure, options));
-    return "D|" + snapshot_rows(lists) + "|" + hash + "|" + content + "|" + std::get<std::string>(world) + "|" + identity;
+    const auto world =
+        index ? hash_map_world(*index, root_form::manifest) : hash_map_world(*document, root_form::document);
+    const auto identity = index ? std::get<std::string>(project_authored_identity(
+                                      std::get<std::string>(index->native_digest()), content, {}, closure, options))
+                                : std::get<std::string>(hash_map_document_identity(*document, closure, options));
+    return "D|" + snapshot_rows(lists) + "|" + hash + "|" + content + "|" + std::get<std::string>(world) + "|" +
+           identity;
 }
 
 std::string answer(std::string_view text, bool document) {
@@ -156,7 +170,8 @@ TEST_CASE("seeded tile and whole-map records digests and damaged members match t
             if (rows.ends_with('\r'))
                 rows.pop_back();
             CAPTURE(name);
-            CHECK(rows == name + "\t" + std::to_string(count) + "\t" + std::to_string(accepted_count) + "\t" + hex_text(hash.digest()));
+            CHECK(rows == name + "\t" + std::to_string(count) + "\t" + std::to_string(accepted_count) + "\t" +
+                              hex_text(hash.digest()));
         }
     }
     CHECK(fixture.peek() == std::char_traits<char>::eof());

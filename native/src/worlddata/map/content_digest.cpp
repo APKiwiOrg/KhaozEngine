@@ -16,8 +16,7 @@ namespace {
 
 constexpr std::string_view domain = "kemap/native-content/1";
 
-template <typename Row>
-digest256 digest_entry(const map_tile_lists& lists, const Row& row, std::string_view kind) {
+template <typename Row> digest256 digest_entry(const map_tile_lists& lists, const Row& row, std::string_view kind) {
     const fp::FpScope scope;
     std::string buffer;
     sha256_stream hash;
@@ -49,8 +48,8 @@ template <typename Entries> void write_entries(form_writer& out, std::string_vie
 } // namespace
 
 template <typename Row>
-void map_content_digest::add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows, std::string_view kind,
-                                       std::string_view subject, entries& into) {
+void map_content_digest::add_entities(const map_tile_lists& lists, const map_tile_rows<Row>& rows,
+                                      std::string_view kind, std::string_view subject, entries& into) {
     if (!rows)
         refuse_unreadable();
     for (const auto& row : *rows) {
@@ -97,22 +96,21 @@ map_hash_result map_content_digest::finish() const noexcept {
         std::string buffer;
         sha256_stream hash;
         form_writer out(scope, buffer, member_order::written, hash);
-        out.object({{"domain", [&] { out.text(domain); }},
-                    {"entries", [&] {
-                         out.array([&] {
-                             write_entries(out, "placement", placements_);
-                             write_entries(out, "spawn", spawns_);
-                             write_entries(out, "playerSpawn", players_);
-                             for (const auto& [coord, digest] : sculpt_) {
-                                 out.array([&] {
-                                     out.text("sculpt");
-                                     out.integer(coord.x);
-                                     out.integer(coord.z);
-                                     out.text(hex_text(digest));
-                                 });
-                             }
-                         });
-                     }}});
+        out.object({{"domain", [&] { out.text(domain); }}, {"entries", [&] {
+                                                                out.array([&] {
+                                                                    write_entries(out, "placement", placements_);
+                                                                    write_entries(out, "spawn", spawns_);
+                                                                    write_entries(out, "playerSpawn", players_);
+                                                                    for (const auto& [coord, digest] : sculpt_) {
+                                                                        out.array([&] {
+                                                                            out.text("sculpt");
+                                                                            out.integer(coord.x);
+                                                                            out.integer(coord.z);
+                                                                            out.text(hex_text(digest));
+                                                                        });
+                                                                    }
+                                                                });
+                                                            }}});
         out.flush();
         return hex_text(hash.digest());
     } catch (const std::bad_alloc&) {

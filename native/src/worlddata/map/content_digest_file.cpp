@@ -25,7 +25,9 @@ map_hash_result pinned_content(const map_root& root, std::string_view directory)
     constexpr std::int32_t scheme = 1;
     if (root.scheme_version() != scheme)
         return refusal(refusal_reason::document_hash_scheme_unsupported)
-            .actual_version(root.scheme_version()).supported_versions({scheme}).field_path("schemeVersion");
+            .actual_version(root.scheme_version())
+            .supported_versions({scheme})
+            .field_path("schemeVersion");
 
     map_content_digest digest;
     const map_tile_grid grid{root.tile_size(), root.sculpt_cell_size()};

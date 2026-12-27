@@ -42,7 +42,8 @@ std::string project(std::string_view root, std::string_view content, std::span<c
         {"domain", [&] { out.text("kemap/native-authored/2"); }},
         {"rootDigest", [&] { out.text(root); }},
         {"contentDigest", [&] { out.text(content); }},
-        {"patches", [&] {
+        {"patches",
+         [&] {
              out.array([&] {
                  for (const auto* patch : ordered) {
                      out.array([&] {
@@ -78,7 +79,9 @@ std::int32_t version_member(const json_value& from, std::string_view name) {
 
 std::optional<refusal> validate_options(const authored_options& options) noexcept {
     const auto field = [&](reason code, std::string_view name) {
-        return refusal(code).field_path(name).options_resolver_version(options.resolver_version)
+        return refusal(code)
+            .field_path(name)
+            .options_resolver_version(options.resolver_version)
             .expected_resolver_version(resolver_version);
     };
     const auto text_field = [&](std::optional<std::string_view> value, std::string_view name) {
@@ -93,7 +96,9 @@ std::optional<refusal> validate_options(const authored_options& options) noexcep
     if (!options.builder_id || blank(*options.builder_id))
         return text_field(options.builder_id, "BuilderId");
     if (options.builder_version <= 0)
-        return field(reason::value_outside_range, "BuilderVersion").actual_integer(options.builder_version).minimum_integer(1);
+        return field(reason::value_outside_range, "BuilderVersion")
+            .actual_integer(options.builder_version)
+            .minimum_integer(1);
     if (!options.options_hash || blank(*options.options_hash))
         return text_field(options.options_hash, "OptionsHash");
     return std::nullopt;
@@ -144,7 +149,7 @@ std::optional<refusal> validate_authored_identity(const map_root& root, const au
 }
 
 authored_identity_result hash_map_document_identity(const map_root& root, std::string_view closure,
-                                                     const authored_options& options) noexcept {
+                                                    const authored_options& options) noexcept {
     return guarded<authored_identity_result>([&]() -> authored_identity_result {
         if (auto invalid = validate(root, options))
             return *invalid;
@@ -171,8 +176,8 @@ authored_identity_result hash_map_document_identity(const map_root& root, std::s
 }
 
 authored_identity_result hash_pinned_map_identity(const map_root& root, std::string_view directory,
-                                                  std::span<const authored_patch_fact> patches, std::string_view closure,
-                                                  const authored_options& options) noexcept {
+                                                  std::span<const authored_patch_fact> patches,
+                                                  std::string_view closure, const authored_options& options) noexcept {
     return guarded<authored_identity_result>([&]() -> authored_identity_result {
         if (auto invalid = validate(root, options))
             return *invalid;

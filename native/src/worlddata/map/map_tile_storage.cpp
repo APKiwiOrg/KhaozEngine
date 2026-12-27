@@ -17,9 +17,7 @@ namespace {
 
 using reason = refusal_reason;
 
-std::string coordinates(map_tile_coord coord) {
-    return std::to_string(coord.x) + '_' + std::to_string(coord.z);
-}
+std::string coordinates(map_tile_coord coord) { return std::to_string(coord.x) + '_' + std::to_string(coord.z); }
 
 std::filesystem::path tile_location(std::string_view directory, map_tile_coord coord, std::string_view digest) {
     auto path = std::filesystem::path(std::u8string(directory.begin(), directory.end()));
@@ -98,14 +96,13 @@ map_tile_storage_result read_tile(std::string_view directory, map_tile_coord coo
         }
         const auto& actual = std::get<std::string>(hashed);
         if (actual != digest)
-            return map_tile_failure{
-                pinned_corrupt(refusal(reason::digest_mismatch)
-                                   .tile_x(coord.x)
-                                   .tile_z(coord.z)
-                                   .digest_kind("tile content")
-                                   .actual_hash(std::string_view(actual)),
-                               digest),
-                {}};
+            return map_tile_failure{pinned_corrupt(refusal(reason::digest_mismatch)
+                                                       .tile_x(coord.x)
+                                                       .tile_z(coord.z)
+                                                       .digest_kind("tile content")
+                                                       .actual_hash(std::string_view(actual)),
+                                                   digest),
+                                    {}};
     } else {
         auto checked = validate_map_tile(content, grid, directory, path_text(path.filename()));
         if (const auto* error = std::get_if<refusal>(&checked))
@@ -125,7 +122,10 @@ map_tile_path_result map_tile_path(std::string_view directory, map_tile_coord co
     if (validate_surface_digest(digest))
         return pinned_unavailable(coord, digest, surface_patch_status::corrupt);
     if (directory.find('\0') != std::string_view::npos || !abi::valid_utf8(directory))
-        return refusal(reason::document_tile_read_failed).source_name(directory).tile_x(coord.x).tile_z(coord.z)
+        return refusal(reason::document_tile_read_failed)
+            .source_name(directory)
+            .tile_x(coord.x)
+            .tile_z(coord.z)
             .expected_hash(digest);
 
     try {
@@ -135,13 +135,16 @@ map_tile_path_result map_tile_path(std::string_view directory, map_tile_coord co
     } catch (const std::length_error&) {
         return refusal(reason::out_of_memory);
     } catch (const std::filesystem::filesystem_error&) {
-        return refusal(reason::document_tile_read_failed).source_name(directory).tile_x(coord.x).tile_z(coord.z)
+        return refusal(reason::document_tile_read_failed)
+            .source_name(directory)
+            .tile_x(coord.x)
+            .tile_z(coord.z)
             .expected_hash(digest);
     }
 }
 
 map_tile_storage_result read_map_tile(std::string_view directory, map_tile_coord coord, std::string_view digest,
-                                       map_tile_grid grid, map_tile_read_mode mode) noexcept {
+                                      map_tile_grid grid, map_tile_read_mode mode) noexcept {
     try {
         return read_tile(directory, coord, digest, grid, mode);
     } catch (const std::bad_alloc&) {

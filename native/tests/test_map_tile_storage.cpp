@@ -34,9 +34,9 @@ TEST_CASE("tile names use signed shards and reject malformed hashes before build
     REQUIRE(std::holds_alternative<fs::path>(path));
     CHECK(std::get<fs::path>(path).generic_string() == "maps/tiles/s_-2_-1/t_-17_-16." + hash + ".json");
 
-    const std::string invalid[] = {std::string(63, 'a'), std::string(65, 'a'), std::string(64, 'A'),
-                                   std::string(63, 'a') + "g", std::string(63, 'a') + "/",
-                                   std::string(63, 'a') + char{0}};
+    const std::string invalid[] = {std::string(63, 'a'),       std::string(65, 'a'),
+                                   std::string(64, 'A'),       std::string(63, 'a') + "g",
+                                   std::string(63, 'a') + "/", std::string(63, 'a') + char{0}};
     for (const auto& digest : invalid) {
         const auto invalid_path = map_tile_path("maps", {-17, -16}, digest);
         REQUIRE(std::holds_alternative<refusal>(invalid_path));

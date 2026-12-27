@@ -109,24 +109,26 @@ TEST_CASE("tile decoding and both digests release storage after every failed all
     REQUIRE_FALSE(exercise(text).has_value());
     bool clean = true;
     bool completed = false;
-    counted::fail_each_allocation([] {}, [&] {
-        const auto baseline = counted::live_bytes();
-        const auto failure = exercise(text);
-        clean &= (counted::live_bytes() == baseline);
-        completed |= !failure.has_value();
-        return failure == refusal_reason::out_of_memory;
-    });
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto baseline = counted::live_bytes();
+                                      const auto failure = exercise(text);
+                                      clean &= (counted::live_bytes() == baseline);
+                                      completed |= !failure.has_value();
+                                      return failure == refusal_reason::out_of_memory;
+                                  });
     CHECK(clean);
     CHECK(completed);
 
     const auto invalid = many_rows(R"({"id":"duplicate ID with retained text","scale":-1})", 2);
     REQUIRE(exercise(invalid) == refusal_reason::schema_value_required);
-    counted::fail_each_allocation([] {}, [&] {
-        const auto baseline = counted::live_bytes();
-        const auto failure = exercise(invalid);
-        clean &= counted::live_bytes() == baseline;
-        return failure == refusal_reason::out_of_memory;
-    });
+    counted::fail_each_allocation([] {},
+                                  [&] {
+                                      const auto baseline = counted::live_bytes();
+                                      const auto failure = exercise(invalid);
+                                      clean &= counted::live_bytes() == baseline;
+                                      return failure == refusal_reason::out_of_memory;
+                                  });
     CHECK(clean);
 }
 

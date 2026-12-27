@@ -105,8 +105,8 @@ struct map_tile_content {
 using map_tile_result = std::variant<map_tile_content, refusal>;
 
 /// Reads the four DTO lists from a tile file, with the context supplied by its caller.
-[[nodiscard]] map_tile_result parse_map_tile(std::string_view bytes, map_tile_coord coord,
-                                             std::string_view source, std::string_view path) noexcept;
+[[nodiscard]] map_tile_result parse_map_tile(std::string_view bytes, map_tile_coord coord, std::string_view source,
+                                             std::string_view path) noexcept;
 
 class map_root;
 using map_document_lists_result = std::variant<map_tile_lists, refusal>;

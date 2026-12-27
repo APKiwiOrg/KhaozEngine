@@ -156,7 +156,7 @@ material_row read_material(json_node entry, const read_context& context, subject
         row.extended = extensions->size() != 0;
         if (const auto strength = member(*extensions, "KHR_materials_emissive_strength")) {
             require_object(*strength, at);
-            row.emissive_strength = 1;
+            row.emissive_strength = 1.0F;
             if (const auto factor = member(*strength, "emissiveStrength")) {
                 const double value = context.numbers.to_double(*factor, at);
                 require_range(value >= 0, material_value::emissive_strength, at);

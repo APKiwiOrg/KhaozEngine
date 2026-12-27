@@ -3345,8 +3345,8 @@ the bitwise reference, including one and two corrections in the half-word estima
 
 `map/ground_query.hpp` answers points against one shape. It looks in the cells whose closed square holds the point,
 lowest cell first, which gives the first face in key order. Each batch computes the patch origin once. Metre cells
-use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face query
-uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
+use the coordinate directly, including a shift and mask for a power-of-two denominator. The first-face, cell, and
+parent queries share one evaluator. It uses the same integer areas for containment and height when dyadic coordinates and a common height scale pass
 the 126-bit bound before multiplication. Otherwise it uses the interval predicate and wide height arithmetic.
 A height is exact and only its reduced value has to fit 64-bit parts. Affine sides and exact values also use
 bounded arithmetic for inline coefficients when their operand lengths prove the sums fit. `map/ground_legacy.hpp` keeps the float recipes of the old tile ground and

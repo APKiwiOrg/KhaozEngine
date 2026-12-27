@@ -162,6 +162,29 @@ struct candidates {
     }
 };
 
+ground_answer query_face(const fp::FpScope& scope, const ground_shape_view& shape, std::uint32_t face,
+                         exact_xz point) noexcept {
+    const auto t = corners_of(shape, face);
+    const int outside = shape.role == surface_role::ceiling ? -1 : 1;
+    const auto small = bounded_exact::face(
+        t.a, t.b, t.c, point, outside, static_cast<std::uint64_t>(shape.frame.lattice.height_unit_metres.denominator));
+    switch (small.status) {
+    case bounded_exact::face_status::outside:
+        return {answer_status::none, 0, {}};
+    case bounded_exact::face_status::hit:
+        return {answer_status::hit, face, small.height};
+    case bounded_exact::face_status::not_representable:
+        return {answer_status::not_representable, face, {}};
+    case bounded_exact::face_status::fallback:
+        break;
+    }
+
+    auto wide = ground_face_reference(scope, t.a, t.b, t.c, point, shape.role);
+    if (wide.status != answer_status::none)
+        wide.face = face;
+    return wide;
+}
+
 template <bool unit_metres>
 ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape, const query_lattice& lattice,
                         exact_xz point) noexcept {
@@ -172,24 +195,9 @@ ground_answer first_hit(const fp::FpScope& scope, const ground_shape_view& shape
         for (std::size_t i = 0; i < columns.count; ++i) {
             const auto cell = static_cast<std::size_t>(std::int64_t{rows.at[j]} * r.width + columns.at[i]);
             for (auto face = shape.first_face[cell]; face < shape.first_face[cell + 1]; ++face) {
-                const auto t = corners_of(shape, face);
-                const int outside = shape.role == surface_role::ceiling ? -1 : 1;
-                const auto small =
-                    bounded_exact::face(t.a, t.b, t.c, point, outside,
-                                        static_cast<std::uint64_t>(shape.frame.lattice.height_unit_metres.denominator));
-                switch (small.status) {
-                case bounded_exact::face_status::outside:
-                    continue;
-                case bounded_exact::face_status::hit:
-                    return {answer_status::hit, face, small.height};
-                case bounded_exact::face_status::not_representable:
-                    return {answer_status::not_representable, face, {}};
-                case bounded_exact::face_status::fallback:
-                    break;
-                }
-                const auto wide = ground_face_reference(scope, t.a, t.b, t.c, point, shape.role);
-                if (wide.status != answer_status::none)
-                    return {wide.status, face, wide.height};
+                const auto answer = query_face(scope, shape, face, point);
+                if (answer.status != answer_status::none)
+                    return answer;
             }
         }
     }
@@ -252,14 +260,13 @@ cell_answer ground_cell_heights(const ground_shape_view& shape, std::int32_t cel
     const auto range = faces_of(shape, cell);
     std::size_t count = 0;
     for (auto face = range.first; face < range.last; ++face) {
-        const auto t = corners_of(shape, face);
-        if (!holds(scope, shape.role, t, point))
+        const auto answer = query_face(scope, shape, face, point);
+        if (answer.status == answer_status::none)
             continue;
-        exact_value height;
-        if (!height_at(t, point, height))
+        if (answer.status == answer_status::not_representable)
             return {answer_status::not_representable, count};
         if (count < into.size())
-            into[count] = {face, height};
+            into[count] = {answer.face, answer.height};
         ++count;
     }
     return {count == 0 ? answer_status::none : answer_status::hit, count};
@@ -278,12 +285,9 @@ face_answer ground_parent_face(const ground_shape_view& shape, parent_triangle w
         return {answer_status::none, 0};
     if (end - first > 1) {
         for (auto face = first; face < end; ++face) {
-            const auto t = corners_of(shape, face);
-            if (!holds(scope, shape.role, t, point))
-                continue;
-            exact_value height;
-            const bool fits = height_at(t, point, height);
-            return {fits ? answer_status::hit : answer_status::not_representable, face};
+            const auto answer = query_face(scope, shape, face, point);
+            if (answer.status != answer_status::none)
+                return {answer.status, answer.face};
         }
     }
     return {answer_status::hit, first};

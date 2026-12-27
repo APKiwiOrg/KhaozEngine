@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <limits>
@@ -27,6 +28,88 @@ std::uint64_t next(std::uint64_t& state) noexcept {
     state ^= state << 25U;
     state ^= state >> 27U;
     return state * 2685821657736338717ULL;
+}
+
+struct ground_sample {
+    std::array<exact_point, 3> corners;
+    exact_xz point;
+    surface_role role;
+};
+
+ground_sample sample_ground(int i, std::uint64_t& seed) {
+    struct band {
+        int first_coordinate_bit, coordinate_range, point_bits, first_height_bit, height_range;
+        bool different_height_scales;
+    };
+    constexpr std::array bands{
+        band{2, 28, 12, 1, 12, false},  band{1, 20, 40, 1, 14, false}, band{48, 13, 40, 28, 33, false},
+        band{13, 22, 24, 42, 19, true}, band{4, 30, 30, 1, 15, false},
+    };
+    const auto& band = bands[static_cast<std::size_t>(i) % bands.size()];
+    const auto sample_int = [&](int range) { return static_cast<int>(next(seed) % static_cast<std::uint64_t>(range)); };
+    const auto signed_bits = [&](int width) {
+        const auto raw = next(seed);
+        const auto value = static_cast<std::int64_t>(raw & ((std::uint64_t{1} << width) - 1));
+        return (raw >> 63U) == 0 ? value : -value;
+    };
+    const auto positive_bits = [&](int width) {
+        return static_cast<std::int64_t>((next(seed) & ((std::uint64_t{1} << width) - 1)) + 1);
+    };
+    const auto x_width = band.first_coordinate_bit + sample_int(band.coordinate_range);
+    const auto z_width = band.first_coordinate_bit + sample_int(band.coordinate_range);
+    const auto x = signed_bits(x_width), z = signed_bits(z_width);
+    const auto dx = positive_bits(x_width), dz = positive_bits(z_width);
+    const auto skew = signed_bits(x_width) / 4;
+    const auto max_point_bits = std::min(band.point_bits, std::max(0, 59 - std::max(x_width, z_width)));
+    const auto exponent = i % 7 == 0 ? max_point_bits : sample_int(max_point_bits + 1);
+    const auto denominator = std::int64_t{1} << exponent;
+    const auto select = [&](std::int64_t size) {
+        return static_cast<std::int64_t>(next(seed) % static_cast<std::uint64_t>(size));
+    };
+    auto u = select(denominator + 1), v = select(denominator - u + 1);
+    switch (i % 11) {
+    case 0:
+        u = 0;
+        v = 0;
+        break;
+    case 1:
+        v = denominator - u;
+        break;
+    case 2:
+        u = -1;
+        v = select(denominator + 1);
+        break;
+    case 3:
+        u = denominator + 1 + select(denominator);
+        v = select(denominator + 1);
+        break;
+    case 4:
+        u = 1;
+        v = select(denominator);
+        break;
+    default:
+        break;
+    }
+    const auto height = [&](std::size_t corner) {
+        constexpr std::array<std::int64_t, 3> different{3, 7, 25};
+        const auto value = signed_bits(band.first_height_bit + sample_int(band.height_range));
+        const auto scale = band.different_height_scales ? different[corner] : (i % 6 == 0 ? 1 : 100);
+        return ratio(value, i % 13 == 0 ? -scale : scale);
+    };
+    const auto projected_dz = i % 10 == 4 ? 0 : dz;
+    std::array corners{
+        exact_point{ratio(x), height(0), ratio(z)},
+        exact_point{ratio(x + dx), height(1), ratio(z)},
+        exact_point{ratio(x + skew), height(2), ratio(z + projected_dz)},
+    };
+    std::rotate(corners.begin(), corners.begin() + sample_int(3), corners.end());
+    const auto role = (i & 1) == 0 ? surface_role::support_floor : surface_role::ceiling;
+    if (role == surface_role::support_floor)
+        std::swap(corners[1], corners[2]);
+    return {corners,
+            {ratio(x * denominator + dx * u + skew * v, denominator),
+             ratio(z * denominator + projected_dz * v, denominator)},
+            role};
 }
 
 bounded_exact::face_result compare_face(const khaoz::fp::FpScope& scope, const exact_point& a, const exact_point& b,
@@ -73,39 +156,19 @@ exact_status wide_affine_value(const exact_affine& affine, exact_xz point, exact
 TEST_CASE("bounded ground retains the exact answer on both roads" * doctest::test_suite("map_ground")) {
     const khaoz::fp::FpScope scope;
     std::uint64_t seed = 0x6e4dbeef94750827;
-    for (int i = 0; i < 200000; ++i) {
-        const auto x = static_cast<std::int64_t>(next(seed) % 2000001) - 1000000;
-        const auto z = static_cast<std::int64_t>(next(seed) % 2000001) - 1000000;
-        const auto dx = static_cast<std::int64_t>(next(seed) % 8191) + 1;
-        const auto dz = static_cast<std::int64_t>(next(seed) % 8191) + 1;
-        const auto a = vertex(x, static_cast<std::int64_t>(next(seed) % 401) - 200, z);
-        auto b = vertex(x + dx, static_cast<std::int64_t>(next(seed) % 401) - 200, z);
-        auto c = vertex(x, static_cast<std::int64_t>(next(seed) % 401) - 200, z + dz);
-        const auto role = (i & 1) == 0 ? surface_role::support_floor : surface_role::ceiling;
-        if (role == surface_role::support_floor)
-            std::swap(b, c);
-        exact_xz point;
-        switch (i % 5) {
-        case 0:
-            point = {a.x, a.z};
-            break;
-        case 1:
-            point = {ratio(2 * x + dx, 2), ratio(2 * z + dz, 2)};
-            break;
-        case 2:
-            point = {ratio(4 * x + dx, 4), ratio(4 * z + dz, 4)};
-            break;
-        case 3:
-            point = {ratio(-4 * x + dx, -4), ratio(4 * z + dz, 4)};
-            break;
-        default:
-            point = {ratio(x + dx), ratio(z)};
-            break;
-        }
+    constexpr int cases = 200000;
+    int bounded = 0;
+    for (int i = 0; i < cases; ++i) {
+        const auto sample = sample_ground(i, seed);
         CAPTURE(i);
-        const auto actual = compare_face(scope, a, b, c, point, role);
-        REQUIRE(actual.status != bounded_exact::face_status::fallback);
+        const auto& [a, b, c] = sample.corners;
+        const auto result = compare_face(scope, a, b, c, sample.point, sample.role);
+        if (result.status != bounded_exact::face_status::fallback)
+            ++bounded;
     }
+    MESSAGE("bounded ground rows ", bounded, ", wide ground rows ", cases - bounded);
+    CHECK(bounded >= cases / 5);
+    CHECK(cases - bounded >= cases / 5);
 }
 
 TEST_CASE("bounded ground preserves sign and the 126-bit eligibility boundary" * doctest::test_suite("map_ground")) {
@@ -115,14 +178,14 @@ TEST_CASE("bounded ground preserves sign and the 126-bit eligibility boundary" *
     const exact_xz point{ratio(1), ratio(1)};
     const auto last_bounded = vertex(std::int64_t{1} << 59U, 100, 0);
     const auto first_wide = vertex(std::int64_t{1} << 60U, 100, 0);
-    CHECK(compare_face(scope, origin, last_bounded, edge, point, surface_role::ceiling).status ==
-          bounded_exact::face_status::hit);
+    REQUIRE(compare_face(scope, origin, last_bounded, edge, point, surface_role::ceiling).status ==
+            bounded_exact::face_status::hit);
     CHECK(compare_face(scope, origin, first_wide, edge, point, surface_role::ceiling).status ==
           bounded_exact::face_status::fallback);
     const auto odd_x = vertex((std::int64_t{1} << 59U) + 1, 100, 0);
     const auto odd_z = vertex(0, 100, (std::int64_t{1} << 59U) + 3);
-    CHECK(compare_face(scope, origin, odd_x, odd_z, point, surface_role::ceiling).status ==
-          bounded_exact::face_status::not_representable);
+    REQUIRE(compare_face(scope, origin, odd_x, odd_z, point, surface_role::ceiling).status ==
+            bounded_exact::face_status::not_representable);
     CHECK(compare_face(scope, origin, last_bounded, edge, {ratio(1, 3), ratio(1)}, surface_role::ceiling).status ==
           bounded_exact::face_status::fallback);
 }

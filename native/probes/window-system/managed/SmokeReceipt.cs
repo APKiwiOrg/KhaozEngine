@@ -4,7 +4,7 @@ using KhaozEngine.Probes.WindowSystem;
 
 namespace KhaozEngine.Probes.VulkanWindow;
 
-sealed class SmokeReceipt(string provider) : WindowRecord
+class SmokeReceipt(string provider) : WindowRecord
 {
     public string Provider { get; } = provider;
     public string? Minimize { get; set; }

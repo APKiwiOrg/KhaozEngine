@@ -286,9 +286,7 @@ class Campaign:
                     self.job("all", job, steps, [name, *uploads], runner)
                 self.job("all", f"{os} / {leg} / full suite")
             if backend != "direct3d11-native":
-                name = "native-renderer-tests-" + backend
-                samples.native_trx(folder / name / f"native-renderer-{backend}.trx", backend + "-renderer")
-                self.job("all", f"{os} / {backend}-native-renderer", ["Run test suite"], [name], runner)
+                self.native_renderer(folder, backend, f"{os} / {backend}", runner)
         leg = "windows-vulkan-native"
         for scope in WINDOWS_VULKAN_SCOPES:
             name, report = f"vulkan-suite-{leg}-{scope}", f"shard-report-{leg}-{scope}"
@@ -299,6 +297,17 @@ class Campaign:
                      ["Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"],
                      [report, name], WINDOWS_RUNNER)
         self.job("all", f"{WINDOWS_RUNNER} / vulkan-native / full suite")
+        self.native_renderer(folder, leg, f"{WINDOWS_RUNNER} / vulkan-native", WINDOWS_RUNNER)
+
+    def native_renderer(self, folder, leg, base, runner):
+        parts = [""] if leg == STOCK_METAL else [part for part, _ in samples.SHARDS["NATIVE_RENDERER_PARTS"]]
+        for part in parts:
+            name = f"native-renderer-tests-{leg}" + (part and f"-{part}")
+            receipt = f"native-renderer-{leg.removeprefix('windows-')}.trx"
+            samples.native_trx(folder / name / receipt, f"{leg}-renderer", part)
+            self.job("all", f"{base}-native-renderer" + (part and f" / {part}"), ["Run test suite"], [name], runner)
+        if parts != [""]:
+            self.job("all", f"{base}-native-renderer / receipt")
 
     def stock_metal(self):
         folder = self.root / STOCK_METAL

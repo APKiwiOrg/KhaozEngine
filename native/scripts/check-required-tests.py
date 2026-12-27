@@ -6,6 +6,7 @@ from collections import Counter
 import hashlib
 import json
 from pathlib import Path
+import runpy
 import struct
 import sys
 import xml.etree.ElementTree as ET
@@ -260,24 +261,9 @@ PAIRED_RENDERER_CASES = {
     )
     for value in ("False", "True")
 }
-UNPORTED_NATIVE_RENDERER_SCENES = (
-    "Golden3D_AlphaOverlap",
-    "Golden3D_Beam_DepthInterleaved",
-    "Golden3D_Bloom",
-    "Golden3D_FilledOverlay",
-    "Golden3D_HdrEmissiveBloom",
-    "Golden3D_ParticlesFlipbook",
-    "Golden3D_ParticlesModern",
-    "Golden3D_TexturedBillboard_DepthInterleaved",
-)
 P1_NATIVE_RENDERER_ALTERNATES = {
     "Golden_AtmosphereOffMatchesExistingScene",
     "Golden3D_OutlineToggle_DoesNotFlip",
-}
-NATIVE_RENDERER_ROSTER_CASES = {
-    'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.UnportedSceneRefusesItsFirstRecord'
-    f'(name: "{name}")'
-    for name in UNPORTED_NATIVE_RENDERER_SCENES
 }
 P1_NATIVE_RENDERER_SCENES = {
     "DefaultPost_RendersUprightWithoutOutline",
@@ -315,7 +301,7 @@ P1_FRAME_CASES = {
     for enabled in ("True", "False")
 } | {
     f'KhaozEngine.Tests.Gpu.NativeRendererRosterTests.AssetGapRefusesItsFirstRecord(drawnAs: "{drawn_as}")'
-    for drawn_as in ("model", "bounded water", "silhouette", "outline", "skinned outline")
+    for drawn_as in ("model", "bounded water", "silhouette", "overlay", "outline", "skinned outline")
 }
 P1_RIGID_ROW_CASES = {
     'KhaozEngine.Tests.Gpu.NativeRendererPackedImageTests.RigidRowsMatchWhenSubmissionChangesBeforePrepare'
@@ -571,6 +557,9 @@ UPLOAD_CASES = {
 } | {
     UPLOAD_CLASS + f'UploadFixturesHoldOnNative(fixture: "{fixture}")'
     for fixture in ("water", "hidden roof", "focus moved", "handles", "foliage focus", "foliage wind")
+} | {
+    UPLOAD_CLASS + f"DirectTextureUploadPublishesTheRequestedMipChain(oneLevel: {one_level}, levels: {levels})"
+    for one_level, levels in ((False, 3), (True, 1))
 }
 MAP_UPLOAD_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererMapUploadTests."
 MAP_UPLOAD_CASES = {
@@ -697,6 +686,122 @@ P4_EFFECTS_CASES = {
 } | {
     EFFECTS_CLASS + f'DroppedLaterViewKeepsTheCrossfadeHistory(change: "{change}", droppedBefore: {frame})'
     for change, frame in (("bloom", 1), ("size", 2))
+}
+P7_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererDebugEffectsTests."
+P7_EFFECTS_CASES = {
+    P7_EFFECTS_CLASS + 'FillsMatchManagedAndGolden(fixture: "Golden3D_FilledOverlay")',
+} | {
+    P7_EFFECTS_CLASS + f'DebugEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_EFFECTS_CLASS + f'DebugQueuesFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_EFFECTS_CLASS + f'DebugFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("wire occlusion", "fill over grading")
+}
+P7_VERTEX_FAULT_CASES = {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedVertexEffectPreservesTheLastFrameAndRetries"
+    f'(effect: "{effect}", route: "{route}", fault: {fault}, creation: {creation})'
+    for effect, route, fault, creations in (
+        ("billboard", "first", 114, (1, 2, 3)), ("billboard", "first", 112, (1, 2)),
+        ("billboard", "first", 111, (1, 2)), ("billboard", "growth", 114, (1,)),
+        ("beam", "first", 114, (1, 2)), ("beam", "first", 112, (1,)),
+        ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
+        ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
+        ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+        ("overlay mesh", "first", 114, (1,)), ("overlay mesh", "first", 112, (1,)),
+        ("overlay mesh", "first", 111, (1,)), ("overlay mesh", "motion", 112, (1,)),
+        ("overlay mesh", "growth", 114, (1,)), ("overlay mesh", "growth", 111, (1,)),
+        ("textured billboard", "first", 114, (1, 2)), ("textured billboard", "first", 112, (1, 2)),
+        ("textured billboard", "first", 111, (1, 2)), ("textured billboard", "motion", 112, (1, 2)),
+        ("textured billboard", "growth", 114, (1,)),
+    )
+    for creation in creations
+}
+P7_VERTEX_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererVertexEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_AlphaOverlap", "scene3d_alpha_overlap"),
+                            ("Golden3D_Beam_DepthInterleaved", "scene3d_beam"), ("Golden3D_Bloom", "scene3d_bloom"))
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'VertexEffectsMatchManagedOnEveryOutput(route: "{route}")'
+    for route in ("ldr", "hdr and ambient occlusion", "msaa", "supersampled", "temporal upscale", "combined")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectsFollowTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view", "alpha basis")
+} | {
+    P7_VERTEX_EFFECTS_CLASS + f'EffectFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("display fog", "additive fog", "trail fog", "trail rendering", "textured fog",
+                    "fog horizon", "beam over temporal sky", "collision overlay", "textured billboards")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeRendererOverlayMeshTests.OverlaySlotsAndPixelsMatchManagedThroughGrowth"
+    f'(route: "{route}")'
+    for route in ("base", "msaa", "temporal")
+}
+P7_PARTICLE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererParticleTests."
+P7_EFFECTS_CASES |= {
+    P7_PARTICLE_CLASS + f'ParticlesMatchManagedAndGolden(fixture: "{fixture}", golden: "{golden}")'
+    for fixture, golden in (("Golden3D_ParticlesModern", "scene3d_particles_modern"),
+                            ("Golden3D_ParticlesFlipbook", "scene3d_particles_flipbook"),
+                            ("Golden3D_HdrEmissiveBloom", "scene3d_hdr_bloom"))
+} | {
+    P7_PARTICLE_CLASS + f'ParticleRunsAndUploadsMatchAcrossFrames(route: "{route}")'
+    for route in ("ldr", "msaa", "supersampled", "combined temporal")
+} | {
+    P7_PARTICLE_CLASS + f'ParticlesUseTheViewThatRecords(path: "{path}")'
+    for path in ("dropped", "refused", "second view")
+} | {
+    P7_PARTICLE_CLASS + f'ParticleFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("reactive", "history", "disocclusion", "far origin", "flipbook", "flat ground fade", "fog",
+                    "ghosting")
+}
+P7_TEXTURE_EFFECTS_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererTextureEffectsTests."
+P7_EFFECTS_CASES |= {
+    P7_TEXTURE_EFFECTS_CLASS + 'MeshMipPoliciesMatchManaged(sceneName: "mesh atlas and single level")',
+    P7_TEXTURE_EFFECTS_CLASS + 'TexturedBillboardsMatchManagedAndGolden(fixture: "Golden3D_TexturedBillboard_DepthInterleaved")',
+} | {
+    P7_TEXTURE_EFFECTS_CLASS + f'TexturedBillboardRunsMatchManagedAcrossFrames(route: "{route}")'
+    for route in ("msaa", "combined temporal")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedTextureUploadLeavesItsSlotAvailableForRetry(fault: 122)",
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
+    for path in ("idle", "prepared", "between frames")
+}
+P7_VERTEX_FAULT_CASES |= {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedParticleResourceKeepsTheRecordedFrame"
+    f"(growth: {growth}, fault: {fault}, creation: {creation})"
+    for growth, fault, creations in (
+        ("False", 114, (1, 2)), ("False", 112, (1,)), ("False", 111, (1,)),
+        ("False", 110, (1, 2)), ("True", 114, (1,)),
+    )
+    for creation in creations
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
+    for change in ("atlas", "motion", "resize")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.LiveBillboardAfterAStaleRunKeepsItsVertexOffset"
+    f"(blend: {blend})" for blend in ("Alpha", "Additive")
+} | {
+    f"KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
+    for cancel in ("False", "True")
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+    f'(call: "{call}", closeScene: {close})'
+    for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                        ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                        ("release", "False"), ("release", "True"))
+} | {
+    "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+    f"(oneMapIsNew: {new})" for new in ("False", "True")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+    for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+} | {
+    f'KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike(load: "{load}")'
+    for load in ("texture", "ground")
 }
 ATMOSPHERE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererAtmosphereTests."
 P4_ENVIRONMENT_CASES = {
@@ -1056,6 +1161,10 @@ REQUIRED = {
     },
     "managed": set(),
     "managed-tileworld": {
+        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
+          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
+        *(f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+          for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped")),
         "KhaozEngine.Tests.TileWorld.GroundMaterialSteepTests.The_validator_reports_when_a_steep_bands_portable_cosines_collapse",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_centre_uses_the_correctly_rounded_sine",
         "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
@@ -1517,6 +1626,11 @@ REQUIRED = {
         "KhaozEngine.Tests.Gpu.CandidateFrameBoundaryParityTests.IdlePresentLatchesCounterLossLikeTheControl",
     },
     "managed-gpu-render-faults": {
+        *(
+            "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests.CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt"
+            f"(renderer: {renderer}, disableTimestamps: {disabled})"
+            for renderer in ("Managed", "Native") for disabled in (False, True)
+        ),
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
         "RefusedTargetReplacementKeepsTheGenerationAndEndsTheCaptureSource(extent: 32)",
         "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.FailedFieldReplacementKeepsFullQuality(fault: 75)",
@@ -1668,6 +1782,16 @@ REQUIRED = {
             for frame, buffers, images, sets, pipelines in (
                 ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
         ),
+        *P7_VERTEX_FAULT_CASES,
+        *(
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
+            f'(stage: "{stage}", fault: {fault}, creation: {creation})'
+            for stage, fault, creation in (
+                ("depth vertex", 114, 1), ("depth uniform", 114, 2),
+                ("fill vertex", 114, 1), ("fill uniform", 114, 2),
+                ("depth pipeline", 112, 1), ("fill pipeline", 112, 1),
+                ("depth grown", 114, 1), ("fill grown", 114, 1))
+        ),
         *(
             "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
             f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
@@ -1788,8 +1912,11 @@ REQUIRED = {
                                              (111, 2, 2), (111, 3, 3), (114, 1, 1), (114, 2, 2))
         ),
         *(
-            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-            for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
+            f'KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests.ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+            f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+            for load, buffers, images, descriptors in (
+                ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
         ),
         *(
             "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -1932,20 +2059,45 @@ TIMESTAMP_CTESTS = {
     "gpu.Metal.MetalTimestampSubmissionRetainsARevokedPoolThroughCompletion",
 }
 
-NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER_CASES | P1_PACKED_IMAGE_CASES
+P9_RENDERER_CASES = {
+    *(f"KhaozEngine.Tests.Gpu.NativeRendererSettingsTests.SettingsDrawNativelyWithinThePairedPixelBar(row: {row})"
+      for row in range(56)),
+    "KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests.ALoadedAndEditedWorldDrawsWithoutStartingTileTracking"
+    "(width: 80, height: 56)",
+    *("KhaozEngine.Tests.Gpu.NativeRendererTimingTests."
+      f"NativeTimingMeasuresActiveGroupsAndPublishesOnlySuccessfulTimedViews(shadows: {shadows})"
+      for shadows in (False, True)),
+}
+
+READBACK_FIXTURE_CASES = {
+    f'KhaozEngine.Tests.Gpu.NativeRendererReadbackFixtureTests.ReadbackFixturesHoldOnNative(fixture: "{fixture}")'
+    for fixture in ("cascade store intent", "frustum culled caster", "hlod crossfade shadows", "prop crossfade shadows",
+                    "early culled casters", "compacted refit", "temporal counts", "cut shimmer", "cascade cut")
+}
+
+COMBINED_SCENE_CLASS = "KhaozEngine.Tests.Gpu.NativeRendererCombinedSceneTests."
+COMBINED_SCENE_CASES = {
+    COMBINED_SCENE_CLASS + f'EveryEffectOverWaterInFogMatchesManaged(route: "{route}")'
+    for route in ("ldr", "hdr", "msaa", "temporal", "far origin", "switching")
+} | {
+    COMBINED_SCENE_CLASS + f'TheVillageMatchesManagedAsItsCameraMoves(route: "{route}")'
+    for route in ("temporal", "msaa")
+}
+NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | P1_PACKED_IMAGE_CASES
                                   | P1_RIGID_ROW_CASES | P1_FRAME_CASES | P2_DIRECTIONAL_SHADOW_CASES | P4_OUTPUT_CASES | P4_POST_CASES
                                   | P2_POINT_LIGHT_CASES | P2_POINT_SHADOW_CASES | P3_DISSOLVE_CASES | COMBINED_RENDERER_CASES
                                   | P4_ENVIRONMENT_CASES | P2_MATERIAL_CASES | P2_DECAL_CASES | P2_OCCLUSION_CASES | P5_WATER_CASES
-                                  | P4_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
+                                  | P4_EFFECTS_CASES | P7_EFFECTS_CASES | P4_MOTION_CASES | SKINNED_FRAME_CASES | OPAQUE_SKIN_CASES | SKIN_MOTION_CASES | SKIN_SHADOW_CASES
                                   | HIGHLIGHT_CASES | CHARACTER_CASES | PROP_CASES | GROUND_CASES | DRAW_COUNT_CASES | INTERIOR_CASES
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
-                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
+                                  | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES | P9_RENDERER_CASES | COMBINED_SCENE_CASES | READBACK_FIXTURE_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
 REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
     "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
 }
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
+REQUIRED["windows-vulkan-native-renderer"] = REQUIRED["vulkan-native-renderer"]
 
 
 DRIVER_CTEST_PREFIXES = {
@@ -2220,6 +2372,11 @@ def check_tile_trace(root, side, counts, native):
     print("KETT " + json.dumps(record, separators=(",", ":")), flush=True)
 
 
+def native_renderer_planner():
+    """The matrix planner, which owns the parts of the Vulkan native renderer suite."""
+    return runpy.run_path(str(NATIVE.parent / "scripts/gpu-test-shards.py"))
+
+
 def ctest_passed(case):
     """Whether a case ran without a fault, or is one of those that may exit with their own skip code."""
     if any(case.find(fault) is not None for fault in ("failure", "error")):
@@ -2229,7 +2386,8 @@ def ctest_passed(case):
     return case.get("status") == "run"
 
 
-def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None):
+def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_cocoa=False, fault_part=None,
+                  native_part=None):
     if suite not in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         counters = root.find(".//{*}Counters")
         results = [(result.attrib["testName"], result.get("outcome") == "Passed")
@@ -2245,6 +2403,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     required = set(REQUIRED[suite])
     if fault_part is not None:
         required = required_rows_by_part(required)[fault_part]
+    if native_part is not None:
+        part_of = native_renderer_planner()["native_renderer_part"]
+        required = {case for case in required if part_of(case) == native_part}
     trace_side = "managed" if suite == "managed-worlddata" else None
     if suite in ("ctest", "ctest-gpu-abi", "ctest-gpu"):
         selected = domain_set(domains)
@@ -2271,6 +2432,9 @@ def check_results(root, suite, domains="", native=NATIVE, *, rid="", require_coc
     unexpected = sorted(counts.keys() - required) if fault_part is not None else []
     if unexpected:
         raise ValueError(f"Unexpected cases in renderer fault part {fault_part}: {unexpected}")
+    foreign = sorted(name for name in counts if part_of(name) != native_part) if native_part is not None else []
+    if foreign:
+        raise ValueError(f"Cases of another part in native renderer part {native_part}: {foreign}")
     if missing or failed or len(results) < len(required):
         raise ValueError(f"Missing or duplicated required cases: {missing}. Failed or skipped cases: {failed}")
     if trace_side:
@@ -2288,6 +2452,15 @@ def check_fault_artifacts(directory):
     )
 
 
+def check_native_artifacts(directory, suite):
+    leg = suite.removesuffix("-renderer")
+    return sum(
+        check_results(ET.parse(Path(directory) / f"native-renderer-tests-{leg}-{part}" /
+                               "native-renderer-vulkan-native.trx").getroot(), suite, native_part=part)
+        for part, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("results")
@@ -2297,9 +2470,16 @@ def main():
     parser.add_argument("--rid", default="", help="runtime identifier that produced the CTest receipt")
     parser.add_argument("--fault-part", choices=(*FAULT_PARTS, "all"),
                         help="renderer fault part, or all when results is the artifact directory")
+    parser.add_argument("--native-part", help="Vulkan native renderer part, or all when results is the artifact directory")
     args = parser.parse_args()
     if args.fault_part and args.suite != RENDER_FAULT_SUITE:
         parser.error(f"--fault-part requires the {RENDER_FAULT_SUITE} suite")
+    if args.native_part:
+        if not args.suite.endswith("vulkan-native-renderer"):
+            parser.error("--native-part requires a Vulkan native renderer suite")
+        parts = [name for name, _ in native_renderer_planner()["NATIVE_RENDERER_PARTS"]]
+        if args.native_part not in (*parts, "all"):
+            parser.error(f"--native-part takes {', '.join(parts)} or all")
     if args.domains and args.suite not in ("ctest", "ctest-gpu"):
         parser.error("--domains requires the ctest or ctest-gpu suite")
     if args.rid and args.suite != "ctest":
@@ -2309,9 +2489,12 @@ def main():
     try:
         if args.fault_part == "all":
             count = check_fault_artifacts(args.results)
+        elif args.native_part == "all":
+            count = check_native_artifacts(args.results, args.suite)
         else:
-            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains,
-                                  rid=args.rid, require_cocoa=args.require_cocoa, fault_part=args.fault_part)
+            count = check_results(ET.parse(args.results).getroot(), args.suite, args.domains, rid=args.rid,
+                                  require_cocoa=args.require_cocoa, fault_part=args.fault_part,
+                                  native_part=args.native_part)
     except (OSError, ET.ParseError, KeyError, ValueError) as error:
         parser.exit(1, f"Native test gate refused: {error}\n")
     print(f"Verified {count} passing {args.suite} cases, including all required cases")

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../common/base64.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -14,6 +16,7 @@ class FpScope;
 namespace khaoz::worlddata::json {
 
 enum class line_ending : std::uint8_t { lf, crlf };
+enum class base64_form : std::uint8_t { byte_array, string };
 
 struct writer_options {
     bool indented = false;
@@ -42,6 +45,8 @@ class writer {
     void value(std::uint64_t number);
     void value(float number);
     void value(double number);
+    /// Writes Base64 in the byte-array or string form used by System.Text.Json.
+    void base64_value(byte_span bytes, base64_form form = base64_form::byte_array);
 
   private:
     writer(const fp::FpScope& document_fp, writer_options options) noexcept;

@@ -254,7 +254,7 @@ internal sealed class AttachmentAssetHarness : IDisposable
     internal AttachmentAssetHarness(IGpuDevice? device = null)
     {
         _device = device ?? new FakeGpuDevice();
-        Scene = new Scene3D(_device, new GpuOutputDescription(null, [GpuPixelFormat.R8G8B8A8UNorm]));
+        Scene = new Scene3D(_device, new GpuOutputDescription(null, [GpuPixelFormat.R8G8B8A8UNorm]), renderer: RendererKind.Managed);
     }
     internal void DrainRetired()
     {

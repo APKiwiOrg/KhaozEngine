@@ -56,7 +56,7 @@ internal static class TileNativeRefusal
         };
     }
 
-    private static unsafe string ReadField(ulong token)
+    internal static unsafe string ReadField(ulong token)
     {
         uint count;
         if (khaoz_tiles_read_refusal(token, null, 0, &count) != (int)KHAOZ_ERROR_INSUFFICIENT_CAPACITY || count <= 12)
@@ -74,6 +74,6 @@ internal static class TileNativeRefusal
         return new UTF8Encoding(false, true).GetString(data.AsSpan(12));
     }
 
-    private static bool Has(in khaoz_tiles_refusal value, khaoz_tiles_scalar_presence flag) =>
+    internal static bool Has(in khaoz_tiles_refusal value, khaoz_tiles_scalar_presence flag) =>
         (value.scalar_presence & (ulong)flag) != 0;
 }

@@ -456,6 +456,11 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_prepare_results.rigid_instance_count),
                  nameof(khaoz_render_prepare_results.drawn_skinned_count),
                  nameof(khaoz_render_prepare_results.culled_skinned_count)]);
+            CheckNativeLayout<khaoz_render_pass_timings>(native, ref member,
+                [nameof(khaoz_render_pass_timings.shadow_depth_ns),
+                 nameof(khaoz_render_pass_timings.model_ns),
+                 nameof(khaoz_render_pass_timings.transparents_ns),
+                 nameof(khaoz_render_pass_timings.post_ns)]);
             CheckNativeLayout<khaoz_render_record_results>(native, ref member,
                 [nameof(khaoz_render_record_results.recorded_pass_count),
                  nameof(khaoz_render_record_results.recorded_draw_count),
@@ -469,7 +474,8 @@ public sealed partial class NativeLoaderTests
                  nameof(khaoz_render_record_results.skinned_triangle_count),
                  nameof(khaoz_render_record_results.drawn_skinned_instance_count),
                  nameof(khaoz_render_record_results.skinned_upload_bytes),
-                 nameof(khaoz_render_record_results.skinned_stream_upload_bytes)]);
+                 nameof(khaoz_render_record_results.skinned_stream_upload_bytes),
+                 nameof(khaoz_render_record_results.pass_timings)]);
             CheckNativeLayout<khaoz_render_program_key>(native, ref member,
                 [nameof(khaoz_render_program_key.id), nameof(khaoz_render_program_key.variant),
                  nameof(khaoz_render_program_key.id_bytes), nameof(khaoz_render_program_key.variant_bytes)]);

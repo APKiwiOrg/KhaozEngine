@@ -28,7 +28,7 @@ public sealed class TileWorldMaterialResidencyTests
             MaterialGlbFixture.Write(kit, piece + ".glb",
                 new MaterialBuilder("oak").WithBaseColor(new SharpGLTF.Memory.MemoryImage(oak)), satelliteNames: ["oak.png"]);
         using var device = new FakeGpuDevice();
-        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new GpuOutputDescription(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         int textures = scene.LiveTextureCount;
 
         var view = new TileWorldView(new Scene3DTileWorldScene(scene), TileRenderTestData.GreyboxWorld(),

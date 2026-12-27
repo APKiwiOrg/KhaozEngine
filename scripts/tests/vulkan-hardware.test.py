@@ -1117,6 +1117,12 @@ class MachineTests(unittest.TestCase):
             env = environment(self.bundle, self.bundle.runs[0], HARDWARE)
         self.assertFalse({"KE_UPDATE_GOLDENS", "KE_VULKAN_GOLDEN_RECORD"} & set(env))
 
+    def test_golden_runs_record_and_compare_with_the_managed_renderer(self):
+        for golden in ("record", "compare"):
+            with self.subTest(golden=golden), patch.dict("os.environ", {"KE_RENDERER": "native"}):
+                env = environment(self.bundle, replace(self.bundle.runs[0], golden=golden), HARDWARE)
+            self.assertEqual("managed", env["KE_RENDERER"])
+
 
 class MemoryTests(unittest.TestCase):
     def run_beside(self, free_mb, sleep, **options):

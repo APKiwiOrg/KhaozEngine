@@ -19,6 +19,7 @@ sys.path[:0] = [str(SCRIPTS), str(SCRIPTS.parent / "native/probes/window-system"
 import packed_gpu_gate
 from packed_gpu_gate import collect, required_rows
 from packed_gpu_gate_campaign import Campaign, KIT
+import packed_gpu_gate_samples as samples
 from packed_gpu_refusals import refusal
 from packed_gpu_gate_distribution import cell, showcase, vulkan_pair
 from packed_gpu_gate_cells import cells, opened, player, probes, write
@@ -120,9 +121,11 @@ class ReceiptTests(unittest.TestCase):
             self.assertTrue(differential["approved_provider_skips"])
         self.assertEqual("passed", result["rows"]["desktop-packed/goldens"]["counts"]["verdict"])
         self.assertTrue(result["rows"]["desktop-packed/showcase"]["player_sha256"])
-        for api in ("vulkan", "metal"):
-            self.assertGreater(result["rows"][f"all/{api}/native-renderer/suite"]["required_results"]
-                               [f"native-renderer-{api}-native.trx"], 0)
+        required = samples.REQUIRED["REQUIRED"]
+        for api in ("vulkan", "windows-vulkan", "metal"):
+            receipts = [row["required_results"] for key, row in result["rows"].items()
+                        if key.startswith(f"all/{api}/native-renderer/") and not key.endswith("/summary")]
+            self.assertEqual(len(required[f"{api}-native-renderer"]), sum(sum(cases.values()) for cases in receipts))
         stock = result["rows"]["metal-native/render-2"]
         self.assertGreater(stock["counts"]["passed"], 0)
         self.assertEqual(result["rows"]["all/metal/candidate/render-2"]["candidate_window_contracts"],

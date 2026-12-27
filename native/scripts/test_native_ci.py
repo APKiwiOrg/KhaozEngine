@@ -57,6 +57,12 @@ TILEWORLD_TRIG_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileCollisionBoxPlacementTests.A_non_cardinal_box_orientation_uses_the_correctly_rounded_half_angle",
     "KhaozEngine.Tests.TileWorld.TileObjectPlacementTests.Local_to_world_uses_the_correctly_rounded_yaw_basis",
 )
+TILEWORLD_JUDGE_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldJudgeTests.Every_save_leaves_the_files_that_the_frozen_engine_leaves(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
+TILEWORLD_WRITER_NAMES = tuple(
+    f'KhaozEngine.Tests.TileWorld.Saves.SavedWorldWriterTests.Native_code_writes_every_file_that_a_save_writes(group: "{group}")'
+    for group in ("base", "edits", "saving", "order", "rare", "editing", "walks", "prefabs", "refused", "stopped"))
 RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.A_band_collapsed_by_portable_cosine_is_refused",
     "KhaozEngine.Tests.Render3D.TileGroundSteepShadingTests.Triplanar_and_steep_band_pack_portable_cosines",
@@ -88,6 +94,27 @@ def renderer_fault_rows():
     for part in RENDER_FAULT_PARTS:
         emitted = subprocess.check_output([sys.executable, "-B", planner, "fault-filter", part], text=True)
         selected = parse_filter(emitted.strip())
+        rows[part] = sorted(row for row in required if selected(row.split("(", 1)[0]))
+    return rows
+
+
+def renderer_part_rows(suite):
+    """The required cases each part's vstest filter selects, on top of the unsplit selection."""
+    planner = str(SCRIPTS.parents[1] / "scripts/gpu-test-shards.py")
+    plan = runpy.run_path(planner)
+
+    def emitted(*part):
+        command = [sys.executable, "-B", planner, "native-renderer-filter", "vulkan-native", *part]
+        return subprocess.check_output(command, text=True).strip()
+
+    selection = f"&({emitted()})"
+    required = REQUIRED_TEST_GATE["REQUIRED"][suite]
+    rows = {}
+    for part, _ in plan["NATIVE_RENDERER_PARTS"]:
+        text = emitted(part)
+        if not text.endswith(selection):
+            raise AssertionError(f"Part {part} does not keep the renderer selection")
+        selected = plan["parse_filter"](text.removesuffix(selection))
         rows[part] = sorted(row for row in required if selected(row.split("(", 1)[0]))
     return rows
 
@@ -674,10 +701,29 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             "NativeRendererPackedImageTests.PreparedImagesMatchManagedUploads")
         scissor_handoff = ("KhaozEngine.Tests.Gpu.NativeSceneRecordingScissorTests."
                            "ManagedScissorAfterNativeSceneUsesTheReboundTarget(extent: 16)")
-        for suite, expected_count in (("metal-native-renderer", 976), ("vulkan-native-renderer", 977)):
+        settings_parity = ("KhaozEngine.Tests.Gpu.NativeRendererSettingsTests."
+                           "SettingsDrawNativelyWithinThePairedPixelBar(row: 32)")
+        temporal_settings_parity = settings_parity.replace("row: 32", "row: 55")
+        tile_tracking = ("KhaozEngine.Tests.Gpu.NativeRendererTileTrackingTests."
+                         "ALoadedAndEditedWorldDrawsWithoutStartingTileTracking(width: 80, height: 56)")
+        for suite, expected_count in (("metal-native-renderer", 1106), ("vulkan-native-renderer", 1107),
+                                      ("windows-vulkan-native-renderer", 1107)):
             with self.subTest(suite=suite):
                 cases = sorted(REQUIRED_TEST_GATE["REQUIRED"][suite])
                 self.assertIn(scissor_handoff, cases)
+                self.assertEqual(sum("NativeRendererVertexEffectsTests." in case for case in cases), 22)
+                self.assertEqual(sum("NativeRendererParticleTests." in case for case in cases), 18)
+                for contract in (settings_parity, temporal_settings_parity, tile_tracking):
+                    self.assertTrue(contract in cases, contract)
+                    with self.subTest(contract=contract), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results(suite, [name for name in cases if name != contract]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases + [settings_parity]), suite)
+                with self.assertRaises(ValueError):
+                    CHECK_RESULTS(results(suite, cases, skipped=settings_parity), suite)
+                for effect in REQUIRED_TEST_GATE["P7_EFFECTS_CASES"]:
+                    with self.subTest(effect=effect), self.assertRaises(ValueError):
+                        CHECK_RESULTS(results(suite, [name for name in cases if name != effect]), suite)
                 self.assertEqual(len(cases), expected_count)
                 self.assertIn(default, cases)
                 self.assertIn(alternate, cases)
@@ -699,6 +745,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
     def test_renderer_fault_receipt_requires_each_scenario(self):
         suite = "managed-gpu-render-faults"
         cases = [
+            *(
+                "KhaozEngine.Tests.Gpu.Render3DSnapshotBackendGpuTests."
+                f"CaptureReportsOptInGpuTimeWhenTheDeviceCanSupplyIt(renderer: {renderer}, disableTimestamps: {disabled})"
+                for renderer in ("Managed", "Native") for disabled in (False, True)
+            ),
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
             "RefusedMaterialSamplerKeepsBothReceiverSetsUntilRequestChanges(requested: 4)",
             "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
@@ -720,8 +771,11 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeShadowAtlasFaultTests."
-                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry(load: "{load}", buffers: {buffers})'
-                for load, buffers in (("load", 4), ("view", 2), ("displaced view", 4), ("prop", 26), ("ground", 8), ("splat", 8))
+                f'ARefusedLoadLeavesNothingBehindAndLoadsOnARetry'
+                f'(load: "{load}", buffers: {buffers}, images: {images}, descriptors: {descriptors})'
+                for load, buffers, images, descriptors in (
+                    ("load", 2, False, True), ("view", 1, False, False), ("displaced view", 2, False, False),
+                    ("prop", 13, True, True), ("ground", 4, True, True), ("splat", 4, True, True))
             ),
             *(
                 "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
@@ -912,6 +966,39 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                     ("first", 3, 7, 7, 4), ("grown", 2, 0, 3, 0), ("another group", 1, 0, 2, 0))
             ),
             *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedVertexEffectPreservesTheLastFrameAndRetries"
+                f'(effect: "{effect}", route: "{route}", fault: {fault}, creation: {creation})'
+                for effect, route, fault, creations in (
+                ("billboard", "first", 114, (1, 2, 3)), ("billboard", "first", 112, (1, 2)),
+                ("billboard", "first", 111, (1, 2)), ("billboard", "growth", 114, (1,)),
+                ("beam", "first", 114, (1, 2)), ("beam", "first", 112, (1,)),
+                ("beam", "first", 111, (1,)), ("beam", "motion", 112, (1,)), ("beam", "growth", 114, (1,)),
+                ("trail", "first", 114, (1, 2, 3)), ("trail", "first", 112, (1, 2)),
+                ("trail", "first", 111, (1, 2)), ("trail", "motion", 112, (1, 2)), ("trail", "growth", 114, (1,)),
+                ("overlay mesh", "first", 114, (1,)), ("overlay mesh", "first", 112, (1,)),
+                ("overlay mesh", "first", 111, (1,)), ("overlay mesh", "motion", 112, (1,)),
+                ("overlay mesh", "growth", 114, (1,)), ("overlay mesh", "growth", 111, (1,)),
+                ("textured billboard", "first", 114, (1, 2)), ("textured billboard", "first", 112, (1, 2)),
+                ("textured billboard", "first", 111, (1, 2)), ("textured billboard", "motion", 112, (1, 2)),
+                ("textured billboard", "growth", 114, (1,)),
+                )
+                for creation in creations
+            ),
+            "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedTextureUploadLeavesItsSlotAvailableForRetry(fault: 122)",
+            *(
+                f'KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.UnpublishedBillboardTextureLeavesItsSets(path: "{path}")'
+                for path in ("idle", "prepared", "between frames")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedDebugEffectKeepsTheRecordedFrameAndRetries"
+                f'(stage: "{stage}", fault: {fault}, creation: {creation})'
+                for stage, fault, creation in (
+                    ("depth vertex", 114, 1), ("depth uniform", 114, 2),
+                    ("fill vertex", 114, 1), ("fill uniform", 114, 2),
+                    ("depth pipeline", 112, 1), ("fill pipeline", 112, 1),
+                    ("depth grown", 114, 1), ("fill grown", 114, 1))
+            ),
+            *(
                 "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
                 f'ARefusedInteriorFieldKeepsTheRecordedCutAndTheRetryDraws(field: "{field}")' for field in ("first", "replaced")
             ),
@@ -1029,6 +1116,48 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                                  "transient_faces", "base_frame_faces", "resize_dynamic", "resize_warm",
                                  "resize_static", "skipped_disable", "shrink_transient", "resize_reserve",
                                  "transient_mixed", "shrink_base", "reshape_transient", "skipped_reshape")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests.RefusedParticleResourceKeepsTheRecordedFrame"
+                f"(growth: {growth}, fault: {fault}, creation: {creation})"
+                for growth, fault, creation in (("False", 114, 1), ("False", 114, 2), ("False", 112, 1),
+                                                ("False", 111, 1), ("False", 110, 1), ("False", 110, 2),
+                                                ("True", 114, 1))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f'IdleParticlePassDropsSetsForRetiredInputs(change: "{change}")'
+                for change in ("atlas", "motion", "resize")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeScreenEffectsFaultTests."
+                f"LiveBillboardAfterAStaleRunKeepsItsVertexOffset(blend: {blend})"
+                for blend in ("Alpha", "Additive")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f"BillboardSetLeavesWithTheSharedAlbedoReservation(cancelFirst: {cancel})"
+                for cancel in ("False", "True")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.RefusedUploadCallLeavesItsOwnerToRepeatIt"
+                f'(call: "{call}", closeScene: {close})'
+                for call, close in (("advance", "False"), ("dispose", "False"), ("dispose", "True"),
+                                    ("prepare", "False"), ("prepare", "True"), ("describe", "False"),
+                                    ("release", "False"), ("release", "True"))
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.SurfaceMapsRefusedOffTheOwnerThreadTakeNoReference"
+                f"(oneMapIsNew: {new})" for new in ("False", "True")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests."
+                f'RefusedUnloadLeavesItsHolderToRepeatIt(holder: "{holder}")'
+                for holder in ("shared", "limb", "lease", "skinned lease", "cache")
+            ),
+            *(
+                "KhaozEngine.Tests.Gpu.NativeResidencyFaultTests.ALostDeviceRefusesATextureAndAGroundLoadAlike"
+                f'(load: "{load}")' for load in ("texture", "ground")
             ),
             "KhaozEngine.Tests.Gpu.NativeAtmosphereFaultTests."
             "LutCopiesKeepDeviceRefusalsAndLeaveMetadataAvailable(loseDevice: False)",
@@ -1306,10 +1435,10 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         with self.assertRaises(ValueError):
             REQUIRED_TEST_GATE["tile_products"](header, ())
 
-    def test_portable_trig_witnesses_must_appear_in_the_registered_project_results(self):
+    def test_named_witnesses_must_appear_in_the_registered_project_results(self):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
         cases_by_project = {
-            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES,
+            "KhaozEngine.TileWorld.Tests/KhaozEngine.TileWorld.Tests.csproj": TILEWORLD_TRIG_NAMES + TILEWORLD_JUDGE_NAMES + TILEWORLD_WRITER_NAMES,
             "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj": RENDER_STEEP_NAMES,
         }
 
@@ -1564,6 +1693,43 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
             with self.subTest(label=label):
                 with self.assertRaises(ValueError):
                     CHECK_RESULTS(results(RENDER_FAULT_SUITE, names, skipped), RENDER_FAULT_SUITE, fault_part=part)
+
+    def test_native_renderer_parts_take_each_required_case_once(self):
+        for suite in ("vulkan-native-renderer", "windows-vulkan-native-renderer"):
+            with self.subTest(suite=suite):
+                rows = renderer_part_rows(suite)
+                self.assertEqual(Counter(REQUIRED_TEST_GATE["REQUIRED"][suite]),
+                                 Counter(row for part in rows.values() for row in part))
+
+    def test_native_renderer_receipt_job_fails_a_case_in_no_part_or_two_and_a_missing_receipt(self):
+        root = SCRIPTS.parents[1]
+        workflow = (root / ".github/workflows/cross-platform-gpu.yml").read_text(encoding="utf-8")
+        upload = workflow.split("- name: Upload native renderer test results\n", 1)[1].split("\n      - ", 1)[0]
+        artifact = upload.split("          name: ", 1)[1].split("\n", 1)[0]
+        verdict = self.workflow_job(workflow, "gpu-native-renderer-receipt")
+        self.assertIn("pattern: native-renderer-tests-${{ matrix.leg }}-*", verdict)
+        command = textwrap.dedent(verdict.split("        run: |\n", 1)[1])
+        suite = "windows-vulkan-native-renderer"
+        rows = renderer_part_rows(suite)
+        first, second = list(rows)[:2]
+        for label, changed, status in (
+            ("complete", {}, 0),
+            ("a case in no part", {first: rows[first][1:]}, 1),
+            ("a case in two parts", {second: [*rows[second], rows[first][0]]}, 1),
+            ("a missing receipt", {first: None}, 1),
+        ):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as directory:
+                (Path(directory) / "native").symlink_to(root / "native")
+                for part, names in {**rows, **changed}.items():
+                    if names is None:
+                        continue
+                    name = artifact.replace("${{ matrix.leg }}", "windows-vulkan-native")
+                    folder = Path(directory) / "native-renderer" / name.replace("${{ env.SHARD_SUFFIX }}", f"-{part}")
+                    folder.mkdir(parents=True)
+                    ET.ElementTree(results(suite, names)).write(folder / "native-renderer-vulkan-native.trx")
+                run = subprocess.run(["bash", "-e", "-c", command], cwd=directory, capture_output=True, text=True,
+                                     env={**os.environ, "LEG": "windows-vulkan-native"})
+                self.assertEqual(status, run.returncode, run.stderr)
 
     def test_ci_passed_requires_three_nonempty_successful_renderer_fault_parts(self):
         workflow = WORKFLOW.read_text(encoding="utf-8")

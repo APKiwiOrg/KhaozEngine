@@ -51,6 +51,8 @@ public sealed partial class Scene3D
         double displacement = Math.Sqrt(maxDistanceSquared);
         MeshBounds bounds = BoundsWithSkinnedViewDisplacement(in entry.Bounds, displacement);
         var viewMesh = new SkinnedGltfMesh(vertices, indices.ToArray(), mesh.InverseBind, mesh.RestPose, mesh.Skeleton);
+        if (_nativeRenderer is not null)
+            return StoreSkinnedView(source, entry, viewMesh, null, null, in bounds, displacement);
         IGpuBuffer vertexBuffer = UploadDisplacedViewBuffer(vertices, SkinnedVertex.SizeInBytes, GpuBufferUsage.VertexBuffer);
         IGpuBuffer? indexBuffer = null;
         try

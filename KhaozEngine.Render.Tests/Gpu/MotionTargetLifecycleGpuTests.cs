@@ -28,7 +28,7 @@ public sealed class MotionTargetLifecycleGpuTests
                 GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             _framebuffer = f.CreateFramebuffer(null, _target);
             _commands = f.CreateCommandList();
-            Scene = new Scene3D(_gpu.GpuDevice, _framebuffer.Outputs);
+            Scene = new Scene3D(_gpu.GpuDevice, _framebuffer.Outputs, renderer: RendererKind.Managed);
             Scene.Post.UseSmoothPreset();
             Scene.Post.RenderWidth = W;
             Scene.Post.RenderHeight = H;

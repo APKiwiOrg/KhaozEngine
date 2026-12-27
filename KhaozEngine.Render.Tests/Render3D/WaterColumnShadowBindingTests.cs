@@ -21,7 +21,7 @@ public sealed class WaterColumnShadowBindingTests
     {
         using var device = new FakeGpuDevice();
         var factory = (FakeGpuResourceFactory)device.Factory;
-        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+        using var scene = new Scene3D(device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
         if (clipmap)
         {
             scene.Post.Water.GridMode = WaterGridMode.Clipmap;
@@ -91,7 +91,7 @@ public sealed class WaterColumnShadowBindingTests
                 Mode = ShadowMode.ShadowMap,
                 ShadowMapResolution = 256,
                 ShadowCascadeCount = 2,
-            });
+            }, renderer: RendererKind.Managed);
             Scene.Post.Water.SwellAmplitude = 0f;
             Scene.Post.Water.WaterColumnLight = true;
             var field = Scene.LoadWaterOpticsField(new WaterOpticsField(2, 2, [4f, 4f, 4f, 4f]));

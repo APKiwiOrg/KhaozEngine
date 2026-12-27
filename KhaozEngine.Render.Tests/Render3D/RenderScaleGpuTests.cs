@@ -22,7 +22,7 @@ namespace KhaozEngine.Tests.Render3D
                 W, H, GpuPixelFormat.R8G8B8A8UNorm, GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             using IGpuFramebuffer finalFB = f.CreateFramebuffer(null, finalTex);
 
-            using var scene = new Scene3D(gd, finalFB.Outputs);
+            using var scene = new Scene3D(gd, finalFB.Outputs, renderer: RendererKind.Managed);
             using IGpuCommandList cl = f.CreateCommandList();
 
             // FixedInternal (default): a large viewport must NOT change the fixed 1600x900 target.

@@ -119,8 +119,7 @@ def matrix():
                           ("Validate the Vulkan suite receipt", "Run the golden and compute suite under synchronisation validation"), runner)
             yield Row("all", f"{key}/summary", f"{base} / full suite", rid, provider, "census")
         if api != "direct3d11":
-            yield Row("all", f"{api}/native-renderer/suite", f"{label} / {backend}-native-renderer", rid, "candidate", tier,
-                      (f"native-renderer-tests-{backend}",), ("Run test suite",), runner)
+            yield from native_renderer(backend, f"{label} / {backend}", rid, tier, runner)
     leg, runner = SHARDS["WINDOWS_VULKAN"], RUNNERS["win-x64"]
     base = f"{runner} / vulkan-native"
     for scope in SHARDS["shards"](leg):
@@ -128,8 +127,21 @@ def matrix():
                   (f"shard-report-{leg}-{scope}", f"vulkan-suite-{leg}-{scope}"),
                   ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
     yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
+    yield from native_renderer(leg, base, "win-x64", "strict", runner)
     yield Row("all", "fxc", f"{runner} / FXC shader validation", "win-x64", tier="FXC",
               steps=("Shader FXC validation and Vortice struct sizes (no device)",), runner=runner)
+
+
+def native_renderer(leg, base, rid, tier, runner):
+    key, base = f"{leg.removesuffix('-native')}/native-renderer", f"{base}-native-renderer"
+    if leg == STOCK_METAL:
+        yield Row("all", f"{key}/suite", base, rid, "candidate", tier,
+                  (f"native-renderer-tests-{leg}",), ("Run test suite",), runner)
+        return
+    for part, _ in SHARDS["NATIVE_RENDERER_PARTS"]:
+        yield Row("all", f"{key}/{part}", f"{base} / {part}", rid, "candidate", tier,
+                  (f"native-renderer-tests-{leg}-{part}",), ("Run test suite",), runner)
+    yield Row("all", f"{key}/summary", f"{base} / receipt", rid, "candidate", "census")
 
 
 def stock_metal():

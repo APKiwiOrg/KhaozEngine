@@ -33,7 +33,7 @@ public sealed class WaterVolumeUploadTests
 
         internal Host()
         {
-            Scene = new Scene3D(Device, new(null, GpuPixelFormat.R8G8B8A8UNorm));
+            Scene = new Scene3D(Device, new(null, GpuPixelFormat.R8G8B8A8UNorm), renderer: RendererKind.Managed);
             Scene.Post.Starfield = false;
             Scene.Post.Water.SwellAmplitude = 0f;
             Scene.RenderOrigin = Vector3.Zero;

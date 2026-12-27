@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Imaging;
+using KhaozEngine.Gpu;
 using KhaozEngine.Render3D;
 using KhaozEngine.Render3D.Internal;
 
@@ -32,7 +33,7 @@ public sealed class TemporalShadowLagScene : IDisposable
         _gate = gate;
         if (_fixture is null)
         {
-            _fixture = new TemporalFixture(w, h);
+            _fixture = new TemporalFixture(w, h, renderer: RendererKind.Managed);
             _fixture.Scene.InstallTemporalResolveForTests((role, usesVisibility) =>
                 TemporalDetailFixturePrograms.GateChoice(role, usesVisibility, _gate));
         }

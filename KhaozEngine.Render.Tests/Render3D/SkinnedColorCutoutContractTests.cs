@@ -133,7 +133,7 @@ public sealed class SkinnedColorCutoutContractTests
                 32, 24, GpuPixelFormat.R8G8B8A8UNorm,
                 GpuTextureUsage.RenderTarget | GpuTextureUsage.Sampled));
             Target = device.Factory.CreateFramebuffer(null, _targetTexture);
-            Scene = new Scene3D(device, Target.Outputs);
+            Scene = new Scene3D(device, Target.Outputs, renderer: RendererKind.Managed);
             Scene.UseGpuSkinning = gpu;
             Scene.Post.Starfield = false;
             Scene.Post.Quality.Shadows.Mode = shadows ? ShadowMode.ShadowMap : ShadowMode.Off;

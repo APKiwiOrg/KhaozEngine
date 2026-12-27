@@ -591,15 +591,15 @@ device, so it can prove the manifest, loaded driver DLL and active validation la
 discovery refuses. The same session then runs the [matched AppWindow comparison](../docs/CROSS-PLATFORM.md#vulkan-window-system-qualification)
 on the Silk host and on the engine's SDL host. Both C++ probes link the provisioned SDL3. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`, so it needs a library with the platform domain. The verified stage
-has it, and a job without a stage builds one with the GPU and platform domains for diagnostics.
+has it, and a job without a stage builds one with the GPU, platform and render domains for diagnostics.
 Each Linux session also runs one C++ AppWindow pass through `khaoz_gpu_wait_fixture` with
 `KE_GPU_FIXTURE_NO_PRESENT_FENCES=1`. The fixture forwards to the pinned driver and hides the surface and swapchain
 maintenance extensions and their feature. The pass resizes, enters borderless fullscreen, returns and closes under
 synchronization validation, and `present_idle.py` requires its receipt to name the present queue idle route. It proves
 that route alone and never counts towards a profile. Windows has no such pass, because the fixture is POSIX only.
-Profile qualification requires both native probes and the application comparison against the verified Product CI RID
-part. The Windows profiles also require the loader witness under the same registration, and the log of each AppWindow
-process must name the pinned manifest. Every pinned profile must qualify.
+Profile qualification requires both native probes, the application comparison and on lavapipe the scene comparison
+against the verified Product CI RID part. The Windows profiles also require the loader witness under the same registration, and the
+log of each AppWindow process must name the pinned manifest. Every pinned profile must qualify.
 The artifacts include both provider receipts of each host and the expected run record. Replay with `compare_receipts.py`
 and pass the profile, window kind, managed receipt, candidate receipt and expected run record in that order, then
 `--host silk` or `--host sdl` for the host they ran on. The receipts of the
@@ -1138,6 +1138,12 @@ The native packet registry defines accepted kinds and their shapes. The managed 
 the version 1 blocks in wire order.
 The fixed-width feature set uses bit `n - 1` for feature id `n`.
 
+Pass `KHAOZ_RENDER_RECORD_MEASURE_PASS_TIMINGS` to opt in to CPU timings on `khaoz_render_record`.
+`pass_timings` returns nanoseconds for the shadow depth, model, transparents and post groups.
+Each group includes the preparation and recording of its active passes. The results exclude record
+admission, frame target allocation and publication. With the flag clear the recorder reads no clock
+and these fields are zero. The flag sits outside the prepared packet and its digest.
+
 Frames with point lights supply the submission-ordered 104-byte light rows (kind 12) and the
 184-byte cluster view (kind 13). An explicit PointLights (16) requirement needs a nonempty light
 stream. Anchored positions and exclusion bounds stay local to signed integer anchors. The cluster
@@ -1389,7 +1395,7 @@ that the device can record. Such a view records in this order after the opaque p
 1. Blob shadows, the two ambient occlusion draws, then the background. A view that does not resolve draws
    its background after the depth and normal resolve instead.
 2. The opaque copy of scene color, which holds the occluded scene and the background but no ground decal.
-3. Ground decals and the distortion field.
+3. Textured billboards, beams, trails, overlay meshes and silhouettes, followed by ground decals, water, depth-tested debug lines and the distortion field.
 4. With an outline, the outlined scene color and the outlined opaque copy, into the two scene pings.
 5. The resolve. The split entry prepares at the internal size into four images and the next previous
    depth, then accumulates at display size. The fused entry resolves in one pass and then stores depth.
@@ -1420,6 +1426,86 @@ with `counts_requested`, out of 9216, and the frame index they belong to. The st
 record, so later records without a request leave the counts readable. Reading them waits for the GPU.
 Submit the list that sampled them first, and read them before the next record with a request, which
 overwrites the image.
+
+Display fills (block 40, feature 29) and depth-tested lines (block 41, feature 30) carry
+28-byte render-relative vertices in submission order. Fills require complete triangles and
+depth lines require complete pairs. Prepared images 60 and 61 return those vertex bytes.
+The effects ranges are blocks 40 to 59, prepared images 60 to 87, recorded diagnostics
+40 to 63 and render or asset refusal reasons 80 to 97.
+Empty queues omit their blocks and draws. Depth lines use the jittered matrix and the
+internal colour and depth targets after water, before the colour resolve. They test depth
+with less-or-equal and leave it intact. Fills draw on the host with the unjittered matrix
+before the display lines. Both use the alpha-blended `effects.line` shader.
+
+Display and textured billboards, beams, trails and overlay meshes require the 160-byte effect settings in block 42. Supply the
+raw camera forward of the current view. Supply the saved display billboard right and up with
+the valid flag once the first additive submission or the first recorded billboard view sets
+that basis. The caller keeps it across views until the next Begin. Set reserved lanes to zero.
+
+Display billboards (feature 22) use 48-byte rows in block 43. Rows carry absolute centres, half-size in world units, tint and blend (0 alpha, 1 additive). Additive sprites
+draw in submission order, then alpha sprites draw far to near using absolute camera depth.
+Equal depths keep submission order. NaN depths sort first. The camera basis stays fixed across
+views after its first use in a Begin, including when an additive submission captures it early.
+Native expands the sorted rows after rebasing. Prepared image 62 contains the resulting 36-byte
+vertices in draw order. The draws use the host target and the unjittered display matrix after
+display lines, with fog evaluated per blend.
+
+Textured billboards (feature 23) use 64-byte rows in block 48. The absolute centre, half-size,
+UV rectangle, tint and keyed texture describe one sprite. Native sorts both blends by depth,
+then groups consecutive equal texture and blend pairs. Prepared images 66 and 67 hold the
+36-byte vertices and the runs. Each live run samples its texture with the linear sampler and
+uses the current view's fog and billboard basis. The draws use the model target after the
+opaque copy with the same depth and attachment rules as beams. A stale key skips its run.
+A cached set that names an unloaded texture leaves at the next successful record, including
+a view with no billboards, or when the asset retires. Refusal 83 puts the zero-based billboard
+row in `descriptor_value`, the minimum texture key in `expected` and the supplied key in `actual`.
+
+Beams (feature 24) use 96-byte rows in block 44 for their two absolute endpoints, full width
+in world units, colours, shape and animation. The shape lanes carry core fraction of the
+half-width, glow falloff exponent, end taper fraction of length and zero. The animation lanes
+carry pulse speed in radians per second, pulse amplitude fraction, scroll speed in cycles per
+second and zero. Native rebases the ends and skips rows that become
+degenerate. Image 63 contains the resulting 84-byte vertices. The additive beam pass draws to
+the model colour after the temporal opaque copy, testing depth and preserving every other
+attachment. The pipeline uses the motion shader when the model target has motion.
+
+Trails (feature 25) use 32-byte style rows in block 45 and 32-byte samples in block 46. Each style
+names a contiguous range of at least two samples and a blend (0 alpha, 1 additive). Each sample
+carries its absolute position, half-width in world units, facing and alpha. Native rebases before building corners from neighbouring samples
+and emits additive strips before alpha strips. Image 64 returns the 40-byte vertices in draw order.
+The passes share the beam depth and attachment rules, and use each blend's fog uniform.
+Refusal 82 puts the zero-based style row in `descriptor_value`. For too few samples,
+`expected` is the minimum and `actual` is the supplied sample count. When all styles would
+exceed capacity, they are the remaining capacity and the number of segments requested by that row.
+
+Overlay meshes (feature 26) use 72-byte rows in block 47 for the mesh key and absolute
+world transform. They sort by absolute view depth, far to near, with submission order for
+ties. Prepared image 65 contains a 256-byte slot per sorted row. Its first 128 bytes carry the
+clip-corrected raster matrix and the world matrix with render-relative translation. A stale
+mesh keeps its slot and is skipped. Each live mesh records one indexed alpha draw after trails
+with the same depth and attachment rules, including the motion variant.
+
+Particles (feature 20) use 112-byte rows in block 49 and the effect settings in block 42.
+The settings carry a fresh right and up, the inverse of the jittered raster matrix before clip
+correction, soft fade distance and the full-quality flag. The particle pass runs after water
+and before depth lines. It tests hardware depth without writing it and samples the resolved
+linear depth for soft fades, including at 4x MSAA. Prepared images 68, 69 and 70 contain the
+96-byte instances, the 192-byte frame uniform and the draw runs. Native sorts by absolute
+view depth, with equal depths in submission order, then rebases the positions. The facade
+adds the recorded sprite count to the frame instance count. Runs combine only adjacent
+instances with the same atlas and motion-sheet keys. Zero selects a neutral texture. An
+unloaded key also selects the neutral texture and leaves the instance's flipbook playback
+intact. Sets name both keys and the resolved depth target. A successful record drops sets
+naming unpublished textures or replaced depth targets even while the queue is empty. An
+asset release also drops the sets that still name its image.
+
+The particle row carries the absolute centre, size, velocity, rotation, tint, shape and
+fade lanes. An active flipbook specifies positive row and column counts, two texture caller
+keys, frame, motion strength and the loop and UV flip flags. Native wraps or clamps the frame
+and packs the motion strength to 1/64 steps with ties to even. Without a motion key, strength is
+zero. Refusals 84 and 85 identify the zero-based particle row in `descriptor_value`. Reason 84
+reports the violated grid bound and supplied dimension in `expected` and `actual`. Reason 85
+reports the largest allowed key and supplied key.
 
 A nonempty distortion sprite stream (kind 16) requires distortion settings (kind 17).
 Rows are 48 bytes in queue order with absolute positions. The producer supplies the camera
@@ -2095,9 +2181,11 @@ Each ground material owns set 1 of its programs. That set names the cascade map,
 which are rows 7 to 10 of the shared `model.rigid` set. It is replaced in the same step as the material sets above, and
 only when one of those four rows changed. When a new shadow map cannot give every ground material its set, the map is not taken.
 
-RGBA8 textures
-accept either the full mip chain or level zero alone. A full chain with multiple levels is generated
-on a setup list and drained before creation returns. Rigid meshes hold the 64-byte model vertex
+RGBA8 textures take a nonzero caller key and an exact mip level count from one to the full chain.
+For multiple levels, the create call generates the requested levels on a setup list and drains it
+before returning. Staged textures become usable by key when the last upload or mip submission
+completes. Unpublishing removes the key immediately. The token can still serve material references
+until the owner releases it. Rigid meshes hold the 64-byte model vertex
 stream, the 12-byte outline-normal stream, the original GPU index width and their material token.
 Skinned meshes hold the 96-byte rest vertex stream, the original GPU index width, a bone count, a
 rest-pose sphere and their material token. A view names a loaded skinned mesh as its source. It draws
@@ -2474,8 +2562,9 @@ exception types and rethrows any other. The native replay uses
 [tiles_outcome_rows.hpp](tests/tiles_outcome_rows.hpp).
 
 The [digest list](tests/fixtures/tiles/tiles.sha256) covers each result frame, each family's frames
-and the whole ordered sequence, excluding file headers. World data uses the scalar HACL* SHA-256
-implementation. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
+and the whole ordered sequence, excluding file headers. World data uses ARMv8 SHA-2 on macOS arm64 and
+supported Linux arm64 processors, and the x86 SHA extensions on supported Windows and Linux x64 processors.
+The scalar HACL* implementation handles other processors. The [vendor pin](third_party/README.md) and [file checksums](third_party/hacl/files.sha256)
 identify the source. The [worlddata notices](notices/worlddata.json) include the attribution and
 both licence files.
 
@@ -3464,6 +3553,55 @@ managed capture. The reader checks the keys, presence and raw code units against
 lease. A null hash reports the region before hashing. Catalog identity needs the
 exact completed selection and an empty hash span. Combined identity checks both
 requirements. The scheme spells nonfinite numbers independently of the JSON writer.
+
+`khaoz_tiles_write_region`, `khaoz_tiles_write_manifest` and `khaoz_tiles_write_prefab` make the
+files of a tile world and of a prefab. Region writes also return the SHA-256 of the bytes.
+Manifest and prefab writes leave that field zero. They open no file, and only tests call them.
+A game saves with the managed `TileWorldFile` and `TilePrefabFile`, whose files these are to the byte.
+A change to one side needs the same change to the other. Ask with capacity zero for the size, then
+again on the same lease.
+
+A region and a manifest come from a leased version. A manifest needs two more things that no
+version holds, as rows with the field numbers of the manifest rows: the hashes of regions
+(count 9, fields 12 to 15) and the markers of the manifest that the save replaces (count 10,
+fields 16 to 22).
+
+- A region that is not loaded needs a hash. A loaded one can have one, because a save that leaves
+  its file alone keeps the hash of the last manifest. The writer checks every resident region in
+  publication order, including regions with a supplied hash. Without a row it gets the hash of the
+  file that `khaoz_tiles_write_region` makes. Manifest region rows go by Z and then X. The hash text
+  goes into the file as it is, and a null one is left out. A row of an unknown region or a second one
+  of the same region is an invalid argument.
+- A carried marker counts only when its region is known and not loaded, and a marker of a loaded
+  region takes its name. Among loaded regions the last one by Z and then X wins, and names go by
+  their UTF-16 units. A null carried marker or a missing name on a carried marker that counts
+  gives `KHAOZ_TILES_WRITE_SLOT_EMPTY` with the field of that row.
+
+A prefab has no version, so all of it comes as rows, whose layers are little-endian elements.
+Every list and every entry of one can be null, and a null entry has no rows after its presence.
+
+| Fields | Rows |
+|---|---|
+| 180 to 183 | Name, width, height, plane count |
+| 184, 185, 186 | Whether the planes are there, their count, then for each whether it is |
+| 187 to 192 | The layers of a plane: relative heights, underlay, overlay, its shape, its rotation, settings |
+| 193, 194, 195 | The same for the objects |
+| 196 to 204 | Archetype id, x, z, plane, rotation, size x, size z, tag count, tag |
+| 205, 206, 207 | The same for the markers |
+| 208 to 213 | Name, x, z, plane, tag count, tag |
+
+What a managed save refuses is refused before any byte. `KHAOZ_TILES_FAMILY_WRITE` has the reasons
+for what no file can hold, such as a number that is not finite, whose field names the place. What
+the next load would refuse, such as an object outside its region, has the reason and the
+identifiers of that load. A refused write leaves the sizes zero.
+
+[SavedWorldWriterTests](../KhaozEngine.TileWorld.Tests/TileWorld/Saves/SavedWorldWriterTests.cs)
+publishes the document after every save of the judge's scripts, writes each region, the manifest
+and each prefab, and compares them with the files of the save. Its diagnostic does the same with
+every world below the folders in `M5_WORLD`. [test_tiles_write.cpp](tests/test_tiles_write.cpp)
+holds the rules one by one on every platform. `tests/fixtures/saved-worlds` is a copy of the small
+world of those tests, because native builds do not see the managed fixtures. A managed test keeps
+both equal.
 
 Every tiles export checks each output against the other outputs and all input storage
 before writing. This includes descriptors, read contexts, arrays and nested spans such as
@@ -5255,7 +5393,8 @@ separate reference to the checked module so the runtime can release a losing con
 Reference `KhaozEngine.TestSupport.Native` from the test project and use `[NativeFact]` or
 `[NativeTheory]` from `KhaozEngine.Tests.Native`. Both supply `Category=Native`. `[WindowsNativeFact]` is a
 `[NativeFact]` that only a Windows host collects, because a skipped case fails the native suites. An unset
-`KE_NATIVE_TESTS` skips them. Source test runs with no staged library use the explicit managed
+`KE_NATIVE_TESTS` skips them. A test that also has to run without it, such as `SavedWorldJudgeTests`,
+has the trait on a plain `[Theory]`. Source test runs with no staged library use the explicit managed
 image comparator. Set `KE_NATIVE_TESTS=1` to require the real library before invoking
 the test. The loader's typed refusal fails the case if the library is unavailable. Other variable
 values fail the case as invalid configuration. A deferred theory with no data rows fails the case.

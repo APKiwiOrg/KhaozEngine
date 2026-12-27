@@ -1,17 +1,21 @@
 #include "frame_recording.hpp"
 
 #include "ambient_occlusion_pass.hpp"
+#include "debug_vertex_pass.hpp"
 #include "directional_shadow_pass.hpp"
+#include "fogged_effect_pass.hpp"
 #include "foliage_pass.hpp"
 #include "ground_decal_pass.hpp"
 #include "ground_pass.hpp"
 #include "interior_cut_pass.hpp"
 #include "outline_pass.hpp"
+#include "overlay_mesh_pass.hpp"
 #include "p1_recording_passes.hpp"
 #include "p4_environment_passes.hpp"
 #include "p4_output_passes.hpp"
 #include "p4_post_chain.hpp"
 #include "p4_screen_effects.hpp"
+#include "particle_pass.hpp"
 #include "point_light_pass.hpp"
 #include "point_shadow_pass.hpp"
 #include "silhouette_pass.hpp"
@@ -20,6 +24,7 @@
 #include "temporal_count_probe.hpp"
 #include "temporal_debug_view.hpp"
 #include "temporal_resolve_passes.hpp"
+#include "textured_billboard_pass.hpp"
 #include "water_caustic_pass.hpp"
 #include "water_column_copy.hpp"
 #include "water_ocean_pass.hpp"
@@ -85,6 +90,10 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<p1_starfield>(background_stage::before_opaque_copy));
     passes.push_back(std::make_unique<temporal_opaque_copy>());
+    passes.push_back(std::make_unique<textured_billboard_pass>());
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::beam));
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::trail));
+    passes.push_back(std::make_unique<overlay_mesh_pass>());
     passes.push_back(std::make_unique<silhouette_pass>());
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::depth_normal));
     passes.push_back(std::make_unique<sky_background_pass>(background_stage::ordinary));
@@ -95,6 +104,8 @@ pass_list production_passes(recording_calls& calls) {
     const auto& ocean = *(calls.ocean = evolution.get());
     passes.push_back(std::move(evolution));
     passes.push_back(std::make_unique<water_pass>(ocean));
+    passes.push_back(std::make_unique<particle_pass>());
+    passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::depth_lines));
     passes.push_back(std::make_unique<p4_scene_resolve>(scene_resolve_stage::color));
     passes.push_back(std::make_unique<distortion_pass>());
     passes.push_back(std::make_unique<temporal_outline_inputs>(uniforms));
@@ -111,7 +122,9 @@ pass_list production_passes(recording_calls& calls) {
     passes.push_back(std::make_unique<motion_vectors_view>());
     passes.push_back(std::make_unique<temporal_debug_view>(resolved));
     passes.push_back(std::make_unique<outline_pass>());
+    passes.push_back(std::make_unique<debug_vertex_pass>(debug_vertex_route::display_fills));
     passes.push_back(std::make_unique<p1_lines>());
+    passes.push_back(std::make_unique<fogged_effect_pass>(effect_route::display_billboard));
     passes.push_back(std::make_unique<transition_overlay>(frozen));
     return passes;
 }

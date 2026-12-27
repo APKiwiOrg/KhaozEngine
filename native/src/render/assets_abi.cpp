@@ -88,6 +88,14 @@ khaoz_status KHAOZ_CALL khaoz_assets_texture_create(khaoz_renderer_token rendere
     return create(renderer, KHAOZ_ASSETS_TEXTURE, desc, texture, refusal, &asset_store::create_texture);
 }
 
+// NOLINTNEXTLINE(bugprone-easily-swappable-parameters)
+khaoz_status KHAOZ_CALL khaoz_assets_texture_unpublish(khaoz_renderer_token renderer,
+                                                       khaoz_render_resource_token texture,
+                                                       khaoz_render_refusal* refusal) {
+    return with_assets({renderer, KHAOZ_ASSETS_TEXTURE}, refusal,
+                       [&](asset_store& assets) { assets.unpublish_texture(texture); });
+}
+
 khaoz_status KHAOZ_CALL khaoz_assets_material_create(khaoz_renderer_token renderer,
                                                      const khaoz_assets_material_desc* desc,
                                                      khaoz_render_resource_token* material,
@@ -361,8 +369,11 @@ khaoz_status KHAOZ_CALL khaoz_assets_release(khaoz_renderer_token renderer, khao
                                              khaoz_render_refusal* refusal) {
     return with_state({renderer, khaoz::render::asset_kind(resource)}, refusal, [&](renderer_state& state) {
         const auto water = state.assets.water_resource(resource);
+        const auto texture = state.assets.texture(resource);
         state.assets.release(resource);
         if (water != 0)
             state.recording.release_sets_naming(water);
+        if (texture)
+            state.recording.release_sets_naming(texture->image.id());
     });
 }

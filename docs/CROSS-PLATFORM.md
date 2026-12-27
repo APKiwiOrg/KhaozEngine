@@ -298,6 +298,10 @@ not held to that value. They compare two code paths that legitimately differ by 
 The [renderer performance reference](RENDERER-PERFORMANCE.md) owns offline decoding, statistics,
 compatibility, reference gaps and compact summaries. Native admission and execution remain here.
 
+Ordinary filtered benches set `KE_RENDERER=managed`, and the renderer performance workload names the managed
+renderer in code, so a change of the engine default does not change what either measures. An ordinary bench
+writes the value it set as the first line of `bench-output.log`.
+
 `gpu-hosted-bench.yml` has a separate renderer mode. Ordinary filtered benches and the existing
 coverage mode retain their jobs, device checks and artifact layout. Renderer mode accepts only
 `renderer-perf-unit`, `renderer-perf-manifest-sha256` and `renderer-perf-workload-sha`, with one named
@@ -676,12 +680,13 @@ machine.dev ends a machine. Two passes on both systems stay under 15 USD. Nothin
   its peak.
 - **Goldens.** The committed grids come from lavapipe, and another GPU may differ from them without a fault. So the
   managed backend records its pictures on the T4 first, into the evidence folder, and the C++ backend has to match
-  those within the usual 0.01. `GoldenSnapshotShaderTraceTests` draws one of these scenes again and
-  has to match the same picture. A red golden is a difference between the backends on one GPU. A fault of the renderer
-  cancels out there, because both backends draw it. So the verdict also lists how far both lie from the committed
-  grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because a fault in many
-  scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest distance. None of
-  this fails the run. Both sets of pictures are in the evidence. The run never writes a committed golden.
+  those within the usual 0.01, and both draw with the managed renderer. `GoldenSnapshotShaderTraceTests` draws one of
+  these scenes again and has to match the same picture. A red golden is a difference between the backends on one GPU.
+  A fault of the renderer cancels out there, because both backends draw it. So the verdict also lists how far both lie
+  from the committed grids. It marks a scene as `LOOK` that lies far outside the rest or more than 0.06 away, because
+  a fault in many scenes shifts the rest along. The visible line has the number of scenes beyond 0.01 and the largest
+  distance. None of this fails the run. Both sets of pictures are in the evidence. The run never writes a committed
+  golden.
 - **Red tests.** The verdict job says for each one whether the managed backend fails it on the same machine too. A native
   case has no managed twin, so a red one is always a finding.
 - **Issue 2270.** The verdict names the result of `ShadowParity_FlagOnVsOff` by itself. Only the C++ providers show
@@ -743,14 +748,53 @@ selected. PRs instantiate only the matrix on the stock providers, which contribu
 
 ### Native 3D renderer checks
 
+The engine selects the app's renderer option first, then the case-insensitive `KE_RENDERER=managed|native`,
+then its default, currently `Managed`. An invalid environment value is ignored and reported once. An
+explicit `Native` request on a device without a native GPU token is a typed refusal. A future Native
+default would choose Managed on such devices. Golden bakes explicitly select Managed.
+
 The workflow's `renderer` input defaults to `managed`, which runs the existing matrix selection.
-`native` runs the focused renderer tests on the selected C++ Vulkan (lavapipe) and C++ Metal legs.
-`both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
-`renderTestFilter` still apply to the managed suite selection. The native renderer jobs use the
+`native` runs the focused renderer tests on the selected Metal, Linux Vulkan and Windows Vulkan legs, all on the
+C++ providers. `both` adds those test jobs to the managed suite. `vulkanImplementation`, `metalImplementation` and
+`renderTestFilter` still apply to the managed suite selection.
+
+Metal runs those tests in one job. Each Vulkan leg runs them as eight jobs, `vulkan-1` to `vulkan-8`, the parts
+that `NATIVE_RENDERER_PARTS` in `scripts/gpu-test-shards.py` defines, with the rows no part names in `vulkan-7`.
+Unsharded, the Windows entry would pass the job's 330 minute limit. Its lavapipe runs the render rows about three
+times slower than the one on Linux, and `strict` adds about a third on Windows
+([measured on the driver check](#windows-vulkan-leg)). The longest part took 57 minutes of test time there in its first
+run. Each part checks its own share of the leg's roster.
+The `<os> / vulkan-native-native-renderer / receipt` job then checks the eight TRX files together, so a required
+case in no part, in two parts or behind a missing artifact fails. The rosters are `vulkan-native-renderer` and
+`windows-vulkan-native-renderer`, which hold the same cases. A case that Windows cannot run is subtracted from the
+Windows roster by name, with its reason.
+
+Both Vulkan entries run under `strict` validation, which the planner sets, because their rosters assert an armed
+layer on every C++ Vulkan device. A validation error latches in the device and fails the rows that assert none. No
+log scan covers the `strict` tier on either system.
+
+The Linux entry runs the candidate library of the `vulkan-stage` job. The Windows entry takes what the
+[Windows Vulkan leg](#windows-vulkan-leg) takes: the verified `win-x64` library of a Product CI run, the pinned
+lavapipe and the device pin. It also installs the Vulkan SDK that
+`native/probes/window-system/setup-windows.ps1` pins and registers its validation layer in the 64-bit registry,
+because an elevated loader ignores `VK_LAYER_PATH`. A missing layer ends the job before the suite. Where no Product CI run has the committed native
+tree yet, dispatch Product CI on the branch and wait for it first. A failing part uploads
+`native-renderer-tests-<leg>-<part>` with its TRX and console log, `golden-evidence-*` with the managed, native and
+difference images, and `crash-sequence-*` when the test host died.
+
+A Windows part's artifact also has `windows-vulkan-provider.json`: the SHA-256 of the staged library and of the
+driver, the pinned driver version and compiler, and the device names its test hosts printed. A passing suite still
+fails the part when the library beside the test host is not the staged one or a device is not from the pinned
+compiler.
+
+The native renderer jobs use the
 C++ providers and their own filter for paired GPU captures, the refusal roster and native renderer
 contracts. Each candidate job requires passing results for the first native frames, their golden
 checks and paired cases, the refusal roster, packed-image parity, shader bundle registration and
-backend-specific frame contracts. The output-route cases compare LDR, HDR MSAA, supersampling and
+backend-specific frame contracts. Effects cases compare packet digests, overlay slot payloads,
+textured billboard runs and pixels. They cover 4x MSAA, temporal motion, a far render origin and
+six frames that combine the effects. The texture lifetime checks include unloading a billboard texture
+between preparation and recording and while the pass is idle. The output-route cases compare LDR, HDR MSAA, supersampling and
 mip-filtered downscale. The directional cases compare shadow diagnostics and upload bytes, and
 one paired scene exercises directional shadows with 4x MSAA. Material cases cover the normal and
 roughness gradient, grazing LDR anisotropy, shared texture lifetime, emissive defaults and
@@ -767,6 +811,20 @@ render origins, and queues of blobs and decals that grow, shrink and empty in HD
 atmosphere fog and MotionVectors frames. Each frame compares the frame blocks and instance bytes
 with the managed uploads. Two more pairs draw other blobs and decals in a second view of another
 size in the same open command list.
+A deterministic pairwise theory compares antialiasing, HDR, occlusion, temporal history detail, render scale,
+directional shadow mode and detail, background, indirect light, point shadows, bloom and debug views at 72 by 48.
+Each row compares two frames against Managed on the same backend. Billboards, beams, trails, overlay meshes
+and particles have pairs of their own outside this matrix. Particle pairs check the instance and uniform
+uploads and the atlas-pair runs on every frame. The direct fixtures also exercise particles in temporal debug
+views and at a far render origin. A frame is still refused for lit visibility and for a live mesh or skin
+whose material maps name a texture the scene does not hold.
+`NativeRendererCombinedSceneTests` draws every effect over water in fog on each output, and a village that
+mixes ground, foliage, water, an interior cut, highlights and effects while its camera moves, its render size
+changes and a view is dropped. It compares the village's ocean maps only at the frames for which the managed
+clock runs the sea at the frame's own time.
+A tile-world row loads a saved world, edits a corner, and draws ground, water and foliage natively.
+`TileWorldDocument.TileTracking` stays null. Drawing through `TileWorldView` uses the document data
+without starting a native tile read or its edit journal.
 The water cases compare the three water plane goldens and one scene of two looks, overlapping planes and
 a plane outside the view. It runs with a palette sky, an atmosphere sky with and without 4x MSAA, HDR bloom, LDR
 4x MSAA and supersampling, from below the surface and 300 km from the origin. Its later frames draw no water,
@@ -1184,14 +1242,18 @@ write managed, native and difference PNGs to `KE_GOLDEN_EVIDENCE_DIR` or the def
 folder. Native golden checks read the same committed grids as the managed renderer on that backend.
 
 The first native frames cover textured rigid meshes, the asymmetric scene with display lines,
-perspective edges, both outline modes and the atmosphere-off captures. The output-route cases also check
+perspective edges, both outline modes and the atmosphere-off captures. The display-fill scene uses the
+same `scene3d_fill` grid. Paired debug effect cases also compare depth-tested lines and overlapping fills
+through LDR, HDR, MSAA, supersampling and temporal upscaling. The alpha-overlap, beam and bloom
+scenes use the committed grids with either renderer. Paired billboard, beam and trail cases compare
+the packet digest, expanded vertices and pixels, including fogged and temporal frames. The output-route cases also check
 the LDR and HDR MSAA grids on the native image, and the directional cases check the shadow map grid and
 both cascade grids. A close-up of a 12 cm box 100 km out on X and Z must match the same box at the origin,
-and must differ from it when the render origin is switched off. Unported 3D snapshot scenes remain in
-`NativeRendererRosterTests`. They refuse the first recording attempt with the specific
-`NativeRendererRefusal.FeatureUnported` feature and report zero recorded passes and draws. The
-candidate roster also verifies asset-gap refusals, main-pass culling parity and the final-frame
-snapshot's two-frame minimum. Golden bakes use
+and must differ from it when the render origin is switched off. `NativeRendererRosterTests` holds that
+every golden 3D snapshot scene has a native row. Its refusal rows cover the asset gap and lit visibility,
+which refuse the first recording attempt with the specific `NativeRendererRefusal.FeatureUnported` feature
+and report zero recorded passes and draws. The candidate roster also verifies main-pass culling parity and
+the final-frame snapshot's two-frame minimum. Golden bakes use
 `renderer=managed`. A 3D bake with the native
 renderer selected raises `NativeRendererRefusal.GoldenBakeRequiresManaged`.
 
@@ -1290,15 +1352,19 @@ list runs nowhere, because the shard that has this step leaves the category to i
 ### Native 3D scenes in a window
 
 Two groups of rows draw the same scene with the managed and the native renderer through the same `AppWindow` and
-compare the frames they read under the paired bar. They run on the C++ Metal device only. No row draws a native scene into a
-Vulkan window yet. There, as on Metal, `NativeRendererWindowFormatTests` covers the BGRA8 format of the usual window
-offscreen.
+compare the frames they read under the paired bar. The rows below run on the C++ Metal device.
+The [Vulkan window-system probe](#vulkan-window-system-qualification) runs the same game on Vulkan.
+`NativeRendererWindowFormatTests` also covers the BGRA8 window format offscreen on both backends.
 
 | Host | System window | Drawables | Rows |
 | --- | --- | --- | --- |
 | `layer` | None. The fixture's own `CAMetalLayer` behind an `AppWindow` | Real ones that rotate, never composited | `ANativeSceneInAWindowMatchesTheManagedOne`, `AGameWithoutASystemWindowDrawsNativeLikeManaged` |
 | `silk`, `native` (SDL), hidden | Yes, never shown | None. A hidden window draws into the device's own texture | `ANativeSceneInAWindowMatchesTheManagedOne` |
 | `silk`, `native` (SDL), visible | Yes, shown | Real ones, handed to the system for display | `AGameInAVisibleWindowDrawsNativeLikeManaged` |
+
+A custom native 3D host calls `Scene3D.PrepareFrame(width, height)` before opening the command list and
+binds the window framebuffer again before drawing subsequent passes. `GameApp3D` handles preparation and
+`Render3DSurface.Render` binds the framebuffer again for its caller.
 
 The first row runs seven scenarios per host: three frames in a row with a clipped 2D pass on top, a window whose host
 does not clear, a resize to larger and to smaller, a frame that is prepared and never recorded and one that is neither,
@@ -1444,7 +1510,20 @@ and the C++ candidate on each of its two window hosts before it qualifies for ap
 | Win32 | Windows x64 desktop | Mesa lavapipe 26.1.5 | Silk.NET GLFW and engine SDL3, HWND |
 | Win32 | Windows x64 desktop | SwiftShader 5.0.0.1 | Silk.NET GLFW and engine SDL3, HWND |
 
-Each profile runs four `AppWindow` processes under the same session and pinned ICD, one per provider and host.
+Each lavapipe profile also runs the shared 3D game through `GameApp3D` and `AppWindow.Run`, with the managed and native
+3D renderers on the C++ Vulkan device and both window hosts. The `VulkanWindowSmoke --scene` mode records the renderer
+that drew every scene and preview frame. The public capture tap copies three frames before and three after the resize
+from the swapchain and converts the reported BGRA8 or RGBA8 format to RGBA8. Each capture requires an accepted
+Vulkan present for that frame at the expected extent. The checker verifies scene content outside the HUD and preview,
+then matches packet digests before comparing captures across renderers and hosts. It allows up to 2/255 per channel
+and at most 0.1% of pixels above 1/255. Scene qualification requires a verified Product CI stage, all four runs
+on every lavapipe profile and zero synchronization validation errors through close. Without that stage the probe
+builds its own library, draws and compares the scene as well, and fails with `unverified-stage`. SwiftShader is left
+out for its speed alone: with either renderer it needs about 2.4 seconds for a frame of this scene under validation,
+and its pictures were equal in a run of all four processes. The artifact
+contains the per-frame receipts, raw RGBA captures, paired statistics and process logs.
+
+Each profile runs four device comparison `AppWindow` processes under the same session and pinned ICD, one per provider and host.
 `KE_WINDOW_PROVIDER` selects the host. On Silk both providers borrow the native handles. On SDL the managed control
 uses the window's native handles and the C++ candidate leases the platform window. The engine's SDL host is the
 vendored SDL3 linked statically in `khaoz_native`. The two standalone native probes run a separate provisioned
@@ -1973,17 +2052,20 @@ do not match the request.
 Every other field means the same on both hosts, so one set of checks covers both.
 
 The bounded hosted run uses the Win32 cell's pinned lavapipe, validation layer, registry scope
-and loader witness. It starts the player once with `stock` and once on the other window host, each in
-its own process, and both have to pass. Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
+and loader witness. It starts the player once with `stock`, once on the other window host and once more with
+`stock` and `KE_RENDERER=native`, so the C++ renderer draws the room on the C++ Vulkan device. Each start is a
+process of its own with the same checks, and all of them have to pass. `renderers` in the receipt names what
+`Scene3D.LastFrameRenderer` reported for the room frames, and the native start passes only with `Native` alone.
+Only this profile requires software rendering. It sets `KE_SHOWCASE_ROOM=3D`,
 requires actual overworld entry and a rendered world pass, drives the same screenshot action as
 F12 and closes after an accepted present and completed save. A room miss, timeout, incorrect
 decoded dimensions, insufficient color variation in the central half of the image, mismatched
 file hash, validation error or incomplete disposal fails the job. The launchable artifact is
 `showcase-packed-win-x64`. The separate `showcase-packed-win-x64-evidence` artifact includes
-`handoff.json`, both hosted receipts, loader logs and build checks. The
+`handoff.json`, the hosted receipts, loader logs and build checks. The
 [stock window host](#gate-3-receipt) writes `showcase.json`, `hosted.json` and `window.log`, and Gate 3
 reads those. The other host adds its name, which today gives `showcase-silk.json`, `hosted-silk.json` and
-`window-silk.log`. Screenshots stay local.
+`window-silk.log`, and the native renderer start adds `-native`. Screenshots stay local.
 
 For the physical check, extract the player into a writable directory on a Windows x64 machine
 with a hardware Vulkan 1.3 driver. Use the same checkout and qualified feed as the Windows
@@ -2094,7 +2176,7 @@ are retained. A new commit needs a fresh set.
 
 | `legs` | Other inputs and evidence |
 | --- | --- |
-| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows. |
+| `all` | Set `bake=false`, `renderer=both`, `tier=push`, `vulkanImplementation=both` and `metalImplementation=both`. Include the strict, sync, Metal API debug, Cocoa contract, D3D11 WARP, Windows Vulkan and native renderer rows, with every part of both Vulkan legs. |
 | `metal-native` | Leave every other input at its default. This is the full suite on the stock Metal provider. The candidate rows of `all` run only the comparison cases of the Metal roster. |
 | `vulkan-headless-linux-arm64` and `vulkan-headless-windows` | Supply `productCiRunId`. Keep each managed reference, grid inventory, full pair and summary. |
 | `metal-packed-macos-15` | The resolver must select the same Product CI package and stage. |
@@ -2270,7 +2352,8 @@ named after them. The fourth is described next.
 #### Windows Vulkan leg
 
 `legs=windows-vulkan-native` runs the whole Windows suite on the C++ Vulkan provider, in jobs named
-`windows-latest / vulkan-native / <shard>`. It takes the verified `win-x64` library of a Product CI run for
+`windows-latest / vulkan-native / <shard>`. With `renderer=native` or `both` it also runs the
+[native renderer parts](#native-3d-renderer-checks). It takes the verified `win-x64` library of a Product CI run for
 the committed native inputs. Without one the stage job fails, because a library built on the test runner
 would prove a different binary.
 
@@ -2282,7 +2365,8 @@ trigger runs. FXC validation has [its own job](#fxc-shader-validation).
 
 The driver is lavapipe 25.2.5. `scripts/windows-vulkan-leg-driver.json` names its archive, SHA-256, driver
 version and compiler. The setup refuses a runner that already has a driver in any place the Vulkan loader
-reads, and the receipt refuses every device that reports another version or compiler. The window-system
+reads, and the suite receipt of a full-suite shard refuses every device that reports another version or compiler. A
+[native renderer part](#native-3d-renderer-checks) refuses another compiler and records the version. The window-system
 probe, the headless route and the rehearsal of the NVIDIA run use 26.1.5 from the same publisher, which has
 LLVM 22.1.8. On 26.2.4 with that LLVM 58 temporal and precision test cases fail with both providers on
 Windows x64, and 57 of them on Linux arm64 too ([#2268](https://github.com/APKiwiOrg/KhaozEngine/issues/2268)).
@@ -2304,13 +2388,14 @@ discovered case must have run. The roster lists required rows by the Linux shard
 which Windows shard runs each of them. The artifacts are `vulkan-suite-windows-vulkan-native-<shard>`. The golden
 subset and a bake write none. There the setup installs the pinned driver and library without the audit loader.
 
-The leg arms no validation layer. The Linux leg runs the same suite on the same backend under `strict` every
-week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
+The leg's managed shards arm no validation layer and install none. The Linux leg runs the same suite on the same
+backend under `strict` every week. Under `strict` the 19 methods of the driver check took 129 test minutes on Windows (run `51286986030`)
 against 98 without it (run `51439446144`), and the longest shard already takes about two hours.
 
 The leg verifies the committed `vulkan-native` goldens, which the Linux leg bakes. It never writes them, so
-a bake dispatch leaves it out. The native candidate contracts and the renderer rows stay on the other legs
-and on the [headless Windows route](#dedicated-hosted-headless-qualification).
+a bake dispatch leaves it out. A default run leaves the native candidate contracts and the renderer rows to the other
+legs and to the [headless Windows route](#dedicated-hosted-headless-qualification). This leg runs the renderer rows
+when a dispatch sets `renderer=native` or `both`, and never the candidate contracts.
 
 #### FXC shader validation
 
@@ -2795,7 +2880,7 @@ INTERMEDIATE target, ask what in the final image would have to move before assum
 | Selected main push without queue coverage | Metal runs the full suite in one job. Both Vulkan legs run the golden subset, beside the FXC job |
 | `schedule` (weekly, Sun 18:00 UTC) | **full sweep**: all four legs run the full suite (both Vulkan legs serialized, the Linux one under `strict` validation, every leg sharded, `metal-native` across four jobs, `direct3d11-native` six, `vulkan-native` thirteen and `windows-vulkan-native` ten, with one `full suite` check per leg), plus the `sync` validation job and the FXC job. The Metal leg keeps its debug layer here, alone for the same #614 reason, and does NOT arm `MTL_SHADER_VALIDATION` ([#617](https://github.com/APKiwiOrg/KhaozEngine/issues/617)) |
 | `workflow_dispatch` `bake=false` | same as `schedule` (all four legs full suite, both Vulkan legs serialized, every leg sharded unless `renderTestFilter` is set, plus the `sync` and FXC jobs), plus the one thing no other trigger can do: `tier` picks the Metal leg's shape, where `push` (the default) is the unattended debug-device shape, `deep` is the opt-in shader validation tier that adds `MTL_SHADER_VALIDATION=1`, and `capture` adds `MTL_CAPTURE_ENABLED=1` instead. A `push` dispatch against a `deep` one is #617's control since `18.0.0`, the incumbent-leg input that used to be it having gone with that leg |
-| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
+| `workflow_dispatch` `bake=true`  | **re-bake** (`KE_UPDATE_GOLDENS=1`, `KE_RENDERER=managed`) on the three owning legs with their stock providers, each writing its own family, uploaded as per-backend goldens. The Windows Vulkan leg sits it out. A bake is never sharded, so each family arrives as one `goldens-<backend>` artifact. Every leg has been a bake leg since `17.41.0`, when the three native legs became owners. The `sync` job still does not run: it is a validation instrument over a subset rather than a producer of references, and the `vulkan-native` matrix leg bakes that family. The copy constraint that used to sit here died with row 4 of [#683](https://github.com/APKiwiOrg/KhaozEngine/issues/683): each leg's artifact is committed as it comes |
 
 Software rasterizers on the runners (no real GPU):
 
@@ -2867,7 +2952,7 @@ also writes viewable PNGs (via the BCL-only `KhaozEngine.Imaging.PngWriter`) to 
   per-cell heat map: black = no diff, scaling to red toward 2x tolerance, with over-tolerance cells painted
   full-red with a black inner border so they are unmistakable). The three paths are appended to the failure text.
 - **missing golden** writes `.got.png` so a brand-new scene can be eyeballed before its first bake.
-- **bake** (`KE_UPDATE_GOLDENS=1`) writes `.bake.png` (the full-res capture) alongside each baked grid.
+- **bake** (`KE_UPDATE_GOLDENS=1 KE_RENDERER=managed`) writes `.bake.png` (the full-res capture) alongside each baked grid.
 - **a passing compare** writes `.got.png` and its grid as `.got.txt` with `KE_GOLDEN_KEEP_PICTURES=1`.
 
 CI uploads these as artifacts on the `cross-platform-gpu` matrix: `golden-evidence-<backend>` on any failed leg

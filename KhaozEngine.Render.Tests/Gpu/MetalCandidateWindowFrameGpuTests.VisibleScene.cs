@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using KhaozEngine.Gpu;
+using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Windowing;
 using Xunit;
 
@@ -80,16 +81,24 @@ public sealed partial class MetalCandidateWindowFrameGpuTests
         out GameRun result)
     {
         long started = Stopwatch.GetTimestamp();
-        using var game = new WindowSceneGame(fixture, host, renderer);
+        var options = WindowSceneGame.Options(renderer);
+        options.GraphicsBackendPreference = GpuBackendKind.MetalNative;
+        GpuBackendProviders.Register(GpuBackendKind.MetalNative, new CppMetalProvider());
+        if (host == WindowSceneHost.Layer)
+            options.WindowFactory = _ => WindowSceneHost.Open(fixture, host, WindowSceneGame.Width, WindowSceneGame.Height);
+        using var game = new WindowSceneGame(options, renderer,
+            device => ((CppMetalDevice)device).ReadPresentation().acquisitions != 0,
+            frame => frame switch { 50 => "moving", 75 => "resized", 115 => "last", _ => null });
         game.Run();
-        game.Device.WaitForIdle();
-        var presentation = game.Device.ReadPresentation();
+        var device = (CppMetalDevice)game.Device;
+        device.WaitForIdle();
+        var presentation = device.ReadPresentation();
         // The system reports a shown drawable late or never, so this only records what it said.
-        var receipt = fixture.Receipt(game.Device);
+        var receipt = fixture.Receipt(device);
         for (int wait = 0; wait < 50 && receipt.PresentedCallback == 0; wait++)
         {
             Thread.Sleep(10);
-            receipt = fixture.Receipt(game.Device);
+            receipt = fixture.Receipt(device);
         }
         result = new(renderer.ToString(), game.DrawnFrames, presentation.acquisitions, presentation.presents,
             receipt.PresentedTime, Stopwatch.GetElapsedTime(started).TotalSeconds);

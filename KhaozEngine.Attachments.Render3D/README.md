@@ -210,7 +210,9 @@ replacement uses the same asset bytes.
 
 Binding allocates all submission scratch. Valid frame calls perform no loading, hashing or managed
 allocation. One cache belongs to one scene, and its views belong to that scene's render thread.
-Calls on the same bound view must not overlap.
+Calls on the same bound view must not overlap. On a native scene, disposing the cache or an upload
+lease on another thread throws `NativeRendererException` before anything changes, so the owner thread
+can dispose it again.
 
 For the version-21 set-level rename and its rationale, see the
 [skinned attachment design](../docs/design/SKINNED-ATTACHMENT-PARTS-DESIGN-2026-10-15.md).
@@ -398,6 +400,10 @@ from the cache's verified displayed mesh bytes without another upload. Companion
 the public equipment or geometry refusal family. Coverage requires rigid commanded parts and every
 material slice of their complete displayed solid. Uncommanded skinned parts retain the existing
 host inverse-bind and garment palette checks.
+
+On a native scene, including one wrapped by the tile world adapter, `TrySetEquipment` and
+`TryPrepare` return `CoverageFailureCode.UnsupportedAdapter`. Submit the ordinary skinned host
+with the empty token that `TryPrepare` returns.
 
 Create one `HostCoverageBinding(scene, skeleton, hosts, actorKey, table)` per actor incarnation.
 The host handles must be issued by that exact scene and include every annotated material slice.

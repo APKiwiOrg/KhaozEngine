@@ -58,7 +58,7 @@ public sealed class NativeShadowAssetAbiTests(ITestOutputHelper output)
                 khaoz_render_record_results result;
                 khaoz_render_refusal refusal;
                 int status = KhaozNative.khaoz_render_record(renderer.Token, ((INativeGpuToken)failed).NativeToken,
-                    0, &result, &refusal);
+                    0, 0, &result, &refusal);
                 (failed as IGpuCommandListNativeRecording)?.AfterNativeRecording();
                 Assert.Equal((int)khaoz_status_code.KHAOZ_ERROR_FAULTED, status);
                 Assert.Equal((uint)khaoz_render_reason.KHAOZ_RENDER_REASON_RECORD_GPU_FAILURE, refusal.reason);
@@ -101,7 +101,7 @@ public sealed class NativeShadowAssetAbiTests(ITestOutputHelper output)
     private static void PrepareMaskedBox(NativeRendererHandle renderer, float cutoff)
     {
         renderer.RegisterPrograms();
-        ulong albedo = renderer.CreateTexture(CenterBandAlbedo(), TexN, TexN, TextureMipPolicy.None);
+        ulong albedo = renderer.CreateTexture(1, CenterBandAlbedo(), TexN, TexN, 1);
         ulong masked = renderer.CreateMaterial(albedo, cutoff);
         ulong opaque = renderer.CreateMaterial(0, 0f);
         const ulong boxKey = 1, floorKey = 2;

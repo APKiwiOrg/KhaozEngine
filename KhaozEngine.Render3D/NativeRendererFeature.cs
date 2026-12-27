@@ -38,6 +38,7 @@ public enum NativeRendererFeature : uint
     InteriorCut = (uint)KHAOZ_RENDER_FEATURE_INTERIOR_CUT,
     DebugView = (uint)KHAOZ_RENDER_FEATURE_DEBUG_VIEW,
     Skinning = (uint)KHAOZ_RENDER_FEATURE_SKINNING,
+    /// <summary>Reserved for a native equipment coverage implementation.</summary>
     Coverage = (uint)KHAOZ_RENDER_FEATURE_COVERAGE,
     Foliage = (uint)KHAOZ_RENDER_FEATURE_FOLIAGE,
     Splat = (uint)KHAOZ_RENDER_FEATURE_SPLAT,

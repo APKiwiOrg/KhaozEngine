@@ -10,6 +10,7 @@
 namespace khaoz::render::animation {
 namespace {
 
+using slerp_trig::sine_kernel;
 using std::size_t;
 
 struct key_position {
@@ -48,7 +49,8 @@ KHAOZ_ANIMATION_INLINE lanes::four sample_vector(const float* times, const frame
 
 template <form Form>
 KHAOZ_ANIMATION_INLINE lanes::four sample_rotation(const float* times, const quaternion* keys,
-                                                   const khaoz_animation_channel& channel, float time) noexcept {
+                                                   const khaoz_animation_channel& channel, float time,
+                                                   sine_kernel sine) noexcept {
     if (channel.count == 0)
         return lanes::set(0.0F, 0.0F, 0.0F, 1.0F);
     const auto at = locate(times + channel.first_time, channel.count, time, channel.step != 0);
@@ -56,13 +58,13 @@ KHAOZ_ANIMATION_INLINE lanes::four sample_rotation(const float* times, const qua
     const auto left = lanes::load(values[at.left].data());
     if (at.left == at.right)
         return left;
-    return kernels::normalize(kernels::slerp<Form>(left, lanes::load(values[at.right].data()), at.fraction));
+    return kernels::normalize(kernels::slerp<Form>(left, lanes::load(values[at.right].data()), at.fraction, sine));
 }
 
 struct sample_pass {
     template <form Form>
-    static KHAOZ_ANIMATION_INLINE void run(const skeleton_data* skeleton, const clip_data* clip, float time, pose* out,
-                                           size_t nodes) noexcept {
+    static KHAOZ_ANIMATION_INLINE void run(sine_kernel sine, const skeleton_data* skeleton, const clip_data* clip,
+                                           float time, pose* out, size_t nodes) noexcept {
         const pose* rest = skeleton->rest.data();
         std::copy_n(rest, nodes, out);
         const auto* tracks = clip->tracks.data();
@@ -79,7 +81,7 @@ struct sample_pass {
                                          ? sample_vector<Form>(times, vectors, track.translation, time)
                                          : lanes::load3(base.translation.data());
             const auto rotation = (track.channels & KHAOZ_ANIMATION_CHANNEL_ROTATION) != 0
-                                      ? sample_rotation<Form>(times, rotations, track.rotation, time)
+                                      ? sample_rotation<Form>(times, rotations, track.rotation, time, sine)
                                       : lanes::load(base.rotation.data());
             const auto scale = (track.channels & KHAOZ_ANIMATION_CHANNEL_SCALE) != 0
                                    ? sample_vector<Form>(times, vectors, track.scale, time)
@@ -91,8 +93,8 @@ struct sample_pass {
 
 struct composite_pass {
     template <form Form>
-    static KHAOZ_ANIMATION_INLINE void run(const pose* sampled, const pose* reference, const float* mask, float weight,
-                                           pose* composited, size_t nodes) noexcept {
+    static KHAOZ_ANIMATION_INLINE void run(sine_kernel sine, const pose* sampled, const pose* reference,
+                                           const float* mask, float weight, pose* composited, size_t nodes) noexcept {
         for (size_t node = 0; node < nodes; ++node) {
             const float effective = mask == nullptr ? weight : weight * mask[node];
             if (effective <= 0.0F)
@@ -101,30 +103,32 @@ struct composite_pass {
                 kernels::store_pose(composited[node],
                                     kernels::additive<Form>(kernels::load_pose(composited[node]),
                                                             kernels::load_pose(sampled[node]),
-                                                            kernels::load_pose(reference[node]), effective));
+                                                            kernels::load_pose(reference[node]), effective, sine));
             else if (effective >= 1.0F)
                 composited[node] = sampled[node];
             else
                 kernels::store_pose(composited[node],
                                     kernels::blend<Form>(kernels::load_pose(composited[node]),
-                                                         kernels::load_pose(sampled[node]), effective));
+                                                         kernels::load_pose(sampled[node]), effective, sine));
         }
     }
 };
 
 struct blend_pass {
     template <form Form>
-    static KHAOZ_ANIMATION_INLINE void run(const pose* from, float amount, pose* composited, size_t nodes) noexcept {
+    static KHAOZ_ANIMATION_INLINE void run(sine_kernel sine, const pose* from, float amount, pose* composited,
+                                           size_t nodes) noexcept {
         for (size_t node = 0; node < nodes; ++node)
-            kernels::store_pose(composited[node], kernels::blend<Form>(kernels::load_pose(from[node]),
-                                                                       kernels::load_pose(composited[node]), amount));
+            kernels::store_pose(composited[node],
+                                kernels::blend<Form>(kernels::load_pose(from[node]),
+                                                     kernels::load_pose(composited[node]), amount, sine));
     }
 };
 
 struct compose_pass {
     template <form Form>
-    static KHAOZ_ANIMATION_INLINE void run(const skeleton_data* skeleton, const pose* locals, matrix* world,
-                                           matrix* joints, size_t nodes, size_t joint_count) noexcept {
+    static KHAOZ_ANIMATION_INLINE void run(sine_kernel, const skeleton_data* skeleton, const pose* locals,
+                                           matrix* world, matrix* joints, size_t nodes, size_t joint_count) noexcept {
         const int32_t* parents = skeleton->parents.data();
         for (size_t node = 0; node < nodes; ++node) {
             auto local = kernels::local_matrix(locals[node], Form != form::two_step);
@@ -141,19 +145,20 @@ struct compose_pass {
 };
 
 template <class Pass, class... Args> KHAOZ_ANIMATION_FMA_TARGET void run_fused(Args... args) noexcept {
-    Pass::template run<form::fused_fast>(args...);
+    // Resolve the sine call here, where the compiler can inline its AVX instructions.
+    Pass::template run<form::fused_fast>(slerp_trig::sine, args...);
 }
 
 template <class Pass, class... Args> void in_form(form math, Args... args) noexcept {
     switch (math) {
     case form::two_step:
-        Pass::template run<form::two_step>(args...);
+        Pass::template run<form::two_step>(nullptr, args...);
         return;
     case form::fused_fast:
         run_fused<Pass>(args...);
         return;
     case form::fused_slow:
-        Pass::template run<form::fused_slow>(args...);
+        Pass::template run<form::fused_slow>(nullptr, args...);
         return;
     }
 }

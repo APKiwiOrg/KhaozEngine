@@ -40,16 +40,16 @@ enum class form { two_step, fused_fast, fused_slow };
 
 using four = float32x4_t;
 
-using double_pair = float64x2_t;
+using sine_block = float64x2_t;
 
-KHAOZ_ANIMATION_INLINE double_pair widen_low(four value) noexcept { return vcvt_f64_f32(vget_low_f32(value)); }
-KHAOZ_ANIMATION_INLINE double_pair widen_high(four value) noexcept { return vcvt_high_f64_f32(value); }
-KHAOZ_ANIMATION_INLINE four narrow(double_pair low, double_pair high) noexcept {
+KHAOZ_ANIMATION_INLINE sine_block widen_low(four value) noexcept { return vcvt_f64_f32(vget_low_f32(value)); }
+KHAOZ_ANIMATION_INLINE sine_block widen_high(four value) noexcept { return vcvt_high_f64_f32(value); }
+KHAOZ_ANIMATION_INLINE four narrow(sine_block low, sine_block high) noexcept {
     return vcvt_high_f32_f64(vcvt_f32_f64(low), high);
 }
-KHAOZ_ANIMATION_INLINE double_pair splat_double(double value) noexcept { return vdupq_n_f64(value); }
-KHAOZ_ANIMATION_INLINE double_pair mul(double_pair a, double_pair b) noexcept { return vmulq_f64(a, b); }
-KHAOZ_ANIMATION_INLINE double_pair fused_add(double_pair a, double_pair b, double_pair c) noexcept {
+KHAOZ_ANIMATION_INLINE sine_block splat_double(double value) noexcept { return vdupq_n_f64(value); }
+KHAOZ_ANIMATION_INLINE sine_block mul(sine_block a, sine_block b) noexcept { return vmulq_f64(a, b); }
+KHAOZ_ANIMATION_INLINE sine_block fused_add(sine_block a, sine_block b, sine_block c) noexcept {
     return vfmaq_f64(c, a, b);
 }
 KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
@@ -118,16 +118,38 @@ inline bool processor_has_fused_multiply_add() noexcept { return true; }
 
 using four = __m128;
 
-using double_pair = __m128d;
+#if !defined(_MSC_VER)
+#define KHAOZ_ANIMATION_AVX_SINE 1
 
-KHAOZ_ANIMATION_INLINE double_pair widen_low(four value) noexcept { return _mm_cvtps_pd(value); }
-KHAOZ_ANIMATION_INLINE double_pair widen_high(four value) noexcept { return _mm_cvtps_pd(_mm_movehl_ps(value, value)); }
-KHAOZ_ANIMATION_INLINE four narrow(double_pair low, double_pair high) noexcept {
+using sine_block = __m256d;
+
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_block widen_sine(four value) noexcept {
+    return _mm256_cvtps_pd(value);
+}
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE four narrow(sine_block value) noexcept {
+    return _mm256_cvtpd_ps(value);
+}
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_block splat_double(double value) noexcept {
+    return _mm256_set1_pd(value);
+}
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_block mul(sine_block a, sine_block b) noexcept {
+    return _mm256_mul_pd(a, b);
+}
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_block fused_add(sine_block a, sine_block b,
+                                                                       sine_block c) noexcept {
+    return _mm256_fmadd_pd(a, b, c);
+}
+#else
+using sine_block = __m128d;
+
+KHAOZ_ANIMATION_INLINE sine_block widen_low(four value) noexcept { return _mm_cvtps_pd(value); }
+KHAOZ_ANIMATION_INLINE sine_block widen_high(four value) noexcept { return _mm_cvtps_pd(_mm_movehl_ps(value, value)); }
+KHAOZ_ANIMATION_INLINE four narrow(sine_block low, sine_block high) noexcept {
     return _mm_movelh_ps(_mm_cvtpd_ps(low), _mm_cvtpd_ps(high));
 }
-KHAOZ_ANIMATION_INLINE double_pair splat_double(double value) noexcept { return _mm_set1_pd(value); }
-KHAOZ_ANIMATION_INLINE double_pair mul(double_pair a, double_pair b) noexcept { return _mm_mul_pd(a, b); }
-KHAOZ_ANIMATION_INLINE double_pair fused_add(double_pair a, double_pair b, double_pair c) noexcept {
+KHAOZ_ANIMATION_INLINE sine_block splat_double(double value) noexcept { return _mm_set1_pd(value); }
+KHAOZ_ANIMATION_INLINE sine_block mul(sine_block a, sine_block b) noexcept { return _mm_mul_pd(a, b); }
+KHAOZ_ANIMATION_INLINE sine_block fused_add(sine_block a, sine_block b, sine_block c) noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
     return _mm_fmadd_pd(a, b, c);
 #else
@@ -135,6 +157,8 @@ KHAOZ_ANIMATION_INLINE double_pair fused_add(double_pair a, double_pair b, doubl
     return c;
 #endif
 }
+#endif
+
 KHAOZ_ANIMATION_INLINE double fused_add(double a, double b, double c) noexcept {
 #if defined(_MSC_VER) && !defined(__clang__)
     return _mm_cvtsd_f64(_mm_fmadd_sd(_mm_set_sd(a), _mm_set_sd(b), _mm_set_sd(c)));

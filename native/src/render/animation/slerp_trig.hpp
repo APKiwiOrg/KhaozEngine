@@ -21,13 +21,15 @@ struct sine_result {
     unsigned fallback_mask;
 };
 
+using sine_kernel = sine_result (*)(lanes::four) noexcept;
+
 struct arc_cosine_result {
     float value;
     bool used_fallback;
 };
 
 // Chebyshev truncation of sin(x)/x in x*x on [0, 5/2]. The relative guard also covers binary64 evaluation.
-KHAOZ_ANIMATION_INLINE lanes::double_pair sine_pair(lanes::double_pair x) noexcept {
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE lanes::sine_block evaluate_sine(lanes::sine_block x) noexcept {
     using namespace lanes;
     const auto z = mul(x, x);
     const auto z2 = mul(z, z);
@@ -57,16 +59,22 @@ inline lanes::four sine_fallback(lanes::four input, lanes::four estimate, unsign
     return lanes::load(rounded);
 }
 
-KHAOZ_ANIMATION_INLINE sine_result sine(lanes::four input) noexcept {
+KHAOZ_ANIMATION_FMA_TARGET KHAOZ_ANIMATION_INLINE sine_result sine(lanes::four input) noexcept {
     using namespace lanes;
     const four in_range = bits_at_most(input, sine_last);
     const four safe = and_bits(input, in_range);
-    const auto low = sine_pair(widen_low(safe));
-    const auto high = sine_pair(widen_high(safe));
     const auto below = splat_double(1.0 - rounding_margin);
     const auto above = splat_double(1.0 + rounding_margin);
+#if defined(KHAOZ_ANIMATION_AVX_SINE)
+    const auto estimate = evaluate_sine(widen_sine(safe));
+    const auto lower = narrow(mul(estimate, below));
+    const auto upper = narrow(mul(estimate, above));
+#else
+    const auto low = evaluate_sine(widen_low(safe));
+    const auto high = evaluate_sine(widen_high(safe));
     const auto lower = narrow(mul(low, below), mul(high, below));
     const auto upper = narrow(mul(low, above), mul(high, above));
+#endif
     const unsigned uncertain = 15U ^ mask_bits(and_bits(in_range, equal_bits(lower, upper)));
     if (uncertain != 0) [[unlikely]]
         return {sine_fallback(input, lower, uncertain), uncertain};

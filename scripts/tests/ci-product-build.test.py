@@ -354,7 +354,7 @@ def check_tooling_and_census_routes(matcher, rules):
         '      - uses: actions/setup-dotnet', 1)[0]
     command = re.compile(r'^          ((?:sh|python3) scripts/tests/\S+\.test\.(?:sh|py))$', re.M)
     expected = command.findall(legacy)
-    assert len(expected) == 18, 'Expected eighteen legacy tooling registrations'
+    assert len(expected) == 20, 'Expected twenty legacy tooling registrations'
     workflow = (ROOT / '.github/workflows/product-ci.yml').read_text()
     stage = workflow.partition("      - name: 'Test: tooling'\n")[2].split('\n      - ', 1)[0]
     problems = []
@@ -366,7 +366,7 @@ def check_tooling_and_census_routes(matcher, rules):
     assert 'python3 -B scripts/tests/packed-gpu-gate.test.py' in stage
     assert 'python3 -B scripts/tests/packed-gpu-gate-roster.test.py' in stage
     if command.findall(stage) != expected:
-        problems.append('Test: tooling must execute the eighteen legacy fixture commands in order')
+        problems.append('Test: tooling must execute the twenty legacy fixture commands in order')
 
     for path in (
         'scripts/ci-prior-gate.sh', 'scripts/hooks/file-change-guard.pl', '.githooks/pre-push',

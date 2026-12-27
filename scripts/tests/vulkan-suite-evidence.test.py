@@ -414,9 +414,9 @@ class ReceiptTests(unittest.TestCase):
         self.assertEqual(2, self.receipt()["validation_errors"])
 
     def test_capability_skip_requires_the_declared_test_and_reason(self):
-        assembly = "KhaozEngine.Render.Tests"
-        method = "KhaozEngine.Tests.Gpu.FoliageNativeMutationGpuTests.ExactReadbackDetectsChangedFoliageVertexInputsOrShiver"
-        reason = "These mutations target the bundled HLSL compiled by Direct3D 11."
+        assembly = "KhaozEngine.Game.Tests"
+        method = "KhaozEngine.Tests.Locomotion.WallContactOwnColumnTests.The_perturbation_control_for_every_sensitivity_claim_in_this_chain"
+        reason = "measurement, not an assertion: see the procedure above, it needs an engine edit to mean anything"
         self.roster["skips"] = json.loads((SCRIPTS / "vulkan-suite-roster.json").read_text())["skips"]
         self.consumer_inventory.append((assembly, method))
         self.row(method, "NotExecuted", reason, assembly=assembly)

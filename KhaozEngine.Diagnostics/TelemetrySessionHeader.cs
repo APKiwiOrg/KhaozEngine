@@ -171,21 +171,6 @@ public static class TelemetrySessionHeader
             sb.Append(']');
         }
 
-        // Direct3D11 only: null on every other backend, off Windows, and when the query failed.
-        sb.Append(",\"threading\":");
-        if (session is null || !session.HasThreadingCaps)
-        {
-            sb.Append("null");
-        }
-        else
-        {
-            sb.Append("{\"driverCommandLists\":");
-            TelemetryJson.AppendBool(sb, session.DriverCommandLists);
-            sb.Append(",\"driverConcurrentCreates\":");
-            TelemetryJson.AppendBool(sb, session.DriverConcurrentCreates);
-            sb.Append('}');
-        }
-
         sb.Append('}');
     }
 

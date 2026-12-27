@@ -25,7 +25,6 @@
          above the seam that every windowed host and every in-repo headless host already carries, which is why
          the registration helper lives here rather than in a fourth package of its own. -->
     <ProjectReference Include="../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
-    <ProjectReference Include="../KhaozEngine.Gpu.D3D11/KhaozEngine.Gpu.D3D11.csproj" />
     <ProjectReference Include="../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />
     <None Include="README.md" Pack="true" PackagePath="\" />
   </ItemGroup>

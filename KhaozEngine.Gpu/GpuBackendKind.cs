@@ -47,40 +47,14 @@ namespace KhaozEngine.Gpu
         MetalNative = 6,
     }
 
-    /// <summary>
-    /// Predicates over <see cref="GpuBackendKind"/> that more than one site needs, one per API that has two
-    /// implementations. They live here rather than being spelled out at each site so the answer cannot drift:
-    /// <see cref="IsDirect3D11"/> in particular is read by the driver-threading probe and by the log line that
-    /// reports what the probe found, and a copy that disagreed would produce a session log claiming an answer
-    /// nobody asked for.
-    /// </summary>
+    /// <summary>Predicates over <see cref="GpuBackendKind"/>, one per graphics API with more than one member.</summary>
     public static class GpuBackendKinds
     {
-        /// <summary>
-        /// Whether <paramref name="kind"/> is Direct3D 11 through EITHER implementation. This is the right question
-        /// for anything that talks to the D3D11 API or reports on the D3D11 driver (the
-        /// <c>D3D11_FEATURE_DATA_THREADING</c> probe and its log line), because the driver underneath is the same
-        /// one whichever implementation drove it. It is the WRONG question for anything that creates a device,
-        /// since both members are retired and no longer map onto an implementation.
-        /// </summary>
+        /// <summary>Whether <paramref name="kind"/> is a Direct3D 11 member, both retired, which old session logs can still name.</summary>
         public static bool IsDirect3D11(this GpuBackendKind kind)
             => kind is GpuBackendKind.Direct3D11 or GpuBackendKind.Direct3D11Native;
 
-        /// <summary>
-        /// Whether <paramref name="kind"/> is Vulkan through EITHER implementation. The sibling of
-        /// <see cref="IsDirect3D11"/> and it exists for the same reason (decision V-I5 of
-        /// <c>docs/design/VULKAN-NATIVE-BACKEND-DESIGN-2026-08-05.md</c>): the question gets asked at more than
-        /// one site, and a copy of it spelled out at each site drifts.
-        /// <para>
-        /// It is the right question for anything that talks to the Vulkan API or reports on the Vulkan driver,
-        /// because the driver and the ICD underneath are the same ones whichever implementation drove them. It is
-        /// the WRONG question for anything that creates a device, since <see cref="GpuBackendKind.Vulkan"/> is
-        /// retired and no longer maps onto an implementation. Nothing in the engine gates on it today, unlike
-        /// <see cref="IsDirect3D11"/>, whose two readers are the driver-threading probe and the log line that
-        /// reports what the probe found: Vulkan has no <c>D3D11_FEATURE_DATA_THREADING</c> analogue to ask about,
-        /// so those two sites correctly exclude both Vulkan implementations.
-        /// </para>
-        /// </summary>
+        /// <summary>Whether <paramref name="kind"/> is Vulkan, the question for anything that reports on the driver rather than creates a device.</summary>
         public static bool IsVulkan(this GpuBackendKind kind)
             => kind is GpuBackendKind.Vulkan or GpuBackendKind.VulkanNative;
 

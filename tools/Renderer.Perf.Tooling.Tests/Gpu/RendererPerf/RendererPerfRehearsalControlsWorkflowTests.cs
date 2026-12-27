@@ -23,7 +23,6 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
     public void Controls_selector_and_verifier_share_the_existing_software_job_and_certification(string leg)
     {
         using var fixture = Fixture(leg);
@@ -32,12 +31,11 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
         Assert.True(result.Code == 0, result.Output);
         string line = result.Output.Split('\n').Single(s => s.StartsWith("matrix=", StringComparison.Ordinal));
         var row = Assert.Single(JsonNode.Parse(line[7..])!["include"]!.AsArray())!;
-        Assert.Equal(leg == "linux-vulkan" ? "ubuntu-24.04" : "windows-2025-vs2026", row["runner"]!.GetValue<string>());
+        Assert.Equal("ubuntu-24.04", row["runner"]!.GetValue<string>());
         Assert.Equal(120, row["jobMinutes"]!.GetValue<int>());
         Assert.Equal("rehearsal", row["executionClass"]!.GetValue<string>());
-        Assert.Equal(leg == "linux-vulkan" ? "vulkan-native" : "direct3d11-native", row["backend"]!.GetValue<string>());
-        Assert.Equal(leg == "linux-vulkan" ? "llvmpipe" : "", row["vulkanDevice"]!.GetValue<string>());
-        Assert.Equal(leg == "windows-d3d11" ? "warp" : "", row["d3dAdapter"]!.GetValue<string>());
+        Assert.Equal("vulkan-native", row["backend"]!.GetValue<string>());
+        Assert.Equal("llvmpipe", row["vulkanDevice"]!.GetValue<string>());
         fixture.WriteEvidence(source: RendererPerfRehearsalControlsTests.Report(leg));
         fixture.Accept("VerifyRehearsal", "correctness evidence accepted");
         Assert.NotEqual(0, fixture.Run("Verify").Code);
@@ -48,7 +46,6 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
     public void Controls_selector_refuses_paid_labels_foreign_software_and_full_limits(string leg)
     {
         using var fixture = Fixture(leg);
@@ -58,7 +55,7 @@ public sealed class RendererPerfRehearsalControlsWorkflowTests
             ("execution", "runner", JsonValue.Create("gpu-t4-linux")),
             ("execution", "runner", JsonValue.Create("gpu-t4-windows")),
             ("execution", "adapterPolicy", JsonValue.Create("nvidia-t4-hardware")),
-            ("execution", "adapterPolicy", JsonValue.Create(leg == "linux-vulkan" ? "microsoft-warp-software" : "mesa-lavapipe-software")),
+            ("execution", "adapterPolicy", JsonValue.Create("microsoft-warp-software")),
             ("execution", "leg", JsonValue.Create("windows-vulkan")),
             ("limits", "unitSeconds", JsonValue.Create(19800)),
             ("limits", "jobMinutes", JsonValue.Create(350)),

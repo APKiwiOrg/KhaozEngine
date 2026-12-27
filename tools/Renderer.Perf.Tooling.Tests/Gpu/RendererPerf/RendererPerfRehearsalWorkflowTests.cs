@@ -35,7 +35,6 @@ public sealed class RendererPerfRehearsalWorkflowTests
         Assert.Equal("ubuntu-24.04", row["runner"]!.GetValue<string>());
         Assert.Equal("rehearsal", row["executionClass"]!.GetValue<string>());
         Assert.Equal("llvmpipe", row["vulkanDevice"]!.GetValue<string>());
-        Assert.Equal("", row["d3dAdapter"]!.GetValue<string>());
         Assert.Equal(120, row["jobMinutes"]!.GetValue<int>());
     }
 
@@ -43,8 +42,7 @@ public sealed class RendererPerfRehearsalWorkflowTests
     [InlineData(true, "runner", "gpu-t4-linux")]
     [InlineData(true, "runner", "gpu-t4-windows")]
     [InlineData(true, "adapterPolicy", "nvidia-t4-hardware")]
-    [InlineData(true, "backend", "d3d11")]
-    [InlineData(true, "leg", "windows-d3d11")]
+    [InlineData(true, "backend", "metal")]
     [InlineData(true, "leg", "windows-vulkan")]
     [InlineData(false, "runner", "ubuntu-24.04")]
     [InlineData(false, "adapterPolicy", "mesa-lavapipe-software")]
@@ -98,7 +96,6 @@ public sealed class RendererPerfRehearsalWorkflowTests
         Assert.Contains("/lvp_icd[^/]*\\.json$", lava, StringComparison.Ordinal);
         Assert.Contains("matrix.executionClass != 'rehearsal'", Step("Load only the NVIDIA Vulkan driver (Linux)"), StringComparison.Ordinal);
         Assert.Contains("KE_VULKAN_DEVICE: ${{ matrix.vulkanDevice }}", job, StringComparison.Ordinal);
-        Assert.Contains("KE_D3D11_ADAPTER: ${{ matrix.d3dAdapter }}", job, StringComparison.Ordinal);
         Assert.Contains("matrix.executionClass == 'rehearsal'", Step("Verify renderer rehearsal correctness"), StringComparison.Ordinal);
         Assert.Contains("-Mode VerifyRehearsal", job, StringComparison.Ordinal);
         Assert.Contains("if: always()", Step("Upload renderer evidence including partial failures"), StringComparison.Ordinal);

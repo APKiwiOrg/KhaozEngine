@@ -1,6 +1,5 @@
 using System.Numerics;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Primitives;
@@ -28,7 +27,7 @@ namespace KhaozEngine.Tests.Gpu
     /// <para><b>THE ENV-VAR NAMES ARE RESTATED IN <c>KhaozEngine.Gpu</c> AND THE AGREEMENT IS ASSERTED HERE.</b>
     /// Each backend's constant lives in that backend's own package and the seam cannot reference any of them, so
     /// the duplicate is unavoidable and the drift is not: the row below compares the reader's name and bounds
-    /// against all three backends' own constants, so a rename goes red rather than sizing the cap off a variable
+    /// against both backends' own constants, so a rename goes red rather than sizing the cap off a variable
     /// nobody sets any more.</para>
     ///
     /// <para><b>PROCESS-GLOBAL STATE:</b> the two rows that raise a knob write a real backend's environment
@@ -103,23 +102,17 @@ namespace KhaozEngine.Tests.Gpu
                 GpuRetireQueue.FramesInFlightEnvVarFor(GpuBackendKind.MetalNative));
             Assert.Equal(VulkanFramesInFlight.EnvVarName,
                 GpuRetireQueue.FramesInFlightEnvVarFor(GpuBackendKind.VulkanNative));
-            Assert.Equal(D3D11FramesInFlight.EnvVarName,
-                GpuRetireQueue.FramesInFlightEnvVarFor(GpuBackendKind.Direct3D11Native));
 
-            // One shipped default across all three, which is the number the shipped cap was chosen against.
+            // One shipped default across both, which is the number the shipped cap was chosen against.
             Assert.Equal(GpuRetireQueue.DefaultFramesInFlight, MetalFramesInFlight.Default);
             Assert.Equal(GpuRetireQueue.DefaultFramesInFlight, VulkanFramesInFlight.Default);
-            Assert.Equal(GpuRetireQueue.DefaultFramesInFlight, D3D11FramesInFlight.Default);
 
             // One shipped ceiling too, so the reader refuses the same overshoot the backends do.
             Assert.Equal(GpuRetireQueue.MaximumFramesInFlight, MetalFramesInFlight.Maximum);
             Assert.Equal(GpuRetireQueue.MaximumFramesInFlight, VulkanFramesInFlight.Maximum);
-            Assert.Equal(GpuRetireQueue.MaximumFramesInFlight, D3D11FramesInFlight.Maximum);
 
-            // The floor is the LOOSEST of the three, which the class note argues for: Vulkan's own 2 refusing a 1
-            // lands on the default cap anyway, so carrying a per-backend floor here would buy no difference.
+            // The floor is the loosest one: Vulkan refusing a 1 lands on the default cap anyway.
             Assert.Equal(GpuRetireQueue.MinimumFramesInFlight, MetalFramesInFlight.Minimum);
-            Assert.Equal(GpuRetireQueue.MinimumFramesInFlight, D3D11FramesInFlight.Minimum);
             Assert.True(VulkanFramesInFlight.Minimum >= GpuRetireQueue.MinimumFramesInFlight);
         }
 

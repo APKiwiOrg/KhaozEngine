@@ -3,7 +3,7 @@
     <PackageId>KhaozEngine.Game2D</PackageId>
     <Version>$(KhaozEngineVersion)</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>Desktop 2D game bundle with Windowing, Render2D, Gui, Audio, Particles, Telegraphs, the GameApp/SceneManager framework and Foundation. Includes the Metal, Direct3D 11 and Vulkan graphics backends with automatic platform registration, plus localization and code-health analyzers. Choose Game3D for 3D rendering, or add Netcode.LiteNetLib for multiplayer transport. Contains only dependencies.</Description>
+    <Description>Desktop 2D game bundle with Windowing, Render2D, Gui, Audio, Particles, Telegraphs, the GameApp/SceneManager framework and Foundation. Includes the Metal and Vulkan graphics backends with automatic platform registration, plus localization and code-health analyzers. Choose Game3D for 3D rendering, or add Netcode.LiteNetLib for multiplayer transport. Contains only dependencies.</Description>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <SuppressDependenciesWhenPacking>false</SuppressDependenciesWhenPacking>
@@ -23,7 +23,6 @@
          every platform, and a foreign one is inert: each is platform-guarded, its interop sits behind NoInlining
          bodies the JIT never compiles off its platform, and only the running platform's is REGISTERED. -->
     <ProjectReference Include="../KhaozEngine.Gpu.Metal/KhaozEngine.Gpu.Metal.csproj" />
-    <ProjectReference Include="../KhaozEngine.Gpu.D3D11/KhaozEngine.Gpu.D3D11.csproj" />
     <ProjectReference Include="../KhaozEngine.Gpu.Vulkan/KhaozEngine.Gpu.Vulkan.csproj" />
     <ProjectReference Include="../KhaozEngine.Render2D/KhaozEngine.Render2D.csproj" />
     <ProjectReference Include="../KhaozEngine.Gui/KhaozEngine.Gui.csproj" />

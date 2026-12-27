@@ -322,7 +322,7 @@ package KhaozEngine.App 1.0.0 "$TAG_COMMIT"
 package KhaozEngine.Gui 1.0.0 "$TAG_COMMIT"
 package KhaozEngine.App 1.1.0 "$TAG_COMMIT"
 package KhaozEngine.Gui 1.1.0 "$WRONG_COMMIT"
-package KhaozEngine.Gpu.D3D11 3.0.0 "$WRONG_COMMIT"
+package KhaozEngine.Render2D 3.0.0 "$WRONG_COMMIT"
 # Times deliberately contradict the commit stamps. The matching 1.0.0 files look newer than the tag,
 # while the mismatched 1.1.0 files look older. Commit identity must decide both classifications.
 touch -t 209901010000 "$FEED/KhaozEngine.App.1.0.0.nupkg" "$FEED/KhaozEngine.Gui.1.0.0.nupkg"

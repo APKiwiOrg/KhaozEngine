@@ -1924,9 +1924,7 @@ NATIVE_RENDERER_DISPATCH_CASES = (PAIRED_RENDERER_CASES | NATIVE_RENDERER_ROSTER
                                   | FOLIAGE_CASES | FOLIAGE_SHADOW_CASES | UPLOAD_CASES | MAP_UPLOAD_CASES
                                   | P4_RESOLVE_CASES | P4_FINE_CASES | P4_FINISH_CASES
                                   | REQUIRED["managed-gpu-render-programs"])
-REQUIRED["managed-render-windows"] = REQUIRED["managed-render-steep"] | {
-    "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life",
-}
+REQUIRED["managed-render-windows"] = set(REQUIRED["managed-render-steep"])
 REQUIRED["metal-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-metal-render-packet"]
 REQUIRED["vulkan-native-renderer"] = NATIVE_RENDERER_DISPATCH_CASES | REQUIRED["managed-gpu-render-packet"]
 

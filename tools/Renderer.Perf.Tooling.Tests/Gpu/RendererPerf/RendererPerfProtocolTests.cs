@@ -114,7 +114,7 @@ public sealed class RendererPerfProtocolTests
             "wrong-path" => auth with { ChangedPaths = ["tools/Coverage.Perf.Tests/authorized/pilot-linux.json"] },
             "modified" => auth with { ManifestChangeKind = "M" },
             "reused" => auth with { PreviousRunId = "122" },
-            "leg" => auth with { Leg = "windows-d3d11" },
+            "leg" => auth with { Leg = "windows-vulkan" },
             "runner" => auth with { Runner = "self-hosted" },
             "workflow" => auth with { Workflow = "other.yml" },
             _ => auth
@@ -170,9 +170,7 @@ public sealed class RendererPerfProtocolTests
 
     [Theory]
     [InlineData("pilot", "linux-vulkan", 1260, 0.780)]
-    [InlineData("pilot", "windows-d3d11", 1260, 2.346)]
     [InlineData("full", "linux-vulkan", 16944, 1.976)]
-    [InlineData("full", "windows-d3d11", 16944, 5.406)]
     [InlineData("full", "windows-vulkan", 16944, 5.406)]
     public void Round_trips_exact_scene_and_block_order(string preset, string leg, int frames, double maximumCost)
     {
@@ -577,7 +575,7 @@ public sealed class RendererPerfProtocolTests
         if (leg != "linux-vulkan")
         {
             root["execution"]!["runner"] = "gpu-t4-windows";
-            root["execution"]!["backend"] = leg == "windows-d3d11" ? "d3d11" : "vulkan";
+            root["execution"]!["backend"] = "vulkan";
             root["budget"]!["ratePerMinute"] = 0.102m;
             if (preset == "pilot")
             {
@@ -643,8 +641,8 @@ public sealed class RendererPerfProtocolTests
         RendererPerfManifest manifest = RendererPerfManifest.Parse(Encoding.UTF8.GetBytes(ManifestJson().ToJsonString()));
         var missing = new RendererPerfMetric(null, "ns", "native timestamp query", RendererPerfMetricStatus.Unsupported, "no timestamp counter");
         var unavailable = new GpuDiagnosticMetric(null, "bytes", "backend query", GpuDiagnosticStatus.Unsupported, "not exposed", GpuDiagnosticProvenance.Unknown);
-        var raw = new GpuPipelineStatistic("TempRegisterCount", "DXBC temporary slots", new(
-            new(GpuDiagnosticValueType.UInt64, UInt64: ulong.MaxValue), "slots", "D3D11 reflection",
+        var raw = new GpuPipelineStatistic("TempRegisterCount", "SPIR-V temporary slots", new(
+            new(GpuDiagnosticValueType.UInt64, UInt64: ulong.MaxValue), "slots", "Vulkan reflection",
             GpuDiagnosticStatus.Available, null, GpuDiagnosticProvenance.IntermediateCode));
         var executable = new GpuPipelineExecutableReport("main", "vertex", "vs_main", 1, 1, 1,
             [raw], unavailable, unavailable, unavailable, unavailable, unavailable);

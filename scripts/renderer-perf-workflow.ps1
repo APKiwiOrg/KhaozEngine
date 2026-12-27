@@ -201,7 +201,7 @@ function Read-Authorization {
 # All values enter through environment variables, never shell source interpolation.
 Require ([string]::IsNullOrEmpty($env:COVERAGE_PERF_UNIT) -and [string]::IsNullOrEmpty($env:COVERAGE_PERF_MANIFEST_SHA256) -and [string]::IsNullOrEmpty($env:COVERAGE_PERF_WORKLOAD_SHA)) 'Coverage and renderer modes cannot be combined'
 Require ($env:WORKFLOW_RUN_ATTEMPT -ceq '1') 'Only first-attempt renderer runs are admissible'
-Require ($env:LEGS -cin @('linux-vulkan', 'windows-d3d11', 'windows-vulkan')) 'Select exactly one renderer leg, never all'
+Require ($env:LEGS -cin @('linux-vulkan', 'windows-vulkan')) 'Select exactly one renderer leg, never all'
 Require ($env:FILTER -ceq 'FullyQualifiedName~GpuCapabilitiesDiagTests') 'Renderer mode refuses a free-form filter'
 Require ($env:TESTED_REF -cmatch '\A[0-9a-f]{40}\z') 'Renderer mode requires an immutable 40-digit tested ref'
 Require ($env:RENDERER_PERF_UNIT -cmatch '\A[a-z0-9][a-z0-9-]{0,63}\z') 'Invalid renderer unit filename'
@@ -222,9 +222,8 @@ $waterOpticsCampaigns.Add('water-optics-v2', $waterOpticsV2CampaignMaximumUsd)
 $waterOpticsCampaigns.Add('water-optics-v3', $waterOpticsV3CampaignMaximumUsd)
 $waterOpticsPresets = [System.Collections.Hashtable]::new([System.StringComparer]::Ordinal)
 foreach ($campaign in $waterOpticsCampaigns.Keys) {
-    $waterOpticsPresets.Add($campaign, @{ maximum = $waterOpticsCampaigns[$campaign]; rehearsal = $false; legs = @('linux-vulkan', 'windows-d3d11') })
+    $waterOpticsPresets.Add($campaign, @{ maximum = $waterOpticsCampaigns[$campaign]; rehearsal = $false; legs = @('linux-vulkan', 'windows-vulkan') })
     $waterOpticsPresets.Add("rehearsal-$campaign", @{ maximum = 0; rehearsal = $true; legs = @('linux-vulkan') })
-    $waterOpticsPresets.Add("rehearsal-$campaign-single", @{ maximum = 0; rehearsal = $true; legs = @('windows-d3d11') })
 }
 $waterOptics = $waterOpticsPresets[$manifest.preset]
 Require ($manifest.preset -cin @('pilot', 'full', 'rehearsal', 'rehearsal-full', 'rehearsal-controls') -or $null -ne $waterOptics) 'Unknown renderer preset'
@@ -232,25 +231,18 @@ $rehearsal = $manifest.preset -cin @('rehearsal', 'rehearsal-full', 'rehearsal-c
 $rehearsalPolicy = if ($rehearsal) {
     if ($null -ne $waterOptics) {
         Require ($env:LEGS -cin $waterOptics.legs) 'No software rehearsal class admits this preset and leg'
-        if ($env:LEGS -ceq 'linux-vulkan') {
-            @{ runner = 'ubuntu-24.04'; adapter = 'mesa-lavapipe-software'; unitSeconds = 19800; minutes = 350 }
-        } else {
-            @{ runner = 'windows-2025-vs2026'; adapter = 'microsoft-warp-software'; unitSeconds = 19800; minutes = 350 }
-        }
+        @{ runner = 'ubuntu-24.04'; adapter = 'mesa-lavapipe-software'; unitSeconds = 19800; minutes = 350 }
     } else {
         switch -CaseSensitive ("$($manifest.preset)/$($env:LEGS)") {
             'rehearsal/linux-vulkan' { @{ runner = 'ubuntu-24.04'; adapter = 'mesa-lavapipe-software'; unitSeconds = 5400; minutes = 120 } }
-            'rehearsal/windows-d3d11' { @{ runner = 'windows-2025-vs2026'; adapter = 'microsoft-warp-software'; unitSeconds = 5400; minutes = 120 } }
             'rehearsal-full/linux-vulkan' { @{ runner = 'ubuntu-24.04'; adapter = 'mesa-lavapipe-software'; unitSeconds = 19800; minutes = 350 } }
-            'rehearsal-full/windows-d3d11' { @{ runner = 'windows-2025-vs2026'; adapter = 'microsoft-warp-software'; unitSeconds = 19800; minutes = 350 } }
             'rehearsal-controls/linux-vulkan' { @{ runner = 'ubuntu-24.04'; adapter = 'mesa-lavapipe-software'; unitSeconds = 5400; minutes = 120 } }
-            'rehearsal-controls/windows-d3d11' { @{ runner = 'windows-2025-vs2026'; adapter = 'microsoft-warp-software'; unitSeconds = 5400; minutes = 120 } }
             default { throw 'No software rehearsal class admits this preset and leg' }
         }
     }
 } else { $null }
 $runner = if ($rehearsal) { $rehearsalPolicy.runner } elseif ($env:LEGS -ceq 'linux-vulkan') { 'gpu-t4-linux' } else { 'gpu-t4-windows' }
-$backend = if ($env:LEGS -ceq 'windows-d3d11') { 'd3d11' } else { 'vulkan' }
+$backend = 'vulkan'
 Require ($manifest.schema -ceq 'khaozengine.renderer-perf-unit/1' -and $manifest.unitId -ceq $env:RENDERER_PERF_UNIT -and $manifest.workloadSha -ceq $env:RENDERER_PERF_WORKLOAD_SHA) 'Manifest identity differs from the dispatch'
 Require ($manifest.execution.leg -ceq $env:LEGS -and $manifest.execution.runner -ceq $runner -and $manifest.execution.backend -ceq $backend -and $manifest.execution.workflow -ceq 'gpu-hosted-bench.yml') 'Manifest execution differs from the selected leg'
 Require ($manifest.execution.adapterPolicy -ceq $(if ($rehearsal) { $rehearsalPolicy.adapter } else { 'nvidia-t4-hardware' }) -and $manifest.execution.completionPolicy -ceq 'retained-fence-batch-3/1') 'Manifest adapter or completion policy differs from the execution class'
@@ -291,11 +283,9 @@ Require ($Mode -cne 'Verify' -or !$rehearsal) 'Paid Verify refuses rehearsal evi
 Require ($Mode -cne 'VerifyRehearsal' -or $rehearsal) 'Rehearsal Verify refuses performance evidence'
 
 if ($Mode -ceq 'Select') {
-    $nativeBackend = if ($backend -ceq 'd3d11') { 'direct3d11-native' } else { 'vulkan-native' }
     $class = if ($rehearsal) { 'rehearsal' } else { 'performance' }
-    $device = if ($rehearsal) { if ($backend -ceq 'vulkan') { 'llvmpipe' } else { '' } } else { 'discrete' }
-    $d3d = if ($rehearsal) { if ($backend -ceq 'd3d11') { 'warp' } else { '' } } else { 'NVIDIA' }
-    $matrix = @{ include = @(@{ leg = $env:LEGS; runner = $runner; backend = $nativeBackend; jobMinutes = $minutes; executionClass = $class; vulkanDevice = $device; d3dAdapter = $d3d; lockedGraphicsClockMHz = $lockedClock }) } | ConvertTo-Json -Compress -Depth 4
+    $device = if ($rehearsal) { 'llvmpipe' } else { 'discrete' }
+    $matrix = @{ include = @(@{ leg = $env:LEGS; runner = $runner; backend = 'vulkan-native'; jobMinutes = $minutes; executionClass = $class; vulkanDevice = $device; lockedGraphicsClockMHz = $lockedClock }) } | ConvertTo-Json -Compress -Depth 4
     "matrix=$matrix"
     "jobMinutes=$minutes"
     exit 0

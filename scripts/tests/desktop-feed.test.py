@@ -35,7 +35,6 @@ DESKTOP_DEPENDENCIES = {
     "KhaozEngine.Collision": (),
     "KhaozEngine.Diagnostics": (),
     "KhaozEngine.Gpu": ("KhaozEngine.Diagnostics", "KhaozEngine.Primitives"),
-    "KhaozEngine.Gpu.D3D11": ("KhaozEngine.Diagnostics", "KhaozEngine.Gpu"),
     **{adapter: ("KhaozEngine.Diagnostics", "KhaozEngine.Gpu", NATIVE) for adapter in ADAPTERS},
     "KhaozEngine.Imaging": ("KhaozEngine.Primitives",),
     "KhaozEngine.Platform": (),
@@ -44,7 +43,7 @@ DESKTOP_DEPENDENCIES = {
                              "KhaozEngine.Primitives", "KhaozEngine.Windowing"),
     "KhaozEngine.Render3D": ("KhaozEngine.Collision", "KhaozEngine.Diagnostics", "KhaozEngine.Gpu", NATIVE,
                              PHYSICS[0], "KhaozEngine.Primitives", "KhaozEngine.Render2D", "KhaozEngine.Windowing"),
-    "KhaozEngine.Windowing": ("KhaozEngine.Gpu", "KhaozEngine.Gpu.D3D11", *ADAPTERS, NATIVE,
+    "KhaozEngine.Windowing": ("KhaozEngine.Gpu", *ADAPTERS, NATIVE,
                               "KhaozEngine.Platform", "KhaozEngine.Primitives"),
 }
 PACKAGE_JOB = "Package: native"

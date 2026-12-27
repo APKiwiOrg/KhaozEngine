@@ -915,7 +915,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         'KhaozEngine.MapDoc.Tests/Foliage/FarFoliageGenerationFixtures.cs',
         'KhaozEngine.MapDoc.Tests/FormatFourFixtures.cs',
         'KhaozEngine.MapDoc.Physics.Tests/NativeWorldFixtures.Nested.cs',
-        'docs/examples/EquipmentCoverageConsumer.cs', 'test-shared/D3D11CompileQuiesce.cs',
+        'docs/examples/EquipmentCoverageConsumer.cs',
     ))
     selector, golden = workflow.split('\n  gpu-golden:\n', 1)
     gate, matrix_steps = golden.split('    steps:\n', 1)
@@ -949,7 +949,7 @@ def check_gpu_scope(matcher, rules, manifest, canonical, scratch):
         assert len(metal) == len(metal_shards) and {row['shard'] for row in metal} == metal_shards, event
         assert all(row['full'] == (event != 'pull_request') for row in metal), event
         assert {row['leg'] for row in software} == {'windows-vulkan-native', 'vulkan-native'}, event
-        assert {row['provider'] for row in rows} == {'stock'} and values['fxc'] == 'true', event
+        assert {row['provider'] for row in rows} == {'stock'}, event
         assert len(software) == 2 and all(row['shard'] == '' and not row['full'] for row in software), event
         assert [row['backend'] for row in json.loads(values['sharded'])] == (
             ['metal-native'] if event == 'merge_group' else []), event

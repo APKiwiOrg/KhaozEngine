@@ -27,7 +27,7 @@ WATCHED = (
 )
 PLATFORMS = (
     ('ubuntu-26.04', 'vulkan-native'),
-    ('windows-latest', 'direct3d11-native'),
+    ('windows-latest', ''),
     ('macos-26', 'metal-native'),
 )
 WORLD_DATA_STAGE_WATCHED = (

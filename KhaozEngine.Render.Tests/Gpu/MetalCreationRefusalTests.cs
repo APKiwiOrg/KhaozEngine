@@ -3,11 +3,11 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Internal;
 using KhaozEngine.Gpu.Metal;
 using KhaozEngine.Gpu.Metal.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
+using KhaozEngine.Gpu.Vulkan.Internal;
 using KhaozEngine.Native.Interop;
 using KhaozEngine.Tests.Native;
 using Xunit;
@@ -59,9 +59,9 @@ public sealed class MetalCreationRefusalTests
     [Fact]
     public void ProviderFaultsCarrySettingsMachineAndPlatform()
     {
-        var foreign = new D3D11BackendProvider(environment: _ => null).ResolveHeadlessSettings(new(false, false));
+        var foreign = new VulkanBackendProvider(environment: _ => null).ResolveHeadlessSettings(new(false, false));
         using var device = new FakeGpuDevice(GpuBackendKind.MetalNative);
-        var provider = new MetalBackendProvider(environment: _ => null, headless: _ => new(device, null, null));
+        var provider = new MetalBackendProvider(environment: _ => null, headless: _ => new(device));
         var settings = Assert.Throws<GpuBackendCreationArgumentException>(() => provider.CreateHeadless(foreign));
         Assert.Equal(GpuBackendCreationRefusal.ForeignDiagnosticSettings, settings.Reason);
         Assert.Equal(foreign.GetType(), settings.ActualType);

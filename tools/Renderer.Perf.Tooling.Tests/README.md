@@ -27,9 +27,9 @@ remain independently checkable, including when an aggregate wraps another failur
 
 ## References and shared sources
 
-Direct engine references are Diagnostics, Gpu, Gpu.D3D11, Gpu.Metal, Gpu.Vulkan, Primitives, Render2D,
-Render3D, Windowing and TestSupport.Gpu. The seven internal-access grants are Gpu, Gpu.D3D11,
-Gpu.Metal, Gpu.Vulkan, Render2D, Render3D and Windowing. Windowing is required because
+Direct engine references are Diagnostics, Gpu, Gpu.Metal, Gpu.Vulkan, Primitives, Render2D,
+Render3D, Windowing and TestSupport.Gpu. The six internal-access grants are Gpu, Gpu.Metal,
+Gpu.Vulkan, Render2D, Render3D and Windowing. Windowing is required because
 RendererPerfNativeSession uses Frame's internal setters, BeginSubmission, DisposeSubmission,
 HasSubmission and FramePhases.Run. These remain internal and keep the production host phase path.
 The tooling assembly grants its internal implementation access only to Renderer.Perf.Verify and
@@ -53,8 +53,9 @@ GpuBackendProvidersSerial and AllocSensitive have assembly-local nonparallel def
 `tooling-validation.yml` watches this project, both executable consumers, renderer scripts, exact
 shared helper paths, allocation support, build inputs and the living contract docs. Product CI uses
 a diff selector for push, merge group and PR runs. Manual and benchmark calls select this suite explicitly. The free
-Ubuntu lavapipe, Windows D3D11 WARP and macOS Metal matrix requires
+Ubuntu lavapipe and macOS Metal rows require
 `RendererPerfWaterOpticsRecipeTests.Fft_surface_stays_within_its_bound` to pass with zero skips.
+The Windows row is headless, since a hosted Windows runner has no software driver for a native backend.
 Every row also runs the headless suite except the macOS pull request row, which keeps its device gates
 and leaves headless coverage to the landing run to save hosted macOS capacity.
 The control gate requires nine untimed device cases to pass with zero skips on direct and trusted

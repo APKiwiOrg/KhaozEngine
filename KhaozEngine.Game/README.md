@@ -66,7 +66,7 @@ window (a custom factory must forward it, though it can be flipped live).
 
 **Backend-aware cap + background throttle** (since 10.96.0): sensible pacing by default, so a game no longer free-runs
 a whole core plus the GPU out of the box. `GameAppOptions.FrameCap` defaults to `FrameCap.Auto` - a real cap on Metal
-+ vsync (the display refresh, else 120, where the CPU otherwise free-runs), uncapped on D3D11/Vulkan where vsync
++ vsync (the display refresh, else 120, where the CPU otherwise free-runs), uncapped on Vulkan where vsync
 throttles. A consumer-set value wins: `FrameCap.Uncapped` is the pre-10.96 free-run, `FrameCap.Hz(n)` a fixed cap, and
 a positive `FrameCapHz` overrides `FrameCap`. `GameAppOptions.BackgroundThrottle` (default ON when `null`) idles a
 minimized game (skips render + present, but `OnUpdate` keeps running so netcode/timers advance) and drops an

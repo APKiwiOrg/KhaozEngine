@@ -193,8 +193,7 @@ class RosterTests(unittest.TestCase):
                  ("vulkan", "control", "ubuntu-latest / vulkan-native-control"),
                  ("vulkan", "candidate", "ubuntu-latest / vulkan-native-candidate"),
                  ("metal", "control", "macos-26 / metal-native-control"),
-                 ("metal", "candidate", "macos-26 / metal-native-candidate"),
-                 ("direct3d11", "control", "windows-latest / direct3d11-native"))
+                 ("metal", "candidate", "macos-26 / metal-native-candidate"))
               for shard in SHARDS["shards"](api + "-native")[-1:]}
              | {(f"all/windows-vulkan/candidate/{shard}", "job", f"windows-latest / vulkan-native / {shard}")
                 for shard in SHARDS["shards"]("windows-vulkan-native")[-1:]}

@@ -55,9 +55,7 @@ class NativeLibraryTests(unittest.TestCase):
             for row in rows:
                 with self.subTest(inputs=inputs, leg=row["leg"], provider=row["provider"], shard=row["shard"]):
                     fetched, selected = self.staging(call, "gpu-golden", row)
-                    if row["leg"] == "direct3d11-native":
-                        self.assertEqual([] if row["shard"] == "projects-1" else [("hosted", "true")], selected)
-                    elif row["metalEvidence"] and row["provider"] == "candidate":
+                    if row["metalEvidence"] and row["provider"] == "candidate":
                         self.assertEqual([], selected)
                     else:
                         self.assertEqual(([True], [("hosted", "false")]), (fetched, selected))
@@ -75,9 +73,7 @@ class NativeLibraryTests(unittest.TestCase):
             self.assertEqual(([True], [("hosted", "false")]), self.staging(call, "sync", row), provider)
         bench = Document("gpu-hosted-bench.yml", WORKFLOWS["gpu-hosted-bench.yml"]).read()["jobs"]["bench"]
         select = next(step for step in bench["steps"] if step.get("uses") == self.SELECT)
-        for backend, host_build in (("vulkan-native", False), ("direct3d11-native", True)):
-            context = Context(call, "sync", dict(backend=backend))
-            self.assertEqual(host_build, context.value(select["with"]["allow-host-build"]), backend)
+        self.assertNotIn("allow-host-build", select["with"])
 
     def test_only_a_run_without_the_cpp_backend_tolerates_a_missing_stage(self):
         call = self.call("cross-platform-gpu.yml")
@@ -96,12 +92,9 @@ class NativeLibraryTests(unittest.TestCase):
                     self.assertEqual(22 if needed else 0, result.returncode)
                     self.assertNotIn("available", (root / "output").read_text())
             if optional:
-                for legs, needed in (("all", True), ("direct3d11-native", False)):
-                    if legs == "direct3d11-native" and rid != "win-x64":
-                        continue
-                    context = Context(self.call("cross-platform-gpu.yml", legs=legs), job)
-                    context.step = step
-                    self.assertEqual(needed, context.value(step["env"]["GPU_LIBRARY"]), (job, legs))
+                context = Context(self.call("cross-platform-gpu.yml", legs="all"), job)
+                context.step = step
+                self.assertEqual(True, context.value(step["env"]["GPU_LIBRARY"]), job)
 
     def test_a_run_without_a_choice_sets_no_provider_variable(self):
         for inputs, expected in (({}, {("", "")}), (dict(bake=True), {("", "")}), (dict(planFor="pull_request"), {("", "")}),

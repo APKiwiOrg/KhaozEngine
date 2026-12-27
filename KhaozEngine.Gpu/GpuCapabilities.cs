@@ -6,7 +6,7 @@ namespace KhaozEngine.Gpu
     /// <summary>
     /// Live-device facts the renderers (and diagnostics) need: clip-space conventions used to build correct
     /// projection matrices, plus the adapter name and the sampler feature flags. Read off the active backend's
-    /// own capability read (<c>MetalCapabilityRead</c>, <c>D3D11CapabilityRead</c>, <c>VulkanCapabilityRead</c>)
+    /// own capability read (<c>MetalCapabilityRead</c>, <c>VulkanCapabilityRead</c>)
     /// and surfaced on
     /// <see cref="GpuDeviceContext.Capabilities"/> / <c>AppWindow.Capabilities</c>.
     /// </summary>
@@ -59,30 +59,29 @@ namespace KhaozEngine.Gpu
 
         /// <summary>True if the device can drive the directional shadow-map path: it can render depth into an
         /// R32_Float target and SAMPLE that target in a shader (the manual-PCF depth-compare the shadow map uses).
-        /// Every currently-supported backend (Metal / D3D11 / Vulkan) reports true; the flag exists so
+        /// Every currently-supported backend (Metal / Vulkan) reports true; the flag exists so
         /// <c>ShadowSettings.ResolveFor</c> in KhaozEngine.Render3D can degrade <c>ShadowMode.ShadowMap</c> to
         /// <c>Blob</c> (never crash) on a hypothetical device that lacks it, mirroring the MSAA clamp. Each native
-        /// backend answers it from its own per-format read (<c>MetalCapabilityRead</c>, <c>D3D11CapabilityRead</c>,
+        /// backend answers it from its own per-format read (<c>MetalCapabilityRead</c>,
         /// <c>VulkanCapabilityRead</c>). Until 18.0.0 it came from Veldrid's per-format usage support
         /// (<c>VeldridMap.SupportsShadowMaps</c>).</summary>
         public bool SupportsShadowMaps { get; }
 
         /// <summary>True if the device can run compute shaders (until 18.0.0, Veldrid
         /// <c>Features.ComputeShader</c>). Metal,
-        /// Vulkan and Direct3D11 all report true; an OpenGL / GLES device below the compute-capable version does
+        /// Vulkan both report true; an OpenGL / GLES device below the compute-capable version does
         /// not. Gate any compute path on this and degrade to a non-compute fallback rather than crashing:
         /// <c>CreateComputeShader</c> / <c>CreateComputePipeline</c> throw on a device without it.</summary>
         public bool SupportsCompute { get; }
 
         /// <summary>Maximum admitted whole storage-buffer binding in bytes, or zero when unknown.
-        /// Vulkan retains the selected physical device's storage descriptor range. Direct3D 11 intersects
-        /// the adapter-dependent resource guarantee and full raw-view limit. This is not an available-memory
+        /// Vulkan retains the selected physical device's storage descriptor range. This is not an available-memory
         /// or allocation-success guarantee.</summary>
         public uint MaxStorageBufferRangeBytes { get; init; }
 
         /// <summary>Guaranteed largest width or height of a sampled 2D colour render target. Intersects image and
         /// framebuffer limits on Vulkan. Zero means unknown, so optional larger-target paths must fall back.
-        /// Metal reports the Mac-family guarantee and Direct3D 11 its feature-level 11 minimum.</summary>
+        /// Metal reports the Mac-family guarantee.</summary>
         public uint MaxRenderTexture2DDimension { get; init; }
 
         /// <summary>Supported single-sample attachment usage combinations by format, or null when unreported.</summary>
@@ -108,15 +107,9 @@ namespace KhaozEngine.Gpu
         /// <summary>True if a fence handed to <see cref="IGpuDevice.Submit(IGpuCommandList,IGpuFence)"/> is signaled
         /// by GPU COMPLETION rather than by the CPU-side submit call returning. Only a fence with that property can
         /// stand in for <see cref="IGpuDevice.WaitForIdle"/>, which is what deferred GPU-resource destruction needs.
-        /// <para>All three live backends report true: the Vulkan fence is signaled from <c>vkQueueSubmit</c> itself,
-        /// the Metal one from the command buffer's completion handler, and the native Direct3D11 one off a real
-        /// timeline at the end of replay (<c>D3D11FenceSubsystem</c>). The Veldrid Direct3D11 incumbent reported
-        /// FALSE, and not because the fence was missing: its D3D11 fence was a <c>ManualResetEvent</c> set on the
-        /// CPU immediately after <c>ExecuteCommandList</c> returned, so it said nothing at all about what the GPU
-        /// had finished. OpenGL reported false for the same reason (its command executor signaled off the submit
-        /// thread). An unrecognized
-        /// backend reports false, so the safe answer is the default rather than something a new backend has to
-        /// remember to opt out of.</para>
+        /// <para>Both live backends report true: the Vulkan fence is signaled from <c>vkQueueSubmit</c> itself and
+        /// the Metal one from the command buffer's completion handler. An unrecognized backend reports false, so
+        /// the safe answer is the default rather than something a new backend has to remember to opt out of.</para>
         /// <para>False does not mean "unsafe", it means a caller that would have polled a fence must keep whatever
         /// it did before (for the retired-resource pool that is a frame-count delay behind one
         /// <see cref="IGpuDevice.WaitForIdle"/>).</para></summary>

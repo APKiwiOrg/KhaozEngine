@@ -185,7 +185,7 @@ internal sealed partial class RendererPerfConstructionFixture : IGpuDevice, IGpu
     GpuPipelineStageIdentity Stage((string Stage, string EntryPoint, string Source) captured) => new(captured.Stage, captured.EntryPoint,
         RendererPerfCompiledStages.Digest(captured.Source, RendererPerfCompiledStages.BundleEncoding(Backend)!)!, null,
         GpuDiagnosticIdentityEncoding.Text("synthetic compiled bytes " + ArtifactSalt + captured.Source,
-            Backend == GpuBackendKind.Direct3D11Native ? "dxbc.bytes/1" : "spirv.bytes/1"));
+            "spirv.bytes/1"));
 
     ReadOnlySpan<byte> EffectiveSpirv(ReadOnlySpan<byte> bundled, bool precise)
     {

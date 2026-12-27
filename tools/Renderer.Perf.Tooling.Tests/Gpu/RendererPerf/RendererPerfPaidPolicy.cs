@@ -27,7 +27,7 @@ internal static class RendererPerfPaidPolicy
     {
         var execution = manifest.Execution;
         bool linux = execution.Leg == "linux-vulkan", pilot = manifest.Preset == "pilot";
-        Require(execution.Backend == (execution.Leg == "windows-d3d11" ? "d3d11" : "vulkan")
+        Require(execution.Backend == "vulkan"
             && execution.Runner == (linux ? "gpu-t4-linux" : "gpu-t4-windows")
             && execution.AdapterPolicy == "nvidia-t4-hardware" && execution.Workflow == "gpu-hosted-bench.yml"
             && execution.CompletionPolicy == "retained-fence-batch-3/1"

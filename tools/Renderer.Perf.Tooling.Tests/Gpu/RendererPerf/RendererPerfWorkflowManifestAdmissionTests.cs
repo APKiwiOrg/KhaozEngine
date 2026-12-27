@@ -13,7 +13,7 @@ public sealed class RendererPerfWorkflowManifestAdmissionTests
 {
     public static IEnumerable<object[]> PaidFaults()
     {
-        foreach (string leg in new[] { "linux-vulkan", "windows-d3d11" })
+        foreach (string leg in new[] { "linux-vulkan", "windows-vulkan" })
             foreach (string fault in new[] { "zero-budget-and-cap", "rate", "rate-precision", "currency", "cost",
                 "billed-string", "billed-fraction", "rate-string", "reference", "purpose", "campaignReference" })
                 yield return [leg, fault];
@@ -47,7 +47,7 @@ public sealed class RendererPerfWorkflowManifestAdmissionTests
 
     [Theory]
     [InlineData("linux-vulkan")]
-    [InlineData("windows-d3d11")]
+    [InlineData("windows-vulkan")]
     public void Select_refuses_a_currency_array_on_paid_legs(string leg)
     {
         using var workspace = new RendererPerfWorkflowTrustTests.AdmissionWorkspace();

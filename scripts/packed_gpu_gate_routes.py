@@ -84,11 +84,10 @@ def matrix():
               runner="macos-26")
     for api, rid, label, runner, tier in (
             ("vulkan", "linux-x64", "ubuntu-latest", "ubuntu-24.04", "strict"),
-            ("metal", "osx-arm64", "macos-26", "macos-26", "push"),
-            ("direct3d11", "win-x64", "windows-latest", "windows-latest", "WARP")):
+            ("metal", "osx-arm64", "macos-26", "macos-26", "push")):
         backend = api + "-native"
-        for provider in (("control",) if api == "direct3d11" else PROVIDERS):
-            suffix = "" if api == "direct3d11" else "-" + provider
+        for provider in PROVIDERS:
+            suffix = "-" + provider
             base = f"{label} / {backend}{suffix}"
             key = f"{api}/{provider}"
             for scope in SHARDS["shards"](backend):
@@ -101,15 +100,14 @@ def matrix():
                     artifacts.append(f"vulkan-suite-strict-{provider}-{scope}")
                     if scope == "rest" and provider == "candidate":
                         steps.append("Run native candidate contracts without driver fixtures")
-                elif api == "metal":
+                else:
                     steps.append("Validate the Metal suite receipt")
+                    # The portability comparison reads the golden deltas of the provider that runs every golden.
+                    if provider == "control" and scope.startswith("render-"):
+                        artifacts.append(f"golden-deltas-{backend}{suffix}-{scope}")
                     artifacts.append(f"metal-suite-{provider}-{scope}")
                     if scope == "render-2":
                         steps.append("Test: Metal Cocoa window contracts")
-                else:
-                    if scope in ("render-3", "render-4"):
-                        artifacts.append(f"golden-deltas-{backend}-{scope}")
-                    artifacts.append(f"shard-trx-{backend}-{scope}")
                 yield Row("all", f"{key}/{scope}", f"{base} / {scope}", rid, provider, tier,
                           tuple(artifacts), tuple(steps), runner)
             if api == "vulkan":
@@ -124,8 +122,6 @@ def matrix():
                   (f"shard-report-{leg}-{scope}", f"vulkan-suite-{leg}-{scope}"),
                   ("Run test suite", "Validate the Vulkan suite receipt", "Record the shard report"), runner)
     yield Row("all", "windows-vulkan/candidate/summary", f"{base} / full suite", "win-x64", "candidate", "census")
-    yield Row("all", "fxc", f"{runner} / FXC shader validation", "win-x64", tier="FXC",
-              steps=("Shader FXC validation and Vortice struct sizes (no device)",), runner=runner)
 
 
 def references(route, rid):

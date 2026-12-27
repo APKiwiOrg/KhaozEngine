@@ -119,7 +119,7 @@ namespace KhaozEngine.Tests.Gpu
             GpuBackendSelection selection = GpuBackendSelector.Resolve(
                 null, OSPlatformKind.Windows, GpuBackendKind.Direct3D11);
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "Microsoft Basic Render Driver", null, null);
+            var info = new TelemetrySessionInfo().WithGpu(selection, "Microsoft Basic Render Driver", null);
 
             Assert.Equal("VulkanNative", info.GpuBackend);
             Assert.Equal("FallbackAfterFailure", info.GpuBackendSource);

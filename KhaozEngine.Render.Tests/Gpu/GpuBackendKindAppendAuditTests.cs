@@ -79,35 +79,6 @@ namespace KhaozEngine.Tests.Gpu
             }
         }
 
-        // --- row 1: GpuDeviceContext.LogThreadingCaps, and row 2: D3D11ThreadingProbe.IsApplicable ---
-        // Both are the same silent degradation: an equality check against the Veldrid kind alone drops the driver
-        // threading INFO line, its WARN arm, and the two telemetry fields the probe feeds, on the one backend the
-        // probe was written for. The probe's pure guard is the observable half.
-
-        [Theory]
-        [InlineData(GpuBackendKind.Direct3D11Native, true, true)]
-        [InlineData(GpuBackendKind.Direct3D11Native, false, false)]
-        [InlineData(GpuBackendKind.Direct3D11, true, true)]
-        [InlineData(GpuBackendKind.Metal, true, false)]
-        [InlineData(GpuBackendKind.Vulkan, true, false)]
-        [InlineData(GpuBackendKind.VulkanNative, true, false)]
-        [InlineData(GpuBackendKind.MetalNative, true, false)]
-        [InlineData(GpuBackendKind.OpenGL, true, false)]
-        public void ThreadingProbe_AppliesToBothDirect3D11Implementations(
-            GpuBackendKind backend, bool isWindows, bool expected)
-            => Assert.Equal(expected, D3D11ThreadingProbe.IsApplicable(backend, isWindows));
-
-        /// <summary>
-        /// The log line's own gate reads the same predicate the probe does, so the two cannot disagree about
-        /// whether an answer was worth asking for and worth printing.
-        /// </summary>
-        [Fact]
-        public void TheThreadingLogGate_AndTheProbeGate_AgreeOnEveryKind()
-        {
-            foreach (GpuBackendKind kind in Enum.GetValues<GpuBackendKind>())
-                Assert.Equal(kind.IsDirect3D11(), D3D11ThreadingProbe.IsApplicable(kind, isWindows: true));
-        }
-
         /// <summary>
         /// The fourteenth site, and the one section 4.3 does not list because it did not exist when the table was
         /// written. <see cref="GpuBackendProviders.RequiresProvider"/> was "everything the built-in path does not
@@ -437,16 +408,11 @@ namespace KhaozEngine.Tests.Gpu
             var selection = new GpuBackendSelection(
                 GpuBackendKind.Direct3D11Native, GpuBackendSource.EnvironmentOverride, "d3d11-native");
 
-            var info = new TelemetrySessionInfo().WithGpu(selection, "Microsoft Basic Render Driver", null,
-                new GpuThreadingCaps(DriverCommandLists: true, DriverConcurrentCreates: false));
+            var info = new TelemetrySessionInfo().WithGpu(selection, "Microsoft Basic Render Driver", null);
 
             Assert.Equal("Direct3D11Native", info.GpuBackend);
             Assert.Equal("EnvironmentOverride", info.GpuBackendSource);
             Assert.Equal("d3d11-native", info.GpuRequestedOverride);
-            // And the threading fields the two probe sites feed survive on the native leg, which is what rows 1
-            // and 2 exist to keep true.
-            Assert.True(info.DriverCommandLists);
-            Assert.False(info.DriverConcurrentCreates);
         }
     }
 

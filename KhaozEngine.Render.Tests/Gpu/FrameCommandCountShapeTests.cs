@@ -12,10 +12,8 @@ namespace KhaozEngine.Tests.Gpu
     /// <para>
     /// Why a count is worth a test. The engine's recurring performance defect is per-command CPU work paid during
     /// recording, and it is invisible to everything else the suite does: a golden image is identical whether the
-    /// frame took 12 uploads or 220, and a wall-clock threshold on a shared runner is noise. On a Direct3D11
-    /// driver that reports <c>DriverCommandLists=FALSE</c> the runtime emulates command lists by recording every
-    /// call into a token stream and replaying it, so the per-call tax lands on every single operation and the
-    /// COUNT becomes the cost. Two regressions of exactly this shape have shipped (22 partial uniform writes per
+    /// frame took 12 uploads or 220, and a wall-clock threshold on a shared runner is noise. A per-call tax
+    /// lands on every single operation, so the COUNT becomes the cost. Two regressions of exactly this shape have shipped (22 partial uniform writes per
     /// frame, then per-slot skinned UBO writes) and both were caught by a tester weeks later rather than by CI.
     /// </para>
     /// <para>

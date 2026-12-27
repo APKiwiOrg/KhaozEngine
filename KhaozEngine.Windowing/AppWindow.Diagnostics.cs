@@ -11,26 +11,7 @@ namespace KhaozEngine.Windowing
     /// </summary>
     public sealed partial class AppWindow
     {
-        /// <summary>
-        /// The graphics driver's multi-threading capabilities, on Direct3D11 ONLY. Null on every other backend,
-        /// off Windows, and when the query failed. Render it with <see cref="GpuThreadingDiagnostics.Describe"/>,
-        /// which turns all three of those into one honest "unknown".
-        /// <para>
-        /// A false <see cref="GpuThreadingCaps.DriverCommandLists"/> is the case worth putting on screen: it means
-        /// Windows is emulating Direct3D11 command lists in software instead of the driver building them, which
-        /// costs CPU time on every recorded command and can cost an order of magnitude of frame rate. The engine
-        /// already logs a warning for it at device creation, so an overlay row is for the player who never opens
-        /// a log.
-        /// </para>
-        /// </summary>
-        public GpuThreadingCaps? ThreadingCaps => _gpu.ThreadingCaps;
-
-        /// <summary>
-        /// The adapter this window's device is running on, or an empty string when the backend reports none. On
-        /// Direct3D11 it is exactly the DXGI adapter description, so it is the line a bug report needs to say
-        /// which physical card rendered. The same value as <c>Capabilities.DeviceName</c>, named for the reader
-        /// who is chasing a Direct3D11 problem and would not think to look under capabilities.
-        /// </summary>
+        /// <summary>The adapter this window's device runs on, or empty when the backend reports none.</summary>
         public string AdapterDescription => _gpu.AdapterDescription;
 
         /// <summary>
@@ -39,8 +20,8 @@ namespace KhaozEngine.Windowing
         /// scan ran and found none, which is the opposite fact from null, so render it with
         /// <see cref="GpuInjectedModules.Describe"/> rather than testing the count.
         /// <para>
-        /// Worth a row in a debug overlay: this software injects itself into Direct3D and is a known cause of
-        /// stutter, corrupted frames, and driver crashes that look like engine bugs. The engine already warns in
+        /// Worth a row in a debug overlay: this software injects itself into the graphics driver and is a known
+        /// cause of stutter, corrupted frames, and driver crashes that look like engine bugs. The engine already warns in
         /// the log when the list is non-empty.
         /// </para>
         /// </summary>

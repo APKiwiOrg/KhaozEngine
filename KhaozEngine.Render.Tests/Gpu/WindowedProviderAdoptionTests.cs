@@ -65,7 +65,7 @@ namespace KhaozEngine.Tests.Gpu
                 Assert.False(GpuDeviceContext.LifecycleGateHeldForTests);
                 Assert.Equal(Prepared, request);
                 if (CreationThrows is not null) throw CreationThrows;
-                return new GpuProviderDevice(new RecordingGpuDevice(Backend), default, null);
+                return new GpuProviderDevice(new RecordingGpuDevice(Backend));
             }
         }
 

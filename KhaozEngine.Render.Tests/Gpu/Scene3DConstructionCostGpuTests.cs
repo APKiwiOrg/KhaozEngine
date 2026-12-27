@@ -1,10 +1,7 @@
 using System;
-using System.IO;
 using System.Linq;
 using System.Runtime.Versioning;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.TestKit;
 using KhaozEngine.Render3D;
@@ -36,29 +33,25 @@ public sealed class Scene3DConstructionCostGpuTests
     [GpuFact]
     public void A_second_scene_on_the_same_device_reuses_compiled_shader_inputs()
     {
-        using var devices = new ConstructionDevices();
-        using var gpu = devices.Create();
+        using var gpu = GpuDeviceContext.CreateHeadless();
         var first = BuildScene(gpu.GpuDevice);
         var second = BuildScene(gpu.GpuDevice);
 
         Assert.Equal(first.Programs, second.Programs);
-        if (first.Shaders is D3D11ShaderSet) AssertReusedDxbc(first, second);
     }
 
     [GpuFact]
     public void A_fresh_device_reuses_bundled_programs_with_its_own_pipelines()
     {
-        using var devices = new ConstructionDevices();
         Construction first;
-        using (var firstGpu = devices.Create())
+        using (var firstGpu = GpuDeviceContext.CreateHeadless())
             first = BuildScene(firstGpu.GpuDevice);
-        using var secondGpu = devices.Create();
+        using var secondGpu = GpuDeviceContext.CreateHeadless();
         var second = BuildScene(secondGpu.GpuDevice);
 
         Assert.Equal(first.Programs, second.Programs);
         Assert.NotSame(first.Shaders, second.Shaders);
         Assert.NotSame(first.Pipeline, second.Pipeline);
-        if (first.Shaders is D3D11ShaderSet) AssertReusedDxbc(first, second);
     }
 
     static Construction BuildScene(IGpuDevice gpu)
@@ -68,59 +61,20 @@ public sealed class Scene3DConstructionCostGpuTests
         using var framebuffer = gpu.Factory.CreateFramebuffer(null, target);
         var device = new CoverageRecessionObservedDevice(gpu);
         var trace = new CompiledSceneShaderTrace(gpu.Backend);
-        var diagnostics = new D3D11ShaderCompileDiagnostics();
         Construction? result = null;
-        using (diagnostics.Use())
+        trace.Run(() =>
         {
-            trace.Run(() =>
-            {
-                using var scene = new Scene3D(device, framebuffer.Outputs, null);
-                var pipeline = Assert.Single(device.Pipelines, entry =>
-                    device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
-                    && program.Id == ModelProgram && program.Variant.Length == 0);
-                IGpuShaderSet shaders = pipeline.Value.ShaderSet;
-                shaders.EnsureCompilationReady();
-                result = new([.. device.CompiledGraphics.Values, .. device.CompiledCompute.Values], shaders, pipeline.Key,
-                    diagnostics.GetRecords());
-            });
-        }
+            using var scene = new Scene3D(device, framebuffer.Outputs, null);
+            var pipeline = Assert.Single(device.Pipelines, entry =>
+                device.CompiledGraphics.TryGetValue(entry.Value.ShaderSet, out var program)
+                && program.Id == ModelProgram && program.Variant.Length == 0);
+            IGpuShaderSet shaders = pipeline.Value.ShaderSet;
+            shaders.EnsureCompilationReady();
+            result = new([.. device.CompiledGraphics.Values, .. device.CompiledCompute.Values], shaders, pipeline.Key);
+        });
         return Assert.IsType<Construction>(result);
     }
 
-    static void AssertReusedDxbc(Construction first, Construction second)
-    {
-        AssertReusedStage(GpuShaderStages.Vertex, "vertex");
-        AssertReusedStage(GpuShaderStages.Fragment, "fragment");
-
-        void AssertReusedStage(GpuShaderStages stage, string label)
-        {
-            var warm = Assert.Single(second.Dxbc, record => record.Stage == stage
-                && (record.Program == ModelProgram || record.Program == $"{ModelProgram} [{label}]"));
-            Assert.True(warm.CacheHit);
-            Assert.Contains(first.Dxbc, record => record.Stage == stage && record.SourceKey == warm.SourceKey && !record.CacheHit);
-        }
-    }
-
     // Both C++ backends keep compiled code by its bytes, so a scene that asks for the same program objects compiles nothing.
-    sealed record Construction(object[] Programs, IGpuShaderSet Shaders, IGpuPipeline Pipeline,
-        D3D11ShaderCompileRecord[] Dxbc);
-
-    sealed class ConstructionDevices : IDisposable
-    {
-        DirectoryInfo? cacheDirectory;
-
-        internal GpuDeviceContext Create()
-        {
-            var selection = GpuBackendSelector.Resolve();
-            if (selection.Backend != GpuBackendKind.Direct3D11Native) return GpuDeviceContext.CreateHeadless(selection);
-
-            cacheDirectory ??= Directory.CreateTempSubdirectory("ke-scene-dxbc-");
-            var settings = (D3D11HeadlessDiagnosticSettings)GpuDeviceContext.ResolveHeadlessDiagnosticSettings(
-                selection.Backend, new(false, false));
-            var attempt = GpuDeviceContext.CreateHeadlessAttempt(selection.Backend, settings with { ShaderCache = cacheDirectory.FullName });
-            return attempt.Context ?? throw new GpuDiagnosticFailureException(attempt.Failures);
-        }
-
-        public void Dispose() => cacheDirectory?.Delete(recursive: true);
-    }
+    sealed record Construction(object[] Programs, IGpuShaderSet Shaders, IGpuPipeline Pipeline);
 }

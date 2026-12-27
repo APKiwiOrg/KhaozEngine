@@ -165,7 +165,7 @@ if [ -n "$only" ]; then
   fi
 else
   # Every X.Y.Z carried by a KhaozEngine package file in the feed, deduplicated, newest first. The
-  # greedy prefix is what makes an id with digits in it (KhaozEngine.Gpu.D3D11) split at the right dot.
+  # greedy prefix is what makes an id with digits in it (KhaozEngine.Render2D) split at the right dot.
   versions=$(ls -1 "$feed" 2>/dev/null \
     | grep -E '^KhaozEngine\..*\.[0-9]+\.[0-9]+\.[0-9]+\.s?nupkg$' \
     | sed -E 's/\.s?nupkg$//' \

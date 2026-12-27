@@ -109,8 +109,7 @@ namespace KhaozEngine.Showcase
         public static TelemetrySessionInfo SessionInfo(AppWindow window)
         {
             ArgumentNullException.ThrowIfNull(window);
-            return SessionInfo(window.BackendSelection, window.AdapterDescription, window.InjectedModules,
-                window.ThreadingCaps);
+            return SessionInfo(window.BackendSelection, window.AdapterDescription, window.InjectedModules);
         }
 
         /// <summary>
@@ -121,15 +120,14 @@ namespace KhaozEngine.Showcase
         public static TelemetrySessionInfo SessionInfo(
             GpuBackendSelection selection,
             string? adapterDescription,
-            IReadOnlyList<string>? injectedModules,
-            GpuThreadingCaps? threadingCaps)
+            IReadOnlyList<string>? injectedModules)
         {
             var info = new TelemetrySessionInfo
             {
                 AppName = "KhaozEngine Showcase",
                 AppVersion = AppVersion,
             };
-            info.WithGpu(selection, adapterDescription, injectedModules, threadingCaps);
+            info.WithGpu(selection, adapterDescription, injectedModules);
             return info;
         }
 

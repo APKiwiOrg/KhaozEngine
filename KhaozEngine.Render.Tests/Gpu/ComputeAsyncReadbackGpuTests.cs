@@ -1,7 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using Xunit;
@@ -14,7 +13,7 @@ namespace KhaozEngine.Tests.Gpu
     /// real device the host resolves. The dispatch and the copy are one command list, the copy names a non-zero
     /// offset on both sides, and the read names the same offset, so a backend that ignored either offset or read
     /// before the copy completed hands back the wrong words. The test drains once, itself, so the final assertion
-    /// is deterministic. The production read never drains, which the device-free fact below pins by call tracing.
+    /// is deterministic.
     /// </summary>
     public sealed class ComputeAsyncReadbackGpuTests
     {
@@ -209,40 +208,6 @@ namespace KhaozEngine.Tests.Gpu
             var bytes = new byte[length];
             bytes.AsSpan().Fill(0xcc);
             return bytes;
-        }
-
-        /// <summary>
-        /// AN OLD SUBMISSION THAT HAS COMPLETED IS READ WITHOUT THE DEVICE-WIDE DRAIN, even while later unrelated
-        /// work is still pending. The read asks the fence it was given and nothing broader, so the second
-        /// submission's outstanding value never selects a wait or a flush.
-        /// </summary>
-        [Fact]
-        public void ACompletedOldSubmission_IsReadWithoutTheDrainPathWhileLaterWorkIsPending()
-        {
-            var submitLock = new object();
-            var liveness = new FakeD3D11DeviceLiveness();
-            using var timeline = new FakeD3D11FenceTimeline { SubmitLock = submitLock };
-            using var memory = new FakeD3D11StagingMemory(bytes: (int)Bytes) { SubmitLock = submitLock };
-            using var fences = new D3D11FenceSubsystem(timeline, submitLock, liveness);
-            var reads = new D3D11CompletedReads(new D3D11StagingAccess(memory, submitLock), fences, submitLock,
-                liveness);
-            using var staging = new FakeStagingBuffer(Bytes, owner: liveness);
-            MemoryMarshal.Cast<byte, uint>(memory.Bytes.AsSpan())[1] = 11u;
-
-            IGpuFence old = fences.CreateFence();
-            fences.SignalEndOfReplay(old);
-            fences.SignalEndOfReplay(null);
-            timeline.Completed = 1;
-
-            var destination = new byte[sizeof(uint)];
-            Assert.True(reads.TryReadBuffer(staging, old, SliceOffset, destination));
-
-            Assert.Equal(11u, MemoryMarshal.Read<uint>(destination));
-            Assert.Equal(0, timeline.WaitCallCount);
-            Assert.Equal(0, timeline.FlushCount);
-            Assert.Equal(
-                new[] { nameof(ID3D11StagingMemory.TryMapBufferRead), nameof(ID3D11StagingMemory.UnmapBuffer) },
-                memory.Calls);
         }
     }
 }

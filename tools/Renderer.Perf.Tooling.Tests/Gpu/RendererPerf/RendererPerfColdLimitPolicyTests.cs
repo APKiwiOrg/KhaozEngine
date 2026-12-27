@@ -26,8 +26,8 @@ public sealed class RendererPerfColdLimitPolicyTests
     {
         "rehearsal-controls" => RendererPerfRehearsalControlsTests.ManifestJson(leg),
         "rehearsal" or "rehearsal-full" => RendererPerfRehearsalClassesTests.ManifestJson(preset, leg),
-        "water-optics-v2" or "rehearsal-water-optics-v2" or "rehearsal-water-optics-v2-single"
-            or "water-optics-v3" or "rehearsal-water-optics-v3" or "rehearsal-water-optics-v3-single"
+        "water-optics-v2" or "rehearsal-water-optics-v2"
+            or "water-optics-v3" or "rehearsal-water-optics-v3"
             => RendererPerfWaterOpticsPresetTests.ManifestJson(preset, leg),
         _ => RendererPerfProtocolTests.ManifestJson(preset, leg)
     };

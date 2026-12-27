@@ -47,7 +47,7 @@ internal sealed record GpuRefusalEvidence(string Type, string[] Wrappers, string
     static bool TryReason(Exception error, out Enum? reason)
     {
         Type type = error.GetType();
-        reason = type.Namespace is "KhaozEngine.Gpu" or "KhaozEngine.Gpu.Vulkan" or "KhaozEngine.Gpu.Metal" or "KhaozEngine.Gpu.D3D11"
+        reason = type.Namespace is "KhaozEngine.Gpu" or "KhaozEngine.Gpu.Vulkan" or "KhaozEngine.Gpu.Metal"
             ? type.GetProperty("Reason")?.GetValue(error) as Enum : null;
         return reason is not null;
     }

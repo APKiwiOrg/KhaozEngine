@@ -201,6 +201,6 @@ public sealed partial class ShaderValidationException : Exception
     /// <summary>The shader bundle format version read, when applicable.</summary>
     public int? FormatVersion { get; init; }
 
-    /// <summary>The HRESULT, populated from FXC for D3D11FxcRejected and otherwise retaining Exception's value.</summary>
+    /// <summary>The HRESULT of the refused operation, otherwise Exception's own value.</summary>
     public new int HResult { get => base.HResult; init => base.HResult = value; }
 }

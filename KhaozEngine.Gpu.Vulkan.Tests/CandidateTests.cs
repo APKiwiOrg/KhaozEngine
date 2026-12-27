@@ -32,11 +32,10 @@ public sealed partial class CandidateTests(ITestOutputHelper output)
     [NativeFact]
     public void HeadlessCreationUsesTheCandidate()
     {
-        using var device = Open(out var threading);
+        using var device = Open();
         Assert.Equal(GpuBackendKind.VulkanNative, device.Backend);
         Assert.NotEmpty(device.Capabilities.DeviceName);
         Assert.True(device.Capabilities.SupportsCompletionFences);
-        Assert.Equal(new GpuThreadingCaps(true, false), threading);
         Assert.True(device.Capabilities.SupportsCompute);
         if (Environment.GetEnvironmentVariable("KE_VULKAN_DEVICE") == "llvmpipe")
             Assert.True(device.Diagnostics.SoftwareAdapter);
@@ -134,15 +133,11 @@ public sealed partial class CandidateTests(ITestOutputHelper output)
         AssertValidated(device);
     }
 
-    static IGpuDevice Open() => Open(out _);
-
-    static IGpuDevice Open(out GpuThreadingCaps? threading)
+    static IGpuDevice Open()
     {
         var provider = new CppVulkanProvider();
         GpuBackendProviders.Register(GpuBackendKind.VulkanNative, provider);
-        var creation = GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless();
-        threading = creation.ThreadingCaps;
-        return creation.Device;
+        return GpuBackendProviders.Require(GpuBackendKind.VulkanNative).CreateHeadless().Device;
     }
 
     static IGpuBuffer Staging(IGpuDevice device) => device.Factory.CreateBuffer(new(BufferSize, GpuBufferUsage.Staging));

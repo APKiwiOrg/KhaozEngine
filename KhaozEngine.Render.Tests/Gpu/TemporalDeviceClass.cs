@@ -3,12 +3,7 @@ using KhaozEngine.Gpu;
 
 namespace KhaozEngine.Tests.Gpu
 {
-    /// <summary>
-    /// The device class a temporal fact measures on, for the few bounds stated apart on a software rasteriser. WARP is
-    /// Direct3D 11's software rasteriser on an adapter the device reports as software, the CI's Direct3D 11 leg, and
-    /// lavapipe is Vulkan's, the CI's Vulkan leg. A bound that names neither holds on every device at its hardware
-    /// value, and one that names only WARP holds on lavapipe at its hardware value.
-    /// </summary>
+    /// <summary>The device class a temporal fact measures on. The WARP and Direct3D 11 classes match no device the engine creates.</summary>
     internal static class TemporalDeviceClass
     {
         static readonly Lazy<(bool Warp, bool Lavapipe)> s_class = new(() =>

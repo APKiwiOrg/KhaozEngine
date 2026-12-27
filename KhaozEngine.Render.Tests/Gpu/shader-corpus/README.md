@@ -11,12 +11,9 @@ different toolchains in separate processes.
 MSL pins have archived pulled graphics GLSL pairs as provenance. Slang payloads use the
 [bundle hash tables](../shader-bundle-hashes) by assembly and family. Render3D's ground table covers
 splat, plain tile, relief and hex relief. Its foliage table covers ordinary and prepared colour with reduced
-opaque and motion variants, both cascade caster pairs and the prepared point caster. The Windows opaque
-foliage listings and archived GLSL captures live with the
-[foliage DXBC fixtures](../../Fixtures/foliage-opaque-dxbc/). Its outline table covers silhouette hulls and
+opaque and motion variants, both cascade caster pairs and the prepared point caster. Its outline table covers silhouette hulls and
 rigid and skinned target outlines. Its temporal table covers the checked and certified Display passes,
-Fine history, the depth and visibility stores, debug and count probes, and sharpening. The current
-[captured FXC listings](../../Fixtures/taa-visibility-dxbc-active/), archived
+Fine history, the depth and visibility stores, debug and count probes, and sharpening. The archived
 [visibility input](../../Fixtures/taa-visibility-frozen/) and [pre-fold Fine input](../../Fixtures/taa-fine-frozen/)
 keep their own source and listing hashes.
 Its water table covers the surface and caustic draws. [Bundle hashes](../../../docs/SHADERS.md#bundle-hashes)

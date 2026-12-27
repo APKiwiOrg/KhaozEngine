@@ -191,11 +191,6 @@ namespace KhaozEngine.Tests.Gpu
                 // Nothing is latched on a healthy device, so the header field stays absent.
                 Assert.Null(created.Device.Diagnostics.DeviceLossReason);
                 Assert.False(created.Device.Diagnostics.IsDeviceLost);
-                // There is no Vulkan analogue of the Direct3D 11 driver-threading query, so both halves are null
-                // rather than a probe that failed.
-                Assert.Null(created.ThreadingCaps);
-                Assert.Null(created.ThreadingProbeFailure);
-
                 Assert.True(VulkanInstance.LeaseCount >= 1);
                 Assert.True(VulkanInstance.IsLive);
 
@@ -244,8 +239,8 @@ namespace KhaozEngine.Tests.Gpu
         /// <summary>
         /// THE LEDGER OF UNBUILT MEMBERS IS EMPTY, and this row is what asserts that it stays empty. It began as
         /// the list of members a later row owned, each throwing a message naming its own row rather than returning
-        /// something that failed later somewhere less informative, which is the discipline
-        /// <c>D3D11ResourceFactory</c> established between its own row and the ones that filled it in. Row 9
+        /// something that failed later somewhere less informative.
+        /// Row 9
         /// (https://github.com/APKiwiOrg/KhaozEngine/issues/519) took the factory and the shared sampler pair off
         /// the list, and row 17 (https://github.com/APKiwiOrg/KhaozEngine/issues/527) took the swapchain pair,
         /// which was the last of them. Asserted through the seam type so the set cannot drift from what

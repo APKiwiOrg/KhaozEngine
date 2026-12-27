@@ -76,14 +76,14 @@ public sealed class CoverageDeferredCompilationTests
     }
 
     [Theory]
-    [InlineData("compute", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("compute", ShaderValidationRefusal.MetalLibraryRejected)]
     [InlineData("compute", ShaderValidationRefusal.BundleLayoutMismatch)]
     [InlineData("outline", ShaderValidationRefusal.MetalLibraryRejected)]
     [InlineData("outline", ShaderValidationRefusal.BundleLayoutMismatch)]
-    [InlineData("variant-late", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("variant-late", ShaderValidationRefusal.MetalLibraryRejected)]
     [InlineData("variant-late", ShaderValidationRefusal.BundleLayoutMismatch)]
     [InlineData("variant-build", ShaderValidationRefusal.BundleLayoutMismatch)]
-    [InlineData("first-ao", ShaderValidationRefusal.D3D11FxcRejected)]
+    [InlineData("first-ao", ShaderValidationRefusal.MetalLibraryRejected)]
     [InlineData("strict-ao", ShaderValidationRefusal.MetalLibraryRejected)]
     public void Bundled_coverage_failure_preserves_diagnostics_and_retries_next_frame(string owner, ShaderValidationRefusal reason)
     {
@@ -262,7 +262,7 @@ public sealed class CoverageDeferredCompilationTests
         var device = fixture.Device;
         device.FailDeferredGraphicsCompilation = program => program.Id == "coverage.model-motion"
             && (program.Variant == "ambient4" || !refuseDisposal && program.Variant == "")
-            ? CompilationDefect(ShaderValidationRefusal.D3D11FxcRejected, program.Id, GpuShaderStages.Vertex) : null;
+            ? CompilationDefect(ShaderValidationRefusal.MetalLibraryRejected, program.Id, GpuShaderStages.Vertex) : null;
         CoverageDeferredShaderSet? failedCleanup = null;
         if (refuseDisposal)
         {

@@ -64,7 +64,7 @@ namespace KhaozEngine.Game
         /// <summary>
         /// The frame-cap intent when <see cref="FrameCapHz"/> is 0 (the default): <see cref="Windowing.FrameCap.Auto"/>
         /// (the default - backend-aware: a real cap on Metal + vsync where the CPU otherwise free-runs, uncapped on
-        /// D3D11/Vulkan where vsync throttles), <see cref="Windowing.FrameCap.Uncapped"/> (intentional free-run), or a
+        /// Vulkan where vsync throttles), <see cref="Windowing.FrameCap.Uncapped"/> (intentional free-run), or a
         /// fixed <see cref="Windowing.FrameCap.Hz"/>. The zero value of this field is <see cref="Windowing.FrameCap.Auto"/>,
         /// so a default-constructed options struct opts into the backend-aware cap rather than free-running. A positive
         /// <see cref="FrameCapHz"/> wins over this.

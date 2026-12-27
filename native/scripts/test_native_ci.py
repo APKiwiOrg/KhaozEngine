@@ -69,8 +69,6 @@ RENDER_STEEP_NAMES = (
     "KhaozEngine.Tests.TileWorld.TileGroundSteepCompanionsTests.An_adjacent_degree_companion_packs_distinct_portable_cosines",
 )
 
-WINDOWS_WINDOW_CASE = "KhaozEngine.Tests.Windowing.AppWindowDisposalTests.Direct3D11_follows_an_SDL_window_through_its_life"
-
 
 def results(suite, names, skipped=None):
     root = ET.Element("testsuite" if suite == "ctest" else "TestRun")
@@ -1302,37 +1300,6 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
                 names = cases
                 runner["run_managed_tests"]([project], root, root)
 
-    def test_a_windows_host_must_run_the_direct3d11_window_case(self):
-        run_managed = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))["run_managed_tests"]
-        project = "KhaozEngine.Render.Tests/KhaozEngine.Render.Tests.csproj"
-        reports = {
-            "passed": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE]),
-            "absent": results("managed", ["unrelated passing case", *RENDER_STEEP_NAMES]),
-            "skipped": results("managed", [*RENDER_STEEP_NAMES, WINDOWS_WINDOW_CASE], skipped=WINDOWS_WINDOW_CASE),
-        }
-        adapter = "Direct3D 11 adapter: Microsoft Basic Render Driver"
-        window_case = reports["passed"].find(f"UnitTestResult[@testName='{WINDOWS_WINDOW_CASE}']")
-        ET.SubElement(ET.SubElement(window_case, "Output"), "StdOut").text = f"unrelated output\n{adapter}\n"
-
-        def write_report(args, **_):
-            directory = Path(args[args.index("--results-directory") + 1])
-            directory.mkdir()
-            ET.ElementTree(reports[outcome]).write(directory / "native.trx")
-
-        with tempfile.TemporaryDirectory() as temp, patch("subprocess.run", side_effect=write_report):
-            root = Path(temp)
-            (root / "CMakeCache.txt").write_text("KHAOZ_NATIVE_DOMAINS:STRING=render\n")
-            for outcome, windows, accepted in (("passed", True, True), ("absent", True, False),
-                                               ("skipped", True, False), ("absent", False, True)):
-                with self.subTest(outcome=outcome, windows=windows):
-                    if accepted:
-                        with redirect_stdout(StringIO()) as log:
-                            run_managed([project], root, root, windows=windows)
-                        self.assertEqual([adapter] if outcome == "passed" else [], log.getvalue().splitlines()[1:])
-                    else:
-                        with self.assertRaises(ValueError):
-                            run_managed([project], root, root, windows=windows)
-
     @patch("sys.stdout", new_callable=StringIO)
     def test_physics_job_requires_the_tile_projection_behind_other_passing_cases(self, _output):
         runner = runpy.run_path(str(SCRIPTS / "run-managed-tests.py"))
@@ -1476,9 +1443,9 @@ ET.ElementTree(suite).write(sys.argv[sys.argv.index("--output-junit") + 1])
         released = re.search(r"'ci/gpu-by-dispatch'\) &&\s+(\S+) \|\|", verdict)
         self.assertEqual(released[1], "steps.carried-skips.outputs.jobs")
 
-    def test_default_d3d11_gpu_selection_runs_the_managed_bloom_guard(self):
+    def test_default_windows_gpu_selection_runs_the_managed_bloom_guard(self):
         selector = WORKFLOW.parents[2] / "scripts/gpu-test-shards.py"
-        leg = {"os": "windows-latest", "backend": "direct3d11-native", "fullSuite": "scheduled"}
+        leg = {"leg": "windows-vulkan-native", "os": "windows-latest", "backend": "vulkan-native", "fullSuite": "scheduled"}
         environment = {**os.environ, "EVENT": "push", "BAKE": "false", "RENDER_FILTER": ""}
         result = subprocess.check_output([sys.executable, "-B", str(selector), "expand"], text=True,
                                          input=json.dumps([leg]), env=environment)

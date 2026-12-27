@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using KhaozEngine.Gpu;
-using KhaozEngine.Gpu.D3D11.Internal;
 using KhaozEngine.Gpu.Metal.Internal.Cpp;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
 using KhaozEngine.Windowing;

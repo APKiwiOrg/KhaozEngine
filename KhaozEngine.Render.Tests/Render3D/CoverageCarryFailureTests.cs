@@ -10,7 +10,6 @@ namespace KhaozEngine.Tests.Render3D;
 public sealed class CoverageCarryFailureTests
 {
     [Theory]
-    [InlineData(ShaderValidationRefusal.D3D11FxcRejected)]
     [InlineData(ShaderValidationRefusal.MetalLibraryRejected)]
     public void Bundled_native_source_rejection_rolls_back_and_allows_retry(ShaderValidationRefusal reason)
     {

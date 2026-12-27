@@ -28,12 +28,7 @@ namespace KhaozEngine.Tests.Gpu
         public void CreateHeadless_OnANamedBackend_UsesItRatherThanTheEnvironment()
         {
             var device = new FakeGpuDevice(GpuBackendKind.VulkanNative);
-            var caps = new GpuThreadingCaps(DriverCommandLists: true, DriverConcurrentCreates: false);
-            var provider = new FakeBackendProvider(GpuBackendKind.VulkanNative)
-            {
-                Device = device,
-                ThreadingCaps = caps,
-            };
+            var provider = new FakeBackendProvider(GpuBackendKind.VulkanNative) { Device = device };
 
             using (new EnvScope(GpuBackendSelector.EnvVarName, "metal"))
             using (new BackendProviderScope(GpuBackendKind.VulkanNative, provider))
@@ -42,7 +37,6 @@ namespace KhaozEngine.Tests.Gpu
 
                 Assert.Same(device, ctx.GpuDevice);
                 Assert.Equal(GpuBackendKind.VulkanNative, ctx.Backend);
-                Assert.Equal(caps, ctx.ThreadingCaps);
                 // Named from outside the engine, so the same provenance the windowed named-backend overload
                 // reports. Neither the environment nor the OS probe chose this one.
                 Assert.Equal(GpuBackendSource.UserPreference, ctx.Selection.Source);

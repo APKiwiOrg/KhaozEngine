@@ -75,7 +75,7 @@ internal sealed record RendererPerfManifest(string Schema, string UnitId, string
         // A rehearsal leg with no software class is refused before the hosted leg checks.
         if (schedule.ExecutionClass == RendererPerfExecutionClass.Rehearsal) _ = RendererPerfRehearsalPolicy.Class(manifest);
         RendererPerfExecutionPolicy execution = manifest.Execution;
-        Require(execution.Leg is "linux-vulkan" or "windows-d3d11" or "windows-vulkan", "Preset", "Unsupported hosted leg.");
+        Require(execution.Leg is "linux-vulkan" or "windows-vulkan", "Preset", "Unsupported hosted leg.");
         if (!schedule.Legs.Contains(execution.Leg))
             throw new RendererPerfProtocolException("Preset", schedule.Preset == "pilot"
                 ? $"{LegName(execution.Leg)} has no initial pilot preset."
@@ -96,7 +96,6 @@ internal sealed record RendererPerfManifest(string Schema, string UnitId, string
     static string LegName(string leg) => leg switch
     {
         "linux-vulkan" => "Linux Vulkan",
-        "windows-d3d11" => "Windows D3D11",
         "windows-vulkan" => "Windows Vulkan",
         _ => leg,
     };

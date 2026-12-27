@@ -326,12 +326,7 @@ namespace KhaozEngine.Gpu.Vulkan.Internal
                 if (windowed && presentFenceExtension is null)
                     log.Warn(Cpp.CppGpuWindowDevice.PresentFenceWarning);
 
-                // No threading probe and no threading failure. That pair exists because a natively created
-                // Direct3D 11 device has no device object of its own for D3D11ThreadingProbe to read a raw pointer
-                // off. Vulkan has no equivalent query at all: its threading rules are spec guarantees rather than
-                // a driver capability, so there is nothing to ask and nulls are the honest answer rather than a
-                // gap.
-                return new GpuProviderDevice(created, ThreadingCaps: null, ThreadingProbeFailure: null);
+                return new GpuProviderDevice(created);
             }
             catch (Exception error) when (settings is not null)
             {

@@ -37,6 +37,6 @@ catch (Exception error)
 
 static void RequireNoProviders()
 {
-    foreach (var backend in new[] { GpuBackendKind.VulkanNative, GpuBackendKind.Direct3D11Native, GpuBackendKind.MetalNative })
+    foreach (var backend in new[] { GpuBackendKind.VulkanNative, GpuBackendKind.MetalNative })
         if (GpuBackendProviders.TryGet(backend, out _)) throw new InvalidOperationException("Offline verification acquired a GPU provider.");
 }

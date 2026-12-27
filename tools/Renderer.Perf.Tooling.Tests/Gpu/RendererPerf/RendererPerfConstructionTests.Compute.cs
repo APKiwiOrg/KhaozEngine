@@ -119,23 +119,21 @@ public sealed partial class RendererPerfConstructionTests
     }
 
     [Theory]
-    [InlineData(GpuBackendKind.MetalNative, false)]
-    [InlineData(GpuBackendKind.MetalNative, true)]
-    [InlineData(GpuBackendKind.Direct3D11Native, false)]
-    [InlineData(GpuBackendKind.Direct3D11Native, true)]
-    public void Replay_requires_the_exact_bundled_text_for_its_backend(GpuBackendKind backend, bool changed)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replay_requires_the_exact_bundled_text_for_its_backend(bool changed)
     {
+        const GpuBackendKind backend = GpuBackendKind.MetalNative;
         var source = ComputeBundle();
         var program = source.GetCompute("step", "wide");
         var inventory = CaptureCompute(backend, program);
         var shader = Assert.Single(inventory.Shaders);
         var stage = Assert.Single(shader.Stages);
         var recipe = Assert.Single(inventory.Recipes);
-        bool metal = backend == GpuBackendKind.MetalNative;
-        Assert.Equal(metal ? program.Compute.Msl : program.Compute.Hlsl, stage.Source);
+        Assert.Equal(program.Compute.Msl, stage.Source);
         if (changed)
         {
-            var altered = stage with { Source = metal ? program.Compute.Hlsl : program.Compute.Msl };
+            var altered = stage with { Source = program.Compute.Hlsl };
             inventory = inventory with { Shaders = [shader with { Stages = [altered] }] };
         }
 

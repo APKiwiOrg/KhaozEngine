@@ -288,7 +288,6 @@ namespace KhaozEngine.Gpu
         {
             GpuBackendKind.MetalNative => "KE_METAL_FRAMES_IN_FLIGHT",
             GpuBackendKind.VulkanNative => "KE_VULKAN_FRAMES_IN_FLIGHT",
-            GpuBackendKind.Direct3D11Native => "KE_D3D11_FRAMES_IN_FLIGHT",
             _ => null,
         };
 

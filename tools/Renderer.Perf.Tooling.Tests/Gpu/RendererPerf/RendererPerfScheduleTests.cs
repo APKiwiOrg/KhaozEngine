@@ -51,12 +51,12 @@ public sealed class RendererPerfScheduleTests
     [InlineData("rehearsal-full", true, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, true)]
     [InlineData("rehearsal-controls", true, new[] { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 }, true)]
     public void V1_classes_controls_and_legs_are_unchanged(string preset, bool rehearsal,
-        int[] controls, bool windowsVulkan)
+        int[] controls, bool windows)
     {
         var schedule = RendererPerfSchedules.For(preset);
         Assert.Equal(rehearsal ? RendererPerfExecutionClass.Rehearsal : RendererPerfExecutionClass.Performance, schedule.ExecutionClass);
         Assert.Equal(controls, schedule.ControlIds);
-        string[] legs = windowsVulkan ? ["linux-vulkan", "windows-d3d11", "windows-vulkan"] : ["linux-vulkan", "windows-d3d11"];
+        string[] legs = windows ? ["linux-vulkan", "windows-vulkan"] : ["linux-vulkan"];
         Assert.Equal(legs, schedule.Legs);
         Assert.All(schedule.Recipes, r => Assert.Equal(r.Scene == 0 ? "empty-native-1080/1" : "renderer-full-native-1080/1", r.Profile));
     }
@@ -73,8 +73,8 @@ public sealed class RendererPerfScheduleTests
     [Fact]
     public void Presets_keep_v1_order_and_append_the_water_campaigns()
         => Assert.Equal(["pilot", "full", "rehearsal", "rehearsal-full", "rehearsal-controls", "water-optics-v2",
-            "rehearsal-water-optics-v2", "rehearsal-water-optics-v2-single", "water-optics-v3",
-            "rehearsal-water-optics-v3", "rehearsal-water-optics-v3-single"], RendererPerfSchedules.Presets.AsEnumerable());
+            "rehearsal-water-optics-v2", "water-optics-v3",
+            "rehearsal-water-optics-v3"], RendererPerfSchedules.Presets.AsEnumerable());
 
     [Fact]
     public void Every_total_literal_reconciles_with_its_expanded_schedule()

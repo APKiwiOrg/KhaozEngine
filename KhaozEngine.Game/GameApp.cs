@@ -398,7 +398,7 @@ namespace KhaozEngine.Game
             set => _window.WindowMode = value;
         }
 
-        /// <summary>The active graphics backend (Metal / D3D11 / Vulkan); forwards to <see cref="AppWindow.Backend"/>.
+        /// <summary>The active graphics backend (Metal / Vulkan); forwards to <see cref="AppWindow.Backend"/>.
         /// Useful to branch display defaults per platform (e.g. force a <see cref="FrameCapHz"/> on Metal).</summary>
         public GpuBackendKind Backend => _window.Backend;
 

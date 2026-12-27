@@ -259,8 +259,7 @@ namespace KhaozEngine.Gpu
             try
             {
                 // The provider built it, so this context owns its disposal.
-                return new GpuDeviceContext(created.Device, created.ThreadingCaps, created.ThreadingProbeFailure,
-                    selection, ownsDevice: true);
+                return new GpuDeviceContext(created.Device, selection, ownsDevice: true);
             }
             catch (Exception error)
             {

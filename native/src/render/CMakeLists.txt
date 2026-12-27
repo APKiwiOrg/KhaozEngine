@@ -44,9 +44,11 @@ add_library(khaoz_render_objects OBJECT
     gfx/recorder.cpp
     gltf/accessor_layout.cpp
     gltf/accessor_scans.cpp
+    gltf/accessor_values.cpp
     gltf/content_checks.cpp
     gltf/document.cpp
     gltf/geometry_budget.cpp
+    gltf/geometry_streams.cpp
     gltf/glb.cpp
     gltf/json_tree_checks.cpp
     gltf/json_values.cpp
@@ -167,7 +169,7 @@ set_source_files_properties(temporal_state.cpp temporal_resolve_images.cpp ambie
     water_caustic_images.cpp water_caustic_plan.cpp water_surface_window.cpp
     beam_images.cpp billboard_images.cpp trail_images.cpp overlay_mesh_images.cpp textured_billboard_images.cpp particle_images.cpp
     silhouette_images.cpp outline_images.cpp foliage_anchors.cpp foliage_images.cpp cascade_foliage.cpp point_shadow_foliage.cpp
-    gltf/accessor_scans.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
+    gltf/accessor_scans.cpp gltf/accessor_values.cpp gltf/geometry_streams.cpp gltf/matrix_checks.cpp gltf/node_checks.cpp
     PROPERTIES COMPILE_OPTIONS "${render_packer_fp}")
 if(MSVC)
     set(gltf_geometry_fp /fp:precise "/FI${PROJECT_SOURCE_DIR}/src/common/fp_environment.hpp")

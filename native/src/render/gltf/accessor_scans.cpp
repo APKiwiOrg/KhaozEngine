@@ -1,5 +1,6 @@
 #include "accessor_scans.hpp"
 
+#include "accessor_values.hpp"
 #include "matrix_checks.hpp"
 
 #include <algorithm>
@@ -14,46 +15,6 @@ namespace {
 constexpr float unit_length_tolerance = 0.00674F;
 constexpr float weight_step = 2e-7F;
 
-// One component as the file holds it. A double holds every component of every type exactly.
-double load_component(const byte_view& bytes, std::uint64_t offset, component_type type) {
-    switch (type) {
-    case component_type::i8:
-        return static_cast<std::int8_t>(bytes.u8(offset));
-    case component_type::u8:
-        return bytes.u8(offset);
-    case component_type::i16:
-        return static_cast<std::int16_t>(bytes.u16(offset));
-    case component_type::u16:
-        return bytes.u16(offset);
-    case component_type::u32:
-        return bytes.u32(offset);
-    case component_type::f32:
-        break;
-    }
-    return bytes.f32(offset);
-}
-
-// The normalised forms of the format, as float divisions.
-float decode(double raw, component_type type, bool normalized) noexcept {
-    const float value = static_cast<float>(raw);
-    if (!normalized)
-        return value;
-    switch (type) {
-    case component_type::u8:
-        return value / 255.0F;
-    case component_type::u16:
-        return value / 65535.0F;
-    case component_type::i8:
-        return std::max(value / 127.0F, -1.0F);
-    case component_type::i16:
-        return std::max(value / 32767.0F, -1.0F);
-    case component_type::u32:
-    case component_type::f32:
-        break;
-    }
-    return value;
-}
-
 std::uint32_t restart_value(component_type type) noexcept {
     return type == component_type::u8    ? 0xFFU
            : type == component_type::u16 ? 0xFFFFU
@@ -66,25 +27,6 @@ void load_element(const byte_view& bytes, std::uint64_t offset, const checked_ac
     const std::uint32_t width = component_bytes(accessor.component);
     for (std::uint32_t c = 0; c < component_count(accessor.element); ++c)
         raw[c] = load_component(bytes, offset + std::uint64_t{c} * width, accessor.component);
-}
-
-constexpr std::uint32_t not_replaced = std::numeric_limits<std::uint32_t>::max();
-
-// For each element the last sparse entry that names it, as the loader of today applies them. Empty without any.
-std::vector<std::uint32_t> replacements(const checked_accessor& accessor, subject at) {
-    if (!accessor.sparse)
-        return {};
-    const checked_sparse& sparse = *accessor.sparse;
-    const std::uint32_t width = component_bytes(sparse.key_type);
-    std::vector<std::uint32_t> result(accessor.count, not_replaced);
-    for (std::uint32_t entry = 0; entry < sparse.count; ++entry) {
-        const auto key =
-            static_cast<std::uint32_t>(load_component(sparse.keys, std::uint64_t{entry} * width, sparse.key_type));
-        if (key >= accessor.count)
-            refuse(refusal_reason::sparse_index_out_of_range, at, key, accessor.count);
-        result[key] = entry;
-    }
-    return result;
 }
 
 void note(std::optional<std::uint32_t>& first, bool failed, std::uint32_t element) noexcept {

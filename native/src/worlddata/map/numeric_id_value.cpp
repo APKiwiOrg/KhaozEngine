@@ -15,7 +15,9 @@ refusal numeric_refusal(refusal_reason reason, bool allow_zero) noexcept {
         .maximum_integer(std::numeric_limits<std::int64_t>::max());
 }
 
-std::int64_t read_identity(const json_value& from, bool allow_zero) {
+} // namespace
+
+std::int64_t numeric_id_of(const json_value& from, bool allow_zero) {
     constexpr auto malformed = refusal_reason::schema_int64_malformed;
     if (from.kind() != json_kind::string)
         reject(numeric_refusal(malformed, allow_zero));
@@ -35,9 +37,7 @@ std::int64_t read_identity(const json_value& from, bool allow_zero) {
     return value;
 }
 
-} // namespace
-
-void check_numeric_id(const json_value& from, bool allow_zero) { (void)read_identity(from, allow_zero); }
+void check_numeric_id(const json_value& from, bool allow_zero) { (void)numeric_id_of(from, allow_zero); }
 
 // A checked identity is canonical, so its text is written as it was read.
 void write_numeric_id(const json_value& from, form_writer& out) { out.text(readable_text(from.string())); }

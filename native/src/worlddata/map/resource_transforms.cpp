@@ -72,12 +72,6 @@ void prefab_wire::write_effective_transform(form_writer& out, const effective_tr
                 {"scale", [&] { out.number(pose.scale); }}});
 }
 
-std::string_view prefab_wire::child_kind(const json_value& value, std::string_view path) {
-    constexpr std::array<std::string_view, 10> kinds{"Placement", "Surface", "Record", "Storey",   "WaterMedium",
-                                                     "WaterBody", "Light",   "Marker", "RoofLink", "RoofGroup"};
-    return exact_enum(value, kinds, "MapPrefabChildKind", path);
-}
-
 struct resource_transforms_block::storage {
     texts strings;
     std::vector<standalone_transform> rows;

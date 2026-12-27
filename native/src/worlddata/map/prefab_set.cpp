@@ -61,8 +61,7 @@ template <> struct converter<positive_id> {
     static positive_id read(dto_reading&, const json_value& value, std::string_view) {
         if (value.kind() == json_kind::null)
             return {};
-        check_numeric_id(value, false);
-        return {canonical_int64(readable_text(value.string()))};
+        return {numeric_id_of(value, false)};
     }
     static void write(form_writer& out, const positive_id& value) {
         if (value.number)

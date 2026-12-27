@@ -133,6 +133,7 @@ struct prefab_child {
     prefab_child_value value;
     prefab_transform local_transform;
     std::vector<prefab_reference_slot> references;
+    std::string_view payload_kind;
 };
 
 struct prefab_override;

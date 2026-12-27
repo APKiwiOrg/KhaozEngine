@@ -55,6 +55,12 @@ constexpr std::array shapes{
     child_shape{"RoofGroup", check_payload<prefab_roof_group>, read_member<prefab_roof_group>, "value", {}},
 };
 
+constexpr auto kinds = [] {
+    std::array<std::string_view, shapes.size()> names{};
+    std::ranges::transform(shapes, names.begin(), &child_shape::type);
+    return names;
+}();
+
 const child_shape& shape_of(std::string_view type) {
     static constexpr child_shape unknown{"", nullptr, nullptr, "value", {}};
     const auto found = std::ranges::find(shapes, type, &child_shape::type);
@@ -115,8 +121,12 @@ void write_child_value(form_writer& out, std::vector<form_writer::member>& membe
 
 } // namespace
 
+std::string_view child_kind(const json_value& value, std::string_view path) {
+    return exact_enum(value, kinds, "MapPrefabChildKind", path);
+}
+
 bool needs_native_roundtrip(const prefab_child& child) {
-    if (shapes[child.value.index()].type != child.key.kind)
+    if (child.payload_kind != child.key.kind)
         return true;
     const auto* placement = std::get_if<prefab_placement>(&child.value);
     return placement != nullptr && !placement->asset_id;
@@ -194,7 +204,7 @@ prefab_child converter<prefab_child>::read(dto_reading& reading, const json_valu
     const auto local = fields.has(7) ? read_dto<prefab_transform>(reading, fields[7], "$") : identity;
     auto references = fields.has(8) ? read_dto<std::vector<prefab_reference_slot>>(reading, fields[8], "$")
                                     : std::vector<prefab_reference_slot>{};
-    return {key, std::move(payload), local, std::move(references)};
+    return {key, std::move(payload), local, std::move(references), shape.type};
 }
 
 void converter<prefab_child>::write(form_writer& out, const prefab_child& child) {

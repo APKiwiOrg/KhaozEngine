@@ -4507,11 +4507,28 @@ the last record. Fields are separated by a single tab, without a trailing tab.
   `missing-payload`. Absolute storage paths are rendered relative to the
   fixture root. Exception prose is excluded.
 
+Render.Tests owns `render-answers.tsv` because its existing references and
+friend access reach the optional MapDoc.Render3D adapter. The world-data test
+project remains GPU-free. The render oracle uses CPU placement-cell inventory,
+terrain preparation and water preparation. It records each mesh's resource
+key, binary64 bounds, digest, vertex and index counts, vertices in
+position/normal/colour/UV/tangent order, and 32-bit indices as decimal integers.
+Terrain then writes face provenance and material layers. Water then writes
+its clip bytes as one hex string. Placement cells write their key, exact
+coverage and ordered members with roof flags and binary64 poses. The
+[render writer](../KhaozEngine.Render.Tests/MapDoc/MapScenesRenderProducts.cs)
+defines the field order. Its motion padding is 1 m and its water look has
+zero swell and procedural waves. The render window allows 4,096 candidate
+patches because a roof placement-cell read spans a full placement region.
+
 With the Release WorldData.Tests assembly built and the WorldData native
 library staged, pass `map-scenes-renew <empty-directory>` to the test assembly
 to write the fixtures and answers. Pass `map-scenes-print <map> <product> <part>`
 to the assembly to print the selected result from the copied test fixtures and
-its unhashed rows when it has them.
+its unhashed rows when it has them. Set `KE_MAP_SCENES_RENDER_RENEW` to an output
+file when running `MapScenesRenderTests` to emit the render answers, or set
+`KE_MAP_SCENES_RENDER_PRINT` to `map|product|part` with detailed console test
+logging to print a specific underlying render stream.
 
 ### Tile region read interface v1
 

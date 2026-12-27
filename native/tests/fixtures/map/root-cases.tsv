@@ -240,3 +240,8 @@ wrongKindBeforeTextManifest	manifest	{@HEAD@,"supportRecipe":true,"displayName":
 textBeforeWrongKindManifest	manifest	{@HEAD@,"displayName":"\ud800","supportRecipe":true}
 foliageTextManifest	manifest	{@HEAD@,"foliage":{"layers":"\ud800"}}
 removedTextManifest	manifest	{@HEAD@,"$schema":"\ud800","schemeVersion":"\ud800","sculptCellSize":"\ud800"}
+shapeTypeFraction	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":1.5}}]}
+shapeTypeWide	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":2147483648}}]}
+shapeTypeBoolean	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":true}}]}
+shapeTypeObject	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":{}}}]}
+shapeTypeLeastInt	document	{@HEAD@,"regions":[{"name":"r","shape":{"type":-2147483648}}]}

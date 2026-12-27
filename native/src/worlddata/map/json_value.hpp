@@ -36,6 +36,8 @@ class json_value {
     [[nodiscard]] std::string_view number() const;
     /// Only for a boolean.
     [[nodiscard]] bool boolean() const;
+    /// Whether JsonNode can copy every string and member name in this value into a converter.
+    [[nodiscard]] bool has_readable_text() const;
 
     /// Calls visit(name, value) for each member of an object, in the order of the file.
     template <typename Visit> void for_each_member(Visit&& visit) const {

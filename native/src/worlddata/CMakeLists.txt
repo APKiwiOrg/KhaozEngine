@@ -67,6 +67,8 @@ add_library(khaoz_native_worlddata_objects OBJECT
     map/root_table.cpp
     map/string_enum.cpp
     map/support_recipe_block.cpp
+    map/water_block.cpp
+    map/water_block_write.cpp
     map/surface_manifest_overlap.cpp
     map/surface_page_json.cpp
     map/surface_page_lookup.cpp

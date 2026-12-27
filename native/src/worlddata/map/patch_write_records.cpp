@@ -1,6 +1,8 @@
 #include "patch_checks.hpp"
 #include "patch_write.hpp"
 
+#include "water_write.hpp"
+
 #include "int128.hpp"
 
 #include <cmath>
@@ -101,13 +103,7 @@ void require_address(lattice_address address) {
                    .maximum_integer(64));
 }
 
-void emit_address(writer& json, lattice_address address) {
-    json.begin_object();
-    decimal(json, "x", address.x);
-    decimal(json, "z", address.z);
-    value(json, "d", address.denominator);
-    json.end_object();
-}
+void emit_address(writer& json, lattice_address address) { water_wire::write_address(json, address); }
 
 void vertex(writer& json, const lattice_vertex& input) {
     require_address(input.address);

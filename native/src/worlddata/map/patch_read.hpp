@@ -19,7 +19,6 @@ struct malformed final : std::exception {};
 [[nodiscard]] node property(node value, std::string_view name);
 void members(node value, std::initializer_list<std::string_view> names, std::string_view path = {});
 [[nodiscard]] std::size_t array_count(node array, std::size_t max_count, std::string_view name);
-[[nodiscard]] std::size_t water_array_count(node array, std::string_view path);
 
 template <typename T> [[nodiscard]] T number(node value) {
     if (value.kind() != value_kind::number)
@@ -32,9 +31,9 @@ template <typename T> [[nodiscard]] T number(node value) {
 
 [[nodiscard]] std::optional<std::string_view> nullable_string(node value);
 [[nodiscard]] std::string_view required_text(node value, std::string_view field);
-[[nodiscard]] std::int64_t signed_decimal(node value, std::string_view field, bool water = false);
+[[nodiscard]] std::int64_t signed_decimal(node value, std::string_view field);
 [[nodiscard]] patch_key_view read_key(node value);
-[[nodiscard]] lattice_address read_address(node value, std::string_view path = {});
+[[nodiscard]] lattice_address read_address(node value);
 
 template <typename T>
 [[nodiscard]] T enumeration(node value, T largest, std::string_view field, std::string_view type_name) {

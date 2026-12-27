@@ -85,6 +85,8 @@ enum class no_digest : std::uint8_t {
 /// 64 lowercase hex digits, or why there are none.
 using root_digest = std::variant<std::string, no_digest>;
 
+class water_block;
+
 /// The root of a map, read but not checked as a whole document.
 class map_root {
   public:
@@ -102,6 +104,7 @@ class map_root {
     [[nodiscard]] std::int32_t scheme_version() const noexcept { return scheme_version_; }
     [[nodiscard]] bool unknown_feature() const noexcept { return unknown_feature_; }
     [[nodiscard]] std::optional<std::int64_t> support_recipe() const noexcept;
+    [[nodiscard]] const water_block* water() const noexcept;
     /// The place of a root member in the text, found as C# finds a property.
     [[nodiscard]] std::optional<json_value> member(std::string_view name) const;
     /// C#'s OfManifest.

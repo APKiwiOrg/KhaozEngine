@@ -1,5 +1,7 @@
 #include "root_block.hpp"
 
+#include "water_block.hpp"
+
 #include <array>
 
 namespace khaoz::worlddata::map {
@@ -7,7 +9,7 @@ namespace {
 
 constexpr std::array<root_block_slot, 6> slots{{
     {"supportRecipe", "\"LegacyXzCallbackV1\"", &read_support_recipe},
-    {"water", "", nullptr},
+    {"water", "", &read_water},
     {"prefabs", "", nullptr},
     {"buildingIntent", "", nullptr},
     {"nativeResourceTransforms", "", nullptr},

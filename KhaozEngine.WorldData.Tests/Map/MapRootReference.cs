@@ -247,7 +247,7 @@ internal static class MapRootReference
         }
         else row.Text(null);
         row.Text(doc.Id);
-        bool blocks = doc.Water is not null || doc.Prefabs is not null || doc.BuildingIntent is not null ||
+        bool blocks = doc.Prefabs is not null || doc.BuildingIntent is not null ||
             doc.NativeResourceTransforms is not null || doc.Foliage is not null;
         row.Text(blocks ? "?" : Digest(() => library ? MapDocumentHash.OfManifest(doc, registry) : ManifestDigest(doc)));
         row.Text(blocks ? "?" : Digest(() => library ? MapSurfaceSemantics.RootDigest(doc) : NativeDigest(doc)));
@@ -293,7 +293,7 @@ internal static class MapRootReference
     }
 
     // The fields by their native names, in the order of the names.
-    static string Refused(MapDocumentException ex)
+    internal static string Refused(MapDocumentException ex)
     {
         var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
         void Text(string name, string? value)

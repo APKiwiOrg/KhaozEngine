@@ -1,6 +1,7 @@
 #include "patch_read.hpp"
 
 #include "int128.hpp"
+#include "water_domain_read.hpp"
 
 namespace khaoz::worlddata::map::patch_wire {
 
@@ -60,12 +61,6 @@ std::size_t array_count(node array, std::size_t max_count, std::string_view name
     return count;
 }
 
-std::size_t water_array_count(node array, std::string_view path) {
-    if (array.kind() != value_kind::array)
-        reject(refusal(refusal_reason::schema_array_required).field_path(path));
-    return array.size();
-}
-
 std::optional<std::string_view> nullable_string(node value) {
     if (value.kind() == value_kind::null)
         return std::nullopt;
@@ -87,9 +82,7 @@ std::string_view required_text(node value, std::string_view field) {
     return *text;
 }
 
-std::int64_t signed_decimal(node value, std::string_view field, bool water) {
-    if (water && value.kind() != value_kind::string)
-        reject(refusal(refusal_reason::schema_value_required).field_path(field));
+std::int64_t signed_decimal(node value, std::string_view field) {
     const auto text = nullable_string(value);
     if (text) {
         if (const auto result = canonical_int64(*text))
@@ -110,12 +103,23 @@ patch_key_view read_key(node value) {
             signed_decimal(property(value, "slotZ"), "slotZ")};
 }
 
-lattice_address read_address(node value, std::string_view path) {
-    const auto water = !path.empty();
-    members(value, {"x", "z", "d"}, path);
-    const auto x = signed_decimal(property(value, "x"), water ? member_path(path, "x") : std::string("x"), water);
-    const auto z = signed_decimal(property(value, "z"), water ? member_path(path, "z") : std::string("z"), water);
-    auto denominator = number<std::int32_t>(property(value, "d"));
+lattice_address read_address(node value) {
+    members(value, {"x", "z", "d"});
+    const auto x = signed_decimal(property(value, "x"), "x");
+    const auto z = signed_decimal(property(value, "z"), "z");
+    return water_wire::make_address(x, z, number<std::int32_t>(property(value, "d")));
+}
+
+patch_key_view retain_key(patch_storage& storage, patch_key_view key) {
+    key.surface_id = storage.intern(key.surface_id);
+    return key;
+}
+
+} // namespace khaoz::worlddata::map::patch_wire
+
+namespace khaoz::worlddata::map::water_wire {
+
+lattice_address make_address(std::int64_t x, std::int64_t z, std::int32_t denominator) {
     if (denominator < 1)
         reject(refusal(refusal_reason::value_outside_range)
                    .field_path("denominator")
@@ -134,9 +138,4 @@ lattice_address read_address(node value, std::string_view path) {
     return {x / factor, z / factor, denominator};
 }
 
-patch_key_view retain_key(patch_storage& storage, patch_key_view key) {
-    key.surface_id = storage.intern(key.surface_id);
-    return key;
-}
-
-} // namespace khaoz::worlddata::map::patch_wire
+} // namespace khaoz::worlddata::map::water_wire

@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using KhaozEngine.Diagnostics;
 using KhaozEngine.Gpu;
 using KhaozEngine.Gpu.Vulkan.Internal.Cpp;
+using KhaozEngine.Native.Interop;
 using KhaozEngine.Probes.WindowSystem;
 using KhaozEngine.Windowing;
 using Xunit;
@@ -40,7 +41,7 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
 
     // Compared as one value, so a failure prints the step and everything it showed.
     readonly record struct WindowStep(string Name, bool Suppressed, (int Width, int Height) Client,
-        (int Width, int Height) Frame, (int Width, int Height) Swapchain, long Presents);
+        (int Width, int Height) Frame, long Presents);
 
     [SupportedOSPlatform("windows")]
     internal static void ReplayVulkanLife()
@@ -107,13 +108,24 @@ public sealed partial class AppWindowDisposalTests(ITestOutputHelper output)
             // A new size reaches the swapchain after the next frame's present, so a step is read once it has settled.
             if (frames == FramesPerStep + 1)
             {
-                var target = device.SwapchainFramebuffer!;
                 Assert.Equal(
                     shows is { } size
-                        ? new WindowStep(name, false, size, size, size, FramesPerStep)
-                        : new WindowStep(name, true, (0, 0), (0, 0), resized, 0),
+                        ? new WindowStep(name, false, size, size, FramesPerStep)
+                        : new WindowStep(name, true, (0, 0), (0, 0), 0),
                     new WindowStep(name, frame.RenderSuppressed, ClientSize(handle), (frame.Width, frame.Height),
-                        ((int)target.Width, (int)target.Height), window.Counters.FramesBegun - presented));
+                        window.Counters.FramesBegun - presented));
+
+                if (shows is null && device is CppGpuWindowDevice vulkan)
+                {
+                    // A suspended Vulkan surface exposes a device-owned orphan framebuffer.
+                    const uint drawable = (uint)khaoz_gpu_presentation_flag.KHAOZ_GPU_PRESENTATION_DRAWABLE;
+                    Assert.Equal(0u, vulkan.ReadPresentationObservation().legacy.flags & drawable);
+                }
+                else
+                {
+                    var target = device.SwapchainFramebuffer!;
+                    Assert.Equal(shows ?? resized, ((int)target.Width, (int)target.Height));
+                }
             }
 
             if (shows is not null && result != PresentShown)

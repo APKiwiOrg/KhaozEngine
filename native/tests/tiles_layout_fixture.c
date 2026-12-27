@@ -112,6 +112,11 @@ CHECK_OFFSET(khaoz_tiles_region_counts, hash_written, 32);
 CHECK_OFFSET(khaoz_tiles_region_counts, hash_required, 36);
 CHECK_OFFSET(khaoz_tiles_region_counts, canonical_valid, 40);
 CHECK_OFFSET(khaoz_tiles_region_counts, verified_original, 44);
+CHECK_LAYOUT(khaoz_tiles_file_info, 48, 8);
+CHECK_OFFSET(khaoz_tiles_file_info, lineage, 0);
+CHECK_OFFSET(khaoz_tiles_file_info, written, 8);
+CHECK_OFFSET(khaoz_tiles_file_info, required, 12);
+CHECK_OFFSET(khaoz_tiles_file_info, sha256, 16);
 
 _Static_assert(KHAOZ_TILES_ORIGINAL == 0 && KHAOZ_TILES_MIGRATED_ORIGINAL == 1, "manifest tags");
 _Static_assert(KHAOZ_TILES_DUPLICATE_ROOT == 1 && KHAOZ_TILES_UNICODE_DECODE == 3 && KHAOZ_TILES_ARGUMENT_NULL == 4 &&
@@ -753,8 +758,13 @@ _Static_assert(KHAOZ_TILES_OUTCOME_HAS_KEY == 1 && KHAOZ_TILES_OUTCOME_HAS_PLANE
                "outcome presence bits");
 _Static_assert(KHAOZ_TILES_COLLIDER_OBJECT == 3 && KHAOZ_TILES_COLLIDER_WALK_SURFACE == 4, "collider kinds");
 _Static_assert(KHAOZ_TILES_FAMILY_WORLD == 1 && KHAOZ_TILES_FAMILY_FOLIAGE == 2 && KHAOZ_TILES_FAMILY_CLEARANCE == 3 &&
-                   KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5,
+                   KHAOZ_TILES_FAMILY_ADMISSION == 4 && KHAOZ_TILES_FAMILY_INPUT_CONTRACT == 5 &&
+                   KHAOZ_TILES_FAMILY_WRITE == 6,
                "refusal family tags");
+_Static_assert(KHAOZ_TILES_WRITE_NUMBER_NOT_FINITE == 1 && KHAOZ_TILES_WRITE_MARKER_NAME_MISSING == 2 &&
+                   KHAOZ_TILES_WRITE_REGION_HASH_MISSING == 3 && KHAOZ_TILES_WRITE_SLOT_EMPTY == 4 &&
+                   KHAOZ_TILES_WRITE_REGION_PAST_LAST_TILE == 5 && KHAOZ_TILES_WRITE_PREFAB_PLANES_MISSING == 6,
+               "write reason tags");
 _Static_assert(KHAOZ_TILES_HAS_REGION == 1 && KHAOZ_TILES_HAS_PLANE == 2 && KHAOZ_TILES_HAS_OBJECT_ID == 4,
                "scalar presence bits");
 _Static_assert(KHAOZ_TILES_REASON_REGION_MISSING == 0 &&

@@ -17,14 +17,37 @@ namespace KhaozEngine.Tests.WorldData.MapReading;
 /// <summary>C#'s reading of a map root as one answer row, without the check of the whole document.</summary>
 internal static class MapRootReference
 {
-    internal static string Answer(byte[] bytes, bool manifest)
+    /// <summary>How often each place of C# refused, gathered when a run asks for it.</summary>
+    internal static Dictionary<string, int>? Places;
+
+    static void Count(Exception ex)
     {
-        try { return manifest ? Manifest(bytes) : Document(bytes); }
-        catch (MapDocumentException ex) { return Refused(ex); }
+        if (Places is null) return;
+        string place = ex.StackTrace?.Split('\n')[0].Trim() ?? "?";
+        string name = ex is MapDocumentException document ? $"{document.Reason} {place}" : $"{ex.GetType().Name} {place}";
+        Places[name] = Places.GetValueOrDefault(name) + 1;
+    }
+
+    /// <summary>The forms are document, manifest and custom, a document of a game with a feature of its own.</summary>
+    internal static string Answer(byte[] bytes, string form) => Answer(bytes, form, out _);
+
+    /// <summary>Also says whether C#'s check of the whole document refused, which the reader does not make.</summary>
+    internal static string Answer(byte[] bytes, string form, out bool wholeCheck)
+    {
+        wholeCheck = false;
+        try { return form == "manifest" ? Manifest(bytes) : Document(bytes, form == "custom"); }
+        catch (MapDocumentException ex)
+        {
+            Count(ex);
+            wholeCheck = ex.StackTrace?.Contains(nameof(MapDocumentValidator), StringComparison.Ordinal) == true;
+            return Refused(ex);
+        }
         // Errors of C# that are no document refusal. The native reader refuses such a file as malformed.
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or NotSupportedException
-            or ArgumentException or FormatException)
+            or ArgumentException or FormatException or NullReferenceException or KeyNotFoundException
+            or OverflowException)
         {
+            Count(ex);
             return Refused(new MapDocumentException(MapDocumentRefusal.SchemaMalformed, ex.Message));
         }
     }
@@ -36,11 +59,12 @@ internal static class MapRootReference
     }
 
     // MapDocumentFile.LoadTextCore up to the validator, with no migration registered.
-    static string Document(byte[] bytes)
+    static string Document(byte[] bytes, bool custom)
     {
         JsonObject root = Parse(Text(bytes));
         var options = new MapDocumentLoadOptions();
         options.Migrations.Clear();
+        if (custom) options.Registry.RegisterFeature("custom", typeof(CustomFeatureDoc), _ => null!);
         root = MapDocumentFile.Migrate(root, options, "x");
         MapDocumentMembers.Validate(root, "x");
         var patches = new MapSurfaceSet();
@@ -51,7 +75,7 @@ internal static class MapRootReference
         try { doc = root.Deserialize<MapDocument>(MapDocumentFile.CreateOptions(options.Registry, write: false))!; }
         catch (JsonException ex) { throw MapDocumentJsonErrors.Wrap(ex, "x", ex.Message); }
         foreach (var patch in patches.Patches) doc.Surfaces.Patches.Add(patch.Key, patch.Value);
-        return Accepted(doc, patches.Patches.Count != 0, manifest: false);
+        return Accepted(doc, manifest: false, options.Registry);
     }
 
     static JsonObject Parse(string text)
@@ -75,12 +99,19 @@ internal static class MapRootReference
             File.WriteAllBytes(Path.Combine(folder, "map.json"), bytes);
             var options = new MapDocumentLoadOptions();
             options.Migrations.Clear();
-            return Accepted(MapTiledFile.ReadManifest(folder, options, out _), patches: false, manifest: true);
+            return Accepted(MapTiledFile.ReadManifest(folder, options, out _), manifest: true, options.Registry);
         }
         finally { System.IO.Directory.Delete(folder, recursive: true); }
     }
 
-    static string Accepted(MapDocument doc, bool patches, bool manifest)
+    sealed class CustomFeatureDoc : MapFeature
+    {
+        public override string Type => "custom";
+        public float Size { get; set; }
+        public string? Label { get; set; }
+    }
+
+    static string Accepted(MapDocument doc, bool manifest, MapDocRegistry registry)
     {
         var row = new Row("D");
         row.Number(Bits(doc.TileSize));
@@ -96,8 +127,15 @@ internal static class MapRootReference
         row.Text(doc.Id);
         bool blocks = doc.Water is not null || doc.Prefabs is not null || doc.BuildingIntent is not null ||
             doc.NativeResourceTransforms is not null || doc.Foliage is not null;
-        row.Text(blocks ? "?" : Digest(() => MapDocumentHash.OfManifest(doc)));
-        row.Text(blocks || patches ? "?" : Digest(() => MapSurfaceSemantics.RootDigest(doc)));
+        row.Text(blocks ? "?" : Digest(() => MapDocumentHash.OfManifest(doc, registry)));
+        row.Text(blocks ? "?" : Digest(() => MapSurfaceSemantics.RootDigest(doc)));
+        row.Number(doc.Surfaces.Patches.Count);
+        foreach (MapPatchKey key in doc.Surfaces.Patches.Keys.Order())
+        {
+            row.Text(key.SurfaceId);
+            row.Number(key.SlotX);
+            row.Number(key.SlotZ);
+        }
         row.Number(doc.Surfaces.Refs.Count(s => s is not null));
         foreach (MapSurfaceRef surface in doc.Surfaces.Refs.Where(s => s is not null))
         {
@@ -132,32 +170,70 @@ internal static class MapRootReference
         catch (Exception) { return "-"; }
     }
 
+    // The fields by their native names, in the order of the names.
     static string Refused(MapDocumentException ex)
     {
-        var row = new Row("E");
-        row.Number((int)ex.Reason!.Value);
-        row.Text(ex.FieldPath);
-        row.Text(ex.ActualText);
-        row.Text(ex.SurfaceId);
-        row.Text(ex.SubjectKind);
-        row.Text(ex.Budget);
-        row.Text(ex.ExpectedHash);
-        row.Number(ex.ActualVersion);
-        row.Number(ex.TargetVersion);
-        row.Number(ex.Index);
-        row.Number(ex.OtherIndex);
-        row.Number(ex.ActualInteger);
-        row.Number(ex.MinimumInteger);
-        row.Number(ex.MaximumInteger);
-        row.Number(ex.Limit);
-        row.Number(ex.ActualCount);
-        row.Number(ex.ExpectedCount);
-        row.Number(ex.Numerator);
-        row.Number(ex.Tile?.X);
-        row.Number(ex.Tile?.Z);
-        row.Number(ex.SculptTile?.X);
-        row.Number(ex.SculptTile?.Z);
-        row.Number(ex.ActualNumber is { } number ? BitConverter.DoubleToInt64Bits(number) : null);
-        return row.ToString();
+        var fields = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Text(string name, string? value)
+        {
+            if (value is not null) fields[name] = Hex(value);
+        }
+        void Integer(string name, long? value)
+        {
+            if (value is { } number) fields[name] = number.ToString(CultureInfo.InvariantCulture);
+        }
+        void Key(string name, MapPatchKey? value)
+        {
+            if (value is { } key)
+                fields[name] = FormattableString.Invariant($"{Hex(key.SurfaceId)},{key.SlotX},{key.SlotZ}");
+        }
+        Key("patch", ex.Patch);
+        Key("expected_patch", ex.ExpectedPatch);
+        Text("field_path", ex.FieldPath);
+        Text("actual_text", ex.ActualText);
+        Text("budget", ex.Budget);
+        Text("record_id", ex.RecordId);
+        Text("record_type", ex.RecordType?.Name);
+        Text("enum_type", ex.EnumType?.Name);
+        Text("surface_id", ex.SurfaceId);
+        Text("actual_hash", ex.ActualHash);
+        Text("expected_hash", ex.ExpectedHash);
+        Text("subject_kind", ex.SubjectKind);
+        Integer("actual_byte_count", ex.ActualByteCount);
+        Integer("expected_byte_count", ex.ExpectedByteCount);
+        Integer("actual_count", ex.ActualCount);
+        Integer("expected_count", ex.ExpectedCount);
+        Integer("actual_integer", ex.ActualInteger);
+        Integer("previous_integer", ex.PreviousInteger);
+        Integer("minimum_integer", ex.MinimumInteger);
+        Integer("maximum_integer", ex.MaximumInteger);
+        Integer("limit", ex.Limit);
+        Integer("index", ex.Index);
+        Integer("width", ex.Width);
+        Integer("depth", ex.Depth);
+        Integer("numerator", ex.Numerator);
+        Integer("denominator", ex.Denominator);
+        Integer("cell_x", ex.CellX);
+        Integer("cell_z", ex.CellZ);
+        Integer("actual_version", ex.ActualVersion);
+        Integer("target_version", ex.TargetVersion);
+        Integer("edge", (int?)ex.Edge);
+        Integer("resolution_status", (int?)ex.ResolutionStatus);
+        Integer("other_index", ex.OtherIndex);
+        Integer("sculpt_tile_x", ex.SculptTile?.X);
+        Integer("sculpt_tile_z", ex.SculptTile?.Z);
+        Integer("tile_x", ex.Tile?.X);
+        Integer("tile_z", ex.Tile?.Z);
+        Integer("actual_number", ex.ActualNumber is { } value ? BitConverter.DoubleToInt64Bits(value) : null);
+        if (ex.SupportedVersions is { Count: > 0 } versions) fields["supported_versions"] = string.Join(",", versions);
+        return string.Concat(fields.Select(f => $"|{f.Key}={f.Value}").Prepend($"E|{(int)ex.Reason!.Value}"));
+    }
+
+    static string Hex(string text)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(text);
+        int count = Math.Min(192, bytes.Length);
+        while (count > 0 && count < bytes.Length && (bytes[count] & 0xc0) == 0x80) count--;
+        return Convert.ToHexStringLower(bytes.AsSpan(0, count)) + (count < bytes.Length ? "+" : "");
     }
 }

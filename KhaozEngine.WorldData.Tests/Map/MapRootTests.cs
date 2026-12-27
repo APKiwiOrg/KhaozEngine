@@ -1,6 +1,8 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 using static KhaozEngine.Tests.WorldData.MapReading.MapPageTrace;
@@ -17,16 +19,76 @@ public sealed class MapRootTests
         {
             string[] fields = line.Split('\t', 3);
             answers.Append(fields[0]).Append('\t')
-                .Append(MapRootReference.Answer(Expand(fields[2]), fields[1] == "manifest")).Append('\n');
+                .Append(MapRootReference.Answer(Expand(fields[2]), fields[1])).Append('\n');
         }
 
-        string? output = Environment.GetEnvironmentVariable("KE_MAP_ROOT_OUTPUT");
-        if (!string.IsNullOrEmpty(output))
+        Compare("root-answers.tsv", answers.ToString());
+    }
+
+    const int Documents = 16_000;
+    const int Manifests = 4_000;
+    const int DamagedDocuments = 180_000;
+    const int DamagedManifests = 20_000;
+    const int RowStep = 499;
+
+    sealed class Group
+    {
+        internal int Count;
+        internal int Accepted;
+        internal readonly HashSet<string> Answers = new(StringComparer.Ordinal);
+        internal readonly IncrementalHash Hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+    }
+
+    [Fact]
+    public void GeneratedRootsMatchNativeFixtures()
+    {
+        var grammar = MapRootGrammar.Load();
+        var groups = new SortedDictionary<string, Group>(StringComparer.Ordinal);
+        var rows = new StringBuilder();
+        var skips = new StringBuilder();
+        string? places = Environment.GetEnvironmentVariable("KE_MAP_ROOT_PLACES");
+        if (!string.IsNullOrEmpty(places)) MapRootReference.Places = new(StringComparer.Ordinal);
+        for (int index = 0; index < Documents + Manifests + DamagedDocuments + DamagedManifests; index++)
         {
-            File.WriteAllText(Path.Combine(output, "root-answers.tsv"), answers.ToString());
-            return;
+            bool damaged = index >= Documents + Manifests;
+            bool manifest = damaged ? index >= Documents + Manifests + DamagedDocuments : index >= Documents;
+            string form = manifest ? "manifest" : "document";
+            (byte[] bytes, string made) = grammar.Case((uint)index, form, damaged);
+            string answer = MapRootReference.Answer(bytes, form, out bool wholeCheck);
+            if (wholeCheck)
+            {
+                skips.Append(index).Append('\n');
+                continue;
+            }
+            string name = form + "/" + made;
+            if (!groups.TryGetValue(name, out Group? group)) groups.Add(name, group = new Group());
+            group.Count++;
+            if (answer[0] == 'D') group.Accepted++;
+            if (group.Answers.Count < 1000) group.Answers.Add(answer);
+            group.Hash.AppendData(Encoding.UTF8.GetBytes(FormattableString.Invariant($"{index}\t{answer}\n")));
+            if (index % RowStep == 0)
+                rows.Append(index).Append('\t').Append(name).Append('\t').Append(answer).Append('\n');
         }
-        Assert.Equal(File.ReadAllText(Fixture("root-answers.tsv")).ReplaceLineEndings("\n"), answers.ToString());
+
+        var summary = new StringBuilder();
+        foreach ((string name, Group group) in groups)
+        {
+            summary.Append(FormattableString.Invariant($"{name}\t{group.Count}\t{group.Accepted}\t{group.Answers.Count}\t"))
+                .Append(Convert.ToHexStringLower(group.Hash.GetHashAndReset())).Append('\n');
+            group.Hash.Dispose();
+        }
+        Compare("root-groups.tsv", summary.ToString());
+        Compare("root-rows.tsv", rows.ToString());
+        Compare("root-skips.tsv", skips.ToString());
+        if (MapRootReference.Places is { } counted)
+            File.WriteAllLines(places!, counted.OrderByDescending(place => place.Value).Select(place => $"{place.Value}\t{place.Key}"));
+    }
+
+    static void Compare(string name, string text)
+    {
+        string? output = Environment.GetEnvironmentVariable("KE_MAP_ROOT_OUTPUT");
+        if (!string.IsNullOrEmpty(output)) File.WriteAllText(Path.Combine(output, name), text);
+        else Assert.Equal(File.ReadAllText(Fixture(name)).ReplaceLineEndings("\n"), text);
     }
 
     // The same placeholders as the native driver.
@@ -34,7 +96,9 @@ public sealed class MapRootTests
     {
         text = text.Replace("@HEAD@", "\"formatVersion\":9,\"id\":\"m\",\"bounds\":{\"minX\":0,\"minZ\":0,\"maxX\":64,\"maxZ\":64},\"terrain\":{}", StringComparison.Ordinal)
             .Replace("@H@", new string('a', 64), StringComparison.Ordinal)
-            .Replace("@NL@", "\n", StringComparison.Ordinal);
+            .Replace("@NL@", "\n", StringComparison.Ordinal)
+            .Replace("@LONG@", new string('x', 1_100_000), StringComparison.Ordinal)
+            .Replace("@ANGLES@", new string('<', 180_000), StringComparison.Ordinal);
         if (text.StartsWith("@UTF16@", StringComparison.Ordinal))
             return [0xff, 0xfe, .. Encoding.Unicode.GetBytes(text[7..])];
         byte[][] pieces = text.Split("@BADUTF8@").Select(Encoding.UTF8.GetBytes).ToArray();

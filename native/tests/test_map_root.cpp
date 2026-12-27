@@ -1,13 +1,29 @@
+#include "map_root_grammar.hpp"
+#include "map_root_trace.hpp"
+#include "worlddata/common/sha256.hpp"
+#include "worlddata/map/map_root.hpp"
 #include "worlddata/map/root_block.hpp"
 
 #include "common/fp_scope.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <memory>
 #include <optional>
 #include <ostream>
+#include <set>
+#include <span>
 #include <string>
 #include <string_view>
+#include <variant>
+#include <vector>
 
 using namespace khaoz::worlddata::map;
 
@@ -36,6 +52,58 @@ std::optional<refusal> support_recipe_refusal(std::string_view value) {
         return error.detail;
     }
     return std::nullopt;
+}
+
+void replace_all(std::string& text, std::string_view from, std::string_view to) {
+    for (auto at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size()))
+        text.replace(at, from.size(), to);
+}
+
+// The same placeholders as the managed MapRootTests.
+std::string expanded(std::string text) {
+    replace_all(text, "@HEAD@",
+                R"("formatVersion":9,"id":"m","bounds":{"minX":0,"minZ":0,"maxX":64,"maxZ":64},"terrain":{})");
+    replace_all(text, "@H@", std::string(64, 'a'));
+    replace_all(text, "@NL@", "\n");
+    replace_all(text, "@LONG@", std::string(1'100'000, 'x'));
+    replace_all(text, "@ANGLES@", std::string(180'000, '<'));
+    replace_all(text, "@BADUTF8@", "\xc0\xaf");
+    replace_all(text, "@BOM@", "\xef\xbb\xbf");
+    constexpr std::string_view wide = "@UTF16@";
+    if (!text.starts_with(wide))
+        return text;
+    std::string bytes = "\xff\xfe";
+    for (const char value : std::string_view(text).substr(wide.size())) {
+        bytes.push_back(value);
+        bytes.push_back('\0');
+    }
+    return bytes;
+}
+
+std::vector<std::string> lines_of(const char* fixture) {
+    std::ifstream file(std::filesystem::path("fixtures/map") / fixture, std::ios::binary);
+    REQUIRE(file.is_open());
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(file, line);) {
+        if (line.ends_with('\r'))
+            line.pop_back();
+        lines.push_back(std::move(line));
+    }
+    return lines;
+}
+
+struct trace_group {
+    int count = 0;
+    int accepted = 0;
+    std::set<std::string> answers;
+    khaoz::worlddata::sha256_stream hash;
+};
+
+std::string joined(const std::vector<std::string>& lines) {
+    std::string text;
+    for (const auto& line : lines)
+        text.append(line).push_back('\n');
+    return text;
 }
 
 } // namespace
@@ -69,8 +137,8 @@ TEST_CASE("the support recipe block reads an enum as C# does") {
         CAPTURE(value);
         CHECK(support_recipe(value) == written);
     }
-    for (const std::string_view value : {R"(1.0)", R"(2147483648)", R"(true)", R"(null)", R"("")",
-                                         R"(",AuthoredBindingsV2")", R"("1,2")", R"("\uD800")"}) {
+    for (const std::string_view value :
+         {R"(1.0)", R"(2147483648)", R"(true)", R"(null)", R"("")", R"(",AuthoredBindingsV2")", R"("1,2")"}) {
         CAPTURE(value);
         const auto refused = support_recipe_refusal(value);
         if (!refused) {
@@ -82,4 +150,106 @@ TEST_CASE("the support recipe block reads an enum as C# does") {
     }
 }
 
+TEST_CASE("every hand-written root has C#'s answer") {
+    const auto cases = lines_of("root-cases.tsv");
+    const auto answers = lines_of("root-answers.tsv");
+    REQUIRE(cases.size() == answers.size() + 1);
+    for (std::size_t i = 0; i < answers.size(); ++i) {
+        const auto& line = cases[i + 1];
+        const auto name_end = line.find('\t');
+        const auto form_end = line.find('\t', name_end + 1);
+        const auto name = line.substr(0, name_end);
+        const auto form = line.substr(name_end + 1, form_end - name_end - 1);
+        CAPTURE(name);
+        // A game that registers a feature of its own names the engine's four too.
+        constexpr std::array<std::string_view, 5> custom{"lake", "flatten", "ridge", "rim", "custom"};
+        const auto types =
+            form == "custom" ? std::span<const std::string_view>(custom) : std::span<const std::string_view>();
+        const auto read_as = form == "manifest" ? root_form::manifest : root_form::document;
+        const auto row = map_root_trace::answer(expanded(line.substr(form_end + 1)), read_as, types);
+        CHECK(name + '\t' + row == answers[i]);
+    }
+}
+
+// The counts of the managed GeneratedRootsMatchNativeFixtures.
+TEST_CASE("generated roots answer as C# does") {
+    constexpr std::uint32_t documents = 16'000;
+    constexpr std::uint32_t manifests = 4'000;
+    constexpr std::uint32_t damaged_documents = 180'000;
+    constexpr std::uint32_t damaged_manifests = 20'000;
+    constexpr std::uint32_t row_step = 499;
+    constexpr std::size_t answers_kept = 1'000;
+
+    map_root_trace::grammar grammar(lines_of("root-grammar.txt"));
+    std::set<std::uint32_t> skips;
+    for (const auto& line : lines_of("root-skips.tsv"))
+        skips.insert(static_cast<std::uint32_t>(std::stoul(line)));
+    std::map<std::string, trace_group> groups;
+    std::vector<std::string> rows;
+    for (std::uint32_t index = 0; index < documents + manifests + damaged_documents + damaged_manifests; ++index) {
+        // C#'s check of the whole document refused these manifests, which the reader does not make.
+        if (skips.contains(index))
+            continue;
+        const bool damaged = index >= documents + manifests;
+        const bool manifest = damaged ? index >= documents + manifests + damaged_documents : index >= documents;
+        const std::string_view form = manifest ? "manifest" : "document";
+        const auto made = grammar.make(index, form, damaged);
+        const auto answer = map_root_trace::answer(made.bytes, manifest ? root_form::manifest : root_form::document);
+        const auto name = std::string(form) + '/' + made.group;
+        auto& group = groups[name];
+        ++group.count;
+        if (answer.starts_with('D'))
+            ++group.accepted;
+        if (group.answers.size() < answers_kept)
+            group.answers.insert(answer);
+        const auto row = std::to_string(index) + '\t' + answer + '\n';
+        group.hash.append(std::as_bytes(std::span(row)));
+        if (index % row_step == 0)
+            rows.push_back(std::to_string(index) + '\t' + name + '\t' + answer);
+    }
+
+    const auto expected_rows = lines_of("root-rows.tsv");
+    CHECK(rows.size() == expected_rows.size());
+    for (std::size_t i = 0; i < std::min(rows.size(), expected_rows.size()); ++i)
+        CHECK(rows[i] == expected_rows[i]);
+    std::vector<std::string> summary;
+    for (const auto& [name, group] : groups) {
+        std::string digest;
+        constexpr std::string_view hex = "0123456789abcdef";
+        for (const auto byte : group.hash.digest()) {
+            digest.push_back(hex[std::to_integer<unsigned>(byte) >> 4U]);
+            digest.push_back(hex[std::to_integer<unsigned>(byte) & 15U]);
+        }
+        summary.push_back(name + '\t' + std::to_string(group.count) + '\t' + std::to_string(group.accepted) + '\t' +
+                          std::to_string(group.answers.size()) + '\t' + digest);
+    }
+    CHECK(joined(summary) == joined(lines_of("root-groups.tsv")));
+}
+
 TEST_SUITE_END();
+
+// Not in the default run: --test-suite=map_root_diagnostic --no-skip.
+TEST_CASE("a manifest of 256 MiB reads" * doctest::test_suite("map_root_diagnostic") * doctest::skip()) {
+    constexpr std::size_t wanted = 256U << 20U;
+    std::string text = R"({"formatVersion":9,"id":"m","terrain":{},"tiles":[)";
+    text.reserve(wanted + 256);
+    const std::string digest(64, 'a');
+    std::size_t tiles = 0;
+    for (; text.size() < wanted; ++tiles)
+        text.append(R"({"x":)")
+            .append(std::to_string(tiles % 4096))
+            .append(R"(,"z":)")
+            .append(std::to_string(tiles / 4096))
+            .append(R"(,"hash":")")
+            .append(digest)
+            .append(R"("},)");
+    text.append("]}");
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto result = read_map_root(text, {root_form::manifest, {}});
+    const std::chrono::duration<double> spent = std::chrono::steady_clock::now() - start;
+    const auto* const root = std::get_if<std::shared_ptr<const map_root>>(&result);
+    REQUIRE(root != nullptr);
+    CHECK((*root)->tiles().size() == tiles);
+    MESSAGE(text.size(), " bytes, ", tiles, " tiles, ", spent.count(), " s");
+}

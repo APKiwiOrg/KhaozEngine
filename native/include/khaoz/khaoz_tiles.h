@@ -1561,6 +1561,7 @@ KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_read_original_region(khaoz_worldst
                                                                    khaoz_tiles_refusal* refusal);
 /* Disjoint buffers receive complete row streams only. A short span reports all required sizes without writes. */
 /* Loaded flags correspond to known region slots in manifest order. A verified hash is 64 lowercase ASCII bytes. */
+/* Handed-over versions list known regions by block key, then loaded regions in arrival order with null hashes. */
 KHAOZ_API khaoz_status KHAOZ_CALL khaoz_tiles_copy_manifest(khaoz_worldstore_token lease,
                                                             khaoz_tiles_manifest_buffers* buffers,
                                                             khaoz_tiles_manifest_counts* counts,

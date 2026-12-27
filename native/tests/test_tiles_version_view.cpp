@@ -59,6 +59,20 @@ struct paired_versions {
 auto point(vec3 value) { return std::array{value.x, value.y, value.z}; }
 auto turn(quat value) { return std::array{value.x, value.y, value.z, value.w}; }
 
+auto refusal_fields(const khaoz_tiles_refusal& refusal) {
+    std::vector<std::uint8_t> detail;
+    if (refusal.detail) {
+        std::uint32_t required = 0;
+        REQUIRE(khaoz_tiles_read_refusal(refusal.detail, nullptr, 0, &required) == KHAOZ_ERROR_INSUFFICIENT_CAPACITY);
+        detail.resize(required);
+        REQUIRE(khaoz_tiles_read_refusal(refusal.detail, detail.data(), required, &required) == KHAOZ_OK);
+        REQUIRE(khaoz_tiles_release_refusal(refusal.detail) == KHAOZ_OK);
+    }
+    return std::tuple(refusal.present, refusal.family, refusal.has_reason, refusal.reason, refusal.scalar_presence,
+                      refusal.rx, refusal.rz, refusal.plane, refusal.object_id, refusal.reserved, refusal.reserved2,
+                      std::move(detail));
+}
+
 auto box_fields(const sourced_box& row) {
     const auto& box = row.placed;
     return std::tuple(row.source, point(box.centre), point(box.half_extents), box.bottom, box.top, box.yaw_degrees,
@@ -133,6 +147,49 @@ void compare_admission(const paired_versions& worlds) {
         }
 }
 
+void compare_public_admission(const paired_versions& worlds) {
+    for (const auto coord : {worlds.region, known, region_coord{3, 7}})
+        for (const auto operation : {KHAOZ_TILES_MEMBERSHIP, KHAOZ_TILES_FIELDS})
+            for (const std::int32_t plane : {0, 2}) {
+                if (operation == KHAOZ_TILES_MEMBERSHIP && plane != 0)
+                    continue;
+                CAPTURE(coord.rx);
+                CAPTURE(coord.rz);
+                CAPTURE(operation);
+                CAPTURE(plane);
+                worlds.compare([&](const test::product_publication& world) {
+                    requirement request{};
+                    request.byte_size = sizeof(request);
+                    request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+                    request.context = world.context;
+                    request.operation = static_cast<std::uint32_t>(operation);
+                    request.rx = coord.rx;
+                    request.rz = coord.rz;
+                    if (operation == KHAOZ_TILES_FIELDS) {
+                        request.plane = plane;
+                        request.layers = region_plane::full;
+                        request.objects = request.markers = 1;
+                    }
+                    khaoz_tiles_admission_result result{};
+                    khaoz_tiles_refusal refusal{};
+                    const auto status = khaoz_tiles_check_admission(world.lease.token, &request, &result, &refusal);
+                    CHECK(status == KHAOZ_OK);
+                    const auto membership = state_of(*world.snapshot, coord);
+                    const bool admitted =
+                        operation == KHAOZ_TILES_MEMBERSHIP || (plane == 0 && membership == KHAOZ_TILES_RESIDENT);
+                    CHECK(result.admitted == static_cast<std::uint8_t>(admitted));
+                    if (admitted)
+                        CHECK(result.membership == membership);
+                    CHECK(result.generation == (result.admitted ? world.snapshot->generation() : 0));
+                    const bool backed_by_rows =
+                        (result.admitted && operation == KHAOZ_TILES_FIELDS && world.snapshot == worlds.twin.snapshot);
+                    CHECK(result.canonical_valid == static_cast<std::uint8_t>(backed_by_rows));
+                    return std::tuple(status, result.membership, result.admitted, result.reserved,
+                                      refusal_fields(refusal));
+                });
+            }
+}
+
 std::string baked_rows(const collision_result& result) {
     trace::manifest_frame frame;
     trace::add_result(frame, result);
@@ -170,15 +227,29 @@ void compare_physics(const paired_versions& worlds) {
 
 void compare_placement(const paired_versions& worlds) {
     worlds.compare([&](const auto& world) {
-        product_outcome outcome;
-        const auto view = product_view_of(*world.snapshot, product_need::catalog);
-        const auto [held, archetype] = find_attached(view, worlds.region, 0, outcome);
-        const auto placed = held && archetype && !outcome.failed()
-                                ? place(worlds.scope, *world.snapshot, {*archetype, borrowed(held)},
-                                        region_origin(view, worlds.region), outcome)
-                                : placement_pose{};
-        return std::tuple(outcome, placed.rotated_size, placed.yaw_radians, point(placed.anchor),
-                          turn(placed.orientation), placed.local_to_world.rows);
+        khaoz_tiles_placement_desc request{};
+        request.byte_size = sizeof(request);
+        request.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        request.region = {worlds.region.rx, worlds.region.rz};
+        request.mode = KHAOZ_TILES_PLACEMENT_ATTACHED;
+        request.origin_x = worlds.region.rx * region_edge + 7;
+        request.origin_z = worlds.region.rz * region_edge - 5;
+        khaoz_tiles_placement_row placed{};
+        khaoz_tiles_product_outcome outcome{};
+        khaoz_tiles_refusal refusal{};
+        const auto status =
+            khaoz_tiles_place_object(world.lease.token, &world.context, &request, &placed, &outcome, &refusal);
+        CHECK(status == KHAOZ_OK);
+        CHECK(placed.has_object == 1);
+        const auto fault = std::tuple(outcome.kind, outcome.parameter, outcome.field, outcome.presence, outcome.rx,
+                                      outcome.rz, outcome.plane, outcome.index, outcome.reserved);
+        return std::tuple(status, fault, refusal_fields(refusal), placed.object_id, placed.region.rx, placed.region.rz,
+                          placed.object_slot, placed.anchor_tile.x, placed.anchor_tile.z, placed.anchor_tile.plane,
+                          placed.rotation, placed.rotated_size_x, placed.rotated_size_z, placed.yaw_radians,
+                          placed.cos_yaw, placed.sin_yaw, placed.anchor.x, placed.anchor.y, placed.anchor.z,
+                          placed.anchor_local_x, placed.anchor_local_z, std::to_array(placed.local_to_world),
+                          std::to_array(placed.orientation), placed.has_object, placed.resolved, placed.roof,
+                          placed.reserved);
     });
 }
 
@@ -247,6 +318,7 @@ void compare_manifest_rows(const paired_versions& worlds) {
         auto& entries = required_row(header.regions);
         REQUIRE(entries.size() == flags.size());
         std::vector<region_coord> loaded;
+        std::vector<region_coord> known_order;
         std::map<std::pair<std::int32_t, std::int32_t>, nullable_manifest_text> known_rows;
         for (std::size_t i = 0; i < entries.size(); ++i) {
             const auto& row = required_row(entries.at(i));
@@ -254,34 +326,57 @@ void compare_manifest_rows(const paired_versions& worlds) {
                 CHECK_FALSE(row.hash);
                 loaded.push_back({row.rx, row.rz});
             } else {
+                known_order.push_back({row.rx, row.rz});
                 CHECK(known_rows.emplace(std::pair(row.rx, row.rz), row.hash).second);
             }
         }
-        if (world.snapshot == worlds.twin.snapshot)
+        if (world.snapshot == worlds.twin.snapshot) {
             CHECK(loaded == *tile_part<std::vector<region_coord>>(*worlds.patch.snapshot, order_kind));
-        else
+            std::vector<region_coord> sorted;
+            for (const auto& [key, hash] : known_rows)
+                sorted.push_back({key.first, key.second});
+            CHECK(known_order == sorted);
+            std::vector<std::uint8_t> expected_flags(sorted.size(), 0);
+            expected_flags.resize(entries.size(), 1);
+            CHECK(flags == expected_flags);
+        } else {
             CHECK(loaded.empty());
+        }
         header.regions.emplace();
         return std::pair(encode_manifest_rows(header), std::move(known_rows));
     });
 }
 
 void compare_catalog_rows(const paired_versions& worlds) {
-    worlds.compare([](const auto& world) {
-        khaoz_tiles_catalog_counts counts{};
-        refusal_detail error;
-        const auto status = copy_catalog(*world.snapshot, world.context, {}, counts, error);
-        file_bytes bytes;
-        if (status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY) {
-            bytes.first.resize(counts.materials_required);
-            bytes.second.resize(counts.archetypes_required);
-            REQUIRE(copy_catalog(*world.snapshot, world.context,
-                                 {bytes.first.data(), bytes.second.data(), counts.materials_required,
-                                  counts.archetypes_required},
-                                 counts, error) == KHAOZ_OK);
-        }
-        return std::tuple(status, error.admission_reason, error.field, std::move(bytes));
-    });
+    for (const auto choice : {0, 1, 2}) {
+        CAPTURE(choice);
+        worlds.compare([&](const auto& world) {
+            auto context = world.context;
+            if (choice == 1)
+                ++context.expected_binding;
+            if (choice == 2)
+                context.expected_binding = 0;
+            khaoz_tiles_catalog_counts counts{};
+            khaoz_tiles_refusal refusal{};
+            khaoz_tiles_catalog_buffers buffers{};
+            const auto status = khaoz_tiles_copy_catalog(world.lease.token, &context, &buffers, &counts, &refusal);
+            file_bytes bytes;
+            if (status == KHAOZ_ERROR_INSUFFICIENT_CAPACITY) {
+                bytes.first.resize(counts.materials_required);
+                bytes.second.resize(counts.archetypes_required);
+                buffers = {bytes.first.data(), bytes.second.data(), counts.materials_required,
+                           counts.archetypes_required};
+                REQUIRE(khaoz_tiles_copy_catalog(world.lease.token, &context, &buffers, &counts, &refusal) == KHAOZ_OK);
+                CHECK(counts.lineage == context.expected_lineage);
+                CHECK(counts.binding == context.expected_binding);
+            } else {
+                CHECK(counts.lineage == 0);
+                CHECK(counts.binding == 0);
+            }
+            return std::tuple(status, counts.materials_required, counts.materials_written, counts.archetypes_required,
+                              counts.archetypes_written, refusal_fields(refusal), std::move(bytes));
+        });
+    }
 }
 
 void compare_region_rows(const paired_versions& worlds) {
@@ -413,7 +508,8 @@ void compare_identities(const paired_versions& worlds) {
         CHECK(before == after);
         return after;
     };
-    for (const auto kind : {KHAOZ_TILES_IDENTITY_WORLD, KHAOZ_TILES_IDENTITY_CATALOGS, KHAOZ_TILES_IDENTITY_COMBINED})
+    static_cast<void>(compare(KHAOZ_TILES_IDENTITY_CATALOGS, {}));
+    for (const auto kind : {KHAOZ_TILES_IDENTITY_WORLD, KHAOZ_TILES_IDENTITY_COMBINED})
         static_cast<void>(compare(static_cast<std::uint32_t>(kind), cases));
     if (!cases.empty()) {
         const auto key = cases.back().key;
@@ -431,6 +527,7 @@ void compare_identities(const paired_versions& worlds) {
 
 test::product_input sample_world() {
     auto input = test::complete_world();
+    input.header.regions->push_back(manifest_region{-3, 2, std::string("AbC")});
     if (!input.catalog)
         throw std::logic_error("The fixture requires a catalog");
     auto& archetype = input.catalog->archetypes.front();
@@ -493,7 +590,23 @@ bool can_handover_trace_world(const tile_command& step, const test::product_inpu
         const auto status = khaoz_tiles_prepare_version(doc.token(), &handover, &info, &lease, &refusal);
         test::RetainedLease held;
         held.token = lease.lease;
-        CHECK((status == KHAOZ_ERROR_INVALID_ARGUMENT || (status == KHAOZ_OK && refusal.present)));
+        if (wrong_layer_size || loaded_and_known) {
+            CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+            CHECK(refusal.present == 0);
+        } else {
+            const auto first = std::ranges::find_if(input.residents, plane_mismatch);
+            REQUIRE(first != input.residents.end());
+            if (std::cmp_equal(first->planes.size(), input.header.plane_count)) {
+                CHECK(status == KHAOZ_ERROR_INVALID_ARGUMENT);
+                CHECK(refusal.present == 0);
+            } else {
+                CHECK(status == KHAOZ_OK);
+                CHECK(refusal.present == 1);
+                CHECK(refusal.reason == KHAOZ_TILES_REASON_REGION_PLANE_COUNT_MISMATCH);
+                CHECK(refusal.rx == first->coord.rx);
+                CHECK(refusal.rz == first->coord.rz);
+            }
+        }
         CHECK(lease.lease == 0);
         if (refusal.detail)
             khaoz_tiles_release_refusal(refusal.detail);
@@ -542,6 +655,7 @@ TEST_SUITE("tiles_version_view") {
         const std::array readers{
             reader{"facts", compare_facts},
             reader{"admission", compare_admission},
+            reader{"public membership and fields", compare_public_admission},
             reader{"world description", compare_description},
             reader{"height, ground, water, walk, reach, objects, materials, archetypes and cover", compare_channels,
                    true, true},
@@ -573,7 +687,11 @@ TEST_SUITE("tiles_version_view") {
                 test::legacy_product_document document;
                 test::handover_document other;
                 if (mode == form::retry) {
-                    const auto shown = other.prepare_world(input);
+                    auto previous = input;
+                    previous.header.display_name = std::string("before retry");
+                    if (!previous.residents.empty())
+                        test::set_tile(previous.residents.front().planes.front().heights, 0, std::int16_t{73});
+                    const auto shown = other.prepare_world(previous);
                     other.publish(shown);
                     const auto abandoned = other.prepare_world(input);
                     CHECK(other.abandon().generation == shown.snapshot->generation());
@@ -747,15 +865,6 @@ TEST_SUITE("tiles_version_view") {
             CHECK(owner.lease_current().get() == publication.snapshot.get());
             CHECK(measure_blocks() == held);
         };
-        khaoz_tiles_patch_desc patch{};
-        patch.byte_size = sizeof(patch);
-        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        patch.expected_base = publication.snapshot->generation();
-        patch.lineage = lineage;
-        patch.prior_binding = publication.context.expected_binding;
-        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        refuse("patch", [&] { return apply_patch(owner, scope, {lineage, patch, info}, error); }, KHAOZ_OK);
-
         khaoz_tiles_canonical_desc canonical{};
         canonical.expected_lineage = lineage;
         refuse(

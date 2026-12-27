@@ -1,7 +1,10 @@
 #pragma once
 
+#include "common/fp_scope.hpp"
 #include "tiles_product_input.hpp"
 #include "tiles_product_publication.hpp"
+#include "worlddata/store/document.hpp"
+#include "worlddata/tiles/patch.hpp"
 #include "worlddata/tiles/region_rows.hpp"
 
 #include <algorithm>
@@ -102,6 +105,126 @@ class legacy_product_document {
     OwnedWorldDocument owner_;
     khaoz_tiles_publication_info last_{};
     std::vector<tiles::region_coord> residents_, sources_;
+};
+
+struct region_change {
+    tiles::region_coord region;
+    khaoz_tiles_action action;
+    std::optional<region_draft> body;
+    khaoz_worldstore_change_cause cause = KHAOZ_WORLDSTORE_EDIT;
+};
+
+/// A live patch of the listed regions that keeps the catalog.
+inline worlddata::version_lease patch_regions(worlddata::document& owner, const std::vector<region_change>& changes) {
+    const auto bytes_of = [](const std::string& text) {
+        const void* bytes = text.data();
+        return static_cast<const std::uint8_t*>(bytes);
+    };
+    const auto base = owner.lease_current();
+    const auto& state = *tiles::admission_of(*base);
+    std::vector<std::string> bodies;
+    bodies.reserve(changes.size());
+    std::vector<khaoz_tiles_patch_region> rows;
+    std::uint32_t ordinal = 0;
+    for (const auto& change : changes) {
+        auto& row = rows.emplace_back();
+        row.rx = change.region.rx;
+        row.rz = change.region.rz;
+        row.action = static_cast<std::uint8_t>(change.action);
+        row.cause = static_cast<std::uint8_t>(change.cause);
+        if (!change.body)
+            continue;
+        const auto& encoded = bodies.emplace_back(tiles::encode_region_rows(store_region(*change.body)));
+        row.rows = bytes_of(encoded);
+        row.row_bytes = static_cast<std::uint32_t>(encoded.size());
+        row.ordinal = ordinal++;
+    }
+    khaoz_tiles_patch_desc desc{};
+    desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
+    desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+    desc.lineage = state.lineage;
+    desc.expected_base = base->generation();
+    desc.prior_binding = state.binding;
+    desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
+    desc.regions = rows.data();
+    desc.region_count = static_cast<std::uint32_t>(rows.size());
+    khaoz_tiles_publication_info info{};
+    tiles::refusal_detail refusal;
+    const fp::FpScope fp_scope;
+    REQUIRE(tiles::apply_patch(owner, fp_scope, {state.lineage, desc, info}, refusal) == KHAOZ_OK);
+    REQUIRE_FALSE(refusal.admission_reason);
+    return owner.lease_current();
+}
+
+/// One patch with every region of a document, which a test can break before it sends it.
+class region_patch {
+  public:
+    region_patch() {
+        desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
+        desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        desc.header = bytes(header_);
+        desc.header_bytes = static_cast<std::uint32_t>(header_.size());
+        desc.all_residents = desc.has_order_cause = 1;
+        desc.order_cause = KHAOZ_WORLDSTORE_EDIT;
+    }
+
+    void put(tiles::region_coord region, std::string rows) {
+        rows_.push_back(std::make_unique<std::string>(std::move(rows)));
+        khaoz_tiles_patch_region row{};
+        row.rx = region.rx;
+        row.rz = region.rz;
+        row.action = KHAOZ_TILES_UPSERT;
+        row.rows = bytes(*rows_.back());
+        row.row_bytes = static_cast<std::uint32_t>(rows_.back()->size());
+        row.ordinal = static_cast<std::uint32_t>(regions_.size());
+        regions_.push_back(row);
+        desc.regions = regions_.data();
+        desc.region_count = static_cast<std::uint32_t>(regions_.size());
+    }
+
+    void put(const region_draft& body) { put(body.coord, encode_region_rows(store_region(body))); }
+
+    void clear() {
+        regions_.clear();
+        rows_.clear();
+        desc.region_count = 0;
+    }
+
+    /// Answers on the current version of the document, which it keeps in mind when it published one.
+    khaoz_status send() {
+        khaoz_tiles_publication_info info{};
+        refusal = {};
+        const auto status = khaoz_tiles_apply_patch(owner.token, &desc, &info, &refusal);
+        if (status == KHAOZ_OK && refusal.present == 0) {
+            desc.lineage = info.lineage;
+            desc.expected_base = info.generation;
+            desc.prior_binding = info.binding;
+        }
+        return status;
+    }
+
+    [[nodiscard]] std::shared_ptr<worlddata::document> writer() const {
+        std::shared_ptr<worlddata::document> found;
+        REQUIRE(worlddata::acquire_document(owner.token, found) == KHAOZ_OK);
+        return found;
+    }
+
+    [[nodiscard]] std::uint64_t generation() const { return writer()->lease_current()->generation(); }
+
+    OwnedWorldDocument owner;
+    khaoz_tiles_patch_desc desc{};
+    khaoz_tiles_refusal refusal{};
+
+  private:
+    static const std::uint8_t* bytes(const std::string& text) {
+        const void* data = text.data();
+        return static_cast<const std::uint8_t*>(data);
+    }
+
+    std::string header_ = tiles::encode_manifest_rows(empty_world().header);
+    std::vector<std::unique_ptr<std::string>> rows_;
+    std::vector<khaoz_tiles_patch_region> regions_;
 };
 
 } // namespace khaoz::test

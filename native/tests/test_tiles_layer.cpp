@@ -3,6 +3,7 @@
 #include "counted_allocations.hpp"
 #include "khaoz/khaoz_tiles.h"
 #include "khaoz/khaoz_worldstore.h"
+#include "tiles_patch_product_fixture.hpp"
 #include "tiles_product_fixture.hpp"
 #include "worlddata/store/document.hpp"
 #include "worlddata/store/document_registry.hpp"
@@ -84,77 +85,6 @@ template <class T> std::vector<T> counting(std::size_t length) {
         values[i] = static_cast<T>(7 * i + 1);
     return values;
 }
-
-/// One patch with every region of a document, which a test can break before it sends it.
-class region_patch {
-  public:
-    region_patch() {
-        desc.byte_size = static_cast<std::uint32_t>(sizeof(desc));
-        desc.abi_version = KHAOZ_NATIVE_ABI_VERSION;
-        desc.tag = KHAOZ_TILES_TRUSTED_LIVE;
-        desc.header = bytes(header_);
-        desc.header_bytes = static_cast<std::uint32_t>(header_.size());
-        desc.all_residents = desc.has_order_cause = 1;
-        desc.order_cause = KHAOZ_WORLDSTORE_EDIT;
-    }
-
-    void put(region_coord region, std::string rows) {
-        rows_.push_back(std::make_unique<std::string>(std::move(rows)));
-        khaoz_tiles_patch_region row{};
-        row.rx = region.rx;
-        row.rz = region.rz;
-        row.action = KHAOZ_TILES_UPSERT;
-        row.rows = bytes(*rows_.back());
-        row.row_bytes = static_cast<std::uint32_t>(rows_.back()->size());
-        row.ordinal = static_cast<std::uint32_t>(regions_.size());
-        regions_.push_back(row);
-        desc.regions = regions_.data();
-        desc.region_count = static_cast<std::uint32_t>(regions_.size());
-    }
-
-    void put(const test::region_draft& body) { put(body.coord, encode_region_rows(test::store_region(body))); }
-
-    void clear() {
-        regions_.clear();
-        rows_.clear();
-        desc.region_count = 0;
-    }
-
-    /// Answers on the current version of the document, which it keeps in mind when it published one.
-    khaoz_status send() {
-        khaoz_tiles_publication_info info{};
-        refusal = {};
-        const auto status = khaoz_tiles_apply_patch(owner.token, &desc, &info, &refusal);
-        if (status == KHAOZ_OK && refusal.present == 0) {
-            desc.lineage = info.lineage;
-            desc.expected_base = info.generation;
-            desc.prior_binding = info.binding;
-        }
-        return status;
-    }
-
-    [[nodiscard]] std::shared_ptr<document> writer() const {
-        std::shared_ptr<document> found;
-        REQUIRE(acquire_document(owner.token, found) == KHAOZ_OK);
-        return found;
-    }
-
-    [[nodiscard]] std::uint64_t generation() const { return writer()->lease_current()->generation(); }
-
-    test::OwnedWorldDocument owner;
-    khaoz_tiles_patch_desc desc{};
-    khaoz_tiles_refusal refusal{};
-
-  private:
-    static const std::uint8_t* bytes(const std::string& text) {
-        const void* data = text.data();
-        return static_cast<const std::uint8_t*>(data);
-    }
-
-    std::string header_ = encode_manifest_rows(test::empty_world().header);
-    std::vector<std::unique_ptr<std::string>> rows_;
-    std::vector<khaoz_tiles_patch_region> regions_;
-};
 
 using body_change = std::function<void(test::region_draft&)>;
 
@@ -394,7 +324,7 @@ TEST_SUITE("tiles_layer") {
         CHECK((measure_blocks() == start));
     }
 
-    TEST_CASE("VersionsShareWhatAPatchLeavesAlone") {
+    TEST_CASE("VersionsShareWhatAHandOverLeavesAlone") {
         auto input = test::empty_world();
         input.residents = {ground(home), ground(east)};
         auto edited = input;
@@ -413,7 +343,7 @@ TEST_SUITE("tiles_layer") {
             CHECK(required_row(before.settings).data() == required_row(after.settings).data());
             CHECK(required_row(ground_of(*first, east).heights).at(7) == 25);
             CHECK(required_row(ground_of(*second, east).heights).at(7) == 99);
-            // A patch of bytes brings every layer of a changed region again, in new blocks.
+            // The fixture packs every layer of the changed region into a new token.
             CHECK(measure_blocks().bytes == held.bytes + ground_bytes);
 
             // The layers that only the first version had go with it.
@@ -449,7 +379,7 @@ TEST_SUITE("tiles_layer") {
         std::int64_t read = 0;
         std::jthread reader;
         {
-            region_patch patch;
+            test::region_patch patch;
             patch.put(ground(home));
             REQUIRE(patch.send() == KHAOZ_OK);
             test::RetainedLease lease;
@@ -499,7 +429,7 @@ TEST_SUITE("tiles_layer") {
     TEST_CASE("NoLayerStaysBehindAPatchThatPublishesNothing") {
         const auto start = measure_blocks();
         {
-            region_patch patch;
+            test::region_patch patch;
             patch.put(ground(home));
             patch.put(ground(east));
             REQUIRE(patch.send() == KHAOZ_OK);
@@ -593,7 +523,7 @@ TEST_SUITE("tiles_layer") {
                             invalid_manifest_row);
 
             // Only a caller inside the library can store one. The next patch of its region then fails.
-            region_patch patch;
+            test::region_patch patch;
             patch.put(ground(home));
             REQUIRE(patch.send() == KHAOZ_OK);
             const auto writer = patch.writer();
@@ -637,7 +567,7 @@ TEST_SUITE("tiles_layer") {
             out.number(23, false);
             return out.finish();
         };
-        region_patch patch;
+        test::region_patch patch;
         patch.put(home, rows_of(1, 1));
         REQUIRE(patch.send() == KHAOZ_OK);
         const auto base = patch.generation();

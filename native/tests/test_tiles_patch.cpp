@@ -1,7 +1,9 @@
 #include "common/fp_scope.hpp"
 #include "fp_test_environment.hpp"
 #include "tiles_format_replay.hpp"
+#include "tiles_handover_fixture.hpp"
 #include "tiles_manifest_frame.hpp"
+#include "tiles_patch_fixture.hpp"
 #include "tiles_region_draft.hpp"
 #include "worlddata/tiles/catalog_rows.hpp"
 #include "worlddata/tiles/manifest_rows.hpp"
@@ -517,6 +519,49 @@ TEST_CASE("PatchOutputsRespectEveryRowAndCanonicalSpan" * doctest::test_suite("t
     publication.lineage = 0x52;
     refusal.present = 0x73;
     const auto apply = [&](auto* info) { return khaoz_tiles_apply_patch(0, &desc, info, &refusal); };
+    SUBCASE("descriptor and outputs") {
+        khaoz::test::OwnedWorldDocument owned;
+        khaoz_tiles_patch_desc empty{};
+        empty.byte_size = sizeof(empty);
+        empty.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        empty.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        const auto send = [&](auto* info, auto* error) {
+            return khaoz_tiles_apply_patch(owned.token, &empty, info, error);
+        };
+        constexpr auto info_alignment = alignof(khaoz_tiles_publication_info);
+        alignas(khaoz_tiles_patch_desc) alignas(khaoz_tiles_publication_info)
+            std::array<std::byte, info_alignment + sizeof(empty) + sizeof(publication)>
+                input{};
+        std::memcpy(input.data(), &empty, sizeof(empty));
+        const auto saved_input = input;
+        const void* descriptor = input.data();
+        void* overlapping_info = input.data() + info_alignment;
+        CHECK(khaoz_tiles_apply_patch(owned.token, static_cast<const khaoz_tiles_patch_desc*>(descriptor),
+                                      static_cast<khaoz_tiles_publication_info*>(overlapping_info),
+                                      &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(input == saved_input);
+        CHECK(refusal.present == 0);
+        CHECK(send(&publication, static_cast<khaoz_tiles_refusal*>(nullptr)) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(publication.lineage == 0);
+        refusal.present = 1;
+        CHECK(send(static_cast<khaoz_tiles_publication_info*>(nullptr), &refusal) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(refusal.present == 0);
+        REQUIRE(send(&publication, &refusal) == KHAOZ_OK);
+        CHECK(publication.lineage != 0);
+        CHECK(publication.lineage != owned.token);
+        CHECK(refusal.present == 0);
+        constexpr auto refusal_alignment = alignof(khaoz_tiles_refusal);
+        alignas(khaoz_tiles_publication_info) alignas(khaoz_tiles_refusal)
+            std::array<std::byte, refusal_alignment + sizeof(khaoz_tiles_refusal)>
+                outputs{};
+        outputs.fill(std::byte{0xA5});
+        const auto saved_outputs = outputs;
+        void* info_output = outputs.data();
+        void* refusal_output = outputs.data() + refusal_alignment;
+        CHECK(send(static_cast<khaoz_tiles_publication_info*>(info_output),
+                   static_cast<khaoz_tiles_refusal*>(refusal_output)) == KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(outputs == saved_outputs);
+    }
     SUBCASE("region array") {
         alignas(khaoz_tiles_patch_region) std::array<std::byte, sizeof(fixture.rows)> storage{};
         std::memcpy(storage.data(), fixture.rows.data(), storage.size());
@@ -571,6 +616,76 @@ TEST_CASE("PatchOutputsRespectEveryRowAndCanonicalSpan" * doctest::test_suite("t
         CHECK(publication.lineage == 0x52);
         CHECK(refusal.present == 0);
     }
+}
+
+TEST_CASE("APatchCannotDraftOverAHandOver" * doctest::test_suite("tiles_patch")) {
+    auto input = khaoz::test::empty_world();
+    input.residents.push_back(khaoz::test::empty_region({0, 0}));
+    for (const bool already_shown : {false, true}) {
+        CAPTURE(already_shown);
+        khaoz::test::handover_document world;
+        if (already_shown)
+            world.publish(world.prepare_world(input));
+        const auto base = world.newest();
+        const auto before = world.writer().lease_current();
+        const auto hidden = world.prepare_world(input);
+        const auto held = measure_blocks();
+        khaoz_tiles_patch_desc patch{};
+        patch.byte_size = sizeof(patch);
+        patch.abi_version = KHAOZ_NATIVE_ABI_VERSION;
+        patch.lineage = base.lineage;
+        patch.expected_base = base.generation;
+        patch.prior_binding = base.binding;
+        patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
+        khaoz_tiles_publication_info info{};
+        khaoz_tiles_refusal refused{};
+        CHECK(khaoz_tiles_apply_patch(world.token(), &patch, &info, &refused) == KHAOZ_OK);
+        khaoz::test::check_reason(refused, KHAOZ_TILES_STALE_BASE);
+        CHECK(info.generation == 0);
+        CHECK(world.writer().lease_current().get() == before.get());
+        CHECK(world.writer().lease_newest().get() == hidden.snapshot.get());
+        CHECK(measure_blocks() == held);
+        world.publish(hidden);
+        patch.lineage = hidden.context.expected_lineage;
+        patch.expected_base = hidden.snapshot->generation();
+        patch.prior_binding = hidden.context.expected_binding;
+        CHECK(khaoz_tiles_apply_patch(world.token(), &patch, &info, &refused) == KHAOZ_OK);
+        khaoz::test::check_reason(refused, KHAOZ_TILES_STALE_BASE);
+        CHECK(world.writer().publish(*hidden.snapshot));
+        CHECK(world.writer().lease_current().get() == hidden.snapshot.get());
+    }
+}
+
+TEST_CASE("AScopedPatchLeavesTheCatalogAttemptOpen" * doctest::test_suite("tiles_patch")) {
+    khaoz::test::patched_world world(KHAOZ_TILES_TRUSTED_LIVE);
+    const std::string path = "world.json", source_text = R"({"formatVersion":1,"id":"catalog"})";
+    const khaoz_tiles_manifest_desc header{sizeof(header),
+                                           KHAOZ_NATIVE_ABI_VERSION,
+                                           data_of(path),
+                                           data_of(source_text),
+                                           static_cast<std::uint32_t>(path.size()),
+                                           static_cast<std::uint32_t>(source_text.size()),
+                                           KHAOZ_TILES_ORIGINAL,
+                                           0};
+    REQUIRE(khaoz_tiles_read_manifest(world.owner.token, &header, &world.info, &world.refusal) == KHAOZ_OK);
+    REQUIRE(world.refusal.present == 0);
+    REQUIRE(khaoz_tiles_begin_catalog(world.owner.token, 2, &world.info, &world.refusal) == KHAOZ_OK);
+    REQUIRE(world.refusal.present == 0);
+    world.desc.lineage = world.info.lineage;
+    world.desc.expected_base = world.info.generation;
+    world.desc.prior_binding = world.info.binding;
+    world.desc.all_residents = world.desc.has_order_cause = world.desc.order_cause = 0;
+    world.desc.header = nullptr;
+    world.desc.header_bytes = 0;
+    REQUIRE(world.send() == KHAOZ_OK);
+    khaoz::test::check_reason(world.refusal, KHAOZ_TILES_CATALOG_UNAVAILABLE);
+    const std::string name = "a", bytes = "{}";
+    const khaoz_tiles_catalog_source source{
+        sizeof(source), KHAOZ_NATIVE_ABI_VERSION, data_of(name), data_of(bytes), 1, 2, 1, 0};
+    REQUIRE(khaoz_tiles_load_catalog_source(world.owner.token, 0, &source, &world.info, &world.refusal) == KHAOZ_OK);
+    REQUIRE(world.refusal.present == 0);
+    REQUIRE(khaoz_tiles_finish_catalog(world.owner.token, &world.info, &world.refusal) == KHAOZ_OK);
+    khaoz::test::check_reason(world.refusal, KHAOZ_TILES_CATALOG_INCOMPLETE);
 }
 
 TEST_CASE("PatchAndLeaseBoundariesRestoreHostileControlsAndClearFailures" * doctest::test_suite("tiles_patch")) {

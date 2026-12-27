@@ -1,3 +1,5 @@
+#include "abi/worldstore_document.hpp"
+#include "abi/worldstore_tokens.hpp"
 #include "doctest_shared_ptr.hpp"
 #include "khaoz/khaoz_worldstore.h"
 #include "khaoz/worlddata/read.hpp"
@@ -6,13 +8,16 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <barrier>
 #include <concepts>
 #include <cstring>
 #include <exception>
 #include <latch>
 #include <memory>
+#include <new>
 #include <span>
 #include <thread>
 
@@ -784,6 +789,56 @@ TEST_SUITE("worldstore") {
             CHECK(held->snapshot.get() == snapshot.get());
         }
         CHECK(built_product.expired());
+    }
+
+    TEST_CASE("DocumentLineagesBurnFailedReservationsAndStopAtTheLastUntaggedId") {
+        constexpr uint64_t last = (uint64_t{1} << 36u) - 1;
+        document_lineages sequence(last - 2);
+        auto fail = [](auto&, uint64_t, const auto&) { throw std::bad_alloc{}; };
+        token_table<registered_document, token_kind::document, decltype(fail)> failing(1, fail);
+        khaoz_worldstore_token rejected = 17;
+        CHECK_THROWS_AS(static_cast<void>(sequence.create(failing, rejected)), std::bad_alloc);
+        CHECK(rejected == 0);
+
+        token_table<registered_document, token_kind::document> documents;
+        std::barrier start(2);
+        khaoz_worldstore_token first{}, second{};
+        khaoz_status concurrent = KHAOZ_ERROR_INTERNAL;
+        std::jthread creator([&] {
+            start.arrive_and_wait();
+            concurrent = sequence.create(documents, first);
+        });
+        start.arrive_and_wait();
+        const auto local = sequence.create(documents, second);
+        creator.join();
+        REQUIRE(concurrent == KHAOZ_OK);
+        REQUIRE(local == KHAOZ_OK);
+        std::shared_ptr<registered_document> a, b;
+        REQUIRE(documents.acquire(first, a) == KHAOZ_OK);
+        REQUIRE(documents.acquire(second, b) == KHAOZ_OK);
+        CHECK(std::min(a->lineage, b->lineage) == last - 1);
+        CHECK(std::max(a->lineage, b->lineage) == last);
+        rejected = first;
+        CHECK(sequence.create(documents, rejected) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(rejected == 0);
+        CHECK(sequence.create(documents, rejected) == KHAOZ_ERROR_UNSUPPORTED);
+        CHECK(rejected == 0);
+    }
+
+    TEST_CASE("DocumentOwnerChecksPreserveAliasedStorage") {
+        alignas(khaoz_worldstore_token)
+            khaoz_worldstore_document_desc desc{static_cast<uint32_t>(sizeof(desc)), KHAOZ_NATIVE_ABI_VERSION};
+        void* input = &desc;
+        CHECK(khaoz_worldstore_create_document(&desc, static_cast<khaoz_worldstore_token*>(input)) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(desc.byte_size == sizeof(desc));
+        CHECK(desc.abi_version == KHAOZ_NATIVE_ABI_VERSION);
+        khaoz_worldstore_change row{};
+        row.generation = 23;
+        void* shared = &row.generation;
+        CHECK(khaoz_worldstore_read_changes(0, 0, &row, 1, static_cast<khaoz_worldstore_change_counts*>(shared)) ==
+              KHAOZ_ERROR_INVALID_ARGUMENT);
+        CHECK(row.generation == 23);
     }
 
     TEST_CASE("AbiChangesShortReadReportsRequiredCount") {

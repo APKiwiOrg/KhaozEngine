@@ -154,13 +154,15 @@ void run_filed_region() {
     world.install(wrapped);
     history.record("both", world.owner.lease_current(), world.context());
     CHECK(history.moved(reach));
-    const auto body = test::copy_region(*find_region(*world.owner.lease_current(), home));
-    history.record("home again",
-                   test::patch_regions(world.owner,
-                                       {{home, KHAOZ_TILES_UPSERT, body}, {wrapped, KHAOZ_TILES_REMOVE, {}}},
-                                       test::patch_scope::whole),
-                   world.context());
-    CHECK(history.moved(reach));
+    auto input = world.content();
+    test::product_document live;
+    const auto both = live.publish(input);
+    stamp_history handed;
+    handed.record("both from files", version_lease(both.snapshot), both.context);
+    std::erase_if(input.residents, [wrapped](const auto& row) { return row.coord == wrapped; });
+    const auto home_again = live.publish(input);
+    handed.record("home again", version_lease(home_again.snapshot), home_again.context);
+    CHECK(handed.moved(reach));
 }
 
 /// A version on which nothing is proved yet, whose last change is the small deck two regions away.

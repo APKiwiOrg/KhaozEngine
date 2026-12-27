@@ -56,16 +56,10 @@ TEST_SUITE("tiles_handover_abi") {
         invalid.regions = &row;
         std::array duplicate{row, row};
         khaoz_tiles_byte_view wrong_view{0, KHAOZ_NATIVE_ABI_VERSION, nullptr, 0, 0};
+        bool omit_lease = false;
 
         SUBCASE("Null records") { argument = nullptr; }
-        SUBCASE("Null lease output") {
-            prepared_reply response;
-            CHECK(khaoz_tiles_prepare_version(token, &valid, &response.publication, nullptr, &response.refusal) ==
-                  KHAOZ_ERROR_INVALID_ARGUMENT);
-            CHECK(document.writer().lease_newest()->generation() == 0);
-            static_cast<void>(document.prepare(rows, 1));
-            return;
-        }
+        SUBCASE("Null lease output") { omit_lease = true; }
         SUBCASE("Wrong size") { --invalid.byte_size; }
         SUBCASE("Wrong ABI") {
             ++invalid.abi_version;
@@ -77,6 +71,16 @@ TEST_SUITE("tiles_handover_abi") {
         SUBCASE("Same region twice") {
             invalid.regions = duplicate.data();
             invalid.region_count = invalid.loaded_count = 2;
+        }
+        SUBCASE("One loaded and one known at the same coordinate") {
+            auto& known_row = duplicate.back();
+            known_row.state = KHAOZ_TILES_REGION_KNOWN;
+            known_row.arrived = 0;
+            known_row.planes = nullptr;
+            known_row.plane_count = 0;
+            known_row.markers = 0;
+            invalid.regions = duplicate.data();
+            invalid.region_count = 2;
         }
         SUBCASE("Loaded without arriving") { row.arrived = 0; }
         SUBCASE("A row token in a layer slot") { std::span(plane.layers).front() = wrong_block.token; }
@@ -97,7 +101,10 @@ TEST_SUITE("tiles_handover_abi") {
         const auto blocks = measure_blocks();
         const auto before = document.writer().lease_current();
         prepared_reply response;
-        CHECK(response.send(token, argument) == expected);
+        const auto status =
+            omit_lease ? khaoz_tiles_prepare_version(token, argument, &response.publication, nullptr, &response.refusal)
+                       : response.send(token, argument);
+        CHECK(status == expected);
         CHECK(response.lease.lease == 0);
         CHECK(response.publication.generation == 0);
         CHECK(document.writer().lease_newest().get() == before.get());

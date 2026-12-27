@@ -3309,8 +3309,8 @@ identity reads need it. The index `world.tsv` has one tab-separated record per l
 `planes` with their value, `header` and `catalog` with file and byte count, and one `region` per resident, in the order of
 the patch, with file, byte count, x and z. The folder is as private as its world.
 
-The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) loads
-that folder and builds every channel of one region on plane 0, the world description, the interiors of the world and an
+The program `khaoz_native_tiles_channel_costs` from [measure_tiles_channels.cpp](tests/measure_tiles_channels.cpp) reads
+those rows, hands over the world and builds every channel of one region on plane 0, the world description, the interiors of the world and an
 indoor fill of 4,096 tiles. It times the object pass, the lattice and the samples of one batch of
 [ground cover](#ground-cover) alone. One more row takes the same samples with 10,000 doors that are too far away, which
 the object pass leaves out. A world without foliage gets a made-up layer with every rule on and one plant for each square
@@ -3327,6 +3327,15 @@ world again. Then they read the cover generation of every region and build every
 follow. The batches and these parts are timed once, so their two times are the same number. The rows with 204,800 objects
 leave the folder aside. They build one batch in a made-up world of 1,024 regions, in which a long archetype makes every
 region count.
+
+Native tile reader tests build a whole world with `product_document`. It sends changed parts and regions through
+`handover_document` and publishes the prepared lease. Tests of malformed reader input draft the bad rows explicitly,
+and tests of original files use the file readers. The frozen trace compares both whole and split hand-overs against
+the recorded answers. Inputs that the hand-over refuses still use the patch to answer the frozen question.
+
+A first hand-over takes the header and all loaded and known regions. An ordinary edit sends changed rows and shares the
+remaining payloads. Preparation still merges the version's block entries. A residency change also rebuilds the loaded
+order, and removing the last stray can scan other loaded regions. Publication itself swaps the prepared version into view.
 
 The internal JSON reader checks syntax with a [shared token reader](src/worlddata/json/token_reader.cpp)
 before yyjson builds the document. It follows System.Text.Json with comments skipped, trailing

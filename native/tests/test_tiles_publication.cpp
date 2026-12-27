@@ -69,11 +69,6 @@ void check_older_writers(khaoz_worldstore_token token, const test::RetainedLease
         check_refused(refusal, KHAOZ_TILES_STALE_BASE);
         CHECK(info.generation == 0);
     };
-    khaoz_tiles_patch_desc patch{};
-    patch.byte_size = sizeof(patch);
-    patch.abi_version = abi;
-    patch.tag = KHAOZ_TILES_TRUSTED_LIVE;
-    check("patch", [&] { return khaoz_tiles_apply_patch(token, &patch, &info, &refusal); });
     const khaoz_tiles_map_patch flags{sizeof(flags), abi, 0, 0, nullptr, nullptr, 0, 0, 1, 0};
     check("collision map", [&] { return khaoz_tiles_patch_collision_map(token, &flags, &info, &refusal); });
     const khaoz_tiles_manifest_desc header{sizeof(header),

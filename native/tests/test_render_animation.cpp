@@ -1,10 +1,13 @@
 #include "counted_allocations.hpp"
 #include "khaoz/khaoz_animation.h"
+#include "render/animation/pose_math.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
 #include <cstdint>
+#include <cstring>
+#include <limits>
 
 namespace {
 
@@ -259,5 +262,46 @@ TEST_SUITE("RenderAnimation") {
         const auto created = khaoz_animation_clip_create(&desc, &token, &refusal);
         CHECK(created == KHAOZ_ERROR_OUT_OF_MEMORY);
         CHECK(token == 0);
+    }
+
+    // The written-out joint matrix has to carry every bit of the two full products, the sign of a zero included.
+    TEST_CASE("TheWrittenOutJointMatrixHasTheBitsOfTheFullProducts") {
+        using namespace khaoz::render::animation;
+        using limits = std::numeric_limits<float>;
+        const std::array<float, 16> special{0.0F,
+                                            -0.0F,
+                                            1.0F,
+                                            -1.0F,
+                                            0.5F,
+                                            -0.70710677F,
+                                            limits::denorm_min(),
+                                            -limits::denorm_min(),
+                                            1e-30F,
+                                            -1e-30F,
+                                            1e30F,
+                                            -1e30F,
+                                            limits::max(),
+                                            limits::infinity(),
+                                            -limits::infinity(),
+                                            limits::quiet_NaN()};
+        std::uint32_t state = 20261228U;
+        const auto pick = [&state, &special](std::uint32_t choices) {
+            state = state * 1664525U + 1013904223U;
+            return special[(state >> 16U) % choices];
+        };
+        int different = 0;
+        for (int draw = 0; draw < 200000; ++draw) {
+            // Every third draw keeps to finite values, so that most of them take the written-out form.
+            const std::uint32_t choices = draw % 3 == 0 ? 6U : (draw % 3 == 1 ? 12U : 16U);
+            const pose local{{pick(choices), pick(choices), pick(choices)},
+                             {pick(choices), pick(choices), pick(choices), pick(choices)},
+                             {pick(choices), pick(choices), pick(choices)}};
+            for (const bool fused : {false, true}) {
+                const matrix written = to_matrix(local, fused);
+                const matrix full = to_matrix_by_products(local, fused);
+                different += std::memcmp(written.data(), full.data(), sizeof(matrix)) != 0 ? 1 : 0;
+            }
+        }
+        CHECK(different == 0);
     }
 }

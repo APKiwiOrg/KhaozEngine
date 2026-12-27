@@ -88,8 +88,11 @@ pose add(const pose& base, const pose& sample, const pose& reference, float weig
             base.scale + scale * weight};
 }
 
-matrix to_matrix(const pose& local, bool fused) noexcept {
-    const auto [x, y, z, w] = local.rotation;
+namespace {
+
+// The rows of CreateFromQuaternion, without the column and row that are those of the identity.
+std::array<float, 9> rotation_rows(quaternion rotation) noexcept {
+    const auto [x, y, z, w] = rotation;
     const float xx = x * x;
     const float yy = y * y;
     const float zz = z * z;
@@ -99,25 +102,19 @@ matrix to_matrix(const pose& local, bool fused) noexcept {
     const float wy = y * w;
     const float yz = y * z;
     const float wx = x * w;
+    return {1.0F - 2.0F * (yy + zz), 2.0F * (xy + wz),        2.0F * (xz - wy),
+            2.0F * (xy - wz),        1.0F - 2.0F * (zz + xx), 2.0F * (yz + wx),
+            2.0F * (xz + wy),        2.0F * (yz - wx),        1.0F - 2.0F * (yy + xx)};
+}
 
+} // namespace
+
+matrix to_matrix_by_products(const pose& local, bool fused) noexcept {
+    const std::array<float, 9> rows = rotation_rows(local.rotation);
     const matrix scale{local.scale[0], 0.0F, 0.0F,           0.0F, 0.0F, local.scale[1], 0.0F, 0.0F,
                        0.0F,           0.0F, local.scale[2], 0.0F, 0.0F, 0.0F,           0.0F, 1.0F};
-    const matrix rotation{1.0F - 2.0F * (yy + zz),
-                          2.0F * (xy + wz),
-                          2.0F * (xz - wy),
-                          0.0F,
-                          2.0F * (xy - wz),
-                          1.0F - 2.0F * (zz + xx),
-                          2.0F * (yz + wx),
-                          0.0F,
-                          2.0F * (xz + wy),
-                          2.0F * (yz - wx),
-                          1.0F - 2.0F * (yy + xx),
-                          0.0F,
-                          0.0F,
-                          0.0F,
-                          0.0F,
-                          1.0F};
+    const matrix rotation{rows[0], rows[1], rows[2], 0.0F, rows[3], rows[4], rows[5], 0.0F,
+                          rows[6], rows[7], rows[8], 0.0F, 0.0F,    0.0F,    0.0F,    1.0F};
     const matrix translation{1.0F,
                              0.0F,
                              0.0F,
@@ -135,6 +132,37 @@ matrix to_matrix(const pose& local, bool fused) noexcept {
                              local.translation[2],
                              1.0F};
     return frame_multiply(frame_multiply(scale, rotation, fused), translation, fused);
+}
+
+matrix to_matrix(const pose& local, bool fused) noexcept {
+    std::array<float, 9> rows = rotation_rows(local.rotation);
+    bool finite = true;
+    for (std::size_t element = 0; element < rows.size(); ++element) {
+        rows[element] *= local.scale[element / 3];
+        finite = finite && std::isfinite(rows[element]);
+    }
+    // An infinity or a NaN reaches elements through the products with zero, which only the full products carry.
+    for (const float lane : local.translation)
+        finite = finite && std::isfinite(lane);
+    if (!finite)
+        return to_matrix_by_products(local, fused);
+    // The last term of each sum is a zero or the value itself, so adding +0 gives its bits: -0 becomes +0.
+    return {rows[0] + 0.0F,
+            rows[1] + 0.0F,
+            rows[2] + 0.0F,
+            0.0F,
+            rows[3] + 0.0F,
+            rows[4] + 0.0F,
+            rows[5] + 0.0F,
+            0.0F,
+            rows[6] + 0.0F,
+            rows[7] + 0.0F,
+            rows[8] + 0.0F,
+            0.0F,
+            local.translation[0] + 0.0F,
+            local.translation[1] + 0.0F,
+            local.translation[2] + 0.0F,
+            1.0F};
 }
 
 } // namespace khaoz::render::animation

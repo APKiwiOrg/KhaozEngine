@@ -32,7 +32,8 @@ pose blend(const pose& from, const pose& to, float amount, bool fused) noexcept;
 // PoseBlend.ApplyAdditive.
 pose add(const pose& base, const pose& sample, const pose& reference, float weight) noexcept;
 
-// JointPose.ToMatrix.
+// JointPose.ToMatrix as its two matrix products, and the same bits written out for each element.
+matrix to_matrix_by_products(const pose& local, bool fused) noexcept;
 matrix to_matrix(const pose& local, bool fused) noexcept;
 
 } // namespace khaoz::render::animation

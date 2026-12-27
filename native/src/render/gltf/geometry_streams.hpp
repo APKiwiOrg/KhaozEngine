@@ -48,25 +48,35 @@ struct corner_transform {
 [[nodiscard]] corner_transform transform_for(const fp::FpScope& scope, const matrix_values& world,
                                              fp::runtime_math math) noexcept;
 
+struct triangle_stream {
+    accessor_stream index;
+    std::uint32_t mode = 4;
+    std::uint32_t count = 0;
+    std::uint32_t triangle_count = 0;
+};
+
+[[nodiscard]] triangle_stream bind_triangles(const primitive_row& primitive, geometry_streams& streams,
+                                             std::uint32_t vertices);
+[[nodiscard]] frame_vec4 base_color(const document_tables& tables, std::optional<material_index> material,
+                                    std::span<const frame_vec4> supplied) noexcept;
+
 struct primitive_stream {
     accessor_stream position;
     accessor_stream normal;
     accessor_stream uv;
     accessor_stream tangent;
     accessor_stream color;
-    accessor_stream index;
-    std::uint32_t mode = 4;
-    std::uint32_t count = 0;
-    std::uint32_t triangle_count = 0;
+    triangle_stream triangles;
     frame_vec4 base_color{};
 
+    [[nodiscard]] mesh_corner untransformed(std::uint32_t vertex) const;
     [[nodiscard]] mesh_corner corner(std::uint32_t vertex, const corner_transform& transform, bool fused) const;
 };
 
 [[nodiscard]] primitive_stream bind_primitive(const primitive_row& primitive, geometry_streams& streams, subject at,
                                               frame_vec4 base_color);
 
-template <class Emit> void for_triangles(const primitive_stream& stream, Emit&& emit) {
+template <class Emit> void for_triangles(const triangle_stream& stream, Emit&& emit) {
     if (stream.count < 3)
         return;
 

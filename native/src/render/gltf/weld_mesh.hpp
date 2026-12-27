@@ -1,7 +1,7 @@
 #pragma once
 
 #include "geometry_vertex.hpp"
-#include "render/frame_math.hpp"
+#include "tangent_directions.hpp"
 #include "weld_slots.hpp"
 #include "work.hpp"
 
@@ -24,21 +24,14 @@ class weld_mesh {
     [[nodiscard]] rigid_mesh finish();
 
   private:
-    struct directions {
-        frame_vec3 tangent{};
-        frame_vec3 bitangent{};
-    };
-
     struct vertex_state {
-        directions sums;
+        tangent_directions sums;
         bool has_normal;
         bool has_tangent;
         bool has_color;
     };
 
-    [[nodiscard]] static directions face_directions(const std::array<mesh_corner, 3>& triangle) noexcept;
-    [[nodiscard]] static frame_vec4 tangent(const geometry_vertex& value, const vertex_state& state) noexcept;
-    std::uint32_t resolve(const mesh_corner& corner, frame_vec3 face_normal, const directions& face);
+    std::uint32_t resolve(const mesh_corner& corner, frame_vec3 face_normal, const tangent_directions& face);
 
     weld_slots slots_;
     std::vector<vertex_state> state_;

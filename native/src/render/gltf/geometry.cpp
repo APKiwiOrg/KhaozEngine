@@ -82,18 +82,6 @@ class geometry_plan {
     }
 
   private:
-    static frame_vec4 base_color(const document_tables& tables, std::optional<material_index> material,
-                                 std::span<const frame_vec4> supplied) noexcept {
-        constexpr frame_vec4 grey{0.8F, 0.8F, 0.8F, 1.0F};
-        if (!material)
-            return grey;
-        const auto index = material->get();
-        if (!supplied.empty())
-            return supplied[index];
-        const auto& row = tables.materials[index];
-        return row.metallic_roughness ? row.base_color_factor : grey;
-    }
-
     geometry_streams streams_;
 
   public:
@@ -141,8 +129,8 @@ std::vector<part_plan> index_parts(const geometry_plan& plan, const document_tab
 
 void append(weld_mesh& output, const primitive_stream& stream, const corner_transform& transform, fp::runtime_math math,
             work_count& work) {
-    work.visit_primitive(stream.triangle_count);
-    for_triangles(stream, [&](const std::array<std::uint32_t, 3>& triangle) {
+    work.visit_primitive(stream.triangles.triangle_count);
+    for_triangles(stream.triangles, [&](const std::array<std::uint32_t, 3>& triangle) {
         const auto [a, b, c] = triangle;
         output.add({stream.corner(a, transform, math.fused_steps), stream.corner(b, transform, math.fused_steps),
                     stream.corner(c, transform, math.fused_steps)});

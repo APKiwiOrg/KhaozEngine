@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 
 namespace khaoz::render::gltf {
@@ -100,7 +101,7 @@ corner_transform transform_for(const fp::FpScope& scope, const matrix_values& wo
     return result;
 }
 
-mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transform& transform, bool fused) const {
+mesh_corner primitive_stream::untransformed(std::uint32_t vertex) const {
     mesh_corner result;
     result.has_normal = normal.shape != nullptr;
     result.has_tangent = tangent.shape != nullptr;
@@ -119,8 +120,15 @@ mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transfor
         for (std::size_t lane = 0; lane < paint.size(); ++lane)
             value.color[lane] *= paint[lane];
     }
+    return result;
+}
+
+mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transform& transform, bool fused) const {
+    auto result = untransformed(vertex);
     if (transform.identity)
         return result;
+
+    auto& value = result.value;
 
     value.position = transform_position(value.position, transform.world, fused);
     if (result.has_normal) {
@@ -139,6 +147,32 @@ mesh_corner primitive_stream::corner(std::uint32_t vertex, const corner_transfor
     return result;
 }
 
+frame_vec4 base_color(const document_tables& tables, std::optional<material_index> material,
+                      std::span<const frame_vec4> supplied) noexcept {
+    constexpr frame_vec4 grey{0.8F, 0.8F, 0.8F, 1.0F};
+    if (!material)
+        return grey;
+    const auto index = material->get();
+    if (!supplied.empty())
+        return supplied[index];
+    const auto& row = tables.materials[index];
+    return row.metallic_roughness ? row.base_color_factor : grey;
+}
+
+triangle_stream bind_triangles(const primitive_row& primitive, geometry_streams& streams, std::uint32_t vertices) {
+    if (primitive.mode < 4)
+        return {};
+
+    triangle_stream result;
+    if (primitive.indices)
+        result.index = streams.bind(*primitive.indices);
+    result.mode = primitive.mode;
+    result.count = result.index.shape ? result.index.shape->count : vertices;
+    if (result.count >= 3)
+        result.triangle_count = result.mode == 4 ? result.count / 3 : result.count - 2;
+    return result;
+}
+
 primitive_stream bind_primitive(const primitive_row& primitive, geometry_streams& streams, subject at,
                                 frame_vec4 base_color) {
     primitive_stream result;
@@ -147,11 +181,7 @@ primitive_stream bind_primitive(const primitive_row& primitive, geometry_streams
     result.tangent = attribute_of(primitive, attribute_semantic::tangent, streams, at, element_type::vec4);
     result.uv = attribute_of(primitive, attribute_semantic::texcoord_0, streams, at, element_type::vec2);
     result.color = attribute_of(primitive, attribute_semantic::color_0, streams, at, element_type::vec4);
-    if (primitive.indices)
-        result.index = streams.bind(*primitive.indices);
-    result.mode = primitive.mode;
-    result.count = result.index.shape ? result.index.shape->count : result.position.shape->count;
-    result.triangle_count = result.mode == 4 ? result.count / 3 : result.count - 2;
+    result.triangles = bind_triangles(primitive, streams, result.position.shape->count);
     result.base_color = base_color;
     return result;
 }

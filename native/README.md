@@ -2330,6 +2330,17 @@ reads charge corners without charging vertices. Animation budgets count the keys
 scale channel with a target node, even when a later channel replaces it. Reusing an accessor or sampler charges
 each use to the output and reader visit budgets.
 
+`load_skinned` flattens eligible primitives into one directly indexed mesh. `load_skinned_part_geometry` groups
+them by material in first use order. A primitive needs positions, joints and weights to contribute to either call.
+The first eligible mesh chooses the first skin attached to it in node order, falling back to the first skin in the
+file. The same skin supplies every part. These calls refuse a missing skin, a selected skin above 128 joints, or
+the first out-of-range joint index in part and vertex order. `load_skinned_part_indices` returns the same rebased
+index lists without reading any vertex or requiring a skin.
+
+Skinned vertices retain their local positions and authored normals. Missing normals use the up axis. The four
+weights are divided by their sum unless it is below 1e-8, when all four are zero. Tangents accumulate in triangle
+order. An authored tangent takes precedence, and tangent calculation never changes the stored normal.
+
 The geometry calls compose each world matrix once, parents first. A failed transform check is reported when the
 call uses the affected matrix. Geometry uses every mesh node, including one with no triangle candidates. Named-node
 loading uses every named node. The caller supplies the managed arithmetic flags for the fused steps and inverse form.

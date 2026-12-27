@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <exception>
+#include <optional>
 
 namespace khaoz::render::gltf {
 
@@ -130,7 +132,10 @@ enum class refusal_reason : std::uint8_t {
     no_triangles,
     weld_probes_over_budget,
     vertices_over_budget,
-    keys_over_budget
+    keys_over_budget,
+    no_skinned_mesh,
+    skin_joint_limit,
+    skin_joint_index
 };
 
 enum class gltf_table : std::uint8_t {
@@ -173,14 +178,23 @@ struct refusal {
     friend bool operator==(const refusal&, const refusal&) = default;
 };
 
+struct joint_influence {
+    std::array<float, 4> indices;
+    std::uint32_t part;
+    std::uint32_t vertex;
+};
+
 class refused final : public std::exception {
   public:
-    explicit refused(const refusal& record) noexcept : record_(record) {}
+    explicit refused(const refusal& record, std::optional<joint_influence> influence = std::nullopt) noexcept
+        : record_(record), influence_(influence) {}
     [[nodiscard]] const refusal& record() const noexcept { return record_; }
+    [[nodiscard]] const std::optional<joint_influence>& influence() const noexcept { return influence_; }
     [[nodiscard]] const char* what() const noexcept override { return "The glTF reader refused the file"; }
 
   private:
     refusal record_;
+    std::optional<joint_influence> influence_;
 };
 
 [[noreturn]] inline void refuse(refusal_reason reason, subject at, std::uint64_t found = 0, std::uint64_t bound = 0) {

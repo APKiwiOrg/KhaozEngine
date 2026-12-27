@@ -264,7 +264,7 @@ std::vector<material_part> load_material_parts(const loaded_document& document, 
     }
     if (parts.empty())
         refuse(refusal_reason::no_triangles, {});
-    if (source)
+    if (source && writer)
         *source = std::move(writer->record);
     return parts;
 }

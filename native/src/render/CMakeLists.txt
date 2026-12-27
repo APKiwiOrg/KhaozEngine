@@ -310,6 +310,7 @@ if(BUILD_TESTING)
                     skin-arm-fused.txt skin-sse-fused.txt skin-sse-plain.txt
                     skin-models/clips.glb skin-models/skeleton-17.glb skin-models/skeleton-300.glb
                     skin-models/skeleton-40.glb skin-models/skeleton-fallback.glb skin-models/skeleton-heap.glb
+                    skin-models/skeleton-reflection.glb skin-models/skeleton-small-scales.glb
                     skin-models/skin-different-skins.glb skin-models/skin-float.glb skin-models/skin-no-node-skin.glb
                     skin-models/skin-u16.glb skin-models/skin-u8.glb skin-models/skin-zero.glb)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/gltf/${fixture}"

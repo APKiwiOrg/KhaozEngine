@@ -117,7 +117,7 @@ void finish_tangents(skinned_part& part, const skinned_plan& plan, const skinned
         const auto& a = part.vertices[ia];
         const auto& b = part.vertices[ib];
         const auto& c = part.vertices[ic];
-        const auto face = face_directions(a.position, b.position, c.position, a.uv, b.uv, c.uv);
+        const auto face = face_directions({a.position, b.position, c.position}, {a.uv, b.uv, c.uv});
         sums[ia].add(face);
         sums[ib].add(face);
         sums[ic].add(face);

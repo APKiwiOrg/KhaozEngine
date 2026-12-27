@@ -63,6 +63,24 @@ skeleton 385 193 fea10e782d43f0c1 690636a21c1f16a5 138c44645a880842 51ae72cd02cd
 clips 0
 rigid-source 3 1 1d3535e07c06fa35 5744bd0ea2e07089 a9fd9b99fa9aaf02 cbf29ce484222325 cbf29ce484222325 5f59418d9fe99801 3230f6bc0c8e41b1
 skin-source NoSkinnedMesh
+built skin-models/skeleton-reflection.glb
+flat NoSkinnedMesh
+parts NoSkinnedMesh
+indices 0
+attachment
+skeleton 2 1 4ebaad864bc6f2e1 d7333107a9eec4f8 08cd4c29d1e47d34 121a9516b961a228 ad2aca7747985764
+clips 0
+rigid-source 3 1 1d3535e07c06fa35 5744bd0ea2e07089 a9fd9b99fa9aaf02 cbf29ce484222325 cbf29ce484222325 5f59418d9fe99801 3230f6bc0c8e41b1
+skin-source NoSkinnedMesh
+built skin-models/skeleton-small-scales.glb
+flat NoSkinnedMesh
+parts NoSkinnedMesh
+indices 0
+attachment
+skeleton 3 2 b18e3186e4a1cd71 798529e72a9544ed 756241e1be8c9396 97cd86a93ae280f2 c9c28939c99668c6
+clips 0
+rigid-source 3 1 1d3535e07c06fa35 5744bd0ea2e07089 a9fd9b99fa9aaf02 cbf29ce484222325 cbf29ce484222325 5f59418d9fe99801 3230f6bc0c8e41b1
+skin-source NoSkinnedMesh
 built skin-models/skin-different-skins.glb
 flat 1
 16 12 80859852e2dbf0e5 9915c44f061ba645

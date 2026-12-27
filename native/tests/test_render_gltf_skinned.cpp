@@ -67,8 +67,8 @@ TEST_SUITE("RenderGltfSkinned") {
         work_count work;
         const auto parts = load_skinned_part_geometry(document, math, work).parts;
         REQUIRE(parts.size() == 2);
-        CHECK(parts[0].material.value().get() == 1);
-        CHECK(parts[1].material.value().get() == 0);
+        CHECK(parts[0].material == material_index::check(1, 3, {}));
+        CHECK(parts[1].material == material_index::check(0, 3, {}));
         CHECK(parts[0].vertices.size() == 6);
         CHECK(parts[0].vertices[0].position == frame_vec3{});
         const auto indices = load_skinned_part_indices(document, work);

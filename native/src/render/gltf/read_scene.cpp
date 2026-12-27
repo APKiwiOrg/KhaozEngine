@@ -112,9 +112,8 @@ void resolve_pointer(channel_row& channel, json_node target, std::size_t nodes, 
     if (index_text.starts_with('+'))
         index_text.remove_prefix(1);
     std::int32_t index = 0;
-    const auto end = index_text.data() + index_text.size();
-    const auto parsed = std::from_chars(index_text.data(), end, index);
-    if (parsed.ec != std::errc{} || parsed.ptr != end)
+    const auto [end, error] = std::from_chars(index_text.data(), index_text.data() + index_text.size(), index);
+    if (error != std::errc{} || end != index_text.data() + index_text.size())
         return;
     if (!channel.node && index >= 0)
         channel.node = node_index::check(static_cast<std::uint32_t>(index), nodes, at);

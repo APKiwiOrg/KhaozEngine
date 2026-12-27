@@ -17,7 +17,7 @@ struct clip_channel {
     std::uint32_t step = 0;
 };
 
-enum class clip_channels : std::uint32_t { translation = 1, rotation = 2, scale = 4 };
+enum class clip_channels : std::uint8_t { translation = 1, rotation = 2, scale = 4 };
 
 struct clip_track {
     std::int32_t node;

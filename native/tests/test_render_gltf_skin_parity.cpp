@@ -237,7 +237,7 @@ TEST_SUITE("RenderGltfSkinParity") {
              std::filesystem::directory_iterator(std::filesystem::path{fixture_root} / "skin-models"))
             if (entry.is_regular_file() && entry.path().extension() == ".glb")
                 models.insert("skin-models/" + entry.path().filename().generic_string());
-        REQUIRE(models.size() == 12);
+        REQUIRE(models.size() == 14);
         for (const auto& arithmetic : arithmetic_forms)
             compare_skins(arithmetic, fixture_root, "built ", models);
     }

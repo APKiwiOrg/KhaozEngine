@@ -3,14 +3,17 @@
 #include "geometry_vertex.hpp"
 #include "render/frame_math.hpp"
 
+#include <array>
 #include <cmath>
 #include <optional>
 #include <span>
 
 namespace khaoz::render::gltf {
 
-tangent_directions face_directions(frame_vec3 a, frame_vec3 b, frame_vec3 c, mesh_uv uv_a, mesh_uv uv_b,
-                                   mesh_uv uv_c) noexcept {
+tangent_directions face_directions(const std::array<frame_vec3, 3>& positions,
+                                   const std::array<mesh_uv, 3>& uvs) noexcept {
+    const auto& [a, b, c] = positions;
+    const auto& [uv_a, uv_b, uv_c] = uvs;
     const auto e1 = b - a;
     const auto e2 = c - a;
     const float du1 = uv_b[0] - uv_a[0], dv1 = uv_b[1] - uv_a[1];

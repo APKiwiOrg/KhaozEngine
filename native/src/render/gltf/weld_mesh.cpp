@@ -40,7 +40,7 @@ void weld_mesh::add(const std::array<mesh_corner, 3>& triangle) {
     const auto& [a, b, c] = triangle;
     const auto face_normal = cross(b.value.position - a.value.position, c.value.position - a.value.position);
     const auto face =
-        face_directions(a.value.position, b.value.position, c.value.position, a.value.uv, b.value.uv, c.value.uv);
+        face_directions({a.value.position, b.value.position, c.value.position}, {a.value.uv, b.value.uv, c.value.uv});
     for (const auto& corner : triangle)
         mesh_.indices.push_back(resolve(corner, face_normal, face));
 }

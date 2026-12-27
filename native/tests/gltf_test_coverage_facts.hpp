@@ -20,7 +20,7 @@ template <class T, std::size_t Extent> std::uint64_t hash_values(std::span<T, Ex
     return hash_bytes(std::as_bytes(values));
 }
 
-enum class coverage_array : std::size_t { positions, vertices, triangles, skin, influences, occurrences, materials };
+enum class coverage_array : std::uint8_t { positions, vertices, triangles, skin, influences, occurrences, materials };
 
 class coverage_facts {
   public:

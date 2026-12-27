@@ -3,6 +3,7 @@
 #include "geometry_vertex.hpp"
 #include "render/frame_math.hpp"
 
+#include <array>
 #include <optional>
 
 namespace khaoz::render::gltf {
@@ -17,8 +18,8 @@ struct tangent_directions {
     }
 };
 
-[[nodiscard]] tangent_directions face_directions(frame_vec3 a, frame_vec3 b, frame_vec3 c, mesh_uv uv_a, mesh_uv uv_b,
-                                                 mesh_uv uv_c) noexcept;
+[[nodiscard]] tangent_directions face_directions(const std::array<frame_vec3, 3>& positions,
+                                                 const std::array<mesh_uv, 3>& uvs) noexcept;
 [[nodiscard]] frame_vec4 resolve_tangent(frame_vec3 normal, const tangent_directions& sums,
                                          std::optional<frame_vec4> source) noexcept;
 

@@ -24,7 +24,7 @@ class bounded_exact {
         if (!differences({a.x, b.x, c.x, point.x}, x) || !differences({a.z, b.z, c.z, point.z}, z))
             return {face_status::fallback, {}};
 
-        heights y;
+        heights y{};
         const bool flat = a.y == b.y && a.y == c.y;
         if (!flat && !height_scale({a.y, b.y, c.y}, height_unit_denominator, y))
             return {face_status::fallback, {}};

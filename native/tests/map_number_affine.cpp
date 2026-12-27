@@ -1,5 +1,7 @@
 #include "map_number_cases.hpp"
 
+#include <doctest/doctest.h>
+
 namespace map_number_tests {
 namespace {
 

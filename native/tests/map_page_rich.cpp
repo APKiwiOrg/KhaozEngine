@@ -4,13 +4,14 @@
 
 #include <algorithm>
 #include <array>
+#include <iterator>
 #include <limits>
 
 namespace map_page_trace {
 namespace {
 
 using namespace map_trace;
-using members = std::vector<std::pair<std::string_view, tree>>;
+using field = std::pair<std::string_view, tree>;
 
 constexpr std::array<std::string_view, 6> surfaces = {"s", "s1", "a.b", "\xc3\xa9", "\xee\x80\x80", "\xf0\x90\x80\x80"};
 constexpr std::array<std::string_view, 8> names = {"a",  "b", "ab", "A", "\xc3\xa9", "\xee\x80\x80", "\xf0\x90\x80\x80",
@@ -29,7 +30,8 @@ tree decimal(std::int64_t value) { return text(std::to_string(value)); }
 tree integer(std::size_t value) { return number(static_cast<std::int64_t>(value)); }
 
 /// An object whose members keep their order three times in four.
-tree shuffled(dice& roll, members entries) {
+template <std::size_t count> tree shuffled(dice& roll, field (&&fields)[count]) {
+    std::vector<field> entries(std::make_move_iterator(std::begin(fields)), std::make_move_iterator(std::end(fields)));
     if (roll.below(4) == 0)
         shuffle(roll, entries);
     return object(std::move(entries));
@@ -75,7 +77,8 @@ page_case directory(dice& roll) {
     for (std::size_t i = 0; i < spots.size(); ++i)
         spots[i] = i;
     shuffle(roll, spots);
-    spots.resize(1 + roll.below(8));
+    const auto candidate = roll.below(8);
+    spots.resize(1 + std::min(candidate, roll.below(8)));
     std::vector<tree> pages;
     for (const auto spot : spots) {
         const auto min_x = x + static_cast<std::int64_t>(spot % 4) * 2;
@@ -157,7 +160,9 @@ page_case index(dice& roll) {
     for (std::size_t i = 0; i < spots.size(); ++i)
         spots[i] = i;
     shuffle(roll, spots);
-    spots.resize(1 + roll.below(std::min<std::size_t>(5, spots.size())));
+    const auto max_entries = std::min<std::size_t>(5, spots.size());
+    const auto candidate = roll.below(max_entries);
+    spots.resize(1 + std::min(candidate, roll.below(max_entries)));
     std::sort(spots.begin(), spots.end());
     std::vector<tree> entries;
     for (const auto spot : spots) {

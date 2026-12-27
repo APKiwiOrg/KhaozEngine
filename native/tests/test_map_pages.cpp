@@ -1,15 +1,19 @@
 #include "map_page_trace.hpp"
+#include "map_trace_environment.hpp"
 
 #include <doctest/doctest.h>
 
 #include <array>
 #include <chrono>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <ostream>
 #include <stdexcept>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -18,8 +22,8 @@ using map_page_trace::name;
 namespace fs = std::filesystem;
 
 void compare_trace(const char* fixture, const std::string& text) {
-    if (const auto* output = std::getenv("KE_MAP_PAGES_OUTPUT")) {
-        const auto path = fs::path(output) / fixture;
+    if (const auto output = map_trace::environment("KE_MAP_PAGES_OUTPUT")) {
+        const auto path = fs::path(*output) / fixture;
         std::ofstream file(path, std::ios::binary);
         REQUIRE(file.is_open());
         file << text;
@@ -41,20 +45,33 @@ void compare_trace(const char* fixture, const std::string& text) {
     CHECK(pos == text.size());
 }
 
+// The test makes and removes folders past MAX_PATH, which Windows allows only behind the \\?\ prefix.
+fs::path long_path(const fs::path& path) {
+#ifdef _WIN32
+    return fs::path(L"\\\\?\\" + fs::absolute(path).wstring());
+#else
+    return path;
+#endif
+}
+
 class scratch_folder {
   public:
     scratch_folder()
         : path(fs::temp_directory_path() /
-               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))) {
+               ("khaoz-map-pages-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))),
+          cleanup_(long_path(path)) {
         REQUIRE(fs::create_directory(path));
     }
 
     ~scratch_folder() {
         std::error_code error;
-        fs::remove_all(path, error);
+        fs::remove_all(cleanup_, error);
     }
 
-    fs::path path;
+    const fs::path path;
+
+  private:
+    const fs::path cleanup_;
 };
 
 const surface_storage_failure& failed(const surface_file_read& result, surface_patch_status status) {
@@ -254,14 +271,47 @@ TEST_SUITE("map_pages") {
         CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::index, digest)));
         CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::patch, digest)));
 
+        const auto corrupt = [&] {
+            CHECK_FALSE(
+                failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        };
         fs::remove(base / "d" / file);
         fs::create_directory(base / "d" / file);
-        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        corrupt();
 #ifndef _WIN32
+        // Links are followed, as C# follows them. Only a regular file at the end is read, and nothing waits for one.
+        const auto link = [&](const fs::path& target) {
+            fs::remove(base / "d" / file);
+            fs::create_symlink(target, base / "d" / file);
+        };
+        link(base / "i" / file);
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::directory, digest)));
+        link(base / "i");
+        corrupt();
+        const auto pipe = temp.path / "pipe";
+        REQUIRE(mkfifo(pipe.c_str(), 0600) == 0);
+        link(pipe);
+        corrupt();
         fs::remove(base / "d" / file);
-        fs::create_symlink(base / "i" / file, base / "d" / file);
-        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::corrupt).detail);
+        REQUIRE(mkfifo((base / "d" / file).c_str(), 0600) == 0);
+        corrupt();
 #endif
+        fs::remove_all(base / "d");
+        std::ofstream(base / "d", std::ios::binary) << "abc";
+        CHECK_FALSE(failed(source.read(surface_file_kind::directory, digest), surface_patch_status::missing).detail);
+    }
+
+    TEST_CASE("a folder root past the Windows path limit is read") {
+        const scratch_folder temp;
+        const auto root = temp.path / std::string(120, 'a') / std::string(120, 'b') / std::string(40, 'c');
+        const std::string digest = map_page_trace::hash("abc");
+        const auto box = long_path(root / "tiles" / "surfaces" / "d");
+        fs::create_directories(box);
+        std::ofstream(box / (digest + ".json"), std::ios::binary) << "abc";
+        const auto utf8 = root.u8string();
+        REQUIRE(utf8.size() > 260);
+        const surface_folder_source source(std::string(utf8.begin(), utf8.end()));
+        CHECK(std::holds_alternative<std::vector<std::byte>>(source.read(surface_file_kind::directory, digest)));
     }
 
 } // TEST_SUITE

@@ -325,6 +325,7 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/test_map_numbers.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_pages.cpp"
         "${PROJECT_SOURCE_DIR}/tests/map_page_trace.cpp"
+        "${PROJECT_SOURCE_DIR}/tests/map_page_rich.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_refusal.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch.cpp"
         "${PROJECT_SOURCE_DIR}/tests/test_map_patch_trace.cpp"
@@ -419,11 +420,11 @@ if(BUILD_TESTING)
     khaoz_add_doctest(worlddata.Math 3 --test-suite=math)
     khaoz_add_doctest(worlddata.MapPatch 10 --test-suite=map_patch)
     khaoz_add_doctest(worlddata.MapRefusals 3 --test-suite=map_refusals)
-    khaoz_add_doctest(worlddata.MapPages 9 --test-suite=map_pages)
+    khaoz_add_doctest(worlddata.MapPages 10 --test-suite=map_pages)
     khaoz_add_doctest(worlddata.MapNumbers 4 --test-suite=map_numbers)
     khaoz_add_doctest(worlddata.MapWideNumbers 8 --test-suite=map_wide_numbers)
     set_tests_properties(worlddata.MapRefusals worlddata.MapPatch worlddata.MapPages worlddata.MapNumbers worlddata.MapWideNumbers PROPERTIES WORKING_DIRECTORY "${PROJECT_BINARY_DIR}")
-    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv)
+    foreach(fixture refusals.tsv patch-inputs.tsv patch-cases.tsv patch-groups.tsv pages-recipes.tsv pages.tsv page-questions.tsv page-killer.tsv numbers.tsv numbers-edges.tsv wide-rationals.tsv wide-rational-edges.tsv)
         configure_file("${PROJECT_SOURCE_DIR}/tests/fixtures/map/${fixture}"
                        "${PROJECT_BINARY_DIR}/fixtures/map/${fixture}" COPYONLY)
     endforeach()

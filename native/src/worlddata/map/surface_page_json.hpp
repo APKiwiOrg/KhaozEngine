@@ -22,7 +22,7 @@ void array(node value, std::size_t limit, std::string_view path);
 void rectangle_members(node value, std::string_view path);
 void key_members(node value, std::string_view path);
 [[nodiscard]] surface_slot_rect read_rectangle(node value, const std::string& path);
-[[nodiscard]] surface_page_key read_key(node value);
+[[nodiscard]] surface_page_key read_key(node value, std::string_view path);
 [[nodiscard]] std::string read_text(node value, std::string_view path);
 
 template <typename T> [[nodiscard]] T read_integer(node value, std::string_view path) {

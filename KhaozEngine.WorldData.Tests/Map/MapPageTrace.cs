@@ -26,12 +26,12 @@ internal static class MapPageTrace
         }
     }
 
-    internal sealed class Row(string name)
+    internal sealed class Row(string name, bool diagnostic = false)
     {
         readonly StringBuilder _data = new(name);
 
         internal void Number(long? value) => _data.Append('|').Append(value?.ToString(CultureInfo.InvariantCulture) ?? "-");
-        internal void Text(string? value) => _data.Append('|').Append(value is null ? "-" : Hex(value));
+        internal void Text(string? value) => _data.Append('|').Append(value is null ? "-" : Hex(value, diagnostic));
 
         internal void Rect(long x, long z, long endX, long endZ)
         {
@@ -66,8 +66,9 @@ internal static class MapPageTrace
 
     internal static string Name(uint number) => number.ToString("x64", CultureInfo.InvariantCulture);
 
-    static string Hex(string text)
+    static string Hex(string text, bool diagnostic)
     {
+        if (!diagnostic) return Convert.ToHexStringLower(Encoding.UTF8.GetBytes(text));
         byte[] bytes = Encoding.UTF8.GetBytes(text);
         int count = Math.Min(192, bytes.Length);
         while (count < bytes.Length && count > 0 && (bytes[count] & 0xc0) == 0x80) count--;
@@ -86,7 +87,7 @@ internal static class MapPageTrace
         long? expectedBytes = null, long? integer = null, long? minimum = null, long? maximum = null, long? limit = null,
         int? index = null, int? other = null, MapPatchKey? key = null)
     {
-        var row = new Row("E");
+        var row = new Row("E", diagnostic: true);
         row.Number((int)code);
         row.Text(path);
         row.Text(surface);

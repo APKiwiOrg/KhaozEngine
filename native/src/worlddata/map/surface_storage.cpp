@@ -6,7 +6,7 @@
 #include "../tiles/byte_codec.hpp"
 
 #include <algorithm>
-#include <array>
+#include <filesystem>
 #include <new>
 #include <string>
 #include <utility>
@@ -15,8 +15,6 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-
-#include <filesystem>
 #else
 #include <cerrno>
 #include <fcntl.h>
@@ -77,7 +75,7 @@ template <typename Read> surface_file_read read_snapshot(std::int64_t count, std
 
 class payload_handle {
   public:
-    payload_handle() = default;
+    explicit payload_handle(HANDLE opened) noexcept : handle(opened) {}
     payload_handle(const payload_handle&) = delete;
     payload_handle& operator=(const payload_handle&) = delete;
     ~payload_handle() {
@@ -85,34 +83,32 @@ class payload_handle {
             CloseHandle(handle);
     }
 
-    HANDLE handle = INVALID_HANDLE_VALUE;
+    const HANDLE handle;
 };
 
-using folder_path = std::filesystem::path;
-
-surface_storage_failure open_failure(DWORD error) {
-    return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? missing() : corrupt();
+// CreateFileW refuses a path over 260 characters unless it is absolute and carries the \\?\ prefix, as .NET gives it.
+std::wstring extended_path(const std::filesystem::path& path) {
+    const auto full = std::filesystem::absolute(path).wstring();
+    if (full.starts_with(L"\\\\?\\") || full.starts_with(L"\\\\.\\"))
+        return full;
+    if (full.starts_with(L"\\\\"))
+        return L"\\\\?\\UNC\\" + full.substr(2);
+    return L"\\\\?\\" + full;
 }
 
-std::optional<surface_storage_failure> open_component(payload_handle& file, const folder_path& path, bool directory,
-                                                      bool root = false) {
-    const DWORD flags = (root ? 0 : FILE_FLAG_OPEN_REPARSE_POINT) | (directory ? FILE_FLAG_BACKUP_SEMANTICS : 0);
-    const DWORD sharing = FILE_SHARE_READ | (directory ? FILE_SHARE_WRITE : FILE_SHARE_DELETE);
-    file.handle = CreateFileW(path.c_str(), directory ? FILE_READ_ATTRIBUTES : GENERIC_READ, sharing, nullptr,
-                              OPEN_EXISTING, flags, nullptr);
-    if (file.handle == INVALID_HANDLE_VALUE)
-        return open_failure(GetLastError());
+surface_file_read read_file(const std::filesystem::path& path, std::string_view digest) {
+    // Links are followed, as C# follows them, so the checks are on what was opened.
+    const payload_handle file(CreateFileW(extended_path(path).c_str(), GENERIC_READ,
+                                          FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                                          FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (file.handle == INVALID_HANDLE_VALUE) {
+        const auto error = GetLastError();
+        return error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ? missing() : corrupt();
+    }
     BY_HANDLE_FILE_INFORMATION facts{};
-    if (!GetFileInformationByHandle(file.handle, &facts) || GetFileType(file.handle) != FILE_TYPE_DISK ||
-        (!root && (facts.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) ||
-        ((facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory)
-        return corrupt();
-    return {};
-}
-
-surface_file_read read_handle(const payload_handle& file, std::string_view digest) {
     LARGE_INTEGER size{};
-    if (!GetFileSizeEx(file.handle, &size))
+    if (GetFileType(file.handle) != FILE_TYPE_DISK || !GetFileInformationByHandle(file.handle, &facts) ||
+        (facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 || !GetFileSizeEx(file.handle, &size))
         return corrupt();
     return read_snapshot(size.QuadPart, digest, [&](std::span<std::byte> bytes) -> std::optional<std::size_t> {
         DWORD count = 0;
@@ -126,7 +122,7 @@ surface_file_read read_handle(const payload_handle& file, std::string_view diges
 
 class payload_handle {
   public:
-    payload_handle() = default;
+    explicit payload_handle(int opened) noexcept : handle(opened) {}
     payload_handle(const payload_handle&) = delete;
     payload_handle& operator=(const payload_handle&) = delete;
     ~payload_handle() {
@@ -134,19 +130,8 @@ class payload_handle {
             close(handle);
     }
 
-    int handle = -1;
+    const int handle;
 };
-
-surface_storage_failure open_failure(int error) { return error == ENOENT ? missing() : corrupt(); }
-
-std::optional<surface_storage_failure> open_component(payload_handle& file, int parent, const char* path,
-                                                      bool directory, bool root = false) {
-    const int flags = O_RDONLY | O_CLOEXEC | O_NONBLOCK | (directory ? O_DIRECTORY : 0) | (root ? 0 : O_NOFOLLOW);
-    file.handle = openat(parent, path, flags);
-    if (file.handle == -1)
-        return open_failure(errno);
-    return {};
-}
 
 std::optional<std::size_t> read_some(int file, std::span<std::byte> bytes) {
     ssize_t count;
@@ -158,7 +143,12 @@ std::optional<std::size_t> read_some(int file, std::span<std::byte> bytes) {
     return static_cast<std::size_t>(count);
 }
 
-surface_file_read read_handle(const payload_handle& file, std::string_view digest) {
+surface_file_read read_file(const std::filesystem::path& path, std::string_view digest) {
+    // Links are followed, as C# follows them. O_NONBLOCK keeps a pipe from holding the open, and only a regular
+    // file at the end is read.
+    const payload_handle file(open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
+    if (file.handle == -1)
+        return errno == ENOENT || errno == ENOTDIR ? missing() : corrupt();
     struct stat facts{};
     if (fstat(file.handle, &facts) == -1 || !S_ISREG(facts.st_mode))
         return corrupt();
@@ -192,37 +182,16 @@ surface_file_read surface_file_source::read(surface_file_kind kind, std::string_
 }
 
 surface_file_read surface_folder_source::read_verified_name(surface_file_kind kind, std::string_view name) const {
-    if (root_.empty() || root_.find('\0') != std::string_view::npos || !abi::valid_utf8(root_))
+    if (root_.empty() || root_.find('\0') != std::string::npos || !abi::valid_utf8(root_))
         return corrupt();
-
-    const std::string kind_folder(1, static_cast<char>(kind));
-    const std::string shard(name.substr(0, 2));
-    const std::string leaf = std::string(name) + ".json";
-    const std::array<const char*, 4> components{"tiles", "surfaces", kind_folder.c_str(), shard.c_str()};
-    const std::size_t folders = kind == surface_file_kind::patch ? 4 : 3;
-    std::array<payload_handle, 6> handles;
-#ifdef _WIN32
-    folder_path path(std::u8string(root_.begin(), root_.end()));
-    if (auto failure = open_component(handles[0], path, true, true))
-        return *failure;
-    for (std::size_t i = 0; i < folders; ++i) {
-        path /= components[i];
-        if (auto failure = open_component(handles[i + 1], path, true))
-            return *failure;
-    }
-    if (auto failure = open_component(handles.back(), path / leaf, false))
-        return *failure;
-#else
-    if (auto failure = open_component(handles[0], AT_FDCWD, std::string(root_).c_str(), true, true))
-        return *failure;
-    for (std::size_t i = 0; i < folders; ++i) {
-        if (auto failure = open_component(handles[i + 1], handles[i].handle, components[i], true))
-            return *failure;
-    }
-    if (auto failure = open_component(handles.back(), handles[folders].handle, leaf.c_str(), false))
-        return *failure;
-#endif
-    return read_handle(handles.back(), name);
+    std::filesystem::path path(std::u8string(root_.begin(), root_.end()));
+    path /= "tiles";
+    path /= "surfaces";
+    path /= std::string(1, static_cast<char>(kind));
+    if (kind == surface_file_kind::patch)
+        path /= name.substr(0, 2);
+    path /= std::string(name) + ".json";
+    return read_file(path, name);
 }
 
 surface_file_read surface_memory_source::read_verified_name(surface_file_kind kind, std::string_view name) const {

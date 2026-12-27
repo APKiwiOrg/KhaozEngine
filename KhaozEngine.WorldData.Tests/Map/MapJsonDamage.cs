@@ -132,9 +132,12 @@ internal static class MapJsonDamage
                 bytes.RemoveAt(at);
                 bytes.Insert(to, moved);
                 break;
-            default:
+            case 3:
                 var piece = bytes.GetRange(at, Math.Min(roll.Below(40) + 1, bytes.Count - at));
                 bytes.InsertRange(roll.Below(bytes.Count), piece);
+                break;
+            default:
+                bytes.RemoveRange(at, bytes.Count - at);
                 break;
         }
         return bytes.ToArray();

@@ -78,7 +78,7 @@ surface_incident_record read_incident(node ref, const std::string& path) {
         if (name == "id")
             result.id = read_text(value, path + ".id");
         else
-            result.anchor = read_key(value);
+            result.anchor = read_key(value, path + ".anchor");
     });
     return result;
 }
@@ -88,7 +88,7 @@ surface_index_entry read_entry(node entry, const std::string& path) {
     entry.for_each_member([&](std::string_view name, node value) {
         const auto field = path + '.' + std::string(name);
         if (name == "key")
-            result.key = read_key(value);
+            result.key = read_key(value, field);
         else if (name == "cells")
             result.cells = read_rectangle(value, field);
         else if (name == "minHeightUnits")
@@ -100,7 +100,8 @@ surface_index_entry read_entry(node entry, const std::string& path) {
         else if (name == "semanticSha256")
             result.semantic_sha256 = read_text(value, field);
         else if (name == "dependencies")
-            result.dependencies = read_list(value, field, [](node key, const std::string&) { return read_key(key); });
+            result.dependencies =
+                read_list(value, field, [](node key, const std::string& item) { return read_key(key, item); });
         else if (name == "recordIds")
             result.record_ids = read_list(value, field, read_text);
         else if (name == "incidentRecords")

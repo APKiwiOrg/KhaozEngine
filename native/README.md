@@ -3257,8 +3257,11 @@ python3 native/scripts/compare-tile-rows.py /tmp/rows
 
 The private world data reader opens directory, index and patch files by their lowercase SHA-256
 names. It checks the opened file's length, end of stream and raw byte digest before using the bytes.
-The folder source accepts UTF-8 roots and refuses links under the root. The memory source uses the
-same snapshot checks.
+The folder source takes a UTF-8 root and follows links as the managed reader does. What it opens has
+to be a regular file, so a folder, a pipe or a device in a file's place is a corrupt store, and a pipe
+is refused without waiting for a writer. On Windows the path is made absolute and given the `\\?\`
+prefix, so a deep root works. A file where an ancestor folder is expected reports a missing payload.
+The memory source uses the same snapshot checks.
 
 The directory and index decoders use the shared JSON reader in strict mode with a depth limit of
 16. They check the closed tree before reading typed fields. Directory entries and patch metadata
@@ -3270,8 +3273,11 @@ Manifest overlap detection uses a reverse sweep of compressed X intervals. It fi
 overlapping page in the managed manifest order, then scans its successors once for the second page.
 
 The Release `worlddata.MapPages` and managed `MapPageTests` suites compare grouped SHA-256
-traces over the same generated inputs. `pages-recipes.tsv` defines the page edits and boundary
-cases. `pages.tsv` and `page-questions.tsv` include a sample answer per group.
+traces over the same generated inputs. `pages-recipes.tsv` covers 117 directed recipes over 2,074
+inputs. Two seeded groups cover 10,000 valid directory pages and 10,000 valid index pages. Ten other
+groups cover 80,000 directory pages and 20,000 index pages, with one to three edits to each input. `pages.tsv` and `page-questions.tsv` include a sample
+answer per group. `page-killer.tsv` holds the two manifests that drive the managed sort into heap sort. With `KE_MAP_PAGES_ROWS` set to an existing directory both
+drivers write the rows of the seeded pages there.
 With `KE_MAP_PAGES_OUTPUT` set to an existing directory, the tests write the traces there for
 comparison or an intentional fixture refresh.
 

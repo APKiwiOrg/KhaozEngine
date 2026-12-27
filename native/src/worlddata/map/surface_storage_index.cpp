@@ -79,7 +79,7 @@ std::vector<directory_page_ref> build_manifest(std::vector<directory_page_ref> r
 
 surface_result<surface_storage_index>
 surface_storage_index::make(std::vector<directory_page_ref> manifest, std::span<const std::string_view> surfaces,
-                            std::vector<resident_surface_directory> directories,
+                            std::vector<resident_surface_directory>&& directories,
                             std::vector<resident_surface_index>&& indexes) noexcept {
     try {
         surface_storage_index result;

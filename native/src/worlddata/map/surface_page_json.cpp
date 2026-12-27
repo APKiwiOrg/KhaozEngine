@@ -1,17 +1,13 @@
 #include "surface_page_json.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <set>
 
 namespace khaoz::worlddata::map::surface_detail {
 namespace {
 
 using reason = refusal_reason;
-struct child_value {
-    node key_or_value;
-    node value;
-};
-
 struct closed_frame {
     std::size_t base;
     std::size_t next;
@@ -23,7 +19,7 @@ struct closed_frame {
 
 void closed_values(node root) {
     std::string path = "$";
-    std::vector<child_value> children;
+    std::vector<node> children; // An object keeps a name before each value, an array the values only.
     std::vector<closed_frame> stack;
     const auto push = [&](node parent) {
         if (parent.kind() == value_kind::null)
@@ -33,9 +29,12 @@ void closed_values(node root) {
             return;
         stack.push_back({children.size(), 0, parent.size(), path.size(), object, {}});
         if (object) {
-            parent.for_each_member_node([&](node name, node value) { children.push_back({name, value}); });
+            parent.for_each_member_node([&](node name, node value) {
+                children.push_back(name);
+                children.push_back(value);
+            });
         } else {
-            parent.for_each_element([&](std::size_t, node value) { children.push_back({value, value}); });
+            parent.for_each_element([&](std::size_t, node value) { children.push_back(value); });
         }
     };
 
@@ -49,9 +48,10 @@ void closed_values(node root) {
             continue;
         }
         const auto index = frame.next++;
-        const auto child = children[frame.base + index];
+        const auto slot = frame.base + (frame.object ? index * 2 : index);
+        const auto value = children[frame.object ? slot + 1 : slot];
         if (frame.object) {
-            const auto name = child.key_or_value.string();
+            const auto name = children[slot].string();
             path.push_back('.');
             path.append(name);
             if (!frame.names.insert(name).second)
@@ -61,7 +61,7 @@ void closed_values(node root) {
             path.append(std::to_string(index));
             path.push_back(']');
         }
-        push(child.value);
+        push(value);
     }
 }
 
@@ -72,10 +72,21 @@ refusal key_fault(reason code, std::string_view path, const std::optional<std::s
     return failure;
 }
 
-std::int64_t read_slot(node value, std::string_view path, const std::optional<std::string>& surface) {
+// C#'s key converter reports a text it cannot decode at the key, not at the member.
+std::string_view key_text(node value, std::string_view key_path) {
+    if (value.fault() != json::text_fault::none)
+        reject(invalid(reason::schema_malformed, key_path));
+    return value.string();
+}
+
+enum class slot_axis : std::uint8_t { x, z };
+
+std::int64_t read_slot(node value, std::string_view key_path, slot_axis axis,
+                       const std::optional<std::string>& surface) {
+    const std::string_view path = axis == slot_axis::x ? "$.slotX" : "$.slotZ";
     if (value.kind() != value_kind::string)
         reject(key_fault(reason::schema_value_required, path, surface));
-    const auto text = value.string();
+    const auto text = key_text(value, key_path);
     const auto result = canonical_int64(text);
     if (!result)
         reject(key_fault(reason::schema_int64_malformed, path, surface).actual_text(text));
@@ -148,7 +159,7 @@ surface_slot_rect read_rectangle(node value, const std::string& path) {
     return result;
 }
 
-surface_page_key read_key(node value) {
+surface_page_key read_key(node value, std::string_view path) {
     std::optional<std::string> surface;
     std::int64_t x = 0;
     std::int64_t z = 0;
@@ -156,11 +167,11 @@ surface_page_key read_key(node value) {
         if (name == "surfaceId") {
             if (part.kind() != value_kind::string)
                 reject(key_fault(reason::schema_value_required, "$.surfaceId", surface));
-            surface = part.string();
+            surface = key_text(part, path);
         } else if (name == "slotX") {
-            x = read_slot(part, "$.slotX", surface);
+            x = read_slot(part, path, slot_axis::x, surface);
         } else {
-            z = read_slot(part, "$.slotZ", surface);
+            z = read_slot(part, path, slot_axis::z, surface);
         }
     });
     if (!surface || blank(*surface))

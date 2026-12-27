@@ -117,12 +117,14 @@ public sealed class TileLayerMemoryTests
         Assert.True(mirror.TryAcquireRendererLease(catalogs, out var lease, out _));
         using var held = lease;
         var loaded = Settle();
+        // The patch makes the rows of a region anew with each change: one object with a name of three letters.
+        const int rowBytes = 40 + 3 * sizeof(char);
         // A hundred edits, each with a publication, that go around three layers of two regions.
         for (int i = 1; i <= 100; i++)
         {
             Edit(document, i);
             Publish(document, catalogs);
-            if (i % 20 == 0) AssertGrown(loaded, 3, (2 + 2 + 1) * Count);
+            if (i % 20 == 0) AssertGrown(loaded, 3 + 2, (2 + 2 + 1) * Count + 2 * rowBytes);
         }
         CheckFirstVersion(lease!.Token);
         Assert.True(start.Buffers < loaded.Buffers);

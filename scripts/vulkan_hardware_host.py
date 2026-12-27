@@ -60,6 +60,11 @@ class Bundle:
         return {"machine": self.system_loader, **({} if self.windows else {"archive": self.loader})}
 
     @property
+    def pipelines(self):
+        """Where each provider keeps the compiled pipelines of this pass."""
+        return self.root / "pipelines"
+
+    @property
     def layer(self):
         return self.tools / "layer/VkLayer_khronos_validation.json"
 
@@ -83,12 +88,15 @@ def environment(bundle, run, kind, folder=None, *, validation=True):
     env["PATH"] = os.pathsep.join([str(bundle.dotnet.parent), env.get("PATH", "")])
     if not bundle.windows:
         env["LD_LIBRARY_PATH"] = str(bundle.loader.parent)
-        if run.kind in ("tests", "recheck"):
+        if run.kind in ("tests", "recheck") and not run.unloads:
             # The loader unloads a driver with its last instance. NVIDIA's needs static TLS for each new load, and glibc
             # has none left after about 27 of them.
             env[KEEP_DRIVER] = "1"
     if run.validation and validation:
         env["KE_VULKAN_VALIDATION"] = run.validation
+    if run.cached:
+        # Without a name the engine takes the user's data folder, and runs without a cache where that does not exist.
+        env["KE_VULKAN_PIPELINE_CACHE"] = str(bundle.pipelines / run.provider)
     if run.assembly == CANDIDATE:
         env["KE_NATIVE_TESTS"] = "1"
     if run.loader == "fixture":

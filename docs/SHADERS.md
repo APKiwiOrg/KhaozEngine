@@ -850,6 +850,10 @@ that also serialises repairing a damaged folder. Concurrent builds into an empty
 the first to take the lock publishes and the others reuse its folder, and no build reads a half-extracted
 folder. A build waits up to two minutes for the lock, then fails with a message naming `SLANGC`.
 
+Windows moves no folder while a program holds one of its files, and a virus scanner opens files that were just
+unpacked. The tool repeats a refused move for up to 30 seconds, then fails with a message naming `SLANGC`. If a
+held file also stops the cleanup, its `.staging-*` folder stays under the root and can be deleted.
+
 A shared cache root needs working file locking. The publish lock does nothing when
 `DOTNET_SYSTEM_IO_DISABLEFILELOCKING` is set, or on a filesystem without working `flock`, such as some NFS
 setups. Give each machine its own cache root in those cases.

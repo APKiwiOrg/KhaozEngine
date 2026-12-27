@@ -1082,7 +1082,9 @@ for zero validation errors. The pump's lines would otherwise be discarded, so an
 process prints warnings and errors to the console and a failed zero-error check lists the latest ones.
 The screen effects fault tests list them the same way. The render jobs upload their TRX files to
 keep the failure messages. The timeout fixture holds work behind a real timeline semaphore
-so the first wait is inconclusive regardless of driver speed.
+so the first wait is inconclusive regardless of driver speed. It also raises the validation error
+`KE-fixture-early-release` when the library destroys a buffer or image before it has seen the last
+submission that uses it complete.
 
 The textured-scene Vulkan proof runs `Golden3D_TexturedMesh` and its bundled-shader companion
 in separate processes with `KE_VULKAN_TEXTURED_GOLDEN_PROVIDER=candidate` or `control`.
@@ -5518,7 +5520,11 @@ validates the stage before packing. A host-only stage supports development build
 
 Product CI selects the native jobs through the native compile scope rows. Each of the four RID
 jobs builds once, runs CTest and runs registered managed tests against the staged shipping library.
-CTest JUnit results must include each required case, with no skipped or failed results.
+CTest JUnit results must include each required case, with no skipped or failed results. The six
+`gpu.Metal.MetalTimestamp` cases are the one exception. On a GPU without timestamp counters, such as the hosted
+Mac's, `skip_case` in [`doctest_skip.hpp`](tests/doctest_skip.hpp) prints the reason and the process exits with
+CTest's `SKIP_RETURN_CODE`, so CTest reports a skip and the check accepts it for these names only. A failed case and
+a missing executable have other results and stay red. A physical Mac runs all six.
 On Windows the native tests run with the standard page heap, which checks each heap block when it is freed.
 A crashed test leaves its dump and a `cdb` report in the `native-crash-dumps-win-x64` artifact and the job log.
 [The page heap script](../scripts/windows-page-heap.ps1) arms and reads both.
